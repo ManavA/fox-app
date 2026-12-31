@@ -29,7 +29,12 @@ const order = <T>(rows: ReadonlyArray<T>, { reversed }: Change) =>
 const around = (parts: ReadonlyArray<Part>, { narrow }: Change): ReadonlyArray<Part> =>
   narrow === true
     ? [
-        { key: "bar", role: "toolbar", name: "More", parts: [button("more", "Show more", () => {})] },
+        {
+          key: "bar",
+          role: "toolbar",
+          name: "More",
+          parts: [button("more", "Show more", () => {})],
+        },
         { key: "wrap", role: "tabs", name: "Pages", parts },
       ]
     : parts;
@@ -39,7 +44,11 @@ const people = ["Ada", "Ben", "Cleo", "Dina", "Emil"];
 const renameFiles: Sample = {
   name: "rename files by a list",
   make: (change) => {
-    const files = people.map((name, at) => ({ key: `f${at}`, name: `scan-${at + 1}.pdf`, was: name }));
+    const files = people.map((name, at) => ({
+      key: `f${at}`,
+      name: `scan-${at + 1}.pdf`,
+      was: name,
+    }));
     let picked = "";
     let draft: string | undefined;
     return {
@@ -108,7 +117,11 @@ const renameFiles: Sample = {
 const fillForm: Sample = {
   name: "fill a form from a table",
   make: (change) => {
-    const orders = people.map((name, at) => ({ key: `r${at}`, name, amount: `${(at + 1) * 1000}` }));
+    const orders = people.map((name, at) => ({
+      key: `r${at}`,
+      name,
+      amount: `${(at + 1) * 1000}`,
+    }));
     let [customer, amount, picked] = ["", "", ""];
     const added: Array<string> = [];
     return {
@@ -243,7 +256,11 @@ const exportReport: Sample = {
 const moveCalendar: Sample = {
   name: "move calendar items to Friday",
   make: (change) => {
-    const events = people.map((name, at) => ({ key: `e${at}`, name: `Call ${name}`, day: "Monday" }));
+    const events = people.map((name, at) => ({
+      key: `e${at}`,
+      name: `Call ${name}`,
+      day: "Monday",
+    }));
     let isOpen = !change.missing;
     return {
       result: () => events.map(({ day }) => day),
@@ -268,7 +285,10 @@ const moveCalendar: Sample = {
                   [
                     table(
                       "Events",
-                      order(events, change).map(({ key, name, day }) => ({ key, cells: [name, day] })),
+                      order(events, change).map(({ key, name, day }) => ({
+                        key,
+                        cells: [name, day],
+                      })),
                     ),
                     ...["Thursday", change.renamed ? "Fri" : "Friday"].map((day) => ({
                       key: day.slice(0, 3),
@@ -304,7 +324,10 @@ const markPaid: Sample = {
       result: () => invoices.map(({ paid }) => paid),
       windows: () =>
         change.missing
-          ? [{ key: "w0", app: "Ledger", title: "Welcome", parts: [] }, { key: "w9", app: "Ledger", title: "Help", parts: [] }]
+          ? [
+              { key: "w0", app: "Ledger", title: "Welcome", parts: [] },
+              { key: "w9", app: "Ledger", title: "Help", parts: [] },
+            ]
           : [
               {
                 key: "w1",
@@ -415,7 +438,10 @@ const importFiles: Sample = {
       result: () => imported.toSorted(),
       windows: () => [
         ...(change.missing
-          ? [{ key: "w0", app: "Import", title: "Help", parts: [] }, { key: "w9", app: "Import", title: "News", parts: [] }]
+          ? [
+              { key: "w0", app: "Import", title: "Help", parts: [] },
+              { key: "w9", app: "Import", title: "News", parts: [] },
+            ]
           : [
               {
                 key: "w1",

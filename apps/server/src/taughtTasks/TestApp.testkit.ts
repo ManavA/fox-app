@@ -46,14 +46,24 @@ export interface Change {
   readonly missing?: boolean;
 }
 
-export const button = (key: string, name: string, click: () => void, more: Partial<Part> = {}): Part => ({
+export const button = (
+  key: string,
+  name: string,
+  click: () => void,
+  more: Partial<Part> = {},
+): Part => ({
   key,
   role: "button",
   name,
   click,
   ...more,
 });
-export const field = (key: string, name: string, value: string, set: (text: string) => void): Part => ({
+export const field = (
+  key: string,
+  name: string,
+  value: string,
+  set: (text: string) => void,
+): Part => ({
   key,
   role: "field",
   name,
@@ -62,7 +72,9 @@ export const field = (key: string, name: string, value: string, set: (text: stri
 });
 export const table = (
   name: string,
-  rows: ReadonlyArray<Partial<Part> & { readonly key: string; readonly cells: ReadonlyArray<string> }>,
+  rows: ReadonlyArray<
+    Partial<Part> & { readonly key: string; readonly cells: ReadonlyArray<string> }
+  >,
 ): Part => ({
   key: `table ${name}`,
   role: "table",
@@ -164,7 +176,10 @@ export const person = (app: TestApp) => {
       const window = see(title);
       const { control, part } = controlOf(window, key);
       write(window, { do: "click", control, count: 1 });
-      write(window, part.secure === true ? { do: "secret", control } : { do: "set", control, text });
+      write(
+        window,
+        part.secure === true ? { do: "secret", control } : { do: "set", control, text },
+      );
       part.set?.(text);
     },
     copy: (title: string, key: string) => {

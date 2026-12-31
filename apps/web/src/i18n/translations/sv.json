@@ -9313,7 +9313,7 @@
   "b88d7482676ff26a": "Fortsätta?",
   "9326fc315d947311": "Vilken är det?",
   "e0a12e16ac750c91": "Den stannade",
-  "5b38c90a04220bc7": [["count"], " steps"],
+  "b5ab524081a82042": [["count", "plural", { "one": "1 steg", "other": [["count"], " steg"] }]],
   "c4e7b6e49615232c": [["at"], " av ", ["of"]],
   "7e2e1d1bd8f97f5c": "Gör det här steget",
   "8f08cb0498e64c28": "Utifrån dagens datum",

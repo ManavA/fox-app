@@ -10072,7 +10072,7 @@
   "b88d7482676ff26a": "Kontynuować?",
   "9326fc315d947311": "Który to element?",
   "e0a12e16ac750c91": "Zatrzymano",
-  "5b38c90a04220bc7": [["count"], " steps"],
+  "b5ab524081a82042": [["count", "plural", { "one": "1 krok", "few": [["count"], " kroki"], "many": [["count"], " kroków"], "other": [["count"], " kroku"] }]],
   "c4e7b6e49615232c": [["at"], " z ", ["of"]],
   "7e2e1d1bd8f97f5c": "Wykonaj ten krok",
   "8f08cb0498e64c28": "Na podstawie dzisiejszej daty",

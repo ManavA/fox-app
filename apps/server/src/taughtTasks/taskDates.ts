@@ -100,7 +100,8 @@ export const findDate = (text: string, today: Day): FoundDate | undefined => {
         : found;
     }
     // 03/04 reads both ways. The one near the recording is meant.
-    const other = format === "MM/dd/yyyy" ? { ...value, day: value.month, month: value.day } : value;
+    const other =
+      format === "MM/dd/yyyy" ? { ...value, day: value.month, month: value.day } : value;
     const swapped =
       isDay(other) && Math.abs(count(other) - count(today)) < Math.abs(count(value) - count(today));
     const near = relate(swapped ? other : value, today);
@@ -114,10 +115,7 @@ export const findDate = (text: string, today: Day): FoundDate | undefined => {
 export const dateFor = ({ format, from, shift }: When, today: Day) => {
   if (from === "today") {
     const moved = new Date((count(today) + shift) * 864e5);
-    return write(
-      format,
-      day(moved.getUTCFullYear(), moved.getUTCMonth() + 1, moved.getUTCDate()),
-    );
+    return write(format, day(moved.getUTCFullYear(), moved.getUTCMonth() + 1, moved.getUTCDate()));
   }
   const month = months(today) + shift;
   const start = { year: Math.floor(month / 12), month: (month % 12) + 1, day: 1 };

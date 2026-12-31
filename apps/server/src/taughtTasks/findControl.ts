@@ -39,7 +39,12 @@ const CELLS: ReadonlySet<string> = new Set(["text", "field", "cell", "link"]);
 const MOST_CANDIDATES = 12;
 
 export const plain = (text: string) =>
-  text.trim().replaceAll(/\s+/gu, " ").replace(/(?:\.\.\.|…)$/u, "").trimEnd().toLowerCase();
+  text
+    .trim()
+    .replaceAll(/\s+/gu, " ")
+    .replace(/(?:\.\.\.|…)$/u, "")
+    .trimEnd()
+    .toLowerCase();
 
 const holders = (nodes: ReadonlyArray<WindowNode>, node: WindowNode) => {
   const all: Array<WindowNode> = [];
@@ -61,7 +66,9 @@ export const cellsOf = (nodes: ReadonlyArray<WindowNode>, row: WindowNode): Arra
     return nodes
       .filter((node) => node.in === at && node.secure !== true)
       .flatMap((node) => {
-        const text = [node.name, node.value].find((text) => text !== undefined && text.trim() !== "");
+        const text = [node.name, node.value].find(
+          (text) => text !== undefined && text.trim() !== "",
+        );
         return text !== undefined && CELLS.has(node.role) ? [text.trim()] : read(node);
       });
   };
@@ -202,7 +209,11 @@ const sortByPlace = (
 };
 
 const words = (title: string) =>
-  new Set(plain(title).split(/[^\p{L}]+/u).filter((word) => word.length > 1));
+  new Set(
+    plain(title)
+      .split(/[^\p{L}]+/u)
+      .filter((word) => word.length > 1),
+  );
 
 /** 2: the same title. 1: only numbers, dates or few words differ. 0: another window. */
 export const titleFits = (title: string, wanted: string) => {

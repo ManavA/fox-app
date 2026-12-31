@@ -170,7 +170,11 @@ export const TaughtTasksState = Schema.Struct({
   /** Whether this device may start a recording: only the app on the computer itself. */
   canRecord: Schema.Boolean,
   recording: Schema.NullOr(
-    Schema.Struct({ paused: Schema.Boolean, steps: Schema.Int, last: Schema.NullOr(Schema.String) }),
+    Schema.Struct({
+      paused: Schema.Boolean,
+      steps: Schema.Int,
+      last: Schema.NullOr(Schema.String),
+    }),
   ),
   draft: Schema.NullOr(TaughtTask),
   run: Schema.NullOr(TaskRun),
