@@ -213,3 +213,34 @@ it("still lists the models used last after a reload", async () => {
   await page.getByRole("button", { name: "Fallback model: Original model" }).click();
   await expect.element(recent).toBeVisible();
 });
+
+it("keeps a model in its row while the open picker takes both clicks of a double click", async () => {
+  localStorage.setItem(
+    RECENT_MODELS_STORAGE_KEY,
+    JSON.stringify([{ instanceId, model: "original" }]),
+  );
+  using _cleanup = {
+    [Symbol.dispose]: () => localStorage.removeItem(RECENT_MODELS_STORAGE_KEY),
+  };
+  await using screen = await render(<Picker composer />);
+  const trigger = page.getByRole("button", { name: /^Fallback model:/ });
+  const names = () =>
+    page
+      .getByRole("option")
+      .elements()
+      .map((row) => /Original|Target/.exec(row.textContent)?.[0]);
+  await trigger.click();
+  await expect.element(page.getByText("Recent", { exact: true })).toBeVisible();
+  expect(names()).toEqual(["Original", "Target"]);
+  await page.getByRole("option", { name: /Target model/ }).click();
+  await expect
+    .element(screen.getByRole("status", { name: "Selected model" }))
+    .toHaveTextContent("target");
+  expect(names()).toEqual(["Original", "Target"]);
+
+  await trigger.click();
+  await expect.element(page.getByPlaceholder("Search models...")).not.toBeInTheDocument();
+  await trigger.click();
+  await expect.element(page.getByPlaceholder("Search models...")).toBeVisible();
+  expect(names()).toEqual(["Target", "Original"]);
+});
