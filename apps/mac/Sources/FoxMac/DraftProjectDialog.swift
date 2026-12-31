@@ -724,7 +724,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 
   private static func reason(_ error: any Error) -> String {
-    if case .rejected(let words) = error as? FoxClientError, !words.isEmpty { return words }
+    if case .rejected(let words) = error as? FoxClientError, !words.isEmpty, words != "RPC" { return words }
     return error.localizedDescription
   }
 

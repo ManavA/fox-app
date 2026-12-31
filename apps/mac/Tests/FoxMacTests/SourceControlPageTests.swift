@@ -364,6 +364,10 @@ extension SourceControlPageTests {
     let defect = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"message":"Unrelated"}}]}}"#.utf8)
     #expect(issueTrackerFailureDetail(failure) == "Jira rejected the credential.")
     #expect(issueTrackerFailureDetail(defect) == nil)
+    for kind in ["ProjectCreateNewError", "OrchestrationDispatchCommandError"] {
+      let refusal = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"\#(kind)","message":"This folder does not exist."}}]}}"#.utf8)
+      #expect(issueTrackerFailureDetail(refusal) == "This folder does not exist.")
+    }
   }
 
   @Test func sourceAccountsExcludeEnvironmentTokensAndFindUnruledRepositories() {

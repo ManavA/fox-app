@@ -20,7 +20,9 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
   let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
   let detail = failure?.fields["error"]?.fields
-  if detail?["_tag"] == .string("OrchestratorMcpFailure") { return detail?["message"]?.string }
+  if let tag = detail?["_tag"]?.string,
+    ["OrchestratorMcpFailure", "ProjectCreateNewError", "OrchestrationDispatchCommandError"].contains(tag)
+  { return detail?["message"]?.string }
   guard detail?["_tag"] == .string("IssueTrackerConnectionError") else { return nil }
   return detail?["detail"]?.string
 }
