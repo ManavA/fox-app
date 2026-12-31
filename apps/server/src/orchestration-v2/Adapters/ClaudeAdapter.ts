@@ -359,6 +359,7 @@ import {
   resolveClaudeModeAvailability,
   type ClaudeBypassAvailability,
 } from "./ClaudeModeAvailability.ts";
+import { mayRunStartHooks } from "./ClaudeStartHooks.ts";
 
 export {
   CLAUDE_DEFAULT_INSTANCE_ID,
@@ -18069,6 +18070,24 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               (yield* Ref.get(queryContext)) !== null
             )
               return;
+            const cwd = turnInput.runtimePolicy.cwd;
+            const startHooks = yield* mayRunStartHooks({
+              settings: adapterOptions.settings,
+              environment: adapterOptions.environment,
+              launchArgSettings: yield* readClaudeLaunchArgSettings({
+                settings: adapterOptions.settings,
+                cwd,
+                fileSystem,
+                path,
+              }),
+              homePath,
+              settingsFiles: yield* settingsFilesByPrecedence(cwd),
+              cwd,
+              resolveSettings,
+              fileSystem,
+              path,
+            });
+            if (startHooks) return;
             modelCatalog = yield* loadModelCatalog;
             yield* openQuery(
               turnInput,
