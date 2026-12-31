@@ -196,7 +196,7 @@ import Testing
     doCommandBy: #selector(NSResponder.moveDown(_:))) == true)
   #expect(delegate.control?(workspace.sidebarQuery, textView: editor,
     doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
-  #expect(workspace.current?.id == beta.id)
+  #expect(workspace.current?.id == alpha.id)
   #expect(workspace.p.sidebarRecentQueries == ["Trail"])
 }
 
@@ -443,7 +443,7 @@ import Testing
   await workspace.saveSidebarShelf("thread.snooze", chats: [chat], until: .now.addingTimeInterval(3600))
   #expect(workspace.sidebarUndoLabel == nil)
   await workspace.saveSidebarShelf("thread.settle", chats: [chat])
-  #expect(workspace.sidebarUndoLabel == "Done, Undo")
+  #expect(workspace.sidebarUndoLabel == "Chat marked as done")
   await workspace.undoSidebarAction()
   #expect(workspace.sidebarUndoLabel == nil)
   #expect(calls == ["thread.snooze:chat", "thread.settle:chat", "thread.unsettle:chat",

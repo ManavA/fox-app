@@ -593,7 +593,7 @@ import Testing
   try #require(shelf.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
 
   func expectSections(_ sections: [(String, [String])]) throws {
-    #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) == sections.map { $0.0 })
+    #expect(sidebar.entries.filter { $0.chat == nil && $0.helpersOf == nil }.map(\.name) == sections.map { $0.0 })
     for (name, ids) in sections {
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
@@ -605,7 +605,7 @@ import Testing
     }
   }
   try expectSections([("Pinned", ["pin", "wait"]), ("Settled", ["done"])])
-  #expect(sidebar.entries.first { $0.chat?.id == "worker" }?.depth == 1)
+  #expect(sidebar.entries.first { $0.helpersOf == "done" }?.depth == 1)
   sidebar.pins.remove("wait")
   sidebar.update(shell.state, nil)
   try expectSections([("Pinned", ["pin"]), ("Needs you", ["wait"]), ("Settled", ["done"])])

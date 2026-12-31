@@ -2,29 +2,38 @@ import AppKit
 import FoxKit
 
 struct SidebarUndo {
-  let summary: String
+  enum Kind { case done, archived, snoozed, unpinned }
+  static let time = 10
+  let kind: Kind
   let operations: [@MainActor () async throws -> Void]
 }
 
 extension Workspace {
   var sidebarUndoLabel: String? {
     sidebarUndo.map { notice in
-      notice.operations.count == 1 ? "\(notice.summary), Undo" : "\(notice.summary) \(notice.operations.count), Undo"
+      let count = notice.operations.count
+      return switch notice.kind {
+      case .done: NativeStrings.counted(count, one: "Chat marked as done", many: "{count} chats marked as done")
+      case .archived: NativeStrings.counted(count, one: "Chat archived", many: "{count} chats archived")
+      case .snoozed: NativeStrings.counted(count, one: "Chat snoozed", many: "{count} chats snoozed")
+      case .unpinned: NativeStrings.counted(count, one: "Chat unpinned", many: "{count} chats unpinned")
+      }
     }
   }
 
-  func presentSidebarUndo(_ summary: String, operations: [@MainActor () async throws -> Void]) {
+  func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
     guard !operations.isEmpty else { return }
     sidebarUndoExpiry?.cancel()
-    sidebarUndo = SidebarUndo(summary: summary, operations: operations)
+    let earlier = sidebarUndo.map { $0.kind == kind ? $0.operations : [] } ?? []
+    sidebarUndo = SidebarUndo(kind: kind, operations: earlier + operations)
     sidebarUndoExpiry = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(5))
+      try? await Task.sleep(for: .seconds(SidebarUndo.time))
       if !Task.isCancelled { self?.sidebarUndo = nil }
     }
   }
 
   func presentUnpinUndo(_ chat: Chat, local: Bool = false) {
-    presentSidebarUndo("Unpinned", operations: [{ [weak self] in
+    presentSidebarUndo(.unpinned, operations: [{ [weak self] in
       guard let self else { return }
       if local {
         sidebar.pins.insert(chat.id)
@@ -180,7 +189,7 @@ extension Workspace {
         guard let self else { return }
         runSidebarRequest {
           var operations: [@MainActor () async throws -> Void] = []
-          defer { self.presentSidebarUndo("Archived", operations: operations) }
+          defer { self.presentSidebarUndo(.archived, operations: operations) }
           for chat in chats {
             try await self.server.send(.archive(chat.id))
             self.archived.append(chat.id)
@@ -276,7 +285,7 @@ extension Workspace {
       }
       guard let window else { return }
       let title = chats.count == 1 ? "Delete “" + chats[0].title + "”?" : "Delete \(chats.count) chats?"
-      GeneralDialog.confirmation(s, title: title, message: "This permanently removes the selected chats.",
+      GeneralDialog.confirmation(s, title: title, message: Self.deleteWords(chats.count),
         action: "Delete", destructive: true) { [weak self] in self?.deleteSidebarChats(chats) }
         .present(on: window)
     default: break
@@ -334,7 +343,11 @@ extension Workspace {
         report(error.localizedDescription)
       }
     }
-    presentSidebarUndo(action == "thread.settle" ? "Done" : "Snoozed", operations: undo)
+    presentSidebarUndo(action == "thread.settle" ? .done : .snoozed, operations: undo)
+  }
+
+  static func deleteWords(_ count: Int) -> String {
+    NativeStrings.counted(count, one: "This deletes the chat for good.", many: "This deletes {count} chats for good.")
   }
 
   func deleteSidebarChats(_ chats: [Chat]) {

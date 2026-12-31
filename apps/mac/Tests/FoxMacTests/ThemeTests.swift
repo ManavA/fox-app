@@ -278,10 +278,10 @@ struct NativeThemeTests {
       if let rowAction {
         let icon = try #require(rowAction.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
         #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
-        #expect(label.convert(.zero, to: workspace.rail).x - actionColumns[1] == 8)
+        #expect(label.convert(.zero, to: workspace.rail).x - actionColumns[1] == 0)
       } else {
         #expect(cell.subviews.compactMap { $0 as? NSImageView }.isEmpty)
-        #expect(label.convert(.zero, to: workspace.rail).x > actionColumns[1])
+        #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
       }
     }
     #expect(!workspace.rail.subviews.contains { ($0 as? NSTextField)?.stringValue == "Chats" })
@@ -349,9 +349,8 @@ extension NativeThemeTests {
         check("interactive tab", s.muted, background)
         check("interactive icon", s.text, background, 3)
       }
-      for grain in [0, 0xffffff] {
-        let renderedSidebar = s.sidebar.mixed(
-          toward: NSColor(rgb: grain), amount: s.sidebarGrainOpacity)
+      do {
+        let renderedSidebar = s.sidebar
         check("sidebar title", s.sidebarText, renderedSidebar)
         check("sidebar muted text", s.sidebarMuted, renderedSidebar)
         check("sidebar icon", s.sidebarMuted, renderedSidebar, 3)

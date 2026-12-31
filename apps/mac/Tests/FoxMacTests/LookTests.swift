@@ -526,7 +526,7 @@ import Testing
       let marks = lookViews(cell).compactMap { $0 as? NSImageView }.filter { !$0.isHiddenOrHasHiddenAncestor }
       let left = marks.filter { place($0, in: cell).maxX <= start.minX }
       let right = marks.filter { place($0, in: cell).minX >= start.maxX }
-      let time = fields(cell).filter { place($0, in: cell).minX >= start.maxX && !$0.stringValue.isEmpty }
+      let time = fields(cell).filter { abs(place($0, in: cell).midY - start.midY) < 6 && place($0, in: cell).minX >= start.maxX && !$0.stringValue.isEmpty }
       #expect(left.count == (byProject && chat.status == .idle ? 0 : 1), "\(chat.title)")
       #expect(right.count == (byProject || chat.status == .idle ? 0 : 1), "\(chat.title)")
       #expect(time.count == (byProject || chat.status == .idle ? 1 : 0), "\(chat.title)")

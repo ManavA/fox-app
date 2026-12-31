@@ -63,8 +63,8 @@ import AppKit
   static let jumpLane: CGFloat = 40
   static let tabPadding: CGFloat = 12
   static let tabCloseGap: CGFloat = 4
-  static let sidebarRowHeight: CGFloat = 36
-  static let projectRowHeight: CGFloat = 40
+  static let sidebarRowHeight: CGFloat = 28
+  static let compactRowHeight: CGFloat = 24
 
   static let column: CGFloat = 1400
   static let narrowColumn: CGFloat = 780
@@ -193,8 +193,6 @@ import AppKit
   static let utilitySymbol: CGFloat = 20
   static let thinStroke: CGFloat = 1.25
   static let focusWidth: CGFloat = 2
-  static let sidebarGrainOpacity: CGFloat = 0.035
-  static let t3ChatGrainOpacity: CGFloat = 7 / 255
   static let symbolWeight: NSFont.Weight = .light
 
   static func chatInset(for width: CGFloat) -> CGFloat {
