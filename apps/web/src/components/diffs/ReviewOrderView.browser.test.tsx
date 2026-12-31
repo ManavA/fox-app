@@ -361,6 +361,73 @@ describe("changes by importance", () => {
   });
 });
 
+describe("undo in the view by file", () => {
+  const FILE = "src/route/total.ts";
+  const PREVIEW = {
+    cwd: "/workspace/render",
+    generatedAt: AT,
+    sources: ["branch-range", "working-tree"].map((kind) => ({
+      kind,
+      title: "Changes",
+      baseRef: "main",
+      headRef: "ridge",
+      diff: PARTS[0]!.patch,
+      diffHash: "1",
+      truncated: false,
+    })),
+  };
+  const changedLine = () =>
+    vi.waitFor(() => {
+      for (const host of document.querySelectorAll("diffs-container")) {
+        const line = host.shadowRoot?.querySelector<HTMLElement>(
+          '[data-line][data-line-type="change-addition"]',
+        );
+        if (line) return line;
+      }
+      throw new Error("no changed line");
+    }, 10_000);
+
+  it.each([1600, 390])("undoes a block and a file and restores them at %s", async (width) => {
+    using _environment = environment();
+    using server = reviewServer(() => Effect.succeed(ORDER));
+    using _preview = answerRpc(WS_METHODS.reviewGetDiffPreview, () => Effect.succeed(PREVIEW));
+    await using _app = await openReview(width);
+    // The other tests left the read of the branch unanswered.
+    useDiffPanelStore.getState().selectGitScope(ref, "unstaged");
+    useDiffPanelStore.getState().setOrder("file");
+    const line = await changedLine();
+    const pointer = { bubbles: true, composed: true, pointerType: "mouse" } as const;
+    if (width === 1600) line.dispatchEvent(new PointerEvent("pointermove", pointer));
+    else line.click();
+    await expect.element(page.getByRole("button", { name: "Undo", exact: true })).toBeVisible();
+    await saveScreen(`by-file-${width}`);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.element(page.getByText("Undone in total.ts")).toBeVisible();
+    await saveScreen(`by-file-${width}-undone`);
+    expect(server.calls[0]).toMatchObject({
+      method: "undo",
+      input: {
+        order: { sourceKind: "working-tree" },
+        file: {
+          path: FILE,
+          block: {
+            newStart: 13,
+            removed: ["  if (meters < 0) return 0;"],
+            added: ["  if (meters <= 0) return 0;"],
+          },
+        },
+      },
+    });
+    await page.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect.element(page.getByText("Undone in total.ts")).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: `Undo changes in ${FILE}` }).click();
+    await page.getByRole("menuitem", { name: "Undo this file" }).click();
+    await expect.element(page.getByText("Undone in total.ts")).toBeVisible();
+    expect(server.calls.at(-1)).toMatchObject({ method: "undo", input: { file: { path: FILE } } });
+  });
+});
+
 it("reads the changed lines of a patch and tells a swipe from a scroll", () => {
   expect(partRange(PARTS[0]!.patch)).toEqual({
     start: 13,

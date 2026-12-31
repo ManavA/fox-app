@@ -36,6 +36,15 @@ On a phone, swipe sideways or use the arrows. Fox remembers what you looked at. 
 
 With FoxDB, callers and tests come from the code index. Without it, Fox compares names and text and says less.
 
+## Undo a change
+
+In changes against a branch, uncommitted changes and turn changes, you can take back one block, one file or one part:
+
+- Point at a changed block, or tap it, and select **Undo**. A right click offers the same.
+- Select the undo button in a file header for the whole file or one of its blocks.
+
+**Restore** brings the change back. If the file changed at this place since then, Fox writes nothing and says so. Commits and binary files cannot be undone here.
+
 ## Workspace files
 
 Open files from agent file links, the file picker, or the Diff pane to read or edit them (editing over a remote connection requires `filesystem:write`).
