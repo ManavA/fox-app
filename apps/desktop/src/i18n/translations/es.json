@@ -1,4 +1,6 @@
 {
+  "95ef14a49eac3b5d": "¿Quieres que la actividad continúe después de salir?",
+  "6a6826623eeda0bb": "Ver actividad en ejecución",
   "786bd779a6a629ec": "Fox no pudo iniciarse",
   "eb7a98801da6a8d7": "Este directorio de T3 no está disponible",
   "a296e790f9a214aa": ["¿Cambiar a ", ["requestedApp"], "?"],
@@ -39,7 +41,6 @@
   "c93c339797b20921": "Esta vez Fox ejecuta los agentes por sí mismo, así que se detienen al salir. Fox volverá a preguntar cuando salgas.",
   "cc22eec86729f47a": "Un agente está controlando este ordenador",
   "2e089755eaf36638": "Cuando salgas, los agentes ya no podrán controlar este ordenador.",
-  "995c2a0f7cfe2b03": "¿Quieres que los agentes sigan trabajando después de salir?",
   "86022b60f6a54781": "Los agentes y las terminales pueden seguir en segundo plano mientras Fox está cerrado.",
   "38ddb085c22840f7": "Si hay un comando de agente en ejecución, se reinicia cuando el servicio en segundo plano toma el control. Los comandos de terminal en ejecución se detienen.",
   "9db954ff1c0cb4d0": "Fox recuerda tu respuesta. Puedes cambiarla en Ajustes → General.",

@@ -1710,9 +1710,18 @@ it.layer(
         process.onKill = () => process.emitExit({ exitCode: 0, signal: 0 });
         process.emitData("\u001b]133;C;cmdline_url=npm%20test\u0007");
         yield* TestClock.adjust("20 seconds");
+        const [running] = yield* manager.listMetadata;
+        expect(running?.commandStartedAt).toEqual(commandMarks ? expect.any(Number) : undefined);
+        expect(
+          yield* manager.rebootCommand!({
+            threadId: running!.threadId,
+            terminalId: running!.terminalId,
+          }),
+        ).toBe(commandMarks ? "npm test" : null);
         process.emitData("\u001b]133;D;1\u0007");
         yield* Effect.yieldNow;
         const [terminal] = yield* manager.listMetadata;
+        expect(terminal?.commandStartedAt).toBeUndefined();
         expect(terminal?.finishedCommand).toEqual(
           commandMarks
             ? expect.objectContaining({ text: "npm test", exitCode: 1, durationMs: 20_000 })

@@ -1,4 +1,6 @@
 {
+  "95ef14a49eac3b5d": "Kontynuować zadania po zamknięciu aplikacji?",
+  "6a6826623eeda0bb": "Wyświetl uruchomione zadania",
   "786bd779a6a629ec": "Nie udało się uruchomić Fox",
   "eb7a98801da6a8d7": "Ten katalog domowy T3 jest niedostępny",
   "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
@@ -39,7 +41,6 @@
   "c93c339797b20921": "Tym razem Fox sam uruchamia agentów, więc zatrzymają się po zamknięciu. Przy zamykaniu Fox zapyta ponownie.",
   "cc22eec86729f47a": "Agent steruje tym komputerem",
   "2e089755eaf36638": "Po zamknięciu Fox agenci nie będą już mogli sterować tym komputerem.",
-  "995c2a0f7cfe2b03": "Czy agenci mają pracować dalej po zamknięciu?",
   "86022b60f6a54781": "Agenci i terminale mogą działać dalej w tle, gdy Fox jest zamknięty.",
   "38ddb085c22840f7": "Polecenie agenta będące w toku uruchomi się ponownie, gdy zadania przejmie usługa w tle. Trwające polecenia terminala zostaną zatrzymane.",
   "9db954ff1c0cb4d0": "Fox zapamięta odpowiedź. Możesz ją zmienić w Ustawienia → Ogólne.",

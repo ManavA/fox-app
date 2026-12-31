@@ -1,3 +1,4 @@
+import { RunningWorkEntry } from "./desktopBootstrap.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
   FoxAgent,
@@ -891,6 +892,7 @@ export const WS_METHODS = {
   serverSaveModelVendor: "server.saveModelVendor",
   serverCheckDsh: "server.checkDsh",
   serverSaveDsh: "server.saveDsh",
+  serverListRunningWork: "server.listRunningWork",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1660,6 +1662,12 @@ const WsServerSaveDshRpc = Rpc.make(WS_METHODS.serverSaveDsh, {
   payload: SaveDshInput,
   success: SaveDshResult,
   error: Schema.Union([ModelVendorError, EnvironmentAuthorizationError]),
+});
+
+const WsServerListRunningWorkRpc = Rpc.make(WS_METHODS.serverListRunningWork, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(RunningWorkEntry),
+  error: EnvironmentAuthorizationError,
 });
 
 const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
@@ -3649,6 +3657,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerSaveModelVendorRpc,
   WsServerCheckDshRpc,
   WsServerSaveDshRpc,
+  WsServerListRunningWorkRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,

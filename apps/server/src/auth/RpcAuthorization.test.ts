@@ -70,6 +70,32 @@ describe("RPC authorization scopes", () => {
     );
   });
 
+  it.effect("requires access to both chats and terminals before listing running work", () =>
+    Effect.gen(function* () {
+      const tag = WS_METHODS.serverListRunningWork;
+      const group = WsRpcGroup.omit(
+        ...[...WsRpcGroup.requests.keys()].filter(
+          (key): key is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof tag> => key !== tag,
+        ),
+      );
+      const handlers = group.toLayer({ [tag]: () => Effect.succeed([]) });
+      const reader = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(Layer.merge(handlers, RpcAuthorization.layer([AuthOrchestrationReadScope]))),
+      );
+      const denied = yield* reader[tag]({}).pipe(Effect.flip);
+      expect(denied).toMatchObject({ requiredPermission: AuthTerminalReadScope });
+      const authorized = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.merge(
+            handlers,
+            RpcAuthorization.layer([AuthOrchestrationReadScope, AuthTerminalReadScope]),
+          ),
+        ),
+      );
+      expect(yield* authorized[tag]({})).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
   it("separates passive terminal observation from operations that can change a shell", () => {
     for (const method of [
       WS_METHODS.terminalObserve,

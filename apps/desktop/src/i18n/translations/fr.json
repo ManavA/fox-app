@@ -1,4 +1,6 @@
 {
+  "95ef14a49eac3b5d": "Continuer les tâches après avoir quitté l’application ?",
+  "6a6826623eeda0bb": "Voir les tâches en cours",
   "786bd779a6a629ec": "Échec du démarrage de Fox",
   "eb7a98801da6a8d7": "Ce home T3 n’est pas disponible",
   "a296e790f9a214aa": ["Passer à ", ["requestedApp"], " ?"],
@@ -39,7 +41,6 @@
   "c93c339797b20921": "Cette fois, Fox exécute lui-même les agents ; ils s’arrêtent donc quand vous quittez. Fox reposera la question à ce moment-là.",
   "cc22eec86729f47a": "Un agent contrôle cet ordinateur",
   "2e089755eaf36638": "Une fois Fox quitté, les agents ne pourront plus contrôler cet ordinateur.",
-  "995c2a0f7cfe2b03": "Laisser les agents travailler après avoir quitté ?",
   "86022b60f6a54781": "Les agents et les terminaux peuvent continuer en arrière-plan quand Fox est fermé.",
   "38ddb085c22840f7": "Toute commande d’agent en cours redémarre quand le service en arrière-plan prend le relais. Les commandes de terminal en cours s’arrêtent.",
   "9db954ff1c0cb4d0": "Fox retient votre réponse. Vous pouvez la modifier dans Paramètres → Général.",

@@ -394,6 +394,7 @@ export class TerminalManager extends Context.Service<
     ) => Effect.Effect<void, TerminalError>;
     readonly rename: (input: TerminalRenameInput) => Effect.Effect<void, TerminalError>;
     /** Runs or drops the command that a restart cut off. Does nothing once someone has. */
+    readonly rebootCommand?: (input: TerminalSessionInput) => Effect.Effect<string | null>;
     readonly interruptedCommand: (
       input: TerminalInterruptedCommandInput,
     ) => Effect.Effect<void, TerminalError>;
@@ -531,8 +532,8 @@ interface TerminalSessionState {
   updatedAt: string;
   eventSequence: number;
   inputCount: number;
-  cols: number;
   lastInputDevice?: TerminalViewerDevice;
+  cols: number;
   rows: number;
   process: PtyAdapter.PtyProcess | null;
   shell: string | null;
@@ -578,20 +579,20 @@ interface TerminalGrid {
   readonly rows: number;
 }
 
-/** One client connection attached to a terminal, possibly through several streams. */
 interface TerminalViewerDevice {
   readonly id: string;
   readonly name: string;
 }
 
+/** One client connection attached to a terminal, possibly through several streams. */
 interface TerminalViewer {
   streams: number;
   colors?: TerminalColors;
   grid: TerminalGrid | null;
   readonly handheld: boolean;
   readonly pans: boolean;
-  tookOver: boolean;
   readonly device: TerminalViewerDevice | undefined;
+  tookOver: boolean;
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
   behindStreams: number;
@@ -824,6 +825,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
   const status = programStatus(session.programSignals);
   const title = session.nativeTitle ?? session.programSignals.title;
   const program = session.command?.label ?? session.childCommandLabel;
+  const commandStartedAt = session.commandTimer?.running?.startedAt;
   return {
     threadId: session.threadId,
     terminalId: session.terminalId,
@@ -834,6 +836,7 @@ function summary(session: TerminalSessionState): TerminalSummary {
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
     hasRunningSubprocess: hasForegroundWork(session),
+    ...(commandStartedAt === undefined ? {} : { commandStartedAt }),
     ...(session.foregroundPid === null ? {} : { foregroundPid: session.foregroundPid }),
     ...(session.presentation ? { presentation: session.presentation } : {}),
     label: terminalWireLabel(session),
@@ -3227,10 +3230,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     grid: TerminalGrid | null,
     handheld: boolean,
     pans: boolean,
+    device: TerminalViewerDevice | undefined,
   ) => {
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
-    device: TerminalViewerDevice | undefined,
       viewers = new Map();
       terminalViewers.set(sessionKey, viewers);
     }
@@ -3245,10 +3248,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         grid,
         handheld,
         pans,
+        device,
         tookOver: false,
         answersQueries: false,
         behindStreams: 0,
-        device,
       });
     }
   };
@@ -3408,10 +3411,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       return false;
     }
     yield* resizeSession(session.value, process, shared.cols, shared.rows);
+    return true;
   });
 
   const clearKillFiber = Effect.fn("terminal.clearKillFiber")(function* (
-    return true;
     process: PtyAdapter.PtyProcess | null,
   ) {
     if (!process) return;
@@ -4307,9 +4310,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     );
   });
 
-  const requireSession = Effect.fn("terminal.requireSession")(function* (
-    threadId: string,
-    terminalId: string,
   const notifySharing = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
     const listeners = sessionEventListeners.get(toSessionKey(threadId, terminalId));
     if (!listeners?.size) return;
@@ -4327,6 +4327,9 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     }
   });
 
+  const requireSession = Effect.fn("terminal.requireSession")(function* (
+    threadId: string,
+    terminalId: string,
   ): Effect.fn.Return<TerminalSessionState, TerminalSessionLookupError> {
     return yield* Effect.flatMap(getSession(threadId, terminalId), (session) =>
       Effect.fromOption(session, () => new TerminalSessionLookupError({ threadId, terminalId })),
@@ -6363,10 +6366,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     viewer: string,
     grid: TerminalGrid | null,
     handheld: boolean,
+    device: TerminalViewerDevice | undefined,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
     retainViewer(sessionKey, viewer, grid, handheld, input.pansSharedGrid === true, device);
-    device: TerminalViewerDevice | undefined,
     let retained = true;
     return () => {
       if (!retained) return;
@@ -6386,9 +6389,6 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     };
   };
 
-  const attachStream: TerminalManager["Service"]["attachStream"] = (
-    input,
-    listener,
   const withSharing =
     (
       input: TerminalObserveInput,
@@ -6409,13 +6409,16 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           )
         : listener(event);
 
+  const attachStream: TerminalManager["Service"]["attachStream"] = (
+    input,
+    listener,
     registerCleanup,
     viewerId,
     handheld = false,
+    device,
   ) => {
     const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
     let detach = () => {};
-    device,
     const initial = Effect.suspend(() => {
       detach = retainViewerOnce(
         input,
@@ -6424,12 +6427,12 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           ? { cols: input.cols, rows: input.rows }
           : null,
         handheld,
-      );
-    });
         device,
       );
       return Effect.andThen(showColors(input, viewer), openOrAttachForStream(input)).pipe(
         Effect.tap(() => (device ? notifySharing(input.threadId, input.terminalId) : Effect.void)),
+      );
+    });
     return streamSession(
       input,
       initial,
@@ -6493,10 +6496,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     input,
     viewerId,
     handheld = false,
+    device,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
     let behind = false;
-    device,
     let ended = false;
     const setBehind = (value: boolean) => {
       if (ended || behind === value) return;
@@ -6981,10 +6984,10 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       viewerId === undefined ? undefined : terminalViewers.get(sessionKey)?.get(viewerId);
     yield* showColors(input, viewerId);
     if (viewer) {
+      const changed = viewer.grid?.cols !== input.cols || viewer.grid.rows !== input.rows;
       viewer.grid = { cols: input.cols, rows: input.rows };
       if (input.takeOver) {
         for (const other of terminalViewers.get(sessionKey)!.values()) other.tookOver = false;
-      const changed = viewer.grid?.cols !== input.cols || viewer.grid.rows !== input.rows;
         viewer.tookOver = true;
       }
       const resized = yield* applySharedGrid(input.threadId, input.terminalId);
@@ -7097,6 +7100,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         enqueueMetadataChange({ type: "changed", threadId, terminalId });
       }),
     );
+
+  const rebootCommand = Effect.fn("terminal.rebootCommand")(function* (
+    input: TerminalSessionInput,
+  ) {
+    const session = Option.getOrNull(yield* getSession(input.threadId, input.terminalId));
+    return (
+      session?.commandTimer?.running?.repeatable ?? session?.position.interruptedCommand ?? null
+    );
+  });
 
   const interruptedCommand: TerminalManager["Service"]["interruptedCommand"] = Effect.fn(
     "terminal.interruptedCommand",
@@ -7553,6 +7565,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     clear,
     present,
     rename,
+    rebootCommand,
     interruptedCommand,
     idleShells,
     close,

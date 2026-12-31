@@ -578,6 +578,7 @@ export const TerminalSummary = Schema.Struct({
   exitCode: Schema.NullOr(Schema.Int),
   exitSignal: Schema.NullOr(Schema.Int),
   hasRunningSubprocess: Schema.Boolean,
+  commandStartedAt: Schema.optionalKey(Schema.Finite),
   foregroundPid: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
   presentation: Schema.optionalKey(TerminalPresentation),
   label: Schema.String.check(Schema.isMaxLength(128)),
@@ -683,7 +684,6 @@ const TerminalRestartedEvent = Schema.Struct({
   snapshot: TerminalSessionSnapshot,
 });
 
-const TerminalActivityEvent = Schema.Struct({
 export const TerminalSharing = Schema.Struct({
   lastInputDevice: Schema.NullOr(Schema.String.check(Schema.isMaxLength(128))),
   followingSize: Schema.Boolean,
@@ -692,10 +692,11 @@ export type TerminalSharing = typeof TerminalSharing.Type;
 
 const terminalSharingField = Schema.optional(Schema.NullOr(TerminalSharing));
 
+const TerminalActivityEvent = Schema.Struct({
   ...TerminalEventBaseSchema.fields,
   type: Schema.Literal("activity"),
-  hasRunningSubprocess: Schema.Boolean,
   sharing: terminalSharingField,
+  hasRunningSubprocess: Schema.Boolean,
   label: Schema.String.check(Schema.isMaxLength(128)),
   // Shared PTY grid changes ride on activity because older clients reject unknown event types.
   cols: Schema.optional(TerminalColsSchema),
@@ -717,8 +718,8 @@ export type TerminalEvent = typeof TerminalEvent.Type;
 const TerminalAttachSnapshotEvent = Schema.Struct({
   type: Schema.Literal("snapshot"),
   snapshot: TerminalSessionSnapshot,
-});
   sharing: terminalSharingField,
+});
 
 export const TerminalAttachStreamEvent = Schema.Union([
   TerminalAttachSnapshotEvent,

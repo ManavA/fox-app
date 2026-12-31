@@ -305,6 +305,7 @@ import * as ProviderMaintenanceRunner from "./provider/providerMaintenanceRunner
 import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as IdleSwitch from "./background/IdleSwitch.ts";
+import * as RunningWork from "./background/RunningWork.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -3591,13 +3592,13 @@ export const layerTerminalWsRpc = (currentSession: EnvironmentAuth.Authenticated
       const random = yield* SecureRandom.SecureRandom;
       // RPC client ids are only unique within one socket; terminals share viewers across sockets.
       const terminalViewerPrefix = yield* random.uuidV4();
-      const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
-        `${terminalViewerPrefix}:${metadata.client.id}`;
       const handheld =
         currentSession.deviceType === "mobile" || currentSession.deviceType === "tablet";
       const device = currentSession.deviceName
         ? { id: currentSession.sessionId, name: currentSession.deviceName }
         : undefined;
+      const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
+        `${terminalViewerPrefix}:${metadata.client.id}`;
       const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(
         threadManagement.getThreadShell,
       );
@@ -4149,6 +4150,8 @@ const layerWsRpc = (
         });
 
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.serverListRunningWork]: () => RunningWork.listEntries,
+
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
           [WS_METHODS.foxRadar]: fox.radar,

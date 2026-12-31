@@ -16,6 +16,8 @@ If you leave the choice open, Fox asks on your first quit. **Keep working** leav
 - After you install a newer Fox, or change how other devices reach this computer, Fox restarts the service once no agent or terminal is running. **Settings → About** shows what it waits for, with **Update now** to stop that and restart at once.
 - If the service cannot start, Fox says why, runs its own server and asks again when you quit.
 
+Open **Running in the background** at the bottom of the sidebar or from the quit dialog. You can open or stop work on this computer and connected computers. If a computer is unavailable, try again when it reconnects.
+
 ## Manage the service
 
 Install the `fox-app` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
