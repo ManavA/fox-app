@@ -3098,6 +3098,8 @@
   "c1e4d0d571c1217a": ["Cloud-Verknüpfungsstatus der Umgebung konnte nicht gelesen werden: ", ["detail"]],
   "c3190af064a382a4": "Vom Benutzer gestoppt",
   "0d152217ba893473": "Vom Anbieter gestoppt",
+  "cd1c54d3084e6b9d": "Ein Update hat diesen Durchlauf beendet und seine Anfrage geschlossen. Der Agent kann erneut fragen, wenn der Chat weitergeht.",
+  "e45ee1ba6b876665": "Ein Update hat diesen Durchlauf beendet. Die Frage bleibt offen: Deine Antwort startet den nächsten Durchlauf.",
   "f8f6f073d678ce29": "Checkpoint übersprungen: über 256 MB neue Daten in einem Projektordner. Seine Änderungen aus diesem Turn können nicht als Diff angezeigt werden, und beim Zurückspulen wird er möglicherweise nicht wiederhergestellt. Füge große Build- oder Cache-Ordner zu .gitignore hinzu, damit wieder Checkpoints gespeichert werden.",
   "9485822e461ac159": "Fox wurde neu gestartet und hat weitergemacht.",
   "f1de537c2e056822": "Fox wurde neu gestartet und hat Hintergrundarbeit gestoppt",

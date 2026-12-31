@@ -7989,6 +7989,8 @@
   "912e399e7987bff4": "You've reached the profile limit. Delete a profile or import into an existing one.",
   "912fdb97fe4427d7": "Cancel speech generation",
   "89131d474e939510": "Fox restarted while this was running.",
+  "cd1c54d3084e6b9d": "An update ended this turn and closed its request. The agent can ask again when the chat goes on.",
+  "e45ee1ba6b876665": "An update ended this turn. Its question stays open: your answer starts the next turn.",
   "ef7cfc119cc3be58": "Add the attachments again.",
   "de5dd95927ea9cdb": "Send again",
   "9133aab202ae40be": ["Model: ", ["model"]],

@@ -8243,6 +8243,8 @@
   "912e399e7987bff4": "Vous avez atteint la limite de profils. Supprimez un profil ou importez dans un profil existant.",
   "912fdb97fe4427d7": "Annuler la génération vocale",
   "89131d474e939510": "Fox a redémarré pendant que ceci était en cours.",
+  "cd1c54d3084e6b9d": "Une mise à jour a mis fin à ce tour et fermé sa demande. L’agent pourra redemander quand le chat reprendra.",
+  "e45ee1ba6b876665": "Une mise à jour a mis fin à ce tour. Sa question reste ouverte : votre réponse lance le tour suivant.",
   "ef7cfc119cc3be58": "Ajoutez à nouveau les pièces jointes.",
   "de5dd95927ea9cdb": "Renvoyer",
   "9133aab202ae40be": ["Modèle : ", ["model"]],

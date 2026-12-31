@@ -8133,6 +8133,8 @@
   "912e399e7987bff4": "Du har nått gränsen för profiler. Ta bort en profil eller importera till en befintlig.",
   "912fdb97fe4427d7": "Avbryt talgenereringen",
   "89131d474e939510": "Fox startade om medan det här kördes.",
+  "cd1c54d3084e6b9d": "En uppdatering avslutade den här turen och stängde dess begäran. Agenten kan fråga igen när chatten fortsätter.",
+  "e45ee1ba6b876665": "En uppdatering avslutade den här turen. Frågan är fortfarande öppen: ditt svar startar nästa tur.",
   "ef7cfc119cc3be58": "Lägg till bilagorna igen.",
   "de5dd95927ea9cdb": "Skicka igen",
   "9133aab202ae40be": ["Modell: ", ["model"]],

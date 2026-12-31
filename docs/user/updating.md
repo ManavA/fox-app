@@ -10,7 +10,7 @@ When an update is offered, use **In 1 hour** or **Tonight** to give yourself mor
 
 An automatic install never ends a running agent turn, an agent's command or a browser recording. During the first day it also waits for terminals in use. If the countdown ends while agents work, Fox takes the first gap between turns: new turns wait in their queues, a one minute countdown runs, and the turns start again after the update. The notice and About say what it waits for, such as "Waits for: Fix login, working for 40 min".
 
-After the day, these no longer hold an update back: an open terminal, a dev server, a watcher, a chat that waits for your answer, and a paused queue. The update stops programs in terminals. A chat that waited for your answer has to ask again; a message queued behind it waits until you resume it.
+After the day, these no longer hold an update back: an open terminal, a dev server, a watcher, a chat that waits for your answer, and a paused queue. The update stops programs in terminals. A question that waited for you stays open, and your answer starts the next turn. A request for approval is closed, and the agent can ask again when the chat goes on. The chat says so. A message queued behind either waits until you resume it.
 
 You can still read your chats when Fox is offline. On systems where a package manager owns Fox, install the update through that package manager.
 
