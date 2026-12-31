@@ -9,6 +9,8 @@ import FoxKit
   var failure: ChangesBar.Failure?
   var visible = false
   var sending = false
+  /// The last comments that went to the agent, kept at their lines so each one can be checked.
+  var sent = [Attachment]()
   /// The folder of the project when this chat works in a copy of it.
   var projectFolder: String?
 
@@ -212,6 +214,24 @@ extension Inspector {
     }
   }
 
+  /// Puts one file back to the last commit, at once. The bar offers to bring it back.
+  func discard(_ path: String) {
+    guard changesScope == .uncommitted, let checkout = checkoutStatus, let lander = remote as? any GitLander else { return }
+    let old = inlineDiff.patches[path]?.components(separatedBy: "\n").first { $0.hasPrefix("rename from ") }
+      .map { String($0.dropFirst("rename from ".count)) }
+    let root = cwd, branch = checkout.refName ?? ""
+    let name = (path as NSString).lastPathComponent
+    start(text("Discarding %@…", name), stops: false, keeps: true) { panel in
+      let gone = try await lander.discard([path] + (old.map { [$0] } ?? []), cwd: root, branch: branch)
+      return .init(text: panel.text("Discarded %@", name), undo: { [weak panel] in
+        panel?.start(NativeStrings.text("Undoing…"), stops: false, keeps: true) { panel in
+          try await lander.undoDiscard(gone, cwd: root, branch: branch)
+          return .init(text: panel.text("%@ is back", name))
+        }
+      })
+    }
+  }
+
   private func ask(_ git: GitStep, _ checkout: Checkout) {
     let branch = checkout.refName ?? ""
     let back = { [weak self] in
@@ -274,7 +294,7 @@ extension Inspector {
     return .init(text: NativeStrings.text("Nothing had to change"))
   }
 
-  private func start(_ title: String, stops: Bool = true, _ work: @escaping (Inspector) async throws -> Landed) {
+  private func start(_ title: String, stops: Bool = true, keeps: Bool = false, _ work: @escaping (Inspector) async throws -> Landed) {
     guard landingState.task == nil else { return }
     landingState.fade?.cancel()
     landingState.fade = nil
@@ -296,8 +316,8 @@ extension Inspector {
       }
       landingState.task = nil
       if let landed {
-        bar.message = nil
-        inlineDiff.excluded = []
+        bar.message = keeps ? message : nil
+        if !keeps { inlineDiff.excluded = [] }
         celebrate(landed)
       } else {
         bar.message = message
@@ -325,16 +345,27 @@ extension Inspector {
     guard let failure = error as? GitFailure else {
       return .init(short: error.localizedDescription, full: error.localizedDescription, help: nil)
     }
+    if failure.conflict {
+      let names = failure.message.components(separatedBy: "\n")
+      let lead = NativeStrings.text("Nothing was changed. Both sides edited:")
+      return conflictFailure(lead + " " + names.joined(separator: ", "), names)
+    }
     let lead = failure.hook.map { text("The %@ hook stopped this.", $0) } ?? failure.message
     let tail = failure.output.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     let full = ([lead] + (failure.hook == nil ? [] : [failure.message]) + failure.output).joined(separator: "\n")
-    let conflict = failure.conflict
-    let words = conflict ? "Let the agent resolve it" : "Ask the agent to fix it"
-    let request = NativeStrings.text(conflict
-      ? "Adding this folder copy to the project would conflict. Merge the branch of the project into this copy and resolve the conflicts:"
-      : "Git refused this step. Fix the cause:") + "\n\n```\n" + String(full.suffix(6_000)) + "\n```"
     return .init(short: ([lead] + tail.suffix(2)).joined(separator: "\n"), full: full,
-      help: .init(title: NativeStrings.text(words)) { [weak self] in self?.askAgent(request) })
+      help: agentHelp("Ask the agent to fix it", "Git refused this step. Fix the cause:", String(full.suffix(6_000))))
+  }
+
+  private func conflictFailure(_ words: String, _ names: [String]) -> ChangesBar.Failure {
+    .init(short: words, full: words, help: agentHelp("Let the agent resolve it",
+      "Adding this folder copy to the project would conflict. Merge the branch of the project into this copy and resolve the conflicts:",
+      names.joined(separator: "\n")))
+  }
+
+  private func agentHelp(_ title: String, _ opening: String, _ quote: String) -> ChangesBar.Choice {
+    let request = NativeStrings.text(opening) + "\n\n```\n" + quote + "\n```"
+    return .init(title: NativeStrings.text(title)) { [weak self] in self?.askAgent(request) }
   }
 
   /// Puts the request into the composer. The person reads it and sends it.
@@ -384,6 +415,7 @@ extension Inspector {
         workspace.changed?()
         guard let self else { return }
         landingState.sending = false
+        landingState.sent = comments
         inlineDiff.needsLayout = true
         let count = comments.count
         celebrate(.init(text: queue ? NativeStrings.text("Sent. The agent reads it after this step.")

@@ -865,6 +865,19 @@ export const PullRequestFilesViewedResult = Schema.Struct({
 });
 export type PullRequestFilesViewedResult = typeof PullRequestFilesViewedResult.Type;
 
+export const PullRequestCheckLogInput = Schema.Struct({
+  ...PullRequestRef.fields,
+  check: TrimmedNonEmptyString,
+});
+export type PullRequestCheckLogInput = typeof PullRequestCheckLogInput.Type;
+
+/** The end of a failed check's log. `detail` says why there is none. */
+export const PullRequestCheckLogResult = Schema.Struct({
+  log: Schema.NullOr(Schema.String),
+  detail: Schema.NullOr(Schema.String),
+});
+export type PullRequestCheckLogResult = typeof PullRequestCheckLogResult.Type;
+
 const PullRequestLineCount = Schema.Struct({
   additions: NonNegativeInt,
   deletions: NonNegativeInt,

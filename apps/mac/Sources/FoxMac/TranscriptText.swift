@@ -318,7 +318,7 @@ extension TranscriptFileLink {
 
 extension Workspace {
   func transcriptFileMenu(
-    _ file: TranscriptFileLink, root: String?, changed: Bool, write: @escaping @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
+    _ file: TranscriptFileLink, root: String?, changed: Bool, run: String? = nil, write: @escaping @MainActor (NSPasteboardItem) -> Bool = MessageRow.writeClipboard
   ) -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
@@ -335,8 +335,7 @@ extension Workspace {
     }
     if canReadWorkspaceFiles && changed {
       menu.chatAction("Open diff") { [weak self] in
-        self?.inspectChanges()
-        self?.inspector?.selectedPath = path
+        self?.openDiff(run: run, path: path)
       }
     }
     if canReadWorkspaceFiles, let root, let reader = server as? any ProjectFilesReader,

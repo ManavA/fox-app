@@ -294,6 +294,10 @@ final class Workspace: Surface {
   var changeCounts = [String: Int]()
   /// The lines beside the message box, from the same answer as the count on the Changes button.
   private(set) var changeLines = [String: BranchChanges]()
+  /// The title bar has no room for the count of changes, so the message row says it.
+  var countsInMessageRow = false {
+    didSet { if countsInMessageRow != oldValue { drafts.values.forEach { $0.visible?.needsLayout = true } } }
+  }
 
   func keepChangeLines(_ changes: BranchChanges?, for chat: String) {
     guard changeLines[chat] != changes else { return }
@@ -2190,6 +2194,7 @@ final class Workspace: Surface {
     let visibleActions = actions.filter { $0.1 > 0 }
     let wideActions = tabBudget + projectWidth + splitWidth
       + visibleActions.reduce(0) { $0 + $1.1 + Measures.toolbarGap } + 32 <= available
+    countsInMessageRow = changesFit && !wideActions
     let iconWidth = Measures.chromeControl
     let foldActions = !wideActions && tabBudget + projectWidth
       + CGFloat(visibleActions.count + (splitWidth > 0 ? 1 : 0)) * (iconWidth + Measures.toolbarGap) + 32 > available

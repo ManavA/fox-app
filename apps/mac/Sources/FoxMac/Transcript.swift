@@ -1267,8 +1267,7 @@ final class Transcript: OverlayScroll {
           row.clipboardWriter = clipboardWriter
           row.terminalTranscript = terminalView
           row.openDiff = { [weak self] path in
-            guard let workspace = self?.conversation?.workspace else { return }
-            workspace.inspectChanges(turn: item.runID, path: path)
+            self?.conversation?.workspace?.openDiff(run: item.runID, path: path)
           }
           row.openStep = { [weak self] step in self?.showStep(step) }
           if case .questions = item.detail, questionDrafts[id] == nil {
@@ -1298,7 +1297,7 @@ final class Transcript: OverlayScroll {
             guard let self, let workspace = conversation?.workspace else { return nil }
             let relative = file.workspaceRelative(to: root)
             let changed = conversation?.checkoutStatus?.workingTree.files.contains { $0.path == relative } == true
-            return workspace.transcriptFileMenu(file, root: root, changed: changed)
+            return workspace.transcriptFileMenu(file, root: root, changed: changed, run: item.runID)
           }
           let menu = NSMenu()
           if item.role == .user || item.role == .assistant {
