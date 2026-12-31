@@ -51,6 +51,21 @@ pub fn run() {
     };
     let mut session = Session::new(backend, own, cancel.flag.clone());
     protocol::ready();
+    #[cfg(feature = "rehearse")]
+    {
+        let mut recorder = crate::rehearse::recorder(&session);
+        while let Ok(request) = requests.recv() {
+            if request.method == "record_play" {
+                let played = crate::rehearse::play(&mut session, &mut recorder, &request);
+                protocol::answer_with(&request, played);
+            } else if !protocol::answer_recorder(&mut recorder, &request) {
+                protocol::answer(&mut session, &cancel, request);
+            }
+            protocol::recorded(recorder.take());
+        }
+        session.release();
+    }
+    #[cfg(not(feature = "rehearse"))]
     protocol::serve(&mut session, &cancel, &requests);
 }
 

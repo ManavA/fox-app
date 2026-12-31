@@ -15,7 +15,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+mod map;
 mod repeat;
+pub use map::MapInput;
 
 pub const MAX_STEPS: usize = 50;
 const MAX_EDGE: usize = 1_280;
