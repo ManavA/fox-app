@@ -3133,6 +3133,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           ),
         );
         const unmanaged = Effect.map(requirements, (found) => found === null);
+        const mayWriteSupervised = Effect.map(
+          requirements,
+          (found) =>
+            found !== undefined &&
+            (found?.allowedSandboxModes == null ||
+              found.allowedSandboxModes.includes("workspace-write")),
+        );
         const stateProtection = yield* Effect.cached(
           Effect.gen(function* () {
             yield* ensureInitialized;
@@ -3143,19 +3150,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             });
             // Codex's Windows sandbox is not proven to hold these rules, and an administrator can
             // allow only certain profiles or modes. Those keep Codex's own modes.
-            const found = yield* requirements;
+            const found =
+              supportsThreadProfiles && (yield* HostProcess.Platform) !== "win32"
+                ? yield* requirements
+                : undefined;
             const hasProfiles =
-              supportsThreadProfiles &&
-              (yield* HostProcess.Platform) !== "win32" &&
               found !== undefined &&
               found?.allowedPermissionProfiles == null &&
               found?.allowedSandboxModes == null;
             return {
               hasProfiles,
-              mayWriteSupervised:
-                found !== undefined &&
-                (found?.allowedSandboxModes == null ||
-                  found.allowedSandboxModes.includes("workspace-write")),
               canWriteIn: (folders: ReadonlyArray<string>) =>
                 protection.canWriteIn(folders, hasProfiles && guardsInsideWritable),
               config: hasProfiles ? protection.config : undefined,
@@ -10011,7 +10015,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }).pipe(withAppServerDeadline("thread/resume"));
             }
             yield* noteOwnComputerControl(loadedConfig.get(threadId)?.computerUseOff === false);
-            const { hasProfiles, mayWriteSupervised, canWriteIn } = yield* stateProtection;
+            const { hasProfiles, canWriteIn } = yield* stateProtection;
             const { cwd, workspace } = turnInput.runtimePolicy;
             const canWrite = yield* canWriteIn([
               ...(cwd === null ? [] : [cwd]),
@@ -10026,7 +10030,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               readOnlyForState.delete(threadId);
             } else if (!readOnlyForState.has(threadId)) readOnlyForState.set(threadId, "untold");
             const turnStartParams = yield* buildCodexTurnStartParams({
-              stateAccess: { hasProfiles, mayWriteSupervised, canWrite },
+              stateAccess: {
+                hasProfiles,
+                mayWriteSupervised:
+                  writesAfterApproval(turnInput.runtimePolicy) && (yield* mayWriteSupervised),
+                canWrite,
+              },
               cyberAccess: codexCyberAccess(models, turnInput.modelSelection.model),
               models,
               nativeThreadId: threadId,
