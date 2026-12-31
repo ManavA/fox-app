@@ -390,7 +390,6 @@ extension NativeThemeTests {
       check("transcript link", s.accent, s.canvas)
       check("approval command", s.approvalCodeInk, s.approvalCodeSurface)
       check("code label", s.codeMuted, s.codeBackground)
-      check("code header", s.codeMuted, s.codeHeader)
       check("code button hover", s.codeMuted, s.hover, 3)
       check("code button pressed", s.codeMuted, s.pressed, 3)
       for background in [s.codeBackground, s.canvas, s.panel] {
@@ -506,7 +505,8 @@ extension NativeThemeTests {
       #expect(block.width(for: .border, edge: .minX) == 0)
       #expect(block.width(for: .border, edge: .maxX) == 0)
       #expect(block.width(for: .border, edge: .minY) == 0)
-      #expect(block.width(for: .border, edge: .maxY) == 1 / scale)
+      let last = (block as? NSTextTableBlock)?.startingRow == 1
+      #expect(block.width(for: .border, edge: .maxY) == (last ? 0 : 1 / scale))
     }
     let firstCell = (value.string as NSString).range(of: "Call")
     let paragraph = try #require(
@@ -594,9 +594,9 @@ extension NativeThemeTests {
         proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {}, failure: nil,
         toggle: {}, respond: { _ in })
       let bubble = row.subviews[0].frame
-      #expect(bubble.minX == Measures.chatInset(for: width))
-      let cap = width - 2 * Measures.chatInset(for: width)
-      #expect(short ? bubble.width < 140 : bubble.width == cap)
+      let column = width - 2 * Measures.chatInset(for: width)
+      #expect(bubble.maxX == Measures.chatInset(for: width) + column)
+      #expect(short ? bubble.width < 140 : bubble.width == floor(column * 0.75))
     }
   }
 }

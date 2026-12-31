@@ -16,6 +16,8 @@ extension Workspace {
       if let name = shell.chats.first(where: { $0.id == chat })?.title, !name.isEmpty {
         panel.titleLabel.stringValue = title + " for " + name
       }
+      if title == "FoxDB" { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
+      if title == "Subagents" { panel.titleLabel.stringValue = NativeStrings.text("Helpers") }
       motion.begin()
       defer { motion.end() }
       overlayInspector = panel
@@ -25,6 +27,7 @@ extension Workspace {
     }
     let pane = Pane.dock(surface, chat)
     let panel = Inspector(surface.rawValue, chat, remote, self)
+    if surface == .ready { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
     panel.dockPane = pane
     pendingInspector = panel
     if restoringInspector == nil {
@@ -61,6 +64,13 @@ extension Workspace {
     guard (rootWorkspace.p.diffLayout ?? .stacked) != layout else { return }
     let settings = root?.preferences?.contentView as? Settings ?? Settings(rootWorkspace)
     settings.change { $0.diffLayout = layout }
+  }
+
+  func openDiff(run: String?, path: String) {
+    if let run { inspectChanges(run: run, path: path) } else {
+      inspectChanges()
+      inspector?.selectedPath = path
+    }
   }
 
   /// Opens the changes of the turn that made them, with the file at the top.
@@ -155,6 +165,8 @@ final class Inspector: Surface {
   #endif
   var loadTask, previewTask: Task<Void, Never>?
   var busy = false
+  var memorySearch: Task<Void, Never>?
+  var moreMemory: (() -> Void)?
   var subagentRoster: [Chat]?
   var subagentGroups = [WorkGroups.Group]()
   var subagentTask, subagentClock: Task<Void, Never>?
@@ -242,11 +254,14 @@ final class Inspector: Surface {
     if title == "Changes" { connectChanges(); connectLanding() }
     close.run = { [weak self] in self?.dismiss() }
     refresh.run = { [weak self] in self?.reload() }
-    paint(s.panel, 0, s.line)
+    paint(s.panel, 0, s.softLine)
     list.documentView = doc
     list.drawsBackground = false
     list.hasVerticalScroller = true
     controls.spacing = 6
+    list.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(listScrolled),
+      name: NSView.boundsDidChangeNotification, object: list.contentView)
     let text = detail.documentView as? NSTextView
     text?.isEditable = false
     text?.backgroundColor = s.canvas
@@ -271,7 +286,7 @@ final class Inspector: Surface {
     if wrapChanged {
       for scroll in [detail, oldDetail] { scroll.setWordWrap(style.wordWrap) }
     }
-    paint(s.panel, 0, s.line)
+    paint(s.panel, 0, s.softLine)
     titleLabel.textColor = s.text
     titleLabel.font = s.font(-2, .medium)
     inlineDiff.style = s
@@ -326,6 +341,7 @@ final class Inspector: Surface {
       }
     }
   }
+  @objc private func listScrolled() { loadMoreMemory() }
   @objc private func syncDiffScroll(_ notification: Notification) {
     guard showsSplitPatch, !syncingDiff, let source = notification.object as? NSClipView else { return }
     let target = source === oldDetail.contentView ? detail : oldDetail
@@ -378,6 +394,7 @@ final class Inspector: Surface {
   func reset() {
     patchRevision += 1
     revision += 1
+    moreMemory = nil
     doc.subviews = []
     inlineTasks.values.forEach { $0.cancel() }
     inlineTasks.removeAll()

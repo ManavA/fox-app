@@ -343,6 +343,38 @@ import Testing
     #expect(panel.changesScope == .uncommitted && panel.selectedPath == "src/map.ts")
   }
 
+  @Test(arguments: [false, true]) func openDiffInTheChatShowsTheTurnOfItsRow(_ fromLink: Bool) async throws {
+    let server = LandingServer(Self.samples)
+    let (app, panel) = try await Self.open(server)
+    defer { app.main.close() }
+    func turn(_ n: Int) -> ReviewCheckpoint { .init(appRunOrdinal: n, status: "completed", runId: "run-\(n)") }
+    server.turns = [turn(5), turn(4)]
+    server.turnPatches = [4: .init(diff: "diff --git a/src/map.ts b/src/map.ts\n--- a/src/map.ts\n+++ b/src/map.ts\n@@ -1 +1 @@\n-one\n+four\n", repositories: nil)]
+    let chat = try #require(app.workspace.primary)
+    let edit = ChatMessage(id: "edit", role: .diff, text: "src/map.ts", createdAt: .now, runID: "run-4", state: .completed,
+      detail: .diff(path: "src/map.ts", patch: "@@ -1 +1 @@\n-one\n+four"))
+    chat.transcript.accept(.snapshot([LookFixture.user("ask", "Edit the map", at: 0, run: "run-4"), edit]))
+    chat.transcript.setChatDetail(.everything)
+    app.workspace.layoutSubtreeIfNeeded()
+    var rows = lookViews(chat.transcript).compactMap { $0 as? MessageRow }
+    rows.sort { $0.frame.minY < $1.frame.minY }
+    let openDiff = rows.last?.openDiff
+    if fromLink {
+      let link = try #require(TranscriptFileLink("src/map.ts"))
+      let menu = app.workspace.transcriptFileMenu(link, root: "/sample/project", changed: true, run: "run-4")
+      let index = menu.indexOfItem(withTitle: "Open diff")
+      try #require(index >= 0)
+      menu.performActionForItem(at: index)
+    } else {
+      try #require(openDiff != nil)
+      openDiff?("src/map.ts")
+    }
+    await panel.forceLoadScope?.value
+    await panel.previewTask?.value
+    #expect(panel.changesScope == .turn && panel.selectedTurn == 4 && panel.selectedPath == "src/map.ts")
+    #expect(panel.inlineDiff.files.map(\.path) == ["src/map.ts"])
+  }
+
   @Test func theFieldIsNeverCrushed() {
     let bar = ChangesBar(Style(Preferences(), offscreen: true))
     bar.hasMore = true

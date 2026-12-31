@@ -23,6 +23,7 @@ extension Workspace {
 
   func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
     guard !operations.isEmpty else { return }
+    hideMoveNotice(atOnce: true)
     sidebarUndoExpiry?.cancel()
     let earlier = sidebarUndo.map { $0.kind == kind ? $0.operations : [] } ?? []
     sidebarUndo = SidebarUndo(kind: kind, operations: earlier + operations)
@@ -169,13 +170,8 @@ extension Workspace {
   ) {
     guard !chats.isEmpty else { return }
     if action == "Copy link" {
-      guard let environment = facts(for: chats[0].id).serverInfo?.environmentID, !environment.isEmpty else {
-        report("Chat link unavailable")
-        return
-      }
-      let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-      let segments = [environment, ComputerID.local(chats[0].id)].compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
-      if segments.count == 2 { SourceList.copy("https://app.t3.codes/threads/" + segments.joined(separator: "/")) }
+      guard let link = chatLink(chats[0]) else { return }
+      SourceList.copy(link)
       return
     }
     if let offline = chats.first(where: { !facts(for: $0.id).connected }) {
@@ -385,6 +381,11 @@ extension Workspace {
     menu.appearance = appearance
     menu.chatAction("Open tabs") { [weak self] in self?.openSidebarProjectTabs(project) }
     menu.chatAction("New chat", enabled: mayOperate(project.id)) { [weak self] in self?.newChat(project.id) }
+    menu.chatAction(NativeStrings.text("Open terminal"), enabled: mayOperate(project.id)
+      && facts(for: project.id).permissions.contains("terminal:operate")) { [weak self] in self?.openProjectTerminal(project) }
+    if facts(for: project.id).destination?.local != false, ComputerID.computer(project.id) == nil {
+      menu.chatAction(NativeStrings.text("Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: project.path)]) }
+    }
     menu.chatAction("Copy path") { SourceList.copy(project.path) }
     if sidebarProjectPin != nil {
       let pin = project.pinnedAt == nil
@@ -398,7 +399,31 @@ extension Workspace {
       self?.showSidebarProjectSettings(project)
     }
     menu.items.last?.image = s.symbol("gearshape")
+    if projectChange(project) != nil {
+      menu.addItem(.separator())
+      menu.chatAction(NativeStrings.text("Remove from the list"), enabled: mayOperate(project.id)) { [weak self] in self?.removeFromList(project) }
+      menu.items.last?.toolTip = NativeStrings.text("Chats and files stay. Add the folder again to bring it back.")
+    }
     return menu
+  }
+
+  private func projectChange(_ project: Project) -> (([String: JSONValue]) async throws -> Void)? {
+    if let sidebarProjectChange { return sidebarProjectChange }
+    guard let remote = server(for: project.id) as? RemoteServer else { return nil }
+    return { try await remote.changeProject($0) }
+  }
+
+  /// Hides the project. Its chats and its folder stay.
+  func removeFromList(_ project: Project) {
+    guard let change = projectChange(project) else { return }
+    runSidebarRequest {
+      try await change(ProjectSettingsValues.command("project.update", project: ComputerID.local(project.id), fields: ["archived": .bool(true)]))
+    }
+  }
+
+  private func openProjectTerminal(_ project: Project) {
+    closePage(focusing: false)
+    launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil)
   }
 
   private func showSidebarProjectSettings(_ project: Project) {

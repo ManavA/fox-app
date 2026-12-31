@@ -594,8 +594,9 @@ import Testing
   let shelf = try #require(sidebar.tableView(sidebar.table, viewFor: nil, row: settledIndex))
   try #require(shelf.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
 
-  func expectSections(_ sections: [(String, [String])]) throws {
-    #expect(sidebar.entries.filter { $0.chat == nil && $0.helpersOf == nil }.map(\.name) == sections.map { $0.0 })
+  func expectSections(_ sections: [(String, [String])], beforeSettled: [String] = ["Projects", "Empty"]) throws {
+    let names = sections.dropLast().map { $0.0 } + beforeSettled + ["Settled"]
+    #expect(sidebar.entries.filter { $0.chat == nil && $0.helpersOf == nil }.map(\.name) == names)
     for (name, ids) in sections {
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
@@ -615,7 +616,7 @@ import Testing
   preferences.boringSidebarEnabled = true
   sidebar.s = Style(preferences)
   sidebar.update(shell.state, nil)
-  try expectSections([("Project", ["pin", "wait"]), ("Empty", []), ("Settled", ["done"])])
+  try expectSections([("Project", ["pin", "wait"]), ("Empty", []), ("Settled", ["done"])], beforeSettled: ["New chat"])
   let removed = Data(
     #"""
     {"kind":"thread.removed","sequence":2,"location":"active","threadId":"pin"}
@@ -652,7 +653,7 @@ import Testing
   ]
   sidebar.update(flat, nil)
   #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) ==
-    ["Pinned", "Needs you", "Done", "Working", "Idle", "Notes", "Snoozed", "Settled"])
+    ["Pinned", "Needs you", "Done", "Working", "Idle", "Notes", "Projects", "Empty", "Snoozed", "Settled"])
   let groupIndex = try #require(sidebar.entries.firstIndex { $0.group?.id == "named" })
   let groupRow = try #require(sidebar.tableView(sidebar.table, viewFor: nil, row: groupIndex))
   try #require(groupRow.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
@@ -712,7 +713,7 @@ import Testing
     #expect(item.activityMetadata.duration == "2s")
     item.duration = 65
     #expect(item.activityMetadata.duration == "1m 5s")
-    #expect(item.activityMetadata.exit == "exit 0")
+    #expect(item.activityMetadata.exit == nil)
     item.isCommand = true
     item.state = .failed
     #expect(item.activityTitle.verb == "Command failed")
@@ -987,7 +988,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     _ = w.route(event)
     #expect(w.selected == pane)
     let subject = pane == second ? second : chat
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(chat))
     #expect(w.sidebar.active == subject.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }
@@ -1756,21 +1757,13 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let pane = Pane.terminal(ref.chatID, ref.terminalID)
   w.showPanel(pane)
   let terminal = try #require(w.panes[pane]?.content as? TerminalView)
-  var response: ((Bool) -> Void)?
-  w.terminalCloseConfirmation = { prompt, answer in
-    #expect(prompt.title == "Close terminal “Route check”?")
-    #expect(prompt.message == "This stops the running process and clears its history.")
-    response = answer
-  }
+  w.terminalCloseConfirmation = { _, _ in Issue.record("One terminal closes without a question") }
   _ = terminal.prefixAction?("x")
-  #expect(w.leaves.contains(pane))
-  let cancel = try #require(response)
-  cancel(false)
-  #expect(w.leaves.contains(pane))
+  #expect(!w.leaves.contains(pane))
+  #expect(w.terminalCloseOffer?.name == "Route check")
+  w.finishTerminalClose(undo: true)
+  #expect(w.leaves.contains(pane) && w.terminals.contains { $0.ref == ref })
   _ = terminal.prefixAction?("x")
-  let confirm = try #require(response)
-  confirm(true)
-  response = nil
   #expect(w.terminalCloseOffer?.count == 1)
   w.finishTerminalClose()
   #expect(try await sessions.next()?.isEmpty == true)

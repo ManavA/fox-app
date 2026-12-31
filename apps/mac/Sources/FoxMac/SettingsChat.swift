@@ -4,17 +4,24 @@ import FoxKit
 enum ChatDetail: String, Codable, CaseIterable {
   case brief, normal, everything
 
-  var title: String { rawValue.capitalized }
+  var title: String {
+    switch self {
+    case .brief: "Answer first"
+    case .normal: "Every step"
+    case .everything: "Full output"
+    }
+  }
 
   var explanation: String {
     switch self {
-    case .brief: "Steps folded into short summaries"
-    case .normal: "Recent steps and live output"
-    case .everything: "All thinking, inputs and output, opened"
+    case .brief: "Steps in one line. A click opens them."
+    case .normal: "Commands, changes and short output, in order"
+    case .everything: "Steps, thinking and all output, live"
     }
   }
 
   var showsSteps: Bool { self != .brief }
+  var next: Self { self == .brief ? .normal : self == .normal ? .everything : .brief }
 }
 
 enum FollowUpBehavior: String, Codable, CaseIterable {
@@ -121,7 +128,7 @@ enum PinnedChatPane: String, Codable, CaseIterable {
 
   var title: String {
     switch self {
-    case .ready: "Ready check"
+    case .ready: "Memory"
     case .output: "Live output"
     case .plan: "Plan and tasks"
     default: rawValue.capitalized
@@ -214,8 +221,8 @@ extension Settings {
       \.openChatAtLastMessage, default: false)
     rows.section("Activity")
     chatChoice(rows, "Chat detail",
-      "How much of the agent's work a chat shows. Brief folds steps into summaries. Normal shows thinking and each step. Everything opens it all.",
-      ChatDetail.allCases, workspace.p.chatDetail ?? .normal, default: .normal, title: \.title) { $0.chatDetail = $1 }
+      "How much of the agent's work a chat shows. Each chat can have its own choice in the menu Chat detail.",
+      ChatDetail.allCases, workspace.p.chatDetail ?? .brief, default: .brief, title: \.title) { $0.chatDetail = $1 }
     chatChoice(rows, "Tool calls in chat",
       "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
       ToolCallVisibility.allCases, workspace.p.toolCallVisibility ?? .showAll, default: .showAll, title: \.title) {
@@ -304,15 +311,8 @@ extension Settings {
 
 extension Workspace {
   func cycleChatDetail() {
-    let levels = ChatDetail.allCases
-    let index = levels.firstIndex(of: p.chatDetail ?? .normal) ?? 0
-    var next = p
-    next.chatDetail = levels[(index + 1) % levels.count]
-    if let settings = owner?.preferences?.contentView as? Settings {
-      settings.change { $0.chatDetail = next.chatDetail }
-      return
-    }
-    applySettings(next)
+    guard let chat = contextChat?.id else { return }
+    setChatDetail(p.detail(of: chat).next)
   }
 }
 

@@ -114,13 +114,32 @@ private func work(_ id: String) throws -> InterruptedWork {
     pill.show(waitingFor: w.updateBlockers)
     #expect(pill.title.stringValue == "Update ready")
     #expect(pill.detail.stringValue == "After 2 chats are done")
+    var questions = [Int]()
+    pill.ask = { questions.append($0) }
     pill.now.invoke()
-    #expect(asked == [true] && pill.state == .trying)
+    #expect(questions == [2] && asked.isEmpty && pill.state == .ready)
+    pill.restartAfterWork()
+    pill.show(waitingFor: 1)
+    #expect(asked.isEmpty)
+    pill.show(waitingFor: 0)
+    #expect(asked == [false] && pill.state == .trying)
+    pill.settle()
+    pill.show(waitingFor: 0)
+    #expect(asked == [false] && pill.restartsAfterWork)
+    pill.later = .now.addingTimeInterval(60)
+    #expect(!pill.restartsAfterWork)
+    pill.show(waitingFor: 1)
+    pill.begin(force: true)
+    #expect(asked == [false, true])
     pill.settle()
     pill.show(waitingFor: 0)
     pill.now.invoke()
-    #expect(asked == [true, false])
+    #expect(asked == [false, true, false] && questions == [2])
     pill.settle()
+    let question = w.updateQuestion(1)
+    let buttons = foxViews(question.panel.contentView!).compactMap { $0 as? ActionButton }
+    #expect(buttons.first { $0.keyEquivalent == "\r" }?.attributedTitle.string == "Restart when it is done")
+    #expect(buttons.contains { $0.attributedTitle.string == "Restart now" })
     pill.plan = "Restarting in 9 s"
     #expect(pill.detail.stringValue == "Restarting in 9 s")
   }
@@ -134,7 +153,8 @@ private func work(_ id: String) throws -> InterruptedWork {
   #expect(w.sidebarUndoLabel == "2 chats archived")
   w.toggleSidebar()
   w.layoutSubtreeIfNeeded()
-  #expect(w.sidebarUndoLine.superview === w && !w.sidebarUndoLine.isHidden)
+  #expect(w.sidebarUndoLine.superview === w.canvas && !w.sidebarUndoLine.isHidden)
+  #expect(w.sidebarUndoLine.frame.maxY <= w.canvas.bounds.height - 16)
   await w.undoSidebarAction()
   #expect(undone == ["b", "a"])
   w.presentSidebarUndo(.archived, operations: [{}])
@@ -189,4 +209,64 @@ private func work(_ id: String) throws -> InterruptedWork {
   #expect(menu.item(withTitle: "Snooze")?.isEnabled == true)
   #expect(menu.item(withTitle: "Archive")?.isEnabled == false)
   #expect(menu.item(withTitle: "More")?.submenu?.items.last?.title.hasPrefix("Delete") == true)
+}
+
+@MainActor func foxViews(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(foxViews) }
+
+@Test @MainActor func waitingTimesStayWholeAndCountsShareTheBaseline() throws {
+  for look in Look.allCases {
+    for terminal in [false, true] {
+      for (minutes, words) in [(3.0, "3m"), (45, "45m"), (60 * 23, "23h"), (60 * 24 * 40, "40d")] {
+        var preferences = Preferences()
+        preferences.look = look
+        preferences.sidebarAgentsByState = true
+        if terminal { preferences.appLook = .terminal }
+        let w = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+        w.frame = NSRect(x: 0, y: 0, width: 1000, height: 700)
+        var row = Chat(id: "a", projectID: "trail", title: "A very long title that has to give way", status: .needsYou,
+          updatedAt: .now.addingTimeInterval(-60 * minutes - 5), pendingSummary: "git commit with a very long message",
+          pendingRequestKind: "command")
+        row.requestAt = row.updatedAt
+        w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")], chats: [row]))
+        w.layoutSubtreeIfNeeded()
+        let list = w.sidebar
+        let cells = list.entries.indices.compactMap { list.table.view(atColumn: 0, row: $0, makeIfNecessary: true) }
+        let labels = cells.flatMap(foxViews).compactMap { $0 as? NSTextField }
+        let wait = try #require(labels.first { $0.accessibilityLabel()?.hasPrefix("Waiting time") == true })
+        #expect(wait.frame.width >= wait.attributedStringValue.size().width + 4, "\(look.id) \(words)")
+        let detail = try #require(labels.first { $0.stringValue.contains("git commit") })
+        #expect(detail.frame.maxX <= wait.frame.minX)
+        let heading = try #require(cells.flatMap(foxViews).compactMap { $0 as? SidebarAction }
+          .first { $0.subviews.contains { $0.identifier == SourceList.countMark } })
+        let count = try #require(heading.subviews.first { $0.identifier == SourceList.countMark })
+        let line = { (view: NSView) in heading.isFlipped ? view.frame.minY + view.firstBaselineOffsetFromTop : view.frame.maxY - view.firstBaselineOffsetFromTop }
+        #expect(abs(line(count) - line(heading.label)) < 0.01)
+      }
+    }
+  }
+}
+
+@Test @MainActor func onlyTheNewestUndoShowsAndBothUseOnePlace() throws {
+  let (w, window) = sideStage([sideChat("a", "First"), sideChat("b", "Second")])
+  defer { window.close() }
+  w.open("a")
+  w.toggleSidebar()
+  w.layoutSubtreeIfNeeded()
+  func move(_ side: Pane, _ other: Pane) {
+    w.recordMove(from: w.tabs.arrangement) {
+      if let tab = w.tabs.active { w.tabs.layouts[tab] = .split(UUID(), false, 0.5, .pane(side), .pane(other)) }
+    }
+    w.displayTab()
+    w.layoutSubtreeIfNeeded()
+  }
+  w.presentSidebarUndo(.archived, operations: [{}])
+  w.layoutSubtreeIfNeeded()
+  #expect(!w.sidebarUndoLine.isHidden && w.sidebarUndoLine.superview === w.canvas)
+  move(.chat("a"), .chat("b"))
+  #expect(w.moveNotice.superview === w.canvas && w.sidebarUndo == nil && w.sidebarUndoLine.isHidden)
+  let moved = w.moveNotice.frame
+  w.presentSidebarUndo(.done, operations: [{}])
+  w.layoutSubtreeIfNeeded()
+  #expect(w.moveNotice.superview == nil && !w.sidebarUndoLine.isHidden)
+  #expect(abs(w.sidebarUndoLine.frame.maxY - moved.maxY) <= 1 && abs(w.sidebarUndoLine.frame.midX - moved.midX) <= 1)
 }

@@ -278,15 +278,37 @@ final class SidebarTable: NSTableView {
   }
   private var pointerFocus = false
 
+  var rowID: ((Int) -> String?)?
+  var renameRow: ((String) -> Void)?
+  private var clicked: String?
+
+  /// The field for a new name lies over its row and takes its clicks first.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let inside = superview.map { convert(point, from: $0) } ?? point
+    if let field = subviews.first(where: { $0 is WorkspaceNameField && $0.frame.contains(inside) }) { return field.hitTest(inside) ?? field }
+    return super.hitTest(point)
+  }
+
   override func mouseDown(with event: NSEvent) {
     pointerFocus = true
     focusChanged?(false)
+    let id = rowID?(row(at: convert(event.locationInWindow, from: nil)))
+    // The first click can move the row, so a second click counts only on the same chat.
+    if event.clickCount == 2, let id, id == clicked, event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+      renameRow?(id)
+      return
+    }
+    clicked = id
     super.mouseDown(with: event)
   }
+
+  /// Space looks at the selected worker, Return opens it. False leaves the key to the table.
+  var rowKey: ((Int, Bool) -> Bool)?
 
   override func keyDown(with event: NSEvent) {
     pointerFocus = false
     focusChanged?(true)
+    if [49, 36, 76].contains(event.keyCode), selectedRow >= 0, rowKey?(selectedRow, event.keyCode == 49) == true { return }
     super.keyDown(with: event)
   }
 
@@ -329,6 +351,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var helpersOf: String?
     var agentSection = false
     var terminalTab: String?
+    /// A project without a chat. Its row starts one.
+    var bareProject = false
     var terminalShown = false
     var scopedEmpty = false
     var quickAction: (() -> Void)?
@@ -357,10 +381,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     case working = "Working"
     case attention = "Needs you"
     case snoozed = "Snoozed"
-    case settled = "Settled"
+    case settled = "Done"
 
     func includes(_ chat: Chat) -> Bool {
-      let snoozed = chat.snoozedUntil.map { $0 > .now } ?? false
+      let snoozed = chat.isAsleep
       switch self {
       case .all: return true
       case .working: return !snoozed && chat.status == .working
@@ -570,13 +594,65 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
   var stopGroup: ((Chat) -> Void)?
   var rename: ((Chat) -> Void)?
+  var saveName: ((Chat, String) -> Void)?
+  var archivedHits = [SavedChat]()
+  var openArchived: ((SavedChat) -> Void)?
+  var hasLink: ((Chat) -> Bool)?
+
+  /// Up to five archived chats whose title or messages match.
+  static func archivedHits(_ archive: [SavedChat], for query: String, matches: [String], known: Set<String>) -> [SavedChat] {
+    let words = query.split(whereSeparator: \.isWhitespace), found = Set(matches)
+    return Array(archive.filter { chat in
+      !known.contains(chat.id) && (found.contains(chat.id) || words.allSatisfy { chat.title.localizedStandardContains($0) })
+    }.prefix(5))
+  }
+  var glance: ((Chat) -> Void)?
+  var renaming: (id: String, field: WorkspaceNameField)?
+  var pendingNames = [String: (old: String, new: String)]()
+
+  func nameFrame(_ cell: NSTableCellView) -> NSRect? {
+    guard let name = (cell as? ChatCell)?.name else { return nil }
+    return table.convert(name.bounds, from: name)
+  }
   var settle: ((Chat) -> Void)?
   var snooze: ((Chat) -> Void)?
   var snoozePresets = SidebarSnoozePreset.defaults
   var snoozeSelection: (([Chat], Date) -> Void)?
 
+  static func wholeWidth(_ label: NSTextField) -> CGFloat {
+    ceil(max(label.intrinsicContentSize.width, label.attributedStringValue.size().width + 4)) + 5
+  }
+
+  /// Projects without a chat, the newest first. A project leaves with its first chat.
+  func appendBareProjects(_ projects: [Project]) {
+    let used = Set(shell.chats.lazy.filter { $0.archivedAt == nil }.map(\.projectID))
+      .union(shell.olderSettled?.counts.filter { $0.count > 0 }.map(\.projectId) ?? [])
+    let made = { (project: Project) in project.createdAt ?? project.updatedAt ?? .distantPast }
+    let bare = projects.filter {
+      $0.archivedAt == nil && !used.contains($0.id) && (query.isEmpty || $0.name.localizedStandardContains(query))
+    }.sorted { made($0) > made($1) }
+    guard !bare.isEmpty else { return }
+    let name = "Projects", open = !query.isEmpty || !expandedShelves.contains(name)
+    entries.append(Entry(name: name, disclosure: open, count: bare.count, agentSection: true))
+    guard open else { return }
+    let all = !query.isEmpty || expanded.contains(name)
+    entries += bare.prefix(all ? bare.count : 5).map { Entry(name: $0.name, project: $0, bareProject: true) }
+    if bare.count > 5, query.isEmpty { entries.append(Entry(name: all ? "Show less" : "Show all", fold: name)) }
+  }
+
+  static let countMark = NSUserInterfaceItemIdentifier("count")
+
+  /// The number is smaller than its title, so both stand on the title's baseline.
+  static func alignCount(in button: SidebarAction) {
+    guard let count = button.subviews.first(where: { $0.identifier == countMark }) else { return }
+    let line = { (view: NSView) in
+      button.isFlipped ? view.frame.minY + view.firstBaselineOffsetFromTop : view.frame.maxY - view.firstBaselineOffsetFromTop
+    }
+    count.frame.origin.y += line(button.label) - line(count)
+  }
+
   func snoozeChoices() -> [SidebarSnoozePreset.Choice] {
-    SidebarSnoozePreset.choices(snoozePresets, now: .now)
+    SidebarSnoozePreset.choices(snoozePresets, now: .now) + [.init(label: "Until it needs me", date: SidebarSnoozePreset.withoutEnd)]
   }
   var archive: ((Chat) -> Void)?
   var markUnread: ((Chat) -> Void)?
@@ -743,6 +819,24 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     table.menu?.autoenablesItems = false
     table.menu?.delegate = self
     table.rowMenu = { [weak self] in self?.contextMenu($0) ?? NSMenu() }
+    table.rowID = { [weak self] row in
+      guard let self, entries.indices.contains(row) else { return nil }
+      return entries[row].chat?.id
+    }
+    table.rowKey = { [weak self] row, space in
+      guard let self, entries.indices.contains(row) else { return false }
+      if !space, entries[row].bareProject, let project = entries[row].project {
+        create?(project)
+        return true
+      }
+      guard let chat = entries[row].chat, chat.parentID != nil else { return false }
+      if space { glance?(chat) } else { choose?(chat) }
+      return true
+    }
+    table.renameRow = { [weak self] id in
+      guard let self, mayWrite(id) else { return }
+      beginRename(id)
+    }
     table.delegate = self
     table.dataSource = self
     table.setAccessibilityLabel("Chats and projects")
@@ -760,6 +854,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         inboxReturns[chat.id] = .now
       }
     } else { inboxReturns.removeAll() }
+    let shell = withPendingNames(shell)
     let retainedSelection = table.selectedRowIndexes.count > 1 ? Set(selectedChats.map(\.id)) : []
     self.shell = shell
     for chat in shell.chats where pendingPins[chat.id] == (chat.pinnedAt != nil) {
@@ -949,8 +1044,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
       for project in projects {
         let chats = byProject[project.id] ?? []
-        if !chats.isEmpty || filter == .all && (query.isEmpty || project.name.localizedStandardContains(query)) {
+        if !chats.isEmpty || filter == .all && project.archivedAt == nil
+          && (query.isEmpty || project.name.localizedStandardContains(query)) {
           section(project.name, pinnedFirst(chats), project: project, folder: true)
+          if chats.isEmpty, query.isEmpty, opened.contains(project.id) {
+            entries.append(Entry(name: "New chat", quickAction: { [weak self] in self?.create?(project) },
+              quickActionSymbol: "square.and.pencil", quickActionEnabled: mayWrite(project.id)))
+          }
         }
       }
     } else {
@@ -975,18 +1075,19 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         }
       }
     }
+    if !s.sidebarGroupChatsByProject, filter == .all { appendBareProjects(projects) }
     section("Snoozed", snoozed, shelf: true)
     if !settled.isEmpty || unloaded > 0 {
       section("Settled", settled, shelf: true)
     }
     if filter == .all && query.isEmpty && ordinary.isEmpty && snoozed.isEmpty && settled.isEmpty && unloaded == 0 && !realProjects.isEmpty
-      && !entries.contains(where: { $0.terminalTab != nil }) {
+      && !entries.contains(where: { $0.terminalTab != nil || $0.project != nil }) {
       entries.removeAll()
     }
     if query.isEmpty && filter == .all, !scopeNames.isEmpty, ordinary.isEmpty, snoozed.isEmpty {
       let scopeLabel = scopeNames.count == 1 ? scopeNames[0] : "these projects"
       let title = settled.isEmpty && unloaded == 0 ? "No chats in \(scopeLabel) yet" : "No active chats in \(scopeLabel)"
-      entries.removeAll { !$0.shelf && $0.chat == nil && $0.fold == nil && $0.quickAction == nil }
+      entries.removeAll { !$0.shelf && $0.chat == nil && $0.fold == nil && $0.quickAction == nil && !$0.bareProject }
       entries.insert(contentsOf: [
         Entry(name: title, scopedEmpty: true),
         Entry(name: "Show all projects", quickAction: { [weak self] in self?.clearScope?() }),
@@ -997,6 +1098,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         Entry(name: query, quickAction: { [weak self] in self?.chooseRecentSearch?(query) }, recentSearch: true)
       } + [Entry(name: "Clear search history", quickAction: { [weak self] in self?.clearRecentSearches?() }, recentSearch: true)]
     }
+    if !query.isEmpty, !archivedHits.isEmpty {
+      entries.append(Entry(name: "Archived"))
+      entries += archivedHits.map { chat in
+        Entry(name: chat.title, quickAction: { [weak self] in self?.openArchived?(chat) }, quickActionSymbol: "archivebox")
+      }
+    }
     if entries.isEmpty {
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
@@ -1006,7 +1113,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     selecting = true
     defer { selecting = false }
-    defer { flight?.land(self) }
+    defer { flight?.land(self); placeRename() }
     layoutShelves(reloading: true)
     table.reloadData()
     if !retainedSelection.isEmpty {
@@ -1066,7 +1173,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     s.compactList ? max(Measures.compactRowHeight, s.size + 9) : max(Measures.sidebarRowHeight, s.size + 13)
   }
   func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-    return entries[row].chat != nil
+    return entries[row].chat != nil || entries[row].bareProject
   }
   func showLoadedSettled(_ count: Int) {
     visibleSettledLimit += min(6, count)
@@ -1091,6 +1198,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     restyleVisibleRows()
     guard !selecting, table.selectedRowIndexes.count == 1 else { return }
     let i = table.selectedRow
+    // The arrow keys only select a worker, so that Space can show it.
+    if NSApp.currentEvent?.type == .keyDown, entries.indices.contains(i), entries[i].chat?.parentID != nil { return }
     if entries.indices.contains(i), let chat = entries[i].chat, isAppearanceSample || chat.id != active || !query.isEmpty { choose?(chat) }
   }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
@@ -1168,6 +1277,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       count.lineBreakMode = .byClipping
       count.setAccessibilityElement(false)
       count.autoresizingMask = [.minXMargin]
+      count.identifier = Self.countMark
       let width = ceil(count.intrinsicContentSize.width) + 2
       view.put(count, w - rightInset - width, y, width, height)
       return width + 8
@@ -1226,18 +1336,28 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
       button.trailingInset = end + addCount(to: button, rightInset: end, y: floor((high - 18) / 2), height: 18)
       button.layoutSubtreeIfNeeded()
+      Self.alignCount(in: button)
       return cell
     }
     if let project = e.project {
       let open = opened.contains(project.id)
       let b = SidebarAction(e.name, nil, s) { [weak self] in
-        self?.toggleProject(project.id)
+        if e.bareProject { self?.create?(project) } else { self?.toggleProject(project.id) }
+      }
+      if e.bareProject {
+        cell.tint = { [weak self, weak cell, style = s] _ in
+          guard let self, let cell else { return }
+          let focused = tableFocused && table.selectedRowIndexes.contains(row)
+          cell.paint(.clear, style.corner(Measures.rowRadius), focused ? style.accent : nil)
+          cell.layer?.borderWidth = focused ? Measures.focusWidth : 0
+        }
+        cell.tint?(false)
       }
       b.leadingLabelX = SidebarAction.projectLabelX
       b.label.font = s.font(-2)
       b.dragged = { [weak self] in self?.dragProject(project.id, with: $0) }
       b.setAccessibilityLabel(e.accessibilityName)
-      b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
+      b.setAccessibilityHelp(e.bareProject ? "Start a chat in this project" : open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
       cell.put(b, 0, 0, w, h)
       let badge = NSImageView(image: ProjectMark.image(project, style: s))
@@ -1246,6 +1366,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let chevron = NSImageView()
       chevron.image = s.symbol(open ? "chevron.down" : "chevron.right", size: Measures.disclosureSymbol)
       chevron.contentTintColor = s.sidebarMuted
+      chevron.isHidden = e.bareProject
       chevron.autoresizingMask = [.minXMargin]
       b.put(chevron, w - 21, floor((h - 12) / 2), 12, 12)
       let countHeight = s.size + 2
@@ -1263,6 +1384,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         26 + markWidth
         + addCount(
           to: b, rightInset: 26 + markWidth, y: floor((h - countHeight) / 2), height: countHeight)
+      b.layoutSubtreeIfNeeded()
+      Self.alignCount(in: b)
       return cell
     }
     guard let chat = e.chat else {
@@ -1346,7 +1469,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           wait.autoresizingMask = [.minXMargin]
           wait.setAccessibilityLabel(NativeStrings.text("Waiting time") + " " + wait.stringValue)
           wait.lineBreakMode = .byClipping
-          let width = ceil(wait.intrinsicContentSize.width) + 5
+          let width = Self.wholeWidth(wait)
           cell.put(wait, w - trailing - width, y - detailHeight, width, detailHeight)
           room -= width + 4
         }
@@ -1358,7 +1481,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       time.autoresizingMask = [.minXMargin]
       cell.time = time
       time.lineBreakMode = .byClipping
-      timeWidth = markAtRight ? 16 : max(23, ceil(time.fittingSize.width) + 5)
+      timeWidth = markAtRight ? 16 : max(23, Self.wholeWidth(time))
       cell.put(time, w - trailing - timeWidth, y + 1, markAtRight ? 0 : timeWidth, s.size + 2)
     }
     let showClock = wake != nil
@@ -1995,7 +2118,7 @@ extension SourceList: NSMenuDelegate {
             submenu.chatAction(preset.label, enabled: canWrite) { [weak self] in
               self?.snoozeSelection?(targets, preset.date)
             }
-            submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened)
+            if preset.date != SidebarSnoozePreset.withoutEnd { submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened) }
           }
           if !submenu.items.isEmpty { submenu.addItem(.separator()) }
           add("Custom…", to: submenu, enabled: canWrite)
@@ -2037,7 +2160,7 @@ extension SourceList: NSMenuDelegate {
       }
       if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
       if guestShare != nil { add("Share with guest…", to: more, enabled: canWrite) }
-      if hasCopyLink { add("Copy link", to: more) }
+      if hasCopyLink, hasLink?(chat) != false { add("Copy link", to: more) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)
       more.addItem(.separator())
       add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite)
@@ -2126,7 +2249,7 @@ extension SourceList: NSMenuDelegate {
     guard info.draggingSource as? NSTableView === table, (0...entries.count).contains(row),
       let value = info.draggingPasteboard.pasteboardItems?.first?.string(forType: Self.dragType) else { return [] }
     let entry = entries.indices.contains(row) ? entries[row] : nil
-    if value.hasPrefix("project:"), entry?.project != nil {
+    if value.hasPrefix("project:"), entry?.project != nil, entry?.bareProject != true {
       tableView.setDropRow(row, dropOperation: .on)
       return .move
     }

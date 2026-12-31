@@ -442,7 +442,6 @@ private let sides = [PaneDrop.left, .right, .top, .bottom]
   try stage.drag(try stage.header(stage.left), try stage.point(.right, of: stage.right))
   let host = try #require(w.panes[stage.left])
   #expect(w.moveNotice.superview != nil && host.frame.contains(w.moveNotice.frame))
-  #expect(abs(host.frame.maxY - 16 - w.moveNotice.frame.maxY) <= 1)
   #expect(w.moveNotice.layer?.borderWidth == 0)
 }
 
@@ -502,6 +501,49 @@ private let sides = [PaneDrop.left, .right, .top, .bottom]
   #expect(codex.badge == nil && codex.dragSource != nil)
 }
 
+@Test @MainActor func anOpenPlusMenuFillsItselfWhenTheServerKnowsTheModels() throws {
+  let app = Application(server: FixtureServer(), live: false)
+  defer { app.main.close() }
+  let w = app.workspace
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")], chats: []))
+  app.main.setFrame(NSRect(x: 0, y: 0, width: 1100, height: 760), display: false)
+  w.layoutSubtreeIfNeeded()
+  func codex(_ fields: String) throws -> [Provider] {
+    try JSONDecoder().decode([Provider].self, from: Data("""
+      [{"instanceId":"codex","driver":"codex","displayName":"Codex","enabled":true,\(fields)}]
+      """.utf8))
+  }
+  w.connected = true
+  w.providers = try codex(#""status":"warning","installed":false,"models":[],"auth":{"status":"unknown"}"#)
+  w.showWorkspaceLaunchMenu()
+  let menu = try #require(w.workspaceMenu)
+  func rows() -> [String] {
+    menu.subviews.compactMap { ($0 as? ActionButton)?.accessibilityLabel() }
+  }
+  #expect(!rows().contains("Codex"))
+  let height = menu.frame.height
+  app.acceptProviders(try codex(
+    #""status":"ready","installed":true,"models":[{"slug":"one","name":"One"}],"auth":{"status":"authenticated"}"#))
+  #expect(w.workspaceMenu === menu && rows().contains("Codex"))
+  #expect(menu.frame.height > height && w.bounds.contains(menu.frame))
+  #expect(w.window?.firstResponder === menu)
+  #expect(w.workspaceLaunchMenu().item(withTitle: "Codex")?.badge == nil)
+}
+
+@Test func providerUpdatesReadTheServerEvents() throws {
+  func read(_ json: String) throws -> ProviderUpdate {
+    try JSONDecoder().decode(ProviderUpdate.self, from: Data(json.utf8))
+  }
+  let list = #"{"providers":[{"instanceId":"codex","driver":"codex","models":[]}]}"#
+  guard case .providers(let first) = try read(#"{"type":"snapshot","config":\#(list)}"#),
+    case .providers(let next) = try read(#"{"type":"providerStatuses","payload":\#(list)}"#),
+    case .settings(let settings) = try read(
+      #"{"type":"settingsUpdated","payload":{"settings":{"defaultModelSelection":{"instanceId":"codex","model":"one"}}}}"#),
+    case .other = try read(#"{"type":"keybindingsUpdated","payload":{"issues":[]}}"#)
+  else { Issue.record("An event was not read"); return }
+  #expect(first.offersSame(as: next) && settings.defaultModelSelection?.model == "one")
+}
+
 @Test @MainActor func aMenuRowOpensWhereItIsDropped() throws {
   let stage = Stage()
   defer { stage.window.close() }
@@ -516,4 +558,210 @@ private let sides = [PaneDrop.left, .right, .top, .bottom]
   w.layoutSubtreeIfNeeded()
   let pane = try #require(w.leaves.first { $0.terminalRef != nil })
   #expect(stage.neighbors(pane, stage.right) == .bottom && w.tabs.active == stage.home)
+}
+
+private enum CopyScript {
+  nonisolated(unsafe) static var failures = 0
+  nonisolated(unsafe) static var names: [String] = []
+}
+
+extension FixtureServer: FolderCopyHost {
+  public func createWorktree(_ cwd: String, _ name: String, newRef: String?) async throws -> String {
+    CopyScript.names.append(newRef ?? name)
+    if CopyScript.failures > 0 {
+      CopyScript.failures -= 1
+      throw FoxClientError.rejected("No room for the copy.")
+    }
+    return "/sample/copies/one"
+  }
+}
+
+@Test @MainActor func aFailedFolderCopySaysWhyAndIsMadeAgain() async throws {
+  let server = FixtureServer()
+  let app = Application(server: server, live: false)
+  defer { app.main.close() }
+  let w = app.workspace
+  let project = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+  w.update(.init(projects: [project], chats: []))
+  w.connected = true
+  w.permissions = ["terminal:operate", "source-control:write"]
+  (CopyScript.failures, CopyScript.names) = (2, [])
+  let open = w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil, worktreeFrom: "main")
+  let pane = try #require(w.selected)
+  #expect(w.panes[pane] != nil)
+  await open?.value
+  let first = try #require(w.tabs.terminalLaunchFailures[pane])
+  #expect(!first.message.isEmpty && first.worktree == nil && first.worktreeFrom == "main")
+  #expect(w.selected == pane && w.leaves == [pane])
+  await w.retryTerminalLaunch(pane)?.value
+  #expect(w.tabs.terminalLaunchFailures[pane]?.worktreeFrom == "main")
+  await w.retryTerminalLaunch(pane)?.value
+  #expect(w.tabs.terminalLaunchFailures[pane] == nil && w.selected == pane)
+  #expect(CopyScript.names == Array(repeating: "terminal/" + pane.chatID!, count: 3))
+  for try await tabs in await server.terminals() {
+    #expect(tabs.first { $0.ref == pane.terminalRef }?.cwd == "/sample/copies/one")
+    break
+  }
+}
+
+@Test @MainActor func theMovedNoticeLeavesTheMessageBoxFree() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  for size in [NSSize(width: 1280, height: 800), NSSize(width: 760, height: 520)] {
+    stage.window.setContentSize(size)
+    w.layoutSubtreeIfNeeded()
+    w.recordMove(from: w.tabs.arrangement) {
+      w.tabs.replace(stage.home, with: w.tabs.layouts[stage.home]!.swapping(stage.left, stage.right))
+    }
+    w.displayTab()
+    w.focus(stage.left)
+    w.layoutSubtreeIfNeeded()
+    let chat = try #require(w.panes[stage.left]?.content as? Conversation)
+    let notice = w.moveNotice.convert(w.moveNotice.bounds, to: chat)
+    #expect(w.moveNotice.superview != nil && chat.bounds.contains(notice))
+    for view in chat.subviews where !view.isHidden && view !== chat.transcript && view.frame.height > 0 {
+      #expect(!view.frame.intersects(notice), "\(type(of: view)) \(view.frame) under \(notice)")
+    }
+  }
+}
+
+@Test func aNewPaneSharesTheRoomButLeavesPlacedDividers() throws {
+  func ratios(_ tree: Layout) -> [CGFloat] {
+    guard case .split(_, _, let ratio, let a, let b) = tree else { return [] }
+    return [ratio] + ratios(a) + ratios(b)
+  }
+  let a = Pane.chat("a"), b = Pane.chat("b"), c = Pane.chat("c"), d = Pane.chat("d")
+  let outer = UUID(), inner = UUID()
+  let row = Layout.split(outer, false, 0.5, .pane(a), .split(inner, false, 0.5, .pane(b), .pane(c)))
+  let even = row.balanced(around: c, down: false, keeping: [])
+  #expect(abs(ratios(even)[0] - 1 / 3.0) < 0.001 && ratios(even)[1] == 0.5)
+  let placed = Layout.split(outer, false, 0.7, .pane(a), .split(inner, false, 0.2, .pane(b), .pane(c)))
+  #expect(ratios(placed.balanced(around: c, down: false, keeping: [outer])) == [0.7, 0.5])
+  #expect(ratios(placed.balanced(around: c, down: false, keeping: [inner])) == [0.7, 0.2])
+  let column = Layout.split(outer, false, 0.7, .pane(a),
+    .split(UUID(), true, 0.5, .pane(b), .split(inner, true, 0.5, .pane(c), .pane(d))))
+  let down = ratios(column.balanced(around: d, down: true, keeping: []))
+  #expect(down[0] == 0.7 && abs(down[1] - 1 / 3.0) < 0.001)
+  let side = Layout.split(outer, false, 0.7, .split(inner, false, 0.3, .pane(a), .pane(b)), .pane(.dock(.changes, "a")))
+  #expect(ratios(side.balanced(around: b, down: false, keeping: [])) == [0.7, 0.5])
+}
+
+@Test @MainActor func aClosedPaneGivesItsRoomToAllBesideIt() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let first = UUID(), second = UUID()
+  w.tabs.replace(stage.home, with: .split(first, false, 1 / 3.0, .pane(stage.left),
+    .split(second, false, 0.5, .pane(stage.right), .pane(.chat("d")))))
+  w.displayTab()
+  w.closePane(.chat("d"))
+  guard case .split(_, _, let share, _, _) = w.tabs.layout else { Issue.record("No split is left"); return }
+  #expect(share == 0.5)
+}
+
+@Test @MainActor func theCompactMenuShowsWhoNeedsYouFirst() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let last = w.tabs.insert(.pane(.chat("d")))
+  w.tabs.active = stage.home
+  w.update(.init(projects: w.shell.projects, chats: ["a", "b", "c", "d"].map {
+    Chat(id: $0, projectID: "trail", title: "Chat " + $0, status: $0 == "d" ? .needsYou : .idle, updatedAt: .now)
+  }))
+  let rows = w.compactTabMenu().items.prefix(3)
+  #expect(rows.map(\.title) == ["Chat d", "Chat a", "Chat c"] && w.tabs.ids.last == last)
+  #expect(rows.first?.stateWords == NativeStrings.text("Needs you") && rows.allSatisfy { $0.image != nil })
+}
+
+@Test @MainActor func aStoppedAgentOffersToContinueItsConversation() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let ref = TerminalRef(chatID: "a", agent: .claude)
+  let pane = Pane.terminal(ref.chatID, ref.terminalID)
+  func button(_ continues: Bool) throws -> String? {
+    w.tabs.terminalLaunchFailures[pane] = nil
+    w.connected = true
+    w.terminals = try JSONDecoder().decode([TerminalInfo].self, from: JSONSerialization.data(withJSONObject: [[
+      "threadId": "a", "terminalId": ref.terminalID, "cwd": "/sample/trail-map", "label": "Claude",
+      "status": "exited", "nativeSessionAvailable": continues]]))
+    if w.tabs.containing(pane) == nil { w.showPanel(pane) }
+    w.offerTerminalRecovery(pane, message: "Process exited (0)")
+    let panel = try #require(w.panes[pane]?.content as? TerminalLaunchPanel)
+    return panel.subviews.compactMap { ($0 as? ActionButton)?.title }.first
+  }
+  #expect(try button(true) == NativeStrings.text("Continue conversation"))
+  #expect(try button(false) == NativeStrings.text("Try again"))
+}
+
+@Test @MainActor func anAgentSignInFromAChatReturnsToThatChat() throws {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  defer { app.main.close() }
+  let w = app.workspace
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.tabs = Tabs()
+  w.tabs.insert(.pane(.chat("a")))
+  w.displayTab()
+  w.focus(.chat("a"))
+  (w.panes[.chat("a")]?.content as? Conversation)?.openAgentSettings?()
+  #expect(app.firstRun != nil)
+  app.closeFirstRun(project: nil)
+  #expect(app.main.contentView === w && w.selected == .chat("a") && w.tabs.ids.count == 1)
+}
+
+@Test @MainActor func aSplitTabKeepsTheNameOfItsFirstChat() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let shell = Pane.terminal("a", "term-1")
+  w.tabs.replace(stage.home, with: .split(UUID(), false, 0.5, .pane(shell), .split(UUID(), false, 0.5,
+    .pane(stage.right), .pane(stage.left))))
+  w.displayTab()
+  for pane in [shell, stage.left, stage.right] {
+    w.focus(pane)
+    w.layoutSubtreeIfNeeded()
+    #expect(w.tabCells[stage.home]?.title.stringValue == "Chat b")
+  }
+}
+
+@Test @MainActor func tabsKeepTheirWidthUnderThePointer() throws {
+  let stage = Stage()
+  let place = Pointer.place
+  defer { Pointer.place = place; stage.window.close() }
+  let w = stage.w
+  let plain = w.tabs.ids.map(w.tabExtent)
+  w.selectTab(stage.other)
+  w.layoutSubtreeIfNeeded()
+  #expect(w.tabs.ids.map(w.tabExtent) == plain)
+  Pointer.place = { [weak w] _ in w?.convert(NSPoint(x: 500, y: 12), to: nil) ?? .zero }
+  let before = w.newTab.frame
+  w.update(.init(projects: w.shell.projects, chats: ["a", "b", "c", "d"].map {
+    Chat(id: $0, projectID: "trail", title: "A much longer name for chat " + $0, status: .idle, updatedAt: .now)
+  }))
+  w.rebuildStrip()
+  w.layoutSubtreeIfNeeded()
+  #expect(w.newTab.frame == before)
+  Pointer.place = { _ in NSPoint(x: 500, y: 100) }
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  #expect(w.newTab.frame.minX > before.minX)
+}
+
+@Test @MainActor func aWindowForATerminalIsLowAndHasNoSideListButton() throws {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  let w = app.workspace
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.tabs = Tabs()
+  let shell = Pane.terminal("a", "term-1")
+  let home = w.tabs.insert(.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(shell)))
+  w.displayTab()
+  app.detach(home, shell)
+  let child = try #require(app.children.first)
+  defer { child.main.close(); app.main.close() }
+  child.workspace.layoutSubtreeIfNeeded()
+  #expect(child.main.contentView?.frame.size == NSSize(width: 720, height: 480))
+  #expect(child.workspace.toggle.isHidden && !w.toggle.isHidden)
 }

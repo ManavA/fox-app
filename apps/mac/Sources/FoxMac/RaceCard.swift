@@ -77,8 +77,12 @@ extension NativeStrings {
     let state: WorkerState
     let badge: String?
     let elapsed: TimeInterval?
-    let canKeep, suggested, warns, hasChanges: Bool
+    let canKeep, suggested, hasChanges: Bool
+    let mark: Mark
+    let warning: String?
   }
+
+  enum Mark { case none, passed, failed, unknown }
 
   let rows: [Row]
   let finished, undone, canUndo, cleanupPending: Bool
@@ -94,14 +98,15 @@ extension NativeStrings {
     canUndo = race?.canUndo == true && mayKeep
     cleanupPending = race?.cleanupPending == true && mayKeep
     let evidence = (race?.results ?? [:]).compactMapValues { $0 }
-    let times = done.compactMap { worker in
+    let passed = done.filter { evidence[$0.workerId]?.checks == "passed" }
+    let times = (passed.isEmpty ? done : passed).compactMap { worker in
       worker.endedAt == nil ? nil : worker.elapsed().map { (worker.workerId, $0) }
     }.sorted { $0.1 < $1.1 }
-    let fastest = finished && times.count > 1 && times[0].1 < times[1].1 ? times[0].0 : nil
+    let allMeasured = done.allSatisfy { race?.results?[$0.workerId] != nil }
+    let fastest = finished && allMeasured && times.count > 1 && times[0].1 < times[1].1 ? times[0].0 : nil
     let sizes = done.compactMap { worker in
       evidence[worker.workerId].flatMap { $0.files > 0 ? (worker.workerId, $0.lines, $0.files) : nil }
     }.sorted { ($0.1, $0.2) < ($1.1, $1.2) }
-    let allMeasured = done.allSatisfy { race?.results?[$0.workerId] != nil }
     let smallest = finished && allMeasured && sizes.count > 1
       && (sizes[0].1, sizes[0].2) != (sizes[1].1, sizes[1].2) ? sizes[0].0 : nil
     let open = race != nil && keptID == nil && mayKeep
@@ -118,8 +123,9 @@ extension NativeStrings {
         canKeep: open && available && state == .done && (result?.files ?? 0) > 0
           && result?.checkReason != "checkout-changed",
         suggested: keptID == nil && race?.suggestion?.workerId == worker.workerId,
-        warns: result?.checks == "failed",
-        hasChanges: (result?.files ?? worker.changedFiles?.count ?? 0) > 0 && (available || keptID == worker.workerId))
+        hasChanges: (result?.files ?? worker.changedFiles?.count ?? 0) > 0 && (available || keptID == worker.workerId),
+        mark: state != .done ? .none : result?.checks == "passed" ? .passed : result?.checks == "failed" ? .failed : .unknown,
+        warning: state == .done && result?.checks == "failed" ? result.map(Self.check) : nil)
     }
     kept = rows.first { $0.id == keptID }
   }
@@ -143,7 +149,11 @@ extension NativeStrings {
       return NativeStrings.text(measured ? "Could not compare this result" : "Checking the result…")
     }
     guard result.files > 0 else { return NativeStrings.text("No changes") }
-    let check: String = switch (result.checkReason, result.checks) {
+    return check(result) + " · " + size(files: result.files, lines: result.lines)
+  }
+
+  private static func check(_ result: WorkGroups.Group.Race.Evidence) -> String {
+    switch (result.checkReason, result.checks) {
     case ("no-test-command", _), (nil, "none"): NativeStrings.text("No checks found")
     case ("timed-out", _): NativeStrings.text("Checks took too long")
     case ("needs-permission", _): NativeStrings.text("Checks need permission")
@@ -155,7 +165,6 @@ extension NativeStrings {
         : NativeStrings.text("Checks failed")
     default: NativeStrings.text("Checks could not run")
     }
-    return check + " · " + size(files: result.files, lines: result.lines)
   }
 }
 
@@ -170,7 +179,12 @@ extension NativeStrings {
   private let mark = NSImageView()
   private(set) var extra: ActionButton?
   private var extraRests = true
-  private var work = WorkerState.waiting
+  private var ink: (Style) -> NSColor = \.muted
+  private static let oneLine: NSParagraphStyle = {
+    let style = NSMutableParagraphStyle()
+    style.lineBreakMode = .byTruncatingTail
+    return style
+  }()
   var inset: CGFloat = 12
   private lazy var quiet = Quiet.attach(self) { [weak self] in
     guard let self, extraRests, let extra else { return [] }
@@ -207,19 +221,24 @@ extension NativeStrings {
     time.font = s.font(-4)
     time.textColor = s.muted
     setInteraction(hover: s.hover, pressed: s.pressed)
-    mark.contentTintColor = work.tint(s)
+    mark.contentTintColor = ink(s)
   }
 
   func show(_ s: Style, logo image: NSImage, title: String, line text: String, state: WorkerState,
-    badge word: String? = nil, warns: Bool = false, elapsed: TimeInterval?) {
-    work = state
+    badge word: String? = nil, mark verdict: RaceBoard.Mark = .none, warning: String? = nil, elapsed: TimeInterval?) {
     logo.image = image
     name.stringValue = title
     badge.stringValue = word.map { NativeStrings.text($0) } ?? ""
-    line.stringValue = text
-    line.textColor = warns ? s.red.readable(on: [s.canvas]) : s.muted
-    mark.image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil)
-    mark.contentTintColor = state.tint(s)
+    let words = NSMutableAttributedString(string: text, attributes: [.font: s.font(-4), .foregroundColor: s.muted,
+      .paragraphStyle: Self.oneLine])
+    if let warning, text.hasPrefix(warning) {
+      words.addAttribute(.foregroundColor, value: s.red.readable(on: [s.canvas]), range: NSRange(location: 0, length: (warning as NSString).length))
+    }
+    line.attributedStringValue = words
+    let failed = verdict == .failed
+    ink = { style in verdict == .unknown ? style.muted : failed ? style.red : state.tint(style) }
+    mark.image = NSImage(systemSymbolName: failed ? "xmark" : state.symbol, accessibilityDescription: nil)
+    mark.contentTintColor = ink(s)
     mark.showsWorking(state == .working, tint: state.tint(s))
     tick(elapsed)
     setAccessibilityLabel([title, badge.stringValue, NativeStrings.text(state.title), text == NativeStrings.text(state.title) ? "" : text,
@@ -362,7 +381,7 @@ extension NativeStrings {
         return row
       }()
       row.show(s, logo: logo?(worker) ?? s.providerIcon(driver: worker.provider ?? "", name: worker.title, model: worker.model),
-        title: item.title, line: item.line, state: item.state, badge: item.badge, warns: item.warns, elapsed: item.elapsed)
+        title: item.title, line: item.line, state: item.state, badge: item.badge, mark: item.mark, warning: item.warning, elapsed: item.elapsed)
       row.run = { [weak self] in self?.openWorker?(worker, item.hasChanges) }
       row.isEnabled = worker.threadId != nil
       if item.canKeep {
@@ -402,19 +421,20 @@ extension NativeStrings {
       }
     } else if let kept = board.kept {
       foot.stringValue = NativeStrings.text("Kept %@", kept.title)
-      if board.canUndo { add("Undo") { [weak self] in self?.undo() } }
+      if board.canUndo { add("Take the change out") { [weak self] in self?.undo() } }
       if board.cleanupPending { add("Try cleanup again") { [weak self] in self?.run(kept.id, discard: self?.others(kept.id)) } }
     } else {
-      foot.stringValue = board.undone ? NativeStrings.text("Undone") : ""
+      foot.stringValue = board.undone ? NativeStrings.text("The change is taken out.") : ""
     }
     foot.toolTip = foot.stringValue
   }
 
   private var movedWorker: WorkGroups.Group.Worker? {
-    guard let tried, let problem, problem.contains("moved after the race") else { return nil }
+    guard let tried, branchMoved else { return nil }
     return group.workers.first { $0.workerId == tried }
   }
   private var tried: String?
+  private var branchMoved = false
 
   private func others(_ id: String) -> [String] {
     let there = group.race?.availableWorkerIds
@@ -437,6 +457,7 @@ extension NativeStrings {
     set(problem: nil)
     Task { [weak self, group] in
       var failure: String?
+      var moved = false
       do {
         switch try await decide(group, worker, discard, programs) {
         case .done: break
@@ -452,10 +473,16 @@ extension NativeStrings {
           self?.askToStop?(running) { [weak self] in self?.run(worker, discard: discard, programs: running) }
           return
         }
-      } catch FoxClientError.rejected(let reason) where reason != "RPC" { failure = reason }
+      } catch FoxClientError.rejected(let reason) where reason != "RPC" {
+        moved = reason.contains("moved after the race")
+        failure = moved ? NativeStrings.text("The branch changed during the race. Look at the changes before you keep them.")
+          : reason.contains("changed after keeping")
+          ? NativeStrings.text("Files changed since you kept this. Taking the change out would overwrite your work.") : reason
+      }
       catch { failure = error.localizedDescription }
       guard let self else { return }
       busy = false
+      branchMoved = moved
       set(problem: failure)
     }
   }
