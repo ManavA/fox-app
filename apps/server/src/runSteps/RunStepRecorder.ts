@@ -7,6 +7,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Digest from "effect/crypto/Digest";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
@@ -46,6 +47,9 @@ export interface FinishedStep {
   readonly runId: RunId;
   readonly itemId: string;
 }
+
+/** A slower repository has steps without files. Nothing waits on this: a capture gives way. */
+const STEP_BUDGET = "30 seconds";
 
 export class RunStepRecorder extends Context.Service<
   RunStepRecorder,
@@ -87,6 +91,7 @@ export const make = Effect.fn("RunStepRecorder.make")(function* (
     readonly limits?: SnapshotLimits;
     readonly restFactor?: number;
     readonly newObjectsMaxBytes?: number;
+    readonly budget?: Duration.Input;
   } = {},
 ) {
   const store = yield* RunStepStore.make;
@@ -172,6 +177,7 @@ export const make = Effect.fn("RunStepRecorder.make")(function* (
         startName: `${run.key}-0`,
         previousRef: run.previousRef,
         newObjectsMaxBytes: options.newObjectsMaxBytes ?? STEP_NEW_OBJECTS_MAX_BYTES,
+        budget: options.budget ?? STEP_BUDGET,
         ...(run.excludePaths === undefined ? {} : { excludePaths: run.excludePaths }),
       });
     });

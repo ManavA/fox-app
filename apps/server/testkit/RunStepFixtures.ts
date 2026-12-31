@@ -110,7 +110,7 @@ export const layerRunSteps = (options?: Parameters<typeof RunStepRecorder.make>[
     Layer.provideMerge(
       Layer.effect(
         RunStepRecorder.RunStepRecorder,
-        RunStepRecorder.make({ restFactor: 0, ...options }),
+        RunStepRecorder.make({ restFactor: 0, budget: "10 minutes", ...options }),
       ),
     ),
     Layer.provideMerge(CheckpointService.layer),
@@ -127,8 +127,11 @@ export const layerRunSteps = (options?: Parameters<typeof RunStepRecorder.make>[
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 
-/** One chat with a running first turn in `cwd`, whose steps the test makes. */
-export const startRun = Effect.fn("startRun")(function* (name: string, cwd: string) {
+/**
+ * One chat with a running first turn in `cwd`, whose steps the test makes. A real turn starts
+ * without its files when saving them takes too long; `retries` keeps tests from depending on that.
+ */
+export const startRun = Effect.fn("startRun")(function* (name: string, cwd: string, retries = 20) {
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const checkpoints = yield* CheckpointService.CheckpointServiceV2;
   const recorder = yield* RunStepRecorder.RunStepRecorder;
@@ -144,7 +147,11 @@ export const startRun = Effect.fn("startRun")(function* (name: string, cwd: stri
   yield* projections.apply(threadCreatedEvent(`event:${name}:thread`, makeThread(threadId, now)));
   yield* projections.apply(runEvent(`event:${name}:run`, "run.updated", run, now));
   yield* projections.apply(checkpointScopeCreatedEvent(`event:${name}:scope`, scope, now));
-  yield* checkpoints.captureBaseline({ scope, ordinalWithinScope: 0 });
+  let attempts = 0;
+  yield* Effect.suspend(() => {
+    attempts += 1;
+    return checkpoints.captureBaseline({ scope, ordinalWithinScope: 0 });
+  }).pipe(Effect.retry({ times: retries }));
   let ordinal = 0;
 
   const finish = Effect.fn("startRun.finish")(function* (
@@ -185,5 +192,5 @@ export const startRun = Effect.fn("startRun")(function* (name: string, cwd: stri
     yield* recorder.observe(event);
     yield* recorder.settled(threadId);
   });
-  return { threadId, runId, scope, finish, step, end };
+  return { threadId, runId, scope, attempts, finish, step, end };
 });

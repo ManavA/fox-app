@@ -180,6 +180,17 @@ describe("steps of a run", () => {
     ),
   );
 
+  it.live("says so when a repository is too slow", () =>
+    Effect.gen(function* () {
+      const { cwd, write } = yield* makeRepository;
+      const chat = yield* startRun("slow", cwd);
+      write("a.txt", "x\n");
+      yield* chat.step("x");
+      const { steps } = yield* (yield* RunSteps.RunSteps).list(chat);
+      assert.deepInclude(steps[0], { files: "unsaved", unsavedReason: "slow" });
+    }).pipe(Effect.scoped, Effect.provide(layerRunSteps({ budget: "1 millis" }))),
+  );
+
   it.live("saves nothing twice when a finished step is reported again after its turn", () =>
     Effect.gen(function* () {
       const { cwd, write } = yield* makeRepository;

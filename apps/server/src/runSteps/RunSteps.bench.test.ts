@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console-in-effect, t3code/no-wall-clock-in-tests -- an env-gated benchmark of real repositories, which prints its times
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
@@ -92,6 +93,8 @@ it.live.skipIf(FILES === 0)(
       console.log(
         JSON.stringify({
           files: FILES,
+          load: NodeOS.loadavg()[0],
+          startAttempts: chat.attempts,
           turnStartMs: Math.round(baseline),
           firstStepMs: Math.round(times[0]!),
           medianStepMs: Math.round(sorted[10]!),
@@ -100,6 +103,6 @@ it.live.skipIf(FILES === 0)(
           saved: list.steps.filter((step) => step.files === "saved").length,
         }),
       );
-    }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
+    }).pipe(Effect.scoped, Effect.provide(layerRunSteps({ budget: "30 seconds" }))),
   900_000,
 );

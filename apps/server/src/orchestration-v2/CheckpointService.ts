@@ -20,6 +20,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
@@ -48,8 +49,6 @@ const ROOT_CHECKPOINT_SCOPE_NAME = "root";
 // The provider turn waits on the baseline, so a workspace too slow for this starts without one.
 // It bounds a copy and the snapshot each; waiting on the lock lets a capture finish the same ref.
 const BASELINE_CAPTURE_BUDGET = "5 seconds";
-// A turn cannot end its own capture while a step holds the folder.
-const STEP_CAPTURE_BUDGET = "5 seconds";
 // Git processes are already capped server-wide; this keeps one thread from taking every slot.
 const REPOSITORY_SCOPE_CONCURRENCY = 6;
 
@@ -289,6 +288,7 @@ export interface CheckpointServiceV2Shape {
     readonly startName: string;
     readonly excludePaths?: ReadonlyArray<string>;
     readonly newObjectsMaxBytes: number;
+    readonly budget: Duration.Input;
   }) => Effect.Effect<StepCapture, CheckpointStoreError | Cause.TimeoutError | StepCaptureYielded>;
   /** How many captures have finished in a folder, for a caller that waits on it before `capture`. */
   readonly capturesSoFar: (cwd: string) => Effect.Effect<number>;
@@ -1221,7 +1221,7 @@ export const layer: Layer.Layer<
             yield* checkpointStore.deleteCheckpointRefs({ cwd, checkpointRefs: [ref] });
             return { startRef, saved: null };
           }).pipe(
-            Effect.timeout(STEP_CAPTURE_BUDGET),
+            Effect.timeout(input.budget),
             Effect.raceFirst(Deferred.await(wanted).pipe(Effect.andThen(new StepCaptureYielded()))),
           ),
         )
