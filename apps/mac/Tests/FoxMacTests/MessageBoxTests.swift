@@ -427,7 +427,7 @@ import Testing
     box.type("Fix it")
     box.chat.showDraftRace()
     let race = try #require(box.chat.draftFloatingMenu?.subviews.first)
-    #expect(race.frame.height > 200 && race.frame.height < 285)
+    #expect(race.frame.height > 240 && race.frame.height < 330)
     box.chat.showGroup()
     let group = try #require(box.chat.draftFloatingMenu?.subviews.first)
     #expect(group.frame.height > 200 && group.frame.height < 285)
