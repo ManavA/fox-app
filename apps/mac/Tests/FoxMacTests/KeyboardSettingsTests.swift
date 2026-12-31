@@ -9,13 +9,28 @@ import Testing
 struct KeyboardSettingsTests {
   @Test func shippedGroupsAndUnassignedCommands() {
     let groups = KeyboardShortcutRows.groups(config: nil, send: .enter, search: "")
-    #expect(groups.map(\.title) == ["Navigation", "Chats", "Composer", "Terminal", "Preview & diff", "Appearance", "Other"])
+    #expect(groups.map(\.title) == ["Navigation", "Chats", "Message field", "Terminal", "Preview and changes", "Appearance", "Other"])
     #expect(groups.first?.rows.prefix(4).map(\.label) == [
-      "Command Palette: Toggle", "Command Palette: Toggle", "Editor: Open Favorite", "File Picker: Toggle",
+      "Search", "Search", "Open in editor", "Find a file",
     ])
     let matches = KeyboardShortcutRows.groups(config: nil, send: .enter, search: "cite selection")
     #expect(matches.first?.rows.first?.isUnassigned == true)
     #expect(KeyboardShortcutRows.groups(config: nil, send: .enter, search: "trail-map field-notes").isEmpty)
+  }
+
+  @Test func oneRowCarriesEveryKeyOfACommand() throws {
+    let groups = KeyboardShortcutRows.groups(config: nil, send: .enter, search: "")
+    let rows = KeyboardShortcutRows.byCommand(try #require(groups.first).rows)
+    #expect(Set(rows.map { $0[0].command }).count == rows.count)
+    #expect(rows.first?.map(\.keyMarks) == [["⌘", "K"], ["⇧", "⌘", "P"]])
+    #expect(rows.first?.map(\.whenWords) == ["outside a terminal", "in a terminal"])
+  }
+
+  @Test func searchFindsTheTechnicalName() {
+    for query in ["command palette", "commandPalette.toggle", "Search"] {
+      let rows = KeyboardShortcutRows.groups(config: nil, send: .enter, search: query).flatMap(\.rows)
+      #expect(rows.contains { $0.command == "commandPalette.toggle" }, "\(query)")
+    }
   }
 
   @Test func terminalPrefixRoundTripsEveryChoice() throws {
@@ -131,19 +146,44 @@ struct KeyboardSettingsTests {
     settings.saveKeyboardDraft(edit)
     await settings.keyboardMutation?.value
     #expect(settings.keyboardDraft === edit)
-    #expect(edit.error?.hasPrefix("Unable to save keybinding") == true)
+    #expect(edit.error?.hasPrefix("Unable to save the shortcut") == true)
+  }
+
+  @Test func recentChatsHaveRowsWithoutAKey() {
+    let rows = KeyboardShortcutRows.groups(config: nil, send: .enter, search: "recent chat").flatMap(\.rows)
+    #expect(rows.map(\.label) == ["Next recent chat", "Previous recent chat"])
+    #expect(rows.filter { !$0.isUnassigned }.isEmpty)
+  }
+
+  @Test func theRowsBelowTheWindowFollowAtOnce() async throws {
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 500), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = settings
+    settings.select(.keyboard)
+    settings.layoutSubtreeIfNeeded()
+    func rows() -> Set<String> {
+      func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+      return Set(all(settings).compactMap { ($0 as? KeyboardRowSurface)?.identifier?.rawValue })
+    }
+    let commands = Set(KeyboardShortcutRows.groups(config: settings.keyboardConfig,
+      send: settings.workspace.p.effectiveSendShortcut, search: "").flatMap(\.rows).map(\.command))
+    #expect(!rows().isEmpty && rows().count < commands.count)
+    await settings.keyboardFill?.value
+    #expect(rows() == commands)
+    window.contentView = nil
   }
 
   @Test func readOnlyLoadingAndDisconnectedStates() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
-    #expect(settings.keyboardAccessMessage == "Connect a computer to change keybindings.")
+    #expect(settings.keyboardAccessMessage == "Connect a computer to change shortcuts.")
     settings.keyboardLoading = true
     #expect(settings.keyboardAccessMessage == "Loading…")
     settings.keyboardLoading = false
     settings.keyboardHostFixtures = [.init(id: "notes", name: "field-notes",
       server: try KeyboardHostFake(), permissions: ["orchestration:read"])]
-    #expect(settings.keyboardAccessMessage == "This connection can view keybindings but cannot change them.")
+    #expect(settings.keyboardAccessMessage == "This connection can show shortcuts but cannot change them.")
     settings.keyboardProject = "trail-map"
     #expect(settings.keyboardAccessMessage == "Applies to the whole computer. Select All projects to change it.")
     settings.beginKeyboardEdit()
