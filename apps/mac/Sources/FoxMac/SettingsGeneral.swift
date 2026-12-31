@@ -307,6 +307,14 @@ extension Settings {
   func generalSettings(_ rows: SettingsRows) {
     let p = workspace.p
     rows.section("Alerts")
+    if Self.alertsBlocked {
+      rows.item("macOS blocks Fox’s notifications.", controls: [
+        rows.action("Open System Settings", for: "Notifications") {
+          let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? "")
+          if let url = URL(string: page) { NSWorkspace.shared.open(url) }
+        },
+      ])
+    }
     for kind in AttentionKind.allCases {
       let choice = Choice(kind.settingTitle, AlertMode.allCases.map(\.title), p.alertMode(kind).title) {
         [weak self] title in

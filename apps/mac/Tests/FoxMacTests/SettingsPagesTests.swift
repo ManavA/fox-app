@@ -84,16 +84,49 @@ struct SettingsPagesTests {
   @Test func schedulesReadAndWriteEveryNativeKind() throws {
     let monday = try value(#"{"type":"fixed_time","timeOfDay":"09:30","weekdays":[1,2,3,4,5]}"#)
     #expect(ScheduleText.timing(monday) == "Weekdays at 09:30")
-    #expect(ScheduleText.schedule("fixed_time", "09:30", day: ScheduleText.dayIndex(monday)) == monday)
-    #expect(ScheduleText.schedule("interval", "360", day: 0) == .object(["type": .string("interval"), "everyMs": .number(21_600_000)]))
+    let style = Style(Preferences())
+    #expect(ScheduleTime(monday, style: style).value == monday)
+    let interval = ScheduleTime(ScheduleText.examples[2].schedule, style: style)
+    #expect(interval.value == ScheduleText.examples[2].schedule)
+    #expect(interval.count.stringValue == "6")
+    interval.count.stringValue = "0"
+    #expect(interval.value == nil)
+    interval.count.stringValue = "9000000000000000000"
+    #expect(interval.value == nil)
+    let twoDays = try value(#"{"type":"fixed_time","timeOfDay":"07:05","weekdays":[1,3]}"#)
+    #expect(ScheduleTime(twoDays, style: style).value == twoDays)
+    let past = ScheduleTime(try value(#"{"type":"once","runAt":"2020-01-01T09:00:00Z"}"#), style: style)
+    #expect(past.value == nil)
+    past.moment.dateValue = Date(timeIntervalSince1970: 4_070_941_200)
+    #expect(past.value == .object(["type": .string("once"), "runAt": .string("2099-01-01T09:00:00Z")]))
     #expect(ScheduleText.timing(ScheduleText.examples[2].schedule) == "Every 6 hours")
-    #expect(ScheduleText.schedule("interval", "0", day: 0) == nil)
-    #expect(ScheduleText.schedule("fixed_time", "25:00", day: 0) == nil)
-    #expect(ScheduleText.schedule("once", "2020-01-01 09:00", day: 0) == nil)
-    #expect(ScheduleText.schedule("once", "2099-01-01 09:00", day: 0)?["type"]?.string == "once")
     #expect(ScheduleText.base([try value(#"{"name":"origin/main"}"#), try value(#"{"name":"trunk","isDefault":true}"#)]) == "trunk")
     #expect(ScheduleText.base([try value(#"{"name":"origin/master"}"#)]) == "origin/master")
     #expect(ScheduleText.base([]) == "main")
+  }
+
+  @Test func blockedNotificationsAreNamedAboveTheAlerts() throws {
+    let fixture = try SettingsPagesFixture(), line = "macOS blocks Fox’s notifications."
+    defer { fixture.settings.acceptAlertPermission(.authorized) }
+    fixture.settings.select(.general)
+    #expect(!fixture.texts.contains(line))
+    fixture.settings.acceptAlertPermission(.denied)
+    let texts = fixture.texts
+    let place = try #require(texts.firstIndex(of: line))
+    #expect(place < (try #require(texts.firstIndex(of: AttentionKind.allCases[0].settingTitle))))
+    fixture.settings.acceptAlertPermission(.notDetermined)
+    #expect(!fixture.texts.contains(line))
+  }
+
+  @Test func theNextRunSkipsPastTimesAndDaysOff() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "UTC"))
+    let friday = try #require(settingsDate("2027-01-01T10:00:00Z"))
+    let weekdays = try value(#"{"type":"fixed_time","timeOfDay":"09:30","weekdays":[1,2,3,4,5]}"#)
+    let daily = try value(#"{"type":"fixed_time","timeOfDay":"10:30"}"#)
+    #expect(ScheduleText.next(weekdays, after: friday, calendar: calendar) == settingsDate("2027-01-04T09:30:00Z"))
+    #expect(ScheduleText.next(daily, after: friday, calendar: calendar) == settingsDate("2027-01-01T10:30:00Z"))
+    #expect(ScheduleText.next(try value(#"{"type":"interval","everyMs":3600000}"#), after: friday) == friday.addingTimeInterval(3600))
   }
 
   @Test func scheduledTasksRunPauseAndDelete() async throws {

@@ -42517,6 +42517,160 @@
         "sv": { "stringUnit": { "state": "translated", "value": "Använd här" } },
         "zh": { "stringUnit": { "state": "translated", "value": "改用于此处" } }
       }
+    },
+    "When": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Wann" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cuándo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Quand" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "実行時期" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "시기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kiedy" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Quando" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Когда" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "När" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "时间" } }
+      }
+    },
+    "At a time": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Zu einer Uhrzeit" } },
+        "es": { "stringUnit": { "state": "translated", "value": "A una hora" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "À une heure" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "時刻を指定" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "정해진 시각에" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "O godzinie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Em um horário" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "В заданное время" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Vid en tid" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在指定时刻" } }
+      }
+    },
+    "Every": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Alle" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cada" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Intervalle" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "一定間隔" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "간격마다" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Co" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "A cada" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Каждые" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Var" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "每隔" } }
+      }
+    },
+    "Every day": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Jeden Tag" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Todos los días" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Tous les jours" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "毎日" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "매일" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Codziennie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Todos os dias" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Каждый день" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Varje dag" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "每天" } }
+      }
+    },
+    "Days to run": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Tage" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Días" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Jours" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "実行する曜日" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "실행 요일" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Dni" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Dias" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Дни" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Dagar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "运行日" } }
+      }
+    },
+    "Date and time": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Datum und Uhrzeit" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Fecha y hora" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Date et heure" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "日付と時刻" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "날짜와 시각" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Data i godzina" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Data e hora" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Дата и время" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Datum och tid" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "日期和时间" } }
+      }
+    },
+    "Time": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Uhrzeit" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Hora" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Heure" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "時刻" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "시각" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Godzina" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Hora" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Время" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tid" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "时刻" } }
+      }
+    },
+    "Number": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Anzahl" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Número" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Nombre" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "数" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "숫자" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Liczba" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Número" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Число" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Antal" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "数量" } }
+      }
+    },
+    "Choose a date and time to come.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Wähle einen Zeitpunkt in der Zukunft." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Elige una fecha y hora futuras." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Choisissez un moment à venir." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "これからの日時を選んでください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "앞으로의 날짜와 시각을 선택하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wybierz przyszłą datę i godzinę." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escolha uma data e hora futuras." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выберите будущую дату и время." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Välj en tidpunkt framåt i tiden." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "请选择将来的日期和时间。" } }
+      }
+    },
+    "Enter a whole number, up to one year.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gib eine ganze Zahl ein, höchstens ein Jahr." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe un número entero, hasta un año." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez un nombre entier, un an au plus." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "整数で入力してください（最長1年）。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "정수를 입력하세요(최대 1년)." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz liczbę całkowitą, najwyżej rok." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite um número inteiro, até um ano." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите целое число, не больше года." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange ett heltal, högst ett år." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "请输入整数，最长一年。" } }
+      }
+    },
+    "macOS blocks Fox’s notifications.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "macOS blockiert die Mitteilungen von Fox." } },
+        "es": { "stringUnit": { "state": "translated", "value": "macOS bloquea las notificaciones de Fox." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "macOS bloque les notifications de Fox." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "macOSがFoxの通知をブロックしています。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "macOS가 Fox의 알림을 차단하고 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "macOS blokuje powiadomienia Foxa." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O macOS bloqueia as notificações do Fox." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "macOS блокирует уведомления Fox." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "macOS blockerar Fox notiser." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "macOS 阻止了 Fox 的通知。" } }
+      }
     }
   },
   "version": "1.0"

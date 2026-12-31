@@ -586,7 +586,6 @@ extension Settings {
       return
     }
     let schedule = task?["schedule"] ?? draft?.schedule ?? .object(["type": .string("fixed_time"), "timeOfDay": .string("09:00")])
-    let kinds = [("At a time", "fixed_time"), ("Every interval", "interval"), ("Once", "once")]
     let form = SettingsForm(workspace.s, title: task == nil ? "New task" : "Edit task",
       verb: task == nil ? "Create task" : "Save task", language: workspace.p.language)
     let name = form.field("Name", value: task?["title"]?.string ?? draft?.title ?? "")
@@ -606,17 +605,13 @@ extension Settings {
     let keeps = strategy != nil && !["root", "worktree"].contains(strategy?["type"]?.string)
     let place = picker("Workspace", ["Use the project folder", "Create a new folder copy"] + (keeps ? ["Keep its folder"] : []),
       keeps ? 2 : strategy?["type"]?.string == "worktree" ? 1 : 0)
-    let kind = picker("Schedule", kinds.map(\.0), kinds.firstIndex { $0.1 == schedule["type"]?.string })
-    let days = picker("Days to run", ["Every day", "Weekdays", "Weekends"] + ScheduleText.days, ScheduleText.dayIndex(schedule))
-    let when = form.field("Time, minutes between runs, or date and time", value: ScheduleText.input(schedule))
-    form.note("Use 09:30 for a time, 60 for each hour, or 2027-01-31 09:30 to run once.")
+    let time = ScheduleTime(schedule, style: workspace.s)
+    form.add("When", time, height: ScheduleTime.height)
     form.present(on: window) {
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
       guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
-      guard let timing = ScheduleText.schedule(kinds[kind.indexOfSelectedItem].1, when.stringValue, day: days.indexOfSelectedItem) else {
-        return ["Enter a time such as 09:30.", "Enter an interval of at least one minute.", "Enter a date and time to come, such as 2027-01-31 09:30."][kind.indexOfSelectedItem]
-      }
+      guard let timing = time.value else { return time.problem }
       let chosen = models[model.indexOfSelectedItem]
       var input: [String: JSONValue] = [
         "commandId": .string(UUID().uuidString), "title": .string(title), "prompt": .string(text),
@@ -1181,7 +1176,7 @@ enum ScheduleText {
       ?? ["main", "master"].lazy.compactMap { name in names.first { $0 == name || $0 == "origin/" + name } }.first ?? "main"
   }
 
-  private static func weekdays(_ schedule: JSONValue) -> [Int] {
+  static func weekdays(_ schedule: JSONValue) -> [Int] {
     Array(Set((schedule["weekdays"]?.elements ?? []).compactMap(\.number).map { Int($0) })).filter { (0...6).contains($0) }.sorted()
   }
 
@@ -1193,46 +1188,8 @@ enum ScheduleText {
     default:
       let time = schedule["timeOfDay"]?.string ?? "", chosen = weekdays(schedule)
       let when = chosen.isEmpty || chosen.count == 7 ? "Daily" : chosen == [1, 2, 3, 4, 5] ? "Weekdays"
-        : chosen == [0, 6] ? "Weekends" : chosen.map { String(NativeStrings.text(days[$0]).prefix(3)) }.joined(separator: ", ")
+        : chosen == [0, 6] ? "Weekends" : short(chosen)
       return NativeStrings.format("%1$@ at %2$@", NativeStrings.text(when), time)
-    }
-  }
-
-  static func dayIndex(_ schedule: JSONValue) -> Int {
-    let chosen = weekdays(schedule)
-    return chosen == [1, 2, 3, 4, 5] ? 1 : chosen == [0, 6] ? 2 : chosen.count == 1 ? chosen[0] + 3 : 0
-  }
-
-  private static func moment() -> DateFormatter {
-    let format = DateFormatter()
-    format.locale = Locale(identifier: "en_US_POSIX")
-    format.dateFormat = "yyyy-MM-dd HH:mm"
-    return format
-  }
-
-  static func input(_ schedule: JSONValue) -> String {
-    switch schedule["type"]?.string {
-    case "interval": String(Int((schedule["everyMs"]?.number ?? 3_600_000) / 60_000))
-    case "once": settingsDate(schedule["runAt"]?.string).map(moment().string) ?? ""
-    default: schedule["timeOfDay"]?.string ?? "09:00"
-    }
-  }
-
-  static func schedule(_ kind: String, _ input: String, day: Int, now: Date = .now) -> JSONValue? {
-    let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-    switch kind {
-    case "interval":
-      guard let minutes = Int(text), (1...525_600).contains(minutes) else { return nil }
-      return .object(["type": .string(kind), "everyMs": .number(Double(minutes) * 60_000)])
-    case "once":
-      guard let date = moment().date(from: text), date > now else { return nil }
-      return .object(["type": .string(kind), "runAt": .string(ISO8601DateFormatter().string(from: date))])
-    default:
-      guard text.range(of: #"^([01]?\d|2[0-3]):[0-5]\d$"#, options: .regularExpression) != nil else { return nil }
-      var value: [String: JSONValue] = ["type": .string(kind), "timeOfDay": .string(text)]
-      let chosen = day == 0 ? [] : day == 1 ? [1, 2, 3, 4, 5] : day == 2 ? [0, 6] : [day - 3]
-      if !chosen.isEmpty { value["weekdays"] = .array(chosen.map { .number(Double($0)) }) }
-      return .object(value)
     }
   }
 }

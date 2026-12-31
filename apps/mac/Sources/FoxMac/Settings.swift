@@ -76,6 +76,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var appearanceTypographyAdvanced = false
   var appearanceTerminalAdvanced = false
   var generalAdvanced = Set<String>()
+  private(set) static var alertsBlocked = false
   var appearanceTerminalEnvironment: String?
   var appearanceTerminalProject: String?
   var appearanceTerminalHosts: [String: AppearanceTerminalSettings] = [:]
@@ -315,6 +316,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       name: NSApplication.didBecomeActiveNotification, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
       name: NSWindow.didBecomeKeyNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(readAlertPermission),
+      name: NSApplication.didBecomeActiveNotification, object: nil)
+    readAlertPermission()
     shortcutSearch.placeholderString = NativeStrings.text("Search shortcuts")
     shortcutSearch.setAccessibilityLabel(NativeStrings.text("Search shortcuts"))
     shortcutSearch.delegate = self
@@ -726,10 +730,26 @@ final class Settings: Surface, NSSearchFieldDelegate {
 
   func requestBackgroundAlerts() {
     guard workspace.live, Bundle.main.bundleURL.pathExtension == "app" else { return }
-    Task {
+    Task { [weak self] in
       _ = try? await UNUserNotificationCenter.current().requestAuthorization(
         options: [.alert, .badge, .sound])
+      self?.readAlertPermission()
     }
+  }
+
+  @objc func readAlertPermission() {
+    guard workspace.live, Bundle.main.bundleURL.pathExtension == "app" else { return }
+    Task { [weak self] in
+      let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+      self?.acceptAlertPermission(status)
+    }
+  }
+
+  func acceptAlertPermission(_ status: UNAuthorizationStatus) {
+    let blocked = status == .denied
+    guard blocked != Self.alertsBlocked else { return }
+    Self.alertsBlocked = blocked
+    if page == .general { render() }
   }
 
   func filterShortcuts() {

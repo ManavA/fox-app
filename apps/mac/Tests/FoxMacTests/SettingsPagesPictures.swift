@@ -48,9 +48,11 @@ struct SettingsPagesPictures {
         let form = SettingsForm(fixture.workspace.s, title: "New task", verb: "Create task")
         form.field("Name", value: "Nightly dependency check")
         _ = form.multiline("Prompt", value: "Update outdated dependencies and open a PR if tests pass.")
-        form.add("Schedule", Choice("Schedule", ["At a time", "Once"], "At a time") { _ in }, height: 28)
+        for schedule in [ScheduleText.examples[1].schedule, ScheduleText.examples[2].schedule,
+          .object(["type": .string("once"), "runAt": .string("2099-01-01T09:00:00Z")])] {
+          form.add("When", ScheduleTime(schedule, style: fixture.workspace.s), height: ScheduleTime.height)
+        }
         form.field("Key", value: "sample", secure: true)
-        form.note("Use 09:30 for a time.")
         form.finish { "Add a title, prompt, project, and model." }
         form.submit()
         try shoot(form.dialog, "form")
