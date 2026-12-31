@@ -3,6 +3,8 @@ import type { FoxReadyResult } from "@t3tools/contracts/fox";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { type ReactNode } from "react";
 
+import { openChangesByImportance } from "../../diffPanelStore";
+import { useEnvironmentSupportsReviewOrder } from "../../state/entities";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { RelativeTime } from "../RelativeTime";
 import { Badge } from "../ui/badge";
@@ -24,6 +26,7 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
     filesystemEnvironment.foxReady(foxTarget(workspace, fresh)),
   );
   const ready = query.data;
+  const reviewsByImportance = useEnvironmentSupportsReviewOrder(threadRef.environmentId);
   const overlaps = ready !== null && ready.radar.rows.length > 0;
   const radar = useFoxQuery(workspace, (fresh) =>
     overlaps ? filesystemEnvironment.foxRadar(foxTarget(workspace, fresh)) : null,
@@ -58,6 +61,16 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
       <Verdict ready={ready} answeredAt={query.answeredAt} refreshButton={refreshButton} />
       {unchanged ? null : (
         <>
+          {reviewsByImportance ? (
+            <Button
+              type="button"
+              size="sm"
+              className="self-start"
+              onClick={() => openChangesByImportance(threadRef)}
+            >
+              {gt`Review changes`}
+            </Button>
+          ) : null}
           <CallersSection ready={ready} workspace={workspace} />
           <FoxRadarSection
             ready={ready}

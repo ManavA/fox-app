@@ -726,6 +726,7 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly nativeTerminalAgents?: ReadonlyArray<NativeTerminalAgent>;
     readonly dshInstalled?: boolean;
+    readonly reviewOrder?: boolean;
     readonly terminalHost?: ExecutionEnvironmentCapabilities["terminalHost"];
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
@@ -755,6 +756,7 @@ export function installFakeEnvironment(
         ...config.environment.capabilities,
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,
         dshInstalled: options?.dshInstalled === true,
+        reviewOrder: options?.reviewOrder === true,
         ...(options?.terminalHost === undefined ? {} : { terminalHost: options.terminalHost }),
         ...(options?.nativeTerminalAgents === undefined
           ? {}

@@ -13,6 +13,7 @@ import { persist } from "zustand/middleware";
 
 import { withNewFilesFolded } from "./lib/diffCollapse";
 import { createTabMergedStorage } from "./lib/storage";
+import { useRightPanelStore } from "./rightPanelStore";
 
 export interface ToolCallDiffTarget {
   readonly threadId: ThreadId;
@@ -46,7 +47,11 @@ const DEFAULT_SELECTIONS: Record<DiffPanelDefaultScope, DiffPanelSelection> = {
   "latest-turn": { kind: "latest-turn" },
 };
 
+export type DiffPanelOrder = "file" | "importance";
+
 interface DiffPanelStoreState {
+  order: DiffPanelOrder;
+  setOrder: (order: DiffPanelOrder) => void;
   byThreadKey: Record<string, DiffPanelSelection>;
   defaultScope: DiffPanelDefaultScope;
   branchBaseRefByThreadKey: Record<string, string | null>;
@@ -126,6 +131,11 @@ function setThread(
 export const useDiffPanelStore = create<DiffPanelStoreState>()(
   persist(
     (set, get) => ({
+      order: "file",
+      setOrder: (order) => {
+        diffPanelStorage.claim("order");
+        set({ order });
+      },
       byThreadKey: {},
       defaultScope: "branch",
       branchBaseRefByThreadKey: {},
@@ -267,12 +277,19 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
       partialize: (state) => ({
         byThreadKey: state.byThreadKey,
         defaultScope: state.defaultScope,
+        order: state.order,
         branchBaseRefByThreadKey: state.branchBaseRefByThreadKey,
         gitRepositoryPathByThreadKey: state.gitRepositoryPathByThreadKey,
       }),
     },
   ),
 );
+
+/** Opens the thread's changes, ordered by importance. */
+export function openChangesByImportance(ref: ScopedThreadRef): void {
+  useDiffPanelStore.getState().setOrder("importance");
+  useRightPanelStore.getState().open(ref, "diff");
+}
 
 interface DiffPanelSessionStoreState {
   collapsedFileKeysByScopeKey: Record<string, ReadonlySet<string>>;

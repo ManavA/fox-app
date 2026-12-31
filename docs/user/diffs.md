@@ -15,6 +15,27 @@ In [multi-repo projects](./multi-repo-projects.md), use the repository picker be
 
 - **Find in diff**: Click into a diff and press `mod+f` to search across all loaded files (automatically unfolds matching files; `Enter` / `Shift+Enter` navigates matches).
 
+## Review by importance
+
+Select **By importance** in the header of the Diff pane, **Review changes** in Ready, or **Review changes by importance** in the command palette. Fox splits the change into parts and shows one at a time:
+
+- **Look here first**: a changed condition, value or call, a removed check, callers that did not change, code that no test reaches, and code that deletes data or handles permissions, payments or data formats. Each part shows its reasons. Parts that follow from another one stand below it.
+- **Other changes**: everything else that a person should read.
+- **Mechanical**: moves, renames, spacing, generated files and lock files, folded into one line. Fox repeats the move, rename or spacing change itself and folds the part only when the result is equal.
+
+Below a part you see callers that did not change, its tests, whether the last test run in the chat came after the last edit, and files that usually change with it. **Show the moment** goes to the step of the chat that wrote the part.
+
+| Key       | Action                               |
+| --------- | ------------------------------------ |
+| `J` / `K` | Next or previous part                |
+| `V`       | Looked at                            |
+| `C`       | Comment, sent with your next message |
+| `U`       | Undo this part                       |
+
+On a phone, swipe sideways or use the arrows. Fox remembers what you looked at. After an edit, only the changed parts are open again.
+
+With FoxDB, callers and tests come from the code index. Without it, Fox compares names and text and says less.
+
 ## Workspace files
 
 Open files from agent file links, the file picker, or the Diff pane to read or edit them (editing over a remote connection requires `filesystem:write`).
