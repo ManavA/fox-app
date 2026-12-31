@@ -70,6 +70,13 @@ const nameOf = (control: TaskControl | undefined) => {
   return control.name === "" ? `the ${roleOf(control)}` : `"${control.name}"`;
 };
 
+/** Tasks are taught on macOS so far, so `mod` is its Command key. */
+const keyWords = (keys: string) =>
+  keys
+    .split("+")
+    .map((key) => (key === "mod" ? "Command" : `${key.slice(0, 1).toUpperCase()}${key.slice(1)}`))
+    .join("+");
+
 /** One step in plain words, with `show` turning marks into what the reader calls them. */
 export const stepWords = (step: TaskStep, show: (text: string) => string = (text) => text) => {
   const name = nameOf(step.control);
@@ -87,7 +94,7 @@ export const stepWords = (step: TaskStep, show: (text: string) => string = (text
       case "type":
         return `Type "${step.text}"`;
       case "key":
-        return `Press ${step.keys}`;
+        return `Press ${keyWords(step.keys ?? "")}`;
       case "menu":
         return `Choose ${(step.path ?? []).join(" > ")}`;
       case "copy":

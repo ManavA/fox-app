@@ -112,7 +112,7 @@ it("teaches a task: record, change the steps, try them, save", async () => {
 
   await expect.element(step(/^Write "\[File name\]"/u)).toBeVisible();
   await button('Move down: Click "Export" in Ledger').click();
-  await button("Delete: Press mod+s in Orders").click();
+  await button("Delete: Press Command+S in Orders").click();
   await step(/^Write "\[File name\]"/u).click();
   await page.getByLabelText("Text", { exact: true }).fill("[File name] of [Month]");
   await userEvent.tab();
