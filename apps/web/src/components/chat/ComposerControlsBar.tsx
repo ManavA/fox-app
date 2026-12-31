@@ -15,6 +15,7 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
+import { FastBolt } from "./EffortGlyph";
 import { ComposerControl } from "./ComposerControl";
 import { useSuperAgentOn } from "../../state/superAgent";
 import {
@@ -298,6 +299,9 @@ export function ComposerControlsBar(props: {
       )}
       terminalLook={terminalLook === true}
       triggerSuffix={terminalLook ? null : effort.suffix}
+      triggerSign={
+        !terminalLook && effort.speed ? <FastBolt ultra={effort.speed === "ultrafast"} /> : null
+      }
       triggerDetail={
         terminalLook
           ? null

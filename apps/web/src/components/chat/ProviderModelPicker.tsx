@@ -138,6 +138,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
   onInstanceModelChange: (instanceId: ProviderInstanceId, model: string, accept: boolean) => void;
   /** Shown after the model name inside the same trigger, such as the effort level. */
   triggerSuffix?: ReactNode;
+  /** Stays beside the model name where the suffix has no room. */
+  triggerSign?: ReactNode;
   /** Names the suffix for the tooltip and screen readers. */
   triggerDetail?: string | null;
   /** Composer shortcuts this trigger answers besides the picker's own. */
@@ -525,6 +527,11 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
               {triggerText}
             </SharedTooltipTrigger>
           )}
+          {docked && props.triggerSign ? (
+            <span data-trigger-sign className="flex shrink-0 @min-[480px]/composer-surface:hidden">
+              {props.triggerSign}
+            </span>
+          ) : null}
           {props.triggerSuffix ? (
             <span
               className={cn(

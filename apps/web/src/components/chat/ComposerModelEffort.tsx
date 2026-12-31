@@ -99,10 +99,16 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = mSource,
-): { suffix: ReactNode; detail: string | null; standardSpeed: boolean } {
-  if (!traits) return { suffix: null, detail: null, standardSpeed: false };
+): {
+  suffix: ReactNode;
+  detail: string | null;
+  standardSpeed: boolean;
+  speed: "fast" | "ultrafast" | null;
+} {
+  if (!traits) return { suffix: null, detail: null, standardSpeed: false, speed: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
-  if (!visibility.hasAnyControls) return { suffix: null, detail: null, standardSpeed: true };
+  if (!visibility.hasAnyControls)
+    return { suffix: null, detail: null, standardSpeed: true, speed: null };
   const modelSelection =
     traits.instanceId && traits.model
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
@@ -168,10 +174,11 @@ export function describeComposerEffort(
       traits.reportedModelSelection,
     );
   if (!word && !glyph && !speed && !display.ultracode && !contextWindow)
-    return { suffix: null, detail: display.label, standardSpeed: true };
+    return { suffix: null, detail: display.label, standardSpeed: true, speed: null };
   return {
     detail: display.label,
     standardSpeed: speed === null,
+    speed,
     suffix: (
       <span
         className={cn(
