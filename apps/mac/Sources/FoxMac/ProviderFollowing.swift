@@ -21,7 +21,7 @@ extension Application {
     let same = workspace.providers.offersSame(as: list)
     workspace.providers = list
     if !list.isEmpty { workspace.awaitsAgents = false }
-    guard !same else { return }
+    guard !same else { return showTightLimits() }
     children.forEach(sync)
     if workspace.hasShell { workspace.displayTab() }
     refillLaunchMenus()
@@ -30,9 +30,14 @@ extension Application {
   func acceptProviders(_ list: [Provider], from computer: Computer) {
     let same = computer.facts.providers.offersSame(as: list)
     computer.facts.providers = list
-    guard !same else { return }
+    guard !same else { return showTightLimits() }
     computersChanged()
     refillLaunchMenus()
+  }
+
+  private func showTightLimits() {
+    for child in children { child.workspace.providers = workspace.providers }
+    for w in ([self] + children).map(\.workspace) { if let chat = w.focused ?? w.primary { w.showTightLimit(for: chat) } }
   }
 
   func refillLaunchMenus() {

@@ -1021,7 +1021,7 @@ extension Workspace {
     case .chat(let id):
       host = PaneView(conversation(id), "Chat", s)
     case .dock(let surface, _):
-      let content: NSView = mountedInspector(key, surface: surface) ?? s.label("Connect to open this pane.")
+      let content: NSView = mountedInspector(key, surface: surface) ?? s.label(waitingWords(for: key.chatID), -2, s.muted)
       host = PaneView(content, surface.rawValue, s)
     case .web, .browser:
       let browser = Browser(s)
@@ -1233,6 +1233,10 @@ extension Workspace {
     if let zoomed, !wanted.contains(zoomed) { self.zoomed = nil }
     updateSidebar()
     for key in displayed {
+      if case .dock = key, (panes[key] ?? parked[key])?.content is NSTextField {
+        panes.removeValue(forKey: key)?.removeFromSuperview()
+        parked[key] = nil
+      }
       let returning = parked.removeValue(forKey: key)
       let host = panes[key] ?? returning ?? makePane(key)
       panes[key] = host

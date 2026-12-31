@@ -9,6 +9,7 @@
     launcher.sample(hidden: true)
     guard let app = launcher.app else { throw CheckFailure("The sample did not start") }
     let workspace = app.workspace
+    for await state in workspace.server.connection() { app.connection(state); break }
     var shell = workspace.server.shell().makeAsyncIterator()
     guard let state = try await shell.next() else { throw FoxClientError.disconnected }
     workspace.update(state)
