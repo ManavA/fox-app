@@ -53,6 +53,8 @@ const EMPTY_MANAGED_PATHS: readonly string[] = [];
 declare module "@tanstack/react-router" {
   interface HistoryState {
     settingsTargetHighlight?: boolean;
+    /** Opened without naming a page, so a narrow window starts with the list of pages. */
+    settingsList?: boolean;
   }
 }
 

@@ -1,8 +1,10 @@
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { Outlet, createFileRoute, useLocation, useRouter } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { T, useGT, useMessages, Var } from "gt-react";
-import { RotateCcwIcon } from "lucide-react";
+import { ChevronLeftIcon, RotateCcwIcon } from "lucide-react";
+import { cn } from "../lib/utils";
 import { Button } from "../components/ui/button";
 import { useSettingsRestore } from "../components/settings/SettingsPanels";
 
@@ -165,16 +167,54 @@ function SettingsContentLayout() {
       ? environment?.environmentId
       : JSON.stringify(search);
   const [restoreSignal, setRestoreSignal] = useState(0);
+  const startsWithList = useLocation({
+    select: (location) => location.state.settingsList === true,
+  });
+  const [listOpen, setListOpen] = useState(startsWithList);
+  const windowRef = useRef<HTMLDivElement>(null);
+  const showList = (open: boolean) => {
+    flushSync(() => setListOpen(open));
+    // The list and the page take each other's place in a narrow window, and the focus goes along.
+    const next = open
+      ? '[data-sidebar="menu-button"][aria-current="page"]'
+      : "[data-settings-back]";
+    windowRef.current?.querySelector<HTMLElement>(next)?.focus();
+  };
 
   return (
     <AppRouteModal label={gt`Settings`}>
-      <div className="@container/settings-window relative flex min-h-0 min-w-0 flex-1">
-        <SettingsSidebarNav pathname={navPathname} />
-        <div {...contentArea} className="flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        ref={windowRef}
+        className="@container/settings-window relative flex min-h-0 min-w-0 flex-1"
+      >
+        <SettingsSidebarNav
+          pathname={navPathname}
+          listOpen={listOpen}
+          onListOpenChange={showList}
+          closeButton={<AppRouteModalClose />}
+        />
+        <div
+          {...contentArea}
+          className={cn(
+            "flex min-h-0 min-w-0 flex-1 flex-col",
+            listOpen && "@max-3xl/settings-window:hidden",
+          )}
+        >
           <header
             data-window-titlebar
-            className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2 [@media(max-height:600px)]:h-10"
+            className="flex h-12 shrink-0 items-center gap-3 border-b ps-5 pe-2 @max-3xl/settings-window:gap-1 @max-3xl/settings-window:ps-2 [@media(max-height:600px)]:h-10"
           >
+            <span className="@min-3xl/settings-window:hidden">
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                aria-label={gt`All settings`}
+                data-settings-back
+                onClick={() => showList(true)}
+              >
+                <ChevronLeftIcon className="rtl:rotate-180" />
+              </Button>
+            </span>
             <SettingsBreadcrumb pathname={pathname} />
             <div className="ms-auto flex shrink-0 items-center gap-1">
               {pathname === "/settings/general" ? (
