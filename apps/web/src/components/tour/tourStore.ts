@@ -16,7 +16,8 @@ const Tour = Schema.NullOr(
   Schema.Struct({
     environmentId: EnvironmentId,
     projectId: ProjectId,
-    hasGit: Schema.Boolean,
+    /** The steps of this walk, fixed when it began. */
+    steps: Schema.Array(Schema.Literals(TOUR_STEPS)),
     /** A recorded run answers instead of an agent of the person. */
     example: Schema.Boolean,
     step: Schema.Literals(TOUR_STEPS),
@@ -25,6 +26,8 @@ const Tour = Schema.NullOr(
     chats: Schema.Array(ThreadId),
     /** The chat in which the agent looks for the error. */
     chat: Schema.NullOr(ThreadId),
+    /** The new chat of this part, with its message ready. */
+    draft: Schema.NullOr(Schema.String),
     isOpen: Schema.Boolean,
   }),
 );
@@ -48,17 +51,18 @@ export const chatsOf = ({ environmentId, projectId }: Pick<Tour, "environmentId"
 const goTo = (tour: Tour, place: TourPlace): Tour =>
   place.step === tour.step && place.part === tour.part
     ? tour
-    : { ...tour, ...place, chats: chatsOf(tour).map(({ id }) => id) };
+    : { ...tour, ...place, draft: null, chats: chatsOf(tour).map(({ id }) => id) };
 
 /** Says what the person just did. Costs nothing while no walk is open. */
 export function tellTour(fact: TourFact) {
   const tour = readTour();
-  if (tour?.isOpen) saveTour(goTo(tour, placeAfter(tour, fact, tour.hasGit)));
+  if (tour?.isOpen) saveTour(goTo(tour, placeAfter(tour, fact, tour.steps)));
 }
 
-export const skipTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.hasGit)));
+export const skipTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.steps)));
 export const closeTour = () => change((tour) => ({ ...tour, isOpen: false }));
 export const openTour = () => change((tour) => ({ ...tour, isOpen: true }));
+export const rememberTourDraft = (draft: string | null) => change((tour) => ({ ...tour, draft }));
 export const rememberTourChat = (chat: ThreadId) => change((tour) => ({ ...tour, chat }));
 
 /** False once the sample was offered in setup, tried, or waved away. */

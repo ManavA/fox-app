@@ -39,22 +39,30 @@ const FACTS: Record<TourStep, ReadonlyArray<TourFact>> = {
   more: [],
 };
 
-/** Without Git there are no changes to look at. */
-export const tourSteps = (hasGit: boolean) =>
-  TOUR_STEPS.filter((step) => step !== "more" && (hasGit || step !== "changes"));
+/** Changes need Git. The Classic layout has no panes, so nothing goes beside the chat there. */
+export const tourSteps = ({ hasGit, hasPanes }: Record<"hasGit" | "hasPanes", boolean>) =>
+  TOUR_STEPS.filter(
+    (step) =>
+      step !== "more" &&
+      (step !== "changes" || (hasGit && hasPanes)) &&
+      (step !== "beside" || hasPanes),
+  );
 
-export function nextStep(step: TourStep, hasGit: boolean): TourPlace {
-  const steps = tourSteps(hasGit);
+export function nextStep(step: TourStep, steps: ReadonlyArray<TourStep>): TourPlace {
   return { step: steps[steps.indexOf(step) + 1] ?? "more", part: 0 };
 }
 
 /** The place after `fact`; the same place when this step does not wait for it. */
-export function placeAfter(place: TourPlace, fact: TourFact, hasGit: boolean): TourPlace {
+export function placeAfter(
+  place: TourPlace,
+  fact: TourFact,
+  steps: ReadonlyArray<TourStep>,
+): TourPlace {
   const facts = FACTS[place.step];
   if (facts[place.part] !== fact) return place;
   return place.part + 1 < facts.length
     ? { ...place, part: place.part + 1 }
-    : nextStep(place.step, hasGit);
+    : nextStep(place.step, steps);
 }
 
 export interface Box {
@@ -65,6 +73,8 @@ export interface Box {
 }
 
 const GAP = 12;
+/** Corners at the top stay under the bar with the tabs and buttons. */
+const BAR = 52;
 
 const overlap = (a: Box, b: Box) =>
   Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
@@ -72,13 +82,14 @@ const overlap = (a: Box, b: Box) =>
 
 /**
  * Where the card goes: beside the control if it fits, else in the corner that covers least of the
- * control and of what is open over the page.
+ * control and of what is open over the page. Only between equal places does it spare the composers.
  */
 export function placeCard(
   card: Pick<Box, "width" | "height">,
   view: Pick<Box, "width" | "height">,
   target: Box | null,
   open: ReadonlyArray<Box>,
+  composers: ReadonlyArray<Box> = [],
 ): Pick<Box, "left" | "top"> {
   const right = view.width - card.width - GAP;
   const bottom = view.height - card.height - GAP;
@@ -86,9 +97,9 @@ export function placeCard(
   const down = (top: number) => Math.min(Math.max(GAP, top), Math.max(GAP, bottom));
   const corners = [
     { left: right, top: bottom },
-    { left: right, top: GAP },
+    { left: right, top: BAR },
     { left: GAP, top: bottom },
-    { left: GAP, top: GAP },
+    { left: GAP, top: BAR },
   ].map(({ left, top }) => ({ left: across(left), top: down(top) }));
   const middle = target && target.left + target.width / 2 - card.width / 2;
   const around =
@@ -103,8 +114,10 @@ export function placeCard(
   const avoid = target === null ? open : [target, ...open];
   let best = corners[0]!;
   let least = Infinity;
+  const cover = (place: Pick<Box, "left" | "top">, boxes: ReadonlyArray<Box>) =>
+    boxes.reduce((sum, box) => sum + overlap({ ...card, ...place }, box), 0);
   for (const place of [...around, ...corners]) {
-    const covered = avoid.reduce((sum, box) => sum + overlap({ ...place, ...card }, box), 0);
+    const covered = cover(place, avoid) * 1e6 + cover(place, composers);
     if (covered < least) [best, least] = [place, covered];
     if (least === 0) break;
   }

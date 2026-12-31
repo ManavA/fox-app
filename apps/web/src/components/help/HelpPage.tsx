@@ -4,6 +4,7 @@ import { SearchIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { cn } from "../../lib/utils";
+import { SampleActions } from "../tour/SampleActions";
 import { AppPageWindow } from "../AppPageWindow";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "../ui/input-group";
 import { HELP_PAGES } from "./helpPages";
@@ -56,6 +57,7 @@ export default function HelpPage({
               }}
             />
           </InputGroup>
+          <SampleActions />
           <ul className="min-h-0 flex-1 overflow-y-auto" aria-label={gt`Help pages`}>
             {rows.map(({ page: entry, line }, index) => (
               <li key={entry.id}>

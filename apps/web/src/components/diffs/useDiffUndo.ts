@@ -10,6 +10,7 @@ import { useEnvironmentQuery } from "~/state/query";
 import { reviewOrderEnvironment } from "~/state/reviewOrder";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { tellTour } from "../tour/tourStore";
 import { toastManager } from "../ui/toast";
 import type { ChangedBlock } from "./changedBlocks";
 import { partFailureText } from "./partFailure";
@@ -51,6 +52,7 @@ export function useDiffUndo(
       order: ReviewOrderInput,
     ) => ReturnType<typeof undoPart> | ReturnType<typeof redoPart>,
     failure: string,
+    done: "undone" | "restored",
   ) => {
     if (!usable || busy) return;
     setBusy(true);
@@ -58,7 +60,7 @@ export function useDiffUndo(
     setBusy(false);
     query.refresh();
     onChanged();
-    if (result._tag === "Success") return;
+    if (result._tag === "Success") return tellTour(done);
     toastManager.add({
       type: "error",
       title: failure,
@@ -87,6 +89,7 @@ export function useDiffUndo(
           },
         }),
       gt`Could not undo in ${{ file: fileBasename(path) }}`,
+      "undone",
     );
   });
   const restore = useStableCallback((undoId: string) => {
@@ -94,6 +97,7 @@ export function useDiffUndo(
     void run(
       (id, input) => redoPart({ environmentId: id, input: { cwd: input.cwd, undoId } }),
       path === undefined ? gt`Not restored` : gt`Could not restore ${{ file: fileBasename(path) }}`,
+      "restored",
     );
   });
   return usable ? { busy, undone: query.data?.undone ?? NONE, undo, restore } : null;

@@ -1,5 +1,6 @@
 import { focusWorkWindow } from "../ui/WorkWindow";
 import { Menu, MenuItem, MenuPopup } from "../ui/menu";
+import { SampleOffer } from "../tour/SampleOffer";
 import { useMemoryOffered } from "../../state/memory";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useSomeProjectHasRemote } from "../../state/entities";
@@ -486,6 +487,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter({
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
         <SidebarWaitingUpdate />
+        <SampleOffer />
       </div>
       <SidebarRunningWork />
       <div className={cn(isElectron && "drag-region")}>

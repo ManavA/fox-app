@@ -26,6 +26,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import "@fontsource-variable/inter";
 import "~/index.css";
+import { saveTour } from "~/components/tour/tourStore";
 import { closeSteps } from "~/components/chat/steps/stepsStore";
 import { openCommandPalette } from "~/commandPaletteBus";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -55,6 +56,7 @@ import {
 import { answerRunSteps, fakeStepList } from "../test/fakeRunSteps";
 import { samplePageChanges, samplePicture } from "../test/pageChanges";
 import { layoutIssues } from "../test/layoutIssues";
+import { openSampleTour } from "../test/sampleTour";
 import { answerTaughtTasks, setTaughtTasks } from "../test/fakeTaughtTasks";
 import { openApp } from "../test/openApp";
 import { contrastIssues, selectionIssues, takePicture } from "../test/themeAudit";
@@ -465,6 +467,15 @@ const SCENES: Record<string, Scene> = {
       await expect.element(page.getByText("Tests were changed")).toBeVisible();
     },
   },
+  tour: {
+    front: '[aria-label="Sample project tour"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      openSampleTour({ step: "detail", chat: chat.id });
+      await expect.element(page.getByText("See what it does")).toBeVisible();
+    },
+  },
   "goal-panel": {
     front: '[role="dialog"]',
     path: chatPath,
@@ -765,6 +776,7 @@ it.each(Object.entries(SCENES))(
         add(where, layoutIssues(document.querySelector(scene.front ?? "body")!));
       }
       toastManager.close();
+      saveTour(null);
       appAtomRegistry.set(pageChangesDialogAtom, null);
     }
     const report = [...failures].map(

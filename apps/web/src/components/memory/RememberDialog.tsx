@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useProject } from "../../state/entities";
 import { memoryChange, memoryProblem } from "../../state/memory";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { tellTour } from "../tour/tourStore";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -45,6 +46,7 @@ export function RememberDialog() {
       return;
     }
     finishRemembering();
+    tellTour("note-saved");
     toastManager.add({
       type: "success",
       title:

@@ -776,6 +776,7 @@ html[data-theme-id="fox-hacker"] body {
   [data-calm]:hover [data-calm-reveal],
   [data-calm]:has(:focus-visible) [data-calm-reveal],
   [data-calm]:has([data-popup-open]) [data-calm-reveal],
+  [data-calm-reveal]:has([data-tour-target]),
   [data-calm-reveal][aria-expanded="true"] {
     opacity: 1;
   }
@@ -1710,7 +1711,7 @@ html[data-theme-id="fox-hacker"] body {
 
 /* A diff header's copy button shows on file hover or focus. */
 @media (hover: hover) {
-  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within) {
+  diffs-container:not(:hover) [data-diff-copy-path]:not(:focus-within, :has([data-tour-target])) {
     opacity: 0;
   }
 }

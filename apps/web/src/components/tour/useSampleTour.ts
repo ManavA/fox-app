@@ -1,8 +1,9 @@
+import { useAtomValue } from "@effect/atom-react";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { useRouter } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   EXAMPLE_AGENT_INSTANCE_ID,
   type ExampleRun,
@@ -10,7 +11,9 @@ import {
 } from "@t3tools/contracts/sampleProject";
 import { useGT, useMessages } from "gt-react";
 
+import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { requestConfirmDialog } from "../../confirmDialog";
+import { getClientSettings } from "../../hooks/useSettings";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { waitForProject } from "../../state/entities";
@@ -19,25 +22,33 @@ import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/s
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForAtomValue } from "../../state/waitForAtomValue";
 import { groupWelcomeAgents } from "../../onboarding/welcomePage.logic";
+import { tourSteps } from "./tour.logic";
 import { toastManager } from "../ui/toast";
 import {
   chatsOf,
   closeTour,
   markTourOffered,
   openTour,
+  rememberTourDraft,
   readTour,
   saveTour,
   type Tour,
 } from "./tourStore";
 
-/** The agents of the person that can work now, without the one that plays the example. */
-export const readReadyAgents = (environmentId: EnvironmentId) =>
+const countReady = (config: ServerConfig | null) =>
   groupWelcomeAgents(
-    appAtomRegistry.get(providersIgnoringCheckedAtAtom(environmentId)),
-    appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId))?.settings,
+    config?.providers,
+    config?.settings,
     ({ instanceId }) => instanceId,
     () => true,
   ).readyCount;
+
+/** The agents of the person that can work now, without the one that plays the example. */
+const readReadyAgents = (environmentId: EnvironmentId) =>
+  countReady(appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId)));
+
+export const useReadyAgents = (environmentId: EnvironmentId) =>
+  useAtomValue(serverEnvironment.configValueAtom(environmentId), countReady);
 
 const waitForExample = (environmentId: EnvironmentId) =>
   waitForAtomValue({
@@ -51,11 +62,6 @@ const waitForExample = (environmentId: EnvironmentId) =>
     timeoutMs: 20_000,
   });
 
-export const exampleModel = (run: ExampleRun): ModelSelection => ({
-  instanceId: EXAMPLE_AGENT_INSTANCE_ID,
-  model: run,
-});
-
 export function useSampleTour() {
   const gt = useGT();
   const m = useMessages();
@@ -64,14 +70,27 @@ export function useSampleTour() {
   const create = useAtomCommand(sampleCreate, { reportFailure: false });
   const remove = useAtomCommand(sampleRemove, { reportFailure: false });
 
-  const askAgent = async (tour: Tour) => {
-    await openThread(scopeProjectRef(tour.environmentId, tour.projectId), {
-      prompt: gt`Find and fix the failing test`,
+  /** Opens the new chat of this part again, or a new one with the message ready to send. */
+  const openMessage = async (tour: Tour, run: ExampleRun, prompt: string) => {
+    if (tour.draft !== null) {
+      const draftId = DraftId.make(tour.draft);
+      const { getComposerDraft, getDraftSession } = useComposerDraftStore.getState();
+      if (getDraftSession(draftId) && getComposerDraft(draftId)?.prompt.trim()) {
+        await router.navigate({ to: "/draft/$draftId", params: { draftId } });
+        return tour.draft;
+      }
+    }
+    const opened = await openThread(scopeProjectRef(tour.environmentId, tour.projectId), {
+      prompt,
       envMode: "local",
       environmentSelection: "manual",
-      ...(tour.example ? { modelSelection: exampleModel("fix") } : {}),
+      ...(tour.example
+        ? { modelSelection: { instanceId: EXAMPLE_AGENT_INSTANCE_ID, model: run } }
+        : {}),
     });
+    return opened?.draftId ?? null;
   };
+  const askAgent = (tour: Tour) => openMessage(tour, "fix", gt`Find and fix the failing test`);
 
   /** Makes the sample. Returns it, or the reason in words. */
   const make = async (
@@ -100,17 +119,17 @@ export function useSampleTour() {
     const tour: Tour = {
       environmentId,
       projectId,
-      hasGit,
+      steps: tourSteps({ hasGit, hasPanes: getClientSettings().windowLayout === "tabs" }),
       example: example ?? readReadyAgents(environmentId) === 0,
       step: "ask",
       part: 0,
       chats: chatsOf({ environmentId, projectId }).map(({ id }) => id),
       chat: null,
+      draft: null,
       isOpen: true,
     };
     markTourOffered();
-    await askAgent(tour);
-    saveTour(tour);
+    saveTour({ ...tour, draft: await askAgent(tour) });
   };
 
   const showProblem = (title: string, description: string) =>
@@ -124,7 +143,7 @@ export function useSampleTour() {
       if (typeof sample === "string") return showProblem(gt`Sample project`, sample);
       if (sample.projectId === tour.projectId) {
         openTour();
-        if (tour.step === "ask") await askAgent(tour);
+        if (tour.step === "ask") rememberTourDraft(await askAgent(tour));
         return;
       }
       return begin(environmentId, sample);
@@ -179,5 +198,5 @@ export function useSampleTour() {
     return true;
   };
 
-  return { make, begin, start, playExample, removeSample };
+  return { openMessage, make, begin, start, playExample, removeSample };
 }

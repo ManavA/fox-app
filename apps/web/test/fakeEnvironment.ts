@@ -733,6 +733,7 @@ export function installFakeEnvironment(
     readonly taughtTasks?: boolean;
     readonly plainWordSearch?: boolean;
     readonly chooseName?: boolean;
+    readonly sampleProject?: boolean;
     readonly terminalHost?: ExecutionEnvironmentCapabilities["terminalHost"];
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
@@ -772,6 +773,7 @@ export function installFakeEnvironment(
         ...(options?.runSteps === undefined ? {} : { runSteps: options.runSteps }),
         ...(options?.plainWordSearch === true ? { plainWordSearch: true } : {}),
         ...(options?.chooseName === true ? { chooseName: true } : {}),
+        ...(options?.sampleProject === true ? { sampleProject: true } : {}),
         ...(options?.resultHome === true ? { resultHome: true } : {}),
         ...(options?.terminalHost === undefined ? {} : { terminalHost: options.terminalHost }),
         ...(options?.nativeTerminalAgents === undefined

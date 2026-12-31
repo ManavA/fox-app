@@ -20,8 +20,8 @@ interface Step {
 }
 
 const RUNS: ReadonlyArray<{ readonly modelId: ExampleRun; readonly name: string }> = [
-  { modelId: "fix", name: "Recorded: fix a test" },
-  { modelId: "note", name: "Recorded: use a note" },
+  { modelId: "fix", name: "Example (fix a test)" },
+  { modelId: "note", name: "Example (use a note)" },
 ];
 
 const say = (text: string, afterMs = 400): Step => ({
