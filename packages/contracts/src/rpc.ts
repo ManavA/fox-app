@@ -401,6 +401,7 @@ import {
   CodeGraphError,
   CodeGraphInput,
   CodeGraphResult,
+  ProjectCreateNewError,
   ProjectCreateNewInput,
   ProjectCreateNewResult,
   ProjectCreateFromThreadInput,
@@ -2436,7 +2437,11 @@ const WsFoxdbIndexProjectRpc = Rpc.make(WS_METHODS.foxdbIndexProject, {
 const WsProjectsCreateNewRpc = Rpc.make(WS_METHODS.projectsCreateNew, {
   payload: ProjectCreateNewInput,
   success: ProjectCreateNewResult,
-  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+  error: Schema.Union([
+    ProjectCreateNewError,
+    OrchestrationDispatchCommandError,
+    EnvironmentAuthorizationError,
+  ]),
 });
 
 const WsProjectsCreateFromThreadRpc = Rpc.make(WS_METHODS.projectsCreateFromThread, {

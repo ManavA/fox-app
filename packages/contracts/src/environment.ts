@@ -293,6 +293,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   chatUsage: Schema.optionalKey(Schema.Boolean),
   /** Answers `memory.list` and `memory.change` for a person. */
   memoryNotes: Schema.optionalKey(Schema.Boolean),
+  /** `projects.createNew` takes `parentPath` and `exactName`. */
+  newProjectPlace: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */

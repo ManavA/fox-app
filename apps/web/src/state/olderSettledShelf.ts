@@ -70,6 +70,9 @@ export function useOlderSettledShelf(input: {
     /** Older settled threads in scope that are not local; add it to the local Settled rows. */
     unloadedCount: (threads: ReadonlyArray<EnvironmentThreadShell>) =>
       unloadedOlderSettledCount({ olderSettled: olderOf, scopes, threads }),
+    /** Older settled threads of one project, loaded or not. */
+    olderIn: (environmentId: EnvironmentId, projectId: ProjectId) =>
+      olderOf(environmentId)?.counts.get(projectId) ?? 0,
     loading: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "pending"),
     failed: loaded.some(({ scope }) => pagesOf(scope.environmentId)?.status === "failed"),
     retry: () => {
