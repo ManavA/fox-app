@@ -3255,17 +3255,21 @@ function groupConversationWork(
       step.groupedEntries.some(workEntryDisplayIndicatesToolFailure);
     const groupId = workGroupId(first.id);
     const revealAll = steps.some((step) => step.id === revealedWorkEntryId);
+    const startsOpen = detail !== "brief";
     const visible = revealAll
       ? steps
       : visibleWorkBlockSteps(
           steps,
-          { detail, running, toggled: toggledGroups?.has(groupId) ?? false },
+          {
+            detail: startsOpen ? "everything" : "brief",
+            running,
+            toggled: toggledGroups?.has(groupId) ?? false,
+          },
           hasFailed,
         );
     const entries = steps.flatMap((step) => step.groupedEntries);
     if (!running) {
       const count = steps.length;
-      const expandedByDefault = detail === "everything" || (detail === "normal" && count <= 5);
       const summary = summarizeToolGroup(entries, resolve, locale).summary;
       const end = entries.at(-1)?.projectedItem?.item;
       const elapsed = computeElapsedMs(
@@ -3283,7 +3287,7 @@ function groupConversationWork(
         runId: runId ?? null,
         groupId,
         hiddenCount: count - visible.length,
-        expanded: revealAll || expandedByDefault !== (toggledGroups?.has(groupId) ?? false),
+        expanded: revealAll || startsOpen !== (toggledGroups?.has(groupId) ?? false),
         summary: [stepCount, summary, elapsed ? formatWholeSecondsDuration(elapsed, resolve) : null]
           .filter(Boolean)
           .join(" · "),

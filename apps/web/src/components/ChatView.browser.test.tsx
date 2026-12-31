@@ -8,6 +8,8 @@ import type {
   TerminalWriteInput,
 } from "@t3tools/contracts/terminal";
 import { layoutIssues } from "../../test/layoutIssues";
+import { setChatDetail } from "../chatDetailStore";
+import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { removePane } from "../panes/paneTree";
 import {
   addWorkspacePalettePane,
@@ -61,7 +63,7 @@ import { FoxError, type FoxMapResult, type FoxReadyResult } from "@t3tools/contr
 import type { CodeGraphInput, CodeGraphResult } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { AppLook, ChatDetail, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -97,7 +99,11 @@ import "~/components/pullRequest/PullRequestDetailPanel";
 import "~/index.css";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
 import { environmentCatalog } from "~/connection/catalog";
-import { __setClientSettingsForTests, updateClientSettings } from "~/hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  updateClientSettings,
+} from "~/hooks/useSettings";
 import { createLocalApi } from "~/localApi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -3829,7 +3835,9 @@ it(
     }
     await typed;
     await expect.element(main).toHaveTextContent("keep typing");
-    await expect.element(side.getByText(`printf ${second.id}`, { exact: true })).toBeVisible();
+    await expect
+      .element(side.getByText(`printf ${second.id}`, { exact: true }).first())
+      .toBeVisible();
   },
 );
 
@@ -4112,7 +4120,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
   command("warm-up", 2, "running");
   command("warm-up", 2, "completed");
   await vi.waitFor(() => expect(delivered()).toContainEqual(["warm-up", "completed"]));
-  await expect.element(page.getByText("pwd", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("pwd", { exact: true }).first()).toBeVisible();
   const renders = vi.mocked(deriveTimelineWorking);
   renders.mockClear();
 
@@ -4121,7 +4129,7 @@ it("a tool call's start and finish reach the timeline without rendering the chat
     command(id, index + 3, "completed");
   }
   await vi.waitFor(() => expect(delivered()).toContainEqual(["second", "completed"]));
-  await expect.element(page.getByText("ls second", { exact: true })).toBeVisible();
+  await expect.element(page.getByText("ls second", { exact: true }).first()).toBeVisible();
   expect(renders, "ChatView rendered for a tool status change").not.toHaveBeenCalled();
 });
 
@@ -5133,3 +5141,90 @@ it.each([
     expect(warning.query()).toBeNull();
   },
 );
+
+/** One finished turn: a question, seven commands, the answer. */
+function chatWithWork(name: string) {
+  const chat = threadWithHistory(name, 1);
+  const [question, answer] = chat.items;
+  const commands = Array.from({ length: 7 }, (_, index) => ({
+    ...question!,
+    id: TurnItemId.make(`${name}-command-${index}`),
+    ordinal: index + 1,
+    type: "command_execution" as const,
+    status: "completed" as const,
+    input: `npm test part-${index}`,
+    output: `one\ntwo\nthree\nfour\nmiddle of part-${index}\nsix\nseven\neight\nnine\n`,
+    exitCode: 0,
+  }));
+  return {
+    ...chat,
+    items: [question!, ...commands, { ...answer!, ordinal: 8 }] as typeof chat.items,
+  };
+}
+
+const restoring = (undo: () => void) => ({ [Symbol.dispose]: undo });
+const conversation = () => document.querySelector("[data-assistant-citation-viewport]")!;
+const shownCommands = () => document.querySelectorAll("[data-work-entry-id]").length;
+
+it("offers each amount in the palette and keeps it for that chat", async () => {
+  await page.viewport(1280, 900);
+  const chat = chatWithWork("amount-one");
+  const other = chatWithWork("amount-two");
+  using _environment = installFakeEnvironment([chat, other]);
+  await using app = await openApp(`/${ENVIRONMENT_ID}/${chat.id}`);
+  using _detail = restoring(() => setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "brief"));
+  await expect
+    .element(page.getByRole("button", { name: "Chat detail: Answer first" }))
+    .toBeVisible();
+  expect(shownCommands()).toBe(0);
+  const pick = async (words: string, title: string) => {
+    // A request made before the palette has loaded is dropped.
+    await vi.waitFor(async () => {
+      await act(async () => openCommandPalette({ query: words }));
+      expect(isCommandPaletteOpen()).toBe(true);
+    });
+    const first = page.getByRole("dialog").getByRole("option").first();
+    await expect.element(first).toMatchTextContent(title);
+    await first.click();
+  };
+  await pick("every step", "Chat detail: Every step");
+  await vi.waitFor(() => expect(shownCommands()).toBe(7));
+  expect(getClientSettings().chatDetail).toBe("brief");
+  await act(() =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: other.id },
+    }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "Chat detail: Answer first" }))
+    .toBeVisible();
+  await act(() =>
+    app.router.navigate({
+      to: "/$environmentId/$threadId",
+      params: { environmentId: ENVIRONMENT_ID, threadId: chat.id },
+    }),
+  );
+  await expect.element(page.getByRole("button", { name: "Chat detail: Every step" })).toBeVisible();
+  await pick("answer first", "Chat detail: Answer first");
+  await vi.waitFor(() => expect(shownCommands()).toBe(0));
+});
+
+it.each(
+  AppLook.literals.flatMap((look) => ChatDetail.literals.map((detail) => [look, detail] as const)),
+)("shows the %s look with %s", async (look, detail) => {
+  await page.viewport(1280, 900);
+  const chat = chatWithWork(`amount-${look}-${detail}`);
+  using _environment = installFakeEnvironment([chat]);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${chat.id}`);
+  using _detail = restoring(() =>
+    act(async () => updateClientSettings({ look: "standard", chatDetail: "brief" })),
+  );
+  await act(async () => updateClientSettings({ look, chatDetail: detail }));
+  await expect.element(page.getByText(/Answer 0 for amount/)).toBeVisible();
+  expect(document.documentElement.dataset.appLook).toBe(look);
+  await vi.waitFor(() => expect(shownCommands()).toBe(detail === "brief" ? 0 : 7));
+  const text = conversation().textContent;
+  expect(text.includes("middle of part-6")).toBe(detail === "everything");
+  expect(layoutIssues(conversation())).toEqual([]);
+});

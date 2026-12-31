@@ -198,6 +198,20 @@ describe("resolveIdleCompaction", () => {
   });
 });
 
+describe("ClientSettings chat detail", () => {
+  it("starts with the answer first and keeps a choice", () => {
+    expect(decodeClientSettings({}).chatDetail).toBe("brief");
+    expect(decodeClientSettings({ chatDetail: "everything" }).chatDetail).toBe("everything");
+    // The former default was saved along with every other setting.
+    expect(decodeClientSettings({ chatDetail: "normal", wordWrap: false })).toMatchObject({
+      chatDetail: "brief",
+      wordWrap: false,
+    });
+    const chosen = encodeClientSettings({ ...decodeClientSettings({}), chatDetail: "normal" });
+    expect(decodeClientSettings(chosen).chatDetail).toBe("normal");
+  });
+});
+
 describe("ClientSettings quit confirmation", () => {
   it.each([
     [true, "hold"],

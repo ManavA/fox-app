@@ -324,7 +324,7 @@ export function useClientSettings<T = ClientSettings>(
   );
 }
 
-export function useChatDetailPreference() {
+export function useGeneralChatDetail() {
   return useClientSettings((settings) => ({
     detail: settings.chatDetail,
     revision: chatDetailRevision,

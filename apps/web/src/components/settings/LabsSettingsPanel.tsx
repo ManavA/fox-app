@@ -54,7 +54,6 @@ export function LabsSettingsPanel() {
         <ThreadGroupTintRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
-        <FoldBackgroundUpdatesRow />
         {/* Clerk is only mounted when this build has Fox Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
@@ -291,27 +290,6 @@ function ThreadPopoutWindowsRow() {
             updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
           }
           aria-label={gt`Chat pop-out windows`}
-        />
-      }
-    />
-  );
-}
-
-function FoldBackgroundUpdatesRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("fold-background-updates")}
-      devicePreference
-      description={gt`Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.`}
-      control={
-        <Switch
-          checked={settings.foldBackgroundUpdates}
-          onCheckedChange={(checked) => updateSettings({ foldBackgroundUpdates: Boolean(checked) })}
-          aria-label={gt`Fold background updates`}
         />
       }
     />
