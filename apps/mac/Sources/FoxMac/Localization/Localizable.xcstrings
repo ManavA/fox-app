@@ -2174,6 +2174,18 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Kontrollen har ingen logg."}},
       "zh": {"stringUnit": {"state": "translated", "value": "此检查没有日志。"}}
     } },
+    "Deleted": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gelöscht"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Eliminado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Supprimé"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "削除済み"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "삭제됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Usunięto"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Excluído"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Удалён"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Borttagen"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "已删除"}}
+    } },
     "Also include skills in the / command menu. Skills always appear when you type $.": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "在 / 命令菜单中也显示技能。输入 $ 时始终会显示技能。"}},
       "ja": {"stringUnit": {"state": "translated", "value": "/ コマンドメニューにもスキルを表示します。$ を入力したときは常にスキルが表示されます。"}},

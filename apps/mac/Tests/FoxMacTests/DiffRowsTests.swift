@@ -156,6 +156,17 @@ import Testing
     #expect(notes.map(\.terminalContext?.text) == ["Say it shorter."] && notes[0].terminalContext?.rangeLabel == "+2 to +3")
   }
 
+  @Test func filesStandApartAndADeletedOneSaysSo() throws {
+    let (_, view) = view()
+    fill(view, ["a.ts": patch(3), "b.ts": "diff --git a/b.ts b/b.ts\ndeleted file mode 100644\n--- a/b.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-one\n"])
+    let heads = shown(view).compactMap { $0 as? DiffFileHeader }.sorted { $0.frame.minY < $1.frame.minY }
+    #expect(heads.count == 2)
+    let last = try #require(shown(view).filter { $0 is DiffCell && $0.frame.maxY < heads[1].frame.midY }.map(\.frame.maxY).max())
+    #expect(heads[0].frame.minY == 0 && heads[1].frame.minY == last + 8)
+    func words(_ head: DiffFileHeader) -> [String] { head.subviews.compactMap { ($0 as? NSTextField)?.stringValue } }
+    #expect(words(heads[1]).contains("Deleted") && !words(heads[0]).contains("Deleted"))
+  }
+
   @Test func aClosedFieldKeepsItsWordsForTheLine() throws {
     let (_, view) = view()
     fill(view, ["map.ts": Self.swap])

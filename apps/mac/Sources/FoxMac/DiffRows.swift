@@ -358,6 +358,7 @@ final class DiffFileHeader: Surface {
   private let expand, name, copy: ActionButton
   private let sign: NSView
   private let added, removed: NSTextField
+  private let gone: NSTextField?
   var accessory: PageFlow? {
     didSet {
       guard oldValue !== accessory else { return }
@@ -399,8 +400,9 @@ final class DiffFileHeader: Surface {
         : look.marker == "minus.square" ? style.codeRemoved : style.blue
       sign = icon
     }
+    gone = look.marker == "minus.square" ? style.label(NativeStrings.text("Deleted"), -2, style.muted) : nil
     super.init(frame: .zero)
-    subviews = [expand, sign, name, copy, added, removed]
+    subviews = [expand, sign, name, copy, added, removed] + (gone.map { [$0] } ?? [])
     copy.run = { [weak owner, weak copy] in
       guard let owner, let copy else { return }
       NSPasteboard.general.clearContents()
@@ -435,11 +437,13 @@ final class DiffFileHeader: Surface {
     let rect = NSRect(x: 0, y: y, width: width, height: 32)
     if frame != rect { frame = rect }
     let extra = accessory.map { $0.items.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 6 } } ?? 0
-    let edge = max(80, min(width - 112 - extra, 61 + ceil(name.intrinsicContentSize.width)))
+    let word = gone.map { ceil($0.intrinsicContentSize.width) + 8 } ?? 0
+    let edge = max(80, min(width - 112 - extra - word, 61 + ceil(name.intrinsicContentSize.width)))
     put(expand, 3, 0, 27, 32)
     put(sign, 34, 8, 16, 16)
     put(name, 56, 4, max(0, edge - 56), 24)
-    put(copy, edge, 4, 24, 24)
+    if let gone { put(gone, edge, floor((32 - ceil(gone.intrinsicContentSize.height)) / 2), word, ceil(gone.intrinsicContentSize.height)) }
+    put(copy, edge + word, 4, 24, 24)
     if let accessory { put(accessory, width - 87 - extra, 2, extra, 28) }
     put(added, width - 87, 7, 35, 18)
     put(removed, width - 47, 7, 35, 18)

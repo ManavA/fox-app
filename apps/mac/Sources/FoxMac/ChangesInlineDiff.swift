@@ -349,7 +349,7 @@ final class ChangesInlineDiff: Surface {
     for file in shown {
       let path = file.path
       targets[path] = items.count
-      add(.header(file), 32)
+      add(.header(file), items.isEmpty ? 32 : 40)
       if writing?.path == path, collapsed.contains(path) || texts[path] == nil { addEditor(14) }
       guard !collapsed.contains(path) else { continue }
       guard let patch = patches[path] else {
@@ -655,7 +655,7 @@ final class ChangesInlineDiff: Surface {
       let view = header(file)
       if view.superview !== doc { doc.addSubview(view) }
       live[.header(file.path)] = view
-      view.place(y, width)
+      view.place(y + height - 32, width)
     case .editor(let inset):
       guard let view = writing?.view else { return }
       if view.superview !== doc { doc.addSubview(view) }

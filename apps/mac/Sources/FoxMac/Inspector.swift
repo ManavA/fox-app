@@ -129,6 +129,7 @@ final class Inspector: Surface {
   lazy var bar = ChangesBar(s)
   let landingState = ChangesLanding()
   var branchLabel = ""
+  private lazy var filesCaption = s.label("", -2, s.muted)
   var branchStats = (added: 0, removed: 0)
   lazy var branchCaption = s.label("", -2, s.muted)
   lazy var addedCaption = s.label("", -3, s.green)
@@ -590,7 +591,7 @@ final class Inspector: Surface {
       layoutChanges(width: w, height: h)
       return
     }
-    for view in [inlineDiff, branchCaption, addedCaption, removedCaption, scopeButton, more, bar] { view.isHidden = true }
+    for view in [inlineDiff, filesCaption, branchCaption, addedCaption, removedCaption, scopeButton, more, bar] { view.isHidden = true }
     for view in [list, detail, controls, status, refresh] { view.isHidden = false }
     put(titleLabel, 16, 9, w - 133, 26)
     put(close, w - 40, 8, 28, 28)
@@ -696,6 +697,15 @@ final class Inspector: Surface {
     addedCaption.font = s.font(-3, mono: true)
     removedCaption.font = s.font(-3, mono: true)
     for button in [close, more] { button.contentTintColor = s.muted }
+    if filesCaption.superview == nil { addSubview(filesCaption) }
+    let count = inlineDiff.files.count
+    filesCaption.isHidden = count == 0
+    filesCaption.stringValue = count == 0 ? "" : count.formatted()
+    filesCaption.setAccessibilityLabel(count == 1 ? NativeStrings.text("1 file")
+      : NativeStrings.text("%@ files").replacingOccurrences(of: "%@", with: count.formatted()))
+    filesCaption.toolTip = filesCaption.accessibilityLabel()
+    filesCaption.textColor = s.muted
+    filesCaption.font = s.font(-2)
     branchCaption.stringValue = branchLabel
     branchCaption.toolTip = branchLabel
     branchCaption.lineBreakMode = .byTruncatingMiddle
@@ -720,7 +730,9 @@ final class Inspector: Surface {
     let title = words(titleLabel)
     var x: CGFloat = 12
     put(titleLabel, x, middle(titleLabel), title, ceil(titleLabel.intrinsicContentSize.height))
-    x += title + 2
+    x += title
+    put(filesCaption, x, middle(filesCaption), words(filesCaption), ceil(filesCaption.intrinsicContentSize.height))
+    x += words(filesCaption) + 2
     let scopeWants = max(64, ceil(scopeButton.intrinsicContentSize.width) + 14)
     let showsCounts = right - x - counts > 100
     for label in [addedCaption, removedCaption] { label.isHidden = !showsCounts }
