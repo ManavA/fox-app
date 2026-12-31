@@ -6,6 +6,13 @@ final class ComposerQueue: Surface {
   private var expanded = false
   private var shown = 0
   private let rule = Surface()
+  private var state: State?
+
+  private struct State: Equatable {
+    let items: [ChatMessage]
+    let edit: QueuedPromptEdit?
+    let expanded, online, sending: Bool
+  }
 
   init(_ chat: Conversation) {
     self.chat = chat
@@ -22,6 +29,9 @@ final class ComposerQueue: Surface {
     let s = chat.s
     var items = chat.queuedComposerItems
     let edit = chat.draft.queueEdit
+    let next = State(items: items, edit: edit, expanded: expanded, online: chat.online, sending: chat.draft.sending)
+    guard next != state else { return }
+    state = next
     if let edit, !items.contains(where: { $0.runID == edit.run }) {
       var item = ChatMessage.outgoing(id: edit.run, text: edit.text, attachments: [])
       item.runID = edit.run
@@ -78,6 +88,8 @@ final class ComposerQueue: Surface {
         control("Remove queued message", "trash") { [weak chat] in chat?.changeQueuedRun(run, action: .remove) },
       ]
       line.menu = chat.queueControlMenu(for: item)
+      line.quiet = true
+      line.open = { [weak chat] in chat?.beginQueueEdit(item) }
     }
     line.build()
     return line
@@ -93,13 +105,59 @@ final class ComposerQueue: Surface {
   }
 }
 
-private final class QueueRow: Surface {
+final class QueueRow: Surface {
   var icon: NSImageView?
   var label: NSTextField?
   var trailing = [(NSView, CGFloat)]()
   var leads = false
+  /// The controls appear under the pointer or when the keyboard reaches them.
+  var quiet = false
+  var open: (() -> Void)?
+  private var pointed = false
+  private var focused = Set<ObjectIdentifier>()
+  var showsTools: Bool { !quiet || pointed || !focused.isEmpty }
 
-  func build() { subviews = [icon, label].compactMap { $0 } + trailing.map(\.0) }
+  func build() {
+    subviews = [icon, label].compactMap { $0 } + trailing.map(\.0)
+    guard quiet else { return }
+    for (view, _) in trailing {
+      view.alphaValue = 0
+      (view as? ActionButton)?.responderChanged = { [weak self, weak view] on in
+        guard let self, let view else { return }
+        if on { focused.insert(ObjectIdentifier(view)) } else { focused.remove(ObjectIdentifier(view)) }
+        reveal()
+      }
+    }
+  }
+
+  func point(_ on: Bool) {
+    guard pointed != on else { return }
+    pointed = on
+    reveal()
+  }
+
+  private func reveal() {
+    let alpha: CGFloat = showsTools ? 1 : 0
+    if Motion.runs(in: self) {
+      NSAnimationContext.runAnimationGroup { context in
+        context.duration = 0.12
+        trailing.forEach { $0.0.animator().alphaValue = alpha }
+      }
+    } else { trailing.forEach { $0.0.alphaValue = alpha } }
+    needsLayout = true
+  }
+
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    guard quiet, !trackingAreas.contains(where: { $0.owner === self }) else { return }
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect], owner: self))
+    if let window, bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)), window.isKeyWindow { point(true) }
+  }
+  override func mouseEntered(with event: NSEvent) { point(true) }
+  override func mouseExited(with event: NSEvent) { point(false) }
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2, let open { open() } else { super.mouseDown(with: event) }
+  }
 
   override func layout() {
     super.layout()
@@ -109,6 +167,7 @@ private final class QueueRow: Surface {
       put(view, leads ? inset + 18 : right - width, 2, width, 24)
       right -= width + 4
     }
+    if !showsTools { right = bounds.width - 10 }
     if let icon { put(icon, inset, 7, 14, 14) }
     if let label {
       let height = ceil(label.fittingSize.height)

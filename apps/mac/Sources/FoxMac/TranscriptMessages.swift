@@ -35,10 +35,10 @@ extension ChatMessage {
     let prompt = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !prompt.isEmpty, prompt.utf16.count <= 8_000 else { return nil }
     var url = URLComponents()
-    url.scheme = "https"
-    url.host = "app.t3.codes"
-    url.path = "/new"
+    url.scheme = "fox-app"
+    url.host = "new"
     url.queryItems = [URLQueryItem(name: "prompt", value: prompt)]
+    url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
     return url.url?.absoluteString
   }
 }

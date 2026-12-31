@@ -21,11 +21,9 @@ extension Conversation {
       return [first, second].compactMap { $0?.agent }
     }()
     let width = min(460, workspace.bounds.width - 12)
-    let unavailable = workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") }
-    let height = min(CGFloat(options.count * 32 + unavailable.count * 46 + (chats ? 230 : 150)), 620, workspace.bounds.height - 12)
     let picker = DraftRacePicker(style: s, options: options,
-      unavailable: unavailable,
-      width: width, height: height, task: chats ? draft.text : nil, selected: initial,
+      unavailable: workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") },
+      width: width, task: chats ? draft.text : nil, selected: initial,
       openSettings: { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.openAgentSettings?()
@@ -43,10 +41,7 @@ extension Conversation {
         refresh()
         workspace.changed?()
       })
-    let controller = NSHostingController(rootView: picker)
-    controller.view.frame.size = NSSize(width: width, height: height)
-    showDraftFloatingMenu(controller, anchor: chats ? attach : composerOverflow,
-      placement: chats ? .leading : .trailing)
+    showTeamPanel(picker, width: width, anchor: chats ? attach : composerOverflow, placement: chats ? .leading : .trailing)
   }
 }
 
@@ -76,7 +71,7 @@ private struct DraftRacePicker: View {
   let style: Style
   let options: [Option]
   let unavailable: [Provider]
-  let width, height: CGFloat
+  let width: CGFloat
   /// The task of a race in a chat that is already open. A new chat takes the message box.
   @State var task: String?
   @State var selected: [DraftRaceAgent]
@@ -96,89 +91,81 @@ private struct DraftRacePicker: View {
         TeamTaskField(style: style, label: NativeStrings.text("Task for every agent"),
           text: SwiftUI.Binding(get: { task ?? "" }, set: { task = $0 }))
       }
-      ScrollView {
-        VStack(alignment: .leading, spacing: 2) {
-          ForEach(options) { option in
-            let index = option.index(in: selected)
-            HStack(spacing: 8) {
-              Button {
-                if let index { selected.remove(at: index) }
-                else { selected.append(option.agent) }
-              } label: {
-                HStack {
-                  Image(systemName: index == nil ? "circle" : "checkmark.circle.fill")
-                    .foregroundStyle(Color(nsColor: index == nil ? style.overlayMuted : style.accent))
-                  Image(nsImage: option.provider.icon(style, model: option.model.slug))
-                    .resizable().scaledToFit().frame(width: 14, height: 14)
-                  Text(option.provider.title + " · " + option.model.name)
-                }
-              }
-              .buttonStyle(.plain)
-              .accessibilityAddTraits(index == nil ? [] : .isSelected)
-              .disabled(index == nil && selected.count >= 4)
-              Spacer()
-              if let index, let reasoning = option.reasoning, let effort = selected[index].effort {
-                Menu(effort.label) {
-                  ForEach(reasoning.selectableChoices, id: \.id) { choice in
-                    Button(choice.label) {
-                      guard let index = option.index(in: selected) else { return }
-                      selected[index].effort = .init(id: reasoning.id, value: choice.id, label: choice.label)
-                    }
-                  }
-                }
-                .menuStyle(.borderlessButton).fixedSize()
-                .accessibilityLabel("Effort for " + option.model.name)
-              }
-            }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 30)
-            .background(Color(nsColor: index == nil ? .clear : style.text.withAlphaComponent(0.07)),
-              in: RoundedRectangle(cornerRadius: style.corner(7)))
-          }
-          ForEach(unavailable, id: \.instanceId) { provider in
-            HStack {
-              VStack(alignment: .leading) {
-                Text(provider.title)
-                Text(NativeStrings.text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable"))
-                  .font(.caption)
-              }
-              .foregroundStyle(Color(nsColor: style.overlayMuted))
-              Spacer()
-              Button(NativeStrings.text("Provider settings"), action: openSettings).buttonStyle(.plain)
-            }
-            .padding(.vertical, 4)
-          }
-        }
+      ViewThatFits(in: .vertical) {
+        list
+        ScrollView { list }
       }
       Divider()
       HStack {
         Text(said("%1$@ selected", String(selected.count))).foregroundStyle(Color(nsColor: style.overlayMuted))
         Spacer()
-        if task == nil { control(NativeStrings.text("Clear race")) { save(nil, []) } }
-        control(NativeStrings.text(task == nil ? "Done" : "Start race"), primary: true) { save(task, selected) }
+        if task == nil { TeamButton(style: style, title: NativeStrings.text("Clear race")) { save(nil, []) } }
+        TeamButton(style: style, title: NativeStrings.text(task == nil ? "Done" : "Start race"), primary: true) { save(task, selected) }
           .disabled(!ready)
           .opacity(ready ? 1 : 0.64)
       }
     }
     .padding(14)
-    .frame(width: width, height: height)
+    .frame(width: width)
     .font(Font(style.soft(14)))
     .foregroundStyle(Color(nsColor: style.text))
     .background(Color(nsColor: style.overlaySurface), in: RoundedRectangle(cornerRadius: style.corner(Overlay.corner)))
     .overlay { RoundedRectangle(cornerRadius: style.corner(Overlay.corner)).strokeBorder(Color(nsColor: style.overlayEdge), lineWidth: 0.5) }
   }
 
-  private var ready: Bool {
-    selected.count > 1 && task.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } != false
+  private var list: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      ForEach(options) { option in
+        let index = option.index(in: selected)
+        HStack(spacing: 8) {
+          Button {
+            if let index { selected.remove(at: index) }
+            else { selected.append(option.agent) }
+          } label: {
+            HStack {
+              Image(systemName: index == nil ? "circle" : "checkmark.circle.fill")
+                .foregroundStyle(Color(nsColor: index == nil ? style.overlayMuted : style.accent))
+              Image(nsImage: option.provider.icon(style, model: option.model.slug))
+                .resizable().scaledToFit().frame(width: 14, height: 14)
+              Text(option.provider.title + " · " + option.model.name)
+            }
+          }
+          .buttonStyle(.plain)
+          .accessibilityAddTraits(index == nil ? [] : .isSelected)
+          .disabled(index == nil && selected.count >= 4)
+          Spacer()
+          if let index, let reasoning = option.reasoning, let effort = selected[index].effort {
+            Menu(effort.label) {
+              ForEach(reasoning.selectableChoices, id: \.id) { choice in
+                Button(choice.label) {
+                  guard let index = option.index(in: selected) else { return }
+                  selected[index].effort = .init(id: reasoning.id, value: choice.id, label: choice.label)
+                }
+              }
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .accessibilityLabel("Effort for " + option.model.name)
+          }
+        }
+        .frame(minHeight: 30)
+      }
+      ForEach(unavailable, id: \.instanceId) { provider in
+        HStack {
+          VStack(alignment: .leading) {
+            Text(provider.title)
+            Text(NativeStrings.text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable"))
+              .font(.caption)
+          }
+          .foregroundStyle(Color(nsColor: style.overlayMuted))
+          Spacer()
+          Button(NativeStrings.text("Provider settings"), action: openSettings).buttonStyle(.plain)
+        }
+        .padding(.vertical, 4)
+      }
+    }
   }
 
-  private func control(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Text(title)
-        .foregroundStyle(Color(nsColor: primary ? style.onAccent : style.softAccentInk))
-        .font(Font(style.soft(14, .semibold))).padding(.horizontal, 15).frame(height: SoftButton.height)
-        .background(Color(nsColor: primary ? style.accent : style.accent.withAlphaComponent(style.dark ? 0.22 : 0.12)), in: RoundedRectangle(cornerRadius: style.corner(SoftButton.height / 2)))
-    }
-    .buttonStyle(.plain)
+  private var ready: Bool {
+    selected.count > 1 && task.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } != false
   }
 }

@@ -177,8 +177,7 @@ extension Conversation {
     }
     draft.newChat = choices
     draft.registeredFolder = false
-    draft.uploadedFiles.removeAll()
-    draft.failedUploads.removeAll()
+    draft.dropUploads()
     workspace.draftMachines = []
     let next = workspace.rekeyDraft(id, to: computer)
     workspace.open(next)

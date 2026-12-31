@@ -718,12 +718,14 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
 
 #if !FOX_STORE
   @Test func dictationReplacesSelectionWithoutChangingSurroundingText() {
-    #expect(ComposerDictation.inserting("a map", in: "Draw it today", at: NSRange(location: 5, length: 2))
-      == "Draw a map today")
-    #expect(ComposerDictation.inserting("map", in: "Draw", at: NSRange(location: 4, length: 0))
-      == "Draw map")
-    #expect(ComposerDictation.inserting("map", in: "Draw today", at: NSRange(location: 5, length: 0))
-      == "Draw map today")
+    func place(_ words: String, _ text: String, _ start: Int, _ length: Int) -> String {
+      let range = NSRange(location: start, length: length)
+      var place = VoicePlace(range: range)
+      return (text as NSString).replacingCharacters(in: range, with: place.words(words, in: text))
+    }
+    #expect(place("a map", "Draw it today", 5, 2) == "Draw a map today")
+    #expect(place("map", "Draw", 4, 0) == "Draw map")
+    #expect(place("map", "Draw today", 5, 0) == "Draw map today")
   }
 #endif
 

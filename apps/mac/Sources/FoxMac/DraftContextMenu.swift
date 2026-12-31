@@ -693,6 +693,14 @@ final class DraftFloatingMenu: Surface {
     }
   }
 
+  /// Follows a panel whose rows changed.
+  func fit() {
+    guard let panel = controller as? any TeamPanelSize else { return }
+    let size = controller.view.frame.size
+    controller.view.setFrameSize(NSSize(width: size.width, height: min(620, bounds.height - 12, panel.wanted(size.width))))
+    needsLayout = true
+  }
+
   func updateStartFromRemote(_ value: Bool) {
     (controller as? DraftBranchPicker)?.updateStartFromRemote(value)
   }
