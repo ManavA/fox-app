@@ -26,7 +26,6 @@ import { tourSteps } from "./tour.logic";
 import { toastManager } from "../ui/toast";
 import {
   chatsOf,
-  closeTour,
   markTourOffered,
   openTour,
   rememberTourDraft,
@@ -50,6 +49,8 @@ const readReadyAgents = (environmentId: EnvironmentId) =>
 export const useReadyAgents = (environmentId: EnvironmentId) =>
   useAtomValue(serverEnvironment.configValueAtom(environmentId), countReady);
 
+const FIX: ExampleRun = "fix";
+
 const waitForExample = (environmentId: EnvironmentId) =>
   waitForAtomValue({
     registry: appAtomRegistry,
@@ -57,7 +58,9 @@ const waitForExample = (environmentId: EnvironmentId) =>
     predicate: (providers) =>
       providers.some(
         ({ instanceId, status, models }) =>
-          instanceId === EXAMPLE_AGENT_INSTANCE_ID && status === "ready" && models.length > 0,
+          instanceId === EXAMPLE_AGENT_INSTANCE_ID &&
+          status === "ready" &&
+          models.some(({ slug }) => slug === FIX),
       ),
     timeoutMs: 20_000,
   });
@@ -90,7 +93,7 @@ export function useSampleTour() {
     });
     return opened?.draftId ?? null;
   };
-  const askAgent = (tour: Tour) => openMessage(tour, "fix", gt`Find and fix the failing test`);
+  const askAgent = (tour: Tour) => openMessage(tour, FIX, gt`Find and fix the failing test`);
 
   /** Makes the sample. Returns it, or the reason in words. */
   const make = async (
@@ -119,7 +122,11 @@ export function useSampleTour() {
     const tour: Tour = {
       environmentId,
       projectId,
-      steps: tourSteps({ hasGit, hasPanes: getClientSettings().windowLayout === "tabs" }),
+      steps: tourSteps({
+        hasGit,
+        hasPanes: getClientSettings().windowLayout === "tabs",
+        hasRoom: window.innerWidth >= 1024,
+      }),
       example: example ?? readReadyAgents(environmentId) === 0,
       step: "ask",
       part: 0,
@@ -184,9 +191,13 @@ export function useSampleTour() {
       );
       return false;
     }
-    closeTour();
     saveTour(null);
-    const { keptFolder } = result.value;
+    const { projectId, keptFolder } = result.value;
+    if (projectId !== null) {
+      useComposerDraftStore
+        .getState()
+        .clearProjectDraftThreadId(scopeProjectRef(environmentId, projectId));
+    }
     toastManager.add({
       type: "success",
       title: gt`Sample project removed`,

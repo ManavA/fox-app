@@ -32,6 +32,7 @@ import { askToRemember } from "../memory/rememberStore";
 import { Button } from "../ui/button";
 import { type Box, placeCard, type TourStep } from "./tour.logic";
 import {
+  askFirst,
   closeTour,
   rememberTourChat,
   rememberTourDraft,
@@ -164,8 +165,7 @@ function usePlace({ step, chat, projectId }: Tour) {
       (state.getComposerDraft(draftId)?.prompt ?? "").trim() !== "",
   );
   const isAway =
-    ["detail", "changes", "beside"].includes(step) &&
-    chat !== null &&
+    (["detail", "changes"].includes(step) || (step === "beside" && chat !== null)) &&
     !(route?.kind === "server" && route.threadRef.threadId === chat);
   const isMissing = isAway || (["ask", "memory"].includes(step) && !isReadyToSend);
   return { isAway, isReadyToSend, isMissing };
@@ -225,6 +225,14 @@ function useContent(
   const playInstead = { label: gt`Play an example instead`, run: () => playExample(tour) };
   const hasFailed = chat?.latestRun?.status === "failed";
   const isWorking = threadRuntimeIsActive(chat?.runtime);
+
+  if (chatId === null && (tour.step === "detail" || tour.step === "changes")) {
+    return {
+      title: gt`This step needs a chat`,
+      text: gt`Ask an agent first. Then there is something to look at.`,
+      main: { label: gt`Ask an agent`, run: askFirst },
+    };
+  }
 
   switch (tour.step) {
     case "ask": {

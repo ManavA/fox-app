@@ -35,6 +35,8 @@ export const SampleProjectCreateInput = Schema.Struct({
 export type SampleProjectCreateInput = typeof SampleProjectCreateInput.Type;
 
 export const SampleProjectRemoveResult = Schema.Struct({
+  /** Null when there was no sample. */
+  projectId: Schema.NullOr(ProjectId),
   /** Null once the folder is gone too. */
   keptFolder: Schema.NullOr(TrimmedNonEmptyString),
 });

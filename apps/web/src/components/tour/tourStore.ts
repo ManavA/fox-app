@@ -59,6 +59,7 @@ export function tellTour(fact: TourFact) {
   if (tour?.isOpen) saveTour(goTo(tour, placeAfter(tour, fact, tour.steps)));
 }
 
+export const askFirst = () => change((tour) => goTo(tour, { step: "ask", part: 0 }));
 export const skipTourStep = () => change((tour) => goTo(tour, nextStep(tour.step, tour.steps)));
 export const closeTour = () => change((tour) => ({ ...tour, isOpen: false }));
 export const openTour = () => change((tour) => ({ ...tour, isOpen: true }));

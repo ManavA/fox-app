@@ -129,7 +129,7 @@ it.effect("removes the project, its agent and only the files that Fox made", () 
           ?.enabled,
       );
       yield* files.writeFileString(`${workspaceRoot}/src/mine.txt`, "mine");
-      assert.deepEqual(yield* sample.remove, { keptFolder: workspaceRoot });
+      assert.equal((yield* sample.remove).keptFolder, workspaceRoot);
       assert.sameMembers(yield* files.readDirectory(workspaceRoot), [".git", "src"]);
       assert.deepEqual(yield* files.readDirectory(`${workspaceRoot}/src`), ["mine.txt"]);
       assert.isTrue(Option.isNone(yield* projects.getById(projectId)));
@@ -137,7 +137,7 @@ it.effect("removes the project, its agent and only the files that Fox made", () 
       assert.notProperty(after.providerInstances, EXAMPLE_AGENT_INSTANCE_ID);
 
       yield* sample.create({});
-      assert.deepEqual(yield* sample.remove, { keptFolder: null });
+      assert.equal((yield* sample.remove).keptFolder, null);
       assert.isTrue(yield* files.exists(`${home}/projects/fox-sample/src/mine.txt`));
     }),
   ),
@@ -183,7 +183,7 @@ it.effect("makes the sample without Git", () =>
         const { hasGit, workspaceRoot } = yield* sample.create({});
         assert.isFalse(hasGit);
         assert.isTrue(yield* files.exists(`${workspaceRoot}/${TOTALS_FILE}`));
-        assert.deepEqual(yield* sample.remove, { keptFolder: null });
+        assert.equal((yield* sample.remove).keptFolder, null);
       }),
     false,
   ),

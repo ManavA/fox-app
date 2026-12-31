@@ -20,7 +20,7 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 - **Your agent account**: The tour sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing.
 - **Stop and go on**: **Skip this** leaves out a step and **End** closes the card. Go on later from **Help** or the command palette with **Try the sample project**. On the keyboard, **F6** moves to the card.
-- **Without Git**: The step about changes is left out. In the Classic layout, that step and the terminal beside the chat are left out.
+- **Without Git**: The step about changes is left out. In the Classic layout, that step and the terminal beside the chat are left out, and a narrow window leaves out the terminal.
 - **Remove it**: **Remove the sample**, on the last card or in **Help**, deletes the project, its chats and the files that Fox made. Files that you added stay. Notes that you saved stay in **Memory**.
 
 ## Agents

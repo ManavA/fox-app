@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { nextStep, placeAfter, placeCard, tourSteps, type TourFact } from "./tour.logic";
 
-const all = tourSteps({ hasGit: true, hasPanes: true });
+const all = tourSteps({ hasGit: true, hasPanes: true, hasRoom: true });
 
 describe("the walk", () => {
   it("goes on only for what the present step waits for", () => {
@@ -44,14 +44,20 @@ describe("the walk", () => {
   });
 
   it("leaves out the changes without Git", () => {
-    const steps = tourSteps({ hasGit: false, hasPanes: true });
+    const steps = tourSteps({ hasGit: false, hasPanes: true, hasRoom: true });
     expect(nextStep("detail", steps).step).toBe("beside");
     expect(steps).toHaveLength(6);
   });
 
   it("goes from the steps of a chat to two agents in the Classic layout", () => {
-    expect(nextStep("detail", tourSteps({ hasGit: true, hasPanes: false })).step).toBe("two");
+    expect(
+      nextStep("detail", tourSteps({ hasGit: true, hasPanes: false, hasRoom: true })).step,
+    ).toBe("two");
   });
+});
+
+it("puts nothing beside the chat in a narrow window", () => {
+  expect(tourSteps({ hasGit: true, hasPanes: true, hasRoom: false })).not.toContain("beside");
 });
 
 describe("the card", () => {

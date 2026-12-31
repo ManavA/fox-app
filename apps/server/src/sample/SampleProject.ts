@@ -287,7 +287,7 @@ const make = Effect.gen(function* () {
 
   const remove: SampleProject["Service"]["remove"] = Effect.gen(function* () {
     const made = yield* readMade;
-    if (Option.isNone(made)) return { keptFolder: null };
+    if (Option.isNone(made)) return { projectId: null, keptFolder: null };
     const { projectId } = made.value;
     if (Option.isSome(yield* projects.getById(projectId))) {
       yield* projects.delete({
@@ -305,7 +305,7 @@ const make = Effect.gen(function* () {
     }
     const keptFolder = yield* removeFiles(made.value);
     yield* fileSystem.remove(madePath, { force: true });
-    return { keptFolder };
+    return { projectId: made.value.projectId, keptFolder };
   }).pipe(failedIn(FOLDER_NAME), one.withPermits(1), Effect.withSpan("SampleProject.remove"));
 
   return SampleProject.of({ status, create: createOne, remove });

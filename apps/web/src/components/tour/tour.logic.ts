@@ -39,13 +39,17 @@ const FACTS: Record<TourStep, ReadonlyArray<TourFact>> = {
   more: [],
 };
 
-/** Changes need Git. The Classic layout has no panes, so nothing goes beside the chat there. */
-export const tourSteps = ({ hasGit, hasPanes }: Record<"hasGit" | "hasPanes", boolean>) =>
+/** Changes need Git. The Classic layout has no panes, and a narrow window shows only one at a time. */
+export const tourSteps = ({
+  hasGit,
+  hasPanes,
+  hasRoom,
+}: Record<"hasGit" | "hasPanes" | "hasRoom", boolean>) =>
   TOUR_STEPS.filter(
     (step) =>
       step !== "more" &&
       (step !== "changes" || (hasGit && hasPanes)) &&
-      (step !== "beside" || hasPanes),
+      (step !== "beside" || (hasPanes && hasRoom)),
   );
 
 export function nextStep(step: TourStep, steps: ReadonlyArray<TourStep>): TourPlace {
