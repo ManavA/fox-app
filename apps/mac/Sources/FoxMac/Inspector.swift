@@ -3,10 +3,11 @@ import FoxKit
 
 extension Workspace {
   func inspector(_ title: String, chatID: String? = nil) -> Inspector? {
-    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id, facts(for: chat).connected,
+    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id,
+      restoringInspector != nil || facts(for: chat).connected,
       let remote = server(for: chat) as? any ProjectReader
     else {
-      report("Connect and open a chat first.")
+      if restoringInspector == nil { report("Connect and open a chat first.") }
       return nil
     }
     guard usesWorkspaceTabs, let surface = title == "FoxDB" ? .ready : WorkspaceSplitSurface(rawValue: title) else {
@@ -173,6 +174,7 @@ final class Inspector: Surface {
   var reloadAction: (() -> Void)?
   var previewLanguage = "diff"
   var showingChanges = false
+  var waiting = false
   var changesScope = ChangesScope.uncommitted
   var proactiveTurnPatch: String?
   var baseRef: String?
@@ -427,6 +429,7 @@ final class Inspector: Surface {
         refresh.isEnabled = true
       }
       do { try await block() } catch {
+        waiting = error as? FoxClientError == .disconnected
         status.stringValue = error.localizedDescription
         status.toolTip = status.stringValue
       }
@@ -434,6 +437,7 @@ final class Inspector: Surface {
   }
   func reload() {
     guard !busy else { return }
+    if pinnedKind == nil, subagentRoster == nil, !(showingChanges && proactiveTurnPatch != nil), waitsForConnection() { return }
     if let reloadAction {
       reloadAction()
       return

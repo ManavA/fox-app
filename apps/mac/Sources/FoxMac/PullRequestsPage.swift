@@ -405,7 +405,7 @@ final class PullRequestsPage: WorkspacePage {
   override func emptyState() -> PageEmpty? {
     let retry = PageControl(s, "Check again", symbol: "arrow.clockwise") { [weak self] in self?.reload() }
     if problem == "offline" {
-      return PageEmpty(s, symbol: "wifi.slash", "Not connected", "Pull requests appear here when a computer is connected.", [retry])
+      return PageEmpty(s, symbol: "wifi.slash", offlineWords, "Pull requests appear here when a computer is connected.", [retry])
     }
     if let problem { return failed(problem) }
     if pageProjects(workspace).isEmpty, workspace?.hasShell == true {

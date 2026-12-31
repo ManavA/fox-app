@@ -77,15 +77,10 @@ extension Inspector {
       return
     }
     guard let remote = remote as? any ChangesReader else { return }
+    if waitsForConnection() { return }
     previewTask?.cancel()
     reset()
-    if workspace?.facts(for: chat).connected == false {
-      status.stringValue = "This connection cannot read local diffs."
-      return
-    }
-    if workspace?.live == true, workspace?.allowsWorkspaceOperation("filesystem:read") == false,
-      changesScope != .turn, changesScope != .chat
-    {
+    if workspace?.access(changesScope == .turn || changesScope == .chat ? nil : "filesystem:read", for: chat) == .refused {
       status.stringValue = "This connection cannot read local diffs."
       return
     }
@@ -186,6 +181,7 @@ extension Inspector {
         updateChangesStats()
       } catch {
         guard revision == token, !Task.isCancelled else { return }
+        waiting = error as? FoxClientError == .disconnected
         status.stringValue = error.localizedDescription
         status.toolTip = status.stringValue
       }

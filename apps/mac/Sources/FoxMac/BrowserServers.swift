@@ -62,7 +62,7 @@ extension Browser {
   func watchServers() {
     guard window != nil, page == nil, let workspace = hostWorkspace,
       let chat = (workspace.focused ?? workspace.primary)?.id ?? workspace.current?.id,
-      workspace.facts(for: chat).connected, workspace.live,
+      workspace.access(for: chat) == .allowed, workspace.live,
       let reader = workspace.server(for: chat) as? any TerminalDetailReader
     else {
       if window == nil || page != nil { servers.reset() }

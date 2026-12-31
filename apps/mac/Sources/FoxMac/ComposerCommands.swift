@@ -238,10 +238,11 @@ struct TeamAddress { let title: String; let workers: [TeamWorker] }
 extension Workspace {
   /// Colours the usage button only when the agent of the open chat is nearly out.
   func showTightLimit(for chat: Conversation) {
-    guard focused === chat, let button = footerButtons.last else { return }
-    let agent = chat.catalog.first { $0.instanceId == chat.draft.selection?.instanceId }
+    guard (focused ?? primary) === chat, let button = footerButtons.last else { return }
+    let known = facts(for: chat.id).providers, providers = known.isEmpty ? chat.catalog : known
+    let agent = providers.first { $0.instanceId == chat.draft.selection?.instanceId }
     let tight = agent.flatMap { agent in
-      TightLimit.find(UsageBarReading.rows(providers: chat.catalog, sources: [], model: chat.draft.selection), agent: agent.title)
+      TightLimit.find(UsageBarReading.rows(providers: providers, sources: [], model: chat.draft.selection), agent: agent.title)
     }
     button.contentTintColor = tight == nil ? s.muted : s.amber
     button.toolTip = tight?.words() ?? NativeStrings.text("Usage")

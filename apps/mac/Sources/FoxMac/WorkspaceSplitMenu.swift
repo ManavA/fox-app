@@ -777,42 +777,46 @@ extension Workspace {
         body.showStatus(output ?? (item.streaming ? "" : "No output."))
       }
     }
-    panel.previewTask?.cancel()
-    panel.previewTask = Task {
-      if surface == .output, let remote, let itemID {
+    panel.reloadAction = { [weak panel] in
+      guard let panel else { return }
+      panel.previewTask?.cancel()
+      panel.previewTask = Task {
+        if surface == .output, let remote, let itemID {
+          do {
+            for try await frame in remote.commandOutput(thread: chat, item: itemID) {
+              guard !Task.isCancelled else { return }
+              body.append(frame)
+            }
+          } catch {
+            if !Task.isCancelled { body.showStatus("Couldn’t load output: " + error.localizedDescription) }
+          }
+          return
+        }
+        if let initial, surface == .output { await show(initial); return }
+        if let initial { await show(initial) }
         do {
-          for try await frame in remote.commandOutput(thread: chat, item: itemID) {
+          for try await update in server.chat(chat) {
             guard !Task.isCancelled else { return }
-            body.append(frame)
+            let items: [ChatMessage]
+            switch update {
+            case .snapshot(let rows): items = rows
+            case .upsert(let row): items = [row]
+            case .remove: continue
+            }
+            let item = items.last { item in
+              surface == .output ? item.isCommand == true : item.proposedPlan == true || item.planSteps != nil
+            }
+            if let item {
+              await show(item)
+              if surface == .output { return }
+            } else if initial == nil, case .snapshot = update { body.showStatus("Pane unavailable") }
           }
         } catch {
-          if !Task.isCancelled { body.showStatus("Couldn’t load output: " + error.localizedDescription) }
+          if !Task.isCancelled { body.showStatus(error.localizedDescription) }
         }
-        return
-      }
-      if let initial, surface == .output { await show(initial); return }
-      if let initial { await show(initial) }
-      do {
-        for try await update in server.chat(chat) {
-          guard !Task.isCancelled else { return }
-          let items: [ChatMessage]
-          switch update {
-          case .snapshot(let rows): items = rows
-          case .upsert(let row): items = [row]
-          case .remove: continue
-          }
-          let item = items.last { item in
-            surface == .output ? item.isCommand == true : item.proposedPlan == true || item.planSteps != nil
-          }
-          if let item {
-            await show(item)
-            if surface == .output { return }
-          } else if initial == nil, case .snapshot = update { body.showStatus("Pane unavailable") }
-        }
-      } catch {
-        if !Task.isCancelled { body.showStatus(error.localizedDescription) }
       }
     }
+    panel.reload()
   }
 
 }

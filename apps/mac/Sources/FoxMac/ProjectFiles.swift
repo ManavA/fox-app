@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 extension Workspace {
   func inspectFiles(path: String? = nil, line: Int? = nil, chat: String? = nil) {
-    let target = chat ?? contextChat?.id
-    if inspector?.chat == target, let files = inspector?.files {
+    let target = restoringInspector?.chatID ?? chat ?? contextChat?.id
+    if restoringInspector == nil, inspector?.chat == target, let files = inspector?.files {
       files.reload(path: path, line: line)
       return
     }
@@ -16,7 +16,7 @@ extension Workspace {
     panel.addSubview(files)
     panel.status.isHidden = true
     panel.reloadAction = { [weak files] in files?.reload() }
-    files.reload(path: path, line: line)
+    if !panel.waitsForConnection() { files.reload(path: path, line: line) }
   }
 
   func openInspectedFile() { inspector?.files?.openFile() }
@@ -61,6 +61,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private(set) lazy var viewer = FileViewer(style)
   private let back: ActionButton
   private(set) var reading = false
+  private(set) var disconnected = false
   private let listing = OverlayScroll()
   private lazy var detail = OverlayScroll.forText(wrap: style.wordWrap)
   let image = NSImageView()
@@ -125,7 +126,13 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     if let (source, language) = displayedSource { showSource(source, language: language) }
   }
 
+  func show(_ words: String) {
+    load?.cancel()
+    status.stringValue = words
+  }
+
   func reload(path: String? = nil, line: Int? = nil) {
+    disconnected = false
     load?.cancel()
     expansions.values.forEach { $0.cancel() }
     expansions.removeAll()
@@ -161,6 +168,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
           columnIndexes: IndexSet(integer: 0))
       } catch {
         guard let self, !Task.isCancelled else { return }
+        disconnected = error as? FoxClientError == .disconnected
         status.stringValue = error.localizedDescription
       }
     }

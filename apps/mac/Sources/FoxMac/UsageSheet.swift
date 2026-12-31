@@ -86,6 +86,8 @@ final class UsageSheet: Surface {
   }
   override func scrollWheel(with event: NSEvent) {}
 
+  private(set) var offline = false
+
   func close() {
     task?.cancel()
     removeFromSuperview()
@@ -120,7 +122,8 @@ final class UsageSheet: Surface {
       }
       guard let self, !Task.isCancelled else { return }
       if !next.isEmpty || failed.isEmpty { answers = next }
-      errors = places.isEmpty ? [("This computer", "Not connected.")] : failed
+      offline = places.isEmpty
+      errors = offline ? [("This computer", workspace?.root.waitingWords() ?? "Not connected.")] : failed
       busy = false
       if failed.isEmpty, !next.isEmpty { cache?.save(next.map { Stored(id: $0.id, name: $0.name, report: $0.report) }, as: "usage-\(days)") }
       build()

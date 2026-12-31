@@ -241,7 +241,7 @@ final class IssuesPage: WorkspacePage {
     let retry = PageControl(s, "Retry", symbol: "arrow.clockwise") { [weak self] in self?.reload() }
     let settings = PageControl(s, "Open settings") { [weak self] in self?.workspace?.owner?.root.openSettings(.sourceControl) }
     if problem == "offline" {
-      return PageEmpty(s, symbol: "wifi.slash", "Not connected", "Issues appear here when a computer is connected.", [retry])
+      return PageEmpty(s, symbol: "wifi.slash", offlineWords, "Issues appear here when a computer is connected.", [retry])
     }
     if let problem { return PageEmpty(s, symbol: "exclamationmark.triangle", "Could not load issues", problem, [settings, retry]) }
     let projects = pageProjects(workspace)
