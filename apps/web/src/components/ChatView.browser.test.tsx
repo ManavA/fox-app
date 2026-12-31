@@ -1282,6 +1282,60 @@ it("/race opens the race picker outside the Terminal look, above matching skills
   await expect.element(editor).toHaveTextContent("");
 });
 
+it("configures a race from the model picker with an effort for each selected model", async () => {
+  const thread = threadWithHistory("race-in-picker", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        models: CODEX_PROVIDER.models.map((model) => ({
+          ...model,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: "reasoningEffort",
+                role: "reasoning",
+                type: "select",
+                label: "Thinking",
+                options: [
+                  { id: "low", label: "Low", isDefault: true },
+                  { id: "high", label: "High" },
+                ],
+              },
+            ],
+          },
+        })),
+      },
+    ],
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const trigger = document.querySelector<HTMLElement>("[data-chat-provider-model-picker]");
+  if (!trigger) throw new Error("composer model picker trigger missing");
+  await userEvent.click(trigger);
+  const picker = page.getByRole("dialog", { name: "Choose model" });
+  const race = picker.getByRole("button", { name: "Race", exact: true });
+  (race.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(picker.getByRole("combobox", { name: "Search models..." })).toHaveFocus();
+  (picker.getByRole("button", { name: "Cancel" }).element() as HTMLElement).focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(race).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(picker.getByText("2 selected")).toBeVisible();
+  await picker.getByRole("combobox", { name: /Effort for .*GPT-5.4/ }).selectOptions("high");
+  await picker.getByRole("option", { name: /GPT-5.5/ }).click();
+  await expect.element(picker.getByText("1 selected")).toBeVisible();
+  await expect.element(picker.getByRole("button", { name: "Done" })).toBeDisabled();
+  await picker.getByRole("option", { name: /GPT-5.5/ }).click();
+  await expect
+    .element(picker.getByRole("combobox", { name: /Effort for .*GPT-5.4/ }))
+    .toHaveValue("high");
+  await picker.getByRole("button", { name: "Done" }).click();
+  await expect.element(picker).not.toBeInTheDocument();
+  await expect.element(page.getByText("Race: GPT-5.4, GPT-5.5")).toBeVisible();
+});
+
 it("the race picker lists an agent that is not ready, and opens its settings", async () => {
   const thread = threadWithHistory("race-unready", 1);
   using _environment = installFakeEnvironment([thread], {

@@ -141,6 +141,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "composer.host",
   "composer.cycleHost",
   "composer.effort",
+  "composer.toggleFast",
   "composer.increaseEffort",
   "composer.decreaseEffort",
   "composer.mode",
