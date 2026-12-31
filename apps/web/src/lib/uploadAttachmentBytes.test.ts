@@ -22,7 +22,7 @@ const upload = (file: File) => {
   return { done, result };
 };
 
-beforeEach(() => send.mockReset());
+beforeEach(() => void send.mockReset());
 afterEach(() => vi.useRealTimers());
 
 it("sends an attachment for a computer in another network through the relay", async () => {
