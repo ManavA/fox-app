@@ -172,32 +172,33 @@ _Split the terminal, drag Git above the tests and expand the log. Sped up._
 
 ### Native Mac app
 
-Fox-App is a native app for the Mac, written in Swift. It connects to a running Fox on this Mac or another computer. It is in testing on TestFlight, and Apple reviews version 1.0.0. Fox 2 beta 5 stays the full app and [the download](#install-beta-5).
+Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 5 stays the full app and [the download](#install-beta-5).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
-  <img alt="A chat about invoice work in Fox-App. The agent ran commands and waits for approval of the next one." src="./docs/images/mac-window-light-1920.webp">
+  <img alt="A chat about an invoice total in Fox-App. The agent changed two files, ran the tests and asks to run a git commit." src="./docs/images/mac-window-light-1920.webp">
 </picture>
 
 _An invoice chat in Fox-App, with sample data._
 
 What works today:
 
+- **Connect with a link.** In Fox on the other computer, open **Settings → Sharing & access** and create a pairing link. Paste it into Fox-App.
 - **Your computers in one window.** One list shows the chats of all connected computers, and **Needs you** collects their questions and requests. When a computer goes offline, you can still read the chats you had open.
-- **Chats and terminals together.** Put a chat beside a terminal or a chat from another computer. Drag a tab to the side of a pane to split it.
-- **Clear requests.** A request shows the command in colour with its folder, then **Decline** and **Approve**.
+- **Chats and terminals together.** Put a chat beside a terminal or a chat from another computer. Drag a tab or a chat from the list to the side of a pane to split it.
+- **Clear requests.** A request shows the exact command in colour and the folder it runs in. Choose **Decline** or **Approve**, or write a message to send the agent another way.
 - **Looks.** Go from the standard look to a full terminal look with a fixed-width font and prompt signs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-computers-dark-1440.webp">
-  <img alt="The sidebar lists chats from the computers Studio and Laptop. A small mark on each row names the computer." src="./docs/images/mac-computers-light-1440.webp">
+  <img alt="The chat list in Fox-App. Two of the chats carry a small mark with the letter L, because they run on the computer Laptop." src="./docs/images/mac-computers-light-1440.webp">
 </picture>
 
-_Chats from Studio and Laptop in one list._
+_Chats of two computers. The mark L stands for Laptop._
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-request-dark-1440.webp">
-  <img alt="A request shows its command in colour and the folder below it." src="./docs/images/mac-request-light-1440.webp">
+  <img alt="A card says that Codex wants to run a command. It shows the git commit command in colour, the folder invoices, and the buttons Decline and Approve." src="./docs/images/mac-request-light-1440.webp">
 </picture>
 
 _A request to run a command._
