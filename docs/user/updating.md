@@ -10,7 +10,7 @@ When an update is offered, use **In 1 hour** or **Tonight** to give yourself mor
 
 An automatic install never ends a running agent turn, a terminal command or a browser recording. Fox waits for them, and then counts down again.
 
-You can still read your chats when Fox is offline. If a release requires a newer version, About shows the reason and how to update. On systems where a package manager owns Fox, install the update through that package manager.
+You can still read your chats when Fox is offline. On systems where a package manager owns Fox, install the update through that package manager.
 
 Fox makes a recovery copy of the local database before installing and removes aged copies after a successful startup. If a build repeatedly fails to start and you return to a working version, Fox holds the failed build and shows a recovery message. Previous installers are available from **What is new** on the release page.
 
