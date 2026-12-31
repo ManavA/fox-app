@@ -12553,6 +12553,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "other": ["Git 상태에 나오지 않는 수정된 파일 ", ["count"], "개"] }]],
   "ceec80c0a0135ff3": ["Git이 무시하는 항목: ", ["names"], " 외 ", ["count"], "개"],
   "f94bd94bab8cbbfe": ["Git이 무시하는 항목: ", ["names"]],
+  "cf10aae80cf61787": ["별도의 저장소: ", ["name"]],
   "453fbc1aefbe9f5c": "하위 모듈의 작업",
   "970a9ff9d7864a7f": [["count", "plural", { "other": ["브랜치 ", ["branch"], "은(는) 유지됩니다. 원격에 없는 커밋이 ", ["count"], "개 있습니다."] }]],
   "ec81642072e67cee": ["브랜치 ", ["branch"], "은(는) 유지됩니다."],

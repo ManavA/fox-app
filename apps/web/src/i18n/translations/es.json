@@ -13187,6 +13187,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " archivo editado que el estado de Git no muestra"], "many": [["count"], " archivos editados que el estado de Git no muestra"], "other": [["count"], " archivos editados que el estado de Git no muestra"] }]],
   "ceec80c0a0135ff3": ["Ignorado por Git: ", ["names"], " y ", ["count"], " más"],
   "f94bd94bab8cbbfe": ["Ignorado por Git: ", ["names"]],
+  "cf10aae80cf61787": ["Un repositorio propio: ", ["name"]],
   "453fbc1aefbe9f5c": "Trabajo en submódulos",
   "970a9ff9d7864a7f": [
     [

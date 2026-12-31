@@ -20,6 +20,7 @@ it("names what would be lost and starts on keeping the folder", async () => {
         ignoredNames: [".env", "notes/"],
         lostCommits: 0,
         submoduleWork: false,
+        nestedRepositories: ["tools/helper/"],
         branch: "checkout",
         unpushedCommits: 2,
         seen: "a",
@@ -33,6 +34,7 @@ it("names what would be lost and starts on keeping the folder", async () => {
   await expect.element(dialog.getByText("Delete the folder copy too?")).toBeVisible();
   await expect.element(dialog.getByText(/4 uncommitted files/)).toBeVisible();
   await expect.element(dialog.getByText(/Ignored by Git: \.env, notes\//)).toBeVisible();
+  await expect.element(dialog.getByText(/A repository of its own: tools\/helper\//)).toBeVisible();
   const keep = dialog.getByRole("button", { name: "Keep the folder" });
   await expect.element(keep).toHaveFocus();
   if (import.meta.env.VITE_QUESTION_PICTURE)

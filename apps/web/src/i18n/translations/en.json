@@ -12739,6 +12739,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " edited file that Git status does not show"], "other": [["count"], " edited files that Git status does not show"] }]],
   "ceec80c0a0135ff3": ["Ignored by Git: ", ["names"], " and ", ["count"], " more"],
   "f94bd94bab8cbbfe": ["Ignored by Git: ", ["names"]],
+  "cf10aae80cf61787": ["A repository of its own: ", ["name"]],
   "453fbc1aefbe9f5c": "Work in submodules",
   "970a9ff9d7864a7f": [["count", "plural", { "one": ["The branch ", ["branch"], " stays, with ", ["count"], " commit that is on no remote."], "other": ["The branch ", ["branch"], " stays, with ", ["count"], " commits that are on no remote."] }]],
   "ec81642072e67cee": ["The branch ", ["branch"], " stays."],

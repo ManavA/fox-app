@@ -2168,6 +2168,48 @@ it.live.each<{
   ),
 );
 
+it.live("names a repository made inside the copy, and sees every change in it", () =>
+  withState(() =>
+    Effect.gen(function* () {
+      const { fileSystem, path, copy, run, write, check, remove } = yield* lossFixture;
+      const sub = path.join(copy, "sub");
+      yield* write("sub/deep/a.txt", "one\n");
+      yield* run(sub, "init", "-b", "main");
+      yield* write("notes/deep/plan.md", "plan\n");
+      const commit = run(
+        sub,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.test",
+        "commit",
+        "--allow-empty",
+        "-m",
+        "work",
+      );
+      yield* commit;
+      const first = yield* check;
+      assert.equal(first.uncommittedFiles, 0);
+      assert.deepEqual(first.nestedRepositories, ["sub/"]);
+      assert.deepEqual(first.ignoredNames, ["notes/"]);
+      assert.equal((yield* check).seen, first.seen);
+
+      const seen = new Set([first.seen]);
+      yield* write("sub/deep/a.txt", "one more\n");
+      seen.add((yield* check).seen);
+      yield* commit;
+      seen.add((yield* check).seen);
+      yield* write("notes/deep/plan.md", "another plan\n");
+      seen.add((yield* check).seen);
+      assert.equal(seen.size, 4);
+      yield* remove(first.seen).pipe(Effect.flip);
+      assert.isTrue(yield* fileSystem.exists(sub));
+      yield* remove((yield* check).seen);
+      assert.isFalse(yield* fileSystem.exists(copy));
+    }),
+  ),
+);
+
 it.live("names unpushed commits, which stay on the branch", () =>
   withState(() =>
     Effect.gen(function* () {

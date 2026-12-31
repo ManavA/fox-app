@@ -12372,6 +12372,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "other": [["count"], " 个 Git 状态不显示的已编辑文件"] }]],
   "ceec80c0a0135ff3": ["被 Git 忽略：", ["names"], " 以及另外 ", ["count"], " 项"],
   "f94bd94bab8cbbfe": ["被 Git 忽略：", ["names"]],
+  "cf10aae80cf61787": ["独立的仓库：", ["name"]],
   "453fbc1aefbe9f5c": "子模块中的工作",
   "970a9ff9d7864a7f": [["count", "plural", { "other": ["分支 ", ["branch"], " 会保留，其中有 ", ["count"], " 个提交不在任何远程上。"] }]],
   "ec81642072e67cee": ["分支 ", ["branch"], " 会保留。"],

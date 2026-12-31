@@ -13261,6 +13261,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " fichier modifié que le statut Git ne montre pas"], "many": [["count"], " fichiers modifiés que le statut Git ne montre pas"], "other": [["count"], " fichiers modifiés que le statut Git ne montre pas"] }]],
   "ceec80c0a0135ff3": ["Ignoré par Git : ", ["names"], " et ", ["count"], " de plus"],
   "f94bd94bab8cbbfe": ["Ignoré par Git : ", ["names"]],
+  "cf10aae80cf61787": ["Un dépôt à part entière : ", ["name"]],
   "453fbc1aefbe9f5c": "Travail dans des sous-modules",
   "970a9ff9d7864a7f": [
     [

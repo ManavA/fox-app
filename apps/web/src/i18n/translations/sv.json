@@ -13011,6 +13011,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " ändrad fil som Git-status inte visar"], "other": [["count"], " ändrade filer som Git-status inte visar"] }]],
   "ceec80c0a0135ff3": ["Ignoreras av Git: ", ["names"], " och ", ["count"], " till"],
   "f94bd94bab8cbbfe": ["Ignoreras av Git: ", ["names"]],
+  "cf10aae80cf61787": ["Ett eget repository: ", ["name"]],
   "453fbc1aefbe9f5c": "Arbete i undermoduler",
   "970a9ff9d7864a7f": [["count", "plural", { "one": ["Grenen ", ["branch"], " finns kvar, med ", ["count"], " commit som inte finns på någon fjärr."], "other": ["Grenen ", ["branch"], " finns kvar, med ", ["count"], " commits som inte finns på någon fjärr."] }]],
   "ec81642072e67cee": ["Grenen ", ["branch"], " finns kvar."],

@@ -13338,6 +13338,7 @@
   "d785857d5ba28ca6": [["count", "plural", { "one": [["count"], " geänderte Datei, die der Git-Status nicht zeigt"], "other": [["count"], " geänderte Dateien, die der Git-Status nicht zeigt"] }]],
   "ceec80c0a0135ff3": ["Von Git ignoriert: ", ["names"], " und ", ["count"], " weitere"],
   "f94bd94bab8cbbfe": ["Von Git ignoriert: ", ["names"]],
+  "cf10aae80cf61787": ["Ein eigenes Repository: ", ["name"]],
   "453fbc1aefbe9f5c": "Arbeit in Submodulen",
   "970a9ff9d7864a7f": [["count", "plural", { "one": ["Der Branch ", ["branch"], " bleibt, mit ", ["count"], " Commit, der auf keinem Remote ist."], "other": ["Der Branch ", ["branch"], " bleibt, mit ", ["count"], " Commits, die auf keinem Remote sind."] }]],
   "ec81642072e67cee": ["Der Branch ", ["branch"], " bleibt."],
