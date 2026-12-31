@@ -41,7 +41,7 @@ extension Workspace {
 
   func openNextAttention() {
     guard let next = nextAttention(after: current?.id) else {
-      reportBriefly("No agent needs you")
+      reportBriefly(NativeStrings.text("No agent needs you"))
       return
     }
     open(next.id)

@@ -266,6 +266,10 @@ extension Workspace {
       guard let remote = server as? RemoteServer else { return }
       saveChatAsSidebarSkill(chats[0], via: remote)
     case "Delete", "Delete…":
+      if let window, chats.count == 1, mayOwnFolderCopy(chats[0]) {
+        askToDeleteFolderCopy(chats[0], on: window)
+        return
+      }
       if p.confirmThreadDelete == false {
         deleteSidebarChats(chats)
         return
@@ -333,7 +337,7 @@ extension Workspace {
     presentSidebarUndo(action == "thread.settle" ? "Done" : "Snoozed", operations: undo)
   }
 
-  private func deleteSidebarChats(_ chats: [Chat]) {
+  func deleteSidebarChats(_ chats: [Chat]) {
     Task {
       do {
         for chat in chats { try await server.send(.delete(chat.id)) }

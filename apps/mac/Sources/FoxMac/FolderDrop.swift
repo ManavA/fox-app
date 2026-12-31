@@ -87,7 +87,7 @@ class FileDropSurface: Surface {
     let s = workspace.s
     switch next {
     case .folders(let rect):
-      hint.apply(s, connected: workspace.localComputer != nil)
+      hint.apply(s, connected: workspace.localComputer != nil, solid: view === workspace.canvas)
       hint.frame = rect.insetBy(dx: 6, dy: 6)
       view.addSubview(hint)
       hint.layoutSubtreeIfNeeded()
@@ -122,8 +122,8 @@ final class FolderDropHint: Surface {
 
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-  func apply(_ s: Style, connected: Bool) {
-    paint(s.sidebar.withAlphaComponent(0.9), s.corner(8), connected ? s.accent : s.line)
+  func apply(_ s: Style, connected: Bool, solid: Bool) {
+    paint(s.sidebar.withAlphaComponent(solid ? 1 : 0.9), s.corner(8), connected ? s.accent : s.line)
     layer?.borderWidth = 1
     icon.image = s.symbol(connected ? "folder.badge.plus" : "bolt.horizontal.circle", size: 20)
     icon.contentTintColor = connected ? s.accent : s.muted
