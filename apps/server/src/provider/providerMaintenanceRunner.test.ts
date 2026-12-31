@@ -30,6 +30,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Settings from "../serverSettings.ts";
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as ProviderAutoUpdate from "./ProviderAutoUpdate.ts";
 import * as ProviderInstallationGate from "./ProviderInstallationGate.ts";
 import * as ProviderRegistry from "./ProviderRegistry.ts";
@@ -985,6 +986,7 @@ describe("providerMaintenanceRunner", () => {
 
       const first = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
       yield* Effect.promise(() => started);
+      assert.strictEqual((yield* listMemoryWork)[0]?.holder, "agent-update");
 
       const second = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.exit);
       assert.strictEqual(Exit.isFailure(second), true);
@@ -998,6 +1000,7 @@ describe("providerMaintenanceRunner", () => {
 
       releaseLatch.resolve();
       yield* Fiber.join(first);
+      assert.deepStrictEqual(yield* listMemoryWork, []);
     }).pipe(
       Effect.provide(
         Layer.mergeAll(

@@ -84,6 +84,9 @@ export const RunningWork = Schema.Struct({
   title: Schema.String,
   /** When a turn or an agent's work began. */
   since: Schema.optionalKey(Schema.String),
+  /** One of the update holders in the shared package, whose title a client can translate. */
+  holder: Schema.optionalKey(Schema.String),
+  subject: Schema.optionalKey(Schema.String),
 });
 export type RunningWork = typeof RunningWork.Type;
 
