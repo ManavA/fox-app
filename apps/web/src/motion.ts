@@ -35,10 +35,16 @@ export function isMotionReduced(view: Window = window): boolean {
 }
 
 /** "move" for a change of place or size, "fade" for what appears or disappears, "light" over text. */
-export function motionTiming(kind: "move" | "fade" | "light", view: Window = window) {
-  if (style === "off" || isMotionReduced(view)) return NONE;
+type MotionKind = "move" | "fade" | "light";
+
+export function timingOf(kind: MotionKind, chosen: MotionStyle) {
+  if (chosen === "off") return NONE;
   if (kind === "light") return LIGHT;
-  return kind === "fade" ? FADE : MOVES[style];
+  return kind === "fade" ? FADE : MOVES[chosen];
+}
+
+export function motionTiming(kind: MotionKind, view: Window = window) {
+  return timingOf(kind, isMotionReduced(view) ? "off" : style);
 }
 
 /** Publishes the one definition of movement to CSS: `motion-move`, `motion-fade` and variants. */
