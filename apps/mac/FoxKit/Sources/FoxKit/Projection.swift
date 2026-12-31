@@ -162,6 +162,10 @@ extension WireItem {
         id: id, role: .assistant, text: "## Proposed plan\n\n" + (markdown ?? ""),
         createdAt: time, streaming: streaming ?? false, runID: runId, state: row.state,
         proposedPlan: true)
+    case "todo_list":
+      guard let steps else { return nil }
+      row.planSteps = steps
+      row.text = "Plan and tasks"
     case "command_execution":
       row.detail = .tool(input: input?.display, output: output?.display, exitCode: exitCode)
     case "dynamic_tool":
@@ -335,7 +339,7 @@ extension WireProject {
     Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date), updatedAt: updatedAt.map(date),
       pinnedAt: pinnedAt.map(date),
       repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey,
-      scripts: scripts, icon: projectIcon)
+      scripts: scripts, icon: projectIcon, defaultModelSelection: defaultModelSelection)
   }
 }
 

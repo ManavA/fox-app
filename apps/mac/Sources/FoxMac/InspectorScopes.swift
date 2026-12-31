@@ -51,6 +51,8 @@ extension Inspector {
     proactiveTurnPatch = nil
     selectedPath = nil
     patchText = ""
+    inlineDiff.files.removeAll()
+    inlineDiff.patches.removeAll()
     show("")
     #if !FOX_STORE
       showStaged = scope == .staged
@@ -95,6 +97,10 @@ extension Inspector {
           patch = try await remote.reviewChatPatch(chat: chat, wholeChat: scope == .chat)
         } else {
           guard let cwd = await remote.directory(chat) else { throw FoxClientError.disconnected }
+          if let checkout = try? await remote.checkout(cwd), let self, !Task.isCancelled {
+            self.cwd = cwd
+            render(checkout)
+          }
           if scope == .commit, selectedCommit == nil {
             commits = try await remote.reviewCommits(cwd: cwd, base: baseRef)
             patch = ""
@@ -127,15 +133,6 @@ extension Inspector {
             }
             controls.addArrangedSubview(button)
             status.stringValue = String(commit.prefix(8))
-          } else if scope == .branch {
-            let button = s.button(baseRef.map { "Base: " + $0 } ?? "Choose Base…") { [weak self] in
-              self?.prompt("Compare Against Base", "Enter a branch name.", self?.baseRef ?? "", submit: "Compare") {
-                [weak self] name in
-                self?.baseRef = name
-                self?.loadReviewScope()
-              }
-            }
-            controls.addArrangedSubview(button)
           }
         }
         needsLayout = true
@@ -147,6 +144,8 @@ extension Inspector {
   }
 
   private func showReviewPatch(_ patch: String) {
+    inlineDiff.setPatch(patch)
+    applyInitialDiffExpansion()
     let files = ChatReviewFile.read(patch)
     let small = files.count <= 10 && files.reduce(0, { $0 + $1.changedLines }) <= 400
     addReviewFiles(files, expanded: small || workspace?.p.diffFilesCollapsed == false)

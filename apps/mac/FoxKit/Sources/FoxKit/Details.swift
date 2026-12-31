@@ -149,6 +149,7 @@ public struct Provider: Decodable, Sendable {
     package let endpoint: String?
   }
   public var auth: Auth?
+  public var installed: Bool?
   public var enabled: Bool?
 
   package var acceptsMessages: Bool {
@@ -159,6 +160,7 @@ public struct Provider: Decodable, Sendable {
   public struct Model: Decodable, Sendable, Equatable {
     public var shortName: String? = nil
     public var subProvider: String? = nil
+    public var isDefault: Bool? = nil
     public let slug, name: String
     public let capabilities: Capabilities?
     public var options: [Option] { capabilities?.optionDescriptors ?? [] }
@@ -170,7 +172,10 @@ public struct Provider: Decodable, Sendable {
     public let currentValue: ModelValue?
     public let options: [Choice]?
   }
-  public struct Choice: Decodable, Sendable, Equatable { public let id, label: String }
+  public struct Choice: Decodable, Sendable, Equatable {
+    public let id, label: String
+    public var isDefault: Bool? = nil
+  }
 }
 package protocol ServerFolderReader: FoxServer {
   func browseFolders(_ path: String) async throws -> ServerFolders
@@ -185,11 +190,28 @@ public enum NativeAgent: String, Sendable, CaseIterable {
   case claude, codex, opencode, deepseek, antigravity
 }
 public struct TerminalInfo: Decodable, Sendable, Equatable {
-  public let threadId, terminalId, cwd, label, status: String
+  public let threadId, terminalId, cwd, status: String
+  public private(set) var label: String
   package let hasRunningSubprocess: Bool?
+  package var interruptedCommand: String?
+  package let worktreePath: String?
+  package struct ProgramStatus: Decodable, Sendable, Equatable {
+    package let state: String
+    package let progress: Int?
+    package let message: String?
+  }
+  package struct Notice: Decodable, Sendable, Equatable {
+    package let kind: String
+    package let title: String?
+  }
+  package private(set) var pid: Int?
+  package private(set) var foregroundPid: Int?
+  package private(set) var programName: String?
+  package private(set) var programStatus: ProgramStatus?
+  package private(set) var notice: Notice?
   init(
     threadId: String, terminalId: String, cwd: String, label: String, status: String,
-    hasRunningSubprocess: Bool? = nil
+    hasRunningSubprocess: Bool? = nil, interruptedCommand: String? = nil, worktreePath: String? = nil
   ) {
     self.threadId = threadId
     self.terminalId = terminalId
@@ -197,11 +219,24 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
     self.label = label
     self.status = status
     self.hasRunningSubprocess = hasRunningSubprocess
+    self.interruptedCommand = interruptedCommand
+    self.worktreePath = worktreePath
   }
   public var ref: TerminalRef { .init(chatID: threadId, terminalID: terminalId) }
   public var agent: NativeAgent? { ref.agent }
+
+  package func withLabel(_ label: String) -> Self {
+    var copy = self
+    copy.label = label
+    return copy
+  }
 }
 extension TerminalRef {
+  package var shellNumber: Int? {
+    let match = terminalID.wholeMatch(of: /(?i)term(?:inal)?-([0-9]+)(?:-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})?/)
+    return match.flatMap { Int($0.1) }
+  }
+
   public init(chatID: String, agent: NativeAgent) {
     self.init(
       chatID: chatID, terminalID: "native-\(agent.rawValue)-\(UUID().uuidString.lowercased())")
@@ -277,5 +312,17 @@ package struct HtmlRenderReference: Codable, Equatable, Sendable {
     let nameForDisplay = String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
     return Self(attachmentId: id, title: nameForDisplay.isEmpty ? "HTML" : nameForDisplay,
       height: Int(max(80, min(2000, height)).rounded()))
+  }
+}
+
+package struct TerminalMachineLoad: Decodable, Sendable, Equatable {
+  package let cpuUtilization: Double?
+  package let availableMemoryBytes: Int64
+  package let diskFreeBytes: Int64?
+}
+
+extension RemoteServer {
+  package func terminalMachineLoad() async throws -> TerminalMachineLoad {
+    try await read("server.getHostResources", [String: String]())
   }
 }

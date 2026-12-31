@@ -53,6 +53,7 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var repositoryKey: String?
   package var scripts: [ComposerProjectScript]?
   package var icon: NamedChatGroup.Icon?
+  package var defaultModelSelection: FoxModel?
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {
@@ -121,6 +122,10 @@ public struct ShellState: Codable, Sendable, Equatable {
   }
 }
 
+public struct PlanStep: Codable, Sendable, Equatable {
+  public let id, text, status: String
+}
+
 public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public enum Role: String, Codable, Sendable { case user, assistant, system, tool, diff, question }
   public let id: String
@@ -144,6 +149,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   public var attachments: [Attachment] = []
   package var htmlRender: HtmlRenderReference?
   package var proposedPlan: Bool?
+  package var planSteps: [PlanStep]?
   package var activityVerb: String?
   package var activitySubject: String?
   package var scheduledTaskID: String?
@@ -183,6 +189,52 @@ public enum ChatUpdate: Sendable, Equatable {
   case remove(String)
 }
 
+public struct TerminalMessageContext: Codable, Sendable {
+  package struct Record: Codable, Sendable, Equatable {
+    let version: Int
+    let kind, contextId: String
+    package let label: String
+    let terminalId, terminalLabel: String
+    let lineStart, lineEnd: Int
+    package let text: String
+
+    package init(terminalID: String, title: String, lines: ClosedRange<Int>, text: String) {
+      version = 1
+      kind = "terminal"
+      contextId = "terminal_" + UUID().uuidString.lowercased()
+      let cleaned = title.components(separatedBy: CharacterSet(charactersIn: "[]\\")
+        .union(.whitespacesAndNewlines)).filter { !$0.isEmpty }.joined(separator: " ")
+      terminalLabel = cleaned.isEmpty ? "Terminal" : Self.limit(cleaned, to: 160)
+      terminalId = terminalID
+      lineStart = lines.lowerBound
+      lineEnd = lines.upperBound
+      label = terminalLabel + (lineStart == lineEnd ? " line \(lineStart)" : " lines \(lineStart)-\(lineEnd)")
+      self.text = Self.limit(text.replacingOccurrences(of: "\r\n", with: "\n")
+        .trimmingCharacters(in: .newlines), to: 64_000)
+    }
+
+    private static func limit(_ value: String, to count: Int) -> String {
+      if value.utf16.count <= count { return value }
+      return String(decoding: value.utf16.prefix(count), as: UTF16.self)
+    }
+
+    var reference: String { "[\(label)](t3-context://v1/terminal/\(contextId))" }
+  }
+
+  let version: Int
+  let records: [Record]
+
+  package init?(_ records: [Record]) {
+    guard !records.isEmpty else { return nil }
+    version = 1
+    self.records = records
+  }
+
+  package func referencing(in text: String) -> String {
+    ([text] + records.map(\.reference)).filter { !$0.isEmpty }.joined(separator: " ")
+  }
+}
+
 public struct FirstMessage: Codable, Sendable {
   public struct Workspace: Codable, Sendable {
     let type: String
@@ -216,12 +268,13 @@ public struct FirstMessage: Codable, Sendable {
   package struct Message: Codable, Sendable {
     package let messageId, text: String
     package let attachments: [Attachment]
+    let context: TerminalMessageContext?
   }
 
   package init(
     commandID: String, chat: String, project: String, model: FoxModel, permission: String,
     workspace: Workspace, messageID: String, text: String, attachments: [Attachment],
-    group: NamedChatGroup? = nil, interaction: String = "default"
+    group: NamedChatGroup? = nil, interaction: String = "default", context: TerminalMessageContext? = nil
   ) {
     commandId = commandID
     threadId = chat
@@ -232,7 +285,7 @@ public struct FirstMessage: Codable, Sendable {
     runtimeMode = permission
     workspaceStrategy = workspace
     self.group = group
-    initialMessage = .init(messageId: messageID, text: text, attachments: attachments)
+    initialMessage = .init(messageId: messageID, text: text, attachments: attachments, context: context)
     creationSource = "web"
     interactionMode = interaction
     generateTitle = true
@@ -249,7 +302,7 @@ public enum FoxCommand: Sendable {
   case changeQueued(ChatID, runID: String, action: QueuedRunAction)
   case newChat(projectID: ProjectID, id: ChatID, title: String)
   case message(ChatID, text: String)
-  case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil)
+  case deliver(ChatID, text: String, attachments: [Attachment] = [], mode: Delivery = .immediate, freshContext: Bool? = nil, context: TerminalMessageContext? = nil)
   case resume(ChatID, runID: String)
   case editQueued(ChatID, runID: String, text: String)
   case steerQueued(ChatID, runID: String, targetRunID: String)
@@ -260,8 +313,10 @@ public enum FoxCommand: Sendable {
   case delete(ChatID)
   case undo(ChatID, scopeID: String, checkpointID: String)
   case markRead(ChatID, Bool)
-  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil)
+  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil, worktree: String? = nil, startIn: String? = nil, retry: Bool = false)
   case closeTerminal(TerminalRef)
+  case interruptedTerminalCommand(TerminalRef, action: InterruptedTerminalAction)
+  case renameTerminal(TerminalRef, name: String?)
   case stop(ChatID)
   case respond(ChatID, requestID: String, answers: [String: QuestionAnswer])
   case answer(ChatID, requestID: String, answers: [String: String])
@@ -285,6 +340,10 @@ public struct TerminalSize: Sendable, Equatable {
     self.cols = cols
     self.rows = rows
   }
+}
+
+public enum InterruptedTerminalAction: String, Sendable {
+  case run, dismiss
 }
 
 public enum TerminalEvent: Sendable, Equatable {

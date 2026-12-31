@@ -226,4 +226,126 @@ private final class ClearingTerminal: TerminalHistorySession {
   screen.feed(Data("\u{1b}[5 q".utf8))
   screen.update()
   #expect(screen.frame.shape == 0 && screen.frame.blinking)
+  }
+
+@Test func shellIntegrationFindsTheCommandAndItsOutput() throws {
+  let screen = Screen(cols: 80, rows: 24)
+  screen.feed(Data("\u{1b}]133;A\u{7}trail-map % \u{1b}]133;B\u{7}git status\r\n\u{1b}]133;C\u{7} M distance.ts\r\n\u{1b}]133;D;0\u{7}\u{1b}]133;A\u{7}trail-map % ".utf8))
+  let command = try #require(screen.command(at: 83))
+  #expect(command.input == "git status")
+  #expect(command.output == "M distance.ts")
+  #expect(screen.command(at: 163) == nil)
+}
+
+@Test @MainActor func pastePreviewShowsControlCharacters() {
+  #expect(TerminalView.pastePreview("tab\tline\r\ntrail-map\u{1b}\u{7f}\u{200d}") == "tab\tline\ntrail-map␛␡�")
+}
+
+
+@Test(.timeLimit(.minutes(1))) @MainActor func droppedFileInsertsBackendPathThroughTheResolver() async throws {
+  final class FileSession: TerminalSession {
+    let writes = AsyncStream<Data>.makeStream()
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { AsyncThrowingStream { $0.finish() } }
+    func write(_ bytes: Data) async throws { writes.continuation.yield(bytes) }
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let fixture = FileSession()
+  var writes = fixture.writes.stream.makeAsyncIterator()
+  var uploading = false
+  terminal.resolveDroppedURL = { url in
+    #expect(url.lastPathComponent == "field notes.txt")
+    return "/work/trail-map/field notes.txt"
+  }
+  terminal.onDropStatus = { _, active, _ in uploading = uploading || active }
+  terminal.connect(fixture)
+  defer { terminal.disconnect() }
+  #expect(terminal.insertDroppedFiles([URL(filePath: "/sample/field-notes/field notes.txt")]))
+  let written = try #require(await writes.next())
+  #expect(String(decoding: written, as: UTF8.self).contains("'/work/trail-map/field notes.txt' "))
+  #expect(uploading)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func scrollbackTracksTheThumbAndReturnsToLatest() async throws {
+  actor ScrollbackFixture: TerminalSession {
+    let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+    nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
+    func write(_ bytes: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let session = ScrollbackFixture()
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  view.connect(session)
+  defer { view.disconnect() }
+  await withCheckedContinuation { done in
+    view.onTitle = { _ in done.resume() }
+    session.stream.continuation.yield(.snapshot(Data(String(repeating: "trail-map\r\n", count: 36).utf8)))
+    session.stream.continuation.yield(.title("Terminal 1"))
+  }
+  let latest = try #require(view.scrollback)
+  #expect(latest.position == 1)
+  #expect(latest.proportion < 1)
+  view.scrollHistory(to: 0)
+  #expect(view.scrollback?.position == 0)
+  view.scrollHistory(to: 1)
+  #expect(view.scrollback?.position == 1)
+}
+
+private actor MessageTerminalFixture: TerminalMessageSession {
+  private let target = TerminalMessageTarget(pid: 26, generation: "sample", foreground: true, foregroundPid: 52)
+  private let pipe = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+  private(set) var writes = [(Data, Bool)]()
+  func messageTarget() -> TerminalMessageTarget? { target }
+  nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { pipe.stream }
+  func write(_ bytes: Data) async throws {
+    Issue.record("A guarded write must not use the raw input path.")
+  }
+  func resize(_ size: TerminalSize) async throws {}
+  func writeMessage(_ bytes: Data, submit: Bool, target: TerminalMessageTarget) async throws {
+    guard target == self.target else { throw FoxClientError.rejected("Process changed.") }
+    writes.append((bytes, submit))
+  }
+}
+
+@Test @MainActor func terminalEditorSubmitsOneGuardedWrite() async throws {
+  let session = MessageTerminalFixture()
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+  view.connect(session)
+  let target = try #require(await session.messageTarget())
+  let result = await withCheckedContinuation { completion in
+    view.sendMessage("trail-map", submit: true, target: target) { completion.resume(returning: $0) }
+  }
+  #expect(result)
+  let stale = TerminalMessageTarget(pid: 26, generation: "old", foreground: true, foregroundPid: 52)
+  let rejected = await withCheckedContinuation { completion in
+    view.sendMessage("field-notes", submit: true, target: stale) { completion.resume(returning: $0) }
+  }
+  #expect(!rejected)
+  let writes = await session.writes
+  #expect(writes.count == 1)
+  #expect(writes.first?.0 == Data("trail-map".utf8))
+  #expect(writes.first?.1 == true)
+  #expect(TerminalView.riskyMessage("trail-map\nfield-notes"))
+  #expect(!TerminalView.riskyMessage("trail-map\tfield-notes"))
+}
+
+
+@Test @MainActor func closingTerminalMessageKeepsTheDraftForItsPane() async throws {
+  let session = MessageTerminalFixture()
+  let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 480, height: 320))
+  let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = view
+  defer { window.close() }
+  view.connect(session)
+  await view.editMessage(nil)?.value
+  let first = try #require(view.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
+  first.editor.insertText("trail-map", replacementRange: NSRange(location: 0, length: 0))
+  first.close?()
+  #expect(first.superview == nil)
+  await view.editMessage(nil)?.value
+  let second = try #require(view.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
+  #expect(first !== second)
+  #expect(second.text == "trail-map")
+  #expect(await session.writes.isEmpty)
 }

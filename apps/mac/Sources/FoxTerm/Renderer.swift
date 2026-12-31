@@ -13,6 +13,7 @@ struct Viewport {
   var hideCursor = false
   var highlightInput = false
   var markCommands = false
+  var cursorIsActive = true
   var caret: Int?
   var panX = 0, panY = 0
   var markedSelection = NSRange(location: 0, length: 0)
@@ -83,8 +84,11 @@ struct Viewport {
         let w = Float(c.width * 18)
         let index = (screen.top + r) * screen.size.cols + i
         let selected = contains(index, width: c.width, cols: screen.size.cols)
-        let cursor: Int32 =
-          caret != nil ? (caret == index ? 3 : -1) : !hideCursor && Int(f.x) == i && Int(f.y) == r ? f.shape : -1
+        let cursor: Int32
+        if let caret { cursor = caret == index ? 3 : -1 }
+        else if !hideCursor, Int(f.x) == i && Int(f.y) == r, f.shape >= 0 {
+          cursor = cursorIsActive ? f.shape : 3
+        } else { cursor = -1 }
         var fg = highlightInput && c.input ? screen.inputColor : c.fg
         var bg = selected ? screen.selection : matches.contains(i) ? 0x82591c : c.bg
         if cursor == 1 {

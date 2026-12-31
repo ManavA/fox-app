@@ -25,6 +25,7 @@ private final class Subscription {
   let feed: Feed
   var terminals: [TerminalInfo] = []
   var cursor = Cursor()
+  var messageSnapshot: WireHistory?
   var size: TerminalSize?
   var id: String = ""
   init(_ feed: Feed) { self.feed = feed }
@@ -32,6 +33,8 @@ private final class Subscription {
   func start(_ shell: ShellProjection, pagedSettledChats: Bool) throws -> String {
     switch feed {
     case .setup(let tag, let payload, _): return try request(id, tag, payload)
+    case .commandOutput(let chat, let item, _):
+      return try request(id, "orchestration.subscribeCommandOutput", ["threadId": chat, "itemId": item])
     case .terminals: return try request(id, Wire.terminals, [String: String]())
     case .shell:
       return try request(
@@ -65,13 +68,16 @@ private final class Subscription {
     let decoder = JSONDecoder()
     switch feed {
     case .setup(_, _, let c): c.yield(data)
+    case .commandOutput(_, _, let c):
+      for frame in try decoder.decode(Chunk<CommandOutputFrame>.self, from: data).values { c.yield(frame) }
     case .terminals(let c):
       for item in try decoder.decode(Chunk<TerminalChange>.self, from: data).values {
         if let all = item.terminals {
           terminals = all
         } else if let terminal = item.terminal {
-          terminals.removeAll { $0.ref == terminal.ref }
-          terminals.append(terminal)
+          if let index = terminals.firstIndex(where: { $0.ref == terminal.ref }) {
+            terminals[index] = terminal
+          } else { terminals.append(terminal) }
         } else if item.type == "remove" {
           terminals.removeAll { $0.threadId == item.threadId && $0.terminalId == item.terminalId }
         }
@@ -94,6 +100,7 @@ private final class Subscription {
       for item in try decoder.decode(Chunk<WireTerminal>.self, from: data).values {
         if let s = item.snapshot {
           cursor = Cursor(sequence: s.sequence, log: s.sessionGeneration)
+          messageSnapshot = s
           c.resize(s.cols, s.rows)
           let bytes = Data(s.history.utf8)
           c.yield(s.incremental == true ? .output(bytes) : .snapshot(bytes))
@@ -109,7 +116,9 @@ private final class Subscription {
         case "cleared":
           cursor = Cursor()
           c.yield(.snapshot(Data()))
-        case "exited", "closed": c.yield(.exit(item.exitCode ?? 0))
+        case "exited", "closed":
+          messageSnapshot = nil
+          c.yield(.exit(item.exitCode ?? 0))
         case "error": throw FoxClientError.rejected("Terminal")
         default: break
         }
@@ -154,6 +163,20 @@ actor Link {
     }
     return rows
   }
+  func messageTarget(_ ref: TerminalRef) -> TerminalMessageTarget? {
+    guard case .ready = state else { return nil }
+    let attached = feeds.values.first { subscription in
+      guard case .terminal(let terminal, _, _) = subscription.feed, terminal == ref else { return false }
+      return subscription.messageSnapshot != nil
+    }
+    let summary = feeds.values.lazy.compactMap { $0.terminals.first { $0.ref == ref } }.first
+    guard let attached, let snapshot = attached.messageSnapshot, snapshot.status == "running", snapshot.supportsSubmit == true, let pid = snapshot.pid,
+      summary == nil || (summary?.status == "running" && summary?.pid == pid)
+    else { return nil }
+    return .init(pid: pid, generation: attached.cursor.log,
+      foreground: summary?.hasRunningSubprocess, foregroundPid: summary?.foregroundPid)
+  }
+
   private var pending: [String: CheckedContinuation<Data, Error>] = [:]
   private var awaitingPong = false
 
@@ -193,6 +216,9 @@ actor Link {
       if feeds[shellKey] != nil { return }
       key = shellKey
     case .setup(_, _, let c):
+      key = UUID()
+      c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
+    case .commandOutput(_, _, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .terminals(let c):

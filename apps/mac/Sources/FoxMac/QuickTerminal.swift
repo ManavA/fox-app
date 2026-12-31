@@ -1,18 +1,18 @@
 import AppKit
 import Carbon.HIToolbox
 import FoxKit
+import FoxTerm
 
-@MainActor
-final class QuickTerminal {
+private final class QuickTerminalWindow: NSPanel {
+  override var canBecomeKey: Bool { true }
+}
+
+final class QuickTerminal: Surface {
   private static weak var active: QuickTerminal?
   private weak var owner: Application?
   private var registration: EventHotKeyRef?
   private var handler: EventHandlerRef?
   private var binding: AttentionShortcut?
-  private var panel: NSPanel?
-  private var pane: PaneView?
-  private var target: TerminalRef?
-  private var opening = false
   private(set) var registrationMessage: String?
 
   static let occupiedShortcut = "This shortcut is already used by the system or another app."
@@ -45,7 +45,7 @@ final class QuickTerminal {
       if let registration { UnregisterEventHotKey(registration) }
       registration = nil
       binding = nil
-      panel?.orderOut(nil)
+      close()
       return true
     }
     if let message = Self.conflict(for: shortcut) {
@@ -75,81 +75,173 @@ final class QuickTerminal {
       guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID),
         nil, MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr, id.signature == 0x464F_5854
       else { return OSStatus(eventNotHandledErr) }
-      Task { @MainActor in QuickTerminal.active?.toggle() }
+      Task { @MainActor in QuickTerminal.active?.toggleFromShortcut() }
       return noErr
     }, 1, &type, nil, &handler) == noErr
   }
 
-  func toggle() {
-    if let panel, panel.isVisible {
-      if panel.isKeyWindow { panel.orderOut(nil) }
-      else { NSApplication.shared.activate(); panel.makeKeyAndOrderFront(nil) }
-      return
-    }
+  private func toggleFromShortcut() {
     guard let owner else { return }
-    let workspace = (owner.children.first { $0.main.isKeyWindow } ?? owner).workspace
-    guard !opening, workspace.connected, let project = workspace.quickTerminalProject
-    else {
-      if !opening { workspace.report("Open a project to use the quick terminal.") }
-      return
-    }
-    let ref = TerminalRef(chatID: "quick-terminal", terminalID: project.id)
-    if target == ref, pane?.workspace === workspace, let pane {
-      present(pane, workspace: workspace)
-      return
-    }
-    opening = true
-    Task { [weak self, weak workspace] in
-      guard let self, let workspace else { return }
-      do {
-        if workspace.live {
-          try await workspace.server.send(.openTerminal(ref, cwd: project.path, size: .init(cols: 100, rows: 24)))
-        }
-        opening = false
-        guard binding != nil else { return }
-        let pane = workspace.makePane(.terminal(ref.chatID, ref.terminalID))
-        pane.folder = project.name
-        self.pane = pane
-        target = ref
-        present(pane, workspace: workspace)
-      } catch {
-        opening = false
-        workspace.report(error.localizedDescription)
-      }
-    }
+    let app = owner.children.first { $0.main.isKeyWindow } ?? owner
+    toggle(from: app.workspace)
   }
 
-  private func present(_ pane: PaneView, workspace: Workspace) {
-    let screen = (NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1000, height: 600)
-    let width = min(960, screen.width * 0.8)
-    let height = min(420, screen.height * 0.55)
-    let frame = NSRect(x: screen.midX - width / 2, y: screen.maxY - height - 12, width: width, height: height)
-    let window = panel ?? NSPanel(contentRect: frame, styleMask: [.titled, .closable, .resizable, .utilityWindow],
-      backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    window.level = .floating
-    window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-    window.title = "Quick terminal"
-    window.appearance = workspace.appearance
-    window.contentView = pane
-    window.setFrame(frame, display: true)
-    pane.close.run = { [weak window] in window?.orderOut(nil) }
-    window.makeFirstResponder(pane.content)
-    NSApplication.shared.activate()
-    window.makeKeyAndOrderFront(nil)
-    panel = window
+  func toggle(from workspace: Workspace) {
+    if presented { close() } else { open(from: workspace) }
   }
 
   isolated deinit {
     if let registration { UnregisterEventHotKey(registration) }
     if let handler { RemoveEventHandler(handler) }
   }
-}
 
-extension Workspace {
-  var quickTerminalProject: Project? {
-    let projectID = contextChat?.projectID ?? focused?.draft.newChat?.projectID
-    return shell.projects.first { $0.id == projectID } ?? orderedSettingsProjects.first { $0.path != scratchRoot }
+  private let panel: NSPanel
+  private let label: NSTextField
+  private let status: NSTextField
+  private let hide: ActionButton
+  private let rule = Surface()
+  private(set) var terminal: TerminalView?
+  private(set) var opening: Task<Void, Never>?
+  private var projectID: ProjectID?
+  private var session: TerminalRef?
+  private var openedSession: TerminalRef?
+  private weak var source: Workspace?
+
+  init(_ style: Style = Style(Preferences())) {
+    panel = QuickTerminalWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 380),
+      styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.isReleasedWhenClosed = false
+    panel.isFloatingPanel = true
+    panel.level = .floating
+    panel.title = "Quick terminal"
+    panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+    label = style.label("Quick terminal", -2, style.text, .medium)
+    status = style.label("", -1, style.muted)
+    hide = style.button("Hide quick terminal", "xmark") {}
+    super.init(frame: .zero)
+    panel.contentView = self
+    hide.run = { [weak self] in self?.close() }
+    subviews = [label, hide, rule, status]
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  var presented: Bool { panel.isVisible }
+
+  func apply(from workspace: Workspace) {
+    guard source === workspace else { return }
+    let style = workspace.s
+    panel.appearance = workspace.appearance
+    paint(style.panel)
+    rule.paint(style.line)
+    label.font = style.font(-2, .medium)
+    status.font = style.font(-1)
+    label.textColor = style.text
+    status.textColor = style.muted
+    hide.contentTintColor = style.muted
+    hide.setInteraction(hover: style.hover, pressed: style.pressed)
+    if let terminal {
+      PaneView.configureTerminalAppearance(terminal, style: style, preferences: workspace.p)
+      workspace.configureTerminalBehavior(terminal)
+    }
+  }
+
+  func open(from workspace: Workspace, showWindow: Bool = true) {
+    if source !== workspace {
+      close()
+      source = workspace
+      openedSession = nil
+    }
+    apply(from: workspace)
+    let style = workspace.s
+    let project = workspace.workspaceLaunchProject
+    label.stringValue = project?.name ?? "Quick terminal"
+    if projectID != project?.id {
+      terminal?.disconnect()
+      terminal?.removeFromSuperview()
+      terminal = nil
+    }
+    projectID = project?.id
+    if showWindow {
+      let screen = workspace.window?.screen ?? NSScreen.main
+      if let frame = screen?.visibleFrame {
+        panel.setFrameTopLeftPoint(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.maxY))
+      }
+      panel.makeKeyAndOrderFront(nil)
+    }
+    guard let project else {
+      status.stringValue = "Add a project in Fox to use the quick terminal."
+      return
+    }
+    guard workspace.allowsWorkspaceOperation("terminal:operate") else {
+      status.stringValue = workspace.connected ? "Terminal access is unavailable." : "Connecting…"
+      return
+    }
+    if let terminal {
+      panel.makeFirstResponder(terminal)
+      return
+    }
+    let ref = TerminalRef(chatID: "quick-terminal", terminalID: project.id)
+    session = ref
+    status.stringValue = "Opening terminal…"
+    opening?.cancel()
+    opening = Task { [weak self, weak workspace] in
+      guard let self, let workspace else { return }
+      do {
+        try Task.checkCancellation()
+        if openedSession != ref && !workspace.terminals.contains(where: { $0.ref == ref }) {
+          try await workspace.server.send(.openTerminal(ref, cwd: project.path, size: .init(cols: 90, rows: 22)))
+        }
+        openedSession = ref
+        guard !Task.isCancelled, session == ref else { return }
+        let terminal = TerminalView(frame: .zero)
+        PaneView.configureTerminalAppearance(terminal, style: style, preferences: workspace.p)
+        terminal.canWrite = { [weak workspace] in workspace?.allowsWorkspaceOperation("terminal:operate") == true }
+        terminal.shouldConfirmPaste = { [weak workspace] in workspace?.confirmsTerminalPaste ?? true }
+        if let remote = workspace.server as? RemoteServer {
+          terminal.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: ref.chatID) }
+        }
+        terminal.onExit = { [weak self, weak workspace] _ in
+          self?.openedSession = nil
+          self?.close()
+          workspace?.dispatch(.closeTerminal(ref))
+        }
+        terminal.onError = { [weak self] error in self?.status.stringValue = error.localizedDescription }
+        self.terminal = terminal
+        self.apply(from: workspace)
+        status.stringValue = ""
+        addSubview(terminal)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        terminal.connect(workspace.server.terminal(ref, size: terminal.terminalSize))
+        if showWindow { panel.makeFirstResponder(terminal) }
+      } catch {
+        guard !Task.isCancelled, session == ref else { return }
+        status.stringValue = error.localizedDescription
+      }
+    }
+  }
+
+  func close() {
+    opening?.cancel()
+    opening = nil
+    terminal?.disconnect()
+    terminal?.removeFromSuperview()
+    terminal = nil
+    panel.orderOut(nil)
+  }
+
+  override func cancelOperation(_ sender: Any?) { close() }
+
+  override func layout() {
+    super.layout()
+    put(label, 12, 6, max(0, bounds.width - 53), 20)
+    put(hide, bounds.width - 34, 2, 28, 28)
+    put(rule, 0, 31.5, bounds.width, 0.5)
+    put(status, 12, 43, max(0, bounds.width - 24), 24)
+    if let terminal {
+      put(terminal, 7, 36, max(0, bounds.width - 14), max(0, bounds.height - 42))
+    }
   }
 }
 

@@ -231,11 +231,18 @@ struct NativeThemeTests {
     for width: CGFloat in [1440, 800, 700, 500] {
       workspace.setFrameSize(NSSize(width: width, height: 800))
       workspace.layoutSubtreeIfNeeded()
-      #expect(workspace.newTab.accessibilityLabel() == "New tab")
-      #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
-      #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX)
+      let lastTabButton: ActionButton
+      if workspace.compactTabs.isHidden {
+        #expect(workspace.newTab.accessibilityLabel() == "New tab")
+        #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
+        #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX)
+        lastTabButton = workspace.undoClose.isHidden ? workspace.newTab : workspace.undoClose
+      } else {
+        #expect(!workspace.compactTabs.isHiddenOrHasHiddenAncestor)
+        #expect(workspace.compactTabMenu().item(withTitle: "New tab")?.submenu != nil)
+        lastTabButton = workspace.compactTabs
+      }
       let firstToolbarButton = workspace.projectMenu.isHidden ? workspace.foxMenu : workspace.projectMenu
-      let lastTabButton = workspace.undoClose.isHidden ? workspace.newTab : workspace.undoClose
       #expect(lastTabButton.frame.maxX <= firstToolbarButton.frame.minX)
       #expect(!workspace.subviews.contains { $0.accessibilityLabel() == "Split with Terminal" })
     }

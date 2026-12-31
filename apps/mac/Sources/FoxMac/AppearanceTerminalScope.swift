@@ -283,33 +283,3 @@ final class AppearanceTerminalScopeBar: Surface {
     _ = fit(bounds.width, place: true)
   }
 }
-
-extension Workspace {
-  func closeTerminals(in panes: [Pane], then close: @escaping () -> Void) {
-    let refs = panes.compactMap { pane -> TerminalRef? in
-      guard case .terminal(let chat, let terminal) = pane else { return nil }
-      return TerminalRef(chatID: chat, terminalID: terminal)
-    }
-    let finish = { [weak self] in
-      guard let self else { return }
-      guard live, connected, !refs.isEmpty else { close(); return }
-      Task {
-        do {
-          for ref in refs { try await server.send(.closeTerminal(ref)) }
-          close()
-        } catch { report(error.localizedDescription) }
-      }
-    }
-    let running = p.confirmTerminalClose != false
-      && terminals.contains { refs.contains($0.ref) && $0.hasRunningSubprocess == true }
-    guard running, let window else { finish(); return }
-    let alert = NSAlert()
-    alert.messageText = "Close terminal?"
-    alert.informativeText = "A program is still running in this terminal."
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Close")
-    alert.beginSheetModal(for: window) { result in
-      if result == .alertSecondButtonReturn { finish() }
-    }
-  }
-}

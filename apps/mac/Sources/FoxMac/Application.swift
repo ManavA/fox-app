@@ -16,7 +16,7 @@ import FoxKit
   var restoredWindows = [SavedWorkspace]()
   var connectJoinNotices = ConnectJoinNotices()
   let workspace: Workspace
-  let quickTerminal = QuickTerminal()
+  lazy var quickTerminal = QuickTerminal()
   let main: NSWindow
   var preferences: NSWindow?
   var firstRun: FirstRunPage?
@@ -484,7 +484,15 @@ import FoxKit
     Task { [weak workspace] in
       guard let workspace else { return }
       do {
-        workspace.providers = try await workspace.server.providers()
+        if let remote = workspace.server as? RemoteServer {
+          let session = workspace.serverInfo?.sessionID
+          let config = try await remote.workspaceProviderConfiguration()
+          guard workspace.connected, workspace.serverInfo?.sessionID == session else { return }
+          workspace.providers = config.providers
+          workspace.launchSettings = config.settings
+        } else {
+          workspace.providers = try await workspace.server.providers()
+        }
         if let owner = workspace.owner { owner.children.forEach(owner.sync) }
         if workspace.hasShell { workspace.displayTab() }
       } catch { workspace.report(error.localizedDescription) }
@@ -506,7 +514,19 @@ import FoxKit
       w.appearanceStage = Self.appearanceStage(info.version)
       if let remote = w.server as? any AppearanceTerminalHost {
         Task { [weak w] in
-          if let value = try? await remote.appearanceTerminalSettings() { w?.terminalAppearance = value }
+          guard let value = try? await remote.appearanceTerminalSettings(),
+            w?.connected == true, w?.serverInfo?.sessionID == info.sessionID
+          else { return }
+          w?.terminalAppearance = value
+        }
+      }
+      if let remote = w.server as? RemoteServer {
+        Task { [weak w] in
+          guard let capabilities = try? await remote.workspaceCapabilities(), w?.connected == true,
+            w?.serverInfo?.sessionID == info.sessionID
+          else { return }
+          w?.workspaceCapabilities = capabilities
+          w?.needsLayout = true
         }
       }
       #if FOX_STORE
@@ -527,6 +547,8 @@ import FoxKit
         paletteForwards.stopAll()
       #endif
       w.permissions.removeAll()
+      w.workspaceCapabilities = nil
+      w.launchSettings = nil
       w.status.stringValue = machine + " (Offline)"
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
@@ -626,6 +648,8 @@ import FoxKit
       return
     }
     command.run()
+    if command.title == "Confirm Terminal Close" { item.state = workspace.confirmsTerminalClose ? .on : .off }
+    if command.title == "Confirm Terminal Paste" { item.state = workspace.confirmsTerminalPaste ? .on : .off }
   }
   func installMenus() {
     #if !FOX_STORE
@@ -642,6 +666,8 @@ import FoxKit
         item.keyEquivalentModifierMask = c.flags
         item.target = self
         item.tag = index
+        if c.title == "Confirm Terminal Close" { item.state = workspace.confirmsTerminalClose ? .on : .off }
+        if c.title == "Confirm Terminal Paste" { item.state = workspace.confirmsTerminalPaste ? .on : .off }
       }
       return m
     }
@@ -699,12 +725,7 @@ import FoxKit
     }
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
-    for action in [TabAction.closeRight, .moveLeft, .moveRight, .markUnread, .mute] {
-      add("Tab", action.title) { _, workspace in
-        if let tab = workspace.tabs.active { workspace.perform(action, on: tab) }
-      }
-    }
-    add("Pane", "Move Pane to New Tab") { _, w in
+    add("Pane", "Move Pane to New Tab", "t", [.control, .option, .command]) { _, w in
       if let tab = w.tabs.active { w.separate(tab, w.selected) }
     }
     add("Pane", "Move Pane to New Window") { a, w in
@@ -722,6 +743,9 @@ import FoxKit
           panel.setScope(scope)
         }
       }
+    }
+    add("View", "Changes Actions…") { _, w in
+      w.inspector?.showChangesCommands()
     }
     add("View", "Unified Diff") { _, w in
       if w.inspector?.showingChanges == true { w.inspector?.setSideBySide(false) }
@@ -746,8 +770,6 @@ import FoxKit
     #endif
     add("View", "Usage") { _, w in w.openReport(.usage) }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
-    add("Chat", "First Message") { _, w in w.focused?.transcript.scrollToStart() }
-    add("Chat", "Latest Message") { _, w in w.focused?.transcript.scrollToEnd() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
@@ -837,15 +859,16 @@ import FoxKit
         w.hidePalette()
       } else if w.overlay {
         w.toggleSidebar()
-      } else if let inspector = w.inspector, !w.usesWorkspaceTabs || w.terminal == nil {
+      } else if let inspector = w.overlayInspector {
         inspector.dismiss()
       } else if !w.usesWorkspaceTabs {
         a.main.close()
       } else if w.zoomed != nil {
         w.toggleZoom(w.selected)
-      } else if w.terminal != nil, w.leaves.count > 1, let key = w.selected {
-        w.closePane(key)
-
+      } else if w.leaves.count > 1, let key = w.selected,
+        key.terminalRef != nil || key.dockSurface != nil
+      {
+        w.requestPaneClose(key)
       } else if let id = w.tabs.active {
         w.close(id)
       } else {
@@ -876,6 +899,13 @@ import FoxKit
       if let key = w.selected { w.panes[key]?.search(false) }
     }
     add("Terminal", "Terminal Copy Mode") { _, w in w.terminal?.enterCopyMode(nil) }
+    #if !FOX_STORE
+      add("Terminal", "Terminal Layouts…") { _, w in w.showTerminalLayouts() }
+    #endif
+    add("Terminal", "Rename Terminal…") { _, w in
+      if let pane = w.selected { w.panes[pane]?.renameTerminal() }
+    }
+
     add("View", "Command Palette…", "p", [.command, .shift]) { _, w in w.showPalette() }
     add("View", "Search…") { a, w in
       a.main.makeKeyAndOrderFront(nil)
@@ -985,32 +1015,66 @@ import FoxKit
         if let id = w.tabs.active { w.perform(move, on: id) }
       }
       add(
-        "Pane", direction < 0 ? "Shrink Main Pane" : "Expand Main Pane", key, [.option, .command]
+        "Pane", direction < 0 ? "Shrink Focused Pane" : "Expand Focused Pane", key, [.option, .command]
       ) { _, w in
-        if let id = w.tabs.active, case .split(let key, _, let ratio, _, _) = w.tabs.layout {
-          w.tabs.layouts[id] = w.tabs.layout?.resized(key, ratio + CGFloat(direction) * 0.05)
-        }
-        w.needsLayout = true
+        guard let pane = w.selected else { return }
+        w.sizePanes { $0.resizing(pane, by: CGFloat(direction) * 0.05) }
       }
+    }
+    add("Pane", "Swap with Next Pane", "x", [.control, .option, .command]) { _, w in
+      guard let tree = w.tabs.layout, tree.leaves.count > 1,
+        let pane = w.selected, let index = tree.leaves.firstIndex(of: pane)
+      else { return }
+      w.arrangePanes(tree.swapping(pane, tree.leaves[(index + 1) % tree.leaves.count]))
+    }
+    for (name, arrow, side): (String, Int, PaneDrop) in [
+      ("Left", NSLeftArrowFunctionKey, .left), ("Right", NSRightArrowFunctionKey, .right),
+      ("Top", NSUpArrowFunctionKey, .top), ("Bottom", NSDownArrowFunctionKey, .bottom),
+    ] {
+      add("Pane", "Move Pane to " + name, String(UnicodeScalar(arrow)!), [.control, .option, .command]) {
+        _, w in
+        guard let pane = w.selected, let rest = w.tabs.layout?.removing(pane) else { return }
+        w.arrangePanes(side.splitting(.pane(pane), beside: rest))
+      }
+    }
+    add("Pane", "Equalize Pane Sizes", "=", [.control, .option, .command]) { _, w in
+      w.sizePanes { $0.equalized() }
+    }
+    for action: TabAction in [.rename, .unread, .mute, .closeOthers, .closeRight, .closeUnused] {
+      add("Tab", action.title) { _, w in
+        if let id = w.tabs.active { w.perform(action, on: id) }
+      }
+    }
+    for surface in WorkspaceSplitSurface.allCases {
+      add("Pane", "Pin " + surface.rawValue + " to Toolbar") { _, w in
+        w.tabs.pinnedWorkspaceSurface = surface
+        w.needsLayout = true
+        w.changed?()
+      }
+    }
+    add("Pane", "Unpin Split Shortcut") { _, w in
+      w.tabs.pinnedWorkspaceSurface = nil
+      w.needsLayout = true
+      w.changed?()
     }
     add("Pane", "Split…", "\\") { _, w in w.showPalette(panes: true) }
     add("Pane", "Split with Terminal") { _, w in w.addTerminal() }
     add("Pane", "Split Down", "d", [.shift, .command]) { _, w in w.addTerminal(down: true) }
     add("Pane", "New Terminal Tab", "t", [.option, .command]) { _, w in w.addTerminal(tab: true) }
-    add("Pane", "Toggle Terminal", "j") { _, w in
-      if !w.usesWorkspaceTabs {
-        w.toggleTerminalDrawer()
-      } else if let key = w.leaves.first(where: {
-        if case .terminal = $0 { return true }
-        return false
-      }) {
-        if w.terminal != nil && w.leaves.count > 1 { w.focus(w.leaves.first) } else { w.focus(key) }
-      } else {
-        w.addTerminal()
-      }
+    add("Pane", "Quick Terminal", "j", [.control, .option, .command]) { a, w in
+      a.root.quickTerminal.toggle(from: w)
     }
+    add("Pane", "Confirm Terminal Close") { _, w in
+      w.changePaletteAppearance { $0.confirmTerminalClose = !w.confirmsTerminalClose }
+    }
+    add("Pane", "Confirm Terminal Paste") { _, w in
+      w.changePaletteAppearance { $0.confirmTerminalPaste = !w.confirmsTerminalPaste }
+    }
+    add("Pane", "Toggle Terminal", "j") { _, w in
+      if w.usesWorkspaceTabs { w.toggleWorkspaceSplit(.terminal) } else { w.toggleTerminalDrawer() }
+    }
+    add("Pane", "Zoom Pane", "z", [.control, .option, .command]) { _, w in w.toggleZoom(w.selected) }
     add("Pane", "Toggle Terminal Drawer") { _, w in w.toggleTerminalDrawer() }
-    add("Pane", "Zoom Pane") { _, w in w.toggleZoom(w.selected) }
     #if !FOX_STORE
       add("Pane", "Split with Browser", "j", [.shift, .command]) { _, w in w.showBrowser() }
     #endif

@@ -55,7 +55,22 @@ import Testing
   }
 }
 
-@Test func shellEcho() throws {
+@Test func terminalEchoWithFixture() throws {
+  let screen = Screen()
+  screen.feed(Data("trail-map $ ".utf8))
+  let renderer = try Renderer()
+  let frame = Viewport()
+  for _ in 0..<32 {
+    let input = screen.key(0, base: 97, text: "a")
+    #expect(input == Data("a".utf8))
+    screen.feed(input)
+    #expect(renderer.bitmap(screen, frame) != nil)
+  }
+  #expect(screen.lines.joined().contains(String(repeating: "a", count: 32)))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_TERM_LIVE"] == "1"))
+func shellEcho() throws {
   var fd: Int32 = -1
   let pid = shell_start(&fd)
   try #require(pid > 0)

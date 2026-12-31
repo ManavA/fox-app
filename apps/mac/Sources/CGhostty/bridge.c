@@ -475,3 +475,62 @@ bool ft_find(FoxVT *v, GhosttyString needle, bool older, int cols,
   *end = b.y * cols + b.x;
   return true;
 }
+
+size_t ft_find_status(FoxVT *v, size_t *selected) {
+  size_t total = 0;
+  *selected = 0;
+  if (v->search) {
+    size_t index;
+    ghostty_search_get(v->search, GHOSTTY_SEARCH_DATA_TOTAL_MATCHES, &total);
+    if (!ghostty_search_get(v->search, GHOSTTY_SEARCH_DATA_SELECTED_INDEX, &index))
+      *selected = index + 1;
+  }
+  return total;
+}
+
+static bool primary_prompt(FoxVT *v, int cols, int row_index) {
+  GhosttyGridRef ref;
+  GhosttyRow row;
+  GhosttyRowSemanticPrompt prompt;
+  return !ghostty_terminal_grid_ref(v->terminal, point(cols, row_index * cols), &ref) &&
+         !ghostty_grid_ref_row(&ref, &row) &&
+         !ghostty_row_get(row, GHOSTTY_ROW_DATA_SEMANTIC_PROMPT, &prompt) &&
+         prompt == GHOSTTY_ROW_SEMANTIC_PROMPT;
+}
+
+bool ft_command_region(FoxVT *v, int cols, int count, int clicked, int *first_input,
+                       int *last_input, int *last_output) {
+  int target = clicked / cols;
+  int oldest = target > 400 ? target - 400 : 0;
+  int prompt = target;
+  while (prompt >= oldest && !primary_prompt(v, cols, prompt))
+    --prompt;
+  if (prompt < oldest)
+    return false;
+  int end = prompt + 1;
+  int rows = count / cols;
+  while (end < rows && end - prompt <= 400 && !primary_prompt(v, cols, end))
+    ++end;
+  *first_input = -1;
+  *last_input = -1;
+  *last_output = end * cols - 1;
+  for (int i = prompt * cols; i < end * cols; ++i) {
+    GhosttyGridRef ref;
+    GhosttyCell cell;
+    GhosttyCellSemanticContent semantic;
+    uint32_t codepoint;
+    if (ghostty_terminal_grid_ref(v->terminal, point(cols, i), &ref) ||
+        ghostty_grid_ref_cell(&ref, &cell) ||
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &codepoint) || !codepoint ||
+        ghostty_cell_get(cell, GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &semantic))
+      continue;
+    if (semantic == GHOSTTY_CELL_SEMANTIC_INPUT) {
+      if (*first_input < 0)
+        *first_input = i;
+      *last_input = i;
+    } else if (*last_input >= 0 && semantic == GHOSTTY_CELL_SEMANTIC_OUTPUT) {
+      break;
+    }
+  }
+  return *first_input >= 0 && target < end;
+}

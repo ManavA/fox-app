@@ -207,15 +207,28 @@ public actor FixtureServer: FoxServer {
   }
   public func send(_ command: FoxCommand) async throws {
     switch command {
-    case .openTerminal(let ref, let cwd, _, _):
+    case .openTerminal(let ref, let cwd, _, _, _, let startIn, _):
+      let source = tabs.first { $0.threadId == ref.chatID && $0.terminalId == startIn }
       tabs.removeAll { $0.ref == ref }
       tabs.append(
         .init(
-          threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd,
-          label: ref.agent?.rawValue ?? "Shell", status: "running"))
+          threadId: ref.chatID, terminalId: ref.terminalID, cwd: source?.cwd ?? cwd,
+          label: ref.agent?.rawValue ?? "Shell", status: "running", hasRunningSubprocess: false))
       for c in tabObservers.values { c.yield(tabs) }
     case .closeTerminal(let ref):
       tabs.removeAll { $0.ref == ref }
+      for c in tabObservers.values { c.yield(tabs) }
+    case .interruptedTerminalCommand(let ref, _):
+      guard let index = tabs.firstIndex(where: { $0.ref == ref }) else {
+        throw FoxClientError.rejected("Terminal is unavailable.")
+      }
+      tabs[index].interruptedCommand = nil
+      for c in tabObservers.values { c.yield(tabs) }
+    case .renameTerminal(let ref, let name):
+      guard let index = tabs.firstIndex(where: { $0.ref == ref }) else {
+        throw FoxClientError.rejected("Terminal is unavailable.")
+      }
+      tabs[index] = tabs[index].withLabel(name ?? (ref.agent?.rawValue ?? "Shell"))
       for c in tabObservers.values { c.yield(tabs) }
     case .newProject(let id, let title, let path, _):
       state.projects.append(.init(id: id, name: title, path: path))
@@ -233,7 +246,7 @@ public actor FixtureServer: FoxServer {
       state.chats.removeAll { $0.id == id }
       history[id] = nil
       archived[id] = nil
-    case .deliver(let id, let text, let files, let mode, _):
+    case .deliver(let id, let text, let files, let mode, _, _):
       let queued: Bool
       if case .queue = mode { queued = true } else { queued = false }
       let run: String

@@ -128,6 +128,35 @@ public final class RemoteServer: FoxServer {
   public func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> {
     AsyncThrowingStream { c in Task { [link] in await link.subscribe(.chat(id, c)) } }
   }
+  package func workspaceCapabilities() async throws -> WorkspaceCapabilities {
+    struct Configuration: Decodable, Sendable {
+      struct Environment: Decodable, Sendable { let capabilities: WorkspaceCapabilities }
+      let environment: Environment
+    }
+    let config: Configuration = try await read(Wire.config, [String: String]())
+    return config.environment.capabilities
+  }
+
+  package func commandOutput(chat: ChatID, item: String) -> AsyncThrowingStream<CommandOutputFrame, Error> {
+    AsyncThrowingStream { c in Task { [link] in await link.subscribe(.commandOutput(chat, item, c)) } }
+  }
+  package func terminalTabTitle(_ ref: TerminalRef) async throws -> String? {
+    struct Result: Decodable, Sendable { let title: String? }
+    let result: Result = try await read("terminal.inspectTab",
+      ["threadId": ref.chatID, "terminalId": ref.terminalID])
+    return result.title
+  }
+
+  package func terminalTabIsUnused(_ ref: TerminalRef) async throws -> Bool {
+    struct Input: Encodable, Sendable {
+      let threadId, terminalId: String
+      let checkUnused = true
+    }
+    struct Result: Decodable, Sendable { let unused: Bool? }
+    let result: Result = try await read("terminal.inspectTab",
+      Input(threadId: ref.chatID, terminalId: ref.terminalID))
+    return result.unused == true
+  }
   public func send(_ command: FoxCommand) async throws { try await link.dispatch(command) }
   public func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession {
     RemoteTerminal(server: self, ref: ref, size: size)
@@ -169,7 +198,7 @@ enum TerminalSink: Sendable {
   }
 }
 
-private struct RemoteTerminal: GridSession, TerminalHistorySession {
+private struct RemoteTerminal: GridSession, TerminalHistorySession, TerminalMessageSession {
   let server: RemoteServer
   let ref: TerminalRef
   let size: TerminalSize
@@ -214,6 +243,13 @@ private struct RemoteTerminal: GridSession, TerminalHistorySession {
         WireWrite(threadId: ref.chatID, terminalId: ref.terminalID, data: chunk, reply: reply))
     }
   }
+  func messageTarget() async -> TerminalMessageTarget? { await server.link.messageTarget(ref) }
+
+  func writeMessage(_ bytes: Data, submit: Bool, target: TerminalMessageTarget) async throws {
+    let input = try GuardedTerminalMessage(ref: ref, bytes: bytes, submit: submit, target: target)
+    try await server.link.call(Wire.write, input)
+  }
+
   func clearHistory() async throws {
     try await server.link.call("terminal.clear", ["threadId": ref.chatID, "terminalId": ref.terminalID])
   }
@@ -239,8 +275,114 @@ enum TimelineEvent: Sendable {
   case change(ChatUpdate)
   case stale(Bool)
 }
+package struct WorkspaceProviderConfiguration: Decodable, Sendable {
+  package let providers: [Provider]
+  package let settings: WorkspaceLaunchSettings?
+}
+
+package struct WorkspaceLaunchSettings: Decodable, Sendable {
+  package struct Instance: Decodable, Sendable {
+    struct Variable: Decodable, Sendable {
+      let isLiteral: Bool
+      private enum CodingKeys: CodingKey { case value }
+      init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        isLiteral = (try? values.decode(String.self, forKey: .value)) != nil
+      }
+    }
+
+    struct Configuration: Decodable, Sendable {
+      let binaryPath, commandPath, setupMode, vendor, serverUrl, authMethod, source: String?
+      let commandArgs: [String]?
+    }
+
+    let environment: [Variable]?
+    let config: Configuration?
+
+    package func permits(_ agent: NativeAgent, installed: Bool?) -> Bool {
+      guard environment?.allSatisfy(\.isLiteral) != false else { return false }
+      if agent == .claude && config?.vendor != nil { return false }
+      if agent == .codex && config?.setupMode == "managed" { return false }
+      if agent == .opencode && config?.serverUrl?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false {
+        return false
+      }
+      if agent == .antigravity, let auth = config?.authMethod, auth != "oauth-personal" { return false }
+      if agent == .deepseek {
+        let executable = config?.commandPath?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last?
+          .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let args = Array((config?.commandArgs ?? []).prefix { $0 != "--" })
+        let usesACP = args.first == "acp" || args.contains("--profile=acp")
+          || zip(args, args.dropFirst()).contains { $0 == "--profile" && $1 == "acp" }
+        guard config?.source == "local", let executable, ["dsh", "dsh.cmd", "dsh.exe"].contains(executable),
+          usesACP else { return false }
+      }
+      let command = (agent == .deepseek ? config?.commandPath : config?.binaryPath)?
+        .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard installed == false, !command.isEmpty else { return true }
+      switch agent {
+      case .deepseek: return ["dsh", "deepseek"].contains(command)
+      case .antigravity: return ["agy", "antigravity"].contains(command)
+      default: return command == agent.rawValue
+      }
+    }
+  }
+
+  package let providerInstances: [String: Instance]?
+  package struct ProjectOverride: Decodable, Sendable {
+    package let defaultModelSelection: FoxModel?
+    package let setsDefaultModel: Bool
+
+    private enum CodingKeys: CodingKey { case defaultModelSelection }
+
+    package init(from decoder: Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      setsDefaultModel = values.contains(.defaultModelSelection)
+      defaultModelSelection = try values.decodeIfPresent(FoxModel.self, forKey: .defaultModelSelection)
+    }
+  }
+
+  package let defaultModelSelection: FoxModel?
+  package let projectSettingsFolded: Bool?
+  package let projectSettingsOverrides: [String: ProjectOverride]?
+
+  package func model(for project: Project) -> FoxModel? {
+    if let local = projectSettingsOverrides?[project.id], local.setsDefaultModel {
+      return local.defaultModelSelection
+    }
+    return (projectSettingsFolded == true ? nil : project.defaultModelSelection) ?? defaultModelSelection
+  }
+}
+
+package struct WorkspaceCapabilities: Decodable, Sendable {
+  package let commandOutputStreaming: Bool?
+  package let serverBrowser: Bool?
+  private let nativeTerminalAgents: [String]?
+  package let dshInstalled: Bool?
+  package var terminalAgents: Set<NativeAgent> {
+    Set((nativeTerminalAgents ?? []).compactMap(NativeAgent.init(rawValue:)))
+  }
+  package var hasAgentInventory: Bool { nativeTerminalAgents != nil }
+}
+
+struct TerminalCloseInput: Encodable {
+  let threadId, terminalId: String
+  let deleteHistory = true
+
+  init(_ ref: TerminalRef) {
+    threadId = ref.chatID
+    terminalId = ref.terminalID
+  }
+}
+
+package struct CommandOutputFrame: Decodable, Sendable {
+  package let kind, text: String
+  package let running, truncated: Bool
+  package let savedOutputPath: String?
+}
+
 enum Feed: Sendable {
   case setup(String, SetupInput, AsyncThrowingStream<Data, Error>.Continuation)
+  case commandOutput(String, String, AsyncThrowingStream<CommandOutputFrame, Error>.Continuation)
   case timeline(String, AsyncThrowingStream<TimelineEvent, Error>.Continuation)
   case terminals(AsyncThrowingStream<[TerminalInfo], Error>.Continuation)
   case shell(AsyncThrowingStream<ShellState, Error>.Continuation)
@@ -250,6 +392,7 @@ enum Feed: Sendable {
   func finish(_ error: Error?) {
     switch self {
     case .setup(_, _, let c): c.finish(throwing: error)
+    case .commandOutput(_, _, let c): c.finish(throwing: error)
     case .terminals(let c): c.finish(throwing: error)
     case .shell(let c): c.finish(throwing: error)
     case .timeline(_, let c): c.finish(throwing: error)
@@ -328,37 +471,47 @@ extension Link {
       try await call(
         Wire.dispatch,
         Rollback(commandId: key, threadId: id, scopeId: scope, checkpointId: checkpoint))
-    case .openTerminal(let ref, let cwd, let size, let selection):
+    case .openTerminal(let ref, let cwd, let size, let selection, let worktree, let startIn, let retry):
       struct Open: Encodable {
         let threadId, terminalId, cwd: String
         let cols, rows: Int
         let nativeAgentAction: String?
         let nativeModelSelection: FoxModel?
+        let worktreePath: String?
+        let startIn: String?
       }
       try await call(
         Wire.open,
         Open(
           threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, cols: size.cols,
-          rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : "start",
-          nativeModelSelection: selection))
+          rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : (retry ? "retry" : "start"),
+          nativeModelSelection: selection, worktreePath: worktree, startIn: startIn))
     case .closeTerminal(let ref):
-      try await call(Wire.close, ["threadId": ref.chatID, "terminalId": ref.terminalID])
+      try await call(Wire.close, TerminalCloseInput(ref))
+    case .interruptedTerminalCommand(let ref, let action):
+      try await call("terminal.interruptedCommand", [
+        "threadId": ref.chatID, "terminalId": ref.terminalID, "action": action.rawValue,
+      ])
+    case .renameTerminal(let ref, let name):
+      try await call("terminal.rename", [
+        "threadId": Optional(ref.chatID), "terminalId": Optional(ref.terminalID), "name": name,
+      ])
     case .message(let id, let text):
       try await dispatch(.deliver(id, text: text))
-    case .deliver(let id, let text, let attachments, let mode, let freshContext):
+    case .deliver(let id, let text, let attachments, let mode, let freshContext, let context):
       try await call(
         Wire.dispatch,
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: text, attachments: attachments,
-          dispatchMode: mode.wire, freshContext: freshContext, manualContinuationOfRunId: nil))
+          dispatchMode: mode.wire, freshContext: freshContext, manualContinuationOfRunId: nil, context: context))
     case .resume(let id, let run):
       try await call(
         Wire.dispatch,
         WireSend(
           type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
           creationSource: "web", messageId: UUID().uuidString, text: "", attachments: [],
-          dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: run))
+          dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: run, context: nil))
     case .dismissQuestion(let id, let request):
       try await call(Wire.dispatch, ["type": "thread.user-input.dismiss", "threadId": id,
         "commandId": key, "requestId": request])
@@ -404,12 +557,10 @@ extension RemoteServer {
     }
   }
   public func providers() async throws -> [Provider] {
-    struct Config: Decodable { let providers: [Provider] }
-    let data = try await link.response(Wire.config, [String: String]())
-    guard let result = try? JSONDecoder().decode(ResultFrame<Config>.self, from: data) else {
-      throw FoxClientError.invalidFrame
-    }
-    return result.exit.value.providers
+    try await workspaceProviderConfiguration().providers
+  }
+  package func workspaceProviderConfiguration() async throws -> WorkspaceProviderConfiguration {
+    try await read(Wire.config, [String: String]())
   }
   public func turnItem(_ chat: ChatID, id: String) async throws -> ChatMessage? {
     struct Detail: Decodable { let item: WireItem? }

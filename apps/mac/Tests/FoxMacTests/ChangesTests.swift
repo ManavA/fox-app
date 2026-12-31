@@ -96,8 +96,11 @@
         window.setContentSize(NSSize(width: width, height: 760))
         workspace.layoutSubtreeIfNeeded()
         #expect(panel.frame.width >= 330)
-        #expect(workspace.canvas.frame.width >= 470)
-        #expect(workspace.canvas.frame.maxX <= panel.frame.minX)
+        let dock = try #require(panel.dockPane)
+        #expect(workspace.tabs.layout?.leaves.contains(dock) == true)
+        #expect(workspace.selected == dock)
+        let host = try #require(workspace.panes[dock])
+        #expect(host.frame.maxX == workspace.canvas.bounds.maxX)
         if let pictureFolder {
           let folder = URL(filePath: pictureFolder)
           try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -108,9 +111,10 @@
         }
       }
       let old = panel.frame.width
-      #expect(workspace.inspectorHandle.accessibilityPerformIncrement())
+      let handle = try #require(workspace.handles.values.first)
+      handle.resize?(handle.ratio - 20 / handle.axisLength)
       workspace.layoutSubtreeIfNeeded()
-      #expect(panel.frame.width == old + 20)
+      #expect(abs(panel.frame.width - old - 20) <= 1)
     }
   }
 

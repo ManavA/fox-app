@@ -504,7 +504,7 @@ private struct TrailReports: WorkspaceReportReader {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let tab = WorkspaceTab(workspace, "field-notes")
   tab.bind(workspace.s, name: "field-notes", active: false, count: 1,
-    tooltip: "field-notes", symbol: "text.bubble", tint: workspace.s.muted, status: nil, showsMark: false)
+    tooltip: "field-notes", symbol: nil, tint: workspace.s.muted, status: nil, muted: false)
   #expect(tab.close.isHidden)
   #expect(tab.button.becomeFirstResponder())
   #expect(!tab.close.isHidden)

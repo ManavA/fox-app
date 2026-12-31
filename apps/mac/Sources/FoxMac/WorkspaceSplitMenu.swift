@@ -1,0 +1,812 @@
+import AppKit
+import FoxKit
+import FoxTerm
+
+struct TerminalLaunchFailure: Codable {
+  let message, directory: String
+  let worktree: String?
+  let model: FoxModel?
+  var stopped: Bool? = nil
+  var startIn: String? = nil
+}
+
+enum WorkspaceSplitSurface: String, CaseIterable, Codable {
+  case terminal = "Terminal"
+  case changes = "Changes"
+  case files = "Files"
+  case ready = "Ready check"
+  case preview = "Preview"
+  case output = "Live output"
+  case plan = "Plan and tasks"
+
+  var symbol: String {
+    switch self {
+    case .terminal: "terminal"
+    case .changes: "arrow.triangle.branch"
+    case .files: "folder"
+    case .ready: "checklist"
+    case .preview: "globe"
+    case .output: "apple.terminal"
+    case .plan: "doc.text"
+    }
+  }
+}
+
+extension Workspace {
+  var workspaceLaunchProject: Project? {
+    let draftProject = selected?.chatID.flatMap { drafts[$0]?.newChat?.projectID }
+    return chromeProject ?? shell.projects.first { $0.id == draftProject }
+      ?? shell.projects.first { $0.path != scratchRoot }
+  }
+
+  func terminalLaunchSelection(_ agent: NativeAgent, project: Project) -> (Provider?, FoxModel?) {
+    let installed = workspaceCapabilities?.terminalAgents.contains(agent) == true
+    let candidates = providers.filter { provider in
+      guard provider.enabled != false, provider.installed != false || installed,
+        launchSettings?.providerInstances?[provider.instanceId]?.permits(agent, installed: provider.installed) != false
+      else { return false }
+      switch agent {
+      case .claude: return provider.driver == "claudeAgent" && provider.vendor == nil
+      case .deepseek: return provider.driver == "acpRegistry" && provider.vendor == "dsh"
+      default: return provider.driver == agent.rawValue
+      }
+    }
+    let configured = launchSettings.map { $0.model(for: project) } ?? project.defaultModelSelection
+    let remembered = (owner?.root.workspace ?? self).tabs.rememberedTerminalModels
+    let preferences = owner?.root.workspace.p ?? p
+    let projectSelection = configured.flatMap { model in
+      candidates.contains { $0.instanceId == model.instanceId } ? model : nil
+    }
+    let selection = projectSelection ?? candidates.lazy.compactMap { remembered[$0.instanceId] }.first
+    let provider = selection.flatMap { model in candidates.first { $0.instanceId == model.instanceId } }
+      ?? candidates.first
+    guard let provider else { return (nil, nil) }
+    let catalogDefault = provider.models.first { $0.isDefault == true } ?? provider.models.first
+    #if FOX_STORE
+      let localDefault: String? = nil
+    #else
+      let localDefault = preferences.agentModels?[provider.instanceId]
+    #endif
+    guard let model = selection?.model ?? localDefault ?? catalogDefault?.slug else { return (provider, nil) }
+    var options = selection?.options ?? []
+    #if !FOX_STORE
+      if selection == nil { options = preferences.settingOptions(agent: provider.instanceId, model: model) ?? [] }
+    #endif
+    let descriptors = provider.models.first { $0.slug == model }?.options ?? []
+    for option in descriptors where option.id != "variant" && !options.contains(where: { $0.id == option.id }) {
+      if let value = option.currentValue ?? option.options?.first(where: { $0.isDefault == true }).map({ .choice($0.id) }),
+        value != .choice("t3:default")
+      {
+        options.append(ModelSetting(option.id, value))
+      }
+    }
+    return (provider, FoxModel(instanceId: provider.instanceId, model: model, options: options.isEmpty ? nil : options))
+  }
+
+  func rememberTerminalLaunchModel(_ value: FoxModel) {
+    let root = owner?.root.workspace ?? self
+    root.tabs.rememberedTerminalModels[value.instanceId] = value
+    root.changed?()
+  }
+
+  func workspaceLaunchMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    let project = workspaceLaunchProject
+    let canLaunch = project != nil && allowsWorkspaceOperation("terminal:operate")
+    var choices: [(key: String, title: String, agent: NativeAgent?, model: FoxModel?, image: NSImage?)] = [
+      ("chat", "Chat", nil, nil, nil)
+    ]
+    if canLaunch {
+      choices.append(("terminal", "Terminal", nil, nil, nil))
+      let nativeAgents = workspaceCapabilities?.terminalAgents ?? []
+      for agent in NativeAgent.allCases {
+        guard let project else { continue }
+        let (provider, selection) = terminalLaunchSelection(agent, project: project)
+        guard selection != nil || (provider == nil && nativeAgents.contains(agent)) else { continue }
+        if agent == .deepseek, workspaceCapabilities?.hasAgentInventory == true,
+          !nativeAgents.contains(agent) { continue }
+        let title = provider?.title ?? (agent == .deepseek ? "DeepSeek" : agent.rawValue.capitalized)
+        choices.append((agent.rawValue, title, agent, selection,
+          ProviderLogo.image(provider?.driver ?? agent.rawValue, name: title, ink: s.text, dark: s.dark)))
+      }
+    }
+    if let previous = choices.firstIndex(where: { $0.key == tabs.lastLaunch }) {
+      choices.insert(choices.remove(at: previous), at: 0)
+    }
+    let worktreeMenu = NSMenu()
+    worktreeMenu.appearance = appearance
+    let branch = project.flatMap { launchBranches[$0.id] }
+    for choice in choices {
+      menu.chatAction(choice.title) { [weak self] in
+        guard let self else { return }
+        if choice.key == "chat" {
+          tabs.lastLaunch = choice.key
+          newChat(project?.id)
+        } else if let project {
+          launchWorkspaceTerminal(project, kind: choice.key, agent: choice.agent, model: choice.model)
+        }
+      }
+      menu.items.last?.image = choice.image
+      if choice.key != "chat", let project, let branch, server is RemoteServer,
+        allowsWorkspaceOperation("source-control:write")
+      {
+        worktreeMenu.chatAction(choice.title) { [weak self] in
+          self?.launchWorkspaceTerminal(project, kind: choice.key, agent: choice.agent,
+            model: choice.model, worktreeFrom: branch)
+        }
+        worktreeMenu.items.last?.image = choice.image
+      }
+    }
+    if canLaunch, workspaceCapabilities?.hasAgentInventory == true,
+      workspaceCapabilities?.terminalAgents.contains(.deepseek) == false, let project
+    {
+      let configured = providers.first { ["dsh", "deepseek"].contains($0.vendor ?? "") && $0.acceptsMessages }
+      let installAvailable = workspaceCapabilities?.dshInstalled == true
+        && allowsWorkspaceOperation("providers:manage") && allowsWorkspaceOperation("settings:write")
+      if configured != nil || installAvailable {
+        menu.chatAction("DeepSeek") { [weak self] in self?.openDeepSeekChat(project, provider: configured) }
+        menu.items.last?.image = ProviderLogo.image(configured?.driver ?? "deepseek",
+          name: "DeepSeek", ink: s.text, dark: s.dark)
+      }
+    }
+    if !worktreeMenu.items.isEmpty {
+      let item = NSMenuItem(title: "New worktree", action: nil, keyEquivalent: "")
+      item.submenu = worktreeMenu
+      menu.addItem(item)
+    }
+    return menu
+  }
+
+  func showWorkspaceLaunchMenu() {
+    withWorkspaceProjectRef { [weak self] in
+      guard let self else { return }
+      showWorkspaceMenu(workspaceLaunchMenu(), at: newTab.isHidden ? compactTabs : newTab, trailing: false)
+    }
+  }
+
+  private func openDeepSeekChat(_ project: Project, provider: Provider?) {
+    func open(_ selection: FoxModel) {
+      newChat(project.id)
+      focused?.draft.selection = selection
+      focused?.configureModels(providers, selection)
+    }
+    if let provider, let model = provider.models.first {
+      open(FoxModel(instanceId: provider.instanceId, model: model.slug))
+    } else if let remote = server as? RemoteServer, allowsWorkspaceOperation("providers:manage"),
+      allowsWorkspaceOperation("settings:write")
+    {
+      Task {
+        do {
+          let instance = try await remote.addInstalledDeepSeek()
+          providers = try await remote.refreshWorkspaceProvider(instance, cwd: project.path)
+          let model = providers.first { $0.instanceId == instance }?.models.first?.slug ?? "default"
+          open(FoxModel(instanceId: instance, model: model))
+        } catch { report(error.localizedDescription) }
+      }
+    }
+  }
+
+  func withWorkspaceProjectRef(_ done: @escaping () -> Void) {
+    guard let project = workspaceLaunchProject, let remote = server as? RemoteServer,
+      allowsWorkspaceOperation("source-control:write")
+    else { done(); return }
+    Task { [weak self] in
+      let ref = try? await remote.checkout(project.path).refName
+      guard let self, workspaceLaunchProject?.id == project.id else { return }
+      launchBranches[project.id] = ref
+      done()
+    }
+  }
+
+  @discardableResult
+  func launchWorkspaceTerminal(_ project: Project, kind: String, agent: NativeAgent?,
+    model: FoxModel?, worktreeFrom: String? = nil
+  ) -> Task<Void, Never>? {
+    guard allowsWorkspaceOperation("terminal:operate") else { return nil }
+    let id = UUID().uuidString.lowercased()
+    let ref = agent.map { TerminalRef(chatID: id, agent: $0) }
+      ?? TerminalRef(chatID: id, terminalID: "term-1")
+    return Task {
+      var branch: String?
+      var worktree: String?
+      do {
+        if let source = worktreeFrom, let remote = server as? RemoteServer {
+          let name = "terminal/\(id)"
+          worktree = try await remote.createWorktree(project.path, source, newRef: name)
+          branch = name
+        }
+        try await server.send(.openTerminal(ref, cwd: worktree ?? project.path,
+          size: .init(cols: 90, rows: 28), model: model, worktree: worktree))
+      } catch {
+        if worktree == nil && (agent == nil || worktreeFrom != nil) {
+          report(error.localizedDescription)
+          return
+        }
+        tabs.terminalLaunchFailures[.terminal(ref.chatID, ref.terminalID)] = .init(message: error.localizedDescription,
+          directory: worktree ?? project.path, worktree: worktree, model: model)
+      }
+      let draft = Draft(p)
+      draft.newChat = NewChatChoices(projectID: project.id, permission: lastDraftPermission,
+        branch: branch, worktree: worktree != nil, worktreePath: worktree)
+      draft.selection = model
+      drafts[id] = draft
+      owner?.root.workspace.drafts[id] = draft
+      let pane = Pane.terminal(id, ref.terminalID)
+      tabs.lastLaunch = kind
+      tabs.insert(.pane(pane))
+      zoomed = nil
+      displayTab()
+      focus(pane)
+    }
+  }
+
+  func offerTerminalRecovery(_ pane: Pane, message: String) {
+    guard connected, let ref = pane.terminalRef,
+      let tab = tabs.containing(pane), tabs.terminalLaunchFailures[pane] == nil
+    else { return }
+    let draft = drafts[ref.chatID] ?? owner?.root.workspace.drafts[ref.chatID]
+    let checkout = draft?.newChat
+    let info = terminals.first { $0.ref == ref }
+    guard let directory = info?.cwd ?? checkout?.worktreePath ?? shell.projects.first(where: {
+        $0.id == (checkout?.projectID ?? shell.chats.first { $0.id == ref.chatID }?.projectID)
+      })?.path
+    else { return }
+    tabs.terminalLaunchFailures[pane] = .init(message: message, directory: directory,
+      worktree: info?.worktreePath ?? checkout?.worktreePath, model: draft?.selection, stopped: ref.agent != nil)
+    panes.removeValue(forKey: pane)?.removeFromSuperview()
+    parked[pane] = nil
+    if tabs.active == tab {
+      displayTab()
+      if selected == pane { focus(pane) }
+    } else {
+      rebuildStrip()
+      changed?()
+    }
+  }
+
+  @discardableResult
+  func retryTerminalLaunch(_ pane: Pane) -> Task<Void, Never>? {
+    guard allowsWorkspaceOperation("terminal:operate"), let failure = tabs.terminalLaunchFailures[pane],
+      let ref = pane.terminalRef, let tab = tabs.active
+    else { return nil }
+    return Task {
+      do {
+        try await server.send(.openTerminal(ref, cwd: failure.directory, size: .init(cols: 90, rows: 28),
+          model: failure.model, worktree: failure.worktree, startIn: failure.startIn, retry: true))
+        tabs.terminalLaunchFailures[pane] = nil
+        panes.removeValue(forKey: pane)?.removeFromSuperview()
+        parked[pane] = nil
+        guard tabs.active == tab else { changed?(); return }
+        displayTab()
+        focus(pane)
+      } catch { report(error.localizedDescription) }
+    }
+  }
+
+  func openFailedTerminalAsChat(_ pane: Pane) {
+    guard let ref = pane.terminalRef, let tab = tabs.active, let layout = tabs.layout,
+      tabs.terminalLaunchFailures[pane] != nil
+    else { return }
+    let chat = Pane.chat(ref.chatID)
+    guard tabs.containing(chat) == nil else { open(ref.chatID); return }
+    tabs.terminalLaunchFailures[pane] = nil
+    tabs.replace(tab, with: layout.replacing(pane, with: .pane(chat)))
+    tabs.remember(chat, in: tab)
+    displayTab()
+    focus(chat)
+  }
+
+  @discardableResult
+  func splitWorkspaceTerminal(source: Pane? = nil, split: Bool = true, down: Bool? = nil) -> Task<Void, Never>? {
+    let empty = emptyStandaloneTerminal
+    let target = empty == nil ? (source ?? selected.flatMap { $0.terminalRef == nil ? nil : $0 }
+      ?? leaves.first { $0.terminalRef != nil }) : nil
+    let chatID = target?.chatID ?? empty?.chatID ?? contextChat?.id ?? primary?.id
+    guard allowsWorkspaceOperation("terminal:operate"), let tab = tabs.active, let current = tabs.layout,
+      !openingTerminals.contains(where: { $0.chatID == chatID }),
+      let chat = chatID,
+      let anchor = target ?? empty ?? current.leaves.first(where: { $0 == .chat(chat) })
+    else { return nil }
+    let group = target.flatMap { current.terminalGroup(containing: $0) }
+    if target != nil && group == nil { return nil }
+    let draft = drafts[chat]?.newChat
+    let terminal = target?.terminalRef?.terminalID
+    let sourceInfo = terminals.first { $0.ref == target?.terminalRef }
+    let worktree = sourceInfo?.worktreePath ?? draft?.worktreePath
+    let emptyDirectory = tabs.emptyTerminalDirectories[tab]
+    let projectPath = shell.projects.first { project in
+      project.id == (draft?.projectID ?? shell.chats.first { $0.id == chat }?.projectID)
+    }?.path
+    let grid = (panes[anchor]?.content as? TerminalView)?.terminalSize
+    let stack = down ?? (primary != nil && (grid?.cols ?? 160) < 160 && (grid?.rows ?? 0) >= 12)
+    let ref = nextShell(in: chat)
+    let pane = Pane.terminal(chat, ref.terminalID)
+    openingTerminals.insert(ref)
+    let updated: Layout
+    if let group {
+      if split && group.leaves.count < 4 {
+        updated = current.replacingGroup(group, with: group.adding(pane, beside: anchor, down: stack))
+      } else {
+        tabs.inactiveTerminalGroups.append(group)
+        updated = current.replacingGroup(group, with: .pane(pane))
+      }
+    } else if empty != nil {
+      tabs.emptyTerminalDocks.remove(tab)
+      tabs.emptyTerminalDirectories[tab] = nil
+      updated = .pane(pane)
+    } else {
+      tabs.emptyTerminalDocks.remove(tab)
+      let width = panes[anchor]?.bounds.width ?? canvas.bounds.width
+      let dockWidth = tabs.dockWidths[WorkspaceSplitSurface.terminal.rawValue] ?? 480
+      let divider = UUID()
+      updated = current.replacing(anchor, with: .split(divider, false,
+        max(0.4, 1 - dockWidth / max(1, width)), .pane(anchor), .pane(pane)))
+    }
+    tabs.replace(tab, with: updated)
+    tabs.remember(pane, in: tab)
+    displayTab()
+    focus(pane)
+    return Task {
+      let directory: String?
+      if let known = sourceInfo?.cwd ?? worktree ?? emptyDirectory { directory = known }
+      else if draft != nil { directory = projectPath ?? workspaceLaunchProject?.path }
+      else if let remote = server as? RemoteServer { directory = await remote.directory(chat) ?? projectPath }
+      else { directory = projectPath }
+      var failure: TerminalLaunchFailure?
+      do {
+        guard allowsWorkspaceOperation("terminal:operate"), let directory else {
+          throw FoxClientError.rejected("Checkout unavailable.")
+        }
+        try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
+          worktree: worktree, startIn: terminal))
+      } catch {
+        failure = .init(message: error.localizedDescription, directory: directory ?? projectPath ?? "",
+          worktree: worktree, model: nil, startIn: terminal)
+      }
+      openingTerminals.remove(ref)
+      guard tabs.presentedTerminal(pane) else {
+        if failure == nil { dispatch(.closeTerminal(ref)) }
+        return
+      }
+      tabs.terminalLaunchFailures[pane] = failure
+      discardTerminalView(pane)
+      displayTab()
+    }
+  }
+
+  func nextShell(in chat: String) -> TerminalRef {
+    let ids = Array(openingTerminals) + terminals.map(\.ref)
+      + tabs.layouts.values.flatMap(\.leaves).compactMap(\.terminalRef)
+      + tabs.inactiveTerminalGroups.flatMap(\.leaves).compactMap(\.terminalRef)
+      + tabs.hiddenTerminalLayouts.values.flatMap(\.leaves).compactMap(\.terminalRef)
+    let numbers = Set(ids.filter { $0.chatID == chat }.compactMap(\.shellNumber))
+    let next = (1...(numbers.count + 1)).first { !numbers.contains($0) } ?? 1
+    // A suffix prevents reusing a PTY whose open or close has not reached the session feed.
+    return TerminalRef(chatID: chat, terminalID: "term-\(next)-\(UUID().uuidString.lowercased())")
+  }
+
+  var workspaceCommandOutput: ChatMessage? {
+    (focused ?? primary)?.transcript.items.last { $0.isCommand == true }
+  }
+
+  var workspacePlan: ChatMessage? {
+    guard let chat = focused ?? primary else { return nil }
+    let item = chat.transcript.items.last { $0.proposedPlan == true || $0.planSteps != nil }
+    if let plan = chat.composerPlan, plan.createdAt >= (item?.createdAt ?? .distantPast) { return plan }
+    return item
+  }
+
+  var workspaceSplitSurfaces: [WorkspaceSplitSurface] {
+    guard tabs.active != nil else { return [] }
+    let standalone = leaves.first?.terminalRef != nil
+    let canRead = contextChat != nil && allowsWorkspaceOperation("filesystem:read")
+    return WorkspaceSplitSurface.allCases.filter { surface in
+      if isWorkspaceSplitOpen(surface) { return surface != .terminal || !standalone }
+      switch surface {
+      case .terminal:
+        return !standalone && (primary != nil || contextChat != nil) && allowsWorkspaceOperation("terminal:operate")
+      case .changes, .ready: return canRead && server is any ProjectReader
+      case .files: return canRead && server is any ProjectFilesReader
+      case .preview:
+        return selected != nil && allowsWorkspaceOperation("preview:operate")
+          && (owner?.root.destination?.local != false || workspaceCapabilities?.serverBrowser == true)
+      case .output:
+        return connected && workspaceCommandOutput != nil
+          && (workspaceCapabilities?.commandOutputStreaming == true || !live)
+      case .plan: return connected && workspacePlan != nil
+      }
+    }
+  }
+
+  var workspaceQuickActions: [WorkspaceSplitSurface] {
+    let available = workspaceSplitSurfaces
+    let hasPlan = available.contains(.plan) && workspacePlan != nil
+    let browser = tabs.active.flatMap { browserPreviews[$0] } ?? leaves.first(where: \.isBrowser)
+    let host = browser.flatMap { panes[$0] ?? parked[$0] }
+    let hasPreview = available.contains(.preview) && (host?.content as? Browser)?.page?.url != nil
+    let pinned = tabs.pinnedWorkspaceSurface
+    let agentTab = tabs.active.flatMap(tabSubject)?.terminalRef?.agent != nil
+    var actions = [WorkspaceSplitSurface]()
+    if let pinned, !agentTab, available.contains(pinned),
+      !(pinned == .changes && ((chromeChangesCount ?? 0) > 0 || isWorkspaceSplitOpen(.changes))),
+      !(pinned == .plan && hasPlan)
+    {
+      actions.append(pinned)
+    }
+    if hasPreview && pinned != .preview { actions.append(.preview) }
+    if hasPlan { actions.append(.plan) }
+    return actions
+  }
+
+  var workspaceBesideSurface: Pane? {
+    leaves.first { $0.dockSurface != nil || $0.isBrowser }
+  }
+
+  func canPresentWorkspaceSurface(_ surface: WorkspaceSplitSurface) -> Bool {
+    isWorkspaceSplitOpen(surface) || leaves.count < 4
+      || (surface != .terminal && workspaceBesideSurface != nil)
+  }
+
+  func workspaceSplitMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    for surface in workspaceSplitSurfaces {
+      menu.chatAction(surface.rawValue, enabled: canPresentWorkspaceSurface(surface)) { [weak self] in
+        self?.toggleWorkspaceSplit(surface)
+      }
+      let item = menu.items.last
+      item?.state = isWorkspaceSplitOpen(surface) ? .on : .off
+      item?.image = NSImage(systemSymbolName: surface.symbol, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 14, weight: .regular))
+    }
+    if case .terminal = leaves.first, allowsWorkspaceOperation("terminal:operate") {
+      if !menu.items.isEmpty { menu.addItem(.separator()) }
+      menu.chatAction("Split Terminal") { [weak self] in
+        self?.splitWorkspaceTerminal()
+      }
+      menu.chatAction("New Terminal") { [weak self] in
+        self?.splitWorkspaceTerminal(split: false)
+      }
+    }
+    if zoomed != nil {
+      menu.chatAction("Restore panel size") { [weak self] in self?.toggleZoom(self?.selected) }
+    }
+    return menu
+  }
+
+  func paneSelectionMenu() -> NSMenu {
+    let menu = NSMenu()
+    for pane in leaves where panes[pane]?.isHidden == true {
+      menu.chatAction(paneTitle(pane)) { [weak self] in self?.focus(pane) }
+    }
+    return menu
+  }
+
+  func showPaneSelection() {
+    showWorkspaceMenu(paneSelectionMenu(), at: switchPane, trailing: true, width: 190)
+  }
+
+  func showWorkspaceSplitMenu() {
+    showWorkspaceMenu(workspaceSplitMenu(), at: split, trailing: true)
+  }
+
+  func showWorkspaceMenu(_ menu: NSMenu, at anchor: NSView, trailing: Bool, width: CGFloat = 164,
+    offset: NSPoint = .zero, pointer: NSPoint? = nil
+  ) {
+    guard !menu.items.isEmpty else { return }
+    workspaceMenu?.dismiss()
+    let menuView = WorkspaceMenuView(menu, workspace: self, width: width,
+      reopen: { [weak self, weak anchor] in
+        guard let self, let anchor else { return }
+        showWorkspaceMenu(menu, at: anchor, trailing: trailing, width: width, offset: offset, pointer: pointer)
+      })
+    let target = anchor.convert(anchor.bounds, to: self)
+    let location = pointer.map { convert($0, from: nil) }
+    let x = location?.x ?? (trailing ? target.maxX - width : target.minX) + offset.x
+    let y = min(location?.y ?? target.maxY + 2 + offset.y, bounds.maxY - menuView.frame.height - 4)
+    put(menuView, min(bounds.maxX - width - 4, max(4, x)), max(4, y), width, menuView.frame.height)
+    workspaceMenu = menuView
+    window?.makeFirstResponder(menuView)
+  }
+
+  func isWorkspaceSplitOpen(_ surface: WorkspaceSplitSurface) -> Bool {
+    switch surface {
+    case .terminal:
+      return tabs.active.map { !tabs.hiddenStandaloneTerminals.contains($0) } == true
+        && (leaves.contains { $0.terminalRef != nil } || tabs.active.map(tabs.emptyTerminalDocks.contains) == true)
+    case .preview: return leaves.contains(where: \.isBrowser)
+    default: return leaves.contains { pane in
+      if case .dock(let value, _) = pane { return value == surface }
+      return false
+    }
+    }
+  }
+
+  func toggleWorkspaceSplit(_ surface: WorkspaceSplitSurface) {
+    if surface == .terminal, let id = tabs.active,
+      !leaves.isEmpty, leaves.allSatisfy({ $0.terminalRef != nil })
+    {
+      if !tabs.hiddenStandaloneTerminals.insert(id).inserted { tabs.hiddenStandaloneTerminals.remove(id) }
+      needsLayout = true
+      layoutSubtreeIfNeeded()
+      if tabs.hiddenStandaloneTerminals.contains(id) { window?.makeFirstResponder(revealTerminal) }
+      else { focus(selected) }
+      changed?()
+      return
+    }
+    if isWorkspaceSplitOpen(surface) {
+      switch surface {
+      case .terminal:
+        guard let id = tabs.active, let layout = tabs.layout else { return }
+        if tabs.emptyTerminalDocks.remove(id) != nil { displayTab(); return }
+        let terminals = layout.leaves.filter { if case .terminal = $0 { true } else { false } }
+        if let remaining = terminals.reduce(Optional(layout), { tree, pane in tree?.removing(pane) }) {
+          tabs.hiddenTerminalLayouts[id] = layout
+          tabs.hiddenTerminalFocus[id] = selected
+          arrangePanes(remaining)
+        }
+      case .preview:
+        if let pane = leaves.first(where: \.isBrowser) { closePane(pane) }
+      default:
+        if let pane = leaves.first(where: {
+          if case .dock(let value, _) = $0 { return value == surface }
+          return false
+        }) { (panes[pane]?.content as? Inspector)?.dismiss() }
+
+      }
+      return
+    }
+    guard workspaceSplitSurfaces.contains(surface), canPresentWorkspaceSurface(surface) else { return }
+    switch surface {
+    case .terminal:
+      if let id = tabs.active, let saved = tabs.hiddenTerminalLayouts.removeValue(forKey: id),
+        var remaining = tabs.layout
+      {
+        let restoredFocus = tabs.hiddenTerminalFocus.removeValue(forKey: id)
+        let shells = saved.leaves.filter { if case .terminal = $0 { true } else { false } }
+        let original = saved.leaves.filter { !shells.contains($0) }
+        if original == remaining.leaves, shells.allSatisfy({ tabs.containing($0) == nil }) {
+          arrangePanes(saved)
+        } else if let target = selected {
+          for shell in shells where tabs.containing(shell) == nil {
+            remaining = remaining.adding(shell, beside: target, down: false)
+          }
+          arrangePanes(remaining)
+        }
+        if let restoredFocus, leaves.contains(restoredFocus) { focus(restoredFocus) }
+      } else if let chat = contextChat, let pane = drawerPanes[chat.id] {
+        showPanel(pane)
+      } else {
+        splitWorkspaceTerminal(split: false)
+      }
+    default: openWorkspaceSurface(surface)
+    }
+  }
+
+  func openWorkspaceSurface(_ surface: WorkspaceSplitSurface) {
+    switch surface {
+    case .changes: inspectChanges()
+    case .files: inspectFiles()
+    case .ready: inspectDatabase()
+    case .preview: showBrowser()
+    case .terminal: break
+    case .output, .plan: inspectWorkspaceItem(surface)
+    }
+  }
+
+  private func inspectWorkspaceItem(_ surface: WorkspaceSplitSurface) {
+    let initial = surface == .output ? workspaceCommandOutput : workspacePlan
+    guard let panel = inspector(surface.rawValue) else { return }
+    let body = WorkspaceItemPanel(s)
+    panel.workspaceBody = body
+    let chat = panel.chat
+    let remote = server as? RemoteServer
+    let server = server
+    if surface == .output, restoringInspector == nil, let pane = panel.dockPane, let initial {
+      tabs.outputItems[pane] = initial.id
+      changed?()
+    }
+    let itemID = panel.dockPane.flatMap { tabs.outputItems[$0] } ?? initial?.id
+    func show(_ item: ChatMessage) async {
+      if surface == .plan {
+        body.renderPlan(item)
+      } else if let remote {
+        do {
+          for try await frame in remote.commandOutput(chat: chat, item: item.id) {
+            guard !Task.isCancelled else { return }
+            body.append(frame)
+          }
+        } catch {
+          if !Task.isCancelled { body.showStatus("Couldn’t load output: " + error.localizedDescription) }
+        }
+      } else if case .tool(_, let output, _) = item.detail {
+        body.showStatus(output ?? (item.streaming ? "" : "No output."))
+      }
+    }
+    panel.previewTask?.cancel()
+    panel.previewTask = Task {
+      if surface == .output, let remote, let itemID {
+        do {
+          for try await frame in remote.commandOutput(chat: chat, item: itemID) {
+            guard !Task.isCancelled else { return }
+            body.append(frame)
+          }
+        } catch {
+          if !Task.isCancelled { body.showStatus("Couldn’t load output: " + error.localizedDescription) }
+        }
+        return
+      }
+      if let initial, surface == .output { await show(initial); return }
+      if let initial { await show(initial) }
+      do {
+        for try await update in server.chat(chat) {
+          guard !Task.isCancelled else { return }
+          let items: [ChatMessage]
+          switch update {
+          case .snapshot(let rows): items = rows
+          case .upsert(let row): items = [row]
+          case .remove: continue
+          }
+          let item = items.last { item in
+            surface == .output ? item.isCommand == true : item.proposedPlan == true || item.planSteps != nil
+          }
+          if let item {
+            await show(item)
+            if surface == .output { return }
+          } else if initial == nil, case .snapshot = update { body.showStatus("Pane unavailable") }
+        }
+      } catch {
+        if !Task.isCancelled { body.showStatus(error.localizedDescription) }
+      }
+    }
+  }
+
+}
+
+struct WorkspaceMenuRowActions {
+  let menu: NSMenu
+  let close: NSMenuItem
+  var drop: ((NSPoint) -> Void)? = nil
+}
+
+final class WorkspaceMenuView: Surface {
+  weak var workspace: Workspace?
+  private weak var previousResponder: NSResponder?
+  private var rows: [(item: NSMenuItem, button: ActionButton)] = []
+  private var index: Int?
+  private let style: Style
+  private var parentMenu: (() -> Void)?
+  private let reopen: () -> Void
+
+  override var acceptsFirstResponder: Bool { true }
+
+  init(_ menu: NSMenu, workspace: Workspace, width: CGFloat, reopen: @escaping () -> Void) {
+    self.workspace = workspace
+    style = workspace.s
+    self.reopen = reopen
+    previousResponder = workspace.window?.firstResponder
+    super.init(frame: .zero)
+    appearance = workspace.appearance
+    paint(style.panel, 12, style.line)
+    layer?.zPosition = 10
+    layer?.shadowColor = NSColor.black.cgColor
+    layer?.shadowOpacity = style.dark ? 0.8 : 0.55
+    layer?.shadowOffset = CGSize(width: 0, height: -8)
+    layer?.shadowRadius = 16
+    setAccessibilityRole(.menu)
+    var y: CGFloat = 4
+    for item in menu.items {
+      if item.isSeparatorItem {
+        let separator = Surface()
+        separator.paint(style.line)
+        put(separator, 12, y + 4, width - 24, 0.5)
+        y += 9
+        continue
+      }
+      let row = WorkspaceMenuButton()
+      row.isBordered = false
+      row.target = row
+      row.action = #selector(ActionButton.invoke)
+      row.font = style.font(-1)
+      row.contentTintColor = style.text
+      row.isEnabled = item.isEnabled
+      let rowActions = item.representedObject as? WorkspaceMenuRowActions
+      row.drop = rowActions?.drop
+      row.toolTip = item.toolTip
+      row.menu = rowActions?.menu ?? item.representedObject as? NSMenu
+      row.title = ""
+      row.setAccessibilityLabel(item.title)
+      row.setAccessibilityRole(.menuItem)
+      row.setInteraction(hover: style.hover, pressed: style.pressed)
+      let label = style.label(item.title, -1, item.isEnabled ? style.text : style.muted)
+      label.setAccessibilityElement(false)
+      let leading: CGFloat = item.image == nil ? 8 : 32
+      let accessory: CGFloat = rowActions == nil ? 0 : 26
+      let trailing = accessory + (item.state == .on || item.submenu != nil ? 30 : 8)
+      row.put(label, leading, 5, width - leading - trailing - 8, 18)
+      if let image = item.image {
+        let icon = NSImageView(image: image)
+        icon.contentTintColor = style.text
+        row.put(icon, 8, 6, 16, 16)
+      }
+      if item.submenu != nil, let image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) {
+        let chevron = NSImageView(image: image)
+        chevron.contentTintColor = style.muted
+        row.put(chevron, width - 26, 6, 12, 16)
+      }
+      if item.state == .on {
+        row.setAccessibilityValue(true)
+        if let image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil) {
+          let check = NSImageView(image: image)
+          check.contentTintColor = style.text
+          row.put(check, width - 29 - accessory, 6, 14, 16)
+        }
+      }
+      row.run = { [weak self, weak item] in
+        guard let self, let item else { return }
+        perform(item)
+      }
+      put(row, 4, y, width - 8 - accessory, 28)
+      if let rowActions {
+        let close = style.button("Close Terminal", "xmark") { [weak self] in self?.perform(rowActions.close) }
+        close.isEnabled = rowActions.close.isEnabled
+        put(close, width - 30, y, 26, 28)
+      }
+      rows.append((item, row))
+      y += 28
+    }
+    frame.size = NSSize(width: width, height: y + 4)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  func dismiss(restoreFocus: Bool = true) {
+    let window = window
+    if restoreFocus && window?.firstResponder === self { window?.makeFirstResponder(previousResponder) }
+    removeFromSuperview()
+    workspace?.workspaceMenu = nil
+  }
+
+  private func perform(_ item: NSMenuItem) {
+    if let workspace, let submenu = item.submenu,
+      let row = rows.first(where: { $0.item === item })?.button
+    {
+      let point = row.convert(NSPoint(x: row.bounds.maxX + 2, y: 0), to: nil)
+      let parent = reopen
+      dismiss()
+      workspace.showWorkspaceMenu(submenu, at: workspace.newTab, trailing: false, pointer: point)
+      workspace.workspaceMenu?.parentMenu = parent
+    } else {
+      dismiss()
+      if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
+    }
+  }
+
+  override func keyDown(with event: NSEvent) {
+    switch event.keyCode {
+    case 53: dismiss()
+    case 123:
+      if let parentMenu { dismiss(); parentMenu() }
+    case 36, 49, 124:
+      if let index, event.keyCode != 124 || rows[index].item.submenu != nil { perform(rows[index].item) }
+    case 125, 126:
+      let enabled = rows.indices.filter { rows[$0].item.isEnabled }
+      guard !enabled.isEmpty else { return }
+      let step = event.keyCode == 125 ? 1 : -1
+      let current = index.flatMap { enabled.firstIndex(of: $0) } ?? (step == 1 ? -1 : 0)
+      if let index { rows[index].button.paint(.clear, 4) }
+      let next = enabled[(current + step + enabled.count) % enabled.count]
+      index = next
+      rows[next].button.paint(style.hover, 4)
+    default: super.keyDown(with: event)
+    }
+  }
+}
+
+
+private final class WorkspaceMenuButton: TerminalDockButton {
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    super.hitTest(point) == nil ? nil : self
+  }
+}

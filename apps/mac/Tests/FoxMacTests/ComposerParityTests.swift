@@ -303,11 +303,11 @@ import Testing
   panel.maximize.performClick(nil)
   workspace.layout()
   #expect(panel.frame.width > before)
-  #expect(workspace.canvas.isHidden)
+  #expect(workspace.panes[.chat(chat.id)]?.isHidden == true)
   panel.maximize.performClick(nil)
   workspace.layout()
   #expect(panel.frame.width == before)
-  #expect(!workspace.canvas.isHidden)
+  #expect(workspace.panes[.chat(chat.id)]?.isHidden == false)
   panel.dismiss()
   state.chats = []
   workspace.update(state)

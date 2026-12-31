@@ -785,12 +785,9 @@ func workspaceMouse(
     let expected = max(110, min(220, floor(available / CGFloat(count))))
     #expect(w.tabWidth == expected)
     #expect(w.strip.subviews.count == count)
-    if count == 1 {
-      let cell = try #require(w.tabCells.values.first)
-      #expect(cell.frame.width == cell.preferredWidth)
-    } else {
-      #expect(w.strip.subviews.allSatisfy { $0.frame.width == expected - 2 })
-    }
+    #expect(w.tabCells.values.allSatisfy {
+      $0.frame.width == (count <= 3 ? $0.preferredWidth : expected - 2)
+    })
     let active = try #require(w.tabs.active.flatMap { w.tabCells[$0] })
     #expect(w.bar.contentView.bounds.contains(active.frame))
     #expect(w.newTab.frame.minX == w.bar.frame.maxX)
@@ -799,9 +796,9 @@ func workspaceMouse(
     if count > 4 {
       let inactive = try #require(w.tabCells.values.first { $0 !== active })
       #expect(inactive.close.isHidden)
-      #expect(inactive.title.frame.width > active.title.frame.width)
-      #expect(inactive.title.lineBreakMode == .byClipping)
-      #expect(inactive.title.layer?.mask is CAGradientLayer)
+      #expect(inactive.title.frame.width == active.title.frame.width)
+      #expect(inactive.title.lineBreakMode == .byTruncatingTail)
+      #expect(inactive.title.layer?.mask == nil)
     }
 
   }
@@ -817,8 +814,8 @@ func workspaceMouse(
   let chat = Pane.chat(state.chats.last!.id)
   w.showPanel(.terminal(chat.chatID!, "shell"))
   w.showPanel(.web, down: true)
-  #expect(w.current == nil)
-  #expect(w.sidebar.active == nil)
+  #expect(w.current?.id == chat.chatID)
+  #expect(w.sidebar.active == chat.chatID)
   w.closePane(chat)
   #expect(w.tabs.active == tab)
   #expect(w.selected == .web)
@@ -926,7 +923,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   #expect(app.main.frame == frame)
 }
 
-@Test @MainActor func paneHeadersShareGeometryAndFollowClicks() async throws {
+@Test @MainActor func paneHeadersReflectTheirSurfaceAndFollowClicks() async throws {
   let (app, state) = try await tabFixture()
   let w = app.workspace
   let chat = Pane.chat(state.chats[0].id)
@@ -939,19 +936,24 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     w.layoutSubtreeIfNeeded()
     let a = try #require(w.panes[pair.0])
     let b = try #require(w.panes[pair.1])
-    #expect(a.header.frame.height == 30 && a.header.frame.height == b.header.frame.height)
-    #expect(a.convert(a.header.frame, to: w).minY == b.convert(b.header.frame, to: w).minY)
-    #expect(a.label.frame.minX == b.label.frame.minX)
-    #expect(a.label.firstBaselineOffsetFromTop == b.label.firstBaselineOffsetFromTop)
-    #expect(!a.label.isHidden && !b.label.isHidden)
+    for host in [a, b] {
+      if host.content is TerminalView {
+        #expect(host.header.isHidden)
+        #expect(host.content.frame.minY == 6)
+      } else {
+        #expect(host.header.frame.height == 30)
+      }
+    }
     w.focus(pair.0)
-    let border = try #require(a.subviews.first { $0 is DragDecoration })
-    #expect(!border.isHidden && border.frame == a.bounds)
+    w.layoutSubtreeIfNeeded()
+    let edge = try #require(a.subviews.first { $0 is DragDecoration })
+    #expect(edge.isHidden == a.header.isHidden)
+    #expect(edge.frame.height == 2 && edge.frame.width == a.bounds.width)
     let terminalBackground = (a.content as? TerminalView)?.theme.background
     let focusColor = w.s.paneFocusInk(terminalBackground: terminalBackground)
-    #expect(border.layer?.borderWidth == 2 && border.layer?.borderColor == focusColor.cgColor)
+    #expect(edge.layer?.backgroundColor == focusColor.cgColor)
     for host in [a, b] where host.content is TerminalView {
-      #expect(host.content.frame.minY - host.header.frame.maxY == 8)
+      #expect(host.docked)
     }
 
   }
@@ -965,8 +967,9 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     let event = try workspaceMouse(.leftMouseDown, .init(x: 45, y: 45), in: host)
     _ = w.route(event)
     #expect(w.selected == pane)
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(chat))
-    #expect(w.sidebar.active == pane.chatID)
+    let subject = pane == second ? second : chat
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(subject))
+    #expect(w.sidebar.active == subject.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }
   #expect(w.route(try workspaceKey(48, modifiers: .control, window: app.main)) == nil)
@@ -1359,4 +1362,669 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   workspace.focus(.chat(id))
   #expect(menu.performKeyEquivalent(with: try pressKey("f", code: 3, flags: .command, in: app.main)))
   #expect(workspace.focused?.finding == true)
+}
+
+@Test @MainActor func workspaceTabMenuUsesShippedOrder() async throws {
+  let server = FixtureServer(sample: true)
+  var stream = server.shell().makeAsyncIterator()
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.update(try #require(try await stream.next()))
+  let id = try #require(workspace.tabs.active)
+  let menu = workspace.tabMenu(id)
+  #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+    == ["Rename", "Mark as unread", "Mute", "Close", "Close others"])
+  #expect(menu.items.last?.isEnabled == false)
+}
+
+@Test @MainActor func paneArrangementCommandsAreReachable() {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  let commands = app.catalog().filter { $0.group == "Pane" }
+  for title in ["Swap with Next Pane", "Equalize Pane Sizes", "Shrink Focused Pane", "Expand Focused Pane"] {
+    #expect(commands.contains { $0.title == title && !$0.key.isEmpty })
+  }
+}
+
+@Test @MainActor func tabPreferencesSurviveSavedWorkspaceAndCanBeReversed() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let first = try #require(state.chats.first?.id)
+  let tab = try #require(w.tabs.containing(.chat(first)))
+  w.perform(.mute, on: tab)
+  #expect(w.tabMenu(tab).items.contains { $0.title == "Unmute" })
+  #expect(try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(w.p))
+    .mutedChats?.contains(first) == true)
+  w.perform(.mute, on: tab)
+  #expect(!w.isTabMuted(.chat(first)))
+
+  w.newChat()
+  let draft = try #require(w.tabs.active)
+  let pane = try #require(w.selected)
+  w.renameTab(draft, to: "   Field notes   ")
+  w.perform(.unread, on: draft)
+  w.selectTab(tab)
+  #expect(w.paneTitle(pane) == "Field notes")
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  #expect(restored.markedUnread.contains(pane))
+  #expect(restored.draftTitles[pane.chatID ?? ""] == "Field notes")
+  w.selectTab(draft)
+  #expect(!w.tabs.markedUnread.contains(pane))
+  w.close(draft)
+  w.reopenClosedTab()
+  #expect(w.tabs.active == draft && w.paneTitle(pane) == "Field notes")
+}
+
+@Test @MainActor func keyboardArrangementPersistsSelectionAndRatios() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let first = Pane.chat(state.chats[0].id)
+  let second = Pane.chat(state.chats[1].id)
+  w.showPanel(second)
+  w.focus(second)
+  app.installMenus()
+  let menu = try #require(NSApp.mainMenu)
+  let commands = app.catalog()
+  func run(_ title: String) throws {
+    let command = try #require(commands.first { $0.title == title })
+    let keys: [Int: UInt16] = [NSLeftArrowFunctionKey: 123, NSRightArrowFunctionKey: 124,
+      NSUpArrowFunctionKey: 126, NSDownArrowFunctionKey: 125]
+    let code = command.menuKey.unicodeScalars.first.flatMap { keys[Int($0.value)] } ?? 0
+    let event = try pressKey(command.menuKey, code: code, flags: command.flags, in: app.main)
+    #expect(menu.performKeyEquivalent(with: event), Comment(rawValue: title))
+    w.layoutSubtreeIfNeeded()
+  }
+  let before = try #require(w.tabs.layout)
+  try run("Expand Focused Pane")
+  let expanded = try #require(w.tabs.layout)
+  #expect(expanded != before)
+  #expect(expanded.frame(of: second, in: w.canvas.bounds)!.width
+    > before.frame(of: second, in: w.canvas.bounds)!.width)
+  try run("Shrink Focused Pane")
+  let shrunk = try #require(w.tabs.layout?.frame(of: second, in: w.canvas.bounds))
+  #expect(shrunk.width < expanded.frame(of: second, in: w.canvas.bounds)!.width)
+  try run("Swap with Next Pane")
+  #expect(w.leaves == [second, first] && w.selected == second)
+  for (position, down, expected) in [
+    ("Left", false, [second, first]), ("Right", false, [first, second]),
+    ("Top", true, [second, first]), ("Bottom", true, [first, second]),
+  ] {
+    try run("Move Pane to " + position)
+    let layout = try #require(w.tabs.layout)
+    guard case .split(_, let axis, _, _, _) = layout else {
+      Issue.record("A keyboard move flattened the split."); return
+    }
+    #expect(axis == down && w.leaves == expected && w.selected == second)
+  }
+  try run("Move Pane to Right")
+  try run("Equalize Pane Sizes")
+  let frame = try #require(w.tabs.layout?.frame(of: second, in: w.canvas.bounds))
+  #expect(abs(frame.width - w.canvas.bounds.width / 2) <= 1)
+  try run("Zoom Pane")
+  #expect(w.zoomed == second)
+  try run("Zoom Pane")
+  #expect(w.zoomed == nil)
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  #expect(restored.layout == w.tabs.layout && restored.active.flatMap(restored.focused) == second)
+}
+
+@Test @MainActor func terminalRenameAndResetUseTheSessionIdentity() async throws {
+  let server = FixtureServer(sample: true)
+  var shell = server.shell().makeAsyncIterator()
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  workspace.update(try #require(try await shell.next()))
+  let chat = try #require(workspace.selected?.chatID)
+  let ref = TerminalRef(chatID: chat, terminalID: "route-check")
+  var stream = server.terminals().makeAsyncIterator()
+  _ = try await stream.next()
+  try await server.send(.openTerminal(ref, cwd: "/sample/trail-map", size: .init(cols: 80, rows: 24)))
+  workspace.terminals = try #require(try await stream.next())
+  let pane = Pane.terminal(chat, ref.terminalID)
+  workspace.showPanel(pane)
+  workspace.layoutSubtreeIfNeeded()
+  let host = try #require(workspace.panes[pane])
+  let header = host.header
+  func edit(_ name: String, cancel: Bool) throws {
+    let event = try workspaceMouse(.rightMouseDown, .init(x: 40, y: 12), in: header)
+    let menu = try #require(header.menu(for: event))
+    let action = try #require(menu.item(withTitle: "Rename"))
+    #expect(NSApp.sendAction(try #require(action.action), to: action.target, from: action))
+    let field = try #require(header.subviews.compactMap { $0 as? WorkspaceNameField }.first)
+    #expect(field.accessibilityLabel() == "Terminal name")
+    field.stringValue = name
+    #expect(field.control(field, textView: NSTextView(),
+      doCommandBy: cancel ? #selector(NSResponder.cancelOperation(_:)) : #selector(NSResponder.insertNewline(_:))))
+  }
+  try edit("Discarded name", cancel: true)
+  try edit("Route check", cancel: false)
+  workspace.terminals = try #require(try await stream.next())
+  #expect(workspace.terminals.first?.ref == ref)
+  #expect(host.label.stringValue == "Route check")
+  try edit("", cancel: false)
+  workspace.terminals = try #require(try await stream.next())
+  #expect(host.label.stringValue == "Shell")
+}
+
+@Test @MainActor func workspaceTerminalLaunchUsesSeparateSavedDraft() async throws {
+  let server = FixtureServer(sample: true)
+  let w = Workspace(server, Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  w.update(.init(projects: [project]))
+  #expect(w.workspaceLaunchMenu().items.map(\.title) == ["Chat", "Terminal"])
+  let old = w.tabs.active
+  var stream = server.terminals().makeAsyncIterator()
+  _ = try await stream.next()
+  await w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil)?.value
+  let terminal = try #require(try await stream.next()?.first)
+  #expect(terminal.cwd == project.path && w.selected == .terminal(terminal.threadId, terminal.terminalId))
+  #expect(w.drafts[terminal.threadId]?.newChat?.projectID == project.id)
+  #expect(w.tabs.active != old)
+  #expect(w.workspaceLaunchMenu().items.map(\.title) == ["Terminal", "Chat"])
+  await w.splitWorkspaceTerminal()?.value
+  let split = try #require(try await stream.next())
+  #expect(split.count == 2 && split.allSatisfy { $0.threadId == terminal.threadId })
+  #expect(w.leaves.count == 2)
+  w.connected = false
+  #expect(w.workspaceLaunchMenu().items.map(\.title) == ["Chat"])
+  #expect(w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil) == nil)
+}
+
+@Test @MainActor func splitMenuHidesAndRestoresAllTerminalPanes() async throws {
+  let (app, _) = try await tabFixture()
+  let w = app.workspace
+  let chat = try #require(w.selected?.chatID)
+  for index in 1...3 {
+    w.showPanel(.terminal(chat, "sample-\(index)"), down: index > 1)
+  }
+  let original = try #require(w.tabs.layout)
+  #expect(original.leaves.count == 4)
+  #expect(w.tabSubject(try #require(w.tabs.active)) == .chat(chat))
+  func clickToggle(checked: Bool) throws {
+    let item = try #require(w.workspaceSplitMenu().item(withTitle: "Terminal"))
+    #expect((item.state == .on) == checked)
+    #expect(NSApp.sendAction(try #require(item.action), to: item.target, from: item))
+  }
+  try clickToggle(checked: true)
+  #expect(w.leaves == [.chat(chat)])
+  #expect(!w.isWorkspaceSplitOpen(.terminal))
+  w.tabs = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  try clickToggle(checked: false)
+  #expect(w.tabs.layout == original)
+  #expect(w.isWorkspaceSplitOpen(.terminal))
+  #expect(w.selected == .terminal(chat, "sample-3"))
+}
+
+@Test @MainActor func closingIdleTerminalPaneEndsItsFixtureSession() async throws {
+  let server = FixtureServer(sample: true)
+  var shell = server.shell().makeAsyncIterator()
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  w.update(try #require(try await shell.next()))
+  let chat = try #require(w.selected?.chatID)
+  let ref = TerminalRef(chatID: chat, terminalID: "route-check")
+  var sessions = server.terminals().makeAsyncIterator()
+  _ = try await sessions.next()
+  try await server.send(.openTerminal(ref, cwd: "/sample/trail-map", size: .init(cols: 80, rows: 24)))
+  w.terminals = try #require(try await sessions.next())
+  let pane = Pane.terminal(ref.chatID, ref.terminalID)
+  w.showPanel(pane)
+  w.panes[pane]?.close.run?()
+  #expect(!w.leaves.contains(pane))
+  if w.terminals.contains(where: { $0.ref == ref && $0.hasRunningSubprocess == false }) {
+    #expect(try await sessions.next()?.isEmpty == true)
+  }
+}
+
+@Test @MainActor func compactTabDropUsesPresentedFrameAndFocus() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let target = Pane.chat(state.chats[0].id)
+  let second = Pane.chat(state.chats[1].id)
+  let source = Pane.chat(state.chats[2].id)
+  w.open(source.chatID!)
+  let dragID = try #require(w.tabs.active)
+  w.open(target.chatID!)
+  w.showPanel(second)
+  w.arrangePanes(.split(UUID(), false, 0.25, .pane(target), .pane(second)))
+  w.focus(target)
+  app.main.setContentSize(NSSize(width: 760, height: 700))
+  w.layoutSubtreeIfNeeded()
+  #expect(!w.switchPane.isHidden)
+  let host = try #require(w.panes[target])
+  let start = NSPoint(x: 200, y: 12)
+  let drop = host.convert(NSPoint(x: host.bounds.width - 5, y: host.bounds.midY), to: nil)
+  w.beginDrag(tab: dragID, pane: nil, at: start)
+  w.trackDrag(at: drop)
+  let preview = w.dropHighlight.frame
+  #expect(!w.dropHighlight.isHidden)
+  w.endDrag(at: drop)
+  w.layoutSubtreeIfNeeded()
+  let moved = try #require(w.panes[source])
+  #expect(w.selected == source && !moved.isHidden)
+  #expect(moved.convert(moved.bounds, to: w) == preview)
+}
+
+@Test @MainActor func tabButtonArrowsMoveSelectAndDelete() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let first = try #require(w.tabs.active)
+  w.open(state.chats[1].id)
+  let second = try #require(w.tabs.active)
+  let button = try #require(w.tabCells[second]?.button)
+  button.keyDown(with: try pressKey(String(UnicodeScalar(NSLeftArrowFunctionKey)!), code: 123,
+    flags: .option, in: app.main))
+  #expect(w.tabs.ids == [second, first])
+  button.keyDown(with: try pressKey(String(UnicodeScalar(NSRightArrowFunctionKey)!), code: 124,
+    flags: [], in: app.main))
+  #expect(w.tabs.active == first)
+  let other = try #require(w.tabCells[first]?.button)
+  other.keyDown(with: try pressKey("\u{7f}", code: 51, flags: [], in: app.main))
+  #expect(w.tabs.ids == [second] && w.tabs.active == second)
+}
+
+@Test @MainActor func compactMenusExposeTabAndPaneDestinations() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let first = try #require(w.tabs.active)
+  w.newChat()
+  let draft = try #require(w.tabs.active)
+  w.renameTab(draft, to: "Field notes")
+  w.open(state.chats[2].id)
+  w.close(try #require(w.tabs.active))
+  w.selectTab(first)
+  let other = Pane.chat(state.chats[1].id)
+  w.showPanel(other)
+  w.arrangePanes(.split(UUID(), false, 0.25, .pane(.chat(state.chats[0].id)), .pane(other)))
+  app.main.setContentSize(NSSize(width: 720, height: 680))
+  w.layoutSubtreeIfNeeded()
+  #expect(!w.compactTabs.isHidden && !w.switchPane.isHidden)
+  let menu = w.compactTabMenu()
+  #expect(menu.item(withTitle: "Field notes") != nil)
+  #expect(menu.item(withTitle: "New tab")?.submenu != nil)
+  #expect(menu.item(withTitle: "Reopen tab") != nil)
+  let visible = try #require(w.selected)
+  let hidden = try #require(w.leaves.first { $0 != visible })
+  let switchMenu = w.paneSelectionMenu()
+  let destination = try #require(switchMenu.item(withTitle: w.paneTitle(hidden)))
+  #expect(NSApp.sendAction(try #require(destination.action), to: destination.target, from: destination))
+  #expect(w.selected == hidden)
+  let select = try #require(menu.item(withTitle: "Field notes"))
+  #expect(NSApp.sendAction(try #require(select.action), to: select.target, from: select))
+  #expect(w.tabs.active == draft)
+}
+
+
+@Test @MainActor func closeOthersPreservesDockedSessions() async throws {
+  let server = FixtureServer(sample: true)
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  var updates = server.shell().makeAsyncIterator()
+  w.update(try #require(try await updates.next()))
+  let chat = try #require(w.selected?.chatID)
+  let splitTab = try #require(w.tabs.active)
+  var sessions = server.terminals().makeAsyncIterator()
+  _ = try await sessions.next()
+  for id in ["first", "second"] {
+    try await server.send(.openTerminal(.init(chatID: chat, terminalID: id), cwd: "/sample/trail-map",
+      size: .init(cols: 80, rows: 24)))
+    w.terminals = try #require(try await sessions.next())
+    w.showPanel(.terminal(chat, id))
+  }
+  w.toggleWorkspaceSplit(.terminal)
+  let standalone = Pane.terminal("standalone", "shell")
+  try await server.send(.openTerminal(try #require(standalone.terminalRef), cwd: "/sample/field-notes",
+    size: .init(cols: 80, rows: 24)))
+  w.terminals = try #require(try await sessions.next())
+  w.tabs.insert(.pane(standalone))
+  w.displayTab()
+  w.newChat()
+  let keep = try #require(w.tabs.active)
+  let menu = w.tabMenu(keep)
+  let close = try #require(menu.item(withTitle: "Close others"))
+  #expect(NSApp.sendAction(try #require(close.action), to: close.target, from: close))
+  #expect(w.tabs.active == keep && w.tabs.layouts[splitTab] == nil)
+  if w.tabs.layouts[splitTab] == nil, w.terminalCloseOffer != nil {
+    w.finishTerminalClose()
+    let remaining = try #require(try await sessions.next())
+    #expect(Set(remaining.map(\.terminalId)) == ["first", "second"])
+  }
+}
+
+@Test @MainActor func quickTerminalKeepsProjectSessionOutsideWorkspaceTabs() async throws {
+  let server = FixtureServer(sample: true)
+  let w = Workspace(server, Preferences(), Tabs(), live: false)
+  let quick = QuickTerminal(w.s)
+  quick.open(from: w, showWindow: false)
+  #expect(quick.terminal == nil && quick.opening == nil)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  w.update(.init(projects: [project]))
+  let order = w.tabs.ids
+  var sessions = server.terminals().makeAsyncIterator()
+  _ = try await sessions.next()
+  quick.open(from: w, showWindow: false)
+  await quick.opening?.value
+  #expect(quick.terminal != nil)
+  if quick.terminal != nil {
+    let opened = try #require(try await sessions.next()?.first)
+    #expect(opened.ref == .init(chatID: "quick-terminal", terminalID: project.id))
+  }
+  #expect(w.tabs.ids == order)
+  quick.close()
+  #expect(quick.terminal == nil)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func busyTerminalCloseCanBeCancelledAndConfirmed() async throws {
+  let server = FixtureServer(sample: true)
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  var state = server.shell().makeAsyncIterator()
+  w.update(try #require(try await state.next()))
+  let chat = try #require(w.selected?.chatID)
+  let ref = TerminalRef(chatID: chat, terminalID: "route-check")
+  var sessions = server.terminals().makeAsyncIterator()
+  _ = try await sessions.next()
+  try await server.send(.openTerminal(ref, cwd: "/sample/trail-map", size: .init(cols: 80, rows: 24)))
+  let idle = try #require(try await sessions.next()?.first)
+  w.terminals = try JSONDecoder().decode([TerminalInfo].self, from: JSONSerialization.data(withJSONObject: [[
+    "threadId": idle.threadId, "terminalId": idle.terminalId, "cwd": idle.cwd, "label": "Route check",
+    "status": idle.status, "hasRunningSubprocess": true,
+  ]]))
+  let pane = Pane.terminal(ref.chatID, ref.terminalID)
+  w.showPanel(pane)
+  let terminal = try #require(w.panes[pane]?.content as? TerminalView)
+  var response: ((Bool) -> Void)?
+  w.terminalCloseConfirmation = { prompt, answer in
+    #expect(prompt.title == "Close terminal “Route check”?")
+    #expect(prompt.message == "This stops the running process and clears its history.")
+    response = answer
+  }
+  terminal.prefixAction?("x")
+  #expect(w.leaves.contains(pane))
+  let cancel = try #require(response)
+  cancel(false)
+  #expect(w.leaves.contains(pane))
+  terminal.prefixAction?("x")
+  let confirm = try #require(response)
+  confirm(true)
+  response = nil
+  #expect(w.terminalCloseOffer?.count == 1)
+  w.finishTerminalClose()
+  #expect(try await sessions.next()?.isEmpty == true)
+  #expect(!w.leaves.contains(pane))
+}
+
+@Test @MainActor func terminalListRestoresAnUnshownSessionAndSavesPin() async throws {
+  let server = FixtureServer(sample: true)
+  let w = Workspace(server, Preferences(), Tabs(), live: false)
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  w.update(.init(projects: [project]))
+  var sessions = server.terminals().makeAsyncIterator()
+  _ = try await sessions.next()
+  await w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil)?.value
+  w.terminals = try #require(try await sessions.next())
+  let first = try #require(w.selected)
+  let tab = try #require(w.tabs.active)
+  await w.splitWorkspaceTerminal()?.value
+  w.terminals = try #require(try await sessions.next())
+  let original = try #require(w.tabs.layout)
+  await w.splitWorkspaceTerminal(split: false)?.value
+  w.terminals = try #require(try await sessions.next())
+  #expect(w.tabs.active == tab && w.selected != first && !w.leaves.contains(first))
+  let session = try #require(first.terminalRef)
+  try await server.send(.renameTerminal(session, name: "Route check"))
+  w.terminals = try #require(try await sessions.next())
+  w.layout()
+  let dock = try #require(w.terminalDocks.values.first)
+  let menu = dock.sessionMenu()
+  for name in ["Pin the terminal list", "Route check"] {
+    let action = try #require(menu.item(withTitle: name))
+    #expect(NSApp.sendAction(try #require(action.action), to: action.target, from: action))
+  }
+  #expect(w.selected == first && w.tabs.ids.last == tab)
+  #expect(w.tabs.layout == original)
+  #expect(menu.item(withTitle: "Route check")?.representedObject is WorkspaceMenuRowActions)
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  #expect(restored.terminalListPinned)
+  #expect(restored.inactiveTerminalGroups == w.tabs.inactiveTerminalGroups)
+}
+
+@Test @MainActor func previewFocusPreservesChatTabIdentity() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let chat = state.chats[0].id
+  let tab = try #require(w.tabs.active)
+  let preview = Pane.browser(UUID())
+  w.showPanel(preview)
+  #expect(w.selected == preview)
+  #expect(w.tabSubject(tab) == .chat(chat))
+  #expect(w.current?.id == chat)
+  #expect(w.canPerform(.rename, on: tab))
+}
+
+@Test @MainActor func keyboardSizingRespectsSavedDockWidth() async throws {
+  let (app, state) = try await tabFixture()
+  let w = app.workspace
+  let chat = Pane.chat(state.chats[0].id)
+  let changes = Pane.dock(.changes, state.chats[0].id)
+  w.showPanel(changes, beside: chat)
+  app.main.setContentSize(NSSize(width: 1440, height: 900))
+  w.tabs.dockWidths["Changes"] = 420
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  let host = try #require(w.panes[changes])
+  let original = host.frame.width
+  w.sizePanes { $0.resizing(changes, by: 0.05) }
+  w.layoutSubtreeIfNeeded()
+  #expect(host.frame.width > original)
+}
+
+@Test @MainActor func splitMenuReplacesChangesWithFilesAtCapacity() throws {
+  let w = Workspace(WorkspacePictureServer(), Preferences(), Tabs(), live: false)
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  w.update(.init(projects: [project], chats: [
+    Chat(id: "trail", projectID: project.id, title: "Check route", status: .idle, updatedAt: .now),
+  ]))
+  w.layout()
+  w.chromeChangesCount = 2
+  w.layout()
+  #expect(!w.rightPanel.isHidden)
+  w.toggleWorkspaceSplit(.changes)
+  w.layout()
+  #expect(w.rightPanel.isHidden)
+  let changes = try #require(w.selected)
+  w.showPanel(.terminal("trail", "one"), down: true, beside: .chat("trail"))
+  w.showPanel(.terminal("trail", "two"), down: true, beside: .terminal("trail", "one"))
+  let layout = try #require(w.tabs.layout)
+  #expect(layout.leaves.count == 4)
+  let files = try #require(w.workspaceSplitMenu().item(withTitle: "Files"))
+  #expect(files.isEnabled)
+  #expect(NSApp.sendAction(try #require(files.action), to: files.target, from: files))
+  #expect(w.tabs.layout == layout.replacing(changes, with: .pane(.dock(.files, "trail"))))
+  #expect(w.workspaceSplitMenu().item(withTitle: "Files")?.state == .on)
+  #expect(w.workspaceSplitMenu().item(withTitle: "Changes")?.state == .off)
+  w.closePane(.dock(.files, "trail"))
+  w.showPanel(.terminal("trail", "three"))
+  #expect(w.workspaceSplitMenu().item(withTitle: "Files")?.isEnabled == false)
+  w.chromeChangesCount = 0
+  w.layout()
+  #expect(w.rightPanel.isHidden)
+  w.connected = false
+  #expect(w.workspaceSplitMenu().item(withTitle: "Files") == nil)
+}
+
+@Test @MainActor func dropOntoSavedChangesDockMatchesFinalFrame() throws {
+  let app = Application(server: WorkspacePictureServer(), live: false)
+  let workspace = app.workspace
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project], chats: [
+    Chat(id: "trail", projectID: project.id, title: "Check route", status: .idle, updatedAt: .now),
+    Chat(id: "notes", projectID: project.id, title: "Review notes", status: .idle, updatedAt: .now),
+  ]))
+  workspace.inspectChanges()
+  let dock = Pane.dock(.changes, "trail")
+  workspace.separate(try #require(workspace.tabs.active), dock)
+  let source = try #require(workspace.tabs.active)
+  workspace.open("trail")
+  workspace.tabs.dockWidths["Changes"] = 410
+  app.main.setContentSize(NSSize(width: 1440, height: 900))
+  workspace.layoutSubtreeIfNeeded()
+  let host = try #require(workspace.panes[.chat("trail")])
+  let drop = host.convert(NSPoint(x: host.bounds.width - 8, y: host.bounds.midY), to: nil)
+  workspace.beginDrag(tab: source, pane: nil, at: NSPoint(x: 200, y: 12))
+  workspace.trackDrag(at: drop)
+  let mark = workspace.dropHighlight.frame
+  #expect(!workspace.dropHighlight.isHidden)
+  workspace.endDrag(at: drop)
+  workspace.layoutSubtreeIfNeeded()
+  let moved = try #require(workspace.panes[dock])
+  #expect(moved.convert(moved.bounds, to: workspace) == mark)
+  #expect(abs(mark.width - 410) <= 1)
+}
+
+@Test @MainActor func terminalMaximizeUsesWholePanelAndKeepsItsGroup() throws {
+  let w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  w.newChat("trail-map")
+  let chat = try #require(w.selected)
+  let id = try #require(chat.chatID)
+  let a = Pane.terminal(id, "one"), b = Pane.terminal(id, "two")
+  w.showPanel(a, down: true)
+  for terminal in [a, b] {
+    if terminal == b { w.showPanel(b, beside: a) }
+    w.layout()
+    let dock = try #require(w.terminalDocks.values.first)
+    let toggle = try #require(dock.subviews.compactMap { $0 as? ActionButton }
+      .first { $0.toolTip == "Maximize panel" })
+    let height = try #require(w.panes[a]).frame.height
+    toggle.run?()
+    w.layout()
+    #expect(w.panes[chat]?.isHidden == true)
+    #expect(w.panes[a]?.frame.height ?? 0 > height)
+    #expect(w.panes[terminal]?.isHidden == false)
+    #expect(toggle.toolTip == "Restore panel size")
+    toggle.run?()
+    w.layout()
+    #expect(w.panes[chat]?.isHidden == false)
+    #expect(w.panes[a]?.frame.height == height)
+  }
+}
+
+@Test @MainActor func agentSelectionUsesProjectDefaultsAndRememberedOptions() throws {
+  let w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+  let remembered = FoxModel(instanceId: "codex-work", model: "codex-medium",
+    options: [.init("effort", .choice("high"))])
+  let projectDefault = FoxModel(instanceId: "codex-work", model: "codex-fast",
+    options: [.init("effort", .choice("low"))])
+  let first = Provider(status: "ready", instanceId: "codex", driver: "codex", displayName: "Codex",
+    models: [.init(slug: "codex-base", name: "Codex", capabilities: nil)])
+  let second = Provider(status: "ready", instanceId: "codex-work", driver: "codex", displayName: "Codex",
+    models: [.init(slug: remembered.model, name: "Codex Medium", capabilities: nil),
+      .init(slug: projectDefault.model, name: "Codex Fast", capabilities: nil)])
+  w.providers = [first, second]
+  let trail = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map", defaultModelSelection: projectDefault)
+  let notes = Project(id: "field-notes", name: "field-notes", path: "/sample/field-notes")
+  w.rememberTerminalLaunchModel(remembered)
+  #expect(w.terminalLaunchSelection(.codex, project: trail).1 == projectDefault)
+  #expect(w.terminalLaunchSelection(.codex, project: notes).1 == remembered)
+  let saved = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  #expect(saved.rememberedTerminalModels["codex-work"] == remembered)
+  let settings = try JSONDecoder().decode(WorkspaceLaunchSettings.self, from: Data("""
+    {"projectSettingsOverrides":{"trail-map":{"defaultModelSelection":null}}}
+    """.utf8))
+  w.launchSettings = settings
+  #expect(w.terminalLaunchSelection(.codex, project: trail).1 == remembered)
+}
+
+@Test @MainActor func stoppedAgentShowsRecoveryAndContextTargetsOwningChat() async throws {
+  let w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  w.update(.init(projects: [project], chats: [
+    Chat(id: "trail", projectID: project.id, title: "Check route", status: .idle, updatedAt: .now),
+  ]))
+  let model = FoxModel(instanceId: "codex", model: "codex-fast")
+  await w.launchWorkspaceTerminal(project, kind: "codex", agent: .codex, model: model)?.value
+  let pane = try #require(w.selected)
+  let owner = try #require(pane.chatID)
+  let agent = try #require(w.panes[pane]?.content as? TerminalView)
+  agent.onExit?(1)
+  let failure = try #require(w.tabs.terminalLaunchFailures[pane])
+  #expect(failure.stopped == true && failure.model == model)
+  let recovery = try #require(w.panes[pane]?.content as? TerminalLaunchPanel)
+  #expect(recovery.subviews.compactMap { ($0 as? ActionButton)?.title } == ["Try again", "Open a chat instead"])
+  w.openFailedTerminalAsChat(pane)
+  #expect(w.selected == .chat(owner) && w.focused?.draft.selection == model)
+
+  let shell = Pane.terminal("trail", "route")
+  w.showPanel(shell, down: true)
+  w.addTerminalContext("git status\r\nclean", lines: 4...5, from: shell)
+  #expect(w.focused?.id == "trail")
+  #expect(w.drafts[owner]?.files.isEmpty == true)
+  let chip = try #require(w.focused?.draft.files.first?.terminalContext)
+  let context = try #require(TerminalMessageContext([chip]))
+  #expect(chip.text == "git status\nclean")
+  #expect(chip.label.contains("lines 4-5"))
+  #expect(context.referencing(in: "Review").contains("t3-context://v1/terminal/"))
+  #expect(w.focused?.editor.string.isEmpty == true)
+}
+
+@Test @MainActor func standaloneTerminalPrefixOpensMenuSplitsAndCyclesTabs() async throws {
+  let server = FixtureServer(sample: true)
+  let app = Application(server: server, live: false)
+  let w = app.workspace
+  let project = Project(id: "field-notes", name: "field-notes", path: "/sample/field-notes")
+  w.update(.init(projects: [project]))
+  w.newChat(project.id)
+  let originalTab = try #require(w.tabs.active)
+  await w.launchWorkspaceTerminal(project, kind: "terminal", agent: nil, model: nil)?.value
+  let terminalTab = try #require(w.tabs.active)
+  let pane = try #require(w.selected)
+  let terminal = try #require(w.panes[pane]?.content as? TerminalView)
+  terminal.prefixAction?("c")
+  #expect(w.workspaceMenu != nil)
+  w.workspaceMenu?.dismiss()
+  terminal.prefixAction?("n")
+  #expect(w.tabs.active == originalTab)
+  w.selectTab(terminalTab)
+  terminal.prefixAction?("p")
+  #expect(w.tabs.active == originalTab)
+  w.selectTab(terminalTab)
+
+  await w.splitWorkspaceTerminal(source: pane, down: false)?.value
+  guard case .split(_, let down, _, let leading, _) = w.tabs.layout else {
+    Issue.record("Missing horizontal terminal split")
+    return
+  }
+  #expect(!down)
+  #expect(w.tabSubject(terminalTab) == pane)
+  await w.splitWorkspaceTerminal(source: try #require(w.selected), down: true)?.value
+  guard case .split(_, false, _, _, .split(_, let vertical, _, _, _)) = w.tabs.layout else {
+    Issue.record("Missing nested terminal split")
+    return
+  }
+  #expect(vertical)
+  #expect(leading == .pane(pane))
+}
+
+@Test @MainActor func workspaceToolbarShowsCurrentPlanAndPinnedSurface() throws {
+  let w = Workspace(WorkspacePictureServer(), Preferences(), Tabs(), live: false)
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  let chat = Chat(id: "trail", projectID: project.id, title: "Check route", status: .idle, updatedAt: .now)
+  w.update(.init(projects: [project], chats: [chat]))
+  w.layoutSubtreeIfNeeded()
+  let conversation = try #require(w.focused)
+  w.tabs.pinnedWorkspaceSurface = .files
+  let plan = ChatMessage(id: "plan", role: .assistant, text: "Check trail markers.",
+    createdAt: .now, proposedPlan: true)
+  conversation.acceptChatUpdate(.upsert(plan))
+  #expect(w.workspaceQuickActions == [.files, .plan])
+  w.layoutSubtreeIfNeeded()
+  let action = try #require(w.workspaceShortcuts[.plan])
+  #expect(!action.isHidden)
+  action.run?()
+  #expect(w.isWorkspaceSplitOpen(.plan))
+  let saved = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  #expect(saved.pinnedWorkspaceSurface == .files)
 }

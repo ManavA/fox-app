@@ -182,6 +182,19 @@ extension RemoteServer {
     try await updateSetupInstance(instanceId, driver: driver) { $0["enabled"] = .bool(true) }
   }
 
+  package func refreshWorkspaceProvider(_ instanceId: String, cwd: String) async throws -> [Provider] {
+    struct Result: Decodable, Sendable { let providers: [Provider] }
+    let result: Result = try await read("server.refreshProviders", ["instanceId": instanceId, "cwd": cwd])
+    return result.providers
+  }
+
+  package func addInstalledDeepSeek() async throws -> String {
+    struct Input: Encodable, Sendable { let installedOnly = true }
+    struct Result: Decodable, Sendable { let instanceId: String }
+    let result: Result = try await read("server.saveDsh", Input())
+    return result.instanceId
+  }
+
   package func configureSettingsProvider(_ instanceId: String, driver: String, enabled: Bool) async throws {
     try await updateSetupInstance(instanceId, driver: driver) { $0["enabled"] = .bool(enabled) }
   }

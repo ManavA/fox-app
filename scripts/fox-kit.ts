@@ -182,8 +182,12 @@ export const generate = Effect.gen(function* () {
       record(
         "Send",
         commandShape("message.dispatch"),
-        "type commandId threadId createdBy creationSource messageId text attachments dispatchMode freshContext manualContinuationOfRunId",
-        { attachments: "[Attachment]", dispatchMode: "[String: String]" },
+        "type commandId threadId createdBy creationSource messageId text attachments dispatchMode freshContext manualContinuationOfRunId context",
+        {
+          attachments: "[Attachment]",
+          dispatchMode: "[String: String]",
+          context: "TerminalMessageContext",
+        },
       ),
       record(
         "Answer",
@@ -206,11 +210,12 @@ export const generate = Effect.gen(function* () {
               (key) => !["createdAt", "updatedAt", "scripts"].includes(key),
             ) ?? [],
         },
-        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity scripts projectIcon",
+        "id title workspaceRoot createdAt updatedAt pinnedAt repositoryIdentity scripts projectIcon defaultModelSelection",
         {
           repositoryIdentity: "WireRepositoryIdentity",
           scripts: "[ComposerProjectScript]",
           projectIcon: "NamedChatGroup.Icon",
+          defaultModelSelection: "FoxModel",
         },
       ),
       record(
@@ -339,7 +344,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown steps reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
         {
           questions: "[WireQuestion]",
           status: "String",
@@ -355,6 +360,7 @@ export const generate = Effect.gen(function* () {
           failure: "JSONValue",
           retry: "WireProviderRetry",
           toolSource: "WireToolSource",
+          steps: "[PlanStep]",
           patterns: "[String]",
           attachments: "[Attachment]",
         },
@@ -362,7 +368,7 @@ export const generate = Effect.gen(function* () {
       record(
         "History",
         shapes.History,
-        "history label sequence sessionGeneration incremental exitCode status cols rows",
+        "history label sequence sessionGeneration incremental exitCode status cols rows pid supportsSubmit",
       ),
       record("Terminal", shapes.Terminal, "type snapshot sequence data exitCode cols rows", {
         snapshot: "WireHistory",

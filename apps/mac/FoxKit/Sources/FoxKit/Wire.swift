@@ -102,6 +102,7 @@ struct WireSend: Codable, Sendable {
   let dispatchMode: [String: String]
   let freshContext: Bool?
   let manualContinuationOfRunId: String?
+  let context: TerminalMessageContext?
 }
 
 struct WireAnswer: Codable, Sendable {
@@ -137,6 +138,7 @@ struct WireProject: Codable, Sendable {
   let repositoryIdentity: WireRepositoryIdentity?
   let scripts: [ComposerProjectScript]?
   let projectIcon: NamedChatGroup.Icon?
+  let defaultModelSelection: FoxModel?
 }
 
 struct WireLineage: Codable, Sendable {
@@ -342,6 +344,7 @@ struct WireItem: Codable, Sendable {
   let outputOmitted: Bool?
   let textOmitted: Bool?
   let markdown: String?
+  let steps: [PlanStep]?
   let reason: String?
   let deferredWork: WireDeferredWork?
   let failure: JSONValue?
@@ -375,6 +378,8 @@ struct WireHistory: Codable, Sendable {
   let status: String
   let cols: Int?
   let rows: Int?
+  let pid: Int?
+  let supportsSubmit: Bool?
 }
 
 struct WireTerminal: Codable, Sendable {

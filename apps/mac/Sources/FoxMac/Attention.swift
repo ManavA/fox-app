@@ -161,7 +161,7 @@ extension Preferences {
     let front = frontChat
     lastFrontChat = front
     let current = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
-    let muted = workspace.p.mutedChats ?? []
+    let muted = Set(chats.filter { workspace.isTabMuted(.chat($0.id)) }.map(\.id))
     let waiting = chats.filter { $0.id != front && $0.needsYou && !muted.contains($0.id) }
     setWaiting(waiting, showPanel: workspace.p.attentionPanelEnabled != false)
     if alertsPanel?.isVisible == true { alertsPanel?.refresh() }

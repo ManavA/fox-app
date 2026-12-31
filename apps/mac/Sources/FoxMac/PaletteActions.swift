@@ -198,13 +198,9 @@ extension Workspace {
     if let chat = contextChat {
       items.append(Command(group, "Change chat detail", icon: "text.alignleft",
         searchTerms: "brief normal everything activity") { [weak self] in self?.cycleChatDetail() })
-      let muted = p.mutedChats?.contains(chat.id) == true
+      let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
-        self?.changePaletteAppearance {
-          var mutedChats = $0.mutedChats ?? []
-          if muted { mutedChats.remove(chat.id) } else { mutedChats.insert(chat.id) }
-          $0.mutedChats = mutedChats
-        }
+        self?.toggleTabMute(.chat(chat.id))
       })
     }
     #if !FOX_STORE
@@ -341,7 +337,7 @@ extension Workspace {
     return actions
   }
 
-  private func changePaletteAppearance(_ change: (inout Preferences) -> Void) {
+  func changePaletteAppearance(_ change: (inout Preferences) -> Void) {
     let root = owner?.root
     let settings = root?.preferences?.contentView as? Settings ?? Settings(root?.workspace ?? self)
     settings.change(change)

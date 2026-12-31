@@ -7,7 +7,8 @@ struct Attachment: Codable, Sendable, Equatable {
   let name: String
   var text = ""
   var bytes: Data?
-  var data: Data { bytes ?? Data(text.utf8) }
+  var terminalContext: TerminalMessageContext.Record?
+  var data: Data { bytes ?? Data((terminalContext?.text ?? text).utf8) }
   enum PreviewKind { case image, audio, file }
   var previewKind: PreviewKind {
     if mime.hasPrefix("image/") { return .image }

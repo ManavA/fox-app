@@ -276,3 +276,43 @@ private let frames = #"""
     """#.utf8)
   #expect(cursor.apply(try decoder.decode(WireChat.self, from: event)) == .remove("command"))
 }
+
+
+@Test func terminalClosePayloadDeletesTheSessionsHistory() throws {
+  let ref = TerminalRef(chatID: "trail-map", terminalID: "route-check")
+  let data = try JSONEncoder().encode(TerminalCloseInput(ref))
+  let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+  #expect(fields["threadId"] as? String == ref.chatID)
+  #expect(fields["terminalId"] as? String == ref.terminalID)
+  #expect(fields["deleteHistory"] as? Bool == true)
+}
+
+@Test func taskListProjectionRetainsTheChecklist() throws {
+  let data = Data(#"""
+    {"id":"route-tasks","type":"todo_list","status":"completed","steps":[
+     {"id":"check","text":"Check trail-map labels","status":"completed"},
+     {"id":"review","text":"Review field-notes","status":"pending"}
+    ]}
+    """#.utf8)
+  let item = try JSONDecoder().decode(WireItem.self, from: data)
+  #expect(item.row?.planSteps?.map(\.status) == ["completed", "pending"])
+  #expect(item.row?.planSteps?.map(\.text) == ["Check trail-map labels", "Review field-notes"])
+}
+
+@Test func guardedTerminalMessageEncodesOneConditionalSubmit() throws {
+  let ref = TerminalRef(chatID: "trail-map", terminalID: "field-notes")
+  let target = TerminalMessageTarget(pid: 26, generation: "sample", foreground: true, foregroundPid: 52)
+  let message = try GuardedTerminalMessage(ref: ref, bytes: Data("line".utf8), submit: true, target: target)
+  let payload = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(message)) as? [String: Any])
+  #expect(payload["threadId"] as? String == "trail-map")
+  #expect(payload["terminalId"] as? String == "field-notes")
+  #expect(payload["expectedPid"] as? Int == 26)
+  #expect(payload["expectedSessionGeneration"] as? String == "sample")
+  #expect(payload["expectedForeground"] as? Bool == true)
+  #expect(payload["expectedForegroundPid"] as? Int == 52)
+  #expect(payload["submit"] as? Bool == true)
+  #expect(payload["data"] as? String == "line")
+  #expect(throws: FoxClientError.self) {
+    try GuardedTerminalMessage(ref: ref, bytes: Data(repeating: 65, count: 65_537), submit: true, target: target)
+  }
+}
