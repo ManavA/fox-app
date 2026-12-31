@@ -688,7 +688,7 @@ final class DraftFloatingMenu: Surface {
     case project, workspace, leading, trailing
   }
 
-  private let controller: NSViewController
+  let controller: NSViewController
   private(set) weak var anchor: NSView?
   private let placement: Placement
   private let style: Style
@@ -720,7 +720,7 @@ final class DraftFloatingMenu: Surface {
       guard let self, event.window === window else { return event }
       guard (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
       if event.keyCode == 53 {
-        dismiss?()
+        if let form = controller as? DraftNewProject { form.goBack() } else { dismiss?() }
         return nil
       }
       if (controller as? DraftProjectPicker)?.handleProjectShortcut(event) == true { return nil }

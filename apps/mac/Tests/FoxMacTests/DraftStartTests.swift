@@ -24,7 +24,8 @@ import Testing
   let start = chat.draftStart
   let quiet = row(chat).allSatisfy { $0.isHidden }
   #expect(quiet)
-  #expect(!start.isHidden && !start.open.isHidden && !start.scratch.isHidden && start.choose.isHidden)
+  #expect(!start.isHidden && !start.create.isHidden && !start.open.isHidden && !start.scratch.isHidden && start.choose.isHidden)
+  #expect(start.create.frame.midY == start.open.frame.midY && start.scratch.frame.minY > start.open.frame.maxY)
   #expect(abs(start.frame.midX - chat.bounds.midX) <= 1 && abs(start.frame.midY - chat.bounds.midY) <= 1)
   chat.draftLinkPort = .init(scratch: { "scratch" }, clone: { _ in throw CancellationError() },
     checkout: { _, _ in throw CancellationError() })
@@ -54,7 +55,7 @@ import Testing
   let (workspace, chat) = try stage([Project(id: "trail", name: "trail-map", path: "/sample/trail-map")])
   chat.draft.newChat?.projectID = nil
   chat.refresh()
-  #expect(!chat.draftStart.choose.isHidden && chat.draftStart.open.isHidden)
+  #expect(!chat.draftStart.choose.isHidden && chat.draftStart.open.isHidden && chat.draftStart.create.isHidden)
   chat.replaceComposerPrompt("Check the route")
   chat.refresh()
   #expect(chat.draftStart.isHidden && !chat.composer.isHidden)
@@ -65,7 +66,7 @@ import Testing
 
 @Test(arguments: [(280.0, 640.0), (420.0, 300.0), (900.0, 220.0)])
 @MainActor func theChoicesFitASmallWindow(_ width: Double, _ height: Double) throws {
-  let start = DraftStart(Style(Preferences()), open: {}, choose: {}, scratch: {})
+  let start = DraftStart(Style(Preferences()), create: {}, open: {}, choose: {}, scratch: {})
   start.show(projects: false, scratch: true, drops: true, enabled: true)
   let used = start.arrange(width: width - 32, room: height - 24)
   #expect(used <= height - 24)

@@ -157,7 +157,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   var isHero: Bool {
     draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
   }
-  lazy var draftStart: DraftStart = DraftStart(s, open: { [weak self] in self?.openDraftFolder() },
+  lazy var draftStart: DraftStart = DraftStart(s, create: { [weak self] in self?.showNewProject() },
+    open: { [weak self] in self?.openDraftFolder() },
     choose: { [weak self] in self?.showDraftProjects(anchor: self?.draftStart.choose) },
     scratch: { [weak self] in self?.startWithoutProject() })
   lazy var heroHeading = s.label("", 15, s.text, .regular)
@@ -171,6 +172,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     return button
   }()
   var draftFloatingMenu: DraftFloatingMenu?
+  var draftProjectPort: NewProjectPort?
+  var newProject = NewProjectDraft()
   var draftLinkPort: DraftLinkPort?
   var draftFeedback: DraftFeedback?
   var retryDraft: (() -> Void)?

@@ -869,7 +869,26 @@ extension Workspace {
     return project
   }
 
-  private func showProject(_ project: Project) {
+  func awaitProject(_ id: String, from remote: RemoteServer) async throws -> Project {
+    if let project = shell.projects.first(where: { $0.id == id }) { return project }
+    return try await withThrowingTaskGroup(of: Project.self) { group in
+      group.addTask {
+        for try await shell in remote.shell() {
+          if let project = shell.projects.first(where: { $0.id == id }) { return project }
+        }
+        throw FoxClientError.rejected("The project is unavailable.")
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(6))
+        throw FoxClientError.rejected("The project is unavailable.")
+      }
+      defer { group.cancelAll() }
+      guard let project = try await group.next() else { throw CancellationError() }
+      return project
+    }
+  }
+
+  func showProject(_ project: Project) {
     guard !shell.projects.contains(where: { $0.id == project.id }) else { return }
     var state = shell
     state.projects.append(project)
@@ -904,22 +923,8 @@ extension Workspace {
   private func projectActions(_ place: Place, remote: RemoteServer, chat: Conversation?) -> DraftProjectDialogActions {
     let own = place.id == chat.flatMap { ComputerID.computer($0.id) }
     let findProject: (String) async throws -> Project = { [weak self] id in
-      if let project = self?.shell.projects.first(where: { $0.id == id }) { return project }
-      return try await withThrowingTaskGroup(of: Project.self) { group in
-        group.addTask {
-          for try await shell in remote.shell() {
-            if let project = shell.projects.first(where: { $0.id == id }) { return project }
-          }
-          throw FoxClientError.rejected("The project is unavailable.")
-        }
-        group.addTask {
-          try await Task.sleep(for: .seconds(6))
-          throw FoxClientError.rejected("The project is unavailable.")
-        }
-        defer { group.cancelAll() }
-        guard let project = try await group.next() else { throw CancellationError() }
-        return project
-      }
+      guard let self else { throw CancellationError() }
+      return try await awaitProject(id, from: remote)
     }
     #if FOX_STORE
       let importWork: (() -> Void)? = nil

@@ -28964,6 +28964,62 @@
     "Open the folder of your project.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Öffne den Ordner deines Projekts."}},
       "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトのフォルダを開きます。"}}
+    } },
+    "New project": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Neues Projekt"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新規プロジェクト"}}
+    } },
+    "New project…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Neues Projekt…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新規プロジェクト…"}}
+    } },
+    "Change": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ändern"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "変更"}}
+    } },
+    "Creating…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wird erstellt…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "作成しています…"}}
+    } },
+    "Choose a folder…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ordner auswählen…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "フォルダを選択…"}}
+    } },
+    "in %@ on %@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "in %@ auf %@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@（%@）"}}
+    } },
+    "A name needs a letter or a number, and no slash.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ein Name braucht einen Buchstaben oder eine Zahl und keinen Schrägstrich."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "名前には文字か数字が必要です。スラッシュは使えません。"}}
+    } },
+    "This name is too long.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dieser Name ist zu lang."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "名前が長すぎます。"}}
+    } },
+    "Fox may not write in this folder.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox darf in diesen Ordner nicht schreiben."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox にはこのフォルダへの書き込み権限がありません。"}}
+    } },
+    "This folder does not exist.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diesen Ordner gibt es nicht."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このフォルダは存在しません。"}}
+    } },
+    "This computer cannot make projects.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dieser Computer kann keine Projekte erstellen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このコンピュータではプロジェクトを作成できません。"}}
+    } },
+    "Make a new project or open a folder. You can also drop one here.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erstelle ein Projekt oder öffne einen Ordner. Du kannst ihn auch hierher ziehen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新規プロジェクトを作成するか、フォルダを開きます。ここにドロップもできます。"}}
+    } },
+    "Make a new project or open a folder.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erstelle ein Projekt oder öffne einen Ordner."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新規プロジェクトを作成するか、フォルダを開きます。"}}
+    } },
+    "Couldn’t create the project.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Das Projekt konnte nicht erstellt werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを作成できませんでした。"}}
     } }
   },
   "version": "1.0"

@@ -35,7 +35,7 @@ import Testing
   var selected: String?
   let picker = DraftProjectPicker(Style(Preferences()), rows: projects, selected: "a",
     select: { selected = $0.id }, pin: { pinned.formSymmetricDifference([$0.id]); return pinned.contains($0.id) },
-    add: {}, scratch: nil)
+    create: { _ in }, open: {}, scratch: nil)
   picker.search("")
   #expect(picker.visibleRows.map(\.id) == ["a", "tools", "b"])
   #expect(picker.showComputers)
@@ -749,7 +749,7 @@ private enum StringOrBool: Decodable, Equatable {
       pinned: true, repositoryKey: "sample/trail-map"),
     .init(id: "notes", title: "field-notes", path: "/sample/field-notes", computer: "Sample Linux",
       pinned: false),
-  ], selected: "trail-here", select: { _ in }, pin: { _ in nil }, add: {}, scratch: nil)
+  ], selected: "trail-here", select: { _ in }, pin: { _ in nil }, create: { _ in }, open: {}, scratch: nil)
   picker.search("")
   #expect(picker.visibleRows.map(\.id) == ["trail-here", "notes"])
   #expect(picker.visibleRows.first?.pinned == true)
@@ -1251,7 +1251,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   ]
   var pinned = ""
   let picker = DraftProjectPicker(Style(Preferences()), rows: rows, selected: rows[0].id,
-    select: { _ in }, pin: { pinned = $0.id; return true }, add: {}, scratch: nil)
+    select: { _ in }, pin: { pinned = $0.id; return true }, create: { _ in }, open: {}, scratch: nil)
   picker.search("")
   let text = NSTextView()
   _ = picker.control(picker.query, textView: text, doCommandBy: #selector(NSResponder.moveDown(_:)))

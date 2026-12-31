@@ -164,7 +164,10 @@ extension Workspace {
     do {
       let project = try await registerFolder(path, on: ComputerID.computer(chat.id), server: server)
       guard chat.draft.newChat == original, !chat.draft.sending else { return }
+      let model = chat.draft.selection
       chat.setDraftFolder(project.path)
+      chat.draft.selection = model
+      chat.refresh()
     } catch {
       chat.showDraftFailure(.failed(error.localizedDescription)) { [weak self, weak chat] in
         guard let self, let chat else { return }
@@ -462,9 +465,11 @@ extension Conversation {
           }
         }
         return !row.pinned
-      }, add: { [weak self] in
+      }, create: { [weak self] name in
+        self?.showNewProject(named: name.isEmpty ? nil : name, backToMenu: true)
+      }, open: { [weak self] in
         self?.closeDraftFloatingMenu()
-        self?.openDraftProjectDialog()
+        self?.openDraftFolder()
       }, scratch: place.scratchRoot == nil ? nil : { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.startWithoutProject()
