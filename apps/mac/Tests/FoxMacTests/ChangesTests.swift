@@ -100,7 +100,7 @@
         #expect(workspace.tabs.layout?.leaves.contains(dock) == true)
         #expect(workspace.selected == dock)
         let host = try #require(workspace.panes[dock])
-        #expect(host.frame.maxX == workspace.canvas.bounds.maxX)
+        #expect(host.frame.maxX == workspace.canvas.bounds.maxX - PaneView.gap)
         if let pictureFolder {
           let folder = URL(filePath: pictureFolder)
           try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

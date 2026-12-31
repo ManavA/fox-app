@@ -54,7 +54,8 @@ import FoxKit
     let progress = FirstRunProgress(.standard)
     if upgraded && !progress.hasRecord { progress.finish() }
     guard !progress.isComplete else { return }
-    if progress.hasRecord { showFirstRun(progress: progress) }
+    if progress.isPaused { offerPausedSetup() }
+    else if progress.hasRecord { showFirstRun(progress: progress) }
     else if workspace.hasShell && !workspace.shell.stale {
       openFirstRunIfFresh(progress, shell: workspace.shell)
     } else {
@@ -64,17 +65,26 @@ import FoxKit
   private func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
     pendingFirstRun = nil
     if progress.shouldOpen(for: shell) {
-      progress.move(to: .look)
+      progress.move(to: .welcome)
       showFirstRun(progress: progress)
     } else {
       progress.finish()
     }
   }
+  private func offerPausedSetup() {
+    workspace.reportConnection(NativeStrings.text("Setup is not finished."), actions: [
+      (NativeStrings.text("Continue setup"), { [weak self] in
+        self?.workspace.reportConnection("")
+        self?.showFirstRun()
+      }),
+    ])
+  }
   func showFirstRun(progress: FirstRunProgress? = nil) {
     pendingFirstRun = nil
     if firstRun != nil { main.makeKeyAndOrderFront(nil); return }
     let state = progress ?? FirstRunProgress(.standard)
-    if progress == nil { state.project = nil; state.move(to: .look) }
+    if progress == nil, !state.isPaused { state.project = nil; state.move(to: .welcome) }
+    state.move(to: state.step)
     preferences?.close()
     let page = FirstRunPage(self, progress: state)
     firstRun = page
@@ -136,7 +146,27 @@ import FoxKit
     let snapshots = NativeSnapshots()
     var localSetup: EngineSetup?
     var backgroundServiceRunning: (() -> Bool)?
+    var mayStopHost: (() -> Bool)?
+    var quitEverything: (() -> Void)?
+    var shellArrived: (() -> Void)?
+    var crashNote: CrashNote?
     private var hasTerminalList = false
+
+    var quitWork: QuitWork {
+      QuitWork(chats: workspace.ownShell.chats, terminals: homeTerminals,
+        known: workspace.connected && workspace.hasShell && !workspace.ownShell.stale && hasTerminalList,
+        controlsComputer: localSetup?.hasComputerChannel == true)
+    }
+
+    /// The question comes next, so the shortcut need not be held first.
+    var quitAsks: Bool {
+      QuitStep.next(workspace.p.quitAction ?? .ask, mayStop: mayStopHost?() == true, everything: false, work: quitWork) == .ask
+    }
+
+    func rememberQuit(_ choice: QuitAction) {
+      for app in [root] + root.children { app.workspace.p.quitAction = choice }
+      root.saveDevicePreferences()
+    }
     var persistImportedDrafts: (() -> Void)?
     var updateStarted: (() -> Void)?
     var canRestartForUpdate: Bool {
@@ -177,6 +207,13 @@ import FoxKit
       let update = workspace.updater?.state
       if case .ready = update { workspace.readyUpdate = true }
       else { workspace.readyUpdate = false }
+      if let updater = workspace.updater {
+        workspace.updateRow.explain(updater.text, counting: updater.countdown != nil)
+        workspace.updateRow.choices = { [weak self, weak updater] in
+          guard let self, let updater else { return NSMenu() }
+          return updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }
+        }
+      }
       if let settings = preferences?.contentView as? Settings, settings.page == .about {
         settings.render()
       }
@@ -449,6 +486,8 @@ import FoxKit
               if !shell.stale {
                 updateStarted?()
                 updateStarted = nil
+                shellArrived?()
+                shellArrived = nil
               }
             #endif
             if !shell.stale, !shelfFilled {
@@ -718,61 +757,6 @@ import FoxKit
     if command.title == "Confirm Terminal Close" { item.state = workspace.confirmsTerminalClose ? .on : .off }
     if command.title == "Confirm Terminal Paste" { item.state = workspace.confirmsTerminalPaste ? .on : .off }
   }
-  func installMenus() {
-    #if !FOX_STORE
-      root.snapshots.configure(root)
-    #endif
-    let bar = AppMenu()
-    bar.allowsBareKeys = { [weak self] in self?.allowsBareMenuKeys ?? true }
-    func menu(_ title: String) -> NSMenu {
-      let displayedTitle = NativeStrings.text(title)
-      let m = NSMenu(title: displayedTitle)
-      m.delegate = self
-      bar.addItem(withTitle: displayedTitle, action: nil, keyEquivalent: "").submenu = m
-      for (index, c) in workspace.commands.enumerated() where c.group == title {
-        let item = m.addItem(
-          withTitle: NativeStrings.text(c.title), action: #selector(command(_:)), keyEquivalent: c.menuKey)
-        item.keyEquivalentModifierMask = c.flags
-        item.target = self
-        item.tag = index
-        if c.title == "Confirm Terminal Close" { item.state = workspace.confirmsTerminalClose ? .on : .off }
-        if c.title == "Confirm Terminal Paste" { item.state = workspace.confirmsTerminalPaste ? .on : .off }
-      }
-      return m
-    }
-    let app = menu(clientName)
-    let services = NSMenu(title: "Services")
-    app.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services
-    NSApp.servicesMenu = services
-    app.addItem(.separator())
-    app.addItem(
-      withTitle: "Hide \(clientName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"
-    )
-    app.addItem(
-      withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)),
-      keyEquivalent: "q")
-    _ = menu("File")
-    let edit = menu("Edit")
-    for (title, key, action) in [
-      ("Undo", "z", "undo:"), ("Redo", "Z", "redo:"), ("Cut", "x", "cut:"), ("Copy", "c", "copy:"),
-      ("Paste", "v", "paste:"), ("Select All", "a", "selectAll:"),
-    ] {
-      edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
-    }
-    for group in ["View", "Chat", "Tab", "Pane", "Terminal"] { _ = menu(group) }
-    let windows = menu("Window")
-    windows.addItem(
-      withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
-      keyEquivalent: "f"
-    ).keyEquivalentModifierMask = [.command, .control]
-    windows.addItem(
-      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-    windows.addItem(
-      withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-    NSApp.helpMenu = menu("Help")
-    NSApp.windowsMenu = windows
-    NSApp.mainMenu = bar
-  }
   func catalog() -> [Command] {
     var items = [Command]()
     func add(
@@ -795,7 +779,7 @@ import FoxKit
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
     add("Pane", "Move Pane to New Tab", "t", [.control, .option, .command]) { _, w in
-      if let tab = w.tabs.active { w.separate(tab, w.selected) }
+      if let pane = w.selected { w.movePaneToOwnTab(pane) }
     }
     add("Pane", "Move Pane to New Window") { a, w in
       if let tab = w.tabs.active { a.detach(tab, w.selected) }
@@ -837,6 +821,16 @@ import FoxKit
     #endif
     add("View", "Usage") { _, w in w.openUsage() }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
+    add(clientName, "About \(clientName)") { a, _ in a.root.openSettings(.about) }
+    #if !FOX_STORE
+      add(clientName, "Check for Updates…") { a, w in
+        a.root.openSettings(.about)
+        if let updater = a.root.workspace.updater, ![.checking, .downloading, .installing].contains(updater.state) {
+          updater.retry()
+        }
+      }
+    #endif
+    add("Help", "Keyboard shortcuts", "/") { a, _ in a.openKeyboardHelp() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
     #if FOX_STORE
@@ -890,9 +884,7 @@ import FoxKit
     }
     add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
     add("Chat", "Start triage") { _, w in w.startTriageDraft() }
-    add("File", "New Chat…", "n") { _, w in
-      if w.hasSeveralComputers { w.askWhereToRun() } else { w.newChat() }
-    }
+    add("File", "New Chat…", "n") { _, w in w.startNewChat() }
     #if !FOX_STORE
       if !root.workspace.recoveredDrafts.isEmpty {
         add("File", "Recovered Drafts…") { app, _ in app.root.showRecoveredDrafts() }
@@ -923,7 +915,7 @@ import FoxKit
     add("Chat", "Restore Last Archived Chat") { _, w in w.restoreLast() }
     add("Pane", "Codex Terminal") { _, w in w.addTerminal(agent: .codex) }
     add("Pane", "Claude Code Terminal") { _, w in w.addTerminal(agent: .claude) }
-    if workspace.usesWorkspaceTabs { add("File", "New Tab", "t") { _, w in w.newChat() } }
+    if workspace.usesWorkspaceTabs { add("File", "New Tab", "t") { _, w in w.startNewChat() } }
     add("File", workspace.usesWorkspaceTabs ? "Close Tab" : "Close", "w") { a, w in
       if NSApp.currentEvent?.isKeyRepeat == true { return }
       if let key = NSApp.keyWindow, key !== a.main {
@@ -941,13 +933,14 @@ import FoxKit
       } else if !w.usesWorkspaceTabs {
         a.main.close()
       } else if let zoom = w.effectiveZoom {
-        w.toggleZoom(zoom)
+        if w.leaves.count > 1, zoom.terminalRef != nil || zoom.dockSurface != nil { w.requestPaneClose(zoom) }
+        else { w.toggleZoom(zoom) }
       } else if w.leaves.count > 1, let key = w.selected,
         key.terminalRef != nil || key.dockSurface != nil
       {
         w.requestPaneClose(key)
       } else if let id = w.tabs.active {
-        w.close(id)
+        w.closeTab(endingTerminal: id)
       } else {
         a.main.close()
       }
@@ -1026,12 +1019,7 @@ import FoxKit
       w.tabs.sideWidth = max(195, w.tabs.sideWidth - 20)
       w.needsLayout = true
     }
-    add("Chat", "Next Chat Needing Attention", ";") { _, w in
-      if let next = w.shell.chats.first(where: { $0.status == .needsYou && $0.id != w.current?.id })
-      {
-        w.open(next.id)
-      }
-    }
+    add("Chat", "Next Chat Needing Attention", ";") { _, w in w.openNextAttention() }
     for n in 1...9 {
       add("Tab", "Select Tab \(n)", String(n)) { _, w in
         w.selectTabNumber(n)
@@ -1131,6 +1119,7 @@ import FoxKit
         w.arrangePanes(side.splitting(.pane(pane), beside: rest))
       }
     }
+    add("Pane", "Undo Pane Move") { _, w in w.undoMove() }
     add("Pane", "Equalize Pane Sizes", "=", [.control, .option, .command]) { _, w in
       w.sizePanes { $0.equalized() }
     }

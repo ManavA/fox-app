@@ -78,7 +78,7 @@ extension Style {
   enum Kind { case primary, second, plain }
 
   private let style: Style
-  private let kind: Kind
+  let kind: Kind
   private let arrow: NSImage?
   private let side: CGFloat
   private var feel = (hover: false, press: false)
@@ -134,7 +134,7 @@ extension Style {
 
   override var intrinsicContentSize: NSSize {
     let extra = arrow.map { $0.size.width + 8 } ?? 0
-    let edge: CGFloat = kind == .plain ? 6 : side < Self.height ? 11 : 15
+    let edge: CGFloat = kind == .plain ? 6 : side < Self.height ? 12 : 15
     return NSSize(width: ceil(words.size().width + extra) + edge * 2, height: side)
   }
 
@@ -327,6 +327,12 @@ enum SoftHue: CaseIterable {
       [(SoftTile(symbol, hue, style: style), .init(x: 0, y: 0, width: 72, height: 72))])
   }
 
+  /// The fox in the tile of the app, with a green check.
+  static func app(_ side: CGFloat, style: Style) -> SoftPicture {
+    let view = SoftAppTile(foxImage(side * 0.78, style: style), side: side, style: style)
+    return SoftPicture(NSSize(width: side + 12, height: side + 8), [(view, .init(x: 0, y: 0, width: side + 12, height: side + 8))])
+  }
+
   /// The first tile lies in front.
   static func tiles(
     _ front: (String, SoftHue), _ back: (String, SoftHue), style: Style
@@ -371,6 +377,45 @@ enum SoftHue: CaseIterable {
       source.draw(in: rect, from: .zero, operation: .destinationIn, fraction: 1)
       return true
     }
+  }
+}
+
+@MainActor private final class SoftAppTile: Surface {
+  private let fox: NSImage
+  private let side: CGFloat
+  private let style: Style
+
+  init(_ fox: NSImage, side: CGFloat, style: Style) {
+    self.fox = fox
+    self.side = side
+    self.style = style
+    super.init(frame: .zero)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let tile = NSRect(x: 6, y: 0, width: side, height: side)
+    func rounded(_ rect: NSRect, _ radius: CGFloat) -> NSBezierPath {
+      NSBezierPath(roundedRect: rect, xRadius: style.corner(radius), yRadius: style.corner(radius))
+    }
+    let shape = rounded(tile, side * 0.225)
+    NSGradient(starting: NSColor(rgb: 0x2a2b38), ending: NSColor(rgb: 0x11121b))?.draw(in: shape, angle: 90)
+    NSColor.white.withAlphaComponent(0.16).setStroke()
+    rounded(tile.insetBy(dx: 0.5, dy: 0.5), side * 0.225 - 0.5).stroke()
+    let part = side * 0.78
+    fox.draw(in: NSRect(x: tile.midX - part / 2, y: tile.midY - part / 2, width: part, height: part),
+      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    let badge = NSRect(x: tile.maxX - 26, y: tile.maxY - 26, width: 32, height: 32)
+    style.canvas.setFill()
+    rounded(badge.insetBy(dx: -3, dy: -3), 19).fill()
+    (style.terminal ? style.accent : NSColor(rgb: 0x2fae62)).setFill()
+    rounded(badge, 16).fill()
+    guard let check = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 15, weight: .bold)) else { return }
+    check.softInk(style.terminal ? style.onAccent : .white).draw(in: NSRect(x: badge.midX - check.size.width / 2,
+      y: badge.midY - check.size.height / 2, width: check.size.width, height: check.size.height),
+      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
   }
 }
 

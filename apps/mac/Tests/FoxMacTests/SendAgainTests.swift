@@ -63,25 +63,6 @@ import Testing
     #expect(lookViews(view).contains { !$0.isHiddenOrHasHiddenAncestor && ($0 as? NSTextField)?.stringValue == "Explain the map" })
   }
 
-  @Test func aRaceIsChosenInAnExistingChatToo() throws {
-    let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 800),
-      styleMask: [.titled], backing: .buffered, defer: false)
-    window.isReleasedWhenClosed = false
-    defer { window.close() }
-    let workspace = try LookFixture.workspace(window, Preferences())
-    workspace.permissions = ["orchestration:operate", "source-control:write"]
-    let chat = try #require(workspace.focused)
-    #expect(chat.draft.newChat == nil)
-    chat.working = false
-    #expect(chat.canConfigureDraftRace, "\(chat.online) \(chat.working) \(chat.place.permissions)")
-    chat.draft.raceAgents = [.init(instanceId: "codex", model: "one"), .init(instanceId: "codex", model: "two")]
-    chat.refresh()
-    chat.needsLayout = true
-    chat.layoutSubtreeIfNeeded()
-    #expect(chat.draftRaceSummary.stringValue == "Race: one, two")
-    #expect(chat.composerToolsMenu().items.first?.title == "Race this task (2)")
-  }
-
   @Test func chosenModelsStandOnTopAndTheFilterTakesWords() {
     let models = ["Alpha One", "Beta Two", "Beta Three"].map {
       Provider.Model(slug: $0.lowercased().replacingOccurrences(of: " ", with: "-"), name: $0, capabilities: nil)

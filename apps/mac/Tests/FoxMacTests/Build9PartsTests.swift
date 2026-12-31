@@ -334,7 +334,7 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
     #expect(fixture.texts.contains("Loading…"))
     let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Highlight terminal input" })
     let status = try #require(title.superview?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Loading…" })
-    #expect(status.frame.minY >= title.frame.maxY + 4)
+    #expect(status.frame.minY >= title.frame.maxY + 2)
     let blink = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Blink" })
     let word = ("Blink" as NSString).size(withAttributes: [.font: try #require(blink.font)]).width
     for name in ["Project", "Computer"] {
@@ -363,4 +363,17 @@ extension ProjectSettingsTestHost: AppearanceTerminalHost {
     return .defaults
   }
   func updateAppearanceTerminalSettings(_ patch: AppearanceTerminalSettings) async throws -> AppearanceTerminalSettings { patch }
+}
+
+@Test @MainActor func aChatThatStopsWorkingRefreshesItsChanges() {
+  func chat(_ id: String, _ status: ChatStatus) -> Chat {
+    Chat(id: id, projectID: "p", title: id, status: status, updatedAt: .now)
+  }
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "p", name: "invoices", path: "/sample/invoices")
+  workspace.update(ShellState(projects: [project], chats: [chat("a", .working), chat("b", .working), chat("c", .idle)]))
+  let next = ShellState(projects: [project], chats: [chat("a", .idle), chat("b", .working), chat("c", .idle)])
+  #expect(workspace.endedTurns(in: next) == ["a"])
+  workspace.update(next)
+  #expect(workspace.endedTurns(in: next) == [])
 }

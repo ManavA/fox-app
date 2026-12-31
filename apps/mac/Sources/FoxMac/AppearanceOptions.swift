@@ -105,8 +105,30 @@ extension Settings {
         preferences.customThemes = themes
       }
     }
+    appearanceTerminalCursor(rows, p)
+    appearanceToggle(rows, "Compact tool steps", "Show the agent's steps in chats like its own terminal, with live output. Finished commands fold into one line.",
+      \.terminalLook, default: true, resettable: false)
+    showAppearanceTerminalHostRows(rows)
+    showQuickTerminalSetting(rows)
+    rows.advanced("Terminal Advanced", open: appearanceTerminalAdvanced) { [weak self] in self?.appearanceTerminalAdvanced = $0 }
     appearanceToggle(rows, "Readable terminal colors", "Changes the colors of imported themes that are hard to read. Fox's own themes are always readable.",
       \.terminalReadableColors, default: false, resettable: false)
+    appearanceToggle(rows, "Cursor trail", "The terminal cursor leaves a short trail when it jumps.",
+      \.terminalCursorTrail, default: false)
+    appearanceToggle(rows, "Smooth scrolling", "Scroll terminal history in small steps with a mouse wheel.",
+      \.terminalSmoothScroll, default: false)
+    appearanceToggle(rows, "Light over copied text", "A band of light passes once over terminal text you copy.",
+      \.terminalCopyFlash, default: true)
+    appearanceToggle(rows, "Paste confirmation", "Ask before pasting text with line breaks or control characters, unless the program takes a paste as one block.",
+      \.confirmTerminalPaste, default: true)
+    appearanceToggle(rows, "Terminal close confirmation", "Ask before closing a terminal while a program runs in it.",
+      \.confirmTerminalClose, default: true)
+    appearanceChoice(rows, "Option as Alt", "Use Option for Alt shortcuts in terminal programs. That key then no longer types characters such as å.",
+      \.terminalOptionAsAlt, default: p.optionMeta == true ? "both" : "off",
+      options: [("off", "Neither"), ("left", "Left Option"), ("right", "Right Option"), ("both", "Both")])
+  }
+
+  private func appearanceTerminalCursor(_ rows: SettingsRows, _ p: Preferences) {
     let shape = p.terminalCursorStyle ?? "block"
     let blink = p.terminalCursorBlink != false
     rows.item("Terminal cursor", "Its shape until a program picks its own.", controls: [
@@ -119,23 +141,6 @@ extension Settings {
       $0.terminalCursorStyle = "block"
       $0.terminalCursorBlink = true
     })
-    appearanceToggle(rows, "Cursor trail", "The terminal cursor leaves a short trail when it jumps.",
-      \.terminalCursorTrail, default: false)
-    appearanceToggle(rows, "Smooth scrolling", "Scroll terminal history in small steps with a mouse wheel.",
-      \.terminalSmoothScroll, default: false)
-    appearanceToggle(rows, "Light over copied text", "A band of light passes once over terminal text you copy.",
-      \.terminalCopyFlash, default: true)
-    appearanceToggle(rows, "Compact tool steps", "Show the agent's steps in chats like its own terminal, with live output. Finished commands fold into one line.",
-      \.terminalLook, default: true, resettable: false)
-    showAppearanceTerminalHostRows(rows)
-    appearanceToggle(rows, "Paste confirmation", "Ask before pasting text with line breaks or control characters, unless the program takes a paste as one block.",
-      \.confirmTerminalPaste, default: true)
-    appearanceToggle(rows, "Terminal close confirmation", "Ask before closing a terminal while a program runs in it.",
-      \.confirmTerminalClose, default: true)
-    appearanceChoice(rows, "Option as Alt", "Use Option for Alt shortcuts in terminal programs. That key then no longer types characters such as å.",
-      \.terminalOptionAsAlt, default: p.optionMeta == true ? "both" : "off",
-      options: [("off", "Neither"), ("left", "Left Option"), ("right", "Right Option"), ("both", "Both")])
-    showQuickTerminalSetting(rows)
   }
 
   private func appearancePromptPreview() -> AppearanceSample {
@@ -226,19 +231,11 @@ extension Settings {
   }
 
   private func appearanceFold(_ rows: SettingsRows, title: String, open: Bool, toggle: @escaping () -> Void) {
-    let button = workspace.s.button("Advanced", open ? "chevron.down" : "chevron.right") { [weak self] in
+    let fold = SettingsFold("Advanced", label: title, open: open, style: workspace.s) { [weak self] in
       toggle()
       self?.redrawAppearance()
     }
-    button.imagePosition = .imageLeading
-    button.contentTintColor = workspace.s.muted
-    button.attributedTitle = NSAttributedString(string: "Advanced", attributes: [
-      .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: workspace.s.muted,
-    ])
-    button.alignment = .left
-    button.setAccessibilityLabel(title)
-    button.setAccessibilityValue(open ? "Expanded" : "Collapsed")
-    rows.block(button, height: 28, target: title)
+    rows.block(fold, height: SettingsFold.height, target: title)
   }
 
   private func appearanceFont(
@@ -312,8 +309,8 @@ final class AppearanceSlider: Surface {
       maxValue: Double(range.upperBound), target: nil, action: nil)
     let track = AppearanceSliderCell()
     track.ink = style.settingsControlAccent
-    track.background = style.panel
-    track.rail = style.panel.mixed(toward: style.text, amount: 0.19)
+    track.background = .white
+    track.rail = style.canvas.mixed(toward: style.text, amount: 0.2)
     slider.cell = track
     slider.minValue = Double(range.lowerBound)
     slider.maxValue = Double(range.upperBound)
@@ -321,9 +318,9 @@ final class AppearanceSlider: Surface {
     slider.controlSize = .small
     slider.isContinuous = true
     slider.setAccessibilityLabel(name)
-    output = style.label("\(value)\(unit)", -3, style.text, .medium)
-    output.alignment = .center
-    output.paint(style.canvas, style.corner(5))
+    output = style.label("\(value)\(unit)", -3, style.muted)
+    output.alignment = .right
+    output.paint(.clear)
     self.step = step
     self.unit = unit
     self.save = save
@@ -337,12 +334,13 @@ final class AppearanceSlider: Surface {
     addSubview(slider)
   }
 
-  override var intrinsicContentSize: NSSize { NSSize(width: 202, height: 28) }
+  override var intrinsicContentSize: NSSize { NSSize(width: 190, height: 26) }
 
   override func layout() {
     super.layout()
-    put(output, 0, 3, 53, 22)
-    put(slider, 63, 0, max(0, bounds.width - 63), 28)
+    let height = ceil(output.intrinsicContentSize.height)
+    put(output, 0, floor((bounds.height - height) / 2), 44, height)
+    put(slider, 54, 0, max(0, bounds.width - 54), bounds.height)
   }
 
   private var steppedValue: Int {
@@ -393,22 +391,22 @@ private final class AppearanceSliderCell: NSSliderCell {
   var background = NSColor.controlBackgroundColor
 
   override func drawBar(inside rect: NSRect, flipped: Bool) {
-    let bounds = NSRect(x: rect.minX, y: rect.midY - 2.5, width: rect.width, height: 5)
+    let bounds = NSRect(x: rect.minX, y: rect.midY - 2, width: rect.width, height: 4)
     rail.setFill()
-    NSBezierPath(roundedRect: bounds, xRadius: 2.5, yRadius: 2.5).fill()
+    NSBezierPath(roundedRect: bounds, xRadius: 2, yRadius: 2).fill()
     let ratio = max(0, min(1, (doubleValue - minValue) / max(1, maxValue - minValue)))
     ink.setFill()
     NSBezierPath(roundedRect: NSRect(x: bounds.minX, y: bounds.minY,
-      width: bounds.width * ratio, height: bounds.height), xRadius: 2.5, yRadius: 2.5).fill()
+      width: bounds.width * ratio, height: bounds.height), xRadius: 2, yRadius: 2).fill()
   }
 
   override func drawKnob(_ knobRect: NSRect) {
-    let ring = NSBezierPath(ovalIn: NSRect(x: knobRect.midX - 6, y: knobRect.midY - 6,
-      width: 12, height: 12))
+    let ring = NSBezierPath(ovalIn: NSRect(x: knobRect.midX - 7.5, y: knobRect.midY - 7.5,
+      width: 15, height: 15))
     background.setFill()
     ring.fill()
-    ink.setStroke()
-    ring.lineWidth = 1.75
+    NSColor.black.withAlphaComponent(0.28).setStroke()
+    ring.lineWidth = 0.5
     ring.stroke()
   }
 }

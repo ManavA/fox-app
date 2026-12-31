@@ -292,7 +292,7 @@ import Testing
       let alternate = FoxModel(instanceId: model.instanceId, model: "todo-list")
       try await server.raceChat(
         thread, task: "Compare two approaches to a clamp function.",
-        agents: [model, alternate].map { DraftRaceAgent(instanceId: $0.instanceId, model: $0.model) }, attachments: [])
+        agents: [model, alternate], attachments: [])
       let groups = try await server.workGroups()
       let race = try #require(groups.swarms.first { $0.leadThreadId == thread })
       #expect(race.race != nil)

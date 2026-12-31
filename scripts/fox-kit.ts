@@ -241,8 +241,11 @@ export const generate = Effect.gen(function* () {
               (k) => !["modelSelection", "createdAt", "settledAt"].includes(k),
             ) ?? [],
         },
-        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt",
+        "id projectId title status updatedAt lineage pendingRuntimeRequest worktreePath branch linkedPullRequest pullRequests branchPullRequest issues modelSelection activeRunId lastVisitedAt snoozedUntil settledOverride latestRunId latestRunCompletedAt latestUserAuthoredMessageAt latestUserMessageAt latestRunQuiet lastResultAt group snoozedAt archivedAt pendingBackgroundTasks pinnedAt pinOrderKey activeOrderKey settledAt unsettledAt createdAt lastErrorClass usageLimitResetAt limitRecovery handoff pendingGuestMessageCount",
         {
+          lastErrorClass: "String",
+          limitRecovery: "LimitRecovery",
+          handoff: "ChatHandoff",
           modelSelection: "FoxModel",
           lineage: "WireLineage",
           pendingRuntimeRequest: "WirePending",

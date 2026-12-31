@@ -42,57 +42,77 @@ extension Workspace {
     }
   }
 
-  func continueSidebarChat(_ chat: Chat, via remote: RemoteServer) {
+  func continueSidebarChat(_ chat: Chat, via remote: RemoteServer, preferring computer: String? = nil) {
     guard window != nil else { return }
     report("Asking linked computers…")
     runSidebarRequest {
       let options = try await remote.sidebarMachines(for: chat.id)
       self.report("")
       guard let window = self.window else { return }
-      let alert = NSAlert()
-      alert.messageText = "Continue on another computer"
-      alert.informativeText = "The chat moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only."
-      let machines = options.filter { $0.reason == nil || $0.projectSelectionRequired == true }
-      guard !machines.isEmpty else {
-        alert.informativeText = options.isEmpty ? "This computer has no linked computers." : options.compactMap(\.reason).joined(separator: "\n")
-        alert.addButton(withTitle: "Link one in Settings")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] result in
-          if result == .alertFirstButtonReturn { self?.owner?.root.openSettings(.access) }
+      self.moveChatDialog(options, preferring: computer) { [weak self] machine, project in
+        self?.runSidebarRequest {
+          try await remote.handOffSidebarChat(chat.id, to: machine.environmentId, project: project)
         }
-        return
-      }
-      let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
-      picker.addItems(withTitles: machines.map(\.label))
-      alert.accessoryView = picker
-      alert.addButton(withTitle: "Move chat")
-      alert.addButton(withTitle: "Cancel")
-      alert.beginSheetModal(for: window) { [weak self] result in
-        guard result == .alertFirstButtonReturn, machines.indices.contains(picker.indexOfSelectedItem) else { return }
-        self?.chooseSidebarHandoffProject(chat, machine: machines[picker.indexOfSelectedItem], via: remote)
-      }
+      }.present(on: window)
     }
   }
 
-  private func chooseSidebarHandoffProject(_ chat: Chat, machine: SidebarMachine, via remote: RemoteServer) {
-    func move(_ project: String?) {
-      runSidebarRequest { try await remote.handOffSidebarChat(chat.id, to: machine.environmentId, project: project) }
+  func moveChatDialog(_ options: [SidebarMachine], preferring computer: String? = nil,
+    move: @escaping (SidebarMachine, String?) -> Void) -> GeneralDialog {
+    let dialog = GeneralDialog(s, language: p.language)
+    let machines = options.filter { $0.reason == nil || $0.projectChoices?.isEmpty == false }
+    guard var machine = machines.first(where: { $0.environmentId == computer }) ?? machines.first else {
+      dialog.note("Continue on another computer", heading: true)
+      let reasons = options.compactMap(\.reason)
+      dialog.note(reasons.isEmpty ? "This computer has no linked computers." : reasons.joined(separator: "\n"))
+      dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }.keyEquivalent = "\u{1b}"
+      dialog.button("Link one in Settings", primary: true, footer: true) { [weak self, weak dialog] in
+        dialog?.close()
+        self?.owner?.root.openSettings(.computers)
+      }
+      return dialog
     }
-    guard machine.projectSelectionRequired == true else { move(nil); return }
-    guard let window else { return }
-    let choices = machine.projectChoices ?? []
-    let alert = NSAlert()
-    alert.messageText = "Move to " + machine.label
-    alert.informativeText = choices.isEmpty ? machine.reason ?? "No projects are available." : "Choose the project on the other computer."
-    let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
-    for choice in choices { picker.addItem(withTitle: choice.title + " — " + choice.workspaceRoot) }
-    if !choices.isEmpty { alert.accessoryView = picker }
-    alert.addButton(withTitle: "Move chat").isEnabled = !choices.isEmpty
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { result in
-      guard result == .alertFirstButtonReturn, choices.indices.contains(picker.indexOfSelectedItem) else { return }
-      move(choices[picker.indexOfSelectedItem].id)
+    var project: String?
+    func build() {
+      dialog.clear()
+      dialog.note("Continue on another computer", heading: true)
+      dialog.note("The chat moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only.")
+      if machines.count > 1 {
+        let names = machines.map(\.label)
+        let picker = Choice(NativeStrings.text("Computer"), names, machine.label) { _ in }
+        picker.selectItem(at: machines.firstIndex { $0.environmentId == machine.environmentId } ?? 0)
+        picker.choose = { [weak picker] _ in
+          guard let index = picker?.indexOfSelectedItem, machines.indices.contains(index) else { return }
+          machine = machines[index]
+          project = nil
+          DispatchQueue.main.async { build(); dialog.layout() }
+        }
+        dialog.add(picker, height: 30)
+      }
+      let choices = machine.projectSelectionRequired == true ? machine.projectChoices ?? [] : []
+      if let first = choices.first {
+        project = project ?? first.id
+        let picker = Choice(NativeStrings.text("Project"), [], "") { _ in }
+        for choice in choices {
+          picker.menu?.addItem(withTitle: choice.title + " · " + choice.workspaceRoot, action: nil, keyEquivalent: "")
+        }
+        picker.selectItem(at: choices.firstIndex { $0.id == project } ?? 0)
+        picker.choose = { [weak picker] _ in
+          guard let index = picker?.indexOfSelectedItem, choices.indices.contains(index) else { return }
+          project = choices[index].id
+        }
+        dialog.add(picker, height: 30)
+      }
+      dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }.keyEquivalent = "\u{1b}"
+      let action = dialog.button(said("Move to %1$@", machine.label), primary: true, footer: true) { [weak dialog] in
+        dialog?.close()
+        move(machine, project)
+      }
+      action.keyEquivalent = "\r"
     }
+    build()
+    dialog.layout()
+    return dialog
   }
 
   func saveChatAsSidebarSkill(_ chat: Chat, via remote: RemoteServer) {

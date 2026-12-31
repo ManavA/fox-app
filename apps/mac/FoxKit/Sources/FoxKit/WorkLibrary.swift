@@ -206,11 +206,16 @@ extension RemoteServer {
   }
 
   package func raceChat(
-    _ thread: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]
+    _ thread: String, task: String, agents: [FoxModel], attachments: [Attachment],
+    efforts: [RaceModelEffort?] = []
   ) async throws {
+    struct Racer: Encodable {
+      let instanceId, model: String
+      let effort: RaceModelEffort?
+    }
     struct Race: Encodable {
       let leadThreadId, task: String
-      let agents: [DraftRaceAgent]
+      let agents: [Racer]
       let attachments: [Attachment]
     }
     guard (2...4).contains(agents.count), !task.isEmpty else { throw FoxClientError.invalidFrame }
@@ -218,7 +223,10 @@ extension RemoteServer {
       "race.start",
       Race(
         leadThreadId: thread, task: task,
-        agents: agents,
+        agents: agents.enumerated().map { index, agent in
+          Racer(instanceId: agent.instanceId, model: agent.model,
+            effort: efforts.indices.contains(index) ? efforts[index] : nil)
+        },
         attachments: attachments))
   }
 
@@ -273,6 +281,39 @@ extension RemoteServer {
           programsAnswer: programs.map {
             Answer(stop: $0.map { .init(pid: $0.pid, startedAt: $0.startedAt) })
           })))
+  }
+}
+
+/// One worker's part of a group.
+package struct GroupTask: Codable, Equatable, Sendable {
+  package let task: String
+  package let provider, model: String?
+
+  package init(task: String, provider: String? = nil, model: String? = nil) {
+    self.task = task
+    self.provider = provider
+    self.model = model
+  }
+}
+
+package protocol TeamServer: Sendable {
+  func upload(name: String, mime: String, data: Data) async throws -> Attachment
+  func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]) async throws
+  func startGroup(_ lead: String, tasks: [GroupTask]) async throws
+}
+
+extension RemoteServer: TeamServer {
+  package func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]) async throws {
+    try await raceChat(chat, task: task, agents: agents.map { FoxModel(instanceId: $0.instanceId, model: $0.model) },
+      attachments: attachments, efforts: agents.map(\.effort))
+  }
+
+  package func startGroup(_ lead: String, tasks: [GroupTask]) async throws {
+    struct Input: Encodable {
+      let leadThreadId: String
+      let tasks: [GroupTask]
+    }
+    try await link.call("swarm.start", Input(leadThreadId: lead, tasks: tasks))
   }
 }
 

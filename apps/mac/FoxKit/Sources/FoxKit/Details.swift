@@ -117,6 +117,7 @@ public struct Provider: Decodable, Sendable {
       package let id, kind: String?
       package let modelIds: [String]?
       package var windowDurationMins: Int?
+      package var overageAllowed: Bool?
     }
     package struct Credits: Decodable, Sendable, Equatable {
       package struct Option: Decodable, Sendable, Equatable {
@@ -132,6 +133,8 @@ public struct Provider: Decodable, Sendable {
     package let needsUsageAccess: Bool?
     package let unavailable: Unavailable?
     package let externalUsage: External?
+    package var zeroSpendCap: Bool?
+    package var credentialFingerprint: String?
 
     package struct Unavailable: Decodable, Sendable, Equatable {
       package let reason: String?
@@ -165,6 +168,7 @@ public struct Provider: Decodable, Sendable {
   package var skills: [Skill]?
   package var supportsConversationRollback: Bool?
   package var supportedRuntimeModes: [String]?
+  package var showInteractionModeToggle: Bool?
   public struct Auth: Decodable, Sendable {
     public let status: String
     package let endpoint: String?

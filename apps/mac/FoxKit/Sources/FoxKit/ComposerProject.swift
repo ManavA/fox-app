@@ -269,13 +269,13 @@ extension RemoteServer {
 }
 
 extension SidebarPullRequest {
-  struct Snapshot: Codable, Sendable, Equatable {
-    let state: String
-    let isDraft: Bool?
-    let mergeability, checksState, reviewDecision: String?
-    let rebaseRequired: Bool?
+  package struct Snapshot: Codable, Sendable, Equatable {
+    package let state: String
+    package let isDraft: Bool?
+    package let mergeability, checksState, reviewDecision: String?
+    package let rebaseRequired: Bool?
   }
-  var readyToMerge: Bool {
+  package var readyToMerge: Bool {
     guard let snapshot else { return false }
     return snapshot.state == "open" && snapshot.isDraft != true && snapshot.mergeability == "mergeable"
       && snapshot.checksState == "passing" && snapshot.reviewDecision != "changes-requested"

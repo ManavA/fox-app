@@ -113,6 +113,8 @@ import AppKit
   static let pickerHeaderGap: CGFloat = 4
   static let pickerContentInset: CGFloat = 16
   static let composerHeight: CGFloat = 112
+  static let composerGrowth: CGFloat = 157
+  static let composerShare: CGFloat = 0.4
   static let compactComposerHeight: CGFloat = 84
   static let composerTextInset: CGFloat = 16
   static let composerActionInset: CGFloat = 8

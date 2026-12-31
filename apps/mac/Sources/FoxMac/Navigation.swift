@@ -104,7 +104,7 @@ private final class ChatCell: NSTableCellView {
   }
 }
 
-final class SidebarSurface: Surface {
+final class SidebarSurface: FileDropSurface {
   static let grainOpacity = Measures.sidebarGrainOpacity
   private static let grain = makeGrain(size: 256, alpha: UInt8(grainOpacity * 255))
   private static let t3ChatGrain = makeGrain(size: 128, alpha: UInt8(Measures.t3ChatGrainOpacity * 255))
@@ -212,6 +212,32 @@ final class SidebarAction: ActionButton {
   var leadingLabelX = SidebarAction.labelX
   var labelVerticalOffset: CGFloat = 0
   var iconSize = Measures.standardSymbol
+  /// Set for a row that can be dragged. The click then waits for the button to go up.
+  var dragged: ((NSEvent) -> Void)?
+  private var pressed: NSEvent?
+
+  override func mouseDown(with event: NSEvent) {
+    guard dragged != nil, isEnabled else { return super.mouseDown(with: event) }
+    pressed = event
+    highlight(true)
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let start = pressed else { return super.mouseDragged(with: event) }
+    guard hypot(event.locationInWindow.x - start.locationInWindow.x,
+      event.locationInWindow.y - start.locationInWindow.y) >= 4 else { return }
+    pressed = nil
+    highlight(false)
+    dragged?(event)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard pressed != nil else { return super.mouseUp(with: event) }
+    pressed = nil
+    highlight(false)
+    if bounds.contains(convert(event.locationInWindow, from: nil)) { invoke() }
+  }
+
   init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
     label = style.label(title, -1, style.sidebarText)
     super.init(frame: .zero)
@@ -322,6 +348,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var shelfSpacer = false
     var agentSection = false
     var terminalTab: String?
+    var terminalShown = false
     var scopedEmpty = false
     var quickAction: (() -> Void)?
     var recentSearch = false
@@ -480,7 +507,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var chatDropped: ((Chat, SidebarDrop) -> Void)?
   var groupMoved: (([Chat], NamedChatGroup) -> Void)?
   var sidebarAction: ((String, [Chat], NamedChatGroup?) -> Void)?
-  private let dragType = NSPasteboard.PasteboardType("com.foxapp.sidebar")
+  static let dragType = NSPasteboard.PasteboardType("com.foxapp.sidebar")
   private var foldedGroups = Set<String>()
   private var noProjectFolded = false
   var expandedShelves = Set<String>()
@@ -492,10 +519,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var olderSettledExhausted = false
   private var previousOlderShelf: OlderSettledShelf?
   private var visibleSettledLimit = 6
-  var workspaceTerminalTabs: (() -> [(id: String, title: String)])?
+  var workspaceTerminalTabs: (() -> [ListedTerminal])?
   var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
+  var isReachable: ((String) -> Bool)?
   var scrolled: (() -> Void)?
   var showsAttention: Bool {
     let visible = contentView.bounds
@@ -510,8 +538,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     scrolled?()
   }
   var attentionChats: [Chat] {
-    shell.chats.filter { $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
-      .sorted { $0.updatedAt > $1.updatedAt }
+    shell.chats.filter {
+      $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) && isReachable?($0.id) != false
+    }.longestWaitFirst
   }
   var usesFolderList: Bool { s.sidebarGroupChatsByProject }
   private var dockedShelfRow: Int?
@@ -717,8 +746,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     table.selectionHighlightStyle = .none
     table.allowsMultipleSelection = true
-    table.registerForDraggedTypes([dragType])
-    table.setDraggingSourceOperationMask(.move, forLocal: true)
+    table.registerForDraggedTypes([Self.dragType])
+    table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
     table.headerView = nil
     table.backgroundColor = .clear
     table.intercellSpacing = .zero
@@ -904,7 +933,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
     if query.isEmpty && filter == .all {
       for tab in workspaceTerminalTabs?() ?? [] {
-        entries.append(Entry(name: tab.title, terminalTab: tab.id))
+        entries.append(Entry(name: tab.title, terminalTab: tab.id, terminalShown: tab.shown))
       }
     }
     if s.sidebarGroupChatsByProject {
@@ -1008,17 +1037,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     row == dockedShelfRow ? dockedShelfPadding : rowHeight(entries[row])
   }
   private func rowHeight(_ entry: Entry) -> CGFloat {
-    if entry.shelf { return 32 }
-    if entry.agentSection { return 32 }
+    if entry.shelf || entry.agentSection { return s.compactList ? 26 : 32 }
     if entry.isEmptyNotice { return Measures.sidebarEmptyRowHeight }
     if let layout = s.sidebarRowLayout, let chat = entry.chat {
       return max(33, customChatLines(chat, layout: layout).reduce(8) { height, line in
         height + (line.contains { $0 == "title:wrap" } ? 34 : 20)
       })
     }
-    let minimum = entry.project != nil || entry.name == "No project"
-      ? Measures.projectRowHeight : Measures.sidebarRowHeight
-    return max(minimum, s.size + 18) + (entry.summary == nil ? 0 : s.size + 3)
+    let heading = entry.project != nil || entry.name == "No project"
+    let minimum = s.compactList ? heading ? 30 : 28 : heading ? Measures.projectRowHeight : Measures.sidebarRowHeight
+    return max(minimum, s.size + (s.compactList ? 13 : 18)) + (entry.summary == nil ? 0 : s.size + 3)
   }
   func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
     return entries[row].chat != nil
@@ -1064,12 +1092,18 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       return cell
     }
     if let terminal = e.terminalTab {
+      let selectedGround = s.sidebarSelected
       let button = SidebarAction(e.name, "terminal", s) { [weak self] in self?.chooseTerminalTab?(terminal) }
       if terminal == activeTerminalTab?() {
         let selected = s.sidebarSelected
         button.paint(selected, Measures.controlRadius)
         button.interaction = { [weak button] _, _ in button?.paint(selected, Measures.controlRadius) }
         button.setAccessibilityValue("Selected")
+      } else if e.terminalShown {
+        let shown = s.sidebarSelected.withAlphaComponent(s.sidebarSelected.alphaComponent * 0.45)
+        button.paint(shown, Measures.controlRadius)
+        button.interaction = { [weak button] hovering, _ in button?.paint(hovering ? selectedGround : shown, Measures.controlRadius) }
+        button.setAccessibilityValue(NativeStrings.text("Open"))
       }
       cell.put(button, 0, 0, w, h)
       return cell
@@ -1157,6 +1191,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         self?.toggleProject(project.id)
       }
       b.leadingLabelX = SidebarAction.projectLabelX
+      b.dragged = { [weak self] in self?.dragProject(project.id, with: $0) }
       b.setAccessibilityLabel(e.accessibilityName)
       b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
@@ -1189,9 +1224,6 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     guard let chat = e.chat else {
       let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
       let label = s.label(e.title, -3, s.sidebarMuted)
-      if e.isEmptyNotice {
-        label.alignment = .center
-      }
       label.setAccessibilityLabel(e.accessibilityName)
       label.autoresizingMask = [.width]
       let height = Measures.sidebarMetaHeight
@@ -1213,7 +1245,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.paint(fill, style.corner(Measures.rowRadius), edge)
       cell.layer?.borderWidth = focused ? Measures.focusWidth : edge == nil ? 0 : 1
     }
-    let y = h - floor((max(Measures.sidebarRowHeight, s.size + 18) + s.size + 4) / 2)
+    let line = s.compactList ? max(28, s.size + 13) : max(Measures.sidebarRowHeight, s.size + 18)
+    let y = h - floor((line + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let showStatus = chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true
     let state: ChatStatus = chat.unread && chat.status == .idle ? .done : chat.status
@@ -1471,6 +1504,10 @@ final class DragHandle: Surface {
   var accent: NSColor?
   var drag: ((CGFloat) -> Void)?
   var resize: ((CGFloat) -> Void)?
+  var finish: (() -> Void)?
+  var warning: NSColor?
+  var closing = false { didSet { if closing != oldValue { needsDisplay = true } } }
+  private weak var previousResponder: NSResponder?
   var ratio: CGFloat = 0.5
   var axisOrigin: CGFloat = 0
   var axisLength: CGFloat = 1
@@ -1493,12 +1530,20 @@ final class DragHandle: Surface {
   }
   override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
   override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+  func lookForPointer() {
+    guard !dragging else { return }
+    hovered = !Pointer.carries && Pointer.isOver(self)
+    needsDisplay = true
+  }
+  var highlighted: Bool { hovered || dragging || window?.firstResponder === self }
   override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
   override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
   override func mouseDown(with event: NSEvent) {
     guard let resize else { return }
-    window?.makeFirstResponder(self)
+    closing = false
     if event.clickCount == 2 { resize(0.5); return }
+    if window?.firstResponder !== self { previousResponder = window?.firstResponder }
+    window?.makeFirstResponder(self)
     guard let p = superview?.convert(event.locationInWindow, from: nil) else { return }
     grabOffset = (vertical ? p.x : p.y) - axisOrigin - floor(axisLength * ratio)
     dragging = true
@@ -1510,7 +1555,18 @@ final class DragHandle: Surface {
     if dragging { resize?((position - axisOrigin - grabOffset) / max(1, axisLength)) }
     drag?(position)
   }
-  override func mouseUp(with event: NSEvent) { dragging = false; needsDisplay = true }
+  override func mouseUp(with event: NSEvent) {
+    guard dragging else { return }
+    dragging = false
+    hovered = bounds.contains(convert(event.locationInWindow, from: nil))
+    needsDisplay = true
+    let closes = closing
+    closing = false
+    if let previousResponder { window?.makeFirstResponder(previousResponder) }
+    if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+    previousResponder = nil
+    if closes { finish?() }
+  }
   override func keyDown(with event: NSEvent) {
     switch event.keyCode {
     case 123 where vertical, 126 where !vertical: resize?(ratio - 0.05)
@@ -1519,9 +1575,8 @@ final class DragHandle: Surface {
     }
   }
   override func draw(_ dirtyRect: NSRect) {
-    let highlighted = hovered || dragging || window?.firstResponder === self
-    ((highlighted ? accent : rule) ?? .separatorColor).setFill()
-    let line = Measures.hairline(in: window)
+    ((closing ? warning : highlighted ? accent : rule) ?? .separatorColor).setFill()
+    let line = highlighted ? 2 : Measures.hairline(in: window)
     (vertical
       ? NSRect(x: floor(bounds.midX), y: 0, width: line, height: bounds.height)
       : NSRect(x: 0, y: floor(bounds.midY), width: bounds.width, height: line)).fill()
@@ -1546,6 +1601,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
   let empty: NSTextField
   var page: WKWebView?
   var titleChanged: (() -> Void)?
+  let servers = BrowserServers()
+  var serverOpened: ((TerminalDiscoveredServer) -> Void)?
   #if FOX_STORE
     var allowsChatPreview = false
   #else
@@ -1558,6 +1615,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     let drawerRule = Surface()
     var sendButton: ActionButton?
     var sendToAgent: ((String) -> Void)?
+    let picker = PagePointer()
     private var previewObserver: PreviewObserver?
     var usesPreviewControls = true
   #endif
@@ -1615,7 +1673,11 @@ final class Browser: Surface, NSSearchFieldDelegate {
         refreshConsole()
         needsLayout = true
       }
-      sendButton = s.button("Send to Agent", "paperplane") { [weak self] in self?.sendPreview() }
+      sendButton = s.button("Point at the page", "cursorarrow.rays") { [weak self] in
+        guard let self else { return }
+        picker.toggle(page)
+      }
+      configurePicker()
       refreshConsole()
     #endif
     if !initial.isEmpty { loadPage() }
@@ -1646,6 +1708,10 @@ final class Browser: Surface, NSSearchFieldDelegate {
     needsLayout = true
   }
   required init?(coder: NSCoder) { fatalError() }
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil { servers.reset() } else { needsLayout = true }
+  }
   @objc func loadPage() {
     #if FOX_STORE
       guard allowsChatPreview else { return }
@@ -1733,6 +1799,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
     super.layout()
     let width = bounds.width
     let height = bounds.height
+    if servers.superview == nil { addSubview(servers) }
+    watchServers()
     put(back, 6, 7, 26, 26)
     put(forward, 34, 7, 26, 26)
     put(reload, 62, 7, 26, 26)
@@ -1761,13 +1829,13 @@ final class Browser: Surface, NSSearchFieldDelegate {
         }
         if let sendButton {
           sendButton.isEnabled = page?.url != nil
-          sendButton.contentTintColor =
-            sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
+          paintPicker()
           put(sendButton, width - 34, 7, 26, 26)
         }
         go.isHidden = true
         put(address, 92, 8, width - 137 - consoleWidth, 24)
         put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
+        placeServers(from: header, to: height - logHeight)
         if let page { put(page, 0, header, width, height - header - logHeight) }
         put(toolbarRule, 0, header - 1, width, 1)
         if let consoleView {
@@ -1784,6 +1852,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     put(address, 92, 8, width - 128, 24)
     put(go, width - 32, 7, 26, 26)
     put(empty, 10, bounds.midY, width - 20, 24)
+    placeServers(from: header, to: height)
     if let page { put(page, 0, header, width, height - header) }
 
   }
@@ -1946,11 +2015,7 @@ extension SourceList: NSMenuDelegate {
   }
 
   func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-    let entry = entries[row]
-    guard let value = entry.chat.map({ "chat:" + $0.id }) ?? entry.project.map({ "project:" + $0.id }) else { return nil }
-    let item = NSPasteboardItem()
-    item.setString(value, forType: dragType)
-    return item
+    dragItem(row)
   }
 
   func dropTarget(for chat: Chat, row: Int, operation: NSTableView.DropOperation) -> SidebarDrop? {
@@ -1989,7 +2054,7 @@ extension SourceList: NSMenuDelegate {
     proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation
   {
     guard info.draggingSource as? NSTableView === table, (0...entries.count).contains(row),
-      let value = info.draggingPasteboard.pasteboardItems?.first?.string(forType: dragType) else { return [] }
+      let value = info.draggingPasteboard.pasteboardItems?.first?.string(forType: Self.dragType) else { return [] }
     let entry = entries.indices.contains(row) ? entries[row] : nil
     if value.hasPrefix("project:"), entry?.project != nil {
       tableView.setDropRow(row, dropOperation: .on)
@@ -2011,7 +2076,7 @@ extension SourceList: NSMenuDelegate {
   {
     guard info.draggingSource as? NSTableView === table, (0...entries.count).contains(row),
       let items = info.draggingPasteboard.pasteboardItems else { return false }
-    let values = items.compactMap { $0.string(forType: dragType) }
+    let values = items.compactMap { $0.string(forType: Self.dragType) }
     let entry = entries.indices.contains(row) ? entries[row] : nil
     if let project = entry?.project, let value = values.first, value.hasPrefix("project:") {
       projectMoved?(String(value.dropFirst(8)), project.id)
