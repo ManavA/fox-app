@@ -72,6 +72,18 @@ export interface ReviewOrderViewProps {
 
 type Chosen = Pick<ReviewPart, "id" | "path" | "symbol" | "startLine">;
 
+/** A comment being written, kept with the part it is about. */
+interface PartDraft {
+  readonly part: Chosen;
+  readonly text: string;
+}
+
+/** An edit gives a part a new id, so its draft also follows the path and the symbol. */
+const isDraftOf = (draft: PartDraft, parts: ReadonlyArray<ReviewPart>, part: ReviewPart) =>
+  draft.part.path === part.path &&
+  draft.part.symbol === part.symbol &&
+  shownPart(parts, draft.part)?.id === part.id;
+
 const nameOf = (part: ReviewPart) => part.symbol ?? fileBasename(part.path);
 
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
@@ -160,7 +172,7 @@ function OrderedParts({
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [listOpen, setListOpen] = useState(false);
-  const [commentFor, setCommentFor] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<ReadonlyArray<PartDraft>>([]);
   const [undoing, setUndoing] = useState(false);
   // The answer of the server takes a moment, so a mark shows at once.
   const [marks, setMarks] = useState<ReadonlyMap<string, boolean>>(() => new Map());
@@ -186,6 +198,7 @@ function OrderedParts({
   const progress = reviewProgress(queue);
   const shown = shownPart(parts, chosen);
   const at = queue.findIndex((part) => part.id === shown?.id);
+  const draft = shown && drafts.find((entry) => isDraftOf(entry, parts, shown));
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the one-key steps need focus inside the view when it opens
   useEffect(() => {
@@ -195,8 +208,12 @@ function OrderedParts({
   const choose = (part: ReviewPart | null) => {
     if (part === null) return;
     setChosen(part);
-    setCommentFor(null);
+    setDrafts((current) => current.filter((entry) => entry.text.trim() !== ""));
     setListOpen(false);
+  };
+  const comment = (part: ReviewPart) => {
+    if (draft) rootRef.current?.querySelector("textarea")?.focus();
+    else setDrafts((current) => [...current, { part, text: "" }]);
   };
   const step = (delta: 1 | -1) => choose(reviewStep(queue, shown?.id ?? null, delta));
   const mark = async (part: ReviewPart, looked: boolean) => {
@@ -269,7 +286,7 @@ function OrderedParts({
       KeyJ: () => step(1),
       KeyK: () => step(-1),
       ...(shown && at !== -1 ? { KeyV: () => void mark(shown, !shown.looked) } : {}),
-      ...(shown ? { KeyC: () => setCommentFor(shown.id), KeyU: () => void undo(shown) } : {}),
+      ...(shown ? { KeyC: () => comment(shown), KeyU: () => void undo(shown) } : {}),
     };
     const action = actions[event.code];
     if (!action || (event.repeat && event.code !== "KeyJ" && event.code !== "KeyK")) return;
@@ -390,12 +407,23 @@ function OrderedParts({
               cause={parts.find((part) => part.id === shown.follows) ?? null}
               onChoose={choose}
             />
-            {commentFor === shown.id ? (
+            {draft ? (
               <PartComment
                 {...props}
+                key={draft.part.id}
                 part={shown}
+                draft={draft}
+                onTextChange={(text) =>
+                  setDrafts((current) =>
+                    current.map((entry) =>
+                      entry.part.id === draft.part.id ? { ...entry, text } : entry,
+                    ),
+                  )
+                }
                 onClose={() => {
-                  setCommentFor(null);
+                  setDrafts((current) =>
+                    current.filter((entry) => entry.part.id !== draft.part.id),
+                  );
                   rootRef.current?.focus({ preventScroll: true });
                 }}
               />
@@ -416,7 +444,7 @@ function OrderedParts({
                   size={coarse ? "default" : "sm"}
                   variant="ghost"
                   aria-label={gt({ context: "verb, submit button" })`Comment`}
-                  onClick={() => setCommentFor(shown.id)}
+                  onClick={() => comment(shown)}
                 >
                   <MessageSquarePlusIcon />
                   <span className="hidden @sm/review:inline">
@@ -851,9 +879,16 @@ function TestRun({ order }: { readonly order: ReviewOrderResult }) {
 
 function PartComment({
   part,
+  draft,
+  onTextChange,
   onClose,
   ...props
-}: ReviewOrderViewProps & { readonly part: ReviewPart; readonly onClose: () => void }) {
+}: ReviewOrderViewProps & {
+  readonly part: ReviewPart;
+  readonly draft: PartDraft;
+  readonly onTextChange: (text: string) => void;
+  readonly onClose: () => void;
+}) {
   const gt = useGT();
   const rendered = getRenderablePatch(part.patch, `review-part:${part.id}`);
   const fileDiff = rendered?.kind === "files" ? rendered.files[0] : undefined;
@@ -863,10 +898,12 @@ function PartComment({
       <DiffCommentAnnotation
         environmentId={props.environmentId}
         projectId={props.projectId}
-        ownerKey={`review-part:${part.id}`}
+        ownerKey={`review-part:${draft.part.id}`}
         kind="draft"
         rangeLabel={`${part.startLine}-${part.endLine}`}
-        text=""
+        text={draft.text}
+        onTextChange={onTextChange}
+        focusOnMount={draft.text === ""}
         onCancel={onClose}
         onComment={(text) => {
           const comment =
