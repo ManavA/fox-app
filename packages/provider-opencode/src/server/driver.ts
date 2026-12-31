@@ -38,6 +38,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { vendorCliInstallCommand } from "@t3tools/shared/vendorCliInstall";
 import type * as OpenCodeAdapter from "./adapter.ts";
 import { OpenCode2ProviderCapabilities, OpenCodeProviderCapabilities } from "./capabilities.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -81,7 +82,10 @@ import {
   type ProviderInstance,
 } from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
-import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
+import {
+  mergeProviderInstanceEnvironment,
+  withVendorCliInstallPath,
+} from "@t3tools/provider-core/server/instanceEnvironment";
 import { providerProbeEnvironment } from "@t3tools/provider-core/server/snapshotProbe";
 import {
   enrichProviderSnapshotWithVersionAdvisory,
@@ -302,17 +306,31 @@ export const OpenCodeDriver: ProviderDriver<
     const latestVersions = yield* ProviderLatestVersions.ProviderLatestVersions;
     const digest = yield* Digest.Digest;
     const host = yield* ProviderHost.ProviderHost;
-    const processEnv = yield* mergeProviderInstanceEnvironment(environment);
+    const processEnv = yield* withVendorCliInstallPath(
+      yield* mergeProviderInstanceEnvironment(environment),
+    );
     const continuationIdentity = defaultProviderContinuationIdentity({
       driverKind: DRIVER_KIND,
       instanceId,
     });
-    const stampIdentity = withInstanceIdentity({
+    const stampInstanceIdentity = withInstanceIdentity({
       instanceId,
       driverKind: DRIVER_KIND,
       displayName,
       accentColor,
       continuationGroupKey: continuationIdentity.continuationKey,
+    });
+    // The vendor's installer puts `opencode` where the default command finds it.
+    const canInstall =
+      ["", "opencode"].includes(config.binaryPath.trim()) &&
+      config.serverUrl.trim() === "" &&
+      vendorCliInstallCommand(
+        "opencode",
+        (yield* HostProcess.Platform) === "win32" ? "windows" : "linux",
+      ) !== null;
+    const stampIdentity = (provider: Parameters<typeof stampInstanceIdentity>[0]) => ({
+      ...stampInstanceIdentity(provider),
+      setup: { canAuthenticate: false, canInstall },
     });
     const effectiveConfig = {
       ...config,

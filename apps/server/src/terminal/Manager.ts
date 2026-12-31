@@ -2581,7 +2581,7 @@ export const resolveProviderInstanceTerminalEnvironment = Effect.fn(
   const unset = (instance.environment ?? []).flatMap((variable) =>
     typeof variable.value === "string" ? [] : [variable.name],
   );
-  let vendorCli = instance.driver === "antigravity";
+  let vendorCli = instance.driver === "antigravity" || instance.driver === "opencode";
   if (instance.driver === "codex") {
     const config = decodeCodexSettings(instance.config ?? {});
     if (Option.isSome(config)) {

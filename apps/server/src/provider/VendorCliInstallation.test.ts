@@ -90,6 +90,20 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("VendorCliInsta
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.live("finds OpenCode in ~/.opencode/bin, which no PATH names yet", () =>
+    Effect.gen(function* () {
+      const { home, service, env, finished } = yield* makeHarness(
+        `mkdir -p "$HOME/.opencode/bin"\ncat > "$HOME/.opencode/bin/opencode" <<'EOF'\n#!/bin/sh\necho 'opencode v2.7.0'\nEOF\nchmod +x "$HOME/.opencode/bin/opencode"\n`,
+      );
+      const started = yield* service.start({ driver: "opencode", env });
+      assert.deepInclude(yield* finished("opencode", started.operationId), {
+        phase: "succeeded",
+        executablePath: `${home}/.opencode/bin/opencode`,
+        installedVersion: "2.7.0",
+      });
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live("never reruns the script while a usable CLI is on PATH", () =>
     Effect.gen(function* () {
       const { fs, home, service, env, finished } = yield* makeHarness(

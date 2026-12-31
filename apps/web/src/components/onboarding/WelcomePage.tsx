@@ -532,7 +532,7 @@ export function WelcomePage({
           hidden={step !== "agents"}
           className={
             onlyStep === null
-              ? "grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"
+              ? "grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"
               : "mx-auto max-w-xl"
           }
         >

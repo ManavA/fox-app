@@ -2605,6 +2605,7 @@
   "2d2774cfb87d6171": [["count", "plural", { "one": ["Encontrou ", ["count"], " pull request aberto"], "other": ["Encontrou ", ["count"], " pull requests abertos"] }]],
   "2d27e987622232bd": ["Remover o provedor ", ["provider"], "?"],
   "2d2ebf90be26bf17": ["Executa o instalador da ", ["vendor"], ", que também pode alterar seu perfil do shell."],
+  "e4445048ea4f0be7": "Executa o instalador do OpenCode.",
   "2d305326dda2e5da": "Padrão do sistema",
   "2d3083d8f8b6f381": "Cada bloco é um prompt em um dia médio.",
   "2d388b5fe6a02fcc": "Não foi possível ativar o merge automático",
