@@ -58,11 +58,11 @@ struct Destination: Codable, Equatable {
 
 protocol WorkspaceKeyStore: SessionStore {
   func workspaceKey(_ destination: Destination) async throws -> SymmetricKey
-  func savedWorkspaceKey(_ destination: Destination) -> SymmetricKey?
+  func savedWorkspaceKey(_ destination: Destination) throws -> SymmetricKey?
 }
 
 extension WorkspaceKeyStore {
-  nonisolated func savedWorkspaceKey(_ destination: Destination) -> SymmetricKey? { nil }
+  nonisolated func savedWorkspaceKey(_ destination: Destination) throws -> SymmetricKey? { nil }
 }
 
 actor NativeKeychain: WorkspaceKeyStore {
@@ -76,8 +76,8 @@ actor NativeKeychain: WorkspaceKeyStore {
     try save(key.withUnsafeBytes { Data($0) }, base: destination.savedBase, environmentID: account)
     return key
   }
-  nonisolated func savedWorkspaceKey(_ destination: Destination) -> SymmetricKey? {
-    guard let data = try? load(base: destination.savedBase, environmentID: "drafts#" + destination.environmentID),
+  nonisolated func savedWorkspaceKey(_ destination: Destination) throws -> SymmetricKey? {
+    guard let data = try load(base: destination.savedBase, environmentID: "drafts#" + destination.environmentID),
       data.count == 32
     else { return nil }
     return SymmetricKey(data: data)

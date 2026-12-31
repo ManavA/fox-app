@@ -8,13 +8,17 @@
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     let welcome = StoreWelcome()
-    let store: any WorkspaceKeyStore
+    let store: PatientKeys
     private let defaults: UserDefaults
 
     init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
-      self.store = store
+      self.store = PatientKeys(store)
       self.defaults = defaults
       super.init()
+      self.store.whenSlow { [weak self] waits in
+        guard let self, app == nil else { return }
+        welcome.showKeychainWait(waits, recent.first)
+      }
     }
 
     var app: Application?
@@ -193,7 +197,7 @@
           for await state in server.connection() {
             try Task.checkCancellation()
             if app == nil, let destination = opening(state, base: base, previous: previous) {
-              let key = try await store.workspaceKey(destination)
+              let key = try? await store.workspaceKey(destination)
               try Task.checkCancellation()
               recent = [destination] + recent.filter { $0.base != base && $0.environmentID != destination.environmentID }.prefix(15)
               let screen = LastScreen.load(destination, store: store)?.1

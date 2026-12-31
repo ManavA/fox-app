@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import FoxKit
 
 final class Welcome: Surface {
@@ -102,7 +103,8 @@ final class Welcome: Surface {
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main: NSWindow
   let welcome = Welcome(Style(Preferences()))
-  let store: any WorkspaceKeyStore
+  let store: PatientKeys
+  private var noteBeforeKeychain: String?
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
   var pendingPromptLink: URL?
@@ -138,11 +140,34 @@ final class Welcome: Surface {
     }
   }
   init(store: any WorkspaceKeyStore = NativeKeychain(), window: NSWindow? = nil) {
-    self.store = store
+    self.store = PatientKeys(store)
     main = window ?? NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     super.init()
+    self.store.whenSlow { [weak self] in self?.keychainWaits($0) }
+  }
+
+  func keychainWaits(_ waits: Bool) {
+    let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+    if waits {
+      if noteBeforeKeychain == nil { noteBeforeKeychain = welcome.note.stringValue }
+      welcome.note.stringValue = text
+      waitingApp?.workspace.reportConnection(text)
+      return
+    }
+    if welcome.note.stringValue == text { welcome.note.stringValue = noteBeforeKeychain ?? Welcome.introduction }
+    if let workspace = waitingApp?.workspace, workspace.connectionNotice == text { workspace.reportConnection("") }
+    noteBeforeKeychain = nil
+  }
+
+  /// Without the key, Fox neither reads nor replaces what it saved before.
+  func keyForStart(_ destination: Destination) async -> SymmetricKey? { try? await store.workspaceKey(destination) }
+
+  func startsHere(after state: ConnectionState, previous: Destination?, link: URL?) -> Bool {
+    guard state == .needsPairing, link == nil, let previous, !previous.local,
+      handoffSettings?.localEnvironmentEnabled != false else { return false }
+    return store.lacksSignIn(previous)
   }
 
   func watchEngine() {
@@ -345,8 +370,13 @@ final class Welcome: Surface {
         }
         for await state in server.connection() {
           try Task.checkCancellation()
+          if app == nil, startsHere(after: state, previous: previous, link: link) {
+            if waitingApp != nil { showWelcome() }
+            connect(local: true)
+            return
+          }
           if app == nil || self.replacing, let destination = opening(state, base: base, previous: previous, local: local) {
-            let key = try await store.workspaceKey(destination)
+            let key = await keyForStart(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
             let defaults = UserDefaults.standard
@@ -450,6 +480,9 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
+            if key == nil {
+              controller.workspace.report(NativeStrings.text("Fox could not open your keychain. It does not keep drafts and tabs this time."))
+            }
             if let place { controller.workspace.composerPlace = place }
             if let bounds = handoffSettings?.mainWindowBounds, let screen = NSScreen.screens.first,
               let frame = bounds.frame(in: screen.frame, visible: screen.visibleFrame) {
