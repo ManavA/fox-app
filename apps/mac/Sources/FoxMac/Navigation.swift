@@ -15,7 +15,7 @@ extension ChatStatus {
     switch self {
     case .needsYou: "questionmark.circle.fill"
     case .working: "circle.dotted"
-    case .done: "checkmark.circle"
+    case .done: "checkmark"
     case .idle: "circle"
     }
   }
@@ -65,6 +65,7 @@ extension Chat {
 
 private final class ChatCell: NSTableCellView {
   let actions = Surface()
+  let selectionMark = Surface()
   var tint: ((Bool) -> Void)?
   var buildActions: (() -> Void)?
   weak var time: NSTextField?
@@ -245,16 +246,35 @@ final class SidebarAction: ActionButton {
 
 final class SidebarTable: NSTableView {
   var focusChanged: ((Bool) -> Void)?
+  private var pointerFocus = false
+
+  override func mouseDown(with event: NSEvent) {
+    pointerFocus = true
+    focusChanged?(false)
+    super.mouseDown(with: event)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    pointerFocus = false
+    focusChanged?(true)
+    super.keyDown(with: event)
+  }
 
   override func becomeFirstResponder() -> Bool {
     let accepted = super.becomeFirstResponder()
-    if accepted { focusChanged?(true) }
+    if accepted {
+      let mouseDown = NSApp.currentEvent?.type == .leftMouseDown
+      focusChanged?(!pointerFocus && !mouseDown)
+    }
     return accepted
   }
 
   override func resignFirstResponder() -> Bool {
     let resigned = super.resignFirstResponder()
-    if resigned { focusChanged?(false) }
+    if resigned {
+      pointerFocus = false
+      focusChanged?(false)
+    }
     return resigned
   }
 }
@@ -1117,13 +1137,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let activeChat = active == chat.id
       let selected = table.selectedRowIndexes.contains(row)
       let focused = (tableFocused && selected) || (!query.isEmpty && searchHighlightID == chat.id)
-      let edge = focused ? style.accent : activeChat ? style.sidebarSelectionEdge : nil
+      let edge = focused ? style.accent : nil
       let fill = activeChat ? style.sidebarSelected
         : selected ? style.sidebarAdditionalSelection
         : style.chromeFill(selected: false, hovering: hovering)
       cell.paint(fill, Measures.rowRadius, edge)
-      cell.layer?.borderWidth = focused ? Measures.focusWidth : activeChat ? Measures.hairline(in: cell.window) : 0
+      cell.layer?.borderWidth = focused ? Measures.focusWidth : 0
+      cell.selectionMark.isHidden = !activeChat || focused
+      cell.selectionMark.paint(style.sidebarSelectionEdge, 1)
     }
+    cell.put(cell.selectionMark, 1, 8, 2, h - 16)
     let y = h - floor((max(Measures.sidebarRowHeight, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let showStatus = chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true
@@ -1140,7 +1163,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if showStatus {
         let glyph =
           chat.failed == true ? "exclamationmark.circle.fill" : attention ? "exclamationmark.circle"
-          : chat.unread && chat.status == .done ? "checkmark.circle.fill" : chat.status.symbol
+          : chat.status.symbol
         let icon = NSImageView(
           image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
         icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
@@ -1156,7 +1179,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         icon.setAccessibilityLabel(project?.name ?? "No project")
         cell.put(icon, SidebarAction.iconX + indent + (attention ? 24 : 0), y + 2, 16, 16)
       }
-      let label = s.label(chat.title, -1, s.sidebarText)
+      let label = s.label(chat.title, -1, selected ? s.sidebarText : s.sidebarChatText)
       label.autoresizingMask = [.width]
       label.setAccessibilityLabel(
         "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
@@ -1310,7 +1333,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         default:
           guard let text = customChatText(chat, token: token) else { continue }
           let field = s.label(text, id == "title" ? -1 : -3,
-            id == "title" ? s.sidebarText : s.sidebarMuted, selected && id == "title" ? .medium : .regular)
+            id == "title" ? (selected ? s.sidebarText : s.sidebarChatText) : s.sidebarMuted, selected && id == "title" ? .medium : .regular)
           if token == "title:wrap" {
             field.maximumNumberOfLines = 2
             field.lineBreakMode = .byWordWrapping

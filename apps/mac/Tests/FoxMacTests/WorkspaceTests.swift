@@ -805,12 +805,11 @@ func workspaceMouse(
       app.main.setContentSize(NSSize(width: 640, height: 760))
       w.layoutSubtreeIfNeeded()
       #expect(!w.compactTabs.isHidden)
-      #expect(w.tabCells.values.filter { !$0.isHidden }.map(ObjectIdentifier.init) == [ObjectIdentifier(active)])
-      #expect(w.bar.contentView.bounds.contains(active.frame))
-      #expect(active.title.frame.width > 0)
-      #expect(active.title.lineBreakMode == .byTruncatingTail)
-      #expect(w.compactTabs.frame.minX == w.bar.frame.maxX + 8)
-      #expect(w.newTab.frame.minX == w.compactTabs.frame.maxX + 8)
+      #expect(w.bar.isHidden)
+      #expect(w.newTab.isHidden)
+      #expect(w.compactTabs.title == active.title.stringValue + " (\(count))")
+      #expect(w.compactTabs.lineBreakMode == .byTruncatingTail)
+      #expect(w.compactTabMenu().item(withTitle: "New tab")?.submenu != nil)
     }
   }
   let tab = try #require(w.tabs.active)

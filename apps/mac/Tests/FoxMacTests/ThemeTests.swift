@@ -17,7 +17,7 @@ struct NativeThemeTests {
     #expect(style.windowLine != style.codeLine)
     #expect(style.composerLine.contrast(with: style.composerSurface) > 1.1)
     #expect(style.sidebarAdditionalSelection != style.sidebarSelected)
-    #expect(style.tabEdge.contrast(with: style.activeTab) < 1.5)
+    #expect(style.tabEdge.contrast(with: style.activeTab) >= 3)
     #expect(style.windowLine.contrast(with: style.canvas) < style.line.contrast(with: style.canvas))
     let conversation = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
     #expect(conversation.composer.layer?.cornerRadius == Measures.composerRadius)
@@ -25,7 +25,6 @@ struct NativeThemeTests {
     let highlights = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAShapeLayer } ?? []
     let gradients = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAGradientLayer } ?? []
     if mode == .light {
-      #expect(style.composerLine == style.line)
       #expect(highlights.isEmpty && gradients.isEmpty)
     } else {
       #expect(style.composerLine != style.windowLine)
@@ -242,8 +241,11 @@ struct NativeThemeTests {
         #expect(workspace.compactTabMenu().item(withTitle: "New tab")?.submenu != nil)
         lastTabButton = workspace.compactTabs
       }
-      let firstToolbarButton = workspace.projectMenu.isHidden ? workspace.foxMenu : workspace.projectMenu
-      #expect(lastTabButton.frame.maxX <= firstToolbarButton.frame.minX)
+      let controls = [workspace.projectMenu, workspace.foxMenu, workspace.moreChrome, workspace.split]
+        .filter { !$0.isHidden && abs($0.frame.minY - lastTabButton.frame.minY) < 1 }
+      if let first = controls.map(\.frame.minX).min() {
+        #expect(lastTabButton.frame.maxX <= first)
+      }
       #expect(!workspace.subviews.contains { $0.accessibilityLabel() == "Split with Terminal" })
     }
     workspace.setFrameSize(NSSize(width: 1440, height: 800))

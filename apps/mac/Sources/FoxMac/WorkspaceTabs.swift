@@ -350,7 +350,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     put(button, 0, 0, w, bounds.height)
     let closeSize = Measures.tabCloseSize
     put(close, w - Measures.tabCloseSlot, Measures.tabCloseInset, closeSize.width, closeSize.height)
-    let closeEdge = w - Measures.tabCloseSlot - 8
+    let closeEdge = w - Measures.tabCloseSlot - Measures.tabCloseGap
     let showsMarks = w >= 104
     let showsCount = w >= 120 && !count.isHidden
     let badgeX = closeEdge - 15
@@ -501,8 +501,23 @@ extension Workspace {
     compactTabs.isHidden = true
     let newTabSlot = showNewTab ? Measures.chromeControl + (hasTabs ? 8 : 0) : 0
     let budget = max(0, available - newTabSlot)
-    let collapsed = hasTabs && count > 1 && dragSession?.moving != true
-      && (bounds.width <= 800 || budget < CGFloat(count) * 120)
+    if hasTabs, compact, let active = tabs.active, let cell = tabCells[active], dragSession?.moving != true {
+      bar.isHidden = true
+      tabCells.values.forEach { $0.isHidden = true }
+      newTab.isHidden = true
+      compactTabs.isHidden = false
+      compactTabs.title = cell.title.stringValue + " (\(count))"
+      compactTabs.imagePosition = .imageTrailing
+      compactTabs.alignment = .left
+      compactTabs.lineBreakMode = .byTruncatingTail
+      put(bar, left, Measures.tabInset, 0, Measures.tabHeight)
+      put(compactTabs, left, Measures.tabInset, min(available, ceil(compactTabs.intrinsicContentSize.width) + 8),
+        Measures.tabHeight)
+      return
+    }
+    compactTabs.title = ""
+    compactTabs.imagePosition = .imageOnly
+    let collapsed = hasTabs && count > 1 && dragSession?.moving != true && budget < CGFloat(count) * 72
     if collapsed, let active = tabs.active {
       compactTabs.isHidden = false
       let width = max(0, budget - Measures.chromeControl - 8)
@@ -518,7 +533,7 @@ extension Workspace {
     }
     tabCells.values.forEach { $0.isHidden = false }
     let fit = floor(budget / CGFloat(max(1, count)))
-    tabWidth = heldTabWidth ?? dragSession?.width ?? max(120, min(220, fit))
+    tabWidth = heldTabWidth ?? dragSession?.width ?? max(72, min(220, fit))
     if dragSession == nil && heldTabWidth == nil {
       tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
         let ideal = tabCells[id]?.preferredWidth ?? tabWidth
@@ -529,6 +544,7 @@ extension Workspace {
     let total = tabBoundary(count, order: tabs.ids)
     let viewport = min(budget, total)
     if viewport != lastTabViewport { scrollActiveTab = true }
+    if total <= budget { bar.contentView.scroll(to: .zero) }
     lastTabViewport = viewport
     put(bar, left, Measures.tabInset, viewport, Measures.tabHeight)
     put(newTab, left + viewport + (hasTabs ? 8 : 0), Measures.tabInset, Measures.chromeControl, Measures.tabHeight)

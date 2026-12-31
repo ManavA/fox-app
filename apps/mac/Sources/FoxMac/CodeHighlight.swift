@@ -1,9 +1,11 @@
 import AppKit
+import FoxKit
 
 extension Style {
-  func highlight(_ source: String, language: String, inlineShell: Bool = false)
+  func highlight(_ input: String, language: String, inlineShell: Bool = false)
     -> NSAttributedString
   {
+    let source = input.monospacedTextPresentation
     let value = NSMutableAttributedString(
       string: source,
       attributes: [

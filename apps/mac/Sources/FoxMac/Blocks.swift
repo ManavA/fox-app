@@ -89,6 +89,7 @@ extension MessageRow {
     let stack = Surface()
     var y: CGFloat = 0
     for (index, part) in Block.split(item.text).enumerated() {
+      if index > 0 { y += Measures.tableTopGap }
       switch part {
       case .prose(let value), .table(let value):
         var segment = item
@@ -113,7 +114,6 @@ extension MessageRow {
           stack.put(copy, width - 25, y + 2, 25, 24)
           y += 26
         }
-        y += Measures.blockGap
       case .picture(let alt, let path):
         let button = PreviewButton(alt.isEmpty ? "Image" : alt, style: s)
         stack.put(button, 0, y, width, 142)

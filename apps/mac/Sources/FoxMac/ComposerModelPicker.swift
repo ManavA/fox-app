@@ -345,7 +345,7 @@ struct ModelPickerCatalog {
   }
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: 12)
+    let shape = RoundedRectangle(cornerRadius: style.terminal ? 0 : Measures.cardRadius)
     VStack(spacing: 0) {
       header
       Divider()
@@ -475,7 +475,7 @@ struct ModelPickerCatalog {
             statusRow(searching ? "No matching models" : "No models available")
           }
           ForEach(sections) { section in
-            sectionHeader(section).id(section.id)
+            sectionHeader(section).padding(.top, Measures.pickerGroupTop).id(section.id)
             if section.open {
               ForEach(section.entries) { entry in
                 row(entry, section: section).id(rowID(entry, in: section))
@@ -699,7 +699,8 @@ struct ModelPickerCatalog {
         raceCount(multiple)
       }
     }
-    .padding(8)
+    .padding(.horizontal, Measures.pickerContentInset)
+    .padding(.vertical, Measures.pickerGroupTop)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 

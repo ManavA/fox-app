@@ -9,7 +9,7 @@ extension Style {
     }
     if message.role == .tool {
       return NSAttributedString(
-        string: message.text,
+        string: message.text.monospacedTextPresentation,
         attributes: [
           .font: font(-1, mono: true), .foregroundColor: muted,
         ])
@@ -64,11 +64,12 @@ extension Style {
         continue
       }
       let paragraph = NSMutableParagraphStyle()
-      paragraph.lineSpacing = markdown ? 6 : 3
+      let lineHeight = (markdown ? Measures.bodyLineHeight : Measures.promptLineHeight) + size - 15
+      paragraph.minimumLineHeight = lineHeight
       paragraph.paragraphSpacingBefore = gap && body.length > 0 ? 9 : 0
       gap = false
       var content = line
-      var face = font()
+      var face = font(message.role == .user ? -1 : 0)
       let heading = markdown ? line.prefix(while: { $0 == "#" }).count : 0
       if (1...6).contains(heading), line.dropFirst(heading).first == " " {
         content = String(line.dropFirst(heading + 1))
@@ -91,15 +92,15 @@ extension Style {
           }
         paragraph.firstLineHeadIndent = indent
         paragraph.headIndent =
-          indent + max(18, (bullet as NSString).size(withAttributes: [.font: face]).width + 7)
+          indent + max(Measures.listIndent, (bullet as NSString).size(withAttributes: [.font: face]).width + 7)
         paragraph.tabStops = [NSTextTab(textAlignment: .left, location: paragraph.headIndent)]
-        paragraph.paragraphSpacing = 4
+        paragraph.paragraphSpacing = Measures.listSpacing
         content = bullet + "\t" + input.substring(from: NSMaxRange(list.range))
       }
       let firstCharacter = body.length
       appendLine(content, font: face, paragraph: paragraph, markdown: true, to: body)
       if content.hasPrefix("•\t") {
-        body.addAttribute(.font, value: face.withSize(face.pointSize + Measures.bulletTypeIncrease),
+        body.addAttribute(.font, value: face.withSize(Measures.listMarkerSize * 3.1),
           range: NSRange(location: firstCharacter, length: 1))
       }
     }
@@ -236,23 +237,22 @@ extension Style {
           Self.numericCell.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
         } ? .right : .left
     }
-    let followsText = body.length > 0
     for (row, cells) in rows.enumerated() {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
           table: table, startingRow: row, rowSpan: 1, startingColumn: column, columnSpan: 1)
-        block.setWidth(Measures.tablePadding, type: .absoluteValueType, for: .padding)
-        if column == 0 { block.setWidth(0, type: .absoluteValueType, for: .padding, edge: .minX) }
-        block.setWidth(
-          row == 0 && followsText ? 17 : Measures.tablePadding, type: .absoluteValueType, for: .padding,
-          edge: .minY)
-        block.setWidth(Measures.tablePadding, type: .absoluteValueType, for: .padding, edge: .maxY)
+        let vertical = row == 0 ? Measures.tableHeaderPadding : Measures.tableBodyPadding
+        block.setWidth(vertical, type: .absoluteValueType, for: .padding)
+        block.setWidth(column == 0 ? 0 : Measures.tableCellPadding,
+          type: .absoluteValueType, for: .padding, edge: .minX)
+        block.setWidth(column == cells.count - 1 ? Measures.tableOuterPadding : Measures.tableCellPadding,
+          type: .absoluteValueType, for: .padding, edge: .maxX)
         block.setWidth(rule, type: .absoluteValueType, for: .border, edge: .maxY)
         block.setBorderColor(windowLine, for: .maxY)
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
         paragraph.alignment = alignments[column]
-        paragraph.lineSpacing = 4
+        paragraph.minimumLineHeight = Measures.tableLineHeight + size - 15
         appendLine(
           cell.isEmpty ? " " : cell, font: font(-1, row == 0 ? .semibold : .regular),
           paragraph: paragraph, markdown: true, to: body)
@@ -299,8 +299,9 @@ extension Style {
     to body: NSMutableAttributedString
   ) {
     let size = Measures.codeBadgeSize
-    let fill = canvas.mixed(toward: blue, amount: 0.18)
-    let ink = blue.readable(on: [fill])
+    let tint = file.badge == "JS" ? red : blue
+    let fill = canvas.mixed(toward: tint, amount: 0.18)
+    let ink = tint.readable(on: [fill])
     let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { bounds in
       fill.setFill()
       NSBezierPath(roundedRect: bounds, xRadius: Measures.fileBadgeRadius, yRadius: Measures.fileBadgeRadius).fill()
@@ -368,6 +369,7 @@ extension Style {
           else if Self.isInlinePath(link.absoluteString), let file = TranscriptFileLink(link.absoluteString) {
             attrs[.link] = file.url
             attrs[.foregroundColor] = blue
+            attrs[.font] = font(face.pointSize - size, .medium)
             attrs[.underlineStyle] = nil
             appendFile(file, font: face, attributes: attrs, to: body)
             continue
@@ -376,12 +378,14 @@ extension Style {
           }
         }
         if isCode {
-          attrs[.font] = font(face.pointSize * Measures.inlineCodeScale - size, mono: true)
+          attrs[.font] = font(0, mono: true).withSize(face.pointSize * Measures.inlineCodeScale)
           attrs[.foregroundColor] = run.link == nil ? inlineCode : inlineLink
           attrs[.backgroundColor] = inlineCodeSurface
           attrs[.transcriptChip] = inlineCodeSurface
           let code = value.trimmingCharacters(in: .whitespacesAndNewlines)
-          if code.utf16.count <= 160, Self.isInlinePath(code), let file = TranscriptFileLink(code) {
+          if code.utf16.count <= 160,
+            code.contains("/") || code.firstMatch(of: Self.inlineFilePosition) != nil,
+            Self.isInlinePath(code), let file = TranscriptFileLink(code) {
             attrs[.link] = file.url
             attrs[.toolTip] = code
             attrs[.font] = font(face.pointSize - size, .medium)
@@ -404,11 +408,11 @@ extension Style {
                 .foregroundColor, in: NSRange(location: 0, length: tokens.length)
               ) { color, range, _ in
                 attrs[.foregroundColor] = (color as? NSColor ?? inlineCode).readable(on: [inlineCodeSurface])
-                let token = (value as NSString).substring(with: range)
+                let token = (tokens.string as NSString).substring(with: range)
                 body.append(NSAttributedString(string: token, attributes: attrs))
               }
             } else {
-              body.append(NSAttributedString(string: value, attributes: attrs))
+              body.append(NSAttributedString(string: value.monospacedTextPresentation, attributes: attrs))
             }
             body.append(NSAttributedString(string: space, attributes: edge))
 
@@ -425,16 +429,16 @@ extension Style {
 }
 
 final class ActivityRow: ActionButton {
-  static let minimumHeight: CGFloat = 26
+  static let minimumHeight = Measures.stepPitch
   let chevron = NSImageView()
-  let verb = NSTextField(labelWithString: "")
-  let subject = NSTextField(labelWithString: "")
-  private let exit = NSTextField(labelWithString: "")
+  let verb = TranscriptLabel(labelWithString: "")
+  let subject = TranscriptLabel(labelWithString: "")
+  private let exit = TranscriptLabel(labelWithString: "")
   static let iconColumn: CGFloat = 18
   private let progress = NSImageView()
-  private let duration = NSTextField(labelWithString: "")
-  private let additions = NSTextField(labelWithString: "")
-  private let deletions = NSTextField(labelWithString: "")
+  private let duration = TranscriptLabel(labelWithString: "")
+  private let additions = TranscriptLabel(labelWithString: "")
+  private let deletions = TranscriptLabel(labelWithString: "")
   var metadata: [NSTextField] { [exit, duration, additions, deletions] }
 
   override var isFlipped: Bool { true }
@@ -446,7 +450,8 @@ final class ActivityRow: ActionButton {
     width: CGFloat, style: Style, title: String, value: String? = nil,
     trailing: (String?, String?, String?, String?) = (nil, nil, nil, nil),
     running: Bool = false, command: Bool = false, failed: Bool = false,
-    open: Bool, toggle: @escaping () -> Void
+    open: Bool, runHeader: Bool = false, summary: Bool = false, step: Bool = false,
+    approval: String? = nil, interrupted: Bool = false, toggle: @escaping () -> Void
   ) -> CGFloat {
     isBordered = false
     self.title = ""
@@ -454,22 +459,36 @@ final class ActivityRow: ActionButton {
     action = #selector(ActionButton.invoke)
     run = toggle
     setInteraction(hover: style.hover, pressed: style.pressed)
-    let font = style.font(-2)
+    let font = step || summary ? style.font(-1, mono: true) : style.font(runHeader ? -1 : -2)
     let mono = style.font(-2, mono: true)
-    subject.font = mono.withSize(mono.pointSize * font.xHeight / mono.xHeight)
+    subject.font = step ? font : mono.withSize(mono.pointSize * font.xHeight / mono.xHeight)
     subject.lineBreakMode = .byTruncatingTail
-    subject.stringValue = String((value ?? "").prefix { !$0.isNewline })
-    subject.textColor = style.text
+    subject.stringValue = String((value ?? "").prefix { !$0.isNewline }).monospacedTextPresentation
+    subject.textColor = interrupted ? style.stepMuted : style.stepText
     if command {
-      subject.attributedStringValue = style.highlight(subject.stringValue, language: "shell", inlineShell: true)
+      let tokens = NSMutableAttributedString(
+        attributedString: style.highlight(subject.stringValue, language: "shell", inlineShell: true))
+      if step {
+        let range = NSRange(location: 0, length: tokens.length)
+        tokens.addAttribute(.font, value: font, range: range)
+        tokens.enumerateAttribute(.foregroundColor, in: range) { color, span, _ in
+          if let color = color as? NSColor {
+            tokens.addAttribute(.foregroundColor, value: color.readable(on: [style.stepSurface]), range: span)
+          }
+        }
+      }
+      subject.attributedStringValue = tokens
     }
     verb.font = font
     verb.lineBreakMode = .byTruncatingTail
     verb.stringValue = String(title.prefix { !$0.isNewline })
-    verb.textColor = failed ? style.red : style.muted
+    verb.textColor = step || summary ? (failed ? style.stepError : style.stepMuted) : style.muted
     let values = [
-      (trailing.0, trailing.0 == "exit 0" ? style.muted : style.red), (trailing.1, style.muted),
-      (trailing.2, style.codeAdded), (trailing.3, style.codeRemoved),
+      (approval ?? trailing.0, approval == "Declined" || (approval == nil && trailing.0 != "exit 0")
+        ? style.stepError : style.stepMuted),
+      (trailing.1, style.stepMuted),
+      (trailing.2, style.codeAdded.readable(on: [style.stepSurface])),
+      (trailing.3, style.codeRemoved.readable(on: [style.stepSurface])),
     ]
     for (label, (text, color)) in zip(metadata, values) {
       label.font = font
@@ -478,19 +497,12 @@ final class ActivityRow: ActionButton {
       label.lineBreakMode = .byClipping
       label.isHidden = text == nil
     }
-    chevron.image = style.symbol(open ? "chevron.down" : "chevron.right", size: Measures.foldSymbol)
+    let mark = interrupted ? "stop.circle" : step && !command ? "doc"
+      : summary || runHeader ? (open ? "chevron.down" : "chevron.right")
+      : open ? "chevron.down" : "chevron.right"
+    chevron.image = style.symbol(mark, size: interrupted ? Measures.compactSymbol : Measures.foldSymbol)
     chevron.isHidden = command
-    if command {
-      let shaded = NSMutableAttributedString(attributedString: subject.attributedStringValue)
-      let range = NSRange(location: 0, length: shaded.length)
-      subject.attributedStringValue.enumerateAttribute(.foregroundColor, in: range) { color, token, _ in
-        if let color = color as? NSColor {
-          shaded.addAttribute(.foregroundColor, value: color.mixed(toward: style.muted, amount: 0.25), range: token)
-        }
-      }
-      subject.attributedStringValue = shaded
-    }
-    chevron.contentTintColor = style.muted
+    chevron.contentTintColor = step || summary ? style.stepMuted : style.muted
     let fullTitle =
       ([verb.stringValue, value, running ? "In progress" : nil]
       + metadata.map { $0.isHidden ? nil : $0.stringValue })
@@ -499,37 +511,64 @@ final class ActivityRow: ActionButton {
     setAccessibilityLabel((open ? "Collapse " : "Expand ") + fullTitle)
     setAccessibilityChildren([])
 
-    let height = max(
-      Self.minimumHeight, ceil(max(verb.fittingSize.height, subject.fittingSize.height)) + 6)
-    let baseline = (height - ceil(verb.fittingSize.height)) / 2 + verb.firstBaselineOffsetFromTop
+    let height = runHeader ? Measures.runHeaderHeight : Measures.stepPitch
+    let baseline = runHeader
+      ? Measures.runHeaderTextTop + verb.firstBaselineOffsetFromTop
+      : (height - ceil(verb.fittingSize.height)) / 2 + verb.firstBaselineOffsetFromTop
     func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {
-      put(
-        label, x, baseline - label.firstBaselineOffsetFromTop, width, ceil(label.fittingSize.height)
-      )
+      put(label, x, baseline - label.firstBaselineOffsetFromTop, max(0, width), ceil(label.fittingSize.height))
     }
-    put(chevron, 0, (height - 12) / 2, 12, 12)
-    var right = width
-    progress.isHidden = !running
-    if running {
-      progress.image = NSImage(systemSymbolName: "circle.dotted", accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
+    let iconSize = interrupted ? Measures.compactSymbol : Measures.disclosureSymbol
+    let iconY = (height - iconSize) / 2
+    let verbWidth = ceil(verb.intrinsicContentSize.width)
+    progress.isHidden = !running && !summary
+    if summary {
+      progress.image = style.symbol("terminal", size: Measures.standardSymbol)
+      progress.contentTintColor = style.stepMuted
+      put(progress, Measures.stepSymbolInset, iconY, iconSize, iconSize)
+    } else if running {
+      progress.image = style.symbol("circle.dotted")
       progress.contentTintColor = style.blue
-      put(progress, width - 14, (height - 14) / 2, 14, 14)
-      right -= 22
+      put(progress, width - iconSize, iconY, iconSize, iconSize)
     }
+    var right = max(0, width - (step ? Measures.stepTrailingInset : summary || running ? 22 : 0))
     for label in metadata.reversed() where !label.isHidden {
-      let natural = ceil(label.intrinsicContentSize.width) + 2
+      let natural = min(right, ceil(label.intrinsicContentSize.width) + 2)
       right -= natural
       place(label, x: right, width: natural)
-      right -= 8
+      right = max(0, right - 6)
     }
-    let left = command ? 0 : Self.iconColumn
-    let verbTextWidth = ceil(verb.intrinsicContentSize.width)
-    let subjectX = min(right, left + verbTextWidth + 6)
-    place(verb, x: left, width: subjectX - left)
-    subject.isHidden = subject.stringValue.isEmpty
-    place(subject, x: subjectX, width: right - subjectX)
+    if runHeader {
+      place(verb, x: Measures.runHeaderLeading - 2, width: right - iconSize)
+      put(chevron, 0, baseline - iconSize + 2, iconSize, iconSize)
+      updateRunTitle(title, width: width)
+      let rule = Surface()
+      rule.paint(style.windowLine)
+      put(rule, 0, height - 1, width, 1)
+    } else if summary {
+      place(verb, x: Measures.stepTextInset - 2, width: right - Measures.stepTextInset + 2)
+      put(chevron, width - iconSize - 3, iconY, iconSize, iconSize)
+    } else {
+      let left = step ? Measures.stepTextInset - 2 : command ? 0 : Self.iconColumn
+      let symbolX = step ? Measures.stepSymbolInset : 0
+      let verbX = step && command ? symbolX : left
+      let hasSubject = !subject.stringValue.isEmpty
+      let subjectX = min(right, step && command ? left : left + verbWidth + 6)
+      place(verb, x: verbX, width: (hasSubject ? subjectX : right) - verbX)
+      subject.isHidden = !hasSubject
+      place(subject, x: subjectX, width: right - subjectX)
+      put(chevron, symbolX, iconY, iconSize, iconSize)
+    }
     return height
+  }
+
+  func updateRunTitle(_ title: String, width: CGFloat) {
+    guard let font = verb.font else { return }
+    verb.stringValue = title
+    let textWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+    verb.frame.size.width = min(max(0, width - chevron.frame.width - 4), textWidth + 10)
+    chevron.frame.origin.x = min(width - chevron.frame.width, verb.frame.minX + textWidth + 5)
+    setAccessibilityLabel(title)
   }
 }
 
@@ -581,6 +620,9 @@ final class MessageRow: Surface {
   var extraActions: [(String, String, () -> Void)] = []
   var runHeader: TranscriptRun?
   var workSummary: String?
+  var commandApproval: String?
+  var lastStep = false
+  var summaryOnly = false
   var toggleRun: ((String) -> Void)?
   var outputState: TranscriptOutputState?
   var resizeOutput: (() -> Void)?
@@ -670,11 +712,13 @@ final class MessageRow: Surface {
   override func mouseEntered(with event: NSEvent) {
     hovering = true
     for button in messageActions { button.showOnHover = true }
+    timestamp?.alphaValue = 1
   }
 
   override func mouseExited(with event: NSEvent) {
     hovering = false
     for button in messageActions { button.showOnHover = false }
+    timestamp?.alphaValue = 0
   }
 
 
@@ -699,9 +743,10 @@ final class MessageRow: Surface {
     where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
     }
-    let column = max(0, min(s.column, width - 2 * Measures.chatInset(for: width)))
+    let lane = Measures.chatColumn(in: width, maximum: s.column)
+    let column = lane.width
     var w = column
-    let left = floor((width - column) / 2)
+    let left = lane.minX
     if let resolved = item.approvalDecisionLine
       ?? answer.flatMap({ answer in
         if case .approval(let prompt, let command, _, _) = item.detail {
@@ -741,7 +786,7 @@ final class MessageRow: Surface {
     let approval = !heading.isEmpty
     let topGap = approval ? max(10, topGap) : topGap
     let user = item.role == .user
-    let inset: CGFloat = user ? 12 : question ? 14 : 0
+    let inset: CGFloat = user ? Measures.promptInset : question ? 14 : 0
     var bubbleMessage = item
     if user { bubbleMessage.text = item.state == .queued ? "Queued\n" + item.promptText : item.promptText }
     let userContent = user ? (terminalTranscript
@@ -750,56 +795,47 @@ final class MessageRow: Surface {
     let leadingPrompt = s.column > Measures.narrowColumn || s.terminal || terminalTranscript
     if let userContent {
       let cap = leadingPrompt ? column : floor(column * 0.8)
-      let natural = ceil(userContent.size().width) + 2 * inset + 6
+      let natural = ceil(userContent.size().width) + 2 * inset
       let attachment = item.attachments.isEmpty ? 0 : min(220, cap)
       foldPrompt = item.automation || natural > cap || bubbleMessage.text.contains("\n")
       w = foldPrompt ? cap : min(cap, max(natural, attachment))
     }
     let x = user && !leadingPrompt ? left + column - w : left
     var y: CGFloat = inset
+    var answerActionY: CGFloat?
     if let runHeader {
       let header = ActivityRow()
-      let time = runHeader.finished ? s.timestampFormat.display(runHeader.ended) : nil
       let height = header.bind(width: w, style: s, title: runHeader.title,
-        trailing: (nil, time, nil, nil), open: runHeader.expanded) { [weak self] in
+        open: runHeader.expanded, runHeader: true) { [weak self] in
           self?.toggleRun?(runHeader.id)
         }
       header.setAccessibilityLabel(runHeader.title)
       header.isEnabled = runHeader.finished
+      if runHeader.finished { header.toolTip = s.timestampFormat.display(runHeader.ended) }
       if !runHeader.finished {
         clock = Task { @MainActor [weak header] in
           while !Task.isCancelled {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             guard let header, header.window?.isVisible == true else { return }
-            header.verb.stringValue = runHeader.title
-            header.setAccessibilityLabel(runHeader.title)
-            header.verb.frame.size.width = ceil(header.verb.intrinsicContentSize.width) + 6
+            header.updateRunTitle(runHeader.title, width: header.bounds.width)
           }
         }
       }
       box.put(header, 0, y, w, height)
-      y += height + 8
-      let rule = Surface()
-      rule.paint(s.windowLine)
-      box.put(rule, 0, y, w, Measures.hairline(in: window))
-      y += 7
-      if !runHeader.expanded {
-        body.isHidden = true
-        disclosureButton.isHidden = true
-        groupButton.isHidden = true
-        box.paint(.clear)
-        tinted = false
-        put(box, x, topGap, w, y)
-        return topGap + y
-      }
+      y += height
+      if !item.isAnswer && !insideGroup { y += Measures.runBodyGap }
     }
     if item.isAnswer, !thinking {
-      let heading = s.label("Answer", -2, s.text)
-      let rule = Surface()
-      rule.paint(s.windowLine)
-      box.put(rule, 0, y, w, Measures.hairline(in: window))
-      box.put(heading, -2, y + 8, w, 17)
-      y += 32
+      let heading = TranscriptLabel(labelWithString: "Answer")
+      heading.font = s.font(-3, .medium)
+      heading.textColor = s.text
+      if runHeader == nil {
+        let rule = Surface()
+        rule.paint(s.windowLine)
+        box.put(rule, 0, y, w, 1)
+      }
+      box.put(heading, -2, y + Measures.answerInset, w, Measures.answerHeadingHeight)
+      y += Measures.answerBodyOffset
     }
     if user, let delivery = item.deliveryLabel {
       let ink = item.deliveryState == .failed || item.deliveryState == .cancelled ? s.red : s.muted
@@ -825,14 +861,17 @@ final class MessageRow: Surface {
       box.put(prompt, inset, y, max(1, w - inset * 2), 20)
       y += open ? 24 : 20
     }
+    let groupTop = y
+    let stepWidth = w - (insideGroup ? Measures.stepInset : 0)
     groupButton.isHidden = groupCount == nil
     if let groupCount {
       let height = groupButton.bind(
-        width: w, style: s, title: workSummary ?? "\(groupCount) steps", open: showGroup, toggle: toggleGroup)
+        width: stepWidth, style: s, title: workSummary ?? "\(groupCount) steps",
+        open: showGroup, summary: insideGroup, toggle: toggleGroup)
       groupButton.setAccessibilityLabel(workSummary ?? "\(groupCount) steps")
-      box.put(groupButton, 0, y, w, height)
+      box.put(groupButton, insideGroup ? Measures.stepInset : 0, y, stepWidth, height)
       y += height
-      if !showGroup && workSummary == nil {
+      if !insideGroup && !showGroup && workSummary == nil {
         disclosureButton.isHidden = true
         body.isHidden = true
         if tinted {
@@ -843,10 +882,17 @@ final class MessageRow: Surface {
         return topGap + y
       }
     }
-    disclosureButton.isHidden = !disclosure
-    let activityInset: CGFloat = insideGroup ? Measures.codeBottomPadding : 0
-    if disclosure {
-      let (verb, subject) = item.activityTitle
+    disclosureButton.isHidden = !disclosure || summaryOnly
+    let activityInset = insideGroup ? Measures.stepInset : 0
+    let interrupted = item.role == .tool && item.isCommand != true && item.text == "Run interrupted"
+    if disclosure && !summaryOnly {
+      var (verb, subject) = item.activityTitle
+      if insideGroup && item.isCommand == true { verb = "$" }
+      if interrupted {
+        verb = item.text
+        if case .tool(_, let reason, _) = item.detail { subject = reason ?? subject }
+        subject = subject ?? "Stopped by user"
+      }
       let relative = subject.map { name in
         guard let root, name.hasPrefix(root + "/") else { return name }
         return String(name.dropFirst(root.count + 1))
@@ -860,7 +906,7 @@ final class MessageRow: Surface {
         width: w - activityInset, style: s, title: verb, value: relative,
         trailing: metadata, running: item.activityInProgress, command: item.isCommand == true,
         failed: item.workFailed,
-        open: open, toggle: toggle)
+        open: open, step: insideGroup, approval: commandApproval, interrupted: interrupted, toggle: toggle)
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
       y += height
       if item.activityVerb == "Subagent" {
@@ -879,7 +925,7 @@ final class MessageRow: Surface {
           y += 19
         }
       }
-      if item.isCommand == true, case .tool(let command?, let output?, _) = item.detail,
+      if open, item.isCommand == true, case .tool(let command?, let output?, _) = item.detail,
         let counts = TranscriptTestCounts.parse(command: command, output: output) {
         let result = s.label("\(counts.passed) passed · \(counts.failed) failed", -2,
           counts.failed > 0 ? s.red : s.green)
@@ -899,7 +945,7 @@ final class MessageRow: Surface {
     } else {
       inlineQuestion = false
     }
-    if inlineQuestion {
+    if inlineQuestion || summaryOnly {
       body.isHidden = true
     } else if item.proposedPlan == true {
       body.isHidden = true
@@ -973,7 +1019,7 @@ final class MessageRow: Surface {
         box.put(logo, inset, y + (headingHeight - 16) / 2, 16, 16)
         box.put(title, inset + ActivityRow.iconColumn, y, w - 2 * inset - ActivityRow.iconColumn, headingHeight)
         y += headingHeight + 8
-        command = input
+        command = input.map(ChatMessage.shellCommand)
         content.requestKind = nil
         content.isCommand = false
         if !staleApproval {
@@ -1010,12 +1056,13 @@ final class MessageRow: Surface {
       let measure = w - bodyInset - inset
       let height =
         ceil(
-          body.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: measure, height: 1_000_000))
+          body.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: user ? measure + 4 : measure, height: 1_000_000))
             .height) + 2
       body.isHidden = value.length == 0
       if !body.isHidden {
-        box.put(body, bodyInset, y, measure, height)
-        y += height
+        let bodyHeight = user ? max(Measures.promptLineHeight + s.size - 15, height - 2) : height
+        box.put(body, user ? bodyInset - 2 : bodyInset, y, user ? measure + 4 : measure, bodyHeight)
+        y += bodyHeight
       }
       if let command, !command.isEmpty {
         if !body.isHidden { y += 6 }
@@ -1164,55 +1211,64 @@ final class MessageRow: Surface {
       y += 30
     }
     if item.isAnswer, !thinking, !item.streaming {
+      if !item.text.isEmpty || !item.attachments.isEmpty {
+        answerActionY = y
+        y += Measures.promptActionSpace
+      }
       if let proof, let toggleProof {
         y += Measures.proofTopGap
         let card = proof.view(style: s, width: w, expanded: proofOpened, toggle: toggleProof)
         box.put(card, 0, y, w, card.frame.height)
         y += card.frame.height + Measures.proofBottomGap
       }
-      if let tokens = item.contextTokens {
-        let count = s.label(tokens.formatted() + " tokens", -2, s.muted)
-        box.put(count, -2, y, w + 2, ceil(count.fittingSize.height))
-        y += 20
-      }
       if let toggleDetails {
         let details = s.button("Chat details", nil, toggleDetails)
         details.image = s.symbol(detailsOpened ? "chevron.down" : "chevron.right",
           size: Measures.foldSymbol)
-        details.imagePosition = .imageTrailing
+        details.imagePosition = .imageLeading
+        details.font = s.font(-3)
         details.alignment = .left
         details.contentTintColor = s.muted
         details.setAccessibilityRole(.disclosureTriangle)
         details.setAccessibilityExpanded(detailsOpened)
         details.setChromeFocus(s.accent)
-        box.put(details, -3, y, Measures.chatDetailsWidth, Measures.chatDetailsHeight)
+        let detailsWidth = max(Measures.chatDetailsWidth, ceil(details.intrinsicContentSize.width) + 6)
+        box.put(details, 0, y, min(w, detailsWidth), Measures.chatDetailsHeight)
         y += Measures.chatDetailsHeight + Measures.detailsBottomGap
         if detailsOpened {
           let date = s.timestampFormat.display(item.createdAt)
           let metadata = s.label(agent + " · " + date, -2, s.muted)
           box.put(metadata, -2, y, w + 2, 18)
           y += 21
+          if let tokens = item.contextTokens {
+            let count = s.label(tokens.formatted() + " tokens", -3, s.muted)
+            box.put(count, -2, y, w + 2, 18)
+            y += 21
+          }
         }
       }
     }
     y += inset
     if insideGroup {
+      if lastStep { y += Measures.stepTail }
+      let background = Surface()
+      background.paint(s.stepSurface)
+      box.addSubview(background, positioned: .below, relativeTo: nil)
+      background.frame = NSRect(x: activityInset, y: groupTop, width: stepWidth, height: y - groupTop)
       let rule = Surface()
-      rule.paint(item.workFailed ? s.red : s.line)
-      box.put(rule, 3, runHeader == nil ? 0 : 41, 1, max(0, y - (runHeader == nil ? 0 : 41)))
+      rule.paint(s.stepRule)
+      background.put(rule, 0, 0, 1, background.bounds.height)
     }
-    if question || user || insideGroup || (open && disclosure && !thinking) {
+    if question || user || (open && disclosure && !insideGroup && !thinking) {
       tinted = true
-      box.paint(
-        user ? s.message : insideGroup ? s.canvas.mixed(toward: s.text, amount: s.dark ? 0.055 : 0.045)
-          : inlineQuestion ? .clear : s.panel,
-        user ? (foldPrompt && !open && item.attachments.isEmpty ? 18 : 14) : insideGroup ? 0 : 12,
+      box.paint(user ? s.message : inlineQuestion ? .clear : s.panel,
+        user ? (s.terminal ? 0 : Measures.promptRadius) : Measures.cardRadius,
         question && !inlineQuestion ? s.line : nil)
     } else if tinted {
       box.paint(.clear)
       tinted = false
     }
-    let bottom: CGFloat = disclosure ? (open ? 8 : 0) : 8
+    let bottom: CGFloat = disclosure && (!open || insideGroup) ? 0 : Measures.messageBottomGap
     put(box, x, topGap, w, y)
     if (user || item.role == .assistant), item.proposedPlan != true, !thinking,
       !item.text.isEmpty || !item.attachments.isEmpty {
@@ -1253,16 +1309,18 @@ final class MessageRow: Surface {
         button.menu = menu
         messageActions.append(button)
         let actionX = max(left, left + column - 24 - CGFloat(index) * 32)
-        put(button, actionX, topGap + y + 8, 24, 24)
+        put(button, actionX, topGap + (answerActionY ?? y) + 8, 24, 24)
       }
       if user, !foldPrompt || open {
         let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
         date.toolTip = s.timestampFormat.display(item.createdAt)
         date.setAccessibilityLabel(date.toolTip)
         timestamp = date
-        put(date, left - 2, topGap + y + 10, max(0, column - CGFloat(actions.count) * 32), 18)
+        date.alphaValue = hovering ? 1 : 0
+        let timestampWidth = min(column, ceil(date.intrinsicContentSize.width) + 8)
+        put(date, left + column * 0.7 - timestampWidth, topGap + y + 10, timestampWidth, 18)
       }
-      y += 32
+      if user { y += Measures.promptActionSpace }
     }
     return topGap + y + bottom
   }

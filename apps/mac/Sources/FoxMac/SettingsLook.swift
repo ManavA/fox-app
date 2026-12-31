@@ -13,8 +13,8 @@ enum ChatWidth: String, Codable, CaseIterable {
 
   var column: CGFloat {
     switch self {
-    case .comfortable: 780
-    case .wide: 1100
+    case .comfortable: 736
+    case .wide: 1400
     case .full: .greatestFiniteMagnitude
     }
   }

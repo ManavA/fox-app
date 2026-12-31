@@ -341,6 +341,7 @@ extension NSColor {
     codeBackground, codeHeader, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface, windowLine, codeLine, composerSurface, composerLine: NSColor
   let sidebarSelectionEdge, titlebarSurface, titlebarLine, proofLine: NSColor
+  let stepSurface, stepRule, stepMuted, stepText, stepError, sidebarChatText: NSColor
   let composerHighlight, composerBottom: NSColor?
   let sidebarGrainOpacity: CGFloat
   let settingsControlAccent: NSColor
@@ -439,7 +440,8 @@ extension NSColor {
     composerSurface = composerBase.withAlphaComponent(composerOpacity)
     let composerBackdrop = canvas.mixed(toward: composerBase, amount: composerOpacity)
     titlebarSurface = dark && look == .oled ? panel : sidebar
-    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab, composerBackdrop, titlebarSurface]
+    stepSurface = canvas.mixed(toward: ink, amount: 0.05)
+    let backgrounds = [canvas, sidebar, panel, raised, message, hover, pressed, activeTab, composerBackdrop, titlebarSurface, stepSurface]
     let contrast = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     text = ink.readable(on: backgrounds)
     let adjustment = CGFloat(min(200, max(50, p.appearanceContrast ?? 100)) - 100) / 100
@@ -451,14 +453,17 @@ extension NSColor {
     }
     line = contrast ? text : adjusted(NSColor(rgb: colors.line))
     muted = contrast ? text : adjusted(NSColor(rgb: colors.muted)).readable(on: backgrounds)
+    stepMuted = muted.readable(on: [stepSurface])
+    stepText = text.readable(on: [stepSurface])
+    stepRule = line.readable(on: [stepSurface], minimum: 3)
     windowLine = contrast ? text : canvas.mixed(toward: line, amount: 0.52)
     codeLine = contrast ? text : canvas.mixed(toward: line, amount: 0.92)
     let input = line.mixed(toward: ink, amount: 0.14)
     titlebarLine = contrast ? text : look == .oled && dark && adjustment == 0 ? ink.withAlphaComponent(0.3) : input
     proofLine = contrast ? text : line
-    tabEdge = contrast ? text : activeTab.mixed(toward: dark ? sidebar : line, amount: 0.26)
-    sidebarSelectionEdge = contrast ? text : dark ? .clear : sidebarSelected.mixed(toward: line, amount: 0.55)
-    composerLine = contrast ? text : dark ? composerBackdrop.mixed(toward: input, amount: 0.30) : line
+    tabEdge = contrast ? text : line.readable(on: [activeTab, titlebarSurface], minimum: 3.02)
+    sidebarSelectionEdge = contrast ? text : line.readable(on: [sidebarSelected, sidebar], minimum: 3.02)
+    composerLine = contrast ? text : input.readable(on: [composerBackdrop, canvas], minimum: 3.02)
     composerHighlight = dark && !contrast
       ? composerBackdrop.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)
       : nil
@@ -469,6 +474,7 @@ extension NSColor {
     accent = settingsControlAccent.readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
+    stepError = red.readable(on: [stepSurface])
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
@@ -481,6 +487,7 @@ extension NSColor {
       contrast
       ? sidebarText
       : NSColor(rgb: colors.sidebarMuted).readable(on: sidebarSurfaces)
+    sidebarChatText = sidebar.mixed(toward: sidebarText, amount: 0.75).readable(on: sidebarSurfaces)
     let header = NSColor(rgb: colors.codeBackground)
     let codeSurface = dark && look == .oled ? header.mixed(toward: ink, amount: 0.11) : header
     codeHeader = header

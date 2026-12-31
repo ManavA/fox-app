@@ -233,7 +233,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
 
 @Test @MainActor func conversationTurnNavigationUsesLandmarksAndReturnToLatest() throws {
   let transcript = Transcript(Style(Preferences()))
-  transcript.frame = NSRect(x: 0, y: 0, width: 900, height: 290)
+  transcript.frame = NSRect(x: 0, y: 0, width: 1000, height: 290)
   let rows = (0..<20).flatMap { index in
     [
       ChatMessage(id: "prompt-\(index)", role: .user, text: "Prompt \(index)", createdAt: .now),

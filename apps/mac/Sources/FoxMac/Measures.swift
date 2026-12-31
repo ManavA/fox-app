@@ -53,10 +53,47 @@ import AppKit
   static let sidebarRowHeight: CGFloat = 36
   static let projectRowHeight: CGFloat = 40
 
-  static let column: CGFloat = 1088
+  static let column: CGFloat = 1400
   static let narrowColumn: CGFloat = 780
   static let chatGutter: CGFloat = 48
-  static let compactChatGutter: CGFloat = 16
+  static let mediumChatGutter: CGFloat = 24
+  static let compactChatGutter: CGFloat = 12
+  static let sidebarBreakpoint: CGFloat = 768
+  static let bodyLineHeight: CGFloat = 24.75
+  static let promptLineHeight: CGFloat = 22.75
+  static let promptInset: CGFloat = 12
+  static let promptRadius: CGFloat = 16
+  static let promptRunGap: CGFloat = 44.25
+  static let runHeaderHeight: CGFloat = 35.75
+  static let runHeaderLeading: CGFloat = 4
+  static let runHeaderTextTop: CGFloat = 4
+  static let runBodyGap: CGFloat = 14.25
+  static let stepInset: CGFloat = 16
+  static let stepSymbolInset: CGFloat = 10
+  static let stepTextInset: CGFloat = 37
+  static let stepTrailingInset: CGFloat = 24
+  static let stepPitch: CGFloat = 24
+  static let stepTail: CGFloat = 2
+  static let stepParagraphGap: CGFloat = 16
+  static let answerRuleGap: CGFloat = 16
+  static let answerInset: CGFloat = 8
+  static let answerHeadingHeight: CGFloat = 16
+  static let answerBodyOffset: CGFloat = 33
+  static let listIndent: CGFloat = 20
+  static let listMarkerSize: CGFloat = 5
+  static let listSpacing: CGFloat = 4
+  static let tableLineHeight: CGFloat = 23.1
+  static let tableHeaderPadding: CGFloat = 8.8
+  static let tableBodyPadding: CGFloat = 7.0
+  static let tableOuterPadding: CGFloat = 5.6
+  static let tableCellPadding: CGFloat = 12
+  static let tableTopGap: CGFloat = 12
+  static let messageBottomGap: CGFloat = 8
+  static let promptActionSpace: CGFloat = 32
+  static let conversationTopGap: CGFloat = 24
+  static let composerTranscriptGap: CGFloat = 6
+  static let pickerGroupTop: CGFloat = 8
+  static let pickerContentInset: CGFloat = 16
   static let composerHeight: CGFloat = 112
   static let compactComposerHeight: CGFloat = 84
   static let composerTextInset: CGFloat = 16
@@ -84,8 +121,8 @@ import AppKit
   static let composerModelLeadingClearance: CGFloat = 42
   static let composerContextGap: CGFloat = 4
   static let composerContextHeight: CGFloat = 26
-  static let chatDetailsWidth: CGFloat = 108
-  static let chatDetailsHeight: CGFloat = 24
+  static let chatDetailsWidth: CGFloat = 96
+  static let chatDetailsHeight: CGFloat = 28
   static let proofInset: CGFloat = 8
   static let proofIconGap: CGFloat = 6
   static let proofLabelHeight: CGFloat = 18
@@ -108,12 +145,10 @@ import AppKit
   static let codeBaselineStep: CGFloat = 20
   static let codeBottomPadding: CGFloat = 12
   static let blockGap: CGFloat = 10
-  static let proofTopGap: CGFloat = 36
+  static let proofTopGap: CGFloat = 16
   static let proofBottomGap: CGFloat = 16
-  static let detailsBottomGap: CGFloat = 12
-  static let tablePadding: CGFloat = 8
+  static let detailsBottomGap: CGFloat = 10
 
-  static let bulletTypeIncrease: CGFloat = 2
   static let fileBadgeRadius: CGFloat = 2
   static let foldSymbol: CGFloat = 9
   static let outputBottomPadding: CGFloat = 8
@@ -129,7 +164,13 @@ import AppKit
   static let symbolWeight: NSFont.Weight = .light
 
   static func chatInset(for width: CGFloat) -> CGFloat {
-    width >= 700 ? chatGutter : compactChatGutter
+    if width >= 960 { return chatGutter }
+    return width >= 640 ? mediumChatGutter : compactChatGutter
+  }
+
+  static func chatColumn(in width: CGFloat, maximum: CGFloat) -> CGRect {
+    let column = max(0, min(maximum, width - 2 * chatInset(for: width)))
+    return CGRect(x: (width - column) / 2, y: 0, width: column, height: 0)
   }
 
   nonisolated static func hairline(scale: CGFloat) -> CGFloat { 1 / max(1, scale) }

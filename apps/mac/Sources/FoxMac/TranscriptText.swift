@@ -53,6 +53,18 @@ extension NSAttributedString.Key {
 }
 
 @MainActor
+final class TranscriptLabel: NSTextField {
+  override func draw(_ dirtyRect: NSRect) {
+    let context = NSGraphicsContext.current?.cgContext
+    context?.saveGState()
+    context?.setAllowsFontSmoothing(false)
+    context?.setShouldSmoothFonts(false)
+    super.draw(dirtyRect)
+    context?.restoreGState()
+  }
+}
+
+@MainActor
 final class TranscriptText: NSTextView, NSTextViewDelegate {
   var openFile: ((TranscriptFileLink) -> Void)?
   var openLink: ((ChatLink, Bool) -> Void)?
@@ -100,7 +112,16 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
     }
     textStorage?.setAttributedString(content)
     manager.ensureLayout(for: container)
-    return ceil(manager.usedRect(for: container).height) + 2
+    return manager.usedRect(for: container).height
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let context = NSGraphicsContext.current?.cgContext
+    context?.saveGState()
+    context?.setAllowsFontSmoothing(false)
+    context?.setShouldSmoothFonts(false)
+    super.draw(dirtyRect)
+    context?.restoreGState()
   }
 
   override func drawBackground(in rect: NSRect) {

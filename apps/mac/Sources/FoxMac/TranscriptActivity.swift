@@ -13,7 +13,7 @@ struct TranscriptRun {
   var title: String {
     let seconds = Int(finished ? elapsed : max(elapsed, Date().timeIntervalSince(started)))
     let time = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
-    return (stopped ? "Stopped after " : finished ? "Worked for " : "Working for ") + time
+    return (stopped ? "You stopped after " : finished ? "Worked for " : "Working for ") + time
   }
 }
 
@@ -25,6 +25,17 @@ extension ChatMessage {
   }
   var isTranscriptWork: Bool {
     role == .tool || role == .diff || (role == .assistant && text.hasPrefix("<think>"))
+      || resolvedCommandApproval != nil
+  }
+
+  var resolvedCommandApproval: (command: String, state: String)? {
+    guard case .approval(_, let input?, _, let decision?) = detail else { return nil }
+    let state = switch decision {
+    case .accept, .acceptForSession, .acceptAlways: "Approved"
+    case .decline: "Declined"
+    case .cancel: "Canceled"
+    }
+    return (Self.shellCommand(input), state)
   }
 
   var workFailed: Bool {
@@ -36,6 +47,7 @@ extension ChatMessage {
   static func workSummary(_ steps: ArraySlice<Self>) -> String {
     let count = steps.count
     let commands = steps.count { $0.isCommand == true && !$0.activityInProgress }
+    let declined = steps.count { $0.resolvedCommandApproval?.state == "Declined" }
     let pending = steps.count { $0.isCommand == true && $0.activityInProgress }
     let files = steps.filter { $0.role == .diff }.count
     let tools = steps.count {
@@ -52,12 +64,13 @@ extension ChatMessage {
     let actions = [
       pending > 0 ? "Waiting on \(pending) command\(pending == 1 ? "" : "s")" : nil,
       commands > 0 ? "Ran \(commands) command\(commands == 1 ? "" : "s")" : nil,
-      files > 0 ? "Changed \(files) file\(files == 1 ? "" : "s")" : nil,
+      declined > 0 ? "Tried to run \(declined) command\(declined == 1 ? "" : "s")" : nil,
+      files > 0 ? "changed \(files) file\(files == 1 ? "" : "s")" : nil,
       tools > 0 ? "Used \(tools) tool\(tools == 1 ? "" : "s")" : nil,
     ].compactMap { $0 }
     let headline = "\(count) step\(count == 1 ? "" : "s")"
     let active = agents == 0 ? nil : "\(agents) active agent\(agents == 1 ? "" : "s")"
-    let time = elapsed == 0 ? nil : "\(elapsed)s"
+    let time = elapsed == 0 && pending > 0 ? nil : "\(elapsed)s"
     return [headline, actions.isEmpty ? nil : actions.joined(separator: " and "), active, time]
       .compactMap { $0 }.joined(separator: " · ")
   }
@@ -144,7 +157,7 @@ extension MessageRow {
     text.textStorage?.setAttributedString(
       decorate(
         state.raw
-          ? NSAttributedString(string: shown, attributes: attributes)
+          ? NSAttributedString(string: shown.monospacedTextPresentation, attributes: attributes)
           : s.highlight(shown, language: "text"), in: text, style: s))
     let face = s.font(-2, mono: true)
     let lineHeight = ceil(face.ascender - face.descender + face.leading)
@@ -200,13 +213,14 @@ struct TranscriptTestCounts {
 
   static func parse(command: String, output: String) -> Self? {
     guard
-      command.firstMatch(of: /(?:^|\s)(?:tests?|pytest|vitest|jest|xcodebuild|ctest)(?:\s|$)/)
+      command.firstMatch(of: /(?:^|\s)(?:--test|tests?|pytest|vitest|jest|xcodebuild|ctest)(?:\s|$)/)
         != nil
     else {
       return nil
     }
     let plain = output.replacingOccurrences(
-      of: #"\x1B\[[0-9;]*[A-Za-z]"#, with: "", options: .regularExpression)
+      of: #"\x1B\[[0-9;]*[A-Za-z]"#, with: "", options: .regularExpression).replacingOccurrences(of: "\u{FE0E}", with: "")
+      .replacingOccurrences(of: "\u{FE0F}", with: "")
     let lines = plain.components(separatedBy: .newlines)
     for line in lines.reversed() where line.trimmingCharacters(in: .whitespaces).hasPrefix("Tests")
     {
@@ -267,7 +281,7 @@ struct TranscriptProof {
     guard item.isCommand == true, case .tool(let input, _, let exit?) = item.detail else { return }
     let command = ChatMessage.shellCommand(input ?? item.text)
     guard command.firstMatch(
-      of: /(?:^|\s)(?:test|tests|pytest|vitest|jest|lint|typecheck)(?=[\s;|&]|$)|git\s+diff\s+--check/)
+      of: /(?:^|\s)(?:--test|test|tests|pytest|vitest|jest|lint|typecheck)(?=[\s;|&]|$)|git\s+diff\s+--check/)
       != nil else { return }
     if checks[command] == nil { checkOrder.append(command) }
     checks[command] = exit
@@ -288,7 +302,7 @@ struct TranscriptProof {
     header.setAccessibilityExpanded(expanded)
     let passed = checks.values.filter { $0 == 0 }.count
     let failed = checks.count - passed
-    let state = checks.isEmpty ? "Result not known" : failed == 0 ? "Passed" : "Failed"
+    let state = checks.isEmpty ? "Result not known" : failed == 0 ? "Tests passed" : "Tests failed"
     let count = "\(files.count) file\(files.count == 1 ? "" : "s")"
     let totals = fileCounts.count == files.count && !files.isEmpty
       ? " · +\(fileCounts.values.reduce(0) { $0 + $1.0 }) −\(fileCounts.values.reduce(0) { $0 + $1.1 })" : ""
