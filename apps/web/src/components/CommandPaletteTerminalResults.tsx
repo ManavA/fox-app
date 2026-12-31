@@ -16,7 +16,11 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { openAttentionTerminal } from "../lib/openAttention";
 import { terminalAttentionKey, paletteTerminalsAtom } from "../state/attention";
 import { closingTerminalIds } from "./terminal/closingTerminals";
-import { ITEM_ICON_CLASS, type CommandPaletteGroup } from "./CommandPalette.logic";
+import {
+  ITEM_ICON_CLASS,
+  type CommandPaletteActionItem,
+  type CommandPaletteGroup,
+} from "./CommandPalette.logic";
 import type { WorkspaceLayout } from "../workspace/workspaceLayout";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { toastManager } from "./ui/toast";
@@ -32,7 +36,7 @@ export function useCommandPaletteTerminalResults(
   environmentLabels: ReadonlyMap<EnvironmentId, string>,
   layout: WorkspaceLayout,
   current: string | undefined,
-): CommandPaletteGroup | null {
+): { readonly group: CommandPaletteGroup | null; readonly items: CommandPaletteActionItem[] } {
   const gt = useGT();
   const m = useMessages();
   const { terminals, showEnvironment } = useAtomValue(
@@ -57,14 +61,10 @@ export function useCommandPaletteTerminalResults(
       },
     ];
   });
-  const ranked = searchPaletteTerminals(candidates, query);
-  if (!ranked.length) return null;
-  return {
-    value: "terminals",
-    label: gt`Terminals`,
-    items: ranked.map((entry) => {
+  const items = new Map(
+    candidates.map((entry) => {
       const { ref, terminal, value, projectId, title } = entry;
-      return {
+      const item: CommandPaletteActionItem = {
         kind: "action",
         value: `terminal:${value}`,
         title,
@@ -82,7 +82,20 @@ export function useCommandPaletteTerminalResults(
             toastManager.add({ type: "info", title: gt`The terminal has ended.` });
           }),
       };
+      return [value, item] as const;
     }),
+  );
+  const ranked = searchPaletteTerminals(candidates, query);
+  return {
+    items: [...items.values()],
+    group:
+      ranked.length === 0
+        ? null
+        : {
+            value: "terminals",
+            label: gt`Terminals`,
+            items: ranked.flatMap(({ value }) => items.get(value) ?? []),
+          },
   };
 }
 

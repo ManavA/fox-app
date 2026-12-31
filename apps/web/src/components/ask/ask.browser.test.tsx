@@ -1,0 +1,217 @@
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
+import * as Effect from "effect/Effect";
+import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import "~/components/ChatView";
+import "@fontsource-variable/inter";
+import "~/index.css";
+import { openCommandPalette } from "~/commandPaletteBus";
+import { getClientSettings } from "~/hooks/useSettings";
+import { useRightPanelStore } from "~/rightPanelStore";
+import {
+  answerRpc,
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
+  dispatchedCommands,
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  type FakeDriver,
+  type FakeThread,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
+import { clearAskPicks } from "./askPicksStore";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The socket is the only fake layer.
+vi.mock("../../../../../packages/client-runtime/src/connection/driver.ts", async (original) => {
+  const [actual, { fakeDriver }, Layer] = await Promise.all([
+    original<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+    import("../../../test/fakeEnvironment"),
+    import("effect/Layer"),
+  ]);
+  return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+});
+
+const chat = (id: string, title: string, over: Partial<FakeThread> = {}): FakeThread => ({
+  ...threadWithHistory(id, 2),
+  title,
+  ...over,
+});
+const running = (id: string, title: string): FakeThread => {
+  const made = chat(id, title);
+  const run = { ...made.runs.at(-1)!, status: "running" as const, completedAt: null };
+  return {
+    ...made,
+    runs: [...made.runs.slice(0, -1), run],
+    shell: { status: "running", activeRunId: run.id },
+  };
+};
+const THREADS = [
+  chat("open-chat", "Plan the north ridge map"),
+  chat("invoices", "Totals off by a cent"),
+  running("busy", "Move the trail photos"),
+];
+const environment = (threads: ReadonlyArray<FakeThread> = THREADS) => {
+  clearAskPicks();
+  return installFakeEnvironment(threads, {
+    providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
+    acceptCommands: true,
+    plainWordSearch: true,
+  });
+};
+const rows = () => page.getByRole("option");
+const first = () => rows().first();
+const ask = async (words: string) => {
+  openCommandPalette({});
+  const field = page.getByRole("combobox");
+  await expect.element(field).toBeVisible();
+  await userEvent.fill(field, words);
+};
+const open = (width = 1280) =>
+  page.viewport(width, 800).then(() => openApp(`/${ENVIRONMENT_ID}/open-chat`));
+
+it("changes a setting in its row and stays open", async () => {
+  using _environment = environment();
+  await using _app = await open();
+  await ask("sound off");
+  await expect.element(first()).toMatchTextContent("Setting");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(getClientSettings().needsYouAlert).toBe("quiet"));
+  await expect.element(page.getByRole("combobox")).toBeVisible();
+});
+
+it("makes text larger with Enter and smaller with its button", async () => {
+  using _environment = environment();
+  await using _app = await open();
+  await ask("make text bigger");
+  await expect.element(first()).toMatchTextContent("16 px");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(first()).toMatchTextContent("17 px");
+  await first().getByRole("button", { name: "Smaller" }).click();
+  await expect.element(first()).toMatchTextContent("16 px");
+});
+
+it("asks by name before it stops anything", async () => {
+  using _environment = environment();
+  await using _app = await open();
+  await ask("stop everything");
+  await expect.element(first()).toMatchTextContent("Stop all agents");
+  await userEvent.keyboard("{Enter}");
+  const question = page.getByRole("alertdialog");
+  await expect.element(question).toMatchTextContent("Move the trail photos");
+  const stops = () => dispatchedCommands().filter(({ type }) => type === "thread.stop");
+  expect(stops()).toEqual([]);
+  await question.getByRole("button", { name: "Stop" }).click();
+  await vi.waitFor(() => expect(stops()).toHaveLength(1));
+});
+
+it("opens code at its line, and keeps rows in place once the person moves", async () => {
+  const code = Promise.withResolvers<void>();
+  using _find = answerRpc(WS_METHODS.foxFind, () =>
+    Effect.promise(() => code.promise).pipe(
+      Effect.as({
+        rows: [{ name: "retryPayment", path: "src/billing/retry.ts", line: 42, failed: false }],
+      }),
+    ),
+  );
+  using _environment = environment();
+  await using _app = await open();
+  await ask("where do we change the map");
+  await expect.element(first()).toBeVisible();
+  await userEvent.keyboard("{ArrowDown}");
+  const before = rows()
+    .elements()
+    .map((row) => row.textContent);
+  code.resolve();
+  await userEvent.keyboard("{ArrowDown}{ArrowUp}");
+  expect(
+    rows()
+      .elements()
+      .map((row) => row.textContent),
+  ).toEqual(before);
+
+  await userEvent.fill(page.getByRole("combobox"), "where do we retry payments");
+  await expect.element(first()).toMatchTextContent("src/billing/retry.ts:42");
+  await expect.element(first()).toHaveAttribute("data-active");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(JSON.stringify(useRightPanelStore.getState())).toContain("src/billing/retry.ts"),
+  );
+});
+
+it("finds a chat by a sentence", async () => {
+  using _search = answerRpc(ORCHESTRATION_V2_WS_METHODS.searchThreads, (input: never) =>
+    Effect.succeed({
+      matches: (input as { plainWords?: boolean }).plainWords
+        ? [
+            {
+              threadId: "invoices",
+              messageId: "message",
+              projectId: "project-render",
+              source: "assistant",
+              snippet: "I fixed how each invoice line is rounded.",
+              messageCreatedAt: DateTime.makeUnsafe("2026-03-17T19:12:28.000Z"),
+              quality: 1,
+            },
+          ]
+        : [],
+    }),
+  );
+  using _environment = environment();
+  await using app = await open();
+  await ask("which chat fixed the rounding of invoices");
+  await expect.element(first()).toMatchTextContent("I fixed how each invoice line is rounded.");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/invoices`),
+  );
+});
+
+it("puts what was picked for the same words first the next time", async () => {
+  using _environment = environment();
+  await using _app = await open();
+  await ask("map");
+  await page.getByRole("option", { name: /^Plan the north ridge map/ }).click();
+  await ask("the maps");
+  await expect.element(first()).toMatchTextContent("Plan the north ridge map");
+});
+
+it("puts work into the message field and sends nothing", async () => {
+  using _environment = environment();
+  await using _app = await open();
+  await ask("three agents on the login bug");
+  await expect.element(first()).toMatchTextContent("3 agents");
+  const sent = dispatchedCommands().length;
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("the login bug").first()).toBeVisible();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  expect(
+    dispatchedCommands()
+      .slice(sent)
+      .filter(({ type }) => type.startsWith("message.")),
+  ).toEqual([]);
+});
+
+it("shows at most five useful things while the field is empty", async () => {
+  using _environment = environment([
+    ...THREADS,
+    ...Array.from({ length: 9 }, (_, at) => chat(`more-${at}`, `Trail ${at}`)),
+  ]);
+  await using _app = await open();
+  openCommandPalette({});
+  await expect.element(first()).toBeVisible();
+  await expect.poll(() => rows().elements().length).toBe(5);
+});
+
+it("fits a phone", async () => {
+  using _environment = environment();
+  await using _app = await open(390);
+  await ask("notifications");
+  await expect.element(page.getByRole("switch").first()).toBeVisible();
+  const box = page.getByTestId("command-palette").element();
+  expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+});

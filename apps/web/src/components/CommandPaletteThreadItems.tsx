@@ -38,7 +38,12 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { SidebarThreadSummary } from "../types";
-import { buildThreadActionItems, ITEM_ICON_CLASS } from "./CommandPalette.logic";
+import type { MessageResolver } from "../i18n/messages";
+import {
+  buildThreadActionItems,
+  ITEM_ICON_CLASS,
+  type CommandPaletteActionItem,
+} from "./CommandPalette.logic";
 import { useEnvironmentLookups, useProjectLookups } from "./CommandPaletteLookups";
 import { ThreadCommandSubtitle } from "./ThreadCommandSubtitle";
 import {
@@ -219,6 +224,38 @@ function useThreadActionItems(input: {
   );
 }
 
+/** A chat's row for a message in it: shows the message, and opens the chat at it. */
+export function paletteMessageItem(
+  item: CommandPaletteActionItem,
+  match: EnvironmentThreadSearchMatch,
+  query: string,
+  messages: MessageResolver,
+): CommandPaletteActionItem & Required<Pick<CommandPaletteActionItem, "threadContentMatch">> {
+  // The snippet replaces the project line, so a message row is as tall as a title row.
+  const { description: _description, ...rest } = item;
+  return {
+    ...rest,
+    // When the matching message was written, not when the thread last moved.
+    ...(match.messageCreatedAt
+      ? { timestamp: formatRelativeTimeLabel(match.messageCreatedAt, messages) }
+      : {}),
+    threadContentMatch: {
+      source: match.source,
+      snippet: match.snippet,
+      query,
+      quality: match.quality,
+    },
+    // Opens the thread with find on the word at the matched message, so it is in view.
+    run: async () => {
+      await item.run();
+      openThreadFindOnQuery(
+        scopedThreadKey(scopeThreadRef(match.environmentId, match.threadId)),
+        findForMessageMatch(match, query),
+      );
+    },
+  };
+}
+
 /**
  * Every visible thread as a palette item, plus, for a non-empty
  * `threadSearchQuery`, the threads whose messages match, best first.
@@ -284,31 +321,7 @@ export function useCommandPaletteThreadItems(input: {
   ).flatMap((match) => {
     const item = itemForMatch(match);
     if (!item) return [];
-    // The snippet replaces the project line, so a message row is as tall as a title row.
-    const { description: _description, ...rest } = item;
-    return [
-      {
-        ...rest,
-        // When the matching message was written, not when the thread last moved.
-        ...(match.messageCreatedAt
-          ? { timestamp: formatRelativeTimeLabel(match.messageCreatedAt, messages) }
-          : {}),
-        threadContentMatch: {
-          source: match.source,
-          snippet: match.snippet,
-          query: messageSearch.query,
-          quality: match.quality,
-        },
-        // Opens the thread with find on the word at the matched message, so it is in view.
-        run: async () => {
-          await item.run();
-          openThreadFindOnQuery(
-            scopedThreadKey(scopeThreadRef(match.environmentId, match.threadId)),
-            findForMessageMatch(match, messageSearch.query),
-          );
-        },
-      },
-    ];
+    return [paletteMessageItem(item, match, messageSearch.query, messages)];
   });
 
   const messageItemByValue = new Map(rankedMessageItems.map((item) => [item.value, item]));

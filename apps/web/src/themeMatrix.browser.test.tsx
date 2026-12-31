@@ -21,6 +21,7 @@ import { page } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import "@fontsource-variable/inter";
 import "~/index.css";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { previewThemePalette } from "~/themePalette";
@@ -331,6 +332,15 @@ const SCENES: Record<string, Scene> = {
     front: "[data-app-modal]",
     path: "/settings/general",
     ready: "Navigation entries",
+  },
+  search: {
+    front: '[data-testid="command-palette"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      openCommandPalette({ query: "notifications" });
+      await expect.element(page.getByRole("switch").first()).toBeVisible();
+    },
   },
   dialog: {
     front: '[role="dialog"]',
