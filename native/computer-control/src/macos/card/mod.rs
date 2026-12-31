@@ -5,7 +5,7 @@ mod view;
 
 use super::{Listed, listed, on_screen};
 use crate::card::flow::{Do, Event, Flow, Look, Picker};
-use crate::card::place::{self, Display, Side};
+use crate::card::place::{self, Display, Place, Side};
 use crate::card::{Message, Setup, Source};
 use crate::model::{Point, Rect};
 use layers::{Dark, Ghost};
@@ -91,6 +91,8 @@ pub struct Card {
     glide: Option<Glide>,
     drawn: Option<(Look, Option<Side>, Vec<bool>)>,
     over_list: bool,
+    /// The way was shown once for this page. The compact card shows it no more.
+    flown: bool,
     /// The flight starts again only when both windows have been still for a moment.
     moved_at: Instant,
 }
@@ -246,6 +248,7 @@ impl Card {
             NSWorkspace::sharedWorkspace().openURL(&url);
         }
         self.search_until = Instant::now() + SEARCH;
+        self.flown = false;
     }
 
     fn receive(&mut self) {
@@ -475,15 +478,28 @@ impl Card {
         Some(target.picker.unwrap_or_else(|| place::pane(target.rect)))
     }
 
+    fn place_at(&self, settings: Rect) -> Option<Place> {
+        let size = (self.size.width, self.size.height);
+        let below = self
+            .setup
+            .compact
+            .then(|| place::below(settings, size, &self.displays))
+            .flatten();
+        below.map_or_else(
+            || place::beside(settings, size, &self.displays, self.side),
+            |at| {
+                Some(Place {
+                    at,
+                    side: self.side.unwrap_or(Side::Right),
+                })
+            },
+        )
+    }
+
     fn place(&mut self) {
         let follows = self.flow.look(self.now()).follows;
         if let (true, Some(target)) = (follows, &self.target)
-            && let Some(place) = place::beside(
-                target.rect,
-                (self.size.width, self.size.height),
-                &self.displays,
-                self.side,
-            )
+            && let Some(place) = self.place_at(target.rect)
         {
             self.side = Some(place.side);
             let goal = self.glide.as_ref().map_or(self.at, |glide| Some(glide.to));
@@ -536,7 +552,9 @@ impl Card {
 
     fn show_flight(&mut self) {
         const REST: Duration = Duration::from_millis(400);
+        self.flown |= self.ghost.has_arrived();
         let wanted = self.flow.look(self.now()).flight
+            && !(self.setup.compact && self.flown)
             && self.glide.is_none()
             && self.moved_at.elapsed() >= REST
             && !NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion();
@@ -664,6 +682,7 @@ pub fn run(main: MainThreadMarker) {
         glide: None,
         drawn: None,
         over_list: false,
+        flown: false,
         moved_at: now,
     };
     let look = card.flow.look(Duration::ZERO);

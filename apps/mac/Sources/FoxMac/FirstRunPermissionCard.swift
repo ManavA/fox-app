@@ -6,9 +6,9 @@
     let rows: [EnginePermissions.Row]
     private let style: Style
     private let card: SoftCard
-    private var lines = [String: FirstRunPermissionRow]()
+    private var lines = [String: FirstRunRow]()
     private let control = SettingsSwitch()
-    private let controlLine: FirstRunPermissionRow
+    private let controlLine: FirstRunRow
     private let note: NSTextField
     private let all: SoftButton
     private let test: SoftButton
@@ -21,7 +21,7 @@
       self.rows = rows
       card = SoftCard(style)
       control.useTheme(style)
-      controlLine = FirstRunPermissionRow(style, symbol: "cursorarrow.rays", hue: .indigo,
+      controlLine = FirstRunRow(style, symbol: "cursorarrow.rays", hue: .indigo,
         name: NativeStrings.text("Agents may use this Mac"),
         reason: NativeStrings.text("They see the screen and use your apps until you quit Fox."), trailing: control)
       note = style.softLabel("", 11, muted: true)
@@ -42,8 +42,8 @@
         default: ("mic.fill", .orange)
         }
         let button = SoftButton(NativeStrings.text("Allow"), style: style, height: 24) { allow(row.id) }
-        button.setAccessibilityLabel(NativeStrings.text("Allow") + ": " + row.name)
-        let line = FirstRunPermissionRow(style, symbol: look.0, hue: look.1, name: row.name,
+        button.setAccessibilityLabel(NativeStrings.text("Allow") + ": " + NativeStrings.text(row.name))
+        let line = FirstRunRow(style, symbol: look.0, hue: look.1, name: NativeStrings.text(row.name),
           reason: NativeStrings.text(Self.reason(row.id)), trailing: button)
         lines[row.id] = line
         card.add(line, height: FirstRunMeasures.permissionRow)
@@ -86,63 +86,9 @@
       test.isHidden = !complete
       test.isEnabled = !testing
       note.stringValue = complete ? result ?? NativeStrings.text("Everything is allowed.")
-        : NativeStrings.text("You can change this later in Settings.")
-    }
-  }
-
-  @MainActor final class FirstRunPermissionRow: Surface {
-    private let reason: NSTextField
-    private let standard: String
-    private let trailing: NSView
-    private let check = NSImageView()
-    private(set) var granted = false
-    var hint: String? { didSet { reason.stringValue = hint ?? standard } }
-
-    init(_ style: Style, symbol: String, hue: SoftHue, name: String, reason text: String, trailing: NSView) {
-      standard = text
-      self.trailing = trailing
-      reason = style.softLabel(text, 11, muted: true)
-      super.init(frame: .zero)
-      let title = style.softLabel(name, 13, .medium)
-      let words = NSStackView(views: [title, reason])
-      words.orientation = .vertical
-      words.alignment = .leading
-      words.spacing = 1
-      for label in [title, reason] { label.setContentCompressionResistancePriority(.init(400), for: .horizontal) }
-      check.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 18, weight: .semibold))
-      check.contentTintColor = style.green
-      check.wantsLayer = true
-      check.isHidden = true
-      check.setAccessibilityElement(true)
-      check.setAccessibilityLabel(name + ": " + NativeStrings.text("Allowed"))
-      let tile = SoftTile(symbol, hue, side: 30, style: style)
-      for view in [tile, words, trailing, check] {
-        view.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(view)
-        view.centerYAnchor.constraint(equalTo: centerYAnchor).isActive = true
-      }
-      NSLayoutConstraint.activate([
-        tile.leadingAnchor.constraint(equalTo: leadingAnchor),
-        words.leadingAnchor.constraint(equalTo: tile.trailingAnchor, constant: 12),
-        words.trailingAnchor.constraint(lessThanOrEqualTo: trailing.leadingAnchor, constant: -12),
-        trailing.trailingAnchor.constraint(equalTo: trailingAnchor),
-        check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-      ])
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    func grant(_ value: Bool, popping: Bool) {
-      let fresh = value && !granted
-      granted = value
-      trailing.isHidden = value
-      check.isHidden = !value
-      if fresh && popping {
-        FirstRunMotion.pop(check)
-        NSAccessibility.post(element: check, notification: .announcementRequested,
-          userInfo: [.announcement: check.accessibilityLabel() ?? ""])
-      }
+        : NativeStrings.text(!on && rows.allSatisfy { states[$0.id] != "Granted" }
+          ? "Turns on all five. macOS asks you about each one."
+          : "Turns on the rest. macOS asks you about each one.")
     }
   }
 #endif

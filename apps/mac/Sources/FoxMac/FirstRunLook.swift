@@ -3,7 +3,8 @@ import AppKit
 /// Light or dark, style and theme in one card.
 @MainActor final class FirstRunLookCard: Surface {
   private let strip: FirstRunThemeStrip?
-  var themeOffset: CGFloat? { strip?.offset }
+  let list: FirstRunScroll?
+  var themeOffset: CGFloat? { strip?.offset ?? list?.offset }
 
   init(
     _ preferences: Preferences, style: Style, showsAll: Bool, offset: CGFloat?, footer: NSView?,
@@ -41,10 +42,14 @@ import AppKit
     let themes: NSView
     if showsAll {
       strip = nil
-      themes = FirstRunThemeGallery(preferences, style: style) { look in change { $0.look = look } }
+      let gallery = FirstRunThemeGallery(preferences, style: style) { look in change { $0.look = look } }
+      let scroll = FirstRunScroll(gallery, cap: 340, offset: offset ?? 0, reveal: gallery.chosen)
+      themes = scroll
+      list = scroll
     } else {
       let row = FirstRunThemeStrip(preferences, style: style, offset: offset) { look in change { $0.look = look } }
       strip = row
+      list = nil
       themes = row
     }
     super.init(frame: .zero)
@@ -293,27 +298,21 @@ import AppKit
 }
 
 /// Every theme, by group, four in a row.
-@MainActor final class FirstRunThemeGallery: OverlayScroll {
-  static let height: CGFloat = 250
-  private let list = Surface()
-  private weak var chosen: FirstRunChoice?
+@MainActor final class FirstRunThemeGallery: Surface {
+  private(set) var chosen: FirstRunChoice?
 
   init(_ preferences: Preferences, style: Style, choose: @escaping (Look) -> Void) {
     super.init(frame: .zero)
-    drawsBackground = false
-    hasVerticalScroller = true
-    list.translatesAutoresizingMaskIntoConstraints = false
-    documentView = list
     let names = ["fox": "Fox", "t3-code": "T3 Code", "classics": "Classics",
       "vivid": "Vivid", "terminal": "Terminal", "accessible": "Accessible"]
     let groups = Dictionary(grouping: Look.settingsChoices, by: \.group)
-    var last = list.topAnchor
+    var last = topAnchor
     var gap: CGFloat = 0
     func add(_ view: NSView, inset: CGFloat = 0) {
       view.translatesAutoresizingMaskIntoConstraints = false
-      list.addSubview(view)
+      addSubview(view)
       view.topAnchor.constraint(equalTo: last, constant: gap).isActive = true
-      view.leadingAnchor.constraint(equalTo: list.leadingAnchor, constant: inset).isActive = true
+      view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset).isActive = true
       last = view.bottomAnchor
     }
     for id in ["fox", "t3-code", "classics", "vivid", "terminal", "accessible"] {
@@ -330,28 +329,11 @@ import AppKit
       }
       gap = 14
     }
-    list.bottomAnchor.constraint(equalTo: last, constant: 6).isActive = true
-    NSLayoutConstraint.activate([
-      list.topAnchor.constraint(equalTo: contentView.topAnchor),
-      list.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      list.widthAnchor.constraint(equalTo: contentView.widthAnchor),
-      heightAnchor.constraint(equalToConstant: Self.height),
-    ])
+    bottomAnchor.constraint(equalTo: last, constant: 6).isActive = true
     setAccessibilityLabel(NativeStrings.text("Theme"))
   }
 
   required init?(coder: NSCoder) { fatalError() }
-
-  override func layout() {
-    super.layout()
-    guard let choice = chosen, bounds.width > 0 else { return }
-    chosen = nil
-    list.layoutSubtreeIfNeeded()
-    let place = choice.convert(choice.bounds, to: list)
-    if place.maxY > bounds.height {
-      contentView.scroll(to: NSPoint(x: 0, y: min(place.minY - 30, max(0, list.frame.height - bounds.height))))
-    }
-  }
 }
 
 private final class FirstRunSidewaysScroll: NSScrollView {

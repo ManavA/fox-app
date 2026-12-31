@@ -432,7 +432,7 @@ final class Welcome: Surface {
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
-              controller.localSetup?.allowControlFromPage = { [weak self] in self?.engine.allowControlFromPage() }
+              controller.localSetup?.allowControlFromPage = { [weak self] yes in self?.engine.allowControlFromPage(yes) }
               controller.phoneNetworkURL = { [weak self] in
                 guard let self, let host = localHost else { return nil }
                 return engine.localNetworkURL(for: host)

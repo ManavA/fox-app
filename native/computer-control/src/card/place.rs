@@ -84,6 +84,22 @@ pub fn beside(
     })
 }
 
+/// Under `settings`, in the middle of its list. Nothing when the display has no room there.
+pub fn below(settings: Rect, card: (f64, f64), displays: &[Display]) -> Option<Point> {
+    let Display { free, .. } = display_of(settings, displays)?;
+    let (width, height) = card;
+    let list = pane(settings);
+    let y = (settings.y + settings.height + GAP).round();
+    if y < free.y || y + height > free.y + free.height {
+        return None;
+    }
+    let x = list.x + (list.width - width) / 2.0;
+    Some(Point {
+        x: x.min(free.x + free.width - width).max(free.x).round(),
+        y,
+    })
+}
+
 /// The list of apps, which takes the icon.
 pub fn pane(settings: Rect) -> Rect {
     let sidebar = SIDEBAR.min(settings.width / 3.0);
@@ -163,6 +179,21 @@ mod tests {
         assert_eq!(place(middle, &one, None), (1_134.0, 100.0, Side::Right));
         let far = rect(700.0, 100.0, 720.0, 600.0);
         assert_eq!(place(far, &one, None), (366.0, 100.0, Side::Left));
+    }
+
+    #[test]
+    fn lies_under_the_list_and_only_where_it_fits() {
+        let one = [display(0.0, 1_600.0, 1_000.0)];
+        let card = (380.0, 190.0);
+        let settings = rect(400.0, 60.0, 720.0, 600.0);
+        let at = below(settings, card, &one).unwrap();
+        let list = pane(settings);
+        assert_eq!(at.y, 674.0);
+        assert!((at.x + 190.0 - (list.x + list.width / 2.0)).abs() <= 1.0);
+        let edge = below(rect(1_200.0, 60.0, 720.0, 600.0), card, &one).unwrap();
+        assert_eq!(edge.x, 1_220.0);
+        assert_eq!(below(rect(400.0, 200.0, 720.0, 600.0), card, &one), None);
+        assert_eq!(below(settings, card, &[]), None);
     }
 
     #[test]
