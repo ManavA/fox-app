@@ -880,6 +880,60 @@ describe("DesktopBackendManager", () => {
       }).pipe(Effect.provide(TestClock.layer())),
   );
 
+  it.effect("stops and reports a server that keeps ending right after it was ready", () =>
+    Effect.gen(function* () {
+      let lifetime = Duration.seconds(20);
+      const starts = yield* Queue.unbounded<void>();
+      const reports = yield* Queue.unbounded<DesktopBackendManager.BackendStartupFailure>();
+      const ready = yield* Queue.unbounded<void>();
+      const instance = yield* makeTestInstance({
+        spawnerLayer: Layer.succeed(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Queue.offer(starts, undefined).pipe(
+              Effect.as(
+                makeProcess({
+                  stderr: Stream.make(new TextEncoder().encode("Error: lost its database")),
+                  exitCode: Effect.sleep(lifetime).pipe(Effect.as(ChildProcessSpawner.ExitCode(1))),
+                }),
+              ),
+            ),
+          ),
+        ),
+        onReady: Queue.offer(ready, undefined).pipe(Effect.asVoid),
+        onStartupFailure: (failure) => Queue.offer(reports, failure).pipe(Effect.asVoid),
+      });
+      const liveOnce = Effect.gen(function* () {
+        yield* Queue.take(starts);
+        yield* Queue.take(ready);
+        yield* TestClock.adjust(lifetime);
+        yield* TestClock.adjust("10 seconds");
+      });
+
+      yield* instance.start;
+      yield* liveOnce;
+      yield* liveOnce;
+      assert.equal(yield* Queue.size(reports), 0);
+      yield* liveOnce;
+      const failure = yield* Queue.take(reports);
+      assert.equal(failure.kind, "stops-early");
+      assert.include(failure.reason, "code=1");
+      assert.include(failure.output, "lost its database");
+      const stopped = yield* instance.snapshot;
+      assert.isFalse(stopped.desiredRunning);
+      assert.isFalse(stopped.restartScheduled);
+      yield* TestClock.adjust("1 hour");
+      assert.equal(yield* Queue.size(starts), 0);
+
+      // One that ran for a while and then crashes is an ordinary restart.
+      lifetime = Duration.minutes(5);
+      yield* instance.start;
+      for (let run = 0; run < 4; run++) yield* liveOnce;
+      assert.equal(yield* Queue.size(reports), 0);
+      assert.isTrue((yield* instance.snapshot).desiredRunning);
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+
   it.effect("names a drive that is not connected at once, and starts right away when asked", () =>
     Effect.gen(function* () {
       let starts = 0;

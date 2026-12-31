@@ -292,17 +292,50 @@ it.live("brings results of three chats home and takes one back", () =>
       expect(after).toContain("first line one\n");
       expect(yield* fs.readFileString(`${machine.cwd}/mine.txt`)).toBe("not committed\n");
 
-      expect(yield* Effect.flip(home.removeCopy(two.threadId))).toMatchObject({
+      expect(yield* Effect.flip(home.removeCopy({ threadId: two.threadId }))).toMatchObject({
         code: "has-work",
       });
-      expect(yield* home.removeCopy(one.threadId)).toMatchObject({
+      yield* fs.writeFileString(`${one.copy}/.gitignore`, ".gitignore\nnode_modules\n.secret*\n");
+      yield* fs.makeDirectory(`${one.copy}/node_modules`);
+      yield* fs.writeFileString(`${one.copy}/node_modules/a.js`, "a\n");
+      yield* fs.writeFileString(`${one.copy}/.secret`, "only here\n");
+      expect(yield* home.status(one.threadId)).toMatchObject({
+        state: "added",
+        ignored: { files: [".gitignore", ".secret"], count: 2 },
+      });
+      const seen = (yield* home.status(one.threadId)).ignored!.revision;
+      expect(yield* Effect.flip(home.removeCopy({ threadId: one.threadId }))).toMatchObject({
+        code: "has-work",
+        message: expect.stringContaining(".secret"),
+      });
+      yield* fs.writeFileString(`${one.copy}/.secret.bak`, "came later\n");
+      expect(yield* Effect.flip(home.removeCopy({ threadId: one.threadId, seen }))).toMatchObject({
+        code: "has-work",
+      });
+      expect(yield* fs.exists(`${one.copy}/.secret`)).toBe(true);
+      yield* fs.remove(`${one.copy}/.secret.bak`);
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const hide = (flag: string) =>
+        git.execute({
+          operation: "test",
+          cwd: one.copy,
+          args: ["update-index", flag, "list.txt"],
+        });
+      yield* hide("--assume-unchanged");
+      expect(yield* Effect.flip(home.removeCopy({ threadId: one.threadId, seen }))).toMatchObject({
+        code: "has-work",
+      });
+      yield* hide("--no-assume-unchanged");
+      expect(yield* home.removeCopy({ threadId: one.threadId, seen })).toMatchObject({
         state: "added",
         copyExists: false,
       });
       expect(yield* fs.exists(one.copy)).toBe(false);
+      expect(
+        yield* Effect.flip(home.undo({ threadId: one.threadId, id: first.added!.id })),
+      ).toMatchObject({ code: "no-copy" });
 
       // The chat goes on: its copy comes back with the project's present files.
-      const git = yield* GitVcsDriver.GitVcsDriver;
       yield* git.execute({
         operation: "test",
         cwd: machine.cwd,
@@ -432,5 +465,82 @@ it.live("puts the folder back when the server stopped in the middle of adding", 
         expect(yield* fs.readFileString(`${machine.cwd}/list.txt`)).toBe(NUMBERS);
       }).pipe(Effect.provide(machine.serverLayer()));
     }),
+  ),
+);
+
+it.live("counts only the branch as the result of a copy that came back without its files", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const home = yield* ResultHome.ResultHome;
+      yield* openProject(machine);
+      const run = (cwd: string, ...args: ReadonlyArray<string>) =>
+        git.execute({ operation: "test", cwd, args });
+      const comeBack = Effect.fnUntraced(function* (chat: { threadId: ThreadId; copy: string }) {
+        const branch = (yield* run(chat.copy, "branch", "--show-current")).stdout.trim();
+        yield* run(machine.cwd, "worktree", "remove", "--force", chat.copy);
+        yield* run(machine.cwd, "worktree", "add", chat.copy, branch);
+        yield* Effect.gen(function* () {
+          const start = yield* CopyStart.CopyStart;
+          yield* start.again({ ...chat, folder: machine.cwd });
+        }).pipe(Effect.provide(CopyStart.layer));
+      });
+      yield* fs.writeFileString(`${machine.cwd}/mine.txt`, "not committed\n");
+      const lost = yield* launch(machine, "lost", true);
+      const kept = yield* launch(machine, "kept", true);
+      yield* fs.writeFileString(`${lost.copy}/committed.txt`, "committed\n");
+      yield* run(lost.copy, "add", "committed.txt");
+      yield* run(lost.copy, "commit", "-m", "Own commit");
+      yield* fs.writeFileString(`${kept.copy}/new.txt`, "new\n");
+      yield* machine.end(lost.threadId, ["committed.txt"]);
+      yield* machine.end(kept.threadId, ["new.txt"]);
+
+      yield* comeBack(lost);
+      expect(yield* home.status(lost.threadId)).toMatchObject({ state: "ready", files: 1 });
+      yield* home.add({ threadId: lost.threadId, kind: "changes" });
+      expect(yield* fs.readFileString(`${machine.cwd}/committed.txt`)).toBe("committed\n");
+      expect(yield* fs.readFileString(`${machine.cwd}/mine.txt`)).toBe("not committed\n");
+
+      const { added } = yield* home.add({ threadId: kept.threadId, kind: "changes" });
+      yield* comeBack(kept);
+      expect(yield* home.status(kept.threadId)).toMatchObject({ state: "added", files: 0 });
+      expect(
+        yield* Effect.flip(home.undo({ threadId: kept.threadId, id: added!.id })),
+      ).toMatchObject({ code: "no-copy" });
+      expect(yield* fs.readFileString(`${machine.cwd}/new.txt`)).toBe("new\n");
+    }).pipe(Effect.provide(machine.serverLayer())),
+  ),
+);
+
+it.live("keeps the list of files with marks when the server stopped while fitting", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* ResultHome.ResultHome;
+      const store = yield* makeHomeStore;
+      yield* openProject(machine);
+      const chat = yield* launch(machine, "fitting", true);
+      yield* fs.writeFileString(`${chat.copy}/list.txt`, NUMBERS.replace("line 1\n", "mine\n"));
+      yield* fs.writeFileString(`${machine.cwd}/list.txt`, NUMBERS.replace("line 1\n", "ours\n"));
+      yield* machine.end(chat.threadId, ["list.txt"]);
+      yield* home.status(chat.threadId);
+      const before = yield* store.copy(chat.threadId);
+      yield* home.fit(chat.threadId);
+      yield* machine.started(chat.threadId, 2);
+      yield* machine.end(chat.threadId);
+      // As a stop leaves it: the files written, nothing else noted.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE home_operations SET state = 'adding'`;
+      yield* store.saveCopy(before!);
+      // The copy lives in the first server's folder, so that one stays open.
+      yield* Effect.gen(function* () {
+        const next = yield* ResultHome.ResultHome;
+        expect(yield* next.status(chat.threadId)).toMatchObject({
+          state: "clash",
+          clashes: [{ path: "list.txt", reason: "lines" }],
+        });
+      }).pipe(Effect.provide(machine.serverLayer()));
+    }).pipe(Effect.provide(machine.serverLayer())),
   ),
 );

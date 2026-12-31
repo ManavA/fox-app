@@ -80,7 +80,6 @@ export const saveDesktopUpdateBackup = Effect.fn("desktop.updates.saveBackup")(f
 
       const directory = NodePath.join(stateDir, BACKUP_DIRECTORY);
       const destination = NodePath.join(directory, backupName(fromVersion, targetVersion));
-      if (await fileExists(destination)) return destination;
 
       await NodeFSP.mkdir(directory, { recursive: true, mode: 0o700 });
       const partial = `${destination}.${NodeCrypto.randomUUID()}.partial`;
@@ -100,18 +99,12 @@ export const saveDesktopUpdateBackup = Effect.fn("desktop.updates.saveBackup")(f
           await using file = await NodeFSP.open(partial, "r+");
           await file.sync();
         }
-        await NodeFSP.link(partial, destination).catch((cause: unknown) => {
-          if (!(cause instanceof Error && "code" in cause && cause.code === "EEXIST")) {
-            throw cause;
-          }
-        });
+        await NodeFSP.rename(partial, destination);
         return destination;
       } finally {
-        await Promise.allSettled(
-          [partial, `${partial}-wal`, `${partial}-shm`].map((file) =>
-            NodeFSP.rm(file, { force: true }),
-          ),
-        );
+        for (const file of [partial, `${partial}-wal`, `${partial}-shm`]) {
+          await NodeFSP.rm(file, { force: true }).catch(() => undefined);
+        }
       }
     },
     catch: (cause) => updateIoError("back up the database before installing the update", cause),

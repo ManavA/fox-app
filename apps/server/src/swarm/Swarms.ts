@@ -101,6 +101,7 @@ import { ResultHome } from "../home/ResultHome.ts";
 import { makeRaceGit, raceFailure } from "./RaceGit.ts";
 import { clashWorkers, type RaceMember, visibleClash } from "./raceClashes.ts";
 import { suggestRaceWinner } from "./raceComparison.ts";
+import { isGoalStop } from "../goals/goalStops.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerConfig from "../config.ts";
@@ -749,7 +750,9 @@ const make = Effect.gen(function* () {
     const answered =
       shell !== null &&
       (shell.activeRunId !== null || (lastMessageAt(shell) ?? "") > (row.endedAt ?? ""));
-    const question = row.endedAt !== null && !answered ? yield* questionOf(row) : null;
+    // Nobody answers a racer, and a failed or stopped worker asks for nothing.
+    const question =
+      row.state === "done" && row.raceTarget === null && !answered ? yield* questionOf(row) : null;
     const activity =
       local && row.state === "running" && row.threadId !== null
         ? activityLines.get(row.threadId)
@@ -1602,6 +1605,20 @@ const make = Effect.gen(function* () {
     return false;
   });
 
+  const endedByGoal = Effect.fnUntraced(
+    function* (parent: OrchestrationV2ThreadShell) {
+      if (parent.latestRunId === null) return false;
+      const { turnItems } = yield* threads.getThreadRecords(parent.id, ["turnItems"], {
+        turnItemTypes: ["run_interrupt_request"],
+        turnItemRunIds: [parent.latestRunId],
+      });
+      return turnItems.some(
+        (item) => item.type === "run_interrupt_request" && isGoalStop(item.message),
+      );
+    },
+    Effect.orElseSucceed(() => false),
+  );
+
   const fillPlaces = Effect.fn("Swarms.fillPlaces")(function* () {
     yield* reconcileStops();
     yield* reconcileResults();
@@ -1640,7 +1657,7 @@ const make = Effect.gen(function* () {
         parent === null ||
         parent.deletedAt !== null ||
         parent.archivedAt !== null ||
-        parent.latestRunStopRequested === true
+        (parent.latestRunStopRequested === true && !(yield* endedByGoal(parent)))
       ) {
         yield* store.dropQueuedBelow(hereId, next.parentThreadId, LEAD_STOPPED);
         yield* reconcileStops();
@@ -1774,7 +1791,9 @@ const make = Effect.gen(function* () {
           if ((yield* store.workerOnThread(hereId, event.threadId)) !== undefined) yield* announce;
           return;
         }
-        if (event.payload.type !== "run_interrupt_request") return;
+        if (event.payload.type !== "run_interrupt_request" || isGoalStop(event.payload.message)) {
+          return;
+        }
         const dropped = yield* store.dropQueuedBelow(hereId, event.threadId, LEAD_STOPPED);
         if (dropped.length > 0) {
           yield* announce;
@@ -2127,7 +2146,10 @@ const make = Effect.gen(function* () {
         Effect.map((plan) => plan === null),
         Effect.orElseSucceed(() => false),
       ));
-    const byUser = input.startedByUser === true ? { startedByUser: true as const } : {};
+    const origin = {
+      ...(input.startedByUser === true ? { startedByUser: true as const } : {}),
+      ...(scope.thread?.threadId === lead.id ? { startedByAgent: true as const } : {}),
+    };
     const sharesWorkers = (yield* workerComputers).size > 0;
     const closed = yield* closedComputers;
     const added = yield* Effect.forEach(
@@ -2170,8 +2192,8 @@ const make = Effect.gen(function* () {
           environmentId,
           task:
             plainFolder && task.shared === undefined
-              ? { ...task, ...byUser, shared: true, machine: "local" as const }
-              : { ...task, ...byUser },
+              ? { ...task, ...origin, shared: true, machine: "local" as const }
+              : { ...task, ...origin },
           ...(agent === undefined
             ? {}
             : {

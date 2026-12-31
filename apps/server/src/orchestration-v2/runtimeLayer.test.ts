@@ -92,6 +92,7 @@ import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
+import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import { ROLLBACK_FAILED_MESSAGE } from "./CheckpointRollbackService.ts";
 import * as EffectWorker from "./EffectWorker.ts";
@@ -4690,6 +4691,70 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       return { send, runFor, end, startedRunIds, releasedAfter, awaitHeld };
     });
+
+  it.effect(
+    "keeps new turns queued for an update, except delegated ones, and then starts them",
+    () => {
+      const gate = DesktopHandoff.make();
+      return Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const eventSink = yield* EventSink.EventSinkV2;
+        const chat = yield* queueTestThread(ThreadId.make("runtime-layer-update-gap"));
+        const empty = yield* queueTestThread(ThreadId.make("runtime-layer-update-gap-empty"));
+        const workerId = ThreadId.make("runtime-layer-update-gap-worker");
+        const worker = yield* queueTestThread(workerId);
+        const { thread } = yield* orchestrator.getThreadProjection(workerId);
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`${workerId}:delegated`),
+              type: "thread.metadata-updated",
+              threadId: workerId,
+              occurredAt: yield* DateTime.now,
+              payload: {
+                ...thread,
+                lineage: {
+                  ...thread.lineage,
+                  parentThreadId: ThreadId.make("runtime-layer-update-gap"),
+                  relationshipToParent: "subagent",
+                },
+              },
+            },
+          ],
+        });
+        yield* chat.send("running", "user", true);
+        yield* chat.send("follow-up", "user", false);
+
+        yield* gate.hold;
+        yield* worker.send("task", "agent", true);
+        yield* worker.send("next task", "agent", false);
+        yield* chat.end("running", "completed");
+        // One listener handles every completion in order, so the worker's start means the chat's
+        // completion was handled too.
+        yield* worker.end("task", "completed");
+        assert.equal(
+          yield* Queue.take(worker.startedRunIds),
+          (yield* worker.runFor("next task")).id,
+        );
+        yield* empty.send("first", "user", true);
+        for (const run of [yield* chat.runFor("follow-up"), yield* empty.runFor("first")]) {
+          assert.equal(run.status, "queued");
+          assert.isNotTrue(run.queueHeld);
+        }
+
+        yield* TestClock.adjust("62 seconds");
+        assert.equal(yield* Queue.take(chat.startedRunIds), (yield* chat.runFor("follow-up")).id);
+        assert.equal(yield* Queue.take(empty.startedRunIds), (yield* empty.runFor("first")).id);
+      }).pipe(
+        Effect.provide(
+          layerTest.pipe(Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate))),
+          {
+            local: true,
+          },
+        ),
+      );
+    },
+  );
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {

@@ -91,6 +91,29 @@ it("pauses with one button", async () => {
   expect(onAction).toHaveBeenCalledExactlyOnceWith("pause");
 });
 
+it("says that a race goes on after a pause, with the way to it", async () => {
+  const onOpenThread = vi.fn();
+  const racer = ThreadId.make("racer");
+  const shown = (status: Goal["status"]) => (
+    <GoalLine
+      environmentId={EnvironmentId.make("local")}
+      goal={goal({ status, endedAt: null })}
+      turns={[]}
+      canAct
+      racer={racer}
+      onAction={vi.fn()}
+      onEdit={vi.fn()}
+      onOpenThread={onOpenThread}
+    />
+  );
+  await using screen = await render(shown("working"));
+  await expect.element(screen.getByText("A race is still running")).not.toBeInTheDocument();
+  await screen.rerender(shown("paused"));
+  await expect.element(screen.getByText("A race is still running")).toBeVisible();
+  await screen.getByRole("button", { name: "Open chat" }).click();
+  expect(onOpenThread).toHaveBeenCalledExactlyOnceWith(racer);
+});
+
 function Panel({ onSubmit }: { readonly onSubmit: Parameters<typeof GoalPanel>[0]["onSubmit"] }) {
   const [text, setText] = useState("The list loads");
   return (

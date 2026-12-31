@@ -714,6 +714,7 @@ import {
   HomeFolder,
   HomeFolderInput,
   HomeStatus,
+  HomeRemoveCopyInput,
   HomeThreadInput,
   HomeUndoInput,
 } from "./home.ts";
@@ -3452,7 +3453,7 @@ const WsHomeFitRpc = Rpc.make(WS_METHODS.homeFit, {
   error: HomeRpcError,
 });
 const WsHomeRemoveCopyRpc = Rpc.make(WS_METHODS.homeRemoveCopy, {
-  payload: HomeThreadInput,
+  payload: HomeRemoveCopyInput,
   success: HomeStatus,
   error: HomeRpcError,
 });

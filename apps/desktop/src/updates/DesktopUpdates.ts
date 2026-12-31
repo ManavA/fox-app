@@ -59,7 +59,11 @@ import * as IpcChannels from "../ipc/channels.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
-import { evaluateAutoInstall, getAutoInstallPostponeUntil } from "./autoInstallPolicy.ts";
+import {
+  GAP_COUNTDOWN,
+  evaluateAutoInstall,
+  getAutoInstallPostponeUntil,
+} from "./autoInstallPolicy.ts";
 import {
   getBuildReleasePolicyPublicKey,
   readReleasePolicy,
@@ -118,6 +122,7 @@ const sameAutoInstallRecord = Schema.toEquivalence(AutoInstallRecord);
 const sameBlockers = Schema.toEquivalence(Schema.Array(RunningWork));
 
 const HOUR_MS = 60 * 60_000;
+const UNSEEN_GAP_MS = 60_000;
 const downloadRetryDelayMs = (failures: number) => Math.min(4 ** (failures - 1), 72) * HOUR_MS;
 const DOWNLOAD_HISTORY_LIMIT = 8;
 const UPDATE_CHECK_WAIT = Duration.seconds(90);
@@ -594,6 +599,13 @@ export const make = Effect.gen(function* () {
   let checkedWakeGeneration = 0;
   let activeRecording = Effect.succeed(false);
   let scheduleBlockers: NonNullable<NonNullable<DesktopUpdateState["schedule"]>["blockers"]> = [];
+  // The schedule is looked at every few seconds, so a longer gap means that the computer slept.
+  let lastLookAt: number | undefined;
+  let awakeSince = 0;
+  let countdownUnseen = true;
+  let workOutlastedCountdown = false;
+  let gapCountdown = false;
+  let awayInstallAt: number | undefined;
   const scheduleMutex = yield* Semaphore.make(1);
   const updateStateRef = yield* Ref.make<DesktopUpdateState>(
     createInitialDesktopUpdateState(
@@ -615,6 +627,7 @@ export const make = Effect.gen(function* () {
       saved?.minimumVersion !== undefined &&
       compareSemverVersions(environment.appVersion, saved.minimumVersion) < 0;
     const record = saved?.version === state.availableVersion || belowMinimum ? saved : undefined;
+    const countdownUntil = record?.countdownAt ?? awayInstallAt;
     return {
       ...state,
       ...(Option.isSome(waiting) ? { waiting: waiting.value } : {}),
@@ -628,7 +641,7 @@ export const make = Effect.gen(function* () {
               ...(record.postponeUntil === undefined
                 ? {}
                 : { postponeUntil: record.postponeUntil }),
-              ...(record.countdownAt === undefined ? {} : { countdownUntil: record.countdownAt }),
+              ...(countdownUntil === undefined ? {} : { countdownUntil }),
               ...(record.requiredOfferedAt === undefined
                 ? {}
                 : { required: true, requiredVersion: record.version }),
@@ -1552,6 +1565,15 @@ export const make = Effect.gen(function* () {
       (expectedVersion === undefined || retainedVersion === expectedVersion);
     // A cache cleaner can delete the archive; Squirrel.Mac would then fail every install attempt.
     if (retainsExpectedDownload && (yield* downloadedFileLost)) {
+      // The next start downloads it again; a quit must not wait for that.
+      if (quit !== undefined) {
+        return {
+          accepted: false,
+          completed: false,
+          failed: false,
+          state: yield* Ref.get(updateStateRef),
+        };
+      }
       const admission = yield* Effect.scoped(
         admitAfterCheck(
           Effect.gen(function* () {
@@ -1672,6 +1694,14 @@ export const make = Effect.gen(function* () {
     scheduleMutex.withPermits(1)(
       Effect.gen(function* () {
         const quitting = quit !== undefined;
+        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        if (!quitting) {
+          if (lastLookAt === undefined || Math.abs(now - lastLookAt) > UNSEEN_GAP_MS) {
+            awakeSince = now;
+            countdownUnseen = true;
+          }
+          lastLookAt = now;
+        }
         const state = yield* Ref.get(updateStateRef);
         const record = autoInstallRecord;
         if (
@@ -1686,7 +1716,15 @@ export const make = Effect.gen(function* () {
         )
           return false;
 
-        const now = DateTime.toEpochMillis(yield* DateTime.now);
+        const setCountdown = Effect.fnUntraced(function* (countdownAt: number | undefined) {
+          const { countdownAt: _previous, ...rest } = record;
+          autoInstallRecord = { ...rest, ...(countdownAt === undefined ? {} : { countdownAt }) };
+          yield* persistAutoInstall(autoInstallRecord);
+          yield* emitState;
+        });
+        // Only a countdown that ran in front of the person counts.
+        const countdownAt = countdownUnseen && !quitting ? undefined : record.countdownAt;
+
         const settings = yield* desktopSettings.get;
         const idle = quitting ? 0 : yield* powerMonitor.getSystemIdleTime;
         const decision = (runningWork: boolean) =>
@@ -1697,11 +1735,11 @@ export const make = Effect.gen(function* () {
             requiredAt: record.requiredOfferedAt,
             installBy: record.installBy,
             preference: settings.installPreference,
-            idleSince: now - idle * 1000,
+            idleSince: Math.max(now - idle * 1000, awakeSince),
             runningWork,
             quitting,
             postponeUntil: record.postponeUntil,
-            countdownAt: record.countdownAt,
+            countdownAt,
             managed: {
               off: policy.mode === "off",
               holdVersion: policy.holdVersion,
@@ -1709,43 +1747,64 @@ export const make = Effect.gen(function* () {
             },
           });
 
-        const whileBusy = decision(true);
         const downloaded =
           state.status === "downloaded" && state.downloadedVersion === record.version;
-        if (whileBusy.action === "install" && downloaded) {
+        if (quitting) {
+          if (!downloaded || decision(true).action !== "install") return false;
           const result = yield* installWithExpectedVersion(record.version, quit);
           return result.accepted && !result.failed;
         }
-        if (quitting) return false;
 
-        if (whileBusy.action === "countdown" && record.countdownAt !== whileBusy.installAt) {
-          autoInstallRecord = { ...record, countdownAt: whileBusy.installAt };
-          yield* persistAutoInstall(autoInstallRecord);
-          yield* emitState;
+        const whenIdle = decision(false);
+        const away = whenIdle.action === "countdown" && whenIdle.away === true;
+        const nextCountdownAt = !downloaded
+          ? undefined
+          : whenIdle.action === "countdown" && !away
+            ? whenIdle.installAt
+            : countdownAt;
+        if (countdownUnseen || nextCountdownAt === undefined) {
+          workOutlastedCountdown = false;
+          gapCountdown = false;
         }
+        countdownUnseen = false;
+        if (nextCountdownAt !== record.countdownAt) yield* setCountdown(nextCountdownAt);
 
-        const canInstall = decision(false).action === "install";
-        if (!downloaded || (!canInstall && whileBusy.action !== "countdown")) return false;
-
+        const canInstall = whenIdle.action === "install";
         let installing = false;
-        const isRecording = yield* activeRecording;
-        const attempt = isRecording
-          ? {
-              outcome: "busy" as const,
-              blockers: [{ kind: "unknown" as const, title: m(msg("Browser recording")) }],
-            }
-          : yield* waitingSwitch.whileIdle(
-              Effect.gen(function* () {
-                if (!canInstall) return;
-                const result = yield* installWithExpectedVersion(record.version);
-                installing = result.accepted && !result.failed;
-              }),
-            );
-        const blockers =
-          attempt.outcome === "switched" || autoInstallRecord?.countdownAt === undefined
-            ? []
-            : attempt.blockers;
-        if (!sameBlockers(blockers, scheduleBlockers)) {
+        const isRecording = downloaded && (yield* activeRecording);
+        const attempt: IdleAttempt =
+          !downloaded || whenIdle.action === "wait"
+            ? { outcome: "switched" }
+            : isRecording
+              ? {
+                  outcome: "busy",
+                  blockers: [{ kind: "unknown", title: m(msg("Browser recording")) }],
+                }
+              : yield* waitingSwitch.whileIdle(
+                  Effect.gen(function* () {
+                    if (!canInstall || workOutlastedCountdown) return;
+                    const result = yield* installWithExpectedVersion(record.version);
+                    installing = result.accepted && !result.failed;
+                  }),
+                  nextCountdownAt === undefined
+                    ? undefined
+                    : canInstall || gapCountdown
+                      ? "hold"
+                      : "look",
+                );
+        const free = attempt.outcome === "switched";
+        if (canInstall && nextCountdownAt !== undefined) {
+          if (!free) workOutlastedCountdown = true;
+          else if (workOutlastedCountdown) {
+            workOutlastedCountdown = false;
+            gapCountdown = true;
+            yield* setCountdown(now + GAP_COUNTDOWN);
+          }
+        }
+        const nextAwayInstallAt = away && downloaded && free ? whenIdle.installAt : undefined;
+        const blockers = free || nextCountdownAt === undefined ? [] : attempt.blockers;
+        if (nextAwayInstallAt !== awayInstallAt || !sameBlockers(blockers, scheduleBlockers)) {
+          awayInstallAt = nextAwayInstallAt;
           scheduleBlockers = blockers;
           yield* emitState;
         }

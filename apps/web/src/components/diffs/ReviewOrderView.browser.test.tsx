@@ -212,6 +212,7 @@ function reviewServer(order: () => Effect.Effect<ReviewOrderResult, ReviewPartEr
   ];
   return {
     calls,
+    looked,
     [Symbol.dispose]: () => {
       for (const answer of answers) answer[Symbol.dispose]();
     },
@@ -285,6 +286,64 @@ describe("changes by importance", () => {
     const [comment] = useComposerDraftStore.getState().getComposerDraft(ref)!.reviewComments;
     expect(comment).toMatchObject({ filePath: "src/route/total.ts", text: "Keep zero out" });
     expect(comment!.diff).toContain("+  if (meters <= 0) return 0;");
+  });
+
+  it("keeps a half written comment when another part is shown", async () => {
+    using _environment = environment();
+    using _server = reviewServer(() => Effect.succeed(ORDER));
+    await using _app = await openReview(1600);
+    await expect.element(view().getByText("Condition changed: < → <=").last()).toBeVisible();
+    (view().element() as HTMLElement).focus();
+    await userEvent.keyboard("c");
+    await userEvent.keyboard("Keep zero out");
+    const text = view().getByRole("textbox");
+    await view().getByRole("button", { name: "Next part" }).click();
+    await expect.element(text).not.toBeInTheDocument();
+    await view().getByRole("button", { name: "Previous part" }).click();
+    await expect.element(text).toHaveValue("Keep zero out");
+    await view().getByRole("button", { name: "Cancel" }).click();
+    await view().getByRole("button", { name: "Comment", exact: true }).click();
+    await expect.element(text).toHaveValue("");
+  });
+
+  it("keeps a half written comment when an agent changes the part again", async () => {
+    using _environment = environment();
+    let order = ORDER;
+    using server = reviewServer(() => Effect.succeed(order));
+    await using _app = await openReview(1600);
+    // Answers stay cached between the tests, so the changed part is kept to another branch.
+    useDiffPanelStore.getState().selectBranchBaseRef(ref, "next");
+    await view().getByRole("button", { name: "Next part" }).click();
+    await view().getByRole("button", { name: "Undo this part" }).click();
+    await expect.element(view().getByText("0 of 2 looked at")).toBeVisible();
+    await view().getByRole("button", { name: "Previous part" }).click();
+    await view().getByRole("button", { name: "Comment", exact: true }).click();
+    await userEvent.keyboard("Keep zero out");
+    order = {
+      ...ORDER,
+      parts: PARTS.map((entry) =>
+        entry.id === "total"
+          ? { ...entry, id: "total-2", patch: entry.patch.replace("<= 0", "<= 1") }
+          : entry,
+      ),
+    };
+    await page.getByRole("button", { name: "Restore" }).first().click();
+    await expect.element(view().getByText("0 of 3 looked at")).toBeVisible();
+    await expect.element(view().getByRole("textbox")).toHaveValue("Keep zero out");
+    expect(server.calls.map(({ method }) => method)).toEqual(["undo", "redo"]);
+  });
+
+  it("follows the server once a mark is saved", async () => {
+    using _environment = environment();
+    using server = reviewServer(() => Effect.succeed(ORDER));
+    await using _app = await openReview(1600);
+    await view().getByRole("button", { name: "Looked at" }).click();
+    await expect.element(view().getByText("1 of 3 looked at")).toBeVisible();
+    await vi.waitFor(() => expect(server.looked.has("total")).toBe(true));
+    // Another window takes the mark away; the undo below reads the order again.
+    server.looked.clear();
+    await view().getByRole("button", { name: "Undo this part" }).click();
+    await expect.element(view().getByText("0 of 2 looked at")).toBeVisible();
   });
 
   it("undoes one part and restores it", async () => {

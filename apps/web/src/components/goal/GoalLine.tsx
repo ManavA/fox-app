@@ -40,6 +40,7 @@ export function GoalLine({
   canAct,
   busy = false,
   error = null,
+  racer = null,
   onAction,
   onEdit,
   onOpenThread,
@@ -50,6 +51,8 @@ export function GoalLine({
   readonly canAct: boolean;
   readonly busy?: boolean;
   readonly error?: string | null;
+  /** The chat of an agent in a race that goes on in this chat. */
+  readonly racer?: ThreadId | null;
   readonly onAction: (action: Action) => void;
   readonly onEdit: () => void;
   readonly onOpenThread: (threadId: ThreadId) => void;
@@ -153,6 +156,16 @@ export function GoalLine({
           {error}
         </p>
       )}
+      {racer !== null && (goal.status === "paused" || goal.status === "stopped") ? (
+        <p className="flex flex-wrap items-center gap-2 px-1 pt-1">
+          <span>
+            <T>A race is still running</T>
+          </span>
+          <InlineButton onClick={() => onOpenThread(racer)}>
+            <T context="verb, opens the chat">Open chat</T>
+          </InlineButton>
+        </p>
+      ) : null}
       <div
         id={panelId}
         hidden={!open}

@@ -793,6 +793,11 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** The same for a chat that waited for the person when an update took the gap between turns. */
+export const UPDATE_CLOSED_REQUEST_NOTICE =
+  "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";
+export const UPDATE_KEPT_QUESTION_NOTICE =
+  "An update ended this turn. Its question stays open: your answer starts the next turn.";
 export const RESTART_CONTINUED_SUMMARY = "Fox restarted and continued.";
 export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped background work";
 

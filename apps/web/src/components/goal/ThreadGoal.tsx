@@ -4,7 +4,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { useMessages } from "gt-react";
 import { lazy, Suspense, useState } from "react";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { formatEnvironmentQueryError } from "../../state/query";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useThreadGoals } from "./threadGoals";
 
@@ -28,6 +28,19 @@ export function ThreadGoal({
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
   const goal = data?.goals[0];
+  const halted = goal?.status === "paused" || goal?.status === "stopped";
+  const races = useEnvironmentQuery(
+    halted
+      ? orchestrationEnvironment.swarm.subscribe({
+          environmentId,
+          input: { threadId, racesOnly: true },
+        })
+      : null,
+  );
+  const racer = races.data?.swarms
+    .filter((group) => group.race !== undefined && group.leadThreadId === threadId)
+    .flatMap((group) => group.workers)
+    .find((worker) => worker.threadId !== null && worker.endedAt === null)?.threadId;
   if (goal === undefined) return null;
   const run = async (action: GoalAction["action"]) => {
     setBusy(true);
@@ -47,6 +60,7 @@ export function ThreadGoal({
         turns={data?.turns ?? []}
         canAct={canAct}
         busy={busy}
+        racer={racer ?? null}
         error={draft === null ? error : null}
         onAction={(type) => void run({ type })}
         onEdit={() => {

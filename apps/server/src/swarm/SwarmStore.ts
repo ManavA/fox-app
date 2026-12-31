@@ -58,6 +58,8 @@ export type RaceResult = typeof RaceResult.Type;
 const StoredTask = SwarmTask.mapFields((fields) => ({
   ...fields,
   startedByUser: Schema.optionalKey(Schema.Literal(true)),
+  /** The agent of the parent chat asked for it, not a person or another program. */
+  startedByAgent: Schema.optionalKey(Schema.Literal(true)),
   /** The model it should get. Set when it starts on another computer, which may lack it. */
   wantedModel: Schema.optionalKey(Schema.String),
 }));
@@ -491,7 +493,7 @@ const make = Effect.gen(function* () {
         SET state = 'running', task_id = ${taskId}, reason = NULL, ended_at = NULL,
             told = 0, result_checked = 0, returned_branch = NULL
         WHERE worker_id = ${workerId} AND pending_stop = 0 AND task_id IS NOT ${taskId}
-      `.pipe(Effect.asVoid),
+      `.pipe(Effect.ensuring(remoteRunning.invalidate), Effect.asVoid),
     setTask: (workerId: string, task: StoredTask) =>
       sql<{ readonly worker_id: string }>`
         UPDATE swarm_workers SET task_json = ${encodeTask(task)}

@@ -70,6 +70,8 @@ const DEFAULT_BACKEND_OUTPUT_DRAIN_TIMEOUT = Duration.seconds(5);
 const BACKEND_READINESS_PATH = "/.well-known/t3/environment";
 // Three restarts without readiness is about 2 s of backoff: past a blip, early enough to help.
 const STARTUP_FAILURE_RESTART_ATTEMPTS = 3;
+// A server that ends sooner than this after it was ready counts as a failed start.
+const STABLE_RUN_MS = 30_000;
 const STARTUP_FAILURE_OUTPUT_CHARS = 4_000;
 const { logWarning: logBackendProcessWarning } =
   DesktopObservability.makeComponentLogger("desktop-backend-process");
@@ -270,7 +272,12 @@ export const PRIMARY_INSTANCE_ID: BackendInstanceId = BackendInstanceId(
 
 export interface BackendStartupFailure {
   readonly reason: string;
-  readonly kind: "generic" | "managed-policy" | "incompatible-database" | "missing-folder";
+  readonly kind:
+    | "generic"
+    | "managed-policy"
+    | "incompatible-database"
+    | "missing-folder"
+    | "stops-early";
   /** Tail of the last run's stdout and stderr. */
   readonly output: string;
 }
@@ -318,6 +325,7 @@ interface ActiveBackendRun {
 interface BackendManagerState {
   readonly desiredRunning: boolean;
   readonly ready: boolean;
+  readonly readyAt: number;
   readonly config: Option.Option<DesktopBackendStartConfig>;
   readonly active: Option.Option<ActiveBackendRun>;
   readonly restartAttempt: number;
@@ -329,6 +337,7 @@ interface BackendManagerState {
 const initialState: BackendManagerState = {
   desiredRunning: false,
   ready: false,
+  readyAt: 0,
   config: Option.none(),
   active: Option.none(),
   restartAttempt: 0,
@@ -1149,6 +1158,32 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                     }
                     return;
                   }
+                  if (wasReady) {
+                    const ranFor = (yield* Clock.currentTimeMillis) - nextState.readyAt;
+                    if (stopRequested || ranFor >= STABLE_RUN_MS) {
+                      yield* SubscriptionRef.update(state, (latest) => ({
+                        ...latest,
+                        restartAttempt: 0,
+                      }));
+                    } else if (nextState.restartAttempt + 1 >= STARTUP_FAILURE_RESTART_ATTEMPTS) {
+                      // Each new start would show the main window for a moment and take it away again.
+                      yield* SubscriptionRef.update(state, (latest) => ({
+                        ...latest,
+                        desiredRunning: false,
+                        restartAttempt: 0,
+                      }));
+                      yield* logInstanceError("backend keeps ending right after it was ready", {
+                        reason,
+                      });
+                      yield* reportStartupFailure(
+                        m(
+                          msg`The server stopped again and again right after it started (${{ reason }}).`,
+                        ),
+                        "stops-early",
+                      );
+                      return;
+                    }
+                  }
                   yield* scheduleRestart(reason, exitCode);
                 }
               }),
@@ -1187,6 +1222,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               // Hold mutex across spec.onReady so stop/finalizeRun cannot run onShutdown before it fires.
               const becameReady = yield* mutex.withPermits(1)(
                 Effect.gen(function* () {
+                  const readyAt = yield* Clock.currentTimeMillis;
                   const isCurrentRun = yield* SubscriptionRef.modify(state, (latest) => {
                     const activeRun = Option.getOrUndefined(latest.active);
                     if (
@@ -1202,8 +1238,8 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
                       true,
                       {
                         ...latest,
-                        restartAttempt: 0,
                         ready: true,
+                        readyAt,
                       },
                     ] as const;
                   });

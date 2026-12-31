@@ -55,10 +55,14 @@ export const make = Effect.gen(function* () {
 
   const branch = Effect.fn("StepBranch.branch")(
     function* (scope: McpInvocationScope, input: RunStepBranchInput) {
+      const messageId = MessageId.make(`message:step-branch:${input.newThreadId}`);
       const existing = yield* threads
         .getThreadShell(input.newThreadId)
         .pipe(Effect.orElseSucceed(() => null));
-      if (existing !== null) return { threadId: input.newThreadId };
+      const hasMessage = threads
+        .getThreadRecords(input.newThreadId, ["messages"], { messageIds: [messageId] })
+        .pipe(Effect.map(({ messages }) => messages.length > 0));
+      if (existing !== null && (yield* hasMessage)) return { threadId: input.newThreadId };
       const { list, step, place } = yield* runSteps.find(input);
       const { thread, runs } = yield* threads.getThreadRecords(input.threadId, ["runs"]);
       const project = Option.getOrUndefined(yield* projects.getById(thread.projectId));
@@ -99,16 +103,25 @@ export const make = Effect.gen(function* () {
                 GIT_COMMITTER_EMAIL: "fox@localhost",
               },
             );
-      const { worktree } = yield* gitWorkflow.createWorktree(
-        { cwd: project.workspaceRoot, refName: start, newRefName: newBranch, path: null },
-        { refreshIndexBeforeReturning: true },
-      );
+      // An earlier try may have left the chat with its folder, but without its work.
+      const kept =
+        existing !== null &&
+        existing.worktreePath !== null &&
+        existing.worktreePath !== thread.worktreePath
+          ? { path: existing.worktreePath, refName: existing.branch }
+          : null;
+      const worktree =
+        kept ??
+        (yield* gitWorkflow.createWorktree(
+          { cwd: project.workspaceRoot, refName: start, newRefName: newBranch, path: null },
+          { refreshIndexBeforeReturning: true },
+        )).worktree;
       const discard = gitWorkflow
         .removeWorktree({ cwd: project.workspaceRoot, path: worktree.path, force: true })
         .pipe(Effect.ignore({ log: "Warn" }));
 
       return yield* Effect.gen(function* () {
-        if (input.race === undefined) {
+        if (kept === null && input.race === undefined) {
           const restored = yield* checkpointStore.restoreCheckpoint({
             cwd: worktree.path,
             checkpointRef: place.ref,
@@ -116,12 +129,14 @@ export const make = Effect.gen(function* () {
           if (!restored)
             return yield* RunSteps.stepsError("no_snapshot", "The files of this step are gone.");
         }
-        yield* home.continueFrom({
-          source: input.threadId,
-          threadId: input.newThreadId,
-          copy: worktree.path,
-          files: place.ref,
-        });
+        if (kept === null) {
+          yield* home.continueFrom({
+            source: input.threadId,
+            threadId: input.newThreadId,
+            copy: worktree.path,
+            files: place.ref,
+          });
+        }
         const text = handoverMessage({
           instructions: input.instructions,
           step: step.number,
@@ -136,7 +151,7 @@ export const make = Effect.gen(function* () {
           )
           .toSorted((left, right) => right.ordinal - left.ordinal)[0];
         const launch = {
-          commandId: CommandId.make(`step-branch:${input.newThreadId}`),
+          commandId: CommandId.make(`step-branch:${input.newThreadId}:${name}`),
           threadId: input.newThreadId,
           projectId: thread.projectId,
           title,
@@ -147,25 +162,38 @@ export const make = Effect.gen(function* () {
           workspaceStrategy: {
             type: "existing_worktree" as const,
             worktreePath: worktree.path,
-            branch: worktree.refName,
+            ...(worktree.refName === null ? {} : { branch: worktree.refName }),
           },
           createdBy: "user" as const,
           creationSource: "web" as const,
         };
         if (input.race !== undefined) {
-          yield* launches.launch(launch);
+          if (existing === null) {
+            yield* launches.launch(launch);
+          } else if (kept === null) {
+            yield* threads.dispatch({
+              type: "thread.metadata.update",
+              commandId: launch.commandId,
+              threadId: input.newThreadId,
+              branch: worktree.refName,
+              worktreePath: worktree.path,
+              expectedEmpty: true,
+            });
+          }
           yield* swarms.raceStart(scope, {
             leadThreadId: input.newThreadId,
+            // With an id of its own a race that already runs is not started twice.
+            messageId: MessageId.make(`message:step-race:${input.newThreadId}`),
             task: text,
             agents: input.race,
           });
           yield* store.countUse("raced");
           return { threadId: input.newThreadId };
         }
-        if (before !== undefined) {
+        if (existing === null && before !== undefined) {
           yield* threads.dispatch({
             type: "thread.fork",
-            commandId: CommandId.make(`step-branch-fork:${input.newThreadId}`),
+            commandId: CommandId.make(`step-branch-fork:${input.newThreadId}:${name}`),
             sourceThreadId: input.threadId,
             targetThreadId: input.newThreadId,
             sourcePoint: { type: "run", runId: before.id },
@@ -176,9 +204,9 @@ export const make = Effect.gen(function* () {
         }
         yield* launches.launch({
           ...launch,
-          ...(before === undefined ? {} : { reuseExistingThread: true }),
+          ...(existing === null && before === undefined ? {} : { reuseExistingThread: true }),
           initialMessage: {
-            messageId: MessageId.make(`message:step-branch:${input.newThreadId}`),
+            messageId,
             text,
             attachments: [],
           },
@@ -186,12 +214,21 @@ export const make = Effect.gen(function* () {
         yield* store.countUse("branched");
         return { threadId: input.newThreadId };
       }).pipe(
-        // Once the chat exists its worktree is the person's.
+        // Once the chat has the folder or its message, the folder is the person's.
         Effect.tapCause(() =>
-          threads.getThreadShell(input.newThreadId).pipe(
-            Effect.orElseSucceed(() => null),
-            Effect.flatMap((created) => (created === null ? discard : Effect.void)),
-          ),
+          kept !== null
+            ? Effect.void
+            : threads.getThreadShell(input.newThreadId).pipe(
+                Effect.flatMap((created) =>
+                  created === null
+                    ? Effect.succeed(false)
+                    : created.worktreePath === worktree.path
+                      ? Effect.succeed(true)
+                      : hasMessage,
+                ),
+                Effect.flatMap((used) => (used ? Effect.void : discard)),
+                Effect.ignore({ log: "Warn" }),
+              ),
         ),
       );
     },

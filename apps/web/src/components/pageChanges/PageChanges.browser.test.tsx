@@ -74,13 +74,14 @@ const runOf = (thread: { readonly id: ThreadId; readonly runs: ReadonlyArray<{ i
 it("opens from the answer, and a mark becomes a comment with the picture and the element", async () => {
   await page.viewport(1280, 900);
   const thread = editingThread("pages-comment");
-  using _pages = answer({ runs: [runOf(thread)] });
+  using _pages = answer({ runs: [{ ...runOf(thread), fromLastCommit: true }] });
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
 
   await page.getByRole("button", { name: "1 page changed" }).click();
   await expect.element(page.getByRole("dialog", { name: "Page changes" })).toBeVisible();
   await expect.element(page.getByRole("img", { name: "Trail shop Before" })).toBeVisible();
+  await expect.element(page.getByText("Compared with the last commit")).toBeVisible();
   await page.getByRole("button", { name: "Comment on change 1" }).last().click();
   await page.getByRole("textbox", { name: "Comment for the agent" }).fill("Keep it blue");
   await page.getByRole("button", { name: "Add to message" }).click();

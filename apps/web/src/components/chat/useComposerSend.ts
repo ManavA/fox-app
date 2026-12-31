@@ -517,7 +517,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
     race?: { agents: RaceStart["agents"]; onStarted: () => void },
-    goal?: GoalSettings,
+    goal?: { settings: GoalSettings; onStarted: () => void },
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -1283,7 +1283,7 @@ export function useComposerSend(input: ComposerSendInput) {
       text:
         goal === undefined
           ? messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT
-          : goalMessageText(messageTextForSend, goal.checks),
+          : goalMessageText(messageTextForSend, goal.settings.checks),
     });
     if (
       isCurrentRouteThread() &&
@@ -1874,7 +1874,10 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         turnStartSucceeded = true;
         flushPendingInterrupt(threadIdForSend);
-        if (goal !== undefined) void beginGoal(threadIdForSend, messageTextForSend, goal);
+        if (goal !== undefined) {
+          goal.onStarted();
+          void beginGoal(threadIdForSend, messageTextForSend, goal.settings);
+        }
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
@@ -2196,7 +2199,10 @@ export function useComposerSend(input: ComposerSendInput) {
   const captureDetachedSend = useStableCallback(() => onSend);
   const onRaceSend = (agents: RaceStart["agents"], onStarted: () => void) =>
     onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, { agents, onStarted });
-  const onGoalSend = (goal: GoalSettings) =>
-    onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, undefined, goal);
+  const onGoalSend = (settings: GoalSettings, onStarted: () => void) =>
+    onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, undefined, {
+      settings,
+      onStarted,
+    });
   return { onSend: onSendWithRouting, onRaceSend, onGoalSend, captureDetachedSend };
 }

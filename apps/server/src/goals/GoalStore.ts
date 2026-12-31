@@ -84,6 +84,9 @@ const make = Effect.gen(function* () {
     open: sql<GoalRecord>`SELECT goal_json FROM fox_goals WHERE open = 1 ORDER BY position`.pipe(
       Effect.map(goalsOf),
     ),
+    rechecking: sql<GoalRecord>`
+      SELECT goal_json FROM fox_goals WHERE json_extract(goal_json, '$.goal.rechecking') = 1
+    `.pipe(Effect.map(goalsOf)),
     /** The goal a chat shows. */
     ofThread: (threadId: ThreadId) =>
       sql<GoalRecord>`
@@ -117,6 +120,14 @@ const make = Effect.gen(function* () {
         SELECT 1 FROM swarm_workers WHERE parent_thread_id = ${threadId}
           AND state IN ('queued', 'starting', 'running') LIMIT 1
       `.pipe(Effect.map((rows) => rows.length > 0)),
+    /** The open workers that the chat's agent started for this goal, waiting ones first. */
+    openWorkersOf: ({ threadId, createdAt }: Goal) =>
+      sql<{ readonly worker_id: string }>`
+        SELECT worker_id FROM swarm_workers WHERE parent_thread_id = ${threadId}
+          AND state IN ('queued', 'starting', 'running') AND created_at >= ${createdAt}
+          AND json_extract(task_json, '$.startedByAgent') = 1
+        ORDER BY state = 'queued' DESC, position
+      `.pipe(Effect.map((rows) => rows.map((row) => row.worker_id))),
   };
 });
 

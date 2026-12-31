@@ -54,7 +54,8 @@ export type StartupRecoveryOffer =
   | ({ readonly _tag: "Open" } & FoxCopy)
   | { readonly _tag: "Latest" }
   | { readonly _tag: "ManagedPolicy" }
-  | { readonly _tag: "Retry" };
+  | { readonly _tag: "Retry" }
+  | { readonly _tag: "Restart" };
 
 const STARTUP_RECOVERY_ACTIONS = [
   "open",
@@ -101,6 +102,7 @@ export function resolveStartupRecoveryOffer(
   if (update.enabled && (update.status === "idle" || update.status === "checking")) {
     return { _tag: "Checking" };
   }
+  if (kind === "stops-early") return { _tag: "Restart" };
   return { _tag: "Releases" };
 }
 
@@ -194,6 +196,13 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
         text: m(msg("If it is on an external drive, connect the drive. Then choose Try again.")),
         action: actionLink("retry", m(msg("Try again")), true),
       };
+    case "Restart":
+      return {
+        text: m(
+          msg("Fox does not start it again by itself. Try again, or check the releases page."),
+        ),
+        action: `${actionLink("retry", m(msg("Try again")), true)}${actionLink("releases", m(msg("Open releases")))}`,
+      };
   }
 }
 
@@ -255,7 +264,7 @@ export function buildStartupRecoveryHtml(input: {
   const output = withoutNewerDatabase(input.failure.output).trim();
   const version = input.appVersion;
   const footer =
-    input.failure.kind === "incompatible-database"
+    input.failure.kind === "incompatible-database" || input.failure.kind === "stops-early"
       ? m(msg`Version ${{ version }}. Logs: ${{ logDir: input.logDir }}`)
       : m(
           msg`Version ${{ version }}. Fox tries again in the background. Logs: ${{ logDir: input.logDir }}`,
@@ -507,7 +516,8 @@ export const listen: (
         yield* electronShell.openExternal(RELEASES_URL);
         return;
       case "retry":
-        if (current._tag !== "Retry" || (yield* Ref.getAndSet(retryingRef, true))) return;
+        if (current._tag !== "Retry" && current._tag !== "Restart") return;
+        if (yield* Ref.getAndSet(retryingRef, true)) return;
         yield* render;
         yield* retry;
         return;
@@ -535,7 +545,9 @@ export const listen: (
         !Option.exists(
           yield* Ref.get(failureRef),
           (failure) =>
-            failure.kind === "incompatible-database" || failure.kind === "missing-folder",
+            failure.kind === "incompatible-database" ||
+            failure.kind === "missing-folder" ||
+            failure.kind === "stops-early",
         ) &&
         Option.isSome(main) &&
         !main.value.isDestroyed() &&
@@ -654,7 +666,9 @@ export const listen: (
         yield* Ref.set(newerRef, newer);
         yield* Ref.set(
           unfinishedRef,
-          failure.kind === "generic" ? yield* findUnfinishedUpdate() : undefined,
+          failure.kind === "generic" || failure.kind === "stops-early"
+            ? yield* findUnfinishedUpdate()
+            : undefined,
         );
         if (newer !== undefined) {
           yield* Ref.set(otherFoxRef, undefined);

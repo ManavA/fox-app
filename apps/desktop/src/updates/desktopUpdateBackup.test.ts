@@ -18,7 +18,7 @@ const testDirectory = Effect.acquireRelease(
   (directory) => Effect.promise(() => NodeFSP.rm(directory, { force: true, recursive: true })),
 );
 
-it.effect("publishes a standalone database and preserves it when the update is retried", () =>
+it.effect("publishes a standalone database and replaces it when the update is retried", () =>
   Effect.scoped(
     Effect.gen(function* () {
       const directory = yield* testDirectory;
@@ -36,7 +36,7 @@ it.effect("publishes a standalone database and preserves it when the update is r
       expect(retry).toBe(path);
       {
         using backup = new NodeSqlite.DatabaseSync(path, { readOnly: true });
-        expect(backup.prepare("SELECT text FROM messages").get()).toEqual({ text: "committed" });
+        expect(backup.prepare("SELECT text FROM messages").get()).toEqual({ text: "newer" });
       }
 
       const other = yield* saveDesktopUpdateBackup(directory, "1.0.0", "3.0.0");

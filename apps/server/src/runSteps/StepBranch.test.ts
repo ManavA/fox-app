@@ -8,6 +8,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { Project } from "@t3tools/contracts/project";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 
 import {
@@ -53,6 +54,10 @@ const setUp = Effect.gen(function* () {
 
   const launched: Array<ThreadLaunchService.ThreadLaunchInput> = [];
   const races: Array<RaceStart> = [];
+  const failing = { launch: false, race: false };
+  let created: { id: ThreadId; worktreePath: string | null; branch: string | null } | null = null;
+  let sent = false;
+  let made = 0;
   const continued: Array<Parameters<ResultHome.ResultHome["Service"]["continueFrom"]>[0]> = [];
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const newThreadId = ThreadId.make("thread:new");
@@ -62,20 +67,29 @@ const setUp = Effect.gen(function* () {
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The thread to start is the output under test; launching has its own tests.
         Layer.mock(ThreadLaunchService.ThreadLaunchService)({
           launch: (input) =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
               launched.push(input);
-              return {
+              const { workspaceStrategy: place } = input;
+              created = { id: input.threadId!, worktreePath: null, branch: null };
+              if (failing.launch) return Effect.die("The launch failed after the chat was made.");
+              if (place.type === "existing_worktree") {
+                created.worktreePath = place.worktreePath;
+                created.branch = place.branch ?? null;
+              }
+              sent = input.initialMessage !== undefined;
+              return Effect.succeed({
                 threadId: input.threadId!,
                 runId: null,
-              } as unknown as ThreadLaunchService.ThreadLaunchResult;
+              } as unknown as ThreadLaunchService.ThreadLaunchResult);
             }),
         }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Reads go to the real projection; nothing may be dispatched for a first turn.
         Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: () =>
-            Effect.succeed(launched.length > 0 ? ({ id: newThreadId } as never) : null),
+          getThreadShell: () => Effect.sync(() => created as never),
           getThreadRecords: (threadId, fields) =>
-            projections.getThreadRecords(threadId, fields).pipe(Effect.orDie),
+            threadId === newThreadId
+              ? Effect.sync(() => ({ messages: sent ? [{}] : [] }) as never)
+              : projections.getThreadRecords(threadId, fields).pipe(Effect.orDie),
         }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- One project row is the input.
         Layer.mock(ProjectService.ProjectService)({
@@ -86,10 +100,12 @@ const setUp = Effect.gen(function* () {
         Layer.mock(GitWorkflowService.GitWorkflowService)({
           createWorktree: ({ refName, newRefName }) =>
             Effect.sync(() => {
-              const path = NodePath.join(trees, "tree");
+              const path = NodePath.join(trees, made++ === 0 ? "tree" : `tree-${made}`);
               gitIn(cwd, "worktree", "add", "-q", "-b", newRefName!, path, refName);
               return { worktree: { path, refName: newRefName! } } as never;
             }),
+          removeWorktree: ({ path }) =>
+            Effect.sync(() => void gitIn(cwd, "worktree", "remove", "--force", path)),
         }),
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- What the copy began with is the output; ResultHome has its own tests.
         Layer.mock(ResultHome.ResultHome)({
@@ -98,9 +114,10 @@ const setUp = Effect.gen(function* () {
         // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The race that is asked for is the output under test.
         Layer.mock(Swarms.Swarms)({
           raceStart: (_scope, input) =>
-            Effect.sync(() => {
+            Effect.suspend(() => {
+              if (failing.race) return Effect.die("No race.");
               races.push(input);
-              return {} as never;
+              return Effect.succeed({} as never);
             }),
         }),
       ),
@@ -117,6 +134,8 @@ const setUp = Effect.gen(function* () {
     races,
     continued,
     newThreadId,
+    failing,
+    trees,
   };
 });
 
@@ -159,5 +178,44 @@ it.live("races two agents from a clean checkout of the step", () =>
     assert.isUndefined(launched[0]!.initialMessage);
     assert.equal(races[0]!.leadThreadId, newThreadId);
     assert.deepEqual(races[0]!.agents, [agent("one"), agent("two")]);
+  }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
+);
+
+it.live("a second try starts the race that failed, in the chat and folder it already has", () =>
+  Effect.gen(function* () {
+    const { chat, good, branches, launched, races, newThreadId, failing, trees } = yield* setUp;
+    const input = {
+      ...chat,
+      itemId: good,
+      newThreadId,
+      instructions: "Try it",
+      race: [agent("one"), agent("two")],
+    };
+    failing.race = true;
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(branches.branch(scope, input))));
+    failing.race = false;
+    yield* branches.branch(scope, input);
+    assert.lengthOf(races, 1);
+    assert.equal(races[0]!.leadThreadId, newThreadId);
+    assert.lengthOf(launched, 1);
+    assert.deepEqual(NodeFS.readdirSync(trees), ["tree"]);
+  }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
+);
+
+it.live("a second try sends the message to a chat that was made without it", () =>
+  Effect.gen(function* () {
+    const { chat, good, branches, launched, newThreadId, failing, trees } = yield* setUp;
+    const input = { ...chat, itemId: good, newThreadId, instructions: "Try it" };
+    failing.launch = true;
+    assert.isTrue(Exit.isFailure(yield* Effect.exit(branches.branch(scope, input))));
+    assert.deepEqual(NodeFS.readdirSync(trees), []);
+    failing.launch = false;
+    yield* branches.branch(scope, input);
+    assert.lengthOf(launched, 2);
+    assert.isTrue(launched[1]!.reuseExistingThread);
+    assert.match(launched[1]!.initialMessage!.text, /^Try it/);
+    assert.equal(NodeFS.readFileSync(NodePath.join(trees, "tree-2", "a.txt"), "utf8"), "good\n");
+    yield* branches.branch(scope, input);
+    assert.lengthOf(launched, 2);
   }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
 );

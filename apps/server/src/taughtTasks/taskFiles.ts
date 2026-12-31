@@ -1,7 +1,7 @@
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { SavedSkill } from "@t3tools/contracts/savedSkills";
 import { type SavedTask, TaughtTask } from "@t3tools/contracts/taughtTasks";
-import { loopWords, showMarks, stepWords } from "@t3tools/shared/taughtTaskWords";
+import { loopWords, showMarks, stepWords, taskWithoutTyped } from "@t3tools/shared/taughtTaskWords";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
@@ -40,6 +40,39 @@ export const writeTask = Effect.fn("writeTask")(function* (
   yield* fs.rename(`${file}.new`, file);
 });
 
+const INTRODUCTION = "A person showed Fox this task once.";
+
+/** Also true for a file that cannot be read. */
+export const isTaughtSkill = Effect.fn("isTaughtSkill")(function* (
+  stateDir: string,
+  { projectId, name }: Pick<SavedSkill, "projectId" | "name">,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  return yield* fs
+    .exists(fileOf(path, stateDir, projectId, name))
+    .pipe(Effect.orElseSucceed(() => true));
+});
+
+/** The skill for someone who may not see what was typed while its task was shown. */
+export const skillWithoutTyped = Effect.fn("skillWithoutTyped")(function* (
+  stateDir: string,
+  skill: SavedSkill,
+) {
+  const { name, instructions } = skill;
+  if (!instructions.includes(INTRODUCTION) && !(yield* isTaughtSkill(stateDir, skill)))
+    return skill;
+  const saved = yield* readTask(stateDir, skill);
+  const isAsWritten =
+    saved !== undefined && instructions === taskInstructions(name, saved.task).trim();
+  return {
+    ...skill,
+    instructions: isAsWritten
+      ? taskInstructions(name, taskWithoutTyped(saved.task))
+      : "This document of a taught task was changed, so devices that may only watch do not see its text.",
+  };
+});
+
 /** What an agent reads. The steps are there to understand the task, not to do it by hand. */
 export const taskInstructions = (name: string, task: TaughtTask) => {
   const show = showMarks(task);
@@ -62,7 +95,7 @@ export const taskInstructions = (name: string, task: TaughtTask) => {
     return `- \`${id}\`: ${name} (${about})`;
   });
   return [
-    `A person showed Fox this task once. Run it with the tool \`computer_task\` and \`task\`: \`${name}\`. Do not repeat the steps by hand.`,
+    `${INTRODUCTION} Run it with the tool \`computer_task\` and \`task\`: \`${name}\`. Do not repeat the steps by hand.`,
     ...(fields.length === 0 ? [] : ["Values that can change:", fields.join("\n")]),
     "When it answers `running`, call it again with `run`. When it answers `find`, a control moved or has another name: choose the candidate that does the same and pass its id as `use`. When it answers `asks`, only the person can continue, and Fox shows them the question: tell them, then call it again with `run`.",
     `Steps:\n\n${lines.map((line) => (line.startsWith("  ") ? line : `${++number}. ${line}`)).join("\n")}`,

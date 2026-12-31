@@ -50,9 +50,11 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import * as Project from "../project/ProjectService.ts";
+import { WorktreeSetupTracker } from "../project/WorktreeSetupTracker.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as Swarms from "../swarm/Swarms.ts";
 import { makeRaceGit } from "../swarm/RaceGit.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
@@ -63,6 +65,7 @@ import {
   runCheck,
 } from "./GoalChecks.ts";
 import { type Approach, continuePrompt, readVerdict, reviewPrompt } from "./goalPrompts.ts";
+import { GOAL_PAUSED, GOAL_STOPPED, TIME_UP } from "./goalStops.ts";
 import { makeFileState } from "./fileState.ts";
 import * as GoalStore from "./GoalStore.ts";
 
@@ -76,7 +79,6 @@ const SLEPT_MS = 60_000;
 /** Workers that just ended still have to wake their lead. */
 const WORKERS_SETTLE_MS = 15_000;
 const LIMIT_GRACE_MS = 60_000;
-const TIME_UP = "The goal reached its time limit.";
 
 type Stored = GoalStore.StoredGoal;
 
@@ -167,8 +169,10 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry;
   const projects = yield* Project.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const setup = yield* WorktreeSetupTracker;
   const policy = yield* BackgroundPolicy.BackgroundPolicy;
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  const swarms = yield* Swarms.Swarms;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const goalGit = yield* makeRaceGit;
   const fileState = yield* makeFileState;
@@ -343,6 +347,30 @@ const make = Effect.gen(function* () {
       client: undefined,
     }) satisfies McpInvocationScope;
 
+  /** An ended worker would wake the chat, and its agent would go on without the goal. */
+  const stopWorkers = Effect.fnUntraced(function* (goal: Goal) {
+    const scope: McpInvocationScope = {
+      environmentId: hereId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      requestNamespace: "goals",
+      thread: undefined,
+      client: undefined,
+    };
+    yield* Effect.forEach(
+      yield* store.openWorkersOf(goal),
+      (workerId) =>
+        swarms
+          .stop(scope, { workerId })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("A goal's worker could not be stopped", { workerId, error }),
+            ),
+          ),
+      { discard: true },
+    );
+  });
+
   /** Nobody answers for a reviewer: whatever it asks for goes beyond reading. */
   const refuseRequests = Effect.fnUntraced(function* (childThreadId: ThreadId) {
     const request = (yield* threads.getThreadShell(childThreadId))?.pendingRuntimeRequest;
@@ -372,12 +400,13 @@ const make = Effect.gen(function* () {
     row: Stored,
     run: OrchestrationV2Run,
     reviewer: { readonly selection: ModelSelection; readonly sameModel: boolean },
-    attempt: number,
     task: string,
   ): Effect.fn.Return<GoalReview, never> {
     const { goalId } = row.goal;
     const scope = reviewerScope(goalId, run);
     const agent = agentName(reviewer.selection);
+    // The same run can be reviewed again after a pause or an edit.
+    const reviewId = yield* random.uuidV4();
     let taskId: NodeId | null = null;
     const unknown = (text: string, threadId: ThreadId | null = null): GoalReview => ({
       verdict: "unknown",
@@ -396,7 +425,7 @@ const make = Effect.gen(function* () {
         },
         isolation: "shared",
         runtimeMode: "approval-required",
-        clientRequestId: `review-${run.id}-${attempt}`,
+        clientRequestId: `review-${reviewId}`,
         quiet: true,
         afterParentRun: true,
       });
@@ -440,7 +469,7 @@ const make = Effect.gen(function* () {
           taskId === null
             ? Effect.void
             : orchestrator
-                .cancelTask(scope, { taskId, clientRequestId: `cancel-${run.id}-${attempt}` })
+                .cancelTask(scope, { taskId, clientRequestId: `cancel-${reviewId}` })
                 .pipe(Effect.ignore),
         ),
       ),
@@ -571,7 +600,10 @@ const make = Effect.gen(function* () {
     if (yield* store.hasOpenWorkers(threadId)) {
       workersSeen.set(threadId, now);
       yield* changeGoal(goalId, { status: "working", needsYou: false });
-      if (usedUpLimit(row, now) === "time") yield* end(goalId, "stopped", "time");
+      if (usedUpLimit(row, now) === "time") {
+        yield* stopWorkers(row.goal);
+        yield* end(goalId, "stopped", "time");
+      }
       return;
     }
     if (now - (workersSeen.get(threadId) ?? -Infinity) < WORKERS_SETTLE_MS) return;
@@ -710,8 +742,8 @@ const make = Effect.gen(function* () {
     if (failed.length === 0) {
       row = (yield* changeGoal(goalId, { status: "reviewing" })) ?? row;
       const task = reviewPrompt({ goal: row.goal, results, base, changed: files });
-      for (const [attempt, reviewer] of (yield* reviewersFor(run, row.limited)).entries()) {
-        review = yield* askReviewer(row, run, reviewer, attempt, task);
+      for (const reviewer of yield* reviewersFor(run, row.limited)) {
+        review = yield* askReviewer(row, run, reviewer, task);
         if (review.verdict !== "unknown") break;
       }
       if (yield* outdated()) return yield* Effect.sync(() => void again.add(goalId));
@@ -886,6 +918,15 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The chat gets a copy of its own; the project folder may hold other files. */
+  const takeBaseOfCopy = Effect.fnUntraced(function* ({ goalId, threadId }: Goal) {
+    yield* setup.awaitWorkspaceRelease(threadId);
+    const copy = (yield* threads.getThreadShell(threadId))?.worktreePath;
+    if (copy == null) return;
+    const base = yield* treeOf(copy);
+    yield* change(goalId, (current) => (current.base === null ? { ...current, base } : null));
+  });
+
   const start: Goals["Service"]["start"] = Effect.fn("Goals.start")(function* (input) {
     return yield* saved(
       Effect.gen(function* () {
@@ -897,7 +938,9 @@ const make = Effect.gen(function* () {
         if (current !== undefined && !isGoalOver(current.goal.status)) {
           return yield* refuse("This chat already has a goal. Stop it or edit it first.");
         }
-        const cwd = yield* cwdOf(shell.projectId, shell);
+        const preparing =
+          shell.worktreePath === null && (yield* setup.workspaceIsHeld(input.threadId));
+        const cwd = preparing ? undefined : yield* cwdOf(shell.projectId, shell);
         const base = cwd === undefined ? null : yield* treeOf(cwd);
         const at = yield* GoalStore.nowIso;
         const now = yield* Clock.currentTimeMillis;
@@ -946,6 +989,14 @@ const make = Effect.gen(function* () {
         });
         watched.set(goal.threadId, goal.goalId);
         yield* announce;
+        if (preparing) {
+          yield* takeBaseOfCopy(goal).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A goal's first files could not be read", { cause }),
+            ),
+            Effect.forkIn(layerScope),
+          );
+        }
         yield* kick(goal.goalId);
         yield* Queue.offer(looks, undefined);
         return goal;
@@ -998,15 +1049,20 @@ const make = Effect.gen(function* () {
                 goal: { ...current.goal, status: "paused", needsYou: false, held: false },
               }))
             : end(goalId, "stopped", "person");
-          if (shell != null && shell.activeRunId !== null) {
-            yield* threads.dispatch({
-              type: "run.interrupt",
-              commandId: CommandId.make(`goal-${action.type}:${goalId}:${shell.activeRunId}`),
-              threadId: goal.threadId,
-              runId: shell.activeRunId,
-              reason: action.type === "pause" ? "The goal was paused." : "The goal was stopped.",
-            });
-          }
+          const interrupt =
+            shell == null || shell.activeRunId === null
+              ? Effect.void
+              : threads.dispatch({
+                  type: "run.interrupt",
+                  commandId: CommandId.make(`goal-${action.type}:${goalId}:${shell.activeRunId}`),
+                  threadId: goal.threadId,
+                  runId: shell.activeRunId,
+                  reason: action.type === "pause" ? GOAL_PAUSED : GOAL_STOPPED,
+                });
+          yield* Effect.all([stopWorkers(goal), interrupt], {
+            concurrency: "unbounded",
+            discard: true,
+          });
           return row?.goal ?? goal;
         }
         const row = yield* change(goalId, (current) => {
@@ -1179,6 +1235,15 @@ const make = Effect.gen(function* () {
         Effect.catchCause((cause) => Effect.logWarning("A goal missed an event", { cause })),
       ),
     ).pipe(Effect.catchCause((cause) => Effect.logWarning("Goal events ended", { cause }))),
+  );
+
+  // Fox ended while it ran the checks again.
+  yield* forkParked(
+    Effect.gen(function* () {
+      for (const { goal } of yield* store.rechecking) {
+        yield* changeGoal(goal.goalId, { rechecking: false });
+      }
+    }).pipe(Effect.catchCause((cause) => Effect.logWarning("Old checks stay open", { cause }))),
   );
 
   yield* forkParked(

@@ -65,13 +65,15 @@ test(
     await git("--git-dir=.", "worktree", "repair", worktree);
 
     await t3.open(decodeThread(started.stdout));
-    await screen.getByRole("button", `Chat actions for ${title}`).tap();
-    await screen.getByRole("menuitem", "Delete", { exact: true }).tap();
+    const row = screen.getByRole("button", `${title}, demo`);
+    await row.waitFor({ timeout: 60_000 });
+    await row.secondaryTap();
+    await screen.getByRole("menuitem", "Delete…", { exact: true }).tap();
     const dialog = screen.getByRole("alertdialog");
     await dialog.getByText(`Delete chat "${title}"?`, { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
     await dialog.getByText("Delete the folder copy too?", { exact: false }).waitFor();
-    await dialog.getByRole("button", "Confirm", { exact: true }).tap();
+    await dialog.getByRole("button", "Delete the folder", { exact: true }).tap();
 
     const worktreeExists = () =>
       runPromise(Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(worktree)));
