@@ -30,6 +30,7 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -1059,10 +1060,15 @@ const make = Effect.gen(function* () {
                   runId: shell.activeRunId,
                   reason: action.type === "pause" ? GOAL_PAUSED : GOAL_STOPPED,
                 });
-          yield* Effect.all([stopWorkers(goal), interrupt], {
+          const [, interrupted] = yield* Effect.all([stopWorkers(goal), Effect.exit(interrupt)], {
             concurrency: "unbounded",
-            discard: true,
           });
+          if (
+            Exit.isFailure(interrupted) &&
+            (yield* threads.getThreadShell(goal.threadId))?.activeRunId === shell?.activeRunId
+          ) {
+            return yield* Effect.failCause(interrupted.cause);
+          }
           return row?.goal ?? goal;
         }
         const row = yield* change(goalId, (current) => {

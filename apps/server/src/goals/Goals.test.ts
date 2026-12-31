@@ -6,6 +6,7 @@ import {
   MessageId,
   ProjectId,
   ProviderTurnId,
+  RunId,
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
@@ -36,6 +37,8 @@ import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeA
 import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
@@ -101,6 +104,7 @@ const makeMachine = Effect.fnUntraced(function* (options: {
   readonly agents?: ReadonlyArray<typeof claude>;
   readonly files?: Readonly<Record<string, string>>;
   readonly workerLimit?: number;
+  readonly refusesInterrupt?: boolean;
 }) {
   const agents = options.agents ?? [claude, codex];
   const fs = yield* FileSystem.FileSystem;
@@ -240,6 +244,7 @@ const makeMachine = Effect.fnUntraced(function* (options: {
   });
   const isReview = (entry: McpToolkitSupport.ScriptedStartedTurn) => entry.turn.threadId !== chat;
   const power = { hot: false };
+  const update = DesktopHandoff.make();
   const seen: Array<Turn> = [];
   const reviews: Array<Turn> = [];
   yield* Effect.forkScoped(
@@ -279,6 +284,20 @@ const makeMachine = Effect.fnUntraced(function* (options: {
     });
   const server = () =>
     Goals.layer.pipe(
+      Layer.provide(
+        Layer.effect(
+          ThreadManagement.ThreadManagementService,
+          Effect.map(ThreadManagement.ThreadManagementService, (threads) => ({
+            ...threads,
+            dispatch: (input: Parameters<typeof threads.dispatch>[0]) =>
+              threads.dispatch(
+                options.refusesInterrupt === true && input.type === "run.interrupt"
+                  ? { ...input, runId: RunId.make("no-such-run") }
+                  : input,
+              ),
+          })),
+        ),
+      ),
       Layer.provide(processRunnerLayer),
       Layer.provide(
         BackgroundPolicy.layer.pipe(
@@ -357,10 +376,11 @@ const makeMachine = Effect.fnUntraced(function* (options: {
       ),
       // The orchestrator looks here for the agents that may go on after a limit.
       Layer.provide(ProviderRegistryMock.layer(agents.map(provider))),
+      Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, update)),
       Layer.provideMerge(NodeServices.layer),
       Layer.fresh,
     );
-  return { cwd, write, seen, reviews, power, server, databaseLayer };
+  return { cwd, write, seen, reviews, power, update, server, databaseLayer };
 });
 type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
 
@@ -939,6 +959,46 @@ it.live("a racer that waits for its place still starts when a pause ends the cha
         race: ["working", "working"],
         workers: ["One stopped"],
       });
+    }).pipe(Effect.scoped, Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a turn that cannot be ended does not keep the goal's workers running", () =>
+  Effect.gen(function* () {
+    const started = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({
+      work: ({ n }) =>
+        n === 1
+          ? Deferred.await(started).pipe(Effect.as({}))
+          : Effect.succeed({ hang: true as const }),
+      review: () => Effect.succeed({ hang: true }),
+      refusesInterrupt: true,
+      workerLimit: 8,
+    });
+    yield* Effect.gen(function* () {
+      const { goalId } = yield* begin(machine);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const swarms = yield* Swarms.Swarms;
+      yield* seen(() => machine.seen.length === 1);
+      const tasks = [shared("One"), shared("Two")];
+      yield* swarms.start(yield* agentScope, { leadThreadId: chat, tasks });
+      yield* Deferred.succeed(started, undefined);
+      yield* isIdle;
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("second"),
+        threadId: chat,
+        messageId: MessageId.make("second"),
+        text: "Go on",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* seen(() => machine.seen.length === 2);
+      const pause = (yield* Goals.Goals).act({ goalId, action: { type: "pause" } });
+      expect((yield* Effect.exit(pause))._tag).toBe("Failure");
+      expect((yield* workerStates).workers).toEqual(["One stopped", "Two stopped"]);
     }).pipe(Effect.scoped, Effect.provide(machine.server()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
