@@ -230,6 +230,10 @@ extension Workspace {
         report("No agent needs you")
       }
     })
+    if hasSeveralComputers {
+      items.append(Command(group, NativeStrings.text("Choose where a new chat runs…"), icon: "desktopcomputer",
+        searchTerms: "new chat computer host remote") { [weak self] in self?.askWhereToRun() })
+    }
     items.append(Command(group,
       p.sidebarAgentsByState == true ? "Stop listing agents by state" : "List agents by state",
       icon: "list.bullet", searchTerms: "agents by state needs you sidebar") { [weak self] in

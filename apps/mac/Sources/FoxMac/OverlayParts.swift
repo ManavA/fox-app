@@ -214,10 +214,10 @@ final class DangerButton: ActionButton {
   override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
   private var fill: NSColor {
-    filled ? style.red.mixed(toward: NSColor(rgb: 0), amount: style.dark ? 0.3 : 0.08) : style.red.withAlphaComponent(0.14)
+    filled ? style.red.mixed(toward: NSColor(rgb: 0), amount: style.dark ? 0.3 : 0.08) : style.text.withAlphaComponent(0.08)
   }
   private var words: NSAttributedString {
-    let tint = style.overlaySurface.mixed(toward: style.red, amount: 0.14)
+    let tint = style.overlaySurface.mixed(toward: style.text, amount: 0.08)
     let ink = filled ? NSColor(rgb: 0xffffff).readable(on: [fill]) : style.red.readable(on: [tint])
     return NSAttributedString(string: title, attributes: [.font: font ?? .systemFont(ofSize: 14), .foregroundColor: ink])
   }
@@ -235,7 +235,7 @@ final class DangerButton: ActionButton {
     NSGraphicsContext.saveGraphicsState()
     defer { NSGraphicsContext.restoreGraphicsState() }
     if !isEnabled { NSGraphicsContext.current?.cgContext.setAlpha(0.4) }
-    (filled ? fill.mixed(toward: style.canvas, amount: strength) : style.red.withAlphaComponent(0.14 + strength / 2)).setFill()
+    (filled ? fill.mixed(toward: style.canvas, amount: strength) : style.text.withAlphaComponent(0.08 + strength / 2)).setFill()
     shape.fill()
     let text = words, size = text.size()
     text.draw(at: NSPoint(x: floor((bounds.width - size.width) / 2), y: floor((bounds.height - size.height) / 2)))

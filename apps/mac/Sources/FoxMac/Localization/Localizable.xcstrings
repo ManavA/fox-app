@@ -1,6 +1,10 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Choose where a new chat runs…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいチャットの実行場所を選択…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Ort für neuen Chat wählen…"}}
+    } },
     "Monospace": { "localizations": {
       "ja": {"stringUnit": {"state": "translated", "value": "等幅"}},
       "de": {"stringUnit": {"state": "translated", "value": "Festbreite"}}
