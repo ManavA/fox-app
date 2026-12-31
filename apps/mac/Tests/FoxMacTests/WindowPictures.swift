@@ -347,6 +347,83 @@ private struct WorkTerminal: TerminalSession {
           try await shot("new", app.workspace)
           window.close()
         }
+        if wants("project") || wants("free") || wants("race") {
+          let (app, window) = try stage()
+          let w = app.workspace
+          w.scratchRoot = "/sample/no-project"
+          w.permissions.insert("source-control:write")
+          w.newChat("invoices")
+          w.layoutSubtreeIfNeeded()
+          let chat = try #require(w.primary)
+          await chat.draftBranchTask?.value
+          chat.draftBranchName = "main"
+          chat.refresh()
+          if wants("project") {
+            chat.showDraftProjects()
+            try await shot("project", w)
+            chat.closeDraftFloatingMenu()
+          }
+          if wants("race") {
+            chat.showDraftRace()
+            try await shot("race", w)
+            chat.closeDraftFloatingMenu()
+          }
+          if wants("free") {
+            chat.draft.newChat?.projectID = nil
+            w.needsLayout = true
+            chat.refresh()
+            try await shot("unset", w)
+            chat.draft.newChat?.projectID = "scratch"
+            chat.draft.newChat?.scratch = true
+            w.needsLayout = true
+            chat.refresh()
+            try await shot("free", w)
+          }
+          window.close()
+        }
+        if wants("long") {
+          let (app, window) = try stage()
+          try open(app, "total", (0..<12).flatMap { turn in
+            Work.answer().map { row in
+              ChatMessage(id: "\(turn)-\(row.id)", role: row.role, text: row.text,
+                createdAt: row.createdAt.addingTimeInterval(Double(turn) * 60), additions: row.additions,
+                deletions: row.deletions, duration: row.duration, isCommand: row.isCommand,
+                runID: "\(turn)-run", state: row.state, detail: row.detail, assistantPhase: row.assistantPhase)
+            }
+          })
+          try await shot("long", app.workspace)
+          let chat = try #require(app.workspace.focused)
+          chat.transcript.scrollToStart()
+          try await shot("long-start", app.workspace)
+          window.close()
+        }
+        if wants("list") {
+          let (app, window) = try stage(laptop: true)
+          try open(app, "total", Work.answer())
+          if app.workspace.compact { app.workspace.toggleSidebar() }
+          try await shot("list", app.workspace)
+          window.close()
+        }
+        #if !FOX_STORE
+          if wants("paired") {
+            let (app, window) = try stage(laptop: true)
+            let library = WorkLibrary(app.workspace, .paired)
+            window.setContentSize(NSSize(width: min(width, 620), height: 590))
+            window.contentView = library
+            library.rows.clear()
+            library.showPairedNeeds(try JSONDecoder().decode([PairedAttentionSource].self, from: Data(#"""
+              [{"environmentId":"laptop","label":"Laptop","status":"ready","threads":[
+                {"threadId":"webhook","title":"Book each payment once"},{"threadId":"login","title":"Speed up the login query","failed":true}]},
+               {"environmentId":"mini","label":"Office Mac mini","status":"limited","threads":[]},
+               {"environmentId":"old","label":"Old laptop","status":"unavailable","threads":[]}]
+              """#.utf8)), groups: nil)
+            try await shot("paired", library)
+            library.rows.clear()
+            library.showPairedNeeds([], groups: try JSONDecoder().decode(WorkGroups.self, from: Data(#"{"swarms":[],"running":0,"limit":4}"#.utf8)))
+            try await shot("paired-none", library)
+            window.close()
+          }
+        #endif
         if wants("answer") || wants("search") || wants("settings") || wants("changes") {
           let (app, window) = try stage()
           let w = app.workspace
