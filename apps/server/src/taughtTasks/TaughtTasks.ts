@@ -63,7 +63,8 @@ type Answer = TaughtTasksAnswerInput["answer"];
 export class TaughtTasks extends Context.Service<
   TaughtTasks,
   {
-    readonly states: (canRecord: boolean) => Stream.Stream<TaughtTasksState>;
+    /** Without `seesTyped`, what the person typed while teaching is left out. */
+    readonly states: (canRecord: boolean, seesTyped: boolean) => Stream.Stream<TaughtTasksState>;
     readonly record: (
       action: "start" | "pause" | "resume" | "stop" | "discard",
     ) => Effect.Effect<void, Failure>;
@@ -153,7 +154,7 @@ const make = Effect.gen(function* () {
     return item === undefined || item.do === "each" ? null : stepWords(item, undefined, system);
   };
 
-  const state = Effect.fnUntraced(function* (canRecord: boolean) {
+  const state = Effect.fnUntraced(function* (canRecord: boolean, seesTyped: boolean) {
     const now = yield* today;
     return {
       canRecord: canRecord && (yield* recorder.available),
@@ -163,9 +164,9 @@ const make = Effect.gen(function* () {
           : {
               paused: recording.paused,
               steps: recording.items.length,
-              last: lastWords(recording.items, now),
+              last: seesTyped ? lastWords(recording.items, now) : null,
             },
-      draft,
+      draft: seesTyped ? draft : null,
       run: running?.state ?? null,
       tasks: yield* tasks,
     } satisfies TaughtTasksState;
@@ -474,12 +475,12 @@ const make = Effect.gen(function* () {
     answer,
     settled,
     find,
-    states: (canRecord) =>
+    states: (canRecord, seesTyped) =>
       Stream.unwrap(
         Effect.gen(function* () {
           const news = yield* PubSub.subscribe(changes);
           return Stream.concat(Stream.make(undefined), Stream.fromSubscription(news)).pipe(
-            Stream.mapEffect(() => state(canRecord)),
+            Stream.mapEffect(() => state(canRecord, seesTyped)),
           );
         }),
       ).pipe(Stream.scoped),

@@ -5812,7 +5812,10 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
           [WS_METHODS.taughtTasksSubscribe]: () =>
-            taughtTasks.states(currentSession.subject === "desktop-bootstrap"),
+            taughtTasks.states(
+              currentSession.subject === "desktop-bootstrap",
+              currentSession.scopes.includes(AuthOrchestrationOperateScope),
+            ),
           [WS_METHODS.taughtTasksRecord]: ({ action }) =>
             action !== "start" || currentSession.subject === "desktop-bootstrap"
               ? taughtTasks.record(action)

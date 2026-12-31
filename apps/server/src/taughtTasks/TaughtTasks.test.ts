@@ -113,7 +113,7 @@ const setup = Effect.fn("setup")(function* (app: TestApp, change: Change = {}, s
   // Steps wait on the clock, and the clock of a test stands still by itself.
   const until = (test: (state: TaughtTasksState) => boolean) =>
     tasks
-      .states(true)
+      .states(true, true)
       .pipe(
         Stream.filter(test),
         Stream.runHead,
@@ -165,6 +165,24 @@ it.effect("records only with its sign on the screen and with agents kept away", 
     expect((yield* Fiber.join(start)).code).toBe("no_indicator");
     expect(hidden.asked).toEqual([]);
     expect(hidden.isOccupied()).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("keeps what a person types while teaching from a device that may only watch", () =>
+  Effect.gen(function* () {
+    const { tasks, recorded, until } = yield* setup(sample("reminder").make({}));
+    const watched = tasks.states(false, false).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+    const teacher = person(sample("reminder").make({}));
+    sample("reminder").show(teacher);
+    yield* tasks.record("start");
+    yield* PubSub.publishAll(recorded, teacher.items);
+    const steps = teacher.items.length;
+    const { recording } = yield* until(({ recording }) => recording?.steps === steps);
+    expect(recording?.last).not.toBeNull();
+    expect((yield* watched).recording).toEqual({ paused: false, steps, last: null });
+    yield* tasks.record("stop");
+    yield* until(({ draft }) => draft !== null);
+    expect((yield* watched).draft).toBeNull();
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
