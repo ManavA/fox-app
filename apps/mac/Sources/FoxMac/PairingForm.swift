@@ -13,16 +13,46 @@ final class PairingForm {
   private var code = "", address = ""
   private var access: String?
   private var drawn = ""
+  private var found: [NearbyComputer] = []
+  private var chosen: NearbyComputer?
+  private var tasks: [Task<Void, Never>] = []
+  /// Adds the computer of a pairing link to the window.
+  private let link: ((URL) -> Void)?
 
-  init(_ style: Style, language: String?, send: @escaping (String, [String: JSONValue]) async throws -> Void) {
+  init(_ style: Style, language: String?, link: ((URL) -> Void)? = nil,
+    send: @escaping (String, [String: JSONValue]) async throws -> Void
+  ) {
     self.style = style
     self.send = send
+    self.link = link
     dialog = GeneralDialog(style, language: language)
   }
 
   func present(on window: NSWindow, closed: @escaping () -> Void) {
     render()
-    dialog.present(on: window, completion: closed)
+    dialog.present(on: window) { [weak self] in
+      self?.tasks.forEach { $0.cancel() }
+      closed()
+    }
+  }
+
+  /// Follows the steps of the pairing and the computers that show a code, while the sheet is open.
+  func follow(_ server: any ProjectSettingsHost) {
+    tasks.append(Task { [weak self] in
+      while !Task.isCancelled {
+        if let step = try? await server.projectSettingsRequest("pairing.subscribe", [:])["step"] { self?.update(step) }
+        try? await Task.sleep(for: .seconds(1))
+      }
+    })
+    guard let remote = server as? RemoteServer else { return }
+    tasks.append(Task { [weak self] in
+      do { for try await list in remote.nearbyComputers() { self?.accept(list) } } catch {}
+    })
+  }
+
+  func accept(_ list: [NearbyComputer]) {
+    found = list
+    if (step["step"]?.string ?? "idle") == "idle", !entering { render() }
   }
 
   func update(_ next: JSONValue) {
@@ -45,14 +75,14 @@ final class PairingForm {
 
   func render() {
     let name = step["step"]?.string ?? "idle"
-    let mark = name + String(entering) + (problem ?? "") + "\(step)"
+    let mark = name + String(entering) + (problem ?? "") + "\(step)" + (entering ? "" : "\(found)")
     guard mark != drawn else { return }
     drawn = mark
     dialog.clear()
     switch name {
     case "code":
       dialog.note("Enter this code on the other computer", heading: true)
-      dialog.note("There, open Settings, Computers, Pair a computer. The code works once, for five minutes.")
+      dialog.note("There, choose Add a computer. The code works once, for five minutes.")
       let value = style.label(Self.grouped(step["code"]?.string ?? ""), 7, style.text, .semibold)
       value.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
       value.alignment = .center
@@ -73,6 +103,7 @@ final class PairingForm {
       cancelButton()
       dialog.button("Try again", primary: true, footer: true) { [weak self] in
         self?.entering = false
+        self?.chosen = nil
         self?.call("pairing.cancel")
       }.keyEquivalent = "\r"
     default: if entering { entry() } else { start() }
@@ -86,20 +117,52 @@ final class PairingForm {
   }
 
   private func start() {
-    dialog.note("Pair a computer", heading: true)
-    dialog.note("Show a code on one computer and enter it on the other one.")
-    dialog.note("macOS may then ask whether Fox can find devices on your local network. Choose Allow, or this Mac cannot reach the other computer.")
-    cancelButton()
-    dialog.button("Enter a code", footer: true) { [weak self] in
-      self?.entering = true
-      self?.render()
+    dialog.note("Add a computer", heading: true)
+    dialog.note("On the other computer, choose Add a computer, then Show a code. It appears here.")
+    for computer in found {
+      let row = SoftButton(computer.computer.label, .second, style: style, height: 44) { [weak self] in
+        self?.chosen = computer
+        self?.enter()
+      }
+      row.lineBreakMode = .byTruncatingTail
+      row.toolTip = computer.address
+      dialog.add(row, height: 44)
     }
-    dialog.button("Show a code", primary: true, footer: true) { [weak self] in self?.call("pairing.showCode") }
+    if found.isEmpty {
+      dialog.note("Looking for a computer that shows a code…")
+      dialog.note("If macOS asks whether Fox can find devices on your local network, choose Allow.")
+    }
+    cancelButton()
+    dialog.button("It is not here", footer: true) { [weak self] in
+      self?.chosen = nil
+      self?.enter()
+    }
+    dialog.button("Show a code", primary: found.isEmpty, footer: true) { [weak self] in self?.call("pairing.showCode") }
+  }
+
+  private func enter() {
+    entering = true
+    problem = nil
+    render()
+  }
+
+  private static func pairingLink(_ text: String) -> URL? {
+    guard text.utf8.count < 16_384, let url = URL(string: text), url.fragment?.contains("token=") == true,
+      (try? Destination.origin(url)) != nil else { return nil }
+    return url
   }
 
   private func entry() {
-    dialog.note("Enter the code", heading: true)
-    dialog.note("Choose Show a code on the other computer. It shows the code and its address.")
+    if let chosen {
+      dialog.note(NativeStrings.format("Enter the code that %@ shows", chosen.computer.label), heading: true)
+    } else {
+      dialog.note("Enter the address and the code", heading: true)
+      dialog.note(link == nil ? "The other computer shows both after Show a code."
+        : "The other computer shows both after Show a code. You can also paste a pairing link; it needs no code.")
+      if link != nil {
+        dialog.note("Only add a computer you trust. It receives your messages, selected file contents and terminal input, and commands run on it.")
+      }
+    }
     func field(_ label: String, _ value: String, _ hint: String, _ change: @escaping (String) -> Void) -> PairingField {
       let field = PairingField(string: value)
       field.cell = ProjectNameCell(textCell: value)
@@ -120,15 +183,27 @@ final class PairingForm {
       dialog.add(field, height: 30)
       return field
     }
-    let first = field("Code", code, "ABCD-EFGH") { [weak self] in self?.code = $0 }
-    _ = field("Address", address, "192.168.1.20") { [weak self] in self?.address = $0 }
-    cancelButton()
+    let place = chosen == nil ? field(link == nil ? "Address" : "Address or pairing link", address, "192.168.1.20") {
+      [weak self] in self?.address = $0
+    } : nil
+    let word = field("Code", code, "ABCD-EFGH") { [weak self] in self?.code = $0 }
+    dialog.button("Back", footer: true) { [weak self] in
+      self?.entering = false
+      self?.problem = nil
+      self?.render()
+    }.keyEquivalent = "\u{1b}"
+    let first = place ?? word
     dialog.button("Next", primary: true, footer: true) { [weak self] in
       guard let self else { return }
       let word = code.filter { $0.isLetter || $0.isNumber }
-      let place = address.trimmingCharacters(in: .whitespaces)
+      let place = chosen?.address ?? address.trimmingCharacters(in: .whitespacesAndNewlines)
+      if chosen == nil, let link, let url = Self.pairingLink(place) {
+        dialog.close()
+        link(url)
+        return
+      }
       guard !word.isEmpty, !place.isEmpty else {
-        problem = "Enter the code and the address that the other computer shows."
+        problem = chosen == nil ? "Enter the code and the address that the other computer shows." : "Enter the code that the other computer shows."
         render()
         return
       }
@@ -139,10 +214,10 @@ final class PairingForm {
 
   private func confirmation() {
     let other = step["other"]?["label"]?.string ?? "the other computer"
-    dialog.note("Pair with \(other)?", heading: true)
+    dialog.note(NativeStrings.format("Pair with %@?", other), heading: true)
     dialog.note("Both computers must show the same number.")
     let digits = style.label(step["digits"]?.string ?? "", 7, style.text, .semibold)
-    digits.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
+    digits.font = .monospacedSystemFont(ofSize: 32, weight: .semibold)
     digits.alignment = .center
     dialog.add(digits, height: 40)
     if step["replaces"]?.bool == true { dialog.note("It replaces the computer with this name that you paired before.") }
@@ -159,9 +234,9 @@ final class PairingForm {
     let row = Surface()
     row.put(picker, 0, 0, dialog.contentWidth, 28)
     dialog.add(row, height: 28)
-    if waiting { dialog.note("Waiting for \(other).") }
+    if waiting { dialog.note(NativeStrings.format("Waiting for %@.", other)) }
     cancelButton()
-    let pair = dialog.button("Pair", primary: true, footer: true) { [weak self] in
+    let pair = dialog.button("Codes match", primary: true, footer: true) { [weak self] in
       guard let self else { return }
       call("pairing.confirm", ["access": .string(access ?? current)])
     }
@@ -178,7 +253,7 @@ final class PairingForm {
       switch step["triesLeft"]?.number.map({ Int($0) }) {
       case nil: "The code is wrong."
       case 1: "The code is wrong. One try left."
-      case let left?: "The code is wrong. \(left) tries left."
+      case let left?: NativeStrings.format("The code is wrong. %@ tries left.", String(left))
       }
     case "code_ended": "The code no longer works. Show a new one."
     case "no_code": "That computer shows no code. Choose Show a code there first."
@@ -187,7 +262,7 @@ final class PairingForm {
     case "local_network": "macOS seems to block Fox from your local network. Allow Fox in System Settings, Privacy & Security, Local Network."
     case "declined": "The other computer said no."
     case "self": "That is this computer."
-    case "needs_update": "Update Fox on \(step["older"]?.string ?? "this computer"), then pair again."
+    case "needs_update": NativeStrings.format("Update Fox on %@, then pair again.", step["older"]?.string ?? NativeStrings.text("this computer"))
     case "busy": "Another pairing is under way here."
     default: "Pairing did not work. Check the connection and try again."
     }

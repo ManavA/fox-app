@@ -65,9 +65,12 @@ struct SettingsPagesPictures {
           theme.finish { nil }
           try shoot(theme.dialog, open ? "theme-open" : "theme")
         }
-        let pairing = PairingForm(fixture.workspace.s, language: nil) { _, _ in }
+        let pairing = PairingForm(fixture.workspace.s, language: preferences.language, link: { _ in }) { _, _ in }
         pairing.render()
         try shoot(pairing.dialog, "pair-start")
+        pairing.accept([NearbyComputer(id: "laptop", name: "Field laptop", address: "192.168.1.20:4010"),
+          NearbyComputer(id: "build", name: "Build server", address: "192.168.1.31:4010")])
+        try shoot(pairing.dialog, "pair-found")
         for (name, step) in [
           ("pair-code", #"{"step":"code","code":"ABCDEFGH","addresses":["192.168.1.20"]}"#),
           ("pair-confirm", #"{"step":"confirm","other":{"label":"Field laptop"},"digits":"482913","showedCode":true,"asked":"workers"}"#),

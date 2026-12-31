@@ -42727,6 +42727,594 @@
         "sv": { "stringUnit": { "state": "translated", "value": "Accent" } },
         "zh": { "stringUnit": { "state": "translated", "value": "强调色" } }
       }
+    },
+    "Add a computer": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Computer hinzufügen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añadir un equipo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajouter un ordinateur" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コンピュータを追加" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "컴퓨터 추가" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Dodaj komputer" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Adicionar um computador" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавить компьютер" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Lägg till en dator" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "添加电脑" } }
+      }
+    },
+    "On the other computer, choose Add a computer, then Show a code. It appears here.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Wähle am anderen Computer „Computer hinzufügen“ und dann „Code zeigen“. Er erscheint hier." } },
+        "es": { "stringUnit": { "state": "translated", "value": "En el otro equipo, elige Añadir un equipo y luego Mostrar un código. Aparecerá aquí." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sur l’autre ordinateur, choisissez Ajouter un ordinateur, puis Afficher un code. Il apparaît ici." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータで「コンピュータを追加」から「コードを表示」を選ぶと、ここに現れます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에서 컴퓨터 추가, 코드 표시를 차례로 선택하세요. 여기에 나타납니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Na drugim komputerze wybierz Dodaj komputer, potem Pokaż kod. Pojawi się tutaj." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "No outro computador, escolha Adicionar um computador e depois Mostrar um código. Ele aparece aqui." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "На другом компьютере выберите «Добавить компьютер», затем «Показать код». Он появится здесь." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Välj Lägg till en dator och sedan Visa en kod på den andra datorn. Den visas här." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在另一台电脑上选择“添加电脑”，再选“显示代码”。它会出现在这里。" } }
+      }
+    },
+    "Looking for a computer that shows a code…": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Suche nach einem Computer, der einen Code zeigt …" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Buscando un equipo que muestre un código…" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Recherche d’un ordinateur qui affiche un code…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コードを表示中のコンピュータを探しています…" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드를 표시하는 컴퓨터를 찾는 중…" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Szukam komputera, który pokazuje kod…" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Procurando um computador que mostre um código…" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поиск компьютера, показывающего код…" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Letar efter en dator som visar en kod…" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "正在寻找显示代码的电脑…" } }
+      }
+    },
+    "If macOS asks whether Fox can find devices on your local network, choose Allow.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fragt macOS, ob Fox Geräte im lokalen Netzwerk finden darf, wähle Erlauben." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Si macOS pregunta si Fox puede buscar dispositivos en la red local, elige Permitir." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Si macOS demande si Fox peut trouver des appareils sur le réseau local, choisissez Autoriser." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ローカルネットワークのデバイス検出についてmacOSが尋ねたら「許可」を選んでください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "macOS가 로컬 네트워크 기기 검색을 물으면 허용을 선택하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Gdy macOS zapyta, czy Fox może szukać urządzeń w sieci lokalnej, wybierz Pozwól." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Se o macOS perguntar se o Fox pode encontrar aparelhos na rede local, escolha Permitir." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Если macOS спросит, можно ли Fox искать устройства в локальной сети, выберите «Разрешить»." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Om macOS frågar om Fox får hitta enheter i det lokala nätverket väljer du Tillåt." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "如果 macOS 询问 Fox 能否查找本地网络上的设备，请选择“允许”。" } }
+      }
+    },
+    "It is not here": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Er ist nicht dabei" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No aparece" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Il n’est pas là" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ここにない" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "여기에 없음" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nie ma go tutaj" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não está aqui" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Его здесь нет" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den finns inte här" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "不在这里" } }
+      }
+    },
+    "Show a code": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Code zeigen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mostrar un código" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Afficher un code" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コードを表示" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드 표시" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Pokaż kod" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mostrar um código" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показать код" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Visa en kod" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "显示代码" } }
+      }
+    },
+    "Enter the code that %@ shows": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gib den Code ein, den %@ zeigt" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe el código que muestra %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez le code affiché par %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@に表示されたコードを入力" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@에 표시된 코드 입력" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz kod, który pokazuje %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite o código que %@ mostra" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите код, который показывает %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange koden som %@ visar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "输入 %@ 显示的代码" } }
+      }
+    },
+    "Enter the address and the code": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Adresse und Code eingeben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe la dirección y el código" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez l’adresse et le code" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アドレスとコードを入力" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "주소와 코드 입력" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz adres i kod" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite o endereço e o código" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите адрес и код" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange adress och kod" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "输入地址和代码" } }
+      }
+    },
+    "The other computer shows both after Show a code.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der andere Computer zeigt beides nach „Code zeigen“." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El otro equipo muestra ambos tras Mostrar un código." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "L’autre ordinateur montre les deux après Afficher un code." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータで「コードを表示」を選ぶと両方表示されます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에서 코드 표시를 선택하면 둘 다 나타납니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Drugi komputer pokazuje oba po wybraniu Pokaż kod." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O outro computador mostra os dois após Mostrar um código." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Другой компьютер покажет и то и другое после «Показать код»." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den andra datorn visar båda efter Visa en kod." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在另一台电脑上选择“显示代码”后会显示两者。" } }
+      }
+    },
+    "The other computer shows both after Show a code. You can also paste a pairing link; it needs no code.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der andere Computer zeigt beides nach „Code zeigen“. Du kannst auch einen Kopplungslink einfügen; er braucht keinen Code." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El otro equipo muestra ambos tras Mostrar un código. También puedes pegar un enlace de vinculación; no necesita código." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "L’autre ordinateur montre les deux après Afficher un code. Vous pouvez aussi coller un lien d’association, sans code." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータで「コードを表示」を選ぶと両方表示されます。ペアリングリンクも貼り付けられます（コード不要）。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에서 코드 표시를 선택하면 둘 다 나타납니다. 페어링 링크를 붙여 넣어도 되며 코드는 필요 없습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Drugi komputer pokazuje oba po wybraniu Pokaż kod. Możesz też wkleić link parowania, bez kodu." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O outro computador mostra os dois após Mostrar um código. Você também pode colar um link de pareamento, sem código." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Другой компьютер покажет и то и другое после «Показать код». Можно также вставить ссылку для сопряжения, код ей не нужен." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den andra datorn visar båda efter Visa en kod. Du kan också klistra in en parkopplingslänk; den behöver ingen kod." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在另一台电脑上选择“显示代码”后会显示两者。也可以粘贴配对链接，无需代码。" } }
+      }
+    },
+    "Only add a computer you trust. It receives your messages, selected file contents and terminal input, and commands run on it.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Füge nur einen Computer hinzu, dem du vertraust. Er erhält deine Nachrichten, gewählte Dateiinhalte und Terminaleingaben, und Befehle laufen auf ihm." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añade solo un equipo de confianza. Recibe tus mensajes, contenido de archivos elegidos y entradas del terminal, y ejecuta comandos." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "N’ajoutez qu’un ordinateur de confiance. Il reçoit vos messages, le contenu des fichiers choisis et la saisie du terminal, et exécute les commandes." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "信頼できるコンピュータだけを追加してください。メッセージ、選んだファイルの内容、ターミナル入力を受け取り、コマンドを実行します。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "신뢰하는 컴퓨터만 추가하세요. 메시지, 선택한 파일 내용, 터미널 입력을 받고 명령을 실행합니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Dodawaj tylko zaufany komputer. Otrzymuje Twoje wiadomości, treść wybranych plików i dane z terminala oraz wykonuje polecenia." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Adicione só um computador em que você confia. Ele recebe suas mensagens, o conteúdo de arquivos escolhidos e a entrada do terminal, e executa comandos." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавляйте только компьютер, которому доверяете. Он получает ваши сообщения, содержимое выбранных файлов и ввод терминала и выполняет команды." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Lägg bara till en dator du litar på. Den får dina meddelanden, valda filers innehåll och terminalinmatning, och kommandon körs på den." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "只添加你信任的电脑。它会收到你的消息、所选文件内容和终端输入，并运行命令。" } }
+      }
+    },
+    "Address or pairing link": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Adresse oder Kopplungslink" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dirección o enlace de vinculación" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Adresse ou lien d’association" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アドレスまたはペアリングリンク" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "주소 또는 페어링 링크" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Adres lub link parowania" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Endereço ou link de pareamento" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Адрес или ссылка для сопряжения" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Adress eller parkopplingslänk" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "地址或配对链接" } }
+      }
+    },
+    "Address": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Adresse" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dirección" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Adresse" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アドレス" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "주소" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Adres" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Endereço" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Адрес" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Adress" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "地址" } }
+      }
+    },
+    "Code": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Code" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Código" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Code" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コード" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kod" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Código" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Код" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Kod" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "代码" } }
+      }
+    },
+    "Enter the code and the address that the other computer shows.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gib den Code und die Adresse ein, die der andere Computer zeigt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe el código y la dirección que muestra el otro equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez le code et l’adresse affichés par l’autre ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータに表示されたコードとアドレスを入力してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에 표시된 코드와 주소를 입력하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz kod i adres, które pokazuje drugi komputer." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite o código e o endereço que o outro computador mostra." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите код и адрес, показанные на другом компьютере." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange koden och adressen som den andra datorn visar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "输入另一台电脑显示的代码和地址。" } }
+      }
+    },
+    "Enter the code that the other computer shows.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gib den Code ein, den der andere Computer zeigt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe el código que muestra el otro equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez le code affiché par l’autre ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータに表示されたコードを入力してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에 표시된 코드를 입력하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz kod, który pokazuje drugi komputer." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite o código que o outro computador mostra." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите код, показанный на другом компьютере." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange koden som den andra datorn visar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "输入另一台电脑显示的代码。" } }
+      }
+    },
+    "Enter this code on the other computer": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gib diesen Code am anderen Computer ein" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe este código en el otro equipo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez ce code sur l’autre ordinateur" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータでこのコードを入力" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에서 이 코드를 입력하세요" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz ten kod na drugim komputerze" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite este código no outro computador" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите этот код на другом компьютере" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange den här koden på den andra datorn" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在另一台电脑上输入此代码" } }
+      }
+    },
+    "There, choose Add a computer. The code works once, for five minutes.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Wähle dort „Computer hinzufügen“. Der Code gilt einmal, fünf Minuten lang." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Allí, elige Añadir un equipo. El código sirve una vez, durante cinco minutos." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Là, choisissez Ajouter un ordinateur. Le code sert une fois, pendant cinq minutes." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "そちらで「コンピュータを追加」を選びます。コードは5分間、1回だけ使えます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "거기서 컴퓨터 추가를 선택하세요. 코드는 5분 동안 한 번만 쓸 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wybierz tam Dodaj komputer. Kod działa raz, przez pięć minut." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Lá, escolha Adicionar um computador. O código vale uma vez, por cinco minutos." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Там выберите «Добавить компьютер». Код действует один раз, пять минут." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Välj Lägg till en dator där. Koden gäller en gång, i fem minuter." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在那里选择“添加电脑”。代码只能用一次，五分钟内有效。" } }
+      }
+    },
+    "Pair with %@?": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Mit %@ koppeln?" } },
+        "es": { "stringUnit": { "state": "translated", "value": "¿Vincular con %@?" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Associer à %@ ?" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@とペアリングしますか？" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@와(과) 페어링할까요?" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Sparować z %@?" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Parear com %@?" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Выполнить сопряжение с %@?" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Parkoppla med %@?" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "与 %@ 配对？" } }
+      }
+    },
+    "Both computers must show the same number.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Beide Computer müssen dieselbe Zahl zeigen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ambos equipos deben mostrar el mismo número." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les deux ordinateurs doivent afficher le même nombre." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "両方のコンピュータに同じ数字が表示されている必要があります。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "두 컴퓨터에 같은 숫자가 보여야 합니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Oba komputery muszą pokazywać ten sam numer." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Os dois computadores devem mostrar o mesmo número." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "На обоих компьютерах должно быть одно и то же число." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Båda datorerna måste visa samma nummer." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "两台电脑必须显示相同的数字。" } }
+      }
+    },
+    "Codes match": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Zahlen stimmen überein" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Los códigos coinciden" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les codes correspondent" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "数字が一致" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "번호가 일치함" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Numery są takie same" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Os códigos são iguais" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Числа совпадают" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Koderna stämmer" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "数字一致" } }
+      }
+    },
+    "What the computers may do on each other": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Was die Computer aufeinander dürfen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Qué pueden hacer los equipos entre sí" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ce que les ordinateurs peuvent faire l’un sur l’autre" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "互いに許可すること" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "서로 할 수 있는 일" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Co komputery mogą na sobie robić" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O que um computador pode fazer no outro" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Что компьютерам можно делать друг на друге" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Vad datorerna får göra på varandra" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "两台电脑可在对方上做什么" } }
+      }
+    },
+    "It replaces the computer with this name that you paired before.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Er ersetzt den früher gekoppelten Computer mit diesem Namen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Sustituye al equipo con este nombre que vinculaste antes." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Il remplace l’ordinateur du même nom associé auparavant." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "以前ペアリングした同名のコンピュータと置き換わります。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이전에 페어링한 같은 이름의 컴퓨터를 대체합니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zastąpi wcześniej sparowany komputer o tej nazwie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Substitui o computador com este nome que você pareou antes." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Он заменит ранее сопряжённый компьютер с этим именем." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den ersätter datorn med samma namn som du parkopplat tidigare." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "它将替换你之前配对的同名电脑。" } }
+      }
+    },
+    "Waiting for %@.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Warte auf %@." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Esperando a %@." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "En attente de %@." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を待っています。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 기다리는 중." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Czekam na %@." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Aguardando %@." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Ожидание: %@." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Väntar på %@." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "正在等待 %@。" } }
+      }
+    },
+    "Paired": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gekoppelt" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Vinculado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Associé" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペアリング済み" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "페어링됨" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Sparowano" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pareado" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сопряжено" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Parkopplad" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "已配对" } }
+      }
+    },
+    "The two computers now know each other.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Die beiden Computer kennen sich jetzt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Los dos equipos ya se conocen." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les deux ordinateurs se connaissent maintenant." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "2台のコンピュータがつながりました。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "두 컴퓨터가 이제 서로를 압니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Oba komputery już się znają." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Os dois computadores agora se conhecem." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Теперь компьютеры знают друг друга." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "De två datorerna känner nu varandra." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "两台电脑现在已互相认识。" } }
+      }
+    },
+    "Not paired": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nicht gekoppelt" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No vinculado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Non associé" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペアリングできませんでした" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "페어링되지 않음" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nie sparowano" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não pareado" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не сопряжено" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Inte parkopplad" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "未配对" } }
+      }
+    },
+    "Pairing did not work. Check the connection and try again.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Das Koppeln ging nicht. Prüfe die Verbindung und versuche es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "La vinculación no funcionó. Revisa la conexión e inténtalo de nuevo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "L’association a échoué. Vérifiez la connexion et réessayez." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペアリングできませんでした。接続を確認してもう一度お試しください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "페어링하지 못했습니다. 연결을 확인하고 다시 시도하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Parowanie się nie udało. Sprawdź połączenie i spróbuj ponownie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O pareamento não funcionou. Verifique a conexão e tente de novo." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось выполнить сопряжение. Проверьте соединение и повторите." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Parkopplingen misslyckades. Kontrollera anslutningen och försök igen." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "配对失败。请检查连接后重试。" } }
+      }
+    },
+    "The code is wrong.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der Code ist falsch." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El código es incorrecto." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le code est incorrect." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コードが違います。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드가 틀렸습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kod jest błędny." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O código está errado." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Код неверен." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Koden är fel." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "代码错误。" } }
+      }
+    },
+    "The code is wrong. One try left.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der Code ist falsch. Noch ein Versuch." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El código es incorrecto. Queda un intento." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le code est incorrect. Il reste un essai." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コードが違います。あと1回試せます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드가 틀렸습니다. 한 번 남았습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kod jest błędny. Została jedna próba." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O código está errado. Resta uma tentativa." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Код неверен. Осталась одна попытка." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Koden är fel. Ett försök kvar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "代码错误。还可尝试一次。" } }
+      }
+    },
+    "The code is wrong. %@ tries left.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der Code ist falsch. Noch %@ Versuche." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El código es incorrecto. Quedan %@ intentos." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le code est incorrect. Il reste %@ essais." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コードが違います。あと%@回試せます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드가 틀렸습니다. %@번 남았습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kod jest błędny. Pozostałe próby: %@." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O código está errado. Restam %@ tentativas." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Код неверен. Осталось попыток: %@." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Koden är fel. %@ försök kvar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "代码错误。还可尝试 %@ 次。" } }
+      }
+    },
+    "The code no longer works. Show a new one.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der Code gilt nicht mehr. Zeige einen neuen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El código ya no sirve. Muestra uno nuevo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le code n’est plus valable. Affichez-en un nouveau." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コードは無効になりました。新しいコードを表示してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "코드가 만료되었습니다. 새 코드를 표시하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kod już nie działa. Pokaż nowy." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O código não vale mais. Mostre um novo." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Код больше не действует. Покажите новый." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Koden gäller inte längre. Visa en ny." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "代码已失效。请显示新代码。" } }
+      }
+    },
+    "That computer shows no code. Choose Show a code there first.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Dieser Computer zeigt keinen Code. Wähle dort zuerst „Code zeigen“." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ese equipo no muestra ningún código. Elige primero allí Mostrar un código." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Cet ordinateur n’affiche aucun code. Choisissez-y d’abord Afficher un code." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "そのコンピュータはコードを表示していません。先に「コードを表示」を選んでください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "그 컴퓨터에 코드가 없습니다. 먼저 거기서 코드 표시를 선택하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ten komputer nie pokazuje kodu. Najpierw wybierz tam Pokaż kod." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Esse computador não mostra código. Escolha primeiro Mostrar um código nele." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Тот компьютер не показывает код. Сначала выберите там «Показать код»." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den datorn visar ingen kod. Välj Visa en kod där först." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "那台电脑没有显示代码。请先在那里选择“显示代码”。" } }
+      }
+    },
+    "Enter the address that the other computer shows.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gib die Adresse ein, die der andere Computer zeigt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escribe la dirección que muestra el otro equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Saisissez l’adresse affichée par l’autre ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータに表示されたアドレスを入力してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터에 표시된 주소를 입력하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wpisz adres, który pokazuje drugi komputer." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Digite o endereço que o outro computador mostra." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Введите адрес, показанный на другом компьютере." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ange adressen som den andra datorn visar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "输入另一台电脑显示的地址。" } }
+      }
+    },
+    "The other computer does not answer. Both must be on the same Wi-Fi or Tailscale. On a Mac, allow Fox under Local Network. Guest Wi-Fi can block this.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der andere Computer antwortet nicht. Beide müssen im selben WLAN oder Tailscale sein. Erlaube Fox auf einem Mac unter „Lokales Netzwerk“. Gäste-WLAN kann das blockieren." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El otro equipo no responde. Ambos deben estar en la misma Wi-Fi o Tailscale. En un Mac, permite Fox en Red local. Una Wi-Fi de invitados puede bloquearlo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "L’autre ordinateur ne répond pas. Les deux doivent être sur le même Wi-Fi ou Tailscale. Sur Mac, autorisez Fox dans Réseau local. Un Wi-Fi invité peut bloquer." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータが応答しません。両方を同じWi-FiまたはTailscaleにつないでください。Macでは「ローカルネットワーク」でFoxを許可します。ゲストWi-Fiでは使えないことがあります。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터가 응답하지 않습니다. 둘 다 같은 Wi-Fi나 Tailscale에 있어야 합니다. Mac에서는 로컬 네트워크에서 Fox를 허용하세요. 게스트 Wi-Fi는 막을 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Drugi komputer nie odpowiada. Oba muszą być w tej samej sieci Wi-Fi lub Tailscale. Na Macu zezwól Foxowi w sekcji Sieć lokalna. Wi-Fi dla gości może to blokować." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O outro computador não responde. Os dois devem estar no mesmo Wi-Fi ou Tailscale. No Mac, permita o Fox em Rede Local. O Wi-Fi de convidados pode bloquear." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Другой компьютер не отвечает. Оба должны быть в одной сети Wi-Fi или Tailscale. На Mac разрешите Fox в разделе «Локальная сеть». Гостевой Wi-Fi может мешать." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den andra datorn svarar inte. Båda måste vara på samma wifi eller Tailscale. Tillåt Fox under Lokalt nätverk på en Mac. Gästwifi kan blockera." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "另一台电脑没有响应。两台都必须在同一 Wi-Fi 或 Tailscale 上。在 Mac 上，请在“本地网络”中允许 Fox。访客 Wi-Fi 可能会阻止。" } }
+      }
+    },
+    "macOS seems to block Fox from your local network. Allow Fox in System Settings, Privacy & Security, Local Network.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "macOS scheint Fox im lokalen Netzwerk zu blockieren. Erlaube Fox in den Systemeinstellungen unter Datenschutz & Sicherheit, Lokales Netzwerk." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Parece que macOS bloquea Fox en la red local. Permítelo en Ajustes del Sistema, Privacidad y seguridad, Red local." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "macOS semble bloquer Fox sur le réseau local. Autorisez-le dans Réglages Système, Confidentialité et sécurité, Réseau local." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "macOSがFoxのローカルネットワーク利用をブロックしているようです。システム設定の「プライバシーとセキュリティ」「ローカルネットワーク」で許可してください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "macOS가 Fox의 로컬 네트워크 사용을 막는 것 같습니다. 시스템 설정, 개인정보 보호 및 보안, 로컬 네트워크에서 허용하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "macOS chyba blokuje Foxowi sieć lokalną. Zezwól w Ustawieniach systemowych, Prywatność i ochrona, Sieć lokalna." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O macOS parece bloquear o Fox na rede local. Permita em Ajustes do Sistema, Privacidade e Segurança, Rede Local." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Похоже, macOS не пускает Fox в локальную сеть. Разрешите в Системных настройках: «Конфиденциальность и безопасность», «Локальная сеть»." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "macOS verkar blockera Fox från det lokala nätverket. Tillåt Fox i Systeminställningar, Integritet och säkerhet, Lokalt nätverk." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "macOS 似乎阻止了 Fox 访问本地网络。请在系统设置的“隐私与安全性”“本地网络”中允许。" } }
+      }
+    },
+    "The other computer said no.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der andere Computer hat abgelehnt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El otro equipo dijo que no." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "L’autre ordinateur a refusé." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のコンピュータが断りました。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 컴퓨터가 거절했습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Drugi komputer odmówił." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O outro computador recusou." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Другой компьютер отказал." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den andra datorn sa nej." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "另一台电脑已拒绝。" } }
+      }
+    },
+    "That is this computer.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Das ist dieser Computer." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ese es este equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "C’est cet ordinateur-ci." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "それはこのコンピュータです。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터 자신입니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "To jest ten komputer." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "É este computador." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Это этот же компьютер." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Det är den här datorn." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "那就是这台电脑。" } }
+      }
+    },
+    "Update Fox on %@, then pair again.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Aktualisiere Fox auf %@ und koppele dann erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Actualiza Fox en %@ y vincula de nuevo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Mettez Fox à jour sur %@, puis réassociez." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@のFoxをアップデートしてから、もう一度ペアリングしてください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@의 Fox를 업데이트한 뒤 다시 페어링하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zaktualizuj Foxa na %@ i sparuj ponownie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Atualize o Fox em %@ e pareie de novo." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Обновите Fox на %@ и повторите сопряжение." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Uppdatera Fox på %@ och parkoppla igen." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "请更新 %@ 上的 Fox，然后重新配对。" } }
+      }
+    },
+    "this computer": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "diesem Computer" } },
+        "es": { "stringUnit": { "state": "translated", "value": "este equipo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "cet ordinateur" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このコンピュータ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "tym komputerze" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "este computador" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "этом компьютере" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "den här datorn" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "这台电脑" } }
+      }
+    },
+    "Another pairing is under way here.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Hier läuft schon ein anderes Koppeln." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ya hay otra vinculación en curso aquí." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Une autre association est en cours ici." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "別のペアリングが進行中です。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "여기서 다른 페어링이 진행 중입니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Trwa tu już inne parowanie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Outro pareamento está em andamento aqui." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Здесь уже идёт другое сопряжение." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "En annan parkoppling pågår här." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "此处正在进行另一个配对。" } }
+      }
+    },
+    "Add a computer to use both together.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Füge einen Computer hinzu, um beide zusammen zu nutzen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Añade un equipo para usar ambos juntos." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ajoutez un ordinateur pour utiliser les deux ensemble." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "コンピュータを追加して一緒に使えます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "컴퓨터를 추가해 함께 사용하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Dodaj komputer, aby używać obu razem." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Adicione um computador para usar os dois juntos." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Добавьте компьютер, чтобы использовать оба вместе." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Lägg till en dator för att använda båda ihop." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "添加一台电脑即可一起使用。" } }
+      }
     }
   },
   "version": "1.0"

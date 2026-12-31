@@ -123,7 +123,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
     ("Automatic", "auto"),
   ]
   let hostState = SettingsHostState()
-  var pairingForm: PairingForm?
   var hostTask: Task<Void, Never>?
   var hostGeneration = 0
   var advancedExpanded = false

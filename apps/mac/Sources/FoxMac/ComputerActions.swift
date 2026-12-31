@@ -522,51 +522,48 @@ extension Workspace {
     computersMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: anchor)
   }
 
-  func addComputer(over other: NSWindow? = nil) {
-    guard let app = owner?.root, app.pairedSessionStore != nil, let window = other ?? window, window.attachedSheet == nil else {
+  /// One sheet for every way to add a computer: found nearby, by code and address, or by pairing link.
+  func addComputer(over other: NSWindow? = nil, closed: @escaping () -> Void = {}) {
+    guard let window = other ?? window, window.attachedSheet == nil, pairingForm == nil else { return }
+    let app = owner?.root
+    let host = connected && permissions.contains("access:write") ? server as? any ProjectSettingsHost : nil
+    let link: ((URL) -> Void)? = app?.pairedSessionStore == nil ? nil : { [weak self] url in self?.addComputer(url, over: window) }
+    guard host != nil || link != nil else {
       report("Connect to a computer before adding another one.")
       return
     }
-    let alert = NSAlert()
-    alert.messageText = "Add a computer"
-    alert.informativeText = """
-      Paste a fresh pairing link from the other computer.
+    let form = PairingForm(s, language: p.language, link: link) { method, input in
+      guard let host else { throw FoxClientError.disconnected }
+      _ = try await host.projectSettingsRequest(method, input)
+    }
+    pairingForm = form
+    form.present(on: window) { [weak self] in
+      self?.pairingForm = nil
+      if let host { Task { _ = try? await host.projectSettingsRequest("pairing.cancel", [:]) } }
+      closed()
+    }
+    if let host { form.follow(host) }
+  }
 
-      Only add a computer you trust. It receives your messages, selected file contents and terminal input, and commands run on it.
-      """
-    let field = LiteralTextField(string: "")
-    field.frame = NSRect(x: 0, y: 0, width: 350, height: 26)
-    field.placeholderString = "https://…/pair#token=…"
-    field.setAccessibilityLabel("Pairing link")
-    alert.accessoryView = field
-    alert.addButton(withTitle: "Add Computer")
-    alert.addButton(withTitle: "Cancel")
-    alert.window.initialFirstResponder = field
-    alert.beginSheetModal(for: window) { [weak self, weak app] response in
-      guard response == .alertFirstButtonReturn, let self, let app else { return }
-      let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard let url = URL(string: value), value.utf8.count < 16_384, (try? Destination.origin(url)) != nil else {
-        report("That is not a pairing link. Copy it again from the other computer.")
-        return
+  private func addComputer(_ url: URL, over window: NSWindow) {
+    guard let app = owner?.root else { return }
+    let pair = { [weak self] in
+      self?.report("Connecting…")
+      Task {
+        do {
+          try await app.pairComputer(url)
+          self?.report("")
+        } catch { self?.report(error.localizedDescription) }
       }
-      let pair = { [weak self] in
-        self?.report("Connecting…")
-        Task {
-          do {
-            try await app.pairComputer(url)
-            self?.report("")
-          } catch { self?.report(error.localizedDescription) }
-        }
-      }
-      guard let base = try? Destination.origin(url), !PlainAddress.accepted(base, in: app.workspaceDefaults) else {
+    }
+    guard let base = try? Destination.origin(url), !PlainAddress.accepted(base, in: app.workspaceDefaults) else {
+      _ = pair()
+      return
+    }
+    DispatchQueue.main.async {
+      app.askPlain(base, window) {
+        PlainAddress.accept(base, in: app.workspaceDefaults)
         _ = pair()
-        return
-      }
-      DispatchQueue.main.async {
-        app.askPlain(base, window) {
-          PlainAddress.accept(base, in: app.workspaceDefaults)
-          _ = pair()
-        }
       }
     }
   }

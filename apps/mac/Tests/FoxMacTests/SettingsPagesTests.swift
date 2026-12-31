@@ -260,12 +260,46 @@ struct SettingsPagesTests {
       return all(form.dialog.panel.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
     }
     form.render()
-    #expect(texts().contains("Pair a computer"))
+    #expect(texts().contains("Add a computer"))
     form.update(try value(#"{"step":"code","code":"ABCDEFGH","addresses":["192.168.1.20"]}"#))
     #expect(texts().contains("ABCD-EFGH"))
     form.update(try value(#"{"step":"confirm","other":{"label":"Field laptop"},"digits":"482913","showedCode":true,"asked":"workers"}"#))
     #expect(texts().contains("482913") && texts().contains("Pair with Field laptop?"))
     #expect(PairingForm.failure(try value(#"{"step":"failed","reason":"wrong_code","triesLeft":2}"#)) == "The code is wrong. 2 tries left.")
+  }
+
+  @Test func aFoundComputerNeedsOnlyItsCode() async throws {
+    let fixture = try SettingsPagesFixture()
+    var sent: [(String, [String: JSONValue])] = [], links: [URL] = []
+    let form = PairingForm(fixture.workspace.s, language: nil, link: { links.append($0) }) { sent.append(($0, $1)) }
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    func views() -> [NSView] { all(form.dialog.panel.contentView!) }
+    func press(_ title: String) throws {
+      try #require(views().compactMap { $0 as? ActionButton }.first { $0.title == title }, Comment(rawValue: title)).performClick(nil)
+    }
+    func type(_ text: String, in label: String) throws {
+      let field = try #require(views().compactMap { $0 as? NSTextField }.first { $0.accessibilityLabel() == label }, Comment(rawValue: label))
+      field.stringValue = text
+      field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+    }
+    form.render()
+    form.accept([NearbyComputer(id: "laptop", name: "Field laptop", address: "192.168.1.20:4010")])
+    try press("Field laptop")
+    #expect(!views().contains { $0.accessibilityLabel() == "Address or pairing link" })
+    try press("Next")
+    #expect(sent.isEmpty)
+    try type("abcd-efgh", in: "Code")
+    try press("Next")
+    for _ in 0..<20 where sent.isEmpty { await Task.yield() }
+    #expect(sent.map(\.0) == ["pairing.join"])
+    #expect(sent.first?.1 == ["code": .string("abcdefgh"), "address": .string("192.168.1.20:4010")])
+
+    try press("Back")
+    try press("It is not here")
+    try type("https://trail-map.example/pair#token=sample", in: "Address or pairing link")
+    try press("Next")
+    #expect(links.map(\.absoluteString) == ["https://trail-map.example/pair#token=sample"])
+    #expect(sent.count == 1)
   }
 
   @Test func localModelRowOffersOneNextStep() throws {

@@ -14,10 +14,14 @@ extension Settings {
   private func windowComputers(_ host: HostPage) {
     let rows = host.rows
     let app = workspace.owner?.root
-    rows.section("Computers in this window", headerAction: app?.pairedSessionStore == nil ? nil
-      : host.button("Add a computer", for: "this window") { [weak self] in
-        self?.workspace.addComputer(over: self?.window)
-      })
+    let ready = app?.pairedSessionStore != nil || host.can("access:write") && host.answer("pairing.subscribe") != nil
+    rows.section("Computers in this window", headerAction: host.button("Add a computer", for: "Fox", enabled: ready) {
+      [weak self, weak rows] in
+      self?.workspace.addComputer(over: self?.window) {
+        guard let self, let rows, self.page == .computers else { return }
+        self.loadHostPage(rows, forced: true)
+      }
+    })
     for (index, target) in host.environments.enumerated() {
       let environment = host.answer("server.getConfig", on: target.id)?["environment"]
       let name = target.label
@@ -59,13 +63,10 @@ extension Settings {
     let snapshot = host.answer("pairing.subscribe")
     let editable = host.can("access:write") && snapshot != nil
     let computers = snapshot?["computers"]?.elements ?? []
-    let pair = host.button("Pair a computer", for: "memory and workers", enabled: editable) { [weak self] in
-      self?.presentPairing(host)
-    }
     if computers.isEmpty {
       if host.failure("pairing.subscribe") != nil { host.unavailable("Could not load paired computers") }
-      else { rows.item("Share memory and workers", "Pair another computer to use both together.", controls: [pair]) }
-    } else { rows.section("Paired computers", headerAction: pair) }
+      else { rows.item("Share memory and workers", "Add a computer to use both together.") }
+    } else { rows.section("Paired computers") }
     let access = [("Memory only", "memory"), ("Memory and workers", "workers"), ("Full access", "full-access")]
     for computer in computers {
       let id = computer["environmentId"] ?? .null, name = computer["label"]?.string ?? "Computer"
@@ -107,8 +108,6 @@ extension Settings {
         }
       }
     }
-    if let form = pairingForm { form.update(snapshot?["step"] ?? .null) }
-    hostState.polls = pairingForm != nil
     memoryRows(host, computers: computers)
   }
 
@@ -171,25 +170,6 @@ extension Settings {
         ])
       }
     }
-  }
-
-  private func presentPairing(_ host: HostPage) {
-    guard let window, pairingForm == nil else { return }
-    let form = PairingForm(workspace.s, language: workspace.p.language) { [weak self] method, input in
-      guard let self, let server = host.target?.host else { return }
-      do {
-        _ = try await server.projectSettingsRequest(method, input)
-        guard let rows = subviews.compactMap({ $0 as? SettingsRows }).first, page == .computers else { return }
-        loadHostPage(rows, forced: true)
-      }
-    }
-    pairingForm = form
-    form.present(on: window) { [weak self] in
-      self?.pairingForm = nil
-      host.call("pairing.cancel")
-    }
-    redrawHostPage()
-    loadHostPage(host.rows)
   }
 
   // MARK: Sharing & access
