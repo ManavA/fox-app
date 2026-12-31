@@ -14509,130 +14509,130 @@
         }
       }
     },
-    "Look": {
+    "Style": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aussehen"
+            "value": "Stil"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aspecto"
+            "value": "Estilo"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aspect"
+            "value": "Style"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "外観"
+            "value": "スタイル"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "모양"
+            "value": "스타일"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wygląd"
+            "value": "Styl"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aparência"
+            "value": "Estilo"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Вид"
+            "value": "Стиль"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Utseende"
+            "value": "Stil"
           }
         },
         "zh": {
           "stringUnit": {
             "state": "translated",
-            "value": "外观"
+            "value": "样式"
           }
         }
       }
     },
-    "Color scheme": {
+    "Light or dark": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Farbschema"
+            "value": "Hell oder dunkel"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esquema de color"
+            "value": "Claro u oscuro"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jeu de couleurs"
+            "value": "Clair ou sombre"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "配色"
+            "value": "ライトまたはダーク"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "색상 구성"
+            "value": "라이트 또는 다크"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Schemat kolorów"
+            "value": "Jasny lub ciemny"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Esquema de cores"
+            "value": "Claro ou escuro"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Цветовая схема"
+            "value": "Светлая или тёмная"
           }
         },
         "sv": {
           "stringUnit": {
             "state": "translated",
-            "value": "Färgschema"
+            "value": "Ljust eller mörkt"
           }
         },
         "zh": {
           "stringUnit": {
             "state": "translated",
-            "value": "配色方案"
+            "value": "浅色或深色"
           }
         }
       }

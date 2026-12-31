@@ -642,7 +642,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   app.main.contentView = page
   app.main.setContentSize(NSSize(width: 1440, height: 900))
   page.layoutSubtreeIfNeeded()
-  let dark = try #require(allViews(page).compactMap { $0 as? FirstRunChoice }
+  let dark = try #require(allViews(page).compactMap { $0 as? AppearanceCard }
     .first { $0.accessibilityLabel() == "Dark" })
   dark.performClick(nil)
   #expect(app.workspace.p.mode == .dark)

@@ -343,7 +343,7 @@ extension Settings {
         [weak self] look in self?.change { $0.appLook = look }
       },
       modes: AppearanceModeCards(preferences) { [weak self] mode in self?.change { $0.mode = mode } }),
-      target: "Look", also: ["Color scheme"])
+      target: "Style", also: ["Light or dark"])
 
     rows.section("Themes")
     let titles = ["Both", "Light", "Dark"]

@@ -72,7 +72,7 @@ final class SettingsLookCards: Surface {
     }, height: height)
     super.init(frame: .zero)
     addSubview(grid)
-    setAccessibilityLabel("Look")
+    setAccessibilityLabel(NativeStrings.text("Style"))
   }
 
   required init?(coder: NSCoder) { fatalError() }

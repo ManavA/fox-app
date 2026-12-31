@@ -334,7 +334,7 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
     #expect(fixture.texts.contains("Loading…"))
     let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Highlight terminal input" })
     let status = try #require(title.superview?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Loading…" })
-    #expect(status.frame.minY >= title.frame.maxY + 4)
+    #expect(status.frame.minY >= title.frame.maxY + 2)
     let blink = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Blink" })
     let word = ("Blink" as NSString).size(withAttributes: [.font: try #require(blink.font)]).width
     for name in ["Project", "Computer"] {

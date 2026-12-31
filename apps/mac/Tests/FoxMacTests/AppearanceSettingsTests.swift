@@ -15,14 +15,14 @@ struct AppearanceSettingsTests {
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     rows.layoutSubtreeIfNeeded()
 
-    #expect(rows.scrollOffset(for: "Color scheme") == rows.scrollOffset(for: "Look"))
+    #expect(rows.scrollOffset(for: "Light or dark") == rows.scrollOffset(for: "Style"))
     #expect(rows.scrollOffset(for: "Paste confirmation") == nil)
     try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
       $0.accessibilityLabel() == "Terminal Advanced"
     }).performClick(nil)
     settings.layoutSubtreeIfNeeded()
     let titles = [
-      "Look", "Search themes",
+      "Style", "Search themes",
       "Contrast", "Glass opacity", "Shared panel width", "Chat width", "HTML preview width",
       "Sidebar chat rows", "Effort display", "Render math", "Interface font", "Monospace font",
       "Code colors", "Word wrap", "Terminal colors",

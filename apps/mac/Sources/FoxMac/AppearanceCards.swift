@@ -180,7 +180,7 @@ import AppKit
     window?.makeFirstResponder(target)
     target.scrollToVisible(target.bounds)
     target.previewFocus?(true)
-    if superview is AppearanceModeCards { target.performClick(nil) }
+    if superview is AppearanceModeCards || superview is SettingsLookCards { target.performClick(nil) }
     return true
   }
 }
@@ -219,7 +219,7 @@ import AppKit
     }, height: height)
     super.init(frame: .zero)
     addSubview(grid)
-    setAccessibilityLabel("Light or dark")
+    setAccessibilityLabel(NativeStrings.text("Light or dark"))
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -301,7 +301,7 @@ import AppKit
   private static let sideBySide: CGFloat = 600
 
   init(_ style: Style, looks: SettingsLookCards, modes: AppearanceModeCards) {
-    titles = ["Look", "Color scheme"].map { style.label(NativeStrings.text($0), -3, style.muted, .semibold) }
+    titles = ["Style", "Light or dark"].map { style.label(NativeStrings.text($0), -3, style.muted, .semibold) }
     self.looks = looks
     self.modes = modes
     super.init(frame: .zero)
