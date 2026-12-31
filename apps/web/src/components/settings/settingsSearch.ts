@@ -1271,7 +1271,7 @@ const SETTINGS_ROWS = [
     title: msg("Second chat in the same project gets its own copy"),
     to: "/settings/threads",
     scope: "project-defaults",
-    searchTerms: [msg("two agents parallel same folder worktree separate copy")],
+    searchTerms: [msg("two agents parallel same folder copy separate")],
   },
   {
     id: "worktree-submodules",

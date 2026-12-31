@@ -125,7 +125,7 @@ const TASK_KEPT = 120_000;
 const incomingWorkersDisabled = new OrchestratorMcpFailure({
   code: "capability_denied",
   message:
-    "On the receiving computer, open Settings → Threads and turn on “Accept workers from paired machines”.",
+    "On the receiving computer, open Settings → Threads and turn on “Accept workers from paired computers”.",
 });
 const STOPPED = "Stopped with its group.";
 const LEAD_STOPPED = "The chat that asked for it was stopped or closed.";
@@ -2137,14 +2137,14 @@ const make = Effect.gen(function* () {
           const matches = paired.filter(
             ({ label, environmentId }) => label === name || environmentId === name,
           );
-          if (matches.length === 0) return yield* invalid(`No paired machine named "${name}".`);
+          if (matches.length === 0) return yield* invalid(`No paired computer named "${name}".`);
           if (matches.length > 1)
             return yield* invalid(`Several machines are named "${name}". Use the machine id.`);
           if (task.shared === true)
-            return yield* invalid("Workers on paired machines need their own worktree.");
+            return yield* invalid("Workers on paired computers need their own folder copy.");
           if (plainFolder) {
             return yield* invalid(
-              "Workers on paired machines need Git. Run the group here to share this folder.",
+              "Workers on paired computers need Git. Run the group here to share this folder.",
             );
           }
           environmentId = matches[0]!.environmentId;
@@ -2846,7 +2846,7 @@ const make = Effect.gen(function* () {
           return yield* invalid("There are no changes to keep from this result.");
         }
         if (selected?.worktreePath == null || selected.activeRunId !== null) {
-          return yield* invalid("The selected checkout changed. Review the worker chat.");
+          return yield* invalid("The selected folder changed. Review the worker chat.");
         }
         const fits = yield* home.status(selected.id).pipe(Effect.mapError(raceFailure));
         if (fits.state === "clash" || fits.state === "fitting") {
@@ -2866,7 +2866,7 @@ const make = Effect.gen(function* () {
           current.activeRunId !== null ||
           (yield* raceGit.treeOf(selected.worktreePath)) !== selectedTree
         ) {
-          return yield* invalid("The selected checkout changed. Review the worker chat.");
+          return yield* invalid("The selected folder changed. Review the worker chat.");
         }
       });
       const losingCheckouts = Effect.fnUntraced(function* (
@@ -2976,7 +2976,7 @@ const make = Effect.gen(function* () {
           const running = yield* programsRunning;
           if (running !== null) return running;
           if (selected?.worktreePath == null)
-            return yield* invalid("The selected checkout changed. Review the worker chat.");
+            return yield* invalid("The selected folder changed. Review the worker chat.");
           const added = yield* home
             .bring({
               threadId: selected.id,

@@ -1560,7 +1560,7 @@ it.live("a named machine must be paired before the group can start there", () =>
       const refused = yield* Effect.flip(
         service.start(scopeOf(lead), { leadThreadId: lead, tasks: [task] }),
       );
-      expect(refused.message).toBe('No paired machine named "Unpaired box".');
+      expect(refused.message).toBe('No paired computer named "Unpaired box".');
       expect((yield* service.list(scopeOf(lead))).swarms).toHaveLength(0);
       expect(machine.turns.map(({ turn }) => turn.threadId)).toEqual([lead]);
     }),
@@ -2693,7 +2693,7 @@ it.live.each(raceAlternativesForKeepAndUndo)(
               yield* fs.writeFileString(path.join(selected!, "fix.txt"), "edited after comparison");
               expect(yield* Effect.result(service.raceAction(scope, confirmed))).toMatchObject({
                 _tag: "Failure",
-                failure: { message: expect.stringContaining("selected checkout changed") },
+                failure: { message: expect.stringContaining("selected folder changed") },
               });
               expect(
                 (yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId,

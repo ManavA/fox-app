@@ -127,7 +127,7 @@ export function StepBranchDialog({
         <DialogHeader>
           <DialogTitle>{gt`Start again from step ${{ number: step.number }}`}</DialogTitle>
           <DialogDescription>
-            {gt`A new chat in its own worktree. The agent gets a short summary of the work up to here.`}
+            {gt`A new chat in its own folder copy. The agent gets a short summary of the work up to here.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

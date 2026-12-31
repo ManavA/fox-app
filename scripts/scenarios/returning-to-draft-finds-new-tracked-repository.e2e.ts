@@ -39,7 +39,7 @@ test(
       .locator('[data-composer-shortcut~="composer.workspace"]:visible')
       .first();
     await screen.getByRole("textbox").fill("Review the service");
-    await browser.locator('[aria-label^="Run context:"][aria-label$="Current checkout"]').waitFor();
+    await browser.locator('[aria-label^="Run context:"][aria-label$="Project folder"]').waitFor();
     await workspacePicker.waitFor({ state: "hidden" });
 
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: tracked }));
@@ -65,11 +65,11 @@ test(
       await workspacePicker.tap();
       const newWorktree = browser
         .locator('[role="option"], [role="menuitemradio"]')
-        .filter({ hasText: "New worktree" });
+        .filter({ hasText: "New folder copy" });
       await expect(newWorktree).toBeVisible();
       await expect(newWorktree).toBeEnabled();
       await newWorktree.tap();
-      await expect(workspacePicker).toContainText("New worktree");
+      await expect(workspacePicker).toContainText("New folder copy");
     } finally {
       await app.screenshot("draft-after-the-tracked-folder-gains-its-first-commit");
     }

@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((_command: unknown, options?: { readonly label?: string }) =>
-    options?.label === "pair link through a linked computer"
+    options?.label === "pair link through a linked environment"
       ? mocks.pairThrough
       : mocks.link) as never,
 }));

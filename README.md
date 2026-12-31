@@ -5,7 +5,7 @@
 Fox runs coding agents side by side on your Mac. They split big jobs as a swarm, share a code graph and memory, and learn from checks that failed. You see every pane and review the result.
 
 - **Multi-agent.** Up to four panes in a tab, with agents and terminals next to each other. Zoom one while the others run. They keep working when you close the window, and **Needs you** lists the ones that wait for an answer.
-- **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and worktree. Message one worker or the whole group, and see where branches overlap before you merge.
+- **Swarms.** A lead splits the job between 1 to 64 workers, each on its own branch and folder copy. Message one worker or the whole group, and see where branches overlap before you merge.
 - **Shared memory.** Every agent can look up callers in the code graph and the reasons behind earlier decisions.
 - **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
 - **Decision engine**, in development. [Small choices, made on your Mac](#decision-engine).
@@ -97,7 +97,7 @@ _An agent can summarize recent work for different readers._
 
 ### Agent groups
 
-Give one agent the lead. Each worker editing code gets a Git branch and a separate working copy, called a worktree. Open any worker’s chat to read its progress or change its task. A [group](./docs/user/subagents.md) can run 16 workers at once by default. You can set the limit from 1 to 64. [Pair your own computers](./docs/user/remote-access.md#pair-your-own-computers) to run one group across them. Fox uses the computer with the smallest share of worker slots in use, then uses free memory to break ties.
+Give one agent the lead. Each worker editing code gets a Git branch and a separate folder copy (a Git worktree). Open any worker’s chat to read its progress or change its task. A [group](./docs/user/subagents.md) can run 16 workers at once by default. You can set the limit from 1 to 64. [Pair your own computers](./docs/user/remote-access.md#pair-your-own-computers) to run one group across them. Fox uses the computer with the smallest share of worker slots in use, then uses free memory to break ties.
 
 ![The Greenhouse lead and two Sol workers check the basket total and pickup details](./docs/images/real-group.gif)
 
@@ -325,13 +325,13 @@ We ran the recommended model on a Mac with an M4 Max and on Linux with an NVIDIA
 
 Perplexity’s PPLX Decider Flash is the first choice for small decisions. It has 4 billion parameters and uses the Apache 2.0 licence. The download is 3.8 GB. It needs about 4.5 GB of free graphics memory or Mac memory.
 
-| Model | Job | Download | Memory, estimated |
-| --- | --- | ---: | ---: |
-| PPLX Decider Flash by Perplexity | Recommended for small choices | 3.82 GB | 4.5 GB free |
-| Clef-Flash by Cloudflare | Small choices | 6.7 GB | 10 GB |
-| Clef by Cloudflare | Small choices, larger computers | 19.5 GB | 26 GB |
-| Clef-2 by Cloudflare | Small choices, larger computers | 33 GB | 43 GB |
-| Qwen3.5-4B | Titles and commit messages | 3 GB | 5.3 GB |
+| Model                            | Job                             | Download | Memory, estimated |
+| -------------------------------- | ------------------------------- | -------: | ----------------: |
+| PPLX Decider Flash by Perplexity | Recommended for small choices   |  3.82 GB |       4.5 GB free |
+| Clef-Flash by Cloudflare         | Small choices                   |   6.7 GB |             10 GB |
+| Clef by Cloudflare               | Small choices, larger computers |  19.5 GB |             26 GB |
+| Clef-2 by Cloudflare             | Small choices, larger computers |    33 GB |             43 GB |
+| Qwen3.5-4B                       | Titles and commit messages      |     3 GB |            5.3 GB |
 
 ## How Fox uses tokens
 

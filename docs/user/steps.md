@@ -14,17 +14,17 @@ Point at a reply and choose **Go through the steps**, press `mod+alt+s` for the 
 
 ## Start again from a step
 
-Choose **Start again from here** and write what to do differently. Fox opens a new chat in its own worktree with the files of that step. The old chat and its files stay as they are.
+Choose **Start again from here** and write what to do differently. Fox opens a new chat in its own folder copy with the files of that step. The old chat and its files stay as they are.
 
 Earlier turns come along. No agent can continue from the middle of a turn, so for this turn the new chat starts with a short summary of what was asked, said and done up to the step. You can pick another agent, or **Race a second agent** to compare two results.
 
 ## Find the step that broke it
 
-Choose **Find the step that broke it** and enter a command that fails when something is broken, such as `npm test`. Fox runs it on saved files in a temporary worktree and halves the range each time. 64 steps take about eight runs. You can stop at any time.
+Choose **Find the step that broke it** and enter a command that fails when something is broken, such as `npm test`. Fox runs it on saved files in a temporary folder copy and halves the range each time. 64 steps take about eight runs. You can stop at any time.
 
 - The command runs on the computer of the chat, with your rights. Each run may take ten minutes.
 - An exit code of 125 means "cannot be judged here", and Fox goes around that step.
-- Fox copies `node_modules`, `.venv`, `venv` and `vendor` into the temporary worktree. Other ignored files, such as `.env`, are not there.
+- Fox copies `node_modules`, `.venv`, `venv` and `vendor` into the temporary folder copy. Other ignored files, such as `.env`, are not there.
 - On Windows, installed packages are not copied.
 
 ## What is saved

@@ -20,9 +20,9 @@ import {
 describe("newWorktreeLabel", () => {
   it("says which files the copy starts with", () => {
     expect([0, 1, 3].map((count) => newWorktreeLabel(count))).toEqual([
-      "New worktree",
-      "New worktree with your 1 changed file",
-      "New worktree with your 3 changed files",
+      "New folder copy",
+      "New folder copy with your 1 changed file",
+      "New folder copy with your 3 changed files",
     ]);
   });
 });

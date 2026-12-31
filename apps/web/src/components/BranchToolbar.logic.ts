@@ -72,7 +72,7 @@ export function shouldShowEnvironmentIndicator(input: {
   return input.activeEnvironment !== null && !input.activeEnvironment.isPrimary;
 }
 
-/** Whether a new thread here may choose between Current checkout and New worktree. */
+/** Whether a new thread here may choose between Project folder and New folder copy. */
 export function offersWorkspaceModes(input: {
   isScratchProject: boolean;
   isGitRepo: boolean;
@@ -103,8 +103,8 @@ export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = mS
 export function newWorktreeLabel(copiedFiles: number, resolve: MessageResolver = mSource): string {
   if (copiedFiles === 0) return resolveEnvModeLabel("worktree", resolve);
   return copiedFiles === 1
-    ? resolve(msg("New worktree with your 1 changed file"))
-    : resolve(msg`New worktree with your ${{ count: copiedFiles }} changed files`);
+    ? resolve(msg("New folder copy with your 1 changed file"))
+    : resolve(msg`New folder copy with your ${{ count: copiedFiles }} changed files`);
 }
 
 export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {

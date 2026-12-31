@@ -30,7 +30,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("Current checkout").waitFor({ timeout: 60_000 });
+      await workspace.getByText("Project folder").waitFor({ timeout: 60_000 });
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
@@ -53,7 +53,7 @@ test(
         .first()
         .waitFor({ timeout: 60_000 });
       await app.screenshot("workspace-after-auto-machine-selection");
-      await expect(workspace).toHaveText("New worktree");
+      await expect(workspace).toHaveText("New folder copy");
     } finally {
       await server.stop();
     }

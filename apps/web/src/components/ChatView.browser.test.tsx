@@ -391,7 +391,7 @@ function hostClockAhead(aheadMs: number): Disposable {
   };
 }
 
-it("a first New worktree send reaches launch while Git status is pending", async () => {
+it("a first New folder copy send reaches launch while Git status is pending", async () => {
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({

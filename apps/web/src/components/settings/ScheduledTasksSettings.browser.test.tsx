@@ -302,6 +302,7 @@ describe("ScheduledTasksSettings", () => {
     const selection = setupEffortTask();
     await using screen = await render(<ScheduledTasksSettings />);
     await screen.getByRole("button", { name: "New task" }).click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("combobox", { name: "Workspace" }).click();
     await page.getByRole("option", { name: "Use the project folder" }).click();
     await fillTitleAndPrompt();
@@ -320,6 +321,7 @@ describe("ScheduledTasksSettings", () => {
   it("saves a changed effort and drops options when switching models", async () => {
     const selection = setupEffortTask();
     await using screen = await render(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await fillTitleAndPrompt();
     await page.getByRole("button", { name: "High", exact: true }).click();
     await page.getByRole("menuitemradio", { name: /^Low/ }).click();
@@ -339,6 +341,7 @@ describe("ScheduledTasksSettings", () => {
 
     await screen.rerender(<ScheduledTasksSettings />);
     await screen.rerender(<ScheduledTasksSettings taskId={task.id} />);
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("button", { name: "Model: GPT-5.4", exact: true }).click();
     await page.getByRole("option", { name: /Plain model/ }).click();
     expect(page.getByRole("button", { name: "High", exact: true }).query()).toBeNull();
@@ -372,6 +375,7 @@ describe("ScheduledTasksSettings", () => {
     };
     await using _screen = await render(<ScheduledTasksSettings taskId={task.id} />);
     await expect.element(page.getByRole("button", { name: "Save task" })).toBeVisible();
+    if (threadId === null) await page.getByRole("button", { name: "More", exact: true }).click();
     await expect
       .element(page.getByRole("button", { name, exact: true }), { timeout: 3_000 })
       .toBeVisible();
@@ -434,6 +438,7 @@ describe("ScheduledTasksSettings", () => {
     await act(() => registry.set(permissions.get(secondaryId)!, true));
     await expect.element(create).toBeEnabled();
     await create.click();
+    await page.getByRole("button", { name: "More", exact: true }).click();
     await expect.element(page.getByLabelText("Runs on")).toHaveTextContent("Secondary");
   });
 });

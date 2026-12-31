@@ -24,7 +24,7 @@ test(
 
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
-      await workspace.getByText("Current checkout").waitFor();
+      await workspace.getByText("Project folder").waitFor();
       await screen.getByRole("combobox", "Branch: main", { exact: true }).first().waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
@@ -50,7 +50,7 @@ test(
         .waitFor();
 
       await app.screenshot("workspace-after-first-machine-switch");
-      await expect(workspace).toHaveText("New worktree");
+      await expect(workspace).toHaveText("New folder copy");
     } finally {
       await server.stop();
     }

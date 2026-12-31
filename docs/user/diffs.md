@@ -22,7 +22,7 @@ A chat with its own copy of the project shows **Add to project** above its chang
 
 - The arrow beside the button chooses **As changes** or **As one commit**. Fox keeps your last choice. Git hooks do not run for that commit; Fox names the ones it left out.
 - Your own uncommitted changes, what you staged and your stashes stay as they are.
-- Fox checks first whether the result fits. If it does not, nothing is written and the panel names the files. **Let the agent fit it** puts the project's present files into the copy, and the agent settles the rest there. Then the button is ready again.
+- Fox checks first whether the result fits. If it does not, nothing is written and the panel names the files. **Let the agent fit it** puts the project's present files into the copy, and the agent solves the rest there. Then the button is ready again.
 - **Undo** takes exactly this result out again. If someone changed the same lines since, Fox leaves the folder alone and names those files.
 - **Remove the copy** deletes the chat's copy once nothing in it is missing from the project.
 
@@ -32,7 +32,7 @@ Changes inside a submodule or another repository within the project stay in the 
 
 ## Two agents in one project
 
-When an agent already works in the project folder, a new chat starts in its own copy. The workspace choice below the message field shows it, for example **New worktree with your 3 changed files**, and one click changes it back to the project folder. The copy starts with the files as they are now, uncommitted ones included. Races start the same way, so you never have to commit first. To keep every new chat in the project folder, turn off **Settings → Agent defaults → Second chat in the same project gets its own copy**.
+When an agent already works in the project folder, a new chat starts in its own copy. The workspace choice below the message field shows it, for example **New folder copy with your 3 changed files**, and one click changes it back to the project folder. The copy starts with the files as they are now, uncommitted ones included. Races start the same way, so you never have to commit first. To keep every new chat in the project folder, turn off **Settings → Agent defaults → Second chat in the same project gets its own copy**.
 
 When two chats change the same lines, a mark appears in their sidebar rows and one line in the chat. Select it to see which chats and what each one changed; **Changes** lists them too. The mark goes away once a chat's result is added or undone and the chat is idle.
 

@@ -239,7 +239,7 @@ export class ThreadLaunchBaseRefRequiredError extends Schema.TaggedError<ThreadL
   {},
 ) {
   override get message(): string {
-    return "Select a base branch before sending in New worktree mode.";
+    return "Select a base branch before sending in New folder copy mode.";
   }
 }
 

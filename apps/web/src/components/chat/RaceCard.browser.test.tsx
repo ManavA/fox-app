@@ -100,10 +100,10 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   expect(onAction).toHaveBeenCalledWith({ type: "keep", workerId: "a", discard: false });
 });
 
-it("shows a refusal and asks before deleting the named checkout", async () => {
+it("shows a refusal and asks before deleting the named folder copy", async () => {
   const act = vi
     .fn()
-    .mockResolvedValueOnce({ error: "Checkout has changes." })
+    .mockResolvedValueOnce({ error: "The folder has changes." })
     .mockResolvedValueOnce({ value: { discardWorkerIds: ["b"] } });
   await using screen = await render(
     <>
@@ -120,14 +120,14 @@ it("shows a refusal and asks before deleting the named checkout", async () => {
   );
   const keep = screen.getByRole("button", { name: "Keep this one" }).first();
   await keep.click();
-  await expect.element(screen.getByRole("alert")).toHaveTextContent("Checkout has changes.");
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("The folder has changes.");
   await keep.click();
   const dialog = page.getByRole("alertdialog");
   await expect
     .element(dialog.getByText(/1 file from Sol goes into the project folder\./))
     .toBeVisible();
   await expect
-    .element(dialog.getByText(/The changes and worktrees of Luna are deleted\./))
+    .element(dialog.getByText(/The changes and folder copies of Luna are deleted\./))
     .toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
   await dialog.getByRole("button", { name: "Cancel" }).click();

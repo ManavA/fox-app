@@ -625,19 +625,17 @@ describe("project settings scope", () => {
     const key = projectKey();
     await using screen = await mountSettings({ project: key, machine: primaryId });
 
-    await userEvent.click(page.getByRole("button", { name: "Folder scope: All folders" }));
+    await userEvent.click(page.getByRole("button", { name: "Folder: All folders" }));
     await userEvent.click(page.getByRole("menuitemradio", { name: /clone-b/ }));
 
-    await expect
-      .element(page.getByRole("button", { name: "Checkout scope: clone-b" }))
-      .toBeVisible();
+    await expect.element(page.getByRole("button", { name: "Folder: clone-b" })).toBeVisible();
     expect(screen.router.state.location.search).toMatchObject({
       project: key,
       machine: primaryId,
       checkout: expect.stringContaining("clone-b"),
     });
 
-    await userEvent.click(page.getByRole("button", { name: "Checkout scope: clone-b" }));
+    await userEvent.click(page.getByRole("button", { name: "Folder: clone-b" }));
     await userEvent.click(page.getByRole("menuitemradio", { name: "All folders" }));
 
     await vi.waitFor(() =>
