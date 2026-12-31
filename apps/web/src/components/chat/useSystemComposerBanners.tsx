@@ -212,7 +212,12 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
     if (showUnavailableBanner) {
       items.push({
         id: `environment-unavailable:${activeEnvironmentUnavailableState.environmentId}`,
-        variant: unavailableConnection.phase === "error" ? "error" : "warning",
+        variant:
+          unavailableConnection.phase === "error"
+            ? "error"
+            : environmentReconnecting && !awaitingApproval && !signInMissing
+              ? "default"
+              : "warning",
         group: "environment",
         icon: <WifiOffIcon />,
         title: awaitingApproval
@@ -220,13 +225,15 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
           : signInMissing
             ? gt`Fox Connect sign-in did not load`
             : environmentReconnecting
-              ? gt`${{ environment: activeEnvironmentUnavailableState.label }} is reconnecting`
+              ? hasMultipleRegisteredEnvironments
+                ? gt`Reconnecting to ${{ environment: activeEnvironmentUnavailableState.label }}`
+                : gt`Reconnecting`
               : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
         description: awaitingApproval ? (
           (unavailableConnection.error ?? undefined)
         ) : signInMissing ? (
           gt`Reload to reconnect ${{ environment: activeEnvironmentUnavailableState.label }}.`
-        ) : activeEnvironment ? (
+        ) : activeEnvironment && !environmentReconnecting ? (
           <ConnectionDiagnosisHeadline environment={activeEnvironment} />
         ) : undefined,
         // Actions are right-aligned, so the retry button stays last and stays mounted: Disconnect
@@ -237,7 +244,6 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
             <Button
               size="xs"
               variant="ghost"
-              disabled={!signInMissing && unavailableConnection.phase === "connecting"}
               onClick={() =>
                 signInMissing
                   ? retryClerkLoad()
@@ -246,7 +252,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
                     )
               }
             >
-              {signInMissing ? gt`Reload` : environmentReconnecting ? gt`Retry now` : gt`Reconnect`}
+              {signInMissing ? gt`Reload` : environmentReconnecting ? gt`Try now` : gt`Reconnect`}
             </Button>
           </>
         ),

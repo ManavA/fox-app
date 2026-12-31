@@ -7,6 +7,7 @@ import {
 import type { RebootWorkItem } from "@t3tools/contracts/background";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { part, plural, useGT } from "gt-react";
+import { XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -135,6 +136,15 @@ function RebootWorkCard({
           onClick={() => void finish(items, "continue")}
         >
           {gt`Continue all`}
+        </Button>
+        <Button
+          size="icon-xs"
+          variant="ghost-muted"
+          aria-label={gt`Dismiss`}
+          disabled={busy}
+          onClick={() => void finish(items, "dismiss")}
+        >
+          <XIcon />
         </Button>
       </div>
       <Dialog

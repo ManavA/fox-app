@@ -219,7 +219,7 @@ export function ConnectionDiagnosisPanel({
           variant="outline"
           onClick={reloadsToRetry ? retryClerkLoad : onRetry}
         >
-          {reloadsToRetry ? <T>Reload</T> : <T>Retry now</T>}
+          {reloadsToRetry ? <T>Reload</T> : <T>Try now</T>}
         </Button>
         <Button
           type="button"

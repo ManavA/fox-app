@@ -81,10 +81,14 @@ export function RunningWorkProvider({ children }: { readonly children: ReactNode
 export function SidebarRunningWork() {
   const gt = useGT();
   const open = use(OpenRunningWork);
-  return open === null ? null : (
+  const { environments } = useEnvironments();
+  const count = useAtomValue(
+    workByHost(environmentIdsKey(environments.map((host) => host.environmentId))),
+  ).reduce((sum, { work }) => sum + (work?.length ?? 0), 0);
+  return open === null || count === 0 ? null : (
     <Button className="w-fit" size="xs" variant="ghost-muted" onClick={open}>
       <ActivityIcon />
-      {gt`Running in the background`}
+      {gt`${{ count }} running in the background`}
     </Button>
   );
 }
@@ -163,13 +167,15 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
       await openAttentionTerminal(router, threadRef, item.terminalId);
     }
   };
-  const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const time = new Intl.DateTimeFormat(locale, { timeStyle: "short" });
+  const dateAndTime = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+  const [today] = useState(() => new Date().toDateString());
   return (
     <>
       <DialogHeader>
         <DialogTitle>{gt`Running in the background`}</DialogTitle>
       </DialogHeader>
-      <div className="max-h-[55dvh] overflow-y-auto px-4 pb-4">
+      <div className="max-h-[55dvh] overflow-y-auto px-6 pb-4">
         {!isReady ? (
           <p className="text-sm text-muted-foreground">{gt`Checking computers…`}</p>
         ) : null}
@@ -208,7 +214,9 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
                   const stamp = new Date(
                     "since" in entry ? entry.since : (entry.commandStartedAt ?? entry.lastActivity),
                   );
-                  const when = Number.isNaN(stamp.getTime()) ? null : time.format(stamp);
+                  const when = Number.isNaN(stamp.getTime())
+                    ? null
+                    : (stamp.toDateString() === today ? time : dateAndTime).format(stamp);
                   const canStop = canStopWork(host, entry);
                   return (
                     <li

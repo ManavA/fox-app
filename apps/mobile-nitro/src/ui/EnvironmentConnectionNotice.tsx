@@ -93,7 +93,7 @@ function noticeDetail(
 
 /**
  * apps/mobile's EnvironmentConnectionNotice: fills its parent, centered, in place of a resource
- * (preview, review, terminal) its environment can't load yet, with "Retry now" except while
+ * (preview, review, terminal) its environment can't load yet, with "Try now" except while
  * offline or unsupported. Tapping the trace ID copies it.
  */
 export function EnvironmentConnectionNotice(props: {
@@ -163,7 +163,7 @@ export function EnvironmentConnectionNotice(props: {
             style={{ background: theme.subtle, cornerRadius: 14 }}
           >
             <Text fontSize={15} fontWeight="semibold" color={theme.foreground}>
-              {m(msg("Retry now"))}
+              {m(msg("Try now"))}
             </Text>
           </Pressable>
         ) : null}

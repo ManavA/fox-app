@@ -141,7 +141,7 @@ export function EnvironmentConnectionNotice(props: {
 
         {props.connection.phase !== "offline" && props.connection.phase !== "unsupported" ? (
           <View className="mt-1">
-            <Button label={gt`Retry now`} tone="secondary" onPress={props.onRetry} />
+            <Button label={gt`Try now`} tone="secondary" onPress={props.onRetry} />
           </View>
         ) : null}
       </View>
