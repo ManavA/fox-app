@@ -362,13 +362,25 @@ extension Settings {
         hostMutation(rows) { try await server.send(action) }
       }
       let when = settingsRelativeDate(chat["archivedAt"]?.string).map { NativeStrings.format("Archived %@", $0) }
-      rows.item(title, [projects[chat["projectId"]?.string ?? ""], when].compactMap { $0 }.joined(separator: " · "), controls: [
-        host.button("Delete", for: title, enabled: editable, destructive: true) { [weak self] in
-          if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
-          else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
-        },
-        host.button("Unarchive", for: title, enabled: editable) { send(.unarchive(id)) },
-      ])
+      let detail = [projects[chat["projectId"]?.string ?? ""], when].compactMap { $0 }.joined(separator: " · ")
+      let window = windowID(id, on: host.target)
+      let open = { [weak self] in
+        guard let self else { return }
+        workspace.owner?.root.archivedPaletteChats[window] = title
+        workspace.open(window)
+      }
+      let menu = NSMenu()
+      menu.appearance = workspace.appearance
+      menu.chatAction(NativeStrings.text("Open"), run: open)
+      menu.chatAction(NativeStrings.text("Unarchive"), enabled: editable) { send(.unarchive(id)) }
+      menu.addItem(.separator())
+      menu.chatAction(NativeStrings.text("Delete…"), enabled: editable) { [weak self] in
+        if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
+        else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
+      }
+      let back = host.button("Unarchive", for: title, enabled: editable) { send(.unarchive(id)) }
+      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail, back: back, menu: menu, open: open),
+        height: SettingsMeasures.tallRow, target: title)
     }
     if hostState.archivedLimit < found.count {
       rows.item("Showing \(hostState.archivedLimit) of \(found.count)", controls: [

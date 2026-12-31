@@ -36785,6 +36785,20 @@
         "sv": { "stringUnit": { "state": "translated", "value": "Levereras via Mac App Store." } },
         "zh": { "stringUnit": { "state": "translated", "value": "通过 Mac App Store 提供。" } }
       }
+    },
+    "Opens the chat": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Öffnet den Chat" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abre el chat" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvre le chat" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "チャットを開きます" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "채팅을 엽니다" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Otwiera czat" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Abre o chat" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открывает чат" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Öppnar chatten" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "打开聊天" } }
+      }
     }
   },
   "version": "1.0"

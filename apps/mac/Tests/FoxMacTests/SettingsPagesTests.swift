@@ -131,6 +131,18 @@ struct SettingsPagesTests {
     #expect(fixture.texts.contains("Sort notes by region"))
   }
 
+  @Test func anArchivedChatOpensWithAClickAndIsDeletedOnlyFromTheMenu() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.archived)
+    let row = try #require(fixture.views(ArchivedChatRow.self).first {
+      $0.accessibilityLabel()?.hasPrefix("Compare tile servers") == true
+    })
+    #expect(!fixture.views(NSButton.self).contains { $0.accessibilityLabel()?.hasPrefix("Delete") == true })
+    #expect(row.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Open", "Unarchive", "Delete…"])
+    row.performClick(nil)
+    #expect(fixture.workspace.tabs.layouts.values.contains { $0.leaves.contains(.chat("old")) })
+  }
+
   @Test func failedWriteSaysSoAndKeepsThePage() async throws {
     let fixture = try SettingsPagesFixture()
     await fixture.open(.maintenance)
