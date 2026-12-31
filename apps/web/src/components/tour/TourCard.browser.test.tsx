@@ -3,7 +3,9 @@ import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import "~/components/ChatView";
+import { setChatDetail } from "~/chatDetailStore";
 import "~/index.css";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
@@ -58,12 +60,7 @@ it("goes on when the person did the step, and stays away after End", async () =>
   await using _app = await open();
   openSampleTour({ step: "detail", chat: chat.id });
   await expect.element(card.getByText("See what it does")).toBeVisible();
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-    windowLayout: "tabs",
-    chatDetail: "everything",
-  });
+  setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "everything");
   await expect.element(card.getByText("Look at the change")).toBeVisible();
   await inCard("End").click();
   await expect.element(card).not.toBeInTheDocument();
@@ -80,24 +77,39 @@ it.each([
   await expect.element(inCard(action)).toBeVisible();
 });
 
-it.each([390, 778, 1280])("leaves the marked control free at %i", async (width) => {
+it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async (width) => {
   await page.viewport(width, 800);
   await using _app = await open();
-  openSampleTour({ step: "beside", chat: chat.id });
-  await expect.element(card.getByText("A terminal beside the chat")).toBeVisible();
-  await vi.waitFor(() => {
-    const target = document.querySelector("[data-tour-target]")!.getBoundingClientRect();
-    const box = card.element().getBoundingClientRect();
-    expect(target.width).toBeGreaterThan(0);
-    expect(
-      box.right <= target.left ||
-        target.right <= box.left ||
-        box.bottom <= target.top ||
-        target.bottom <= box.top,
-    ).toBe(true);
-    expect(box.left).toBeGreaterThanOrEqual(0);
-    expect(box.right).toBeLessThanOrEqual(width);
-  });
+  for (const [step, title] of [
+    ["detail", "See what it does"],
+    ["beside", "A terminal beside the chat"],
+    ["two", "One task, two agents"],
+    ["more", "That is the tour"],
+  ] as const) {
+    openSampleTour({ step, chat: chat.id, chats: [chat.id] });
+    await expect.element(card.getByText(title)).toBeVisible();
+    await vi.waitFor(() => {
+      const box = card.element().getBoundingClientRect();
+      expect(Math.min(box.left, box.top)).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      expect(box.bottom).toBeLessThanOrEqual(800);
+      const composer = document.querySelector('[data-chat-composer-stack="true"]');
+      expect(composer).not.toBeNull();
+      const marked = document.querySelector("[data-tour-target]");
+      if (step === "detail" || step === "beside") expect(marked).not.toBeNull();
+      for (const element of [composer, marked, ...document.querySelectorAll("h1")]) {
+        const other = element?.getBoundingClientRect();
+        if (other === undefined || other.width === 0) continue;
+        expect(
+          box.right <= other.left ||
+            other.right <= box.left ||
+            box.bottom <= other.top ||
+            other.bottom <= box.top,
+          element!.outerHTML.slice(0, 80),
+        ).toBe(true);
+      }
+    });
+  }
 });
 
 it("offers the sample once to a person who already uses Fox", async () => {

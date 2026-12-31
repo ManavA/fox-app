@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useLocation, useNavigate } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useChatDetailPreference } from "../../chatDetailStore";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { T, useGT, useMessages } from "gt-react";
@@ -16,9 +21,9 @@ import {
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
-import { useClientSettings } from "../../hooks/useSettings";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { shortcutLabelForCommand } from "../../keybindings";
+import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { useVisibleThreadShells } from "../../state/entities";
 import { foxdbIsMissing, memoryList } from "../../state/memory";
@@ -26,7 +31,7 @@ import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, providersIgnoringCheckedAtAtom } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { workspaceLayoutStore } from "../../workspaceLayoutStore";
-import { CHAT_DETAIL_LABELS } from "../chat/ChatDetailMenu";
+import { CHAT_DETAIL_LABELS } from "../chat/chatDetailLabels";
 import { readRaceChooser } from "../chat/raceChooser";
 import { askToRemember } from "../memory/rememberStore";
 import { Button } from "../ui/button";
@@ -44,6 +49,8 @@ import {
 import { useReadyAgents, useSampleTour } from "./useSampleTour";
 
 const LOOK_AGAIN_MS = 250;
+/** The bar with the tabs and buttons. */
+const TOP_BAR = 44;
 const COMPOSER = '[data-chat-composer-stack="true"]';
 const TARGETS: Record<TourStep, ReadonlyArray<string>> = {
   ask: [COMPOSER],
@@ -55,8 +62,16 @@ const TARGETS: Record<TourStep, ReadonlyArray<string>> = {
   find: [],
   more: [],
 };
-const OPEN_OVER_PAGE =
-  '[data-slot="menu-popup"], [data-slot="popover-popup"], [data-slot="select-popup"], [data-slot="combobox-popup"]';
+/** The first line that opens a step of the agent. */
+const STEP_LINE = '[data-timeline-row-kind="work-toggle"]';
+/** The heading, the message box and open menus: the card never lies on these. */
+const KEEP_FREE = [
+  "h1",
+  COMPOSER,
+  "[data-new-project-form]",
+  "[data-tour-free]",
+  ...["menu", "popover", "select", "combobox"].map((kind) => `[data-slot="${kind}-popup"]`),
+].join(", ");
 const ASKS_FIRST = '[data-slot="dialog-popup"], [data-slot="command-dialog-popup"]';
 
 const boxOf = (element: Element): Box => {
@@ -83,18 +98,49 @@ const hasTerminalPane = () =>
       ),
     );
 
+/** The name and the changed lines of files that can be undone, as far as their pane shows them. */
+const changesInPane = (): ReadonlyArray<Box> =>
+  [...document.querySelectorAll("diffs-container")].flatMap((file) => {
+    const undo = file.querySelector('[data-tour="undo"]')?.getBoundingClientRect();
+    const pane = file.closest("[data-pane]")?.getBoundingClientRect();
+    if (undo === undefined || pane === undefined) return [];
+    const rows = [...(file.shadowRoot?.querySelectorAll('[data-line-type^="change-"]') ?? [])].map(
+      (row) => row.getBoundingClientRect(),
+    );
+    const spans = [
+      [undo.top, undo.bottom],
+      [Math.min(...rows.map(({ top }) => top)), Math.max(...rows.map(({ bottom }) => bottom))],
+    ] as const;
+    return spans
+      .map(([from, to]) => {
+        const top = Math.max(pane.top, from);
+        const height = Math.min(pane.bottom, to) - top;
+        return { left: pane.left, top, width: pane.width, height };
+      })
+      .filter(isShown);
+  });
+
 interface Seen {
   readonly target: Box | null;
-  readonly place: Pick<Box, "left" | "top">;
+  /** Null shows a bar at the lower edge, because the card finds no free place. */
+  readonly place: Pick<Box, "left" | "top"> | null;
   readonly isCovered: boolean;
 }
 
 /** Follows the control that the step is about, and sees what opened on the page. */
-function useSeen(selector: string | undefined, card: RefObject<HTMLElement | null>) {
+function useSeen(
+  selector: string | undefined,
+  line: string | undefined,
+  card: RefObject<HTMLElement | null>,
+) {
   const [seen, setSeen] = useState<Seen | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- panes, menus and controls move without telling anyone, so the open card looks for them
   useLayoutEffect(() => {
     let marked: HTMLElement | null = null;
+    let place: Seen["place"] = null;
+    // Things move while a pane opens, so one look without a free place says little.
+    let looksWithoutPlace = 0;
+    let isBar = false;
     const look = () => {
       const element = findTarget(selector);
       if (element !== marked) {
@@ -105,34 +151,50 @@ function useSeen(selector: string | undefined, card: RefObject<HTMLElement | nul
       if (findTarget('[data-tour="undo"]')) tellTour("changes-shown");
       if (hasTerminalPane()) tellTour("terminal-shown");
       const target = element && boxOf(element);
-      const size = card.current ? boxOf(card.current) : { width: 320, height: 160 };
-      const boxesOf = (what: string) =>
-        [...document.querySelectorAll(what)]
-          .filter((other) => other !== element)
-          .map(boxOf)
-          .filter(isShown);
-      const next: Seen = {
-        target,
-        place: placeCard(
-          size,
+      const firstStep = findTarget(line);
+      if (card.current === null) return;
+      if (!isBar) {
+        const free = placeCard(
+          boxOf(card.current),
           { width: window.innerWidth, height: window.innerHeight },
           target,
-          boxesOf(OPEN_OVER_PAGE),
-          boxesOf(COMPOSER),
-        ),
-        isCovered: findTarget(ASKS_FIRST) !== null,
-      };
+          [
+            ...[...document.querySelectorAll(KEEP_FREE)]
+              .filter((other) => other !== element)
+              .map(boxOf)
+              .filter(isShown),
+            ...changesInPane(),
+            { left: 0, top: 0, width: window.innerWidth, height: TOP_BAR },
+            ...(firstStep === null ? [] : [boxOf(firstStep)]),
+          ],
+        );
+        looksWithoutPlace = free === null ? looksWithoutPlace + 1 : 0;
+        isBar = looksWithoutPlace > 2;
+        place = isBar ? null : (free ?? place);
+      }
+      const isCovered = findTarget(ASKS_FIRST) !== null || (place === null && !isBar);
+      const next: Seen = { target, place, isCovered };
       setSeen((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
+      document.documentElement.style.setProperty(
+        "--tour-bar",
+        isBar ? `${card.current.offsetHeight}px` : "0px",
+      );
+    };
+    const lookAfresh = () => {
+      isBar = false;
+      looksWithoutPlace = 0;
+      look();
     };
     look();
     const timer = window.setInterval(look, LOOK_AGAIN_MS);
-    window.addEventListener("resize", look);
+    window.addEventListener("resize", lookAfresh);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("resize", look);
+      window.removeEventListener("resize", lookAfresh);
       marked?.removeAttribute("data-tour-target");
+      document.documentElement.style.removeProperty("--tour-bar");
     };
-  }, [card, selector]);
+  }, [card, line, selector]);
   return seen;
 }
 
@@ -190,7 +252,7 @@ function useContent(
   const gt = useGT();
   const m = useMessages();
   const navigate = useNavigate();
-  const { openMessage, start, playExample } = useSampleTour();
+  const { openMessage, openOwnProject, start, playExample } = useSampleTour();
   const route = useThreadRouteTarget();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(tour.environmentId));
@@ -377,7 +439,11 @@ function useContent(
       };
     }
     case "more":
-      return { title: gt`More to try`, text: <MoreLinks /> };
+      return {
+        title: gt`That is the tour`,
+        text: null,
+        main: { label: gt`Next: open your own project`, run: () => openOwnProject(tour) },
+      };
   }
 }
 
@@ -385,26 +451,19 @@ function MoreLinks() {
   const gt = useGT();
   const navigate = useNavigate();
   const links: ReadonlyArray<Action> = [
-    {
-      label: gt`Open my own project`,
-      run: () => openCommandPalette({ open: "add-project" }),
-    },
     { label: gt`Computer control`, run: () => navigate({ to: "/settings/computer-control" }) },
     { label: gt`Phone and remote`, run: () => navigate({ to: "/settings/access" }) },
     { label: gt`Scheduled tasks`, run: () => navigate({ to: "/scheduled-tasks" }) },
-    { label: gt`Swarms`, run: () => navigate({ to: "/help", search: { page: "subagents" } }) },
+    {
+      label: gt`Several agents at once`,
+      run: () => navigate({ to: "/help", search: { page: "subagents" } }),
+    },
     { label: gt`Learning`, run: () => navigate({ to: "/settings/learning" }) },
   ];
   return (
-    <div className="-mx-2 flex flex-col">
+    <div className="-mx-2 mt-1 flex flex-wrap">
       {links.map(({ label, run }) => (
-        <Button
-          key={label}
-          size="sm"
-          variant="ghost"
-          className="justify-start"
-          onClick={() => void run()}
-        >
+        <Button key={label} size="xs" variant="ghost-muted" onClick={() => void run()}>
           {label}
         </Button>
       ))}
@@ -417,11 +476,17 @@ function TourCard({ tour }: { readonly tour: Tour }) {
   const gt = useGT();
   const card = useRef<HTMLElement>(null);
   const place = usePlace(tour);
-  const seen = useSeen(place.isMissing ? undefined : TARGETS[tour.step][tour.part], card);
+  const seen = useSeen(
+    place.isMissing ? undefined : TARGETS[tour.step][tour.part],
+    tour.step === "detail" ? STEP_LINE : undefined,
+    card,
+  );
   const content = useContent(tour, seen?.target ?? null, place);
   const { removeSample } = useSampleTour();
   const [isBusy, setIsBusy] = useState(false);
-  const detail = useClientSettings((settings) => settings.chatDetail);
+  const { detail } = useChatDetailPreference(
+    tour.chat === null ? "" : scopedThreadKey(scopeThreadRef(tour.environmentId, tour.chat)),
+  );
   const [firstDetail] = useState(detail);
   const isSearching = useCommandPaletteStore((state) => state.open);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- both change elsewhere in the app: a menu, a key or the search field
@@ -434,6 +499,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
     setIsBusy(true);
     void Promise.resolve(action()).finally(() => setIsBusy(false));
   };
+  const isBar = seen?.place === null && !seen.isCovered;
   const isHidden = isSearching || seen === null || seen.isCovered;
 
   return (
@@ -448,10 +514,15 @@ function TourCard({ tour }: { readonly tour: Tour }) {
       <section
         ref={card}
         {...workspaceAreaProps("tour", 6, gt`Sample project tour`)}
-        className="fixed z-[70] w-80 max-w-[calc(100vw-1.5rem)] rounded-xl bg-popover p-4 text-popover-foreground shadow-lg outline-none [-webkit-app-region:no-drag]"
+        className={cn(
+          "fixed z-[70] bg-popover text-popover-foreground outline-none [-webkit-app-region:no-drag]",
+          isBar
+            ? "inset-x-0 bottom-0 flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2"
+            : "w-80 max-w-[calc(100vw-1.5rem)] rounded-xl p-4 shadow-lg",
+        )}
         style={{ ...seen?.place, visibility: isHidden ? "hidden" : "visible" }}
       >
-        <div aria-live="polite" className="space-y-1">
+        <div aria-live="polite" className={cn("space-y-1", isBar && "min-w-64 flex-1")}>
           {isLast ? null : (
             <p className="text-xs text-muted-foreground tabular-nums">
               {gt`${{ number: tour.steps.indexOf(tour.step) + 1 }} of ${{ total: tour.steps.length }}`}
@@ -462,7 +533,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
             <div className="text-sm text-pretty text-muted-foreground">{content.text}</div>
           )}
         </div>
-        <div className="mt-3 flex flex-wrap items-center gap-1">
+        <div className={cn("flex flex-wrap items-center gap-1", !isBar && "mt-3")}>
           {[content.main, content.other].map((action, index) =>
             action === undefined ? null : (
               <Button
@@ -476,16 +547,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
               </Button>
             ),
           )}
-          {isLast ? (
-            <Button
-              size="sm"
-              variant="ghost-muted"
-              disabled={isBusy}
-              onClick={() => run(() => removeSample(tour.environmentId))}
-            >
-              <T>Remove the sample</T>
-            </Button>
-          ) : (
+          {isLast ? null : (
             <Button size="sm" variant="ghost" disabled={isBusy} onClick={skipTourStep}>
               {tour.step === "detail" ? (
                 <T context="button, goes to the next step of a tour">Next</T>
@@ -498,6 +560,25 @@ function TourCard({ tour }: { readonly tour: Tour }) {
             <T context="button, leaves the tour">End</T>
           </Button>
         </div>
+        {isLast ? (
+          <div className="mt-3">
+            <div className="flex items-center justify-between">
+              <p className="text-xs text-muted-foreground">
+                <T>More to try</T>
+              </p>
+              <Button
+                size="xs"
+                variant="ghost-muted"
+                className="-me-2"
+                disabled={isBusy}
+                onClick={() => run(() => removeSample(tour.environmentId))}
+              >
+                <T>Remove the sample</T>
+              </Button>
+            </div>
+            <MoreLinks />
+          </div>
+        ) : null}
       </section>
     </>
   );

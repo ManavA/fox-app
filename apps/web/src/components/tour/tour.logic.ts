@@ -77,53 +77,58 @@ export interface Box {
 }
 
 const GAP = 12;
-/** Corners at the top stay under the bar with the tabs and buttons. */
-const BAR = 52;
+const touches = (a: Box, b: Box) =>
+  a.left < b.left + b.width &&
+  b.left < a.left + a.width &&
+  a.top < b.top + b.height &&
+  b.top < a.top + a.height;
 
-const overlap = (a: Box, b: Box) =>
-  Math.max(0, Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left)) *
-  Math.max(0, Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top));
+/** The empty room between two boxes that do not touch. */
+const distance = (a: Box, b: Box) =>
+  Math.hypot(
+    Math.max(0, a.left - b.left - b.width, b.left - a.left - a.width),
+    Math.max(0, a.top - b.top - b.height, b.top - a.top - a.height),
+  );
 
 /**
- * Where the card goes: beside the control if it fits, else in the corner that covers least of the
- * control and of what is open over the page. Only between equal places does it spare the composers.
+ * The free place nearest to the control, or to the lower right corner without one. Null when the
+ * card would cover the control or anything in `keepFree` everywhere.
  */
 export function placeCard(
   card: Pick<Box, "width" | "height">,
   view: Pick<Box, "width" | "height">,
   target: Box | null,
-  open: ReadonlyArray<Box>,
-  composers: ReadonlyArray<Box> = [],
-): Pick<Box, "left" | "top"> {
+  keepFree: ReadonlyArray<Box>,
+): Pick<Box, "left" | "top"> | null {
   const right = view.width - card.width - GAP;
   const bottom = view.height - card.height - GAP;
-  const across = (left: number) => Math.min(Math.max(GAP, left), Math.max(GAP, right));
-  const down = (top: number) => Math.min(Math.max(GAP, top), Math.max(GAP, bottom));
-  const corners = [
-    { left: right, top: bottom },
-    { left: right, top: BAR },
-    { left: GAP, top: bottom },
-    { left: GAP, top: BAR },
-  ].map(({ left, top }) => ({ left: across(left), top: down(top) }));
-  const middle = target && target.left + target.width / 2 - card.width / 2;
-  const around =
-    target === null || middle === null
-      ? []
-      : [
-          { left: across(middle), top: target.top - card.height - GAP },
-          { left: across(middle), top: target.top + target.height + GAP },
-          { left: target.left - card.width - GAP, top: down(target.top) },
-          { left: target.left + target.width + GAP, top: down(target.top) },
-        ].filter(({ left, top }) => left >= GAP && top >= GAP && left <= right && top <= bottom);
-  const avoid = target === null ? open : [target, ...open];
-  let best = corners[0]!;
+  const boxes = target === null ? keepFree : [target, ...keepFree];
+  const near = target ?? { left: view.width, top: view.height, width: 0, height: 0 };
+  // A free place, if there is one, touches the edge of the window or of a box.
+  const lefts = [
+    near.left + near.width / 2 - card.width / 2,
+    right,
+    GAP,
+    ...boxes.flatMap(({ left, width }) => [left - card.width - GAP, left + width + GAP]),
+  ];
+  const tops = [
+    bottom,
+    GAP,
+    ...boxes.flatMap(({ top, height }) => [top - card.height - GAP, top + height + GAP]),
+  ];
+  let best: Pick<Box, "left" | "top"> | null = null;
   let least = Infinity;
-  const cover = (place: Pick<Box, "left" | "top">, boxes: ReadonlyArray<Box>) =>
-    boxes.reduce((sum, box) => sum + overlap({ ...card, ...place }, box), 0);
-  for (const place of [...around, ...corners]) {
-    const covered = cover(place, avoid) * 1e6 + cover(place, composers);
-    if (covered < least) [best, least] = [place, covered];
-    if (least === 0) break;
+  for (const wanted of lefts) {
+    const left = Math.max(GAP, Math.min(wanted, right));
+    for (const top of tops) {
+      if (top < GAP || top > bottom) continue;
+      const box = { left, top, width: card.width, height: card.height };
+      const far = distance(box, near);
+      if (far < least && !boxes.some((other) => touches(box, other))) {
+        best = { left, top };
+        least = far;
+      }
+    }
   }
   return best;
 }

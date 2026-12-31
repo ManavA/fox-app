@@ -61,43 +61,59 @@ it("puts nothing beside the chat in a narrow window", () => {
 });
 
 describe("the card", () => {
-  const card = { width: 320, height: 160 };
-  const covers = (
-    place: { left: number; top: number },
-    box: { left: number; top: number; width: number; height: number },
-  ) =>
-    place.left < box.left + box.width &&
-    box.left < place.left + card.width &&
-    place.top < box.top + box.height &&
-    box.top < place.top + card.height;
+  const card = { width: 320, height: 176 };
+  const right = (width: number) => ({ left: width - 60, top: 8, width: 48, height: 28 });
+  const newChat = (width: number, left: number) => {
+    const room = Math.min(width - left - 24, 928);
+    const start = left + (width - left - room) / 2;
+    return {
+      target: { left: start, top: 342, width: room, height: 164 },
+      keepFree: [{ left: start, top: 255, width: room, height: 42 }],
+    };
+  };
+  const panel = (width: number, height: number, left: number) => ({
+    target: { left: left + 80, top: 80, width: 28, height: 28 },
+    keepFree: [
+      { left, top: 180, width: width - left, height: 60 },
+      { left: Math.min(268, left), top: height - 160, width: Math.max(1, left - 280), height: 112 },
+    ],
+  });
 
   it.each([
-    ["composer", { left: 400, top: 700, width: 700, height: 120 }],
-    ["composer of a phone", { left: 0, top: 640, width: 390, height: 140 }, 390, 800],
-    ["button at the top right", { left: 1300, top: 8, width: 60, height: 24 }],
-    ["button at the top of a phone", { left: 340, top: 8, width: 40, height: 40 }, 390, 800],
-  ])("stays off the %s", (_name, target, width = 1440, height = 900) => {
-    const place = placeCard(card, { width, height }, target, []);
-    expect(covers(place, target)).toBe(false);
-    expect(place.left).toBeGreaterThanOrEqual(0);
-    expect(place.left + card.width).toBeLessThanOrEqual(width);
-    expect(place.top + card.height).toBeLessThanOrEqual(height);
+    [390, 800, 0, 0],
+    [778, 900, 220, 330],
+    [1024, 768, 255, 675],
+    [1280, 800, 255, 800],
+    [1920, 1080, 255, 1410],
+  ])("covers nothing it is about at %i", (width, height, side, split) => {
+    const composer = { left: side + 12, top: height - 160, width: width - side - 24, height: 112 };
+    const menu = { left: width - 230, top: 40, width: 220, height: 260 };
+    for (const { target, keepFree } of [
+      newChat(width, side),
+      panel(width, height, split),
+      { target: right(width), keepFree: [composer] },
+      { target: right(width), keepFree: [composer, menu] },
+      { target: null, keepFree: [composer] },
+    ]) {
+      const place = placeCard(card, { width, height }, target, keepFree);
+      expect(place).not.toBeNull();
+      const { left, top } = place!;
+      expect(Math.min(left, top)).toBeGreaterThanOrEqual(0);
+      expect(left + card.width).toBeLessThanOrEqual(width);
+      expect(top + card.height).toBeLessThanOrEqual(height);
+      for (const box of target === null ? keepFree : [target, ...keepFree]) {
+        const isBeside =
+          left >= box.left + box.width ||
+          box.left >= left + card.width ||
+          top >= box.top + box.height ||
+          box.top >= top + card.height;
+        expect(isBeside, JSON.stringify({ place, box })).toBe(true);
+      }
+    }
   });
 
-  it("moves off a menu that opens under the control", () => {
-    const target = { left: 1300, top: 8, width: 60, height: 24 };
-    const menu = { left: 1160, top: 36, width: 200, height: 300 };
-    // The card is measured where it stands, so it brings its present place along.
-    const shown = { left: 1108, top: 44, ...card };
-    const place = placeCard(shown, { width: 1440, height: 900 }, target, [menu]);
-    expect(covers(place, target) || covers(place, menu)).toBe(false);
-  });
-
-  it("leaves a menu free even where only the composer is left", () => {
-    const target = { left: 153, top: 74, width: 28, height: 28 };
-    const menu = { left: 153, top: 106, width: 160, height: 36 };
-    const composer = { left: 0, top: 640, width: 390, height: 150 };
-    const place = placeCard(card, { width: 390, height: 800 }, target, [menu], [composer]);
-    expect(covers(place, target) || covers(place, menu)).toBe(false);
+  it("finds no place where the message box leaves no room", () => {
+    const composer = { left: 0, top: 150, width: 390, height: 200 };
+    expect(placeCard(card, { width: 390, height: 400 }, composer, [])).toBeNull();
   });
 });

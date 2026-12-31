@@ -23,9 +23,11 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForAtomValue } from "../../state/waitForAtomValue";
 import { groupWelcomeAgents } from "../../onboarding/welcomePage.logic";
 import { tourSteps } from "./tour.logic";
+import { askForNewProject } from "../newProject/newProjectStore";
 import { toastManager } from "../ui/toast";
 import {
   chatsOf,
+  closeTour,
   markTourOffered,
   openTour,
   rememberTourDraft,
@@ -94,6 +96,13 @@ export function useSampleTour() {
     return opened?.draftId ?? null;
   };
   const askAgent = (tour: Tour) => openMessage(tour, FIX, gt`Find and fix the failing test`);
+
+  /** Opens a new chat with the field for the name of a new project. */
+  const openOwnProject = async (tour: Tour) => {
+    const opened = await openThread(scopeProjectRef(tour.environmentId, tour.projectId));
+    closeTour();
+    askForNewProject(opened?.draftId ?? null);
+  };
 
   /** Makes the sample. Returns it, or the reason in words. */
   const make = async (
@@ -209,5 +218,5 @@ export function useSampleTour() {
     return true;
   };
 
-  return { openMessage, make, begin, start, playExample, removeSample };
+  return { openMessage, openOwnProject, make, begin, start, playExample, removeSample };
 }
