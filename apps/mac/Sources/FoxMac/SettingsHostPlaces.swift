@@ -662,6 +662,11 @@ extension Settings {
     }
     scope.toggle("newWorktreesStartFromOrigin", "Start from remote",
       "Uses the latest commit of the base branch’s tracked remote branch, or your local branch if that is missing.", default: true)
+    host.fold("Advanced", id: "Submodules", targets: ["Submodules"]) {
+      scope.choice("worktreeSubmodules", "Submodules", "What a new folder copy loads of the Git submodules.",
+        choices: [("As the project sets it", .null), ("All, also nested", .string("recursive")),
+          ("Only the first level", .string("top-level")), ("None", .string("none"))], default: .null, width: 208)
+    }
     rows.section("Branches")
     let mode = scope.values("branchNamingMode", default: .string("static"))
     scope.choice("branchNamingMode", "Branch names",
@@ -792,6 +797,7 @@ extension Settings {
     ], status: mixed ? "Mixed" : reason)
     scope.toggle("keepAwakeWhileAgentsWork", "Keep awake while agents work",
       "Closing a laptop lid still puts the computer to sleep.", default: true)
+    idleWorkRows(host)
     rows.section("Artifacts and logs")
     let cleanup = CleanupRules(host)
     cleanup.days("browserArtifactsAfterDays", "Delete old browser pictures",
@@ -843,12 +849,12 @@ extension Settings {
     rows.item("Current use", processes.isEmpty ? "No samples yet. Processes appear once the server collects resource data."
       : "\(percent(processes.reduce(0) { $0 + ($1["avgCpuPercent"]?.number ?? 0) })) CPU, \(memory(processes.reduce(0) { $0 + ($1["currentRssBytes"]?.number ?? 0) })) memory",
       details: ["\(Int(answer?["retainedSampleCount"]?.number ?? 0)) samples in the last 5 minutes"])
-    guard !processes.isEmpty else { return }
-    rows.section("Processes")
+    if !processes.isEmpty { rows.section("Processes") }
     for process in processes.prefix(12) {
       rows.item(process["name"]?.string ?? "Process",
         "\(percent(process["avgCpuPercent"]?.number ?? 0)) CPU on average, \(memory(process["currentRssBytes"]?.number ?? 0)) memory")
     }
+    measurementRows(host)
   }
 
   // MARK: Labs

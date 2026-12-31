@@ -127,18 +127,12 @@ extension Settings {
       host.toggle("Update agent programs by themselves",
         "Install newer provider CLIs when no agent is working. Pinned or manually installed CLIs are left alone.",
         on: updates, enabled: editable) { host.patch(["autoUpdateProviders": .bool($0)]) }
-      let activity = host.settings["backgroundActivity"]?.fields ?? [:]
-      let override = activity["overrides"]?["providerHealthRefreshInterval"]?.number
-      let profile = activity["profile"]?.string == "custom" ? activity["baseProfile"]?.string : activity["profile"]?.string
-      let usual: Double = switch profile { case "performance": 60_000; case "battery-saver": 900_000; default: 300_000 }
+      let work = IdleWork(host.settings["backgroundActivity"])
       rows.item("Check agents every",
         "Refresh provider status, versions, and models in the background, in seconds. Set to 0 to disable.",
-        controls: [host.number("Health check interval in seconds", value: Int((override ?? usual) / 1000), range: 0...86_400,
+        controls: [host.number("Health check interval in seconds", value: work["providerHealthRefreshInterval"].number.map { Int($0 / 1000) }, range: 0...86_400,
           enabled: scope.reason("backgroundActivity") == nil) { seconds in
-          var overrides = activity["overrides"]?.fields ?? [:]
-          overrides["providerHealthRefreshInterval"] = .number(Double(seconds) * 1000)
-          host.patch(["backgroundActivity": .object(["schemaVersion": .number(1), "profile": .string("custom"),
-            "baseProfile": .string(profile ?? "balanced"), "overrides": .object(overrides)])])
+          host.patch(["backgroundActivity": work.setting("providerHealthRefreshInterval", .number(Double(seconds) * 1000))])
         }])
       scope.choice("idleCompaction", "Shorten long idle chats",
         "When to compact an idle Claude chat over 200,000 tokens.",

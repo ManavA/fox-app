@@ -37561,7 +37561,371 @@
       "ko": {"stringUnit": {"state": "translated", "value": "백그라운드 {count}개"}},
       "sv": {"stringUnit": {"state": "translated", "value": "{count} i bakgrunden"}},
       "es": {"stringUnit": {"state": "translated", "value": "{count} en segundo plano"}}
-    } }
+    } },
+    "Look for new commits every": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nach neuen Commits suchen alle" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Buscar commits nuevos cada" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Chercher de nouveaux commits toutes les" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "新しいコミットを確認する間隔" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "새 커밋 확인 간격" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Szukaj nowych commitów co" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Procurar novos commits a cada" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Проверять новые коммиты каждые" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Sök nya commits var" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "检查新提交的间隔" } }
+      }
+    },
+    "In seconds. 0 turns it off.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "In Sekunden. 0 schaltet es aus." } },
+        "es": { "stringUnit": { "state": "translated", "value": "En segundos. 0 lo desactiva." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "En secondes. 0 désactive." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "秒単位。0でオフになります。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "초 단위입니다. 0이면 꺼집니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "W sekundach. 0 wyłącza." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Em segundos. 0 desativa." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "В секундах. 0 отключает." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "I sekunder. 0 stänger av." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "以秒为单位。0 表示关闭。" } }
+      }
+    },
+    "Check power every": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Stromversorgung prüfen alle" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Comprobar la energía cada" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Vérifier l’alimentation toutes les" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "電源を確認する間隔" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "전원 확인 간격" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Sprawdzaj zasilanie co" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Verificar a energia a cada" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Проверять питание каждые" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Kontrollera strömmen var" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "检查电源的间隔" } }
+      }
+    },
+    "Check power every, without a client": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Stromversorgung prüfen alle, ohne Gerät" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Comprobar la energía cada, sin dispositivo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Vérifier l’alimentation toutes les, sans appareil" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "電源を確認する間隔（接続なし）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "전원 확인 간격(기기 없음)" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Sprawdzaj zasilanie co, bez urządzenia" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Verificar a energia a cada, sem aparelho" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Проверять питание каждые, без устройства" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Kontrollera strömmen var, utan enhet" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "检查电源的间隔（无设备连接）" } }
+      }
+    },
+    "In seconds, while a device is connected.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "In Sekunden, solange ein Gerät verbunden ist." } },
+        "es": { "stringUnit": { "state": "translated", "value": "En segundos, con un dispositivo conectado." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "En secondes, quand un appareil est connecté." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "秒単位。デバイスの接続中。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "초 단위. 기기가 연결된 동안." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "W sekundach, gdy urządzenie jest połączone." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Em segundos, com um aparelho conectado." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "В секундах, пока устройство подключено." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "I sekunder, när en enhet är ansluten." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "以秒为单位，有设备连接时。" } }
+      }
+    },
+    "In seconds, while no device is connected.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "In Sekunden, solange kein Gerät verbunden ist." } },
+        "es": { "stringUnit": { "state": "translated", "value": "En segundos, sin dispositivos conectados." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "En secondes, quand aucun appareil n’est connecté." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "秒単位。デバイスの未接続時。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "초 단위. 연결된 기기가 없는 동안." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "W sekundach, gdy nic nie jest połączone." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Em segundos, sem aparelhos conectados." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "В секундах, пока устройств нет." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "I sekunder, när ingen enhet är ansluten." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "以秒为单位，无设备连接时。" } }
+      }
+    },
+    "Pause while this computer is locked": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Pausieren, wenn dieser Computer gesperrt ist" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Pausar si este equipo está bloqueado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Suspendre quand cet ordinateur est verrouillé" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このコンピュータのロック中は一時停止" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터가 잠기면 일시 정지" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wstrzymaj, gdy ten komputer jest zablokowany" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pausar com este computador bloqueado" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Приостанавливать, когда компьютер заблокирован" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Pausa när datorn är låst" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "此电脑锁定时暂停" } }
+      }
+    },
+    "Pause to save power": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Zum Stromsparen pausieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Pausar para ahorrar energía" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Suspendre pour économiser l’énergie" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "節電のため一時停止" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "절전을 위해 일시 정지" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wstrzymaj, by oszczędzać energię" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pausar para poupar energia" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Приостанавливать для экономии энергии" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Pausa för att spara ström" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "为省电而暂停" } }
+      }
+    },
+    "While this computer is in Low Power Mode.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Solange dieser Computer im Stromsparmodus ist." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Con este equipo en modo de bajo consumo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Quand cet ordinateur est en mode économie d’énergie." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このコンピュータが低電力モードの間。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터가 저전력 모드인 동안." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Gdy ten komputer jest w trybie niskiego zużycia." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Com este computador no modo de pouca energia." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Пока компьютер в режиме энергосбережения." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "När datorn är i lågenergiläge." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "此电脑处于低电量模式时。" } }
+      }
+    },
+    "Pause while your device saves power": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Pausieren, wenn dein Gerät Strom spart" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Pausar si tu dispositivo ahorra energía" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Suspendre quand votre appareil économise l’énergie" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "デバイスの節電中は一時停止" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "기기가 절전 중이면 일시 정지" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wstrzymaj, gdy urządzenie oszczędza energię" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pausar quando seu aparelho poupa energia" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Приостанавливать, когда устройство экономит энергию" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Pausa när din enhet sparar ström" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "你的设备省电时暂停" } }
+      }
+    },
+    "While the device you use Fox on is in Low Power Mode.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Solange das Gerät, auf dem du Fox nutzt, im Stromsparmodus ist." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Con el dispositivo donde usas Fox en modo de bajo consumo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Quand l’appareil où vous utilisez Fox est en mode économie d’énergie." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Foxを使っているデバイスが低電力モードの間。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox를 쓰는 기기가 저전력 모드인 동안." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Gdy urządzenie z Foxem jest w trybie niskiego zużycia." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Com o aparelho em que você usa o Fox no modo de pouca energia." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Пока устройство с Fox в режиме энергосбережения." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "När enheten du använder Fox på är i lågenergiläge." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "你使用 Fox 的设备处于低电量模式时。" } }
+      }
+    },
+    "Pause on battery": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Im Akkubetrieb pausieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Pausar con batería" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Suspendre sur batterie" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "バッテリー使用中は一時停止" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "배터리 사용 중 일시 정지" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wstrzymaj na baterii" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Pausar na bateria" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Приостанавливать при работе от батареи" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Pausa vid batteridrift" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "使用电池时暂停" } }
+      }
+    },
+    "While this computer or your device runs on battery.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Solange dieser Computer oder dein Gerät mit Akku läuft." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Con este equipo o tu dispositivo con batería." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Quand cet ordinateur ou votre appareil est sur batterie." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このコンピュータまたはデバイスがバッテリーで動作中。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터나 기기가 배터리로 작동하는 동안." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Gdy ten komputer lub urządzenie działa na baterii." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Com este computador ou seu aparelho na bateria." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Пока компьютер или устройство работает от батареи." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "När datorn eller din enhet går på batteri." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "此电脑或你的设备使用电池时。" } }
+      }
+    },
+    "Tools that no longer ask": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Werkzeuge, die nicht mehr fragen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Herramientas que ya no preguntan" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Outils qui ne demandent plus" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "確認しなくなったツール" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "더 이상 묻지 않는 도구" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Narzędzia, które już nie pytają" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ferramentas que não perguntam mais" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Инструменты, которые больше не спрашивают" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Verktyg som inte längre frågar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "不再询问的工具" } }
+      }
+    },
+    "Revoke all": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Alle widerrufen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Revocar todo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Tout révoquer" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべて取り消す" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모두 취소" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Cofnij wszystkie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Revogar tudo" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отозвать все" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Återkalla alla" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "全部撤销" } }
+      }
+    },
+    "Off for agents in Fox.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Für Agenten in Fox aus." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Desactivado para los agentes en Fox." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Désactivé pour les agents dans Fox." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Foxのエージェントではオフ。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox의 에이전트에서는 꺼짐." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wyłączone dla agentów w Foxie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Desativado para agentes no Fox." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отключено для агентов в Fox." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Av för agenter i Fox." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "已对 Fox 中的智能体关闭。" } }
+      }
+    },
+    "Address for traces": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Adresse für Traces" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dirección para trazas" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Adresse des traces" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "トレースの送信先" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "트레이스 주소" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Adres dla śladów" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Endereço dos rastros" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Адрес для трассировок" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Adress för spårning" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "跟踪数据地址" } }
+      }
+    },
+    "Address for metrics": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Adresse für Metriken" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dirección para métricas" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Adresse des métriques" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "メトリクスの送信先" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "메트릭 주소" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Adres dla metryk" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Endereço das métricas" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Адрес для метрик" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Adress för mätvärden" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "指标地址" } }
+      }
+    },
+    "Address for logs": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Adresse für Protokolle" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dirección para registros" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Adresse des journaux" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ログの送信先" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "로그 주소" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Adres dla dzienników" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Endereço dos logs" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Адрес для журналов" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Adress för loggar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "日志地址" } }
+      }
+    },
+    "OpenTelemetry. Empty sends nothing.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Leer sendet nichts." } },
+        "es": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Vacío no envía nada." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Vide : rien n’est envoyé." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "OpenTelemetry。空なら何も送信しません。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. 비우면 아무것도 보내지 않습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Puste nic nie wysyła." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Vazio não envia nada." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Пусто: ничего не отправляется." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "OpenTelemetry. Tomt skickar inget." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "OpenTelemetry。留空则不发送。" } }
+      }
+    },
+    "Set when Fox started.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Beim Start von Fox gesetzt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Fijado al iniciar Fox." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Défini au démarrage de Fox." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Foxの起動時に設定済み。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox 시작 시 설정됨." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ustawione przy starcie Foxa." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Definido ao iniciar o Fox." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Задано при запуске Fox." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Satt när Fox startade." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在 Fox 启动时设定。" } }
+      }
+    },
+    "Submodules": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Submodule" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Submódulos" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Sous-modules" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "サブモジュール" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "서브모듈" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Podmoduły" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Submódulos" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подмодули" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Undermoduler" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "子模块" } }
+      }
+    },
+    "What a new folder copy loads of the Git submodules.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Was eine neue Ordnerkopie von den Git-Submodulen lädt." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Qué submódulos de Git carga una copia nueva." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Les sous-modules Git chargés par une nouvelle copie." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "新しいフォルダコピーが読み込むGitサブモジュール。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "새 폴더 복사본이 불러올 Git 서브모듈." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Które podmoduły Git pobiera nowa kopia folderu." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Quais submódulos Git uma nova cópia carrega." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Какие подмодули Git загружает новая копия папки." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Vilka Git-undermoduler en ny mappkopia hämtar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "新文件夹副本加载哪些 Git 子模块。" } }
+      }
+    },
+    "As the project sets it": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Wie im Projekt festgelegt" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Según el proyecto" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Selon le projet" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "プロジェクトの設定に従う" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "프로젝트 설정대로" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Według projektu" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Conforme o projeto" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Как задано в проекте" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Som projektet anger" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "按项目设置" } }
+      }
+    },
+    "All, also nested": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Alle, auch verschachtelte" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Todos, también anidados" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Tous, même imbriqués" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべて（入れ子も含む）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모두(중첩 포함)" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wszystkie, też zagnieżdżone" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Todos, também aninhados" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Все, включая вложенные" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Alla, även nästlade" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "全部，包括嵌套" } }
+      }
+    },
+    "Only the first level": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nur die erste Ebene" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Solo el primer nivel" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Premier niveau seulement" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "最初の階層のみ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "첫 단계만" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tylko pierwszy poziom" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Só o primeiro nível" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Только первый уровень" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bara första nivån" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "仅第一层" } }
+      }
+    }
   },
   "version": "1.0"
 }

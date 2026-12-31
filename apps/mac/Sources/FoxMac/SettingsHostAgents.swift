@@ -307,11 +307,21 @@ extension Settings {
           host.patch(["mcpServers": .object([name: .object(["enabled": .bool(true), "transport": transport])])])
         })
       }
+      let off = host.settings["disabledAgentMcpServers"]?.elements ?? []
+      let isOff = off.contains(.string(name))
+      if isOff {
+        controls.append(host.button("Turn on", for: name, enabled: host.can()) {
+          host.patch(host.config["environment"]?["capabilities"]?["agentMcpServerUpdates"]?.bool == true
+            ? ["setAgentMcpServerOff": .object(["name": .string(name), "off": .bool(false)])]
+            : ["disabledAgentMcpServers": .array(off.filter { $0 != .string(name) })])
+        })
+      }
       rows.item(name, origins.compactMap { $0["agent"]?.string }.joined(separator: ", "), controls: controls,
-        status: already ? "Already in Fox." : unsupported ? "Uses SSE, which Fox doesn't support." : nil)
+        status: isOff ? "Off for agents in Fox." : already ? "Already in Fox." : unsupported ? "Uses SSE, which Fox doesn't support." : nil)
     }
     rows.section("FoxDB")
     rows.item("Shared with the FoxDB on this computer")
+    toolApprovalRows(host)
   }
 
   private func editTool(_ host: HostPage) {

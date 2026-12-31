@@ -68,7 +68,7 @@ struct SettingsPagesPictures {
         for page in Settings.pages where wanted?.contains(page.route) != false {
           await fixture.open(page)
           if environment["FOX_SETTINGS_OPEN"] == "1" {
-            for title in ["Advanced", "larger", "Recent decisions"] { settings.hostState.open.insert(page.rawValue + "|" + title) }
+            for title in ["Advanced", "larger", "Recent decisions", "Submodules"] { settings.hostState.open.insert(page.rawValue + "|" + title) }
             settings.redrawHostPage()
           }
           let scroll = settings.shortcutsScroll ?? settings.subviews.compactMap { $0 as? SettingsRows }.first
