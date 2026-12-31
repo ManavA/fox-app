@@ -4,6 +4,7 @@ import {
   type NewerDatabase,
   parseDatabaseUse,
   parseNewerDatabase,
+  withoutNewerDatabase,
 } from "@t3tools/shared/databaseUse";
 import {
   DatabaseSwitchError,
@@ -251,7 +252,7 @@ export function buildStartupRecoveryHtml(input: {
   const offer = input.retrying
     ? { text: m(msg("Trying again…")), action: "" }
     : describeOffer(input.offer);
-  const output = input.failure.output.trim();
+  const output = withoutNewerDatabase(input.failure.output).trim();
   const version = input.appVersion;
   const footer =
     input.failure.kind === "incompatible-database"
@@ -514,7 +515,7 @@ export const listen: (
         const failure = yield* Ref.get(failureRef);
         if (Option.isNone(failure)) return;
         yield* electronShell.copyText(
-          `Fox ${environment.appVersion} (${environment.platform} ${environment.processArch}) could not start.\n${failure.value.reason}\n\n${failure.value.output}`,
+          `Fox ${environment.appVersion} (${environment.platform} ${environment.processArch}) could not start.\n${failure.value.reason}\n\n${withoutNewerDatabase(failure.value.output)}`,
         );
         return;
       }

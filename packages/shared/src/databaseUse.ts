@@ -114,6 +114,13 @@ export function parseNewerDatabase(output: string): NewerDatabase | undefined {
   );
 }
 
+/** The output that a person reads, without the line for the apps. */
+export const withoutNewerDatabase = (output: string) =>
+  output
+    .split("\n")
+    .filter((line) => !line.startsWith(NEWER_LINE))
+    .join("\n");
+
 const stepDetails = ({
   databaseHead,
   databaseStep,

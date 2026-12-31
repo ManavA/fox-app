@@ -5,6 +5,7 @@ import {
   formatNewerDatabase,
   parseDatabaseUse,
   parseNewerDatabase,
+  withoutNewerDatabase,
   withGoodStart,
   withUpgradeStarted,
 } from "./databaseUse.ts";
@@ -35,10 +36,7 @@ it.each([
 });
 
 it("remembers the other apps and the head from before the update", () => {
-  const older = withGoodStart(
-    parseDatabaseUse(undefined),
-    start("0.1.18", "/Volumes/A/Fox.app", 185),
-  );
+  const older = withGoodStart(parseDatabaseUse(undefined), start("0.1.18", "/old/Fox.app", 185));
   // The second start of the update resumes where the first was cut off.
   const cutOff = withUpgradeStarted(older, upgrade("2.0.0-beta.6", 185));
   const resumed = withUpgradeStarted(cutOff, upgrade("2.0.0-beta.6", 200));
@@ -48,12 +46,14 @@ it("remembers the other apps and the head from before the update", () => {
   expect(parseDatabaseUse(formatDatabaseUse(again))).toEqual({
     format: 1,
     last: { ...start("2.0.0-beta.6", "/Applications/Fox.app", 215), upgradedFrom: 185 },
-    others: [start("0.1.18", "/Volumes/A/Fox.app", 185)],
+    others: [start("0.1.18", "/old/Fox.app", 185)],
   });
 });
 
 it("finds the server's line in its output", () => {
   const newer = { databaseHead: 204, buildHead: 185, version: "2.0.0-beta.5", app: "/a b/Fox.app" };
-  expect(parseNewerDatabase(`[1] INFO\n${formatNewerDatabase(newer)}\r\n\nERROR\n`)).toEqual(newer);
+  const output = `[1] INFO\n${formatNewerDatabase(newer)}\r\n\nERROR\n`;
+  expect(parseNewerDatabase(output)).toEqual(newer);
+  expect(withoutNewerDatabase(output)).toBe("[1] INFO\n\nERROR\n");
   expect(parseNewerDatabase("ERROR")).toBeUndefined();
 });
