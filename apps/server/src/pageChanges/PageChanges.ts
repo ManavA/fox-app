@@ -15,6 +15,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FiberMap from "effect/FiberMap";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -122,6 +123,8 @@ const make = Effect.gen(function* () {
   const serviceScope = yield* Effect.scope;
   const cameras = yield* Semaphore.make(2);
   const baselines = new Map<ThreadId, Baseline>();
+  const beginning = yield* FiberMap.make<ThreadId>();
+  const beginningRun = new Map<ThreadId, RunId>();
   const comparing = new Map<ThreadId, number>();
   const comparingOne = new Map<ThreadId, Semaphore.Semaphore>();
   const services = yield* Effect.context<
@@ -347,6 +350,29 @@ const make = Effect.gen(function* () {
       Effect.ignore({ log: true }),
       Effect.forkIn(serviceScope),
     );
+  });
+
+  /** One slow repository does not hold up the start of other chats' runs. */
+  const beginAside = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
+    if (beginningRun.get(threadId) === runId) return;
+    beginningRun.set(threadId, runId);
+    yield* FiberMap.run(
+      beginning,
+      threadId,
+      begin(threadId, runId).pipe(
+        Effect.ignore({ log: true }),
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (beginningRun.get(threadId) === runId) beginningRun.delete(threadId);
+          }),
+        ),
+      ),
+    );
+  });
+  const begun = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const fiber = FiberMap.getUnsafe(beginning, threadId);
+    if (Option.isSome(fiber)) yield* Fiber.await(fiber.value);
+    return baselines.get(threadId);
   });
 
   const settle = (baseline: Baseline) =>
@@ -606,7 +632,7 @@ const make = Effect.gen(function* () {
   });
 
   const finish = Effect.fn("PageChanges.finish")(function* (threadId: ThreadId, runId: RunId) {
-    const baseline = baselines.get(threadId);
+    const baseline = yield* begun(threadId);
     if (baseline?.runId !== runId) return;
     const workspace = yield* workspaceOf(threadId);
     if (workspace === null) return;
@@ -624,7 +650,7 @@ const make = Effect.gen(function* () {
   });
 
   const baselineFor = Effect.fn("PageChanges.baselineFor")(function* (threadId: ThreadId) {
-    const baseline = baselines.get(threadId);
+    const baseline = yield* begun(threadId);
     if (baseline !== undefined) return baseline;
     const thread = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
     const workspace = yield* workspaceOf(threadId);
@@ -760,12 +786,15 @@ const make = Effect.gen(function* () {
         if (event.type === "thread.deleted") {
           baselines.delete(event.threadId);
           comparingOne.delete(event.threadId);
-          return store.removeThread(event.threadId).pipe(Effect.ignore({ log: true }));
+          return FiberMap.remove(beginning, event.threadId).pipe(
+            Effect.andThen(store.removeThread(event.threadId)),
+            Effect.ignore({ log: true }),
+          );
         }
         if (event.type !== "run.updated" && event.type !== "run.created") return Effect.void;
         const { id, threadId, status } = event.payload;
         if (status === "preparing" || status === "starting" || status === "running") {
-          return begin(threadId, id).pipe(Effect.ignore({ log: true }));
+          return beginAside(threadId, id);
         }
         if (status === "completed" || status === "interrupted" || status === "failed") {
           return finish(threadId, id).pipe(
