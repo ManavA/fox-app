@@ -217,7 +217,6 @@ struct Preferences: Codable {
   #if !FOX_STORE
     var terminalColors: TerminalColors?
     var importedTerminalLook: GhosttyLook?
-    var terminalPrefixSpace: Bool?
     var terminalLayouts: [String: Layout]?
     var agentModels: [String: String]?
     var agentOptions: [String: [String: [ModelSetting]]]?
@@ -229,7 +228,9 @@ struct Preferences: Codable {
   #endif
   var terminalFont: String?
   var terminalFontSize: Int?
+  var terminalPrefixKey: TerminalPrefixChoice?
   var terminalPrefix: Bool?
+  var terminalPrefixSpace: Bool?
   var optionMeta: Bool?
   var origin = ""
   var favoriteDraftEditor: String?

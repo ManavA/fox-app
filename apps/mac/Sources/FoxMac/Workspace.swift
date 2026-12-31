@@ -368,7 +368,7 @@ final class Workspace: Surface {
       self?.openWorkLibrary(.importing)
     }
   #endif
-  private lazy var emptyScratch = s.button("Chat without a project", "square.dashed") { [weak self] in
+  lazy var emptyScratch = s.button("Chat without a project", "square.dashed") { [weak self] in
     guard let self else { return }
     newChat()
     focused?.startWithoutProject()
@@ -1101,11 +1101,11 @@ final class Workspace: Surface {
           conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
         }
       }
+      if previous.keyboardTerminalPrefix != value.keyboardTerminalPrefix { host.configure(s, value) }
       #if !FOX_STORE
         if previous.terminalColors != value.terminalColors
           || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
-          || previous.terminalPrefix != value.terminalPrefix
-          || previous.terminalPrefixSpace != value.terminalPrefixSpace || previous.optionMeta != value.optionMeta
+          || previous.optionMeta != value.optionMeta
         {
           host.configure(s, value)
         }

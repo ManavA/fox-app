@@ -240,6 +240,30 @@ extension Conversation {
     menu.addItem(withTitle: "Project scripts", action: nil, keyEquivalent: "").submenu = scripts
   }
 
+  func runKeyboardProjectScript(_ id: String) -> Bool {
+    guard workspace?.permissions.contains("terminal:operate") == true,
+      let project = draftProject, let remote = server as? RemoteServer,
+      let script = projectTools?.scripts(project).first(where: { $0.id == id }),
+      let path = draft.newChat?.worktreePath ?? draftProject?.path else { return false }
+    runDraftScript(script, remote: remote, path: path)
+    return true
+  }
+
+  func cycleKeyboardComposerHost() -> Bool {
+    guard let workspace, let owner = workspace.owner else { return false }
+    let home = owner.composerHome ?? owner.root
+    let available = ([home] + home.composerPeers.values.sorted {
+      ($0.destination?.environmentID ?? "") < ($1.destination?.environmentID ?? "")
+    }).filter { $0.workspace.connected && $0.workspace.hasShell
+      && Self.projectOn($0.workspace, matching: draftProject) != nil }
+    guard available.count > 1, let index = available.firstIndex(where: { $0.workspace === workspace }) else {
+      loadDraftMachines()
+      return false
+    }
+    moveComposer(to: available[(index + 1) % available.count].workspace, matching: draftProject)
+    return true
+  }
+
   private func runDraftScript(_ script: ComposerProjectScript, remote: RemoteServer, path: String) {
     guard let workspace, online else { return }
     let size = TerminalSize(cols: 90, rows: 28)

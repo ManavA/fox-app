@@ -733,7 +733,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     submit(delivery: .steer(runID: run))
     return true
   }
-  func submit(queue: Bool = false, delivery: Delivery? = nil) {
+  func submit(queue: Bool = false, delivery: Delivery? = nil, afterSend: (() -> Void)? = nil) {
     if composerRequest.questionActive { composerRequest.advance(); return }
     guard send.isEnabled, !editor.hasMarkedText() else { return }
     if let edit = draft.queueEdit { submitQueueEdit(edit); return }
@@ -800,6 +800,7 @@ final class Conversation: Surface, NSTextViewDelegate {
           draft.visible?.editor.string = ""
           draft.visible?.editor.edits.removeAllActions()
         }
+        afterSend?()
       } catch {
         if let choices {
           let detail = if let path = choices.worktreePath {

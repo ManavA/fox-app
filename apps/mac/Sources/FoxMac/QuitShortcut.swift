@@ -83,7 +83,8 @@ final class QuitShortcutMonitor {
       let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
       guard event.type == .keyDown else { return event }
       guard event.charactersIgnoringModifiers?.lowercased() == "q", modifiers == .command,
-        (NSApp.keyWindow?.firstResponder as? ShortcutButton)?.isRecording != true
+        (NSApp.keyWindow?.firstResponder as? ShortcutButton)?.isRecording != true,
+        (NSApp.keyWindow?.firstResponder as? KeyboardRecorder)?.draft.recording != true
       else {
         if !event.isARepeat {
           gesture = QuitGesture()

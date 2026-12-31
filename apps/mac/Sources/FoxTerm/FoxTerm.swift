@@ -854,6 +854,18 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     if remoteGrid && gridSize != terminalSize { item("Use My Size", #selector(useMySize(_:))) }
     return menu
   }
+  package func writeMessage(_ text: String, submit: Bool) {
+    guard !text.isEmpty else { return }
+    send(engine.access { $0.paste(text) })
+    if submit { send(Data([13])) }
+  }
+
+  package func scrollToLatest() {
+    viewport.offset = 0
+    _ = engine.access { $0.scroll(Int(Int32.max)) }
+    invalidate()
+  }
+
   @objc public func previousCommand() { jumpCommand(-1) }
   @objc public func nextCommand() { jumpCommand(1) }
 

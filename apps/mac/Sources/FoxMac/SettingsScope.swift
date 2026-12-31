@@ -23,7 +23,7 @@ extension Settings {
   #endif
 
   func configureSettingsScope() {
-    var scopePages: [Page] = [.voice, .agents, .keyboard]
+    var scopePages: [Page] = [.voice, .agents]
     #if !FOX_STORE
       scopePages += [.threads, .sourceControl, .worktrees, .tools, .learning, .permissions]
     #endif

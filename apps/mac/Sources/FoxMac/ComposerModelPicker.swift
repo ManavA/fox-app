@@ -10,6 +10,9 @@ import SwiftUI
   let saveFavorites: (Set<String>) -> Void
   let permissionNames: [String]
   let changePermission: (String) -> Void
+  let customJumpKeys: [Int: String]?
+  let shortcut: (NSEvent) -> String?
+  @State private var shortcutMonitor: Any?
   @State var favorites: Set<String>
   @State var permission: String
   @State var selection: FoxModel?
@@ -85,7 +88,19 @@ import SwiftUI
     .clipShape(shape)
     .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
     .shadow(color: .black.opacity(0.24), radius: 10, y: 6)
-    .onAppear { searchFocused = true }
+    .onAppear {
+      searchFocused = true
+      if shortcutMonitor == nil {
+        shortcutMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+          guard let command = shortcut(event), performShortcut(command) else { return event }
+          return nil
+        }
+      }
+    }
+    .onDisappear {
+      if let shortcutMonitor { NSEvent.removeMonitor(shortcutMonitor) }
+      shortcutMonitor = nil
+    }
   }
 
   private var columns: some View {
@@ -160,8 +175,8 @@ import SwiftUI
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(favorites.contains(identifier) ? "Remove favorite" : "Add favorite")
-                if index < 9 {
-                  Text("⌘\(index + 1)").font(.caption2.monospaced())
+                if let mark = jumpLabel(index) {
+                  Text(mark).font(.caption2.monospaced())
                     .foregroundStyle(Color(nsColor: style.muted))
                     .padding(.trailing, 5)
                 }
@@ -225,8 +240,39 @@ import SwiftUI
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(selected ? .isSelected : [])
-    return button.keyboardShortcut(index < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))),
+    return button.keyboardShortcut(customJumpKeys == nil && index < 9 ? KeyboardShortcut(KeyEquivalent(Character(String(index + 1))),
       modifiers: .command) : nil)
+  }
+
+  private func jumpLabel(_ index: Int) -> String? {
+    guard index < 9 else { return nil }
+    if let customJumpKeys { return customJumpKeys[index + 1] }
+    return "⌘\(index + 1)"
+  }
+
+  private func performShortcut(_ command: String) -> Bool {
+    switch command {
+    case "modelPicker.dismissed": return true
+    case "modelPicker.nextProvider", "modelPicker.previousProvider":
+      guard !catalog.isEmpty else { return false }
+      let index = catalog.firstIndex { $0.instanceId == provider?.instanceId } ?? 0
+      let delta = command == "modelPicker.nextProvider" ? 1 : -1
+      providerID = catalog[(index + delta + catalog.count) % catalog.count].instanceId
+      showingFavorites = false
+      query = ""
+      return true
+    default:
+      guard command.hasPrefix("modelPicker.jump."),
+        let position = Int(command.dropFirst("modelPicker.jump.".count)), models.indices.contains(position - 1)
+      else { return false }
+      let (agent, model) = models[position - 1]
+      let next = selection.flatMap { $0.instanceId == agent.instanceId && $0.model == model.slug ? $0 : nil }
+        ?? FoxModel(instanceId: agent.instanceId, model: model.slug)
+      providerID = agent.instanceId
+      selection = next
+      choose(next)
+      return true
+    }
   }
 
   private func isFooterOption(_ option: Provider.Option) -> Bool {

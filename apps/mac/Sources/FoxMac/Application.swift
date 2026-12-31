@@ -325,8 +325,12 @@ import FoxKit
           guard let self, !Task.isCancelled else { return }
           if case .ready(let info) = state { pairedPermissions[peer.environmentID] = info.permissions }
           else { pairedPermissions[peer.environmentID] = nil }
-          if let settings = preferences?.contentView as? Settings, settings.page == .appearance {
-            settings.refreshAppearanceTerminalHosts()
+          if let settings = preferences?.contentView as? Settings {
+            if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
+            if settings.page == .keyboard {
+              settings.loadSharedKeybindings()
+              settings.filterShortcuts()
+            }
           }
         }
       })
@@ -552,6 +556,10 @@ import FoxKit
     if wasConnected != w.connected, let settings = preferences?.contentView as? Settings, settings.page == .appearance {
       settings.refreshAppearanceTerminalHosts()
     }
+    if wasConnected != w.connected, let settings = preferences?.contentView as? Settings, settings.page == .keyboard {
+      settings.loadSharedKeybindings()
+      settings.filterShortcuts()
+    }
     attention.refresh()
     children.forEach(sync)
     for host in w.panes.values { (host.content as? Conversation)?.online = w.connected }
@@ -618,7 +626,7 @@ import FoxKit
     guard workspace.commands.indices.contains(item.tag) else { return }
     let command = workspace.commands[item.tag]
     if let event = NSApp.currentEvent, event.type == .keyDown,
-      workspace.sharedKeybindings?.keybindings.contains(where: {
+      workspace.sharedKeybindings != nil, KeyboardShortcutRows.resolved(workspace.sharedKeybindings).contains(where: {
         workspace.keybindingCommand($0.command) == command.title
       }) == true
     {
@@ -1034,16 +1042,15 @@ import FoxKit
     #endif
     add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
+    let shared = workspace.sharedKeybindings.map { KeyboardShortcutRows.resolved($0) } ?? []
+    let byTitle = Dictionary(grouping: shared) { workspace.keybindingCommand($0.command) }
     return items.map { c in
-      if let config = workspace.sharedKeybindings {
-        let rules = config.keybindings.filter { workspace.keybindingCommand($0.command) == c.title }
-        if !rules.isEmpty {
+      if let rules = byTitle[c.title] {
           let representative = rules.last {
             $0.whenAst?.matches(["isMac": true]) != false
           }?.shortcut.binding
           return Command(c.group, c.title, representative?.key ?? "",
             NSEvent.ModifierFlags(rawValue: representative?.flags ?? 0), c.run)
-        }
       }
       guard let b = workspace.p.shortcuts?[c.title] else { return c }
       return Command(c.group, c.title, b.key, .init(rawValue: b.flags), c.run)

@@ -87,7 +87,17 @@ extension Conversation {
   }
 
   func modelPicker() -> ComposerModelPicker {
-    ComposerModelPicker(catalog: catalog, style: s, choose: { [weak self] model in
+    let jumps: [Int: String]? = workspace?.sharedKeybindings.map { config in
+      var result: [Int: String] = [:]
+      for rule in KeyboardShortcutRows.resolved(config) where rule.command.hasPrefix("modelPicker.jump.") {
+        guard rule.whenAst?.matches(["isMac": true, "isDesktop": true, "modelPickerOpen": true]) != false,
+          let number = Int(rule.command.dropFirst("modelPicker.jump.".count)),
+          let binding = rule.shortcut.binding else { continue }
+        result[number] = KeyboardShortcutRows.marks(rule.shortcut.key, flags: binding.flags).joined()
+      }
+      return result
+    }
+    return ComposerModelPicker(catalog: catalog, style: s, choose: { [weak self] model in
       guard let self else { return }
       if draft.selection != model {
         changeModel(model)
@@ -105,6 +115,16 @@ extension Conversation {
       changePermission: { [weak self] name in
         self?.permission.selectItem(withTitle: name)
         self?.permission.change()
+      }, customJumpKeys: jumps, shortcut: { [weak self] event in
+        guard let self, let popover = modelPopover, popover.isShown,
+          event.window === popover.contentViewController?.view.window else { return nil }
+        let command = workspace?.matchingKeyboardRules(event)
+          .first(where: { $0.command.hasPrefix("modelPicker.") })?.command
+        if command == "modelPicker.toggle" {
+          popover.close()
+          return "modelPicker.dismissed"
+        }
+        return command
       }, favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
       permission: permission.titleOfSelectedItem ?? "Permissions", selection: draft.selection)
   }
