@@ -198,11 +198,11 @@ import { ThreadActivityAnnouncer } from "./ThreadActivityAnnouncer";
 import { useStableHandoffRuns, useIncrementalTimelineRows, useStableRows } from "./useTimelineRows";
 import { useTerminalViewStore } from "../../terminalViewStore";
 import {
-  getClientSettings,
-  subscribeClientSettings,
+  readChatDetail,
+  subscribeChatDetail,
   useChatDetailPreference,
-  useClientSettings,
-} from "../../hooks/useSettings";
+} from "../../chatDetailStore";
+import { useClientSettings } from "../../hooks/useSettings";
 import { useAtomValue } from "@effect/atom-react";
 import { serverEnvironment } from "../../state/server";
 
@@ -574,7 +574,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const terminalView = threadTerminalView || look === "terminal";
   const terminalLook = useClientSettings((settings) => settings.terminalLook) || terminalView;
   const monospaceChat = look === "monospace" || terminalView;
-  const detailPreference = useChatDetailPreference();
+  const detailPreference = useChatDetailPreference(routeThreadKey);
   const terminalSession = look === "terminal";
   const terminalShortcutRoot = useRef<HTMLDivElement>(null);
   const [terminalExpansion, setTerminalExpansion] = useState<string | null>(null);
@@ -1030,7 +1030,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const preserveDetailAnchor = useStableCallback(() => {
     if (
       (threadTerminalView && !terminalSession) ||
-      getClientSettings().chatDetail === detailPreference.detail
+      readChatDetail(routeThreadKey) === detailPreference.detail
     )
       return;
     const list = listRef.current;
@@ -1057,7 +1057,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- capture the visible row before a shared preference update changes list geometry
-  useLayoutEffect(() => subscribeClientSettings(preserveDetailAnchor), [preserveDetailAnchor]);
+  useLayoutEffect(() => subscribeChatDetail(preserveDetailAnchor), [preserveDetailAnchor]);
   // Another thread, a sent message or a citation jump owns the position from then on.
   if (
     heldRowTarget &&

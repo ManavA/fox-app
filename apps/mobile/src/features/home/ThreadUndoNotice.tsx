@@ -2,7 +2,8 @@ import { useAndroidFloatingTabs } from "../settings/appearance/AppearancePrefere
 import { type ReactNode, use, useRef, useState } from "react";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { Platform, View } from "react-native";
-import { part, plural, useGT } from "gt-react-native";
+import { part, plural, useGT, useMessages } from "gt-react-native";
+import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Toast } from "../../components/ui/Toast";
 import {
@@ -67,6 +68,7 @@ export function ThreadUndoNotice(props: {
   // Kept while the undo notice stands in for the pill; cleared once the slot is empty.
   const pillHeight = useRef<number | null>(null);
   if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
+  const m = useMessages();
   if (!props.visible) return null;
   const hasSelectionBar = props.selectionBar !== undefined && props.selectionBar !== null;
   const foldedResting =
@@ -134,11 +136,13 @@ export function ThreadUndoNotice(props: {
                   other: part`Unpinned ${{ count: noticeCount }} chats`,
                 },
               )}`
-        : notice.action === "Settled"
-          ? gt`Chat is done`
-          : notice.action === "Snoozed"
-            ? gt`Snoozed chat`
-            : gt`Unpinned chat`;
+        : notice.name
+          ? m(ThreadUndo.describeThreadUndo(notice.action, notice.name))
+          : notice.action === "Settled"
+            ? gt`Chat is done`
+            : notice.action === "Snoozed"
+              ? gt`Snoozed chat`
+              : gt`Unpinned chat`;
   return (
     <View
       key={hasSelectionBar ? "selection-bar" : instance.key}

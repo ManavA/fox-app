@@ -51,6 +51,26 @@ describe("projectThreadAwarenessV2", () => {
   });
 
   it.each([
+    ["command", "command"],
+    ["file-change", "file-change"],
+    ["user_input", "question"],
+  ] as const)("says that a %s request asks for %s, without its text", (kind, asks) => {
+    const state = projectThreadAwarenessV2({
+      environmentId: "env" as EnvironmentId,
+      project,
+      thread: v2Thread({
+        pendingRuntimeRequest: {
+          id: RuntimeRequestId.make("request"),
+          kind,
+          summary: "cat ~/notes",
+        } as unknown as NonNullable<OrchestrationV2ThreadShell["pendingRuntimeRequest"]>,
+      }),
+    });
+    expect(state?.asks).toBe(asks);
+    expect(JSON.stringify(state)).not.toContain("notes");
+  });
+
+  it.each([
     ["holds a wake run", true, [{ taskId: "watch", kind: "monitor" as const }], "running"],
     [
       "completes a run the user started",

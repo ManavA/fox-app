@@ -1,3 +1,4 @@
+import { approvalRequestLabel, questionRequestLabel } from "./requestLabel.ts";
 import { visibleWorkBlockSteps } from "./workBlocks.ts";
 import {
   commandApprovalLabel,
@@ -792,9 +793,9 @@ function itemSummary(
     case "web_search":
       return resolve(msg("Searched the web"));
     case "approval_request":
-      return resolve(msg("Approval requested"));
+      return approvalRequestLabel(item, resolve);
     case "user_input_request":
-      return resolve(msg("Input requested"));
+      return questionRequestLabel(item, resolve);
     case "checkpoint":
       return resolve(msg("Checkpoint captured"));
     case "run_interrupt_request":
@@ -859,6 +860,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "approval_request":
       return item.prompt ?? null;
     case "user_input_request":
+      // The label already quotes a single question.
+      if (item.questions.length === 1 && !item.title?.trim()) return null;
       return item.questions.map((question) => question.question).join(" · ") || null;
     case "checkpoint": {
       const count = item.filesTotal?.count ?? item.files.length;

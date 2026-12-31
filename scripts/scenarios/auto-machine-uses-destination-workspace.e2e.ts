@@ -34,11 +34,12 @@ test(
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
       await app.open("/settings/connections");
-      await screen.getByRole("button", "Add environment").tap();
+      await screen.getByRole("button", "Add a computer").tap();
+      await screen.getByRole("menuitem", "With an address or SSH").tap();
       const dialog = screen.getByRole("dialog");
       await dialog.getByPlaceholder("backend.example.com").fill(host);
       await dialog.getByPlaceholder("PAIRCODE").fill(token);
-      await dialog.getByRole("button", "Add environment").tap();
+      await dialog.getByRole("button", "Add computer").tap();
 
       await screen.getByRole("switch", "Automatically balance load").tap();
       await screen.getByRole("button", /^Load balancing/).tap();

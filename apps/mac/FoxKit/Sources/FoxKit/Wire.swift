@@ -130,6 +130,7 @@ struct WireLineage: Codable, Sendable {
 
 struct WirePending: Codable, Sendable {
   let id: String
+  let kind: String?
   let summary: String?
 }
 

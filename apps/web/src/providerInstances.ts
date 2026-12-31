@@ -1,4 +1,5 @@
 import * as Function from "effect/Function";
+import { type M, msg } from "gt-react";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -285,4 +286,16 @@ export function resolveProjectDefaultProviderModelSelection(
     ) ?? resolveSelectableProviderInstanceEntry(entries, undefined);
   const model = entry ? getDefaultProviderInstanceModel(providers, entry.instanceId) : undefined;
   return entry && model ? { instanceId: entry.instanceId, model } : null;
+}
+
+/** An unavailable provider is also stored as not enabled, so being unavailable is read first. */
+export function describeUnusableProvider(
+  entry: Pick<ProviderInstanceEntry, "displayName" | "isAvailable" | "snapshot">,
+  m: M,
+): string {
+  if (entry.isAvailable) return m(msg`${{ name: entry.displayName }} is turned off`);
+  const reason = entry.snapshot.unavailableReason?.split(/\r?\n/, 1)[0]?.trim();
+  return reason
+    ? m(msg`${{ name: entry.displayName }} is unavailable: ${{ reason }}`)
+    : m(msg`${{ name: entry.displayName }} is unavailable`);
 }

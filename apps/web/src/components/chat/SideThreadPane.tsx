@@ -1,3 +1,4 @@
+import { showCommandFailure } from "../../lib/commandFailure";
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -320,14 +321,12 @@ export default function SideThreadPane(props: {
           })
         : await interruptTurn({ environmentId: parentRef.environmentId, input: stopTarget.input });
     setStopping(false);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      toastManager.add({
-        type: "error",
-        title:
-          stopTarget.kind === "workflow"
-            ? gt`Could not stop workflow`
-            : gt`Could not stop subagent`,
-      });
+    if (result._tag === "Failure") {
+      showCommandFailure(
+        result,
+        stopTarget.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
+        m,
+      );
     }
   };
 

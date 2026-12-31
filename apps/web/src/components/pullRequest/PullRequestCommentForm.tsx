@@ -1,3 +1,4 @@
+import { showPullRequestFailure } from "./pullRequestFailure";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { canPerformPullRequestAction } from "@t3tools/client-runtime/pull-request-actions";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -15,7 +16,6 @@ import {
 import { pullRequestEnvironment } from "~/state/pullRequests";
 
 import { Button } from "../ui/button";
-import { toastManager } from "../ui/toast";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { trimCommentBody } from "./pullRequestDetail.logic";
 import {
@@ -107,10 +107,8 @@ export function PullRequestCommentForm({
     });
     if (result._tag === "Failure") {
       setSubmitting(null);
-      toastManager.add({
-        type: "error",
-        title: (await getMessages())(msg("Could not post the comment")),
-      });
+      const m = await getMessages();
+      showPullRequestFailure(result, m(msg("Could not post the comment")), m);
       return;
     }
     clearCommentBody(reviewKey, text);

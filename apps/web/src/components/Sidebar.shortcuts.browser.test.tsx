@@ -520,3 +520,45 @@ it("switches between agents by state and project folders from the View menu", as
   await page.getByRole("menuitemradio", { name: "Status" }).click();
   await expect.element(page.getByTestId("sidebar-agents-idle")).toBeVisible();
 });
+
+it("says what was asked, how it ended and why a chat stopped", async () => {
+  const history = agent("Release notes", {}, threadWithHistory("release-notes", 1));
+  const [first] = history.items;
+  const asked = (id: string, ordinal: number, item: object) =>
+    ({
+      ...first,
+      id: TurnItemId.make(id),
+      ordinal,
+      requestId: RuntimeRequestId.make(id),
+      status: "completed",
+      ...item,
+    }) as OrchestrationV2TurnItem;
+  const thread: FakeThread = {
+    ...history,
+    title: "Release notes",
+    items: [
+      ...history.items,
+      asked("change", 10, {
+        type: "approval_request",
+        requestKind: "file-change",
+        decision: "decline",
+        prompt: "src/login.ts",
+      }),
+      asked("question", 11, {
+        type: "user_input_request",
+        questions: [{ id: "q", header: "", question: "Which\n version?", options: [] }],
+      }),
+    ],
+  };
+  const stopped = agent("Search page", {
+    status: "failed",
+    lastError: "Codex exited with code 1\nstack",
+  });
+  using _environment = installFakeEnvironment([thread, stopped]);
+  await page.viewport(1280, 844);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText("Declined file change · src/login.ts").first()).toBeVisible();
+  await expect.element(page.getByText("Asked: Which version?").first()).toBeVisible();
+  await page.getByText("Search page", { exact: true }).first().hover();
+  await expect.element(page.getByText("Codex exited with code 1")).toBeVisible();
+});

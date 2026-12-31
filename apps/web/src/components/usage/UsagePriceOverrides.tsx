@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthSettingsWriteScope, sessionGrantsScope } from "@t3tools/contracts/auth";
+import {
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+  sessionGrantsScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ChevronDownIcon, PlusIcon, RotateCcwIcon, XIcon } from "lucide-react";
+import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { msg, T, useGT, useLocale, useMessages, Var, plural, part } from "gt-react";
@@ -305,7 +310,16 @@ export function UsagePriceOverrides({
       write: async (input) =>
         readEnvironmentScope(input.environmentId, AuthSettingsWriteScope)
           ? updateSettings(input)
-          : { _tag: "Failure" },
+          : AsyncResult.failure(
+              Cause.fail(
+                new EnvironmentAuthorizationError({
+                  requiredScope: AuthSettingsWriteScope,
+                  message: messages(
+                    msg("This connection lacks permission to change these settings."),
+                  ),
+                }),
+              ),
+            ),
       onResult: (environmentId, result) => {
         if (result.status === "failed") failed = true;
         setAttempt((previous) =>

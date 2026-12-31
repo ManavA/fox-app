@@ -1,3 +1,4 @@
+import { gitActionFailureTitle } from "./gitActionFailure";
 import { observeGrowth } from "../fold";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
@@ -1387,7 +1388,11 @@ function CheckoutGitActionsControl({
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Action failed`,
+          title: gitActionFailureTitle(
+            action,
+            changeRequestTermKind(changeRequestTerminology),
+            messages,
+          ),
           description: toBranchActionErrorMessage(error, messages),
           timeout: errorToastTiming.timeout,
           ...(scopedToastData !== undefined ? { data: scopedToastData } : {}),

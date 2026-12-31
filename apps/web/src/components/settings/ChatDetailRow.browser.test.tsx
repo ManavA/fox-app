@@ -18,12 +18,12 @@ it("sets the chat detail and puts it back", async () => {
     </SettingsScopeProvider>,
   );
   const level = screen.getByRole("combobox", { name: "Chat detail" });
-  await expect.element(level).toHaveTextContent("Normal");
+  await expect.element(level).toHaveTextContent("Answer first");
   await level.click();
-  await page.getByRole("option", { name: "Brief" }).click();
-  await expect.element(level).toHaveTextContent("Brief");
-  expect(getClientSettings().chatDetail).toBe("brief");
-  await screen.getByRole("button", { name: "Reset chat detail to default" }).click();
-  await expect.element(level).toHaveTextContent("Normal");
+  await page.getByRole("option", { name: "Every step" }).click();
+  await expect.element(level).toHaveTextContent("Every step");
   expect(getClientSettings().chatDetail).toBe("normal");
+  await screen.getByRole("button", { name: "Reset chat detail to default" }).click();
+  await expect.element(level).toHaveTextContent("Answer first");
+  expect(getClientSettings().chatDetail).toBe("brief");
 });

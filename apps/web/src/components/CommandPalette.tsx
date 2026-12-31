@@ -33,7 +33,8 @@ import { MAX_PANES_PER_TAB, paneIds } from "../panes/paneTree";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { openImport } from "../importDialogStore";
-import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { cycleChatDetail, setChatDetail } from "../chatDetailStore";
+import { CHAT_DETAIL_LABELS } from "./chat/chatDetailLabels";
 import { toggleTerminalView } from "../terminalViewStore";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -181,7 +182,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { AppLook } from "@t3tools/contracts/settings";
+import { AppLook, ChatDetail } from "@t3tools/contracts/settings";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -1966,16 +1967,27 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThreadKey !== null && !terminalLook) {
+  if (activeThread) {
+    const chat = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",
       value: "change-chat-detail",
       title: gt`Change chat detail`,
-      searchTerms: ["verbose", "thinking", "steps", "brief", "normal", "everything"],
+      searchTerms: ["verbose", "thinking", "steps"],
       icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.cycleDetail",
-      run: async () => cycleChatDetail(),
+      run: async () => cycleChatDetail(chat),
     });
+    for (const level of ChatDetail.literals) {
+      actionItems.push({
+        kind: "action",
+        value: `chat-detail-${level}`,
+        title: gt`Chat detail: ${{ level: messages(CHAT_DETAIL_LABELS[level]) }}`,
+        searchTerms: [messages(CHAT_DETAIL_LABELS[level]), level],
+        icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
+        run: async () => setChatDetail(chat, level),
+      });
+    }
   }
 
   const lookTitles = {

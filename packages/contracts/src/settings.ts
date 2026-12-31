@@ -405,7 +405,7 @@ export type ToolCallVisibility = typeof ToolCallVisibility.Type;
 export const CodeTheme = Schema.Literals(["fox", "github", "one", "catppuccin", "pierre"]);
 export type CodeTheme = typeof CodeTheme.Type;
 
-/** How much of the agent's work the chat shows: folded groups, one line per step, or every step opened. */
+/** How much of the agent's work the chat shows: "Answer first", "Every step" or "Full output". */
 export const ChatDetail = Schema.Literals(["brief", "normal", "everything"]);
 export type ChatDetail = typeof ChatDetail.Type;
 
@@ -747,7 +747,11 @@ export const ClientSettingsFields = Schema.Struct({
   look: AppLook.pipe(Schema.withDecodingDefault(Effect.succeed("standard" as const))),
   /** Kept on disk for older clients. */
   monospaceChat: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("normal" as const))),
+  chatDetail: ChatDetail.pipe(Schema.withDecodingDefault(Effect.succeed("brief" as const))),
+  /** Marks settings saved since "brief" became the default. */
+  chatDetailDefault: Schema.Literal("brief").pipe(
+    Schema.withDecodingDefault(Effect.succeed("brief" as const)),
+  ),
   foldBackgroundUpdates: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   openThreadsAtLastUserMessage: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
@@ -843,6 +847,11 @@ export function upgradeSavedClientSettings<Saved extends Record<string, unknown>
           : "sound";
   return {
     ...saved,
+    // Clients saved every setting, so an older "normal" is the former default, not a choice.
+    chatDetail:
+      saved.chatDetail === "normal" && saved.chatDetailDefault === undefined
+        ? undefined
+        : saved.chatDetail,
     look: saved.look ?? (saved.monospaceChat ? "monospace" : "standard"),
     needsYouAlert: saved.needsYouAlert ?? legacyAlert,
     doneAlert: saved.doneAlert ?? (saved.notificationsOnlyWhenNeeded ? "off" : legacyAlert),

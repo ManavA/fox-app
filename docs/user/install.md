@@ -85,3 +85,30 @@ T3CODE_CODEX_PROBE_TIMEOUT_MS=60000 T3CODE_CLAUDE_PROBE_TIMEOUT_MS=60000 fox-app
 - [Permission modes](./permission-modes.md): control when agents ask before acting.
 - [Remote access](./remote-access.md): connect from another device.
 - [Updating Fox](./updating.md): keep apps, servers, and providers up to date.
+
+## When an older Fox finds newer chats
+
+An update changes how Fox stores your chats. An older Fox cannot open them after that. This happens when
+an old copy of Fox is still on the computer and you open it by mistake.
+
+The older Fox then says which Fox opened your chats last. Your chats are safe. The main button is the
+first of these that works:
+
+- **Open Fox …** opens the newer Fox on this computer and closes the older one (macOS). Fox checks first
+  that it is a real Fox from the same maker.
+- **Update to …** updates the older Fox.
+- **Get the latest Fox** opens the download page.
+
+If no newer Fox can be opened or loaded, **Details** has **Use the chats from before the update**. The
+older Fox then shows your chats as they were on that date. The newer chats stay saved in
+`statev2.newer-….sqlite`, and the newer Fox shows them again when you open it. What you wrote in the
+older Fox in between does not appear there. It stays in `statev2.from-older-fox.sqlite`. Both files are in
+the `userdata` folder of your Fox folder.
+
+After an update, Fox tells you once where older copies still are. It deletes nothing.
+
+If a new Fox changes your chats and then cannot start, its **Details** has **Go back to the earlier
+Fox**. It puts back the chats from before the update and opens the download page for the earlier version.
+
+On the command line, `fox-app` prints the same advice and exits with code 76. The background service
+waits instead of starting again and again. Run `fox-app update` to go on.

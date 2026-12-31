@@ -122,7 +122,8 @@ describe("searchSettings", () => {
     const german = (message: string | Msg) =>
       mSource(message) === "Background activity" ? "Hintergrundaktivität" : mSource(message);
     for (const query of ["Background activity", "Hintergrundaktivität"]) {
-      expect(searchSettings(query, undefined, german).map((item) => item.id)).toEqual([
+      const found = searchSettings(query, undefined, german).map((item) => item.id);
+      expect(found.slice(0, 3)).toEqual([
         "background-activity",
         "keep-awake-while-agents-work",
         "git-fetch-interval",

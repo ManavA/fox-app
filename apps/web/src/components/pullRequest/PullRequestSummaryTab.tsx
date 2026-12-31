@@ -1,3 +1,4 @@
+import { showPullRequestFailure } from "./pullRequestFailure";
 import { pullRequestCommentPreview } from "./pullRequestMarkdown.logic";
 import { parsePullRequestAnchor } from "@t3tools/shared/pullRequestAnchor";
 import { holdLinkedNodeInView, holdScrollTop } from "./holdLinkedNodeInView";
@@ -87,6 +88,7 @@ import {
   pullRequestConversationItems,
   pullRequestFindingKey,
   pullRequestReviewOutcome,
+  readableFailure,
   visibleBody,
   type PullRequestChatSubject,
   type PullRequestCodeReveal,
@@ -700,7 +702,11 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
   const openCheck = (url: string) => {
     void openLink(url).catch((error: unknown) => {
       console.error(error);
-      toastManager.add({ type: "error", title: resolve(msg("Unable to open check details")) });
+      toastManager.add({
+        type: "error",
+        title: resolve(msg("Unable to open check details")),
+        description: readableFailure(error, resolve(msg("Try again."))),
+      });
     });
   };
 
@@ -823,8 +829,8 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
     descriptionSavesRunning.current -= 1;
     const saved = result._tag === "Success";
     setDescriptionDraft((draft) => settleDescriptionSave(draft, key, saved));
-    if (!saved) {
-      toastManager.add({ type: "error", title: resolve(msg("Could not save the description")) });
+    if (result._tag === "Failure") {
+      showPullRequestFailure(result, resolve(msg("Could not save the description")), resolve);
     }
     if (descriptionSavesRunning.current === 0) onRefresh();
     return saved;
@@ -859,7 +865,7 @@ export const PullRequestSummaryTab = memo(function PullRequestSummaryTab({
       });
       setCommentSaving(false);
       if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: resolve(msg("Could not save the comment")) });
+        showPullRequestFailure(result, resolve(msg("Could not save the comment")), resolve);
         return;
       }
       setCommentScope(null);

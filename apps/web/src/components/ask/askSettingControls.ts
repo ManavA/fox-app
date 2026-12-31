@@ -13,6 +13,8 @@ import {
 } from "@t3tools/contracts/settings";
 import { msg, type Msg } from "gt-react";
 
+import { CHAT_DETAIL_LABELS } from "../chat/chatDetailLabels";
+
 import type { SettingsSearchItemId } from "../settings/settingsSearch";
 
 type KeysOf<T> = {
@@ -105,9 +107,17 @@ const CONTROLS = {
   "chat-detail": choice(
     ["chatDetail"],
     [
-      { value: "brief", label: msg("Brief"), words: "less brief only short hide weniger nur" },
-      { value: "normal", label: msg("Normal"), words: "normal" },
-      { value: "everything", label: msg("Everything"), words: "everything all more alles mehr" },
+      {
+        value: "brief",
+        label: CHAT_DETAIL_LABELS.brief,
+        words: "answer first less brief only short hide weniger nur",
+      },
+      { value: "normal", label: CHAT_DETAIL_LABELS.normal, words: "every step normal" },
+      {
+        value: "everything",
+        label: CHAT_DETAIL_LABELS.everything,
+        words: "full output everything all more alles mehr",
+      },
     ],
   ),
   "send-shortcut": choice(

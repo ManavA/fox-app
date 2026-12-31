@@ -20,7 +20,9 @@ struct RequestCard: View {
             command != nil
               ? "The agent wants to run a command"
               : row.requestKind == "file-change"
-                ? "The agent wants to edit a file" : "The agent needs permission",
+                ? "The agent wants to edit files"
+                : row.requestKind == "file-read"
+                  ? "The agent wants to read files" : "The agent needs permission",
             systemImage: "hand.raised"
           ).font(.headline)
           if prompt != command { Text(prompt) }

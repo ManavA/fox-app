@@ -226,3 +226,30 @@ private let frames = #"""
   await view.run(server, cache: cache)
   #expect(view.rows.isEmpty && view.error == .environmentChanged)
 }
+
+@Test func refusalKeepsTheWordsOfTheServer() throws {
+  func reason(_ exit: String) throws -> String? {
+    let frame = #"{"_tag":"Exit","requestId":"1","exit":\#(exit)}"#
+    return try JSONDecoder().decode(Frame.self, from: Data(frame.utf8)).exit?.reason
+  }
+  #expect(
+    try reason(
+      #"{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"GitError","message":"\nNothing to commit.\nRun git status."}}]}"#
+    ) == "Nothing to commit.\nRun git status.")
+  #expect(
+    try reason(
+      #"{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"detail":"No branch.","message":"x"}}]}"#)
+      == "No branch.")
+  #expect(
+    try reason(#"{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"message":"secret"}}]}"#) == nil)
+  #expect(try reason(#"{"_tag":"Failure","cause":"other"}"#) == nil)
+  #expect(try reason(#"{"_tag":"Success"}"#) == nil)
+}
+
+@Test func noticeNamesOnlyTheKindOfRequest() {
+  var chat = Chat(id: "c", projectID: "p", title: "Login", status: .needsYou, updatedAt: Date())
+  #expect(chat.pendingNotice == "Needs your attention")
+  chat.pendingSummary = "cat notes"
+  chat.pendingKind = "command"
+  #expect(chat.pendingNotice == "Wants to run a command")
+}

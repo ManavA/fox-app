@@ -26,7 +26,7 @@ import * as DateTime from "effect/DateTime";
 import type { AtomCommandResult } from "./runtime.ts";
 import type { ThreadStructure, ThreadStructureVisibleTurnItem } from "./models.ts";
 import { mSource, msg } from "gt-i18n";
-import type { M } from "gt-i18n";
+import type { M, Msg } from "gt-i18n";
 
 export type ApprovalResponder = (
   requestId: RuntimeRequestId,
@@ -762,3 +762,34 @@ export function createChildThreadApprovalsAtom(input: {
   const empty = Atom.make<ReadonlyArray<ChildThreadApproval>>([]);
   return (ref: ScopedThreadRef | null) => (ref === null ? empty : family(threadKey(ref)));
 }
+
+/** What kind of thing is asked for. Safe on a lock screen: it holds nothing of the request. */
+export function describeRequestKind(
+  kind: ProviderRequestKind | "user_input" | "auth_refresh" | "dynamic_tool_call",
+): string | Msg {
+  switch (kind) {
+    case "command":
+      return msg("Wants to run a command");
+    case "file-change":
+      return msg("Wants to change files");
+    case "file-read":
+      return msg("Wants to read files");
+    case "permission":
+      return msg("Wants more permissions");
+    case "user_input":
+      return msg("Has a question");
+    case "auth_refresh":
+      return msg("Needs you to sign in");
+    case "mcp-elicitation":
+      return msg("An app asks for approval");
+    case "dynamic_tool_call":
+      return msg("Needs approval");
+  }
+}
+
+export const approvalHeading = (
+  approval: Pick<ThreadPendingApproval, "requestKind"> & { readonly appName?: string | undefined },
+): string | Msg =>
+  approval.appName
+    ? msg`${{ app: approval.appName }} asks for approval`
+    : describeRequestKind(approval.requestKind);

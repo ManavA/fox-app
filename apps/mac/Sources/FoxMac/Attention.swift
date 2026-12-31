@@ -67,6 +67,9 @@ extension ShellState {
         withTitle: chat.title, action: #selector(selectChat), keyEquivalent: "")
       action.target = self
       action.representedObject = chat.id
+      if #available(macOS 14.4, *), let line = firstLine(chat.pendingSummary) {
+        action.subtitle = line
+      }
     }
     entry.menu = menu
     for (id, pair) in pending where !chats.contains(pair.chat) || w.p.alerts != true {
@@ -83,7 +86,9 @@ extension ShellState {
         guard let self, pending[id] != nil, !app.main.isKeyWindow else { return }
         let content = UNMutableNotificationContent()
         content.title = chat.title
-        content.body = chat.pendingSummary ?? "An agent needs your answer."
+        content.body = [
+          chat.pendingNotice, w.shell.projects.first { $0.id == chat.projectID }?.name,
+        ].compactMap { $0 }.joined(separator: " · ")
         content.categoryIdentifier = "waiting"
         if let row, let request = row.requestID,
           case .approval(_, _, let choices, nil) = row.detail,
