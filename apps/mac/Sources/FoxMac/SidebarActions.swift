@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 struct SidebarUndo {
-  enum Kind { case done, archived, snoozed, unpinned }
+  enum Kind: Equatable { case done, archived, snoozed, unpinned, removed(String) }
   static let time = 10
   let kind: Kind
   let operations: [@MainActor () async throws -> Void]
@@ -17,9 +17,18 @@ extension Workspace {
       case .archived: NativeStrings.counted(count, one: "Chat archived", many: "{count} chats archived")
       case .snoozed: NativeStrings.counted(count, one: "Chat snoozed", many: "{count} chats snoozed")
       case .unpinned: NativeStrings.counted(count, one: "Chat unpinned", many: "{count} chats unpinned")
+      case .removed(let project): said("%1$@ removed from the list. The files stay.", Self.shortName(project))
       }
     }
   }
+
+  /// The line without the word on the files, for a place too narrow for both.
+  var sidebarUndoShortLabel: String? {
+    guard case .removed(let project) = sidebarUndo?.kind else { return nil }
+    return said("%1$@ removed from the list", Self.shortName(project))
+  }
+
+  private static func shortName(_ name: String) -> String { name.count > 28 ? name.prefix(27) + "…" : name }
 
   func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
     guard !operations.isEmpty else { return }
@@ -418,7 +427,53 @@ extension Workspace {
     guard let change = projectChange(project) else { return }
     runSidebarRequest {
       try await change(ProjectSettingsValues.command("project.update", project: ComputerID.local(project.id), fields: ["archived": .bool(true)]))
+      self.markRemoved(project.id, true)
+      self.presentSidebarUndo(.removed(project.name), operations: [{ [weak self] in try await self?.bringBack(project.id) }])
     }
+  }
+
+  /// Lists a removed project again, with its chats.
+  func bringBack(_ id: String) async throws {
+    guard let project = shell.projects.first(where: { $0.id == id }), project.archivedAt != nil else { return }
+    guard let change = projectChange(project) else { throw FoxClientError.rejected("The project is unavailable.") }
+    try await change(ProjectSettingsValues.command("project.update", project: ComputerID.local(id), fields: ["archived": .bool(false)]))
+    markRemoved(id, false)
+  }
+
+  private func markRemoved(_ id: String, _ removed: Bool) {
+    guard let index = shell.projects.firstIndex(where: { $0.id == id }),
+      (shell.projects[index].archivedAt != nil) != removed else { return }
+    var state = shell
+    state.projects[index].archivedAt = removed ? .now : nil
+    update(state)
+  }
+
+  /// The project of this folder. A removed one counts too, the listed one comes first.
+  func project(at path: String, on computer: String?) -> Project? {
+    let wanted = folderKey(path, on: computer)
+    let same = shell.projects.filter { ComputerID.computer($0.id) == computer && folderKey($0.path, on: computer) == wanted }
+    return same.first { $0.archivedAt == nil } ?? same.first
+  }
+
+  private func folderKey(_ path: String, on computer: String?) -> String {
+    let full = computer == nil ? (path as NSString).expandingTildeInPath : path
+    let clean = full.count > 1 && (full.hasSuffix("/") || full.hasSuffix("\\")) ? String(full.dropLast()) : full
+    return clean.contains("\\") ? clean.lowercased() : clean
+  }
+
+  /// Adding the folder of a removed project brings that project back. The server allows one project for a folder.
+  func listedProject(at path: String, on computer: String?) async throws -> Project? {
+    guard let known = project(at: path, on: computer) else { return nil }
+    try await bringBack(known.id)
+    return shell.projects.first { $0.id == known.id } ?? known
+  }
+
+  func addProject(at path: String, named name: String, on computer: String? = nil, createRoot: Bool? = nil,
+    server: any FoxServer) async throws -> String {
+    if let known = try await listedProject(at: path, on: computer) { return known.id }
+    let id = ComputerID.join(computer, UUID().uuidString)
+    try await server.send(.newProject(id: id, title: name, path: path, createRoot: createRoot))
+    return id
   }
 
   private func openProjectTerminal(_ project: Project) {

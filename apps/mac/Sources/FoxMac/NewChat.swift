@@ -311,9 +311,8 @@ extension Conversation {
 
   func setDraftFolder(_ path: String) {
     guard let workspace, draft.newChat != nil, !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
-    let existing = workspace.shell.projects.first {
-      $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == ComputerID.computer(id)
-    }
+    let existing = workspace.project(at: path, on: ComputerID.computer(id))
+    if let existing, existing.archivedAt != nil { workspace.runSidebarRequest { try await workspace.bringBack(existing.id) } }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
     selectDraftProject(existing, id: existing?.id ?? ComputerID.join(ComputerID.computer(id), UUID().uuidString), folder: existing == nil ? path : nil)
     workspace.recentDraftFolders.removeAll { $0 == path }

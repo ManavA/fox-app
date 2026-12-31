@@ -906,9 +906,7 @@ extension Workspace {
   }
 
   func registerFolder(_ path: String, on computer: String?, server: any FoxServer) async throws -> Project {
-    if let known = shell.projects.first(where: {
-      $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == computer
-    }) { return known }
+    if let known = try await listedProject(at: path, on: computer) { return known }
     let id = ComputerID.join(computer, UUID().uuidString)
     let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
     let project: Project
@@ -1015,8 +1013,9 @@ extension Workspace {
         return try await registerFolder(path, on: place.id, server: remote)
       }, folders: { try await remote.browseFolders($0) }, found: { [weak self] in
         let candidates = try await remote.agentImportCandidates()
-        let known = Set((self?.shell.projects ?? []).filter { ComputerID.computer($0.id) == place.id }.map(\.path))
-        return candidates.filter { $0.projectId == nil && !known.contains($0.path) && !$0.path.contains("/.") }
+        let own = (self?.shell.projects ?? []).filter { ComputerID.computer($0.id) == place.id }
+        let known = Set(own.filter { $0.archivedAt == nil }.map(\.path)), removed = Set(own.map(\.path)).subtracting(known)
+        return candidates.filter { ($0.projectId == nil || removed.contains($0.path)) && !known.contains($0.path) && !$0.path.contains("/.") }
           .sorted { ($0.lastActiveAt ?? "") > ($1.lastActiveAt ?? "") }
           .map { FoundFolder(title: $0.title, path: $0.path) }
       }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish, browse: browse,

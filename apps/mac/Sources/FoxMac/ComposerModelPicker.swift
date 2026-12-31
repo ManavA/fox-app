@@ -642,7 +642,7 @@ struct ModelPickerSection: Identifiable {
     let mayChoose = canChoose(entry)
     let showSymbol = ["favorites", "recent"].contains(section.id)
       && Set(section.entries.map { $0.provider.instanceId }).count > 1
-    let detail = entry.model.description ?? entry.model.notice
+    let detail = (entry.model.description ?? entry.model.notice).map { NativeStrings.text($0) }
     let lit = cursor == key || (hovered == key && entry.available && online && mayChoose)
     let ink = lit ? litInk : Color(nsColor: style.text), quiet = lit ? litInk : muted, tint = lit ? litInk : accent
     return HStack(spacing: 0) {
@@ -787,15 +787,15 @@ struct ModelPickerSection: Identifiable {
     if multiple == nil && !model.moreOptions.isEmpty {
       Menu(NativeStrings.text("More options")) {
         ForEach(model.moreOptions, id: \.id) { option in
-          Menu(option.label) {
+          Menu(NativeStrings.text(option.label)) {
             ForEach(Array(option.pickerValues.enumerated()), id: \.offset) { _, value in
               Button {
                 change(option, to: value.value, selection: selection)
               } label: {
-                if option.value(in: selection) == value.value { Label(value.label, systemImage: "checkmark") }
-                else { Text(value.label) }
+                if option.value(in: selection) == value.value { Label(value.title, systemImage: "checkmark") }
+                else { Text(value.title) }
               }
-              .help(value.detail ?? "")
+              .help(value.detail.map { NativeStrings.text($0) } ?? "")
             }
           }
         }
@@ -809,7 +809,7 @@ struct ModelPickerSection: Identifiable {
       .disabled(!online || !availableSelection)
     }
     if let several {
-      Text("\(several.count) models, each in its own folder copy").font(Font(style.font(-2))).foregroundStyle(muted)
+      Text(said("%1$@ models, each in its own folder copy", String(several.count))).font(Font(style.font(-2))).foregroundStyle(muted)
     } else if multiple == nil && availableSelection {
       Button(NativeStrings.text(savedDefault == selection ? "Saved for new chats" : "Use for new chats")) {
         saveDefault(selection, model)
@@ -831,7 +831,7 @@ struct ModelPickerSection: Identifiable {
   private func traitDetail(_ model: Provider.Model, _ selection: FoxModel) -> String? {
     let thinking = model.thinkingOption.flatMap { option in option.pickerValues.first { $0.value == option.value(in: selection) } }
     let words = [adjustment,
-      promptThinking.map { "\($0.label) is set by your prompt. It can take longer and use more of your limit." } ?? thinking?.thinkingDetail].compactMap { $0 }
+      promptThinking.map { said("%1$@ is set by your prompt. It can take longer and use more of your limit.", $0.label) } ?? thinking?.thinkingDetail].compactMap { $0 }
     return words.isEmpty ? nil : words.joined(separator: " ")
   }
 
@@ -858,13 +858,13 @@ struct ModelPickerSection: Identifiable {
       Text(NativeStrings.text(title)).font(Font(style.font(-2))).foregroundStyle(muted)
         .frame(minWidth: 52, minHeight: 26, alignment: .leading)
       if values.count > ModelPickerPlacement.segments {
-        slider(values.map(\.label), current, pick)
+        slider(values.map(\.title), current, pick)
       } else {
-        segments(values.map(\.label), current, pick)
+        segments(values.map(\.title), current, pick)
       }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityValue(values[current].label)
+    .accessibilityValue(values[current].title)
     .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
     .disabled(!online || !availableSelection || values.count < 2 || (focus == .thinking && promptThinking?.isInBody == true))
     .focusable()

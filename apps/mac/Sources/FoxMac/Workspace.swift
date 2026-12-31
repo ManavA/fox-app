@@ -934,6 +934,7 @@ final class Workspace: Surface {
       self?.tabs.expandedSidebarShelves = $0
       self?.changed?()
     }
+    sidebar.bringBack = { [weak self] id in self?.runSidebarRequest { try await self?.bringBack(id) } }
     sidebar.showFinished = { [weak self] in self?.changeList { $0.hidesFinished = false } }
     sidebar.clearScope = { [weak self] in self?.sidebar.scope = .all }
     sidebar.chooseRecentSearch = { [weak self] query in
@@ -1540,7 +1541,8 @@ final class Workspace: Surface {
   }
 
   func newChat(_ project: String? = nil, group: NamedChatGroup? = nil, prepare: ((Draft) -> Void)? = nil) {
-    let selected = project ?? current?.projectID ?? focused?.draft.newChat?.projectID
+    let selected = project ?? [current?.projectID, focused?.draft.newChat?.projectID].compactMap { $0 }
+      .first { id in !shell.projects.contains { $0.id == id && $0.archivedAt != nil } }
       ?? shell.projects.first { !isScratch($0) && $0.archivedAt == nil }?.id
     openNewChat(selected, on: ComputerID.computer(selected), group: group, prepare: prepare)
   }
@@ -2024,7 +2026,9 @@ final class Workspace: Surface {
       rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + CGFloat(index) * Measures.sidebarActionPitch,
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
-    let undoHeight: CGFloat = sidebarUndo == nil || shownWidth == 0 ? 0 : SidebarUndoLine.height + 6
+    let undoHeight: CGFloat = shownWidth == 0 ? 0 : sidebarUndoLabel.map {
+      sidebarUndoLine.fit($0, short: sidebarUndoShortLabel, s, width: rw - 2 * Measures.sidebarInset) + 6
+    } ?? 0
     let lineBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
       + undoHeight + (plainComputers.isEmpty ? 0 : 24)
     let listBottom = lineBottom + placeBackgroundLine(bottom: h - lineBottom, width: rw)
@@ -2105,12 +2109,12 @@ final class Workspace: Surface {
     sidebarUndoLine.isHidden = sidebarUndo == nil
     if let label = sidebarUndoLabel {
       let folded = shownWidth == 0
-      sidebarUndoLine.show(label, s, floating: folded)
       if folded {
+        sidebarUndoLine.show(label, s, floating: true)
         if sidebarUndoLine.superview !== canvas { canvas.addSubview(sidebarUndoLine) }
       } else {
         if sidebarUndoLine.superview !== rail { rail.addSubview(sidebarUndoLine) }
-        rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, SidebarUndoLine.height)
+        rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, undoHeight - 6)
       }
     }
     let connectedToPeer = owner?.destination.map { destination in

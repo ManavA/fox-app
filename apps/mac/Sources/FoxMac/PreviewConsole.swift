@@ -158,7 +158,7 @@
     }
 
     func previewError(_ value: String?) {
-      empty.stringValue = value ?? "Enter a web address to begin"
+      empty.stringValue = NativeStrings.text(value ?? "Enter a web address to begin")
       empty.isHidden = value == nil && page != nil
       page?.isHidden = value != nil
     }

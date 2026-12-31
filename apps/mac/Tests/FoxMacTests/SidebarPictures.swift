@@ -290,7 +290,26 @@ import WebKit
         try await shot("undo-open")
         w.toggleSidebar()
         try await shot("undo-closed")
+        w.presentSidebarUndo(.removed("invoice-demo"), operations: [{}])
+        try await shot("removed-closed")
         w.toggleSidebar()
+        try await shot("removed-open")
+        NativeStrings.choice = "de"
+        w.update(w.shell)
+        w.needsLayout = true
+        try await shot("removed-german")
+        if width == 900 {
+          let before = w.shell
+          var hidden = ShellState(projects: before.projects, chats: [])
+          for index in hidden.projects.indices { hidden.projects[index].archivedAt = .now }
+          w.sidebarUndo = nil
+          w.sidebar.update(hidden, nil)
+          try await shot("no-projects")
+          w.sidebar.entries.first { $0.quickAction != nil }?.quickAction?()
+          try await shot("removed-projects")
+          w.sidebar.update(before, w.sidebar.active)
+        }
+        NativeStrings.choice = nil
         w.sidebarUndo = nil
         app.homeShell?.chats += (1...9).map { Self.chat("more\($0)", "website", "Check page \($0) of the site", .idle, Double(200 + $0)) }
         app.mergeComputers()

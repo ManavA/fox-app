@@ -361,7 +361,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var quickActionSymbol: String?
     var quickActionEnabled = true
     var isEmptyNotice: Bool {
-      scopedEmpty || chat == nil && project == nil && ["No projects yet", "No chats yet", "No matching chats"].contains(name)
+      scopedEmpty || chat == nil && project == nil && ["No projects yet", "No projects in the list", "No chats yet", "No matching chats"].contains(name)
     }
     var countLabel: String? {
       guard let count = hiddenProjectChats ?? count, count > 0 || shelf else { return nil }
@@ -519,6 +519,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var now: () -> Date = { .now }
   var calendar = Calendar.autoupdatingCurrent
   var showFinished: (() -> Void)?
+  var bringBack: ((String) -> Void)?
+  private var showsRemoved = false
   /// Folding is remembered for each way to organize the list.
   func foldKey(_ name: String) -> String {
     let organize = s.sidebarView.organize
@@ -904,8 +906,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     knownProjects = ids
     let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let view = s.sidebarView, sort = view.sort(for: shell.chats)
+    let everything = query.isEmpty && filter == .all
+    let removed = Set(realProjects.lazy.filter { $0.archivedAt != nil }.map(\.id))
     let sorted = order.sorted(shell.chats, sort.rawValue, key: { .of($0, sort) }).filter { chat in
       guard filter.includes(chat), matchesScope(chat.projectID, known: ids) else { return false }
+      if everything, removed.contains(chat.projectID), !chat.needsYou, chat.status != .working, chat.id != active,
+        !visibleChats.contains(chat.id) { return false }
       return query.isEmpty || messageSearchMatches.contains(chat.id) || chat.title.localizedStandardContains(query)
         || projectsByID[chat.projectID]?.name.localizedStandardContains(query) == true
     }
@@ -938,10 +944,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let older = shell.olderSettled
     let cut = older.map { OlderSettledCursor(settledAt: $0.before).date } ?? .distantPast
     let knownOlder = sorted.filter { $0.settledOverride == "settled" && ($0.settledAt ?? .distantFuture) < cut }.count
-    let serverOlder = older?.counts.filter { matchesScope($0.projectId, known: ids) }.reduce(0) { $0 + $1.count } ?? 0
+    let serverOlder = older?.counts.filter { matchesScope($0.projectId, known: ids) && !(everything && removed.contains($0.projectId)) }.reduce(0) { $0 + $1.count } ?? 0
     let unloaded = olderSettledExhausted ? 0 : max(0, serverOlder - knownOlder)
     let ordinary = roots.filter { shelves[$0.id] == nil }
-    let everything = query.isEmpty && filter == .all
     func needs(_ chat: Chat) -> Bool { chat.needsYou || (children[chat.id] ?? []).contains(where: needs) }
     var keptOpen = visibleChats
     if let active { keptOpen.insert(active) }
@@ -1145,6 +1150,22 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     if entries.isEmpty, finished, view.hidesFinished {
       entries.append(Entry(name: "Show finished chats", quickAction: { [weak self] in self?.showFinished?() }, quickActionSymbol: "checkmark"))
     }
+    if !entries.isEmpty || removed.isEmpty { showsRemoved = false }
+    if entries.isEmpty, everything, removed.count == realProjects.count, !removed.isEmpty {
+      if showsRemoved {
+        entries.append(Entry(name: "Removed projects"))
+        entries += projects.map { project in
+          Entry(name: project.name, quickAction: { [weak self] in self?.bringBack?(project.id) },
+            quickActionSymbol: "arrow.uturn.backward", quickActionEnabled: mayWrite(project.id))
+        }
+      } else {
+        entries = [Entry(name: "No projects in the list"), Entry(name: "Show removed projects", quickAction: { [weak self] in
+          guard let self else { return }
+          showsRemoved = true
+          update(shell, active)
+        }, quickActionSymbol: "folder")]
+      }
+    }
     if entries.isEmpty {
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
@@ -1301,7 +1322,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       return cell
     }
     if let key = e.fold {
-      let b = s.button(e.name) { [weak self] in
+      let b = s.button(NativeStrings.text(e.name)) { [weak self] in
         guard let self else { return }
         expanded.formSymmetricDifference([key])
         update(shell, active)
@@ -1431,8 +1452,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     guard let chat = e.chat else {
       let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
-      let label = s.label(e.title, -3, s.sidebarMuted)
-      label.setAccessibilityLabel(e.accessibilityName)
+      let label = s.label(NativeStrings.text(e.title), -3, s.sidebarMuted)
+      label.setAccessibilityLabel(NativeStrings.text(e.accessibilityName))
       label.autoresizingMask = [.width]
       let height = Measures.sidebarMetaHeight
       let y = e.isEmptyNotice ? h - Measures.sidebarEmptyLabelInset - height : 3

@@ -519,7 +519,7 @@ extension Settings {
     if let id {
       sheet.action("Delete action", destructive: true) { [weak self, weak sheet] in
         guard let self, let sheet else { return }
-        sheet.confirm("Delete action \"\(previous["name"]?.string ?? "Action")\"?", "This action cannot be undone.") {
+        sheet.confirm(said("Delete “%1$@”?", previous["name"]?.string ?? NativeStrings.text("Action")), "This cannot be undone.") {
           guard !sheet.isSaving else { return }
           sheet.beginSave()
           self.deleteProjectAction(id, targets: targets) { [weak sheet] error in sheet?.finishSave(error) }

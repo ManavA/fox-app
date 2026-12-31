@@ -82,7 +82,7 @@ extension Provider.Model {
     return item.label
   }
 
-  func selecting(instance: String, replacing old: FoxModel?, previous: Provider.Model?,
+  @MainActor func selecting(instance: String, replacing old: FoxModel?, previous: Provider.Model?,
     saved: [ModelSetting]? = nil) -> (model: FoxModel, adjustment: String?)
   {
     if let old, old.instanceId == instance, old.model == slug { return (old, nil) }
@@ -99,7 +99,7 @@ extension Provider.Model {
       let step = thinkingOption.nearestStep(to: oldStep)
     else { return (next, nil) }
     next = next.setting(thinkingOption.id, to: step.value)
-    let adjustment = step.label == oldStep.label ? nil : "Changed from \(oldStep.label) to \(step.label) for this model."
+    let adjustment = step.label == oldStep.label ? nil : said("Changed from %1$@ to %2$@ for this model.", oldStep.title, step.title)
     return (next, adjustment)
   }
 }
@@ -125,6 +125,8 @@ struct ModelPickerValue: Equatable {
   let label: String
   var detail: String? = nil
 
+  @MainActor var title: String { NativeStrings.text(label) }
+
   var rank: Int? {
     if case .choice(let id) = value {
       let order = ["none", "minimal", "low", "medium", "high", "extrahigh", "max", "ultra"]
@@ -143,7 +145,7 @@ struct ModelPickerValue: Equatable {
   }
 
   @MainActor var thinkingDetail: String {
-    if let detail, !detail.isEmpty { return detail }
+    if let detail, !detail.isEmpty, rank == nil || NativeStrings.resolvedLanguage == "en" { return detail }
     switch rank {
     case 0, 1, 2: return NativeStrings.text("Less time and lower usage for quick tasks.")
     case 3: return NativeStrings.text("Balances response time and usage.")
@@ -408,13 +410,13 @@ extension Conversation {
     let speed = value.flatMap { model?.speed($0) }
     let remembered = catalog.isEmpty ? rememberedModel : nil
     let label = ModelPickerButtonLabel(common: several ?? remembered?.common
-      ?? model.map { $0.triggerName(driver: provider?.driver ?? "") } ?? "Choose a model",
+      ?? model.map { $0.triggerName(driver: provider?.driver ?? "") } ?? NativeStrings.text("Choose a model"),
       traits: several != nil ? [] : [
         workspace?.p.effortDisplay == "bars" ? (remembered?.traits.first ?? thinking).map(Style.effortBars)
-          : remembered?.traits.first ?? thinking,
+          : (remembered?.traits.first ?? thinking).map { NativeStrings.text($0) },
       ].compactMap { $0 })
     let fast = several == nil && (remembered.map { $0.traits.count > 1 } ?? (speed != nil))
-    let word = fast ? remembered?.traits.last ?? speed.map { NativeStrings.text($0) } ?? "" : ""
+    let word = fast ? (remembered?.traits.last ?? speed).map { NativeStrings.text($0) } ?? "" : ""
     let wordWidth = ceil((" " + word as NSString).size(withAttributes: [.font: font]).width)
     let roomy = label.display(available: available - 16 - wordWidth, font: font, compact: compact)
     let names = fast && !compact && roomy == label.full
@@ -435,7 +437,7 @@ extension Conversation {
       ?? remembered.map { s.providerIcon(driver: $0.driver, name: $0.title, vendor: $0.vendor) } ?? NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
     modelControl.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
     let detail = several ?? remembered.map { ([$0.title, $0.common] + $0.traits).joined(separator: " · ") }
-      ?? [provider?.title, model?.name, thinking.map { said("Thinking: %1$@", $0) },
+      ?? [provider?.title, model?.name, thinking.map { said("Thinking: %1$@", NativeStrings.text($0)) },
         value.flatMap { model?.speedWords($0) }.map { said("Speed: %1$@", $0) }].compactMap { $0 }.joined(separator: " · ")
     modelControl.setAccessibilityValue(detail)
     let help = [detail, thinking == nil ? nil : ModelPickerShortcut.thinkingHelp(in: workspace),
