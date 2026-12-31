@@ -1,5 +1,7 @@
 import { ModelSelection } from "./modelSelection.ts";
 import {
+  FoxChooseInput,
+  FoxChooseResult,
   FoxFindInput,
   FoxFindResult,
   FoxAgent,
@@ -659,6 +661,7 @@ import {
 
 export const WS_METHODS = {
   foxFind: "fox.find",
+  foxChoose: "fox.choose",
   foxRead: "fox.read",
   foxReady: "fox.ready",
   foxRadar: "fox.radar",
@@ -3506,6 +3509,12 @@ const WsFoxFindRpc = Rpc.make(WS_METHODS.foxFind, {
   error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
 });
 
+const WsFoxChooseRpc = Rpc.make(WS_METHODS.foxChoose, {
+  payload: FoxChooseInput,
+  success: FoxChooseResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
   payload: FoxReadInput,
   success: FoxReadResult,
@@ -3544,6 +3553,7 @@ const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
 
 export const WsRpcGroup = RpcGroup.make(
   WsFoxFindRpc,
+  WsFoxChooseRpc,
   WsFoxReadRpc,
   WsFoxReadyRpc,
   WsFoxRadarRpc,

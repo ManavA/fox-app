@@ -93,6 +93,20 @@ export const FoxFindResult = Schema.Struct({
 });
 export type FoxFindResult = typeof FoxFindResult.Type;
 
+/** Names for the local decision model to choose from. */
+export const FoxChooseInput = Schema.Struct({
+  words: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  names: Schema.Array(Schema.String.check(Schema.isMaxLength(80))).check(
+    Schema.isMinLength(2),
+    Schema.isMaxLength(30),
+  ),
+});
+export type FoxChooseInput = typeof FoxChooseInput.Type;
+
+/** How likely each name is meant, in the order asked; empty without a running model. */
+export const FoxChooseResult = Schema.Struct({ likely: Schema.Array(Schema.Finite) });
+export type FoxChooseResult = typeof FoxChooseResult.Type;
+
 export const FoxReadResult = Schema.Struct({
   entries: Schema.Array(FoxEntry),
   nextCursor: Schema.NullOr(NonNegativeInt),

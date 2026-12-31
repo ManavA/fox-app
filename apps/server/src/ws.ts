@@ -3869,6 +3869,7 @@ const layerWsRpc = (
         const fox = yield* Fox.Fox;
         const foxAgents = yield* FoxAgents.FoxAgents;
         const foxFind = yield* FoxFind.FoxFind;
+        const decisionEngine = yield* DecisionEngine.DecisionEngine;
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
@@ -4149,6 +4150,7 @@ const layerWsRpc = (
 
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.foxFind]: foxFind.find,
+          [WS_METHODS.foxChoose]: decisionEngine.chooseName,
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
           [WS_METHODS.foxRadar]: fox.radar,

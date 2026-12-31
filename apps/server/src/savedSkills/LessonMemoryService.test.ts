@@ -167,6 +167,7 @@ it.effect("turning lesson memory off discards a hint already being classified", 
           Effect.andThen(Deferred.await(complete)),
           Effect.as({ choice: "relevant", confidence: 0.99, by: "model" }),
         ),
+      chooseName: () => Effect.die("unexpected search"),
       status: () => Effect.die("unexpected status request"),
       act: () => Effect.die("unexpected settings request"),
     });

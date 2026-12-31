@@ -78,6 +78,7 @@ export const RPC_REQUIRED_SCOPES = {
   [ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines]: AuthOrchestrationReadScope,
   [ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion]: AuthOrchestrationReadScope,
   [WS_METHODS.foxFind]: AuthFilesystemReadScope,
+  [WS_METHODS.foxChoose]: AuthFilesystemReadScope,
   [WS_METHODS.foxRead]: AuthOrchestrationReadScope,
   [WS_METHODS.foxReady]: AuthFilesystemReadScope,
   [WS_METHODS.foxRadar]: AuthFilesystemReadScope,

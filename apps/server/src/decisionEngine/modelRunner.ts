@@ -9,8 +9,9 @@ import * as NodePath from "node:path";
 import * as NodeTimersPromises from "node:timers/promises";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { localModelSupervisorArguments } from "./modelSupervisor.ts";
+import type { FoxChooseInput } from "@t3tools/contracts/fox";
 import type { DecisionRequest, DecisionStatus } from "@t3tools/contracts/decisionEngine";
-import { askSystemOne } from "./systemOne.ts";
+import { askSystemOne, askSystemOneNames } from "./systemOne.ts";
 import { installedLocalModelRunner, type LocalModelRunnerBackend } from "./runnerInstaller.ts";
 import type { LocalModelLease } from "./modelDownloads.ts";
 
@@ -410,6 +411,21 @@ export class LocalModelRunner {
         this.#endpoint,
         this.#key,
         request,
+        AbortSignal.any([signal, this.#controller.signal]),
+      );
+    } finally {
+      finished();
+    }
+  }
+
+  async chooseName(id: string, input: FoxChooseInput, signal: AbortSignal) {
+    if (!this.ready(id) || !this.#endpoint || !this.#controller) return undefined;
+    const finished = this.#idle.begin();
+    try {
+      return await askSystemOneNames(
+        this.#endpoint,
+        this.#key,
+        input,
         AbortSignal.any([signal, this.#controller.signal]),
       );
     } finally {
