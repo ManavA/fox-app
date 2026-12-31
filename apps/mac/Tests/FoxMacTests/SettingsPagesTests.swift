@@ -26,6 +26,40 @@ struct SettingsPagesTests {
     #expect(ProviderSummary(try value(#"{"instanceId":"x","installed":true,"status":"ready","auth":{"status":"unauthenticated"}}"#)).headline == "Not signed in")
   }
 
+  @Test func pagesTheServerDoesNotOfferStayHidden() async throws {
+    func names(_ fixture: SettingsPagesFixture) -> [String] {
+      fixture.settings.selection.subviews.compactMap { $0.accessibilityLabel() }
+    }
+    let full = try SettingsPagesFixture()
+    await full.settings.checkOfferedPages()
+    #expect(names(full).contains("Decision engine") && names(full).contains("Local models"))
+    let fixture = try SettingsPagesFixture(missing: ["decisionEngine.status"])
+    await fixture.settings.checkOfferedPages()
+    #expect(!names(fixture).contains("Decision engine") && !names(fixture).contains("Local models"))
+    #expect(names(fixture).contains("Learning"))
+    fixture.settings.search.stringValue = "decision engine"
+    #expect(fixture.settings.visiblePages.isEmpty)
+    fixture.settings.search.stringValue = ""
+    await fixture.open(.decisionEngine)
+    #expect(fixture.settings.page == .agents)
+  }
+
+  @Test func aPageOpenedBeforeTheAnswerGivesWay() async throws {
+    let fixture = try SettingsPagesFixture(missing: ["decisionEngine.status"])
+    await fixture.open(.localModels)
+    await fixture.settings.checkOfferedPages()
+    #expect(fixture.settings.page == .agents)
+  }
+
+  @Test func newProjectsNameTheFolderTheyReallyGoTo() async throws {
+    let fixture = try SettingsPagesFixture(changes: ["newProjectsRoot": .string("/sample/fox/projects")])
+    await fixture.open(.threads)
+    #expect(fixture.texts.contains("New projects go to"))
+    #expect(fixture.texts.contains("/sample/fox/projects"))
+    #expect(!fixture.texts.contains("New projects start in"))
+    #expect(fixture.texts.contains("Add project opens in"))
+  }
+
   @Test func providerChangesReadTheStoredInstanceFirst() async throws {
     let fixture = try SettingsPagesFixture()
     await fixture.open(.agents)
@@ -173,7 +207,7 @@ struct SettingsPagesTests {
     }
     for page in Settings.pages {
       await fixture.open(page)
-      #expect(round(fixture.settings) == [], "\(page)")
+      #expect(fixture.settings.subviews.flatMap(round) == [], "\(page)")
     }
     let style = fixture.workspace.s
     #expect(round(Palette(style, [Command("Chats", "One") {}], "Search")) == [])

@@ -333,7 +333,6 @@ extension Settings {
     if chats.isEmpty {
       rows.item("No archived chats", "Chats you archive stay here and can be restored at any time.")
       rows.item("Archive a chat", "From its menu in the sidebar.")
-      rows.item("Done chats", "Cleared from Done.")
       return
     }
     let query = hostState.archiveQuery.split(whereSeparator: \.isWhitespace)

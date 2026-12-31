@@ -132,7 +132,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   static let pages = mainPages + advancedPages + [.diagnostics, .licenses]
   var visiblePages: [Page] {
     if search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-      return Self.mainPages + (advancedExpanded ? Self.advancedPages : [])
+      return (Self.mainPages + (advancedExpanded ? Self.advancedPages : [])).filter(pageIsAvailable)
     }
     return searchResults.map(\.page).reduce(into: []) {
       if !$0.contains($1) { $0.append($1) }
@@ -143,6 +143,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     NativeStrings.choice = workspace.p.language
     defer { NativeStrings.choice = previous }
     return Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings, localized: true)
+      .filter { pageIsAvailable($0.page) }
   }
 
   @objc func openSearchResult() {
@@ -167,6 +168,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
 
   func select(_ item: Page, target: String? = nil) {
+    guard pageIsAvailable(item) else { return select(.agents) }
     if item != history[historyIndex] {
       history = Array(history.prefix(historyIndex + 1)) + [item]
       historyIndex = history.count - 1
@@ -537,6 +539,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   func refreshServerRow() {
     guard serverRow?.accessibilityLabel() != serverName + ", " + serverStatus else { return }
     renderSelection()
+    if workspace.live, workspace.connected { Task { await checkOfferedPages() } }
   }
 
   func toggleAdvanced() {
@@ -599,7 +602,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
     sourceControl.redraw = nil
     let s = workspace.s
     appearance = workspace.appearance
-    paint(s.settingsGround)
+    paint(s.settingsGround, SettingsMeasures.windowCorner, s.settingsEdge)
+    layer?.masksToBounds = true
+    (window as? SettingsWindow)?.matchShade(s)
     window?.tintTitleBar(s.settingsGround)
     renderSelection()
     let frame: [NSView] = [navigation, navigationFade, navigationTopFade, header, sidebarHead, search, searchHint,

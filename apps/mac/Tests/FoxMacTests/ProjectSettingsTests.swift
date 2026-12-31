@@ -741,9 +741,11 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
   private var settings: [String: JSONValue]
   private var calls: [(String, [String: JSONValue])] = []
   private var failMethod: String?
+  private let missing: Set<String>
   let configuration: [String: JSONValue]
 
-  init(settings: [String: JSONValue] = [:], configuration: [String: JSONValue] = [:]) {
+  init(settings: [String: JSONValue] = [:], configuration: [String: JSONValue] = [:], missing: Set<String> = []) {
+    self.missing = missing
     self.settings = settings
     self.configuration = configuration
   }
@@ -759,6 +761,7 @@ actor ProjectSettingsTestHost: ProjectSettingsHost, FoxServer {
 
   func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {
     calls.append((method, input))
+    if missing.contains(method) { throw FoxClientError.unknownRequest }
     if failMethod == method {
       failMethod = nil
       throw FoxClientError.rejected("Write failed")

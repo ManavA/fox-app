@@ -6,6 +6,56 @@ import Testing
 
 @MainActor
 struct SettingsPagesPictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETTINGS_OVER"] != nil))
+  func captureOverWindow() async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_SETTINGS_OVER"]), directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let size = NSSize(width: 1230, height: 820)
+    func picture(_ view: NSView) throws -> NSImage {
+      view.layoutSubtreeIfNeeded()
+      let bitmap = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: bitmap)
+      let image = NSImage(size: view.bounds.size)
+      image.addRepresentation(bitmap)
+      return image
+    }
+    for name in ["light", "dark", "terminal", "oled"] {
+      var preferences = Preferences()
+      preferences.mode = name == "light" ? .light : .dark
+      if name == "oled" { preferences.look = .oled }
+      if name == "terminal" { preferences.appLook = .terminal }
+      let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+        styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      let app = Application(server: FixtureServer(), live: false, window: window)
+      app.workspace.connected = true
+      app.workspace.update(ShellState(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+        chats: [Chat(id: "distance", projectID: "trail", title: "Fix the distance function", status: .idle,
+          updatedAt: .now, model: FoxModel(instanceId: "studio", model: "sol"))]))
+      app.workspace.apply(preferences)
+      window.appearance = app.workspace.s.appearance
+      let settings = SettingsWindow(app.workspace)
+      settings.appearance = window.appearance
+      defer { settings.close(); window.close() }
+      settings.setContentSize(NSSize(width: 1080, height: 760))
+      settings.settings.render()
+      settings.makeFirstResponder(settings.settings.search)
+      let content = try #require(window.contentView)
+      let behind = try picture(content), front = try picture(settings.settings)
+      let image = NSImage(size: size, flipped: false) { area in
+        behind.draw(in: area)
+        app.workspace.s.settingsShade.setFill()
+        area.fill(using: .sourceOver)
+        front.draw(in: NSRect(x: 75, y: 30, width: 1080, height: 760))
+        return true
+      }
+      let data = try #require(image.tiffRepresentation)
+      let bitmap = try #require(NSBitmapImageRep(data: data))
+      try #require(bitmap.representation(using: .png, properties: [:])).write(to: root.appending(path: name + ".png"))
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETTINGS_PAGES"] != nil))
   func capturePages() async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
