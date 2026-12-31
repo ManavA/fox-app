@@ -56,6 +56,7 @@ final class ComposerSuggestions: Surface {
   }
 
   static let rowHeight: CGFloat = 28
+  static func selection(_ s: Style) -> NSColor { s.panel.mixed(toward: s.text, amount: s.dark ? 0.12 : 0.07) }
   static let teamPrefix = "team:"
   struct Entry { let symbol, name, detail: String }
 
@@ -111,7 +112,7 @@ final class ComposerSuggestions: Surface {
 
   private func paintSelection() {
     for (i, button) in buttons.enumerated() {
-      button.paint(i == index ? style.hover : .clear, style.corner(6))
+      button.paint(i == index ? Self.selection(style) : .clear, style.corner(6))
     }
   }
 

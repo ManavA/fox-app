@@ -691,4 +691,26 @@ import Testing
       #expect(editor.string == "Please Rename the map and labels now")
     }
   #endif
+
+  @Test func aCopiedPromptLinkOpensInFox() throws {
+    let text = "Add 1 + 1 & \"both\" labels?\nThen test"
+    let message = ChatMessage(id: "m", role: .user, text: text, createdAt: .now, state: .completed)
+    let link = try #require(message.promptLink)
+    #expect(link.hasPrefix("fox-app://new?prompt="))
+    #expect(try DraftLink(#require(URL(string: link))).prompt == text)
+  }
+
+  @Test func theChosenSuggestionStandsOut() {
+    for mode in [Mode.light, .dark] {
+      for look in [nil, AppLook.terminal, .monospace] {
+        var preferences = Preferences()
+        preferences.mode = mode
+        if let look { preferences.appLook = look }
+        let s = Style(preferences)
+        let chosen = ComposerSuggestions.selection(s)
+        #expect(chosen.contrast(with: s.panel) > 1.1)
+        #expect(s.muted.contrast(with: chosen) >= 3.5 && s.text.contrast(with: chosen) >= 4.5)
+      }
+    }
+  }
 }
