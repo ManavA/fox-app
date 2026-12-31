@@ -132,12 +132,14 @@ private let desk = Destination(base: URL(string: "http://127.0.0.1:9")!, environ
     let welcome = StoreWelcome()
     welcome.frame = NSRect(x: 0, y: 0, width: 500, height: 610)
     welcome.showReconnecting(desk)
+    welcome.layoutSubtreeIfNeeded()
     let before = welcome.heading.stringValue, font = welcome.heading.font
     welcome.showKeychainWait(true, desk)
     welcome.layoutSubtreeIfNeeded()
     #expect(welcome.heading.stringValue == text)
     #expect(welcome.heading.intrinsicContentSize.width <= welcome.heading.frame.width)
     welcome.showKeychainWait(false, desk)
+    welcome.layoutSubtreeIfNeeded()
     #expect(welcome.heading.stringValue == before && welcome.heading.font?.pointSize == font?.pointSize)
 
     welcome.reset([])

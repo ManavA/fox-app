@@ -16,7 +16,7 @@
     private let card: Surface
     private let dots = Surface()
     let heading, instructions, note: NSTextField
-    private lazy var headingSize = heading.font?.pointSize ?? 15
+    private var waitsForKeychain = false
     let method = NSSegmentedControl(
       labels: ["Pairing link", "Address and code"].map { NativeStrings.text($0) }, trackingMode: .selectOne, target: nil,
       action: nil)
@@ -151,8 +151,7 @@
       } else if note.stringValue == text {
         note.stringValue = "Connecting…"
       }
-      let size = headingSize
-      heading.font = heading.font.flatMap { NSFont(descriptor: $0.fontDescriptor, size: waits && reconnecting ? 15 : size) }
+      waitsForKeychain = waits
       needsLayout = true
     }
 
@@ -212,7 +211,7 @@
         ceil(label.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height)
       }
       heading.stringValue = reconnecting ? waiting : NativeStrings.text(welcoming ? "Welcome to Fox-App" : "Connect your computer")
-      heading.font = s.soft(welcoming ? M.largeTitle : M.title, .bold)
+      heading.font = s.soft(welcoming ? M.largeTitle : reconnecting && waitsForKeychain ? 15 : M.title, .bold)
       let title = ceil(heading.intrinsicContentSize.height)
       let dotsWidth = 4 * M.dot + 3 * M.dotGap
       put(dots, floor(bounds.midX - dotsWidth / 2), bounds.height - 26, dotsWidth, M.dot)
