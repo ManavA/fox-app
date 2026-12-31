@@ -354,6 +354,7 @@ import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as GitCopyBack from "./git/GitCopyBack.ts";
 import * as GitIndex from "./git/GitIndex.ts";
 import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
@@ -5528,6 +5529,23 @@ const layerWsRpc = (
             ),
           [WS_METHODS.gitEditIndex]: (input) =>
             GitIndex.edit(input).pipe(
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
+          [WS_METHODS.gitAddToProject]: (input) =>
+            captureBeforeCheckout(currentSession, "GitCopyBack.add", {
+              ...input,
+              cwd: input.projectCwd,
+            }).pipe(
+              Effect.flatMap((beforeCheckout) => GitCopyBack.add(input, beforeCheckout)),
+              Effect.tap(() =>
+                Effect.forEach([input.cwd, input.projectCwd], refreshStatusForCwd).pipe(
+                  Effect.ignore({ log: true }),
+                ),
+              ),
+            ),
+          [WS_METHODS.gitUndoAddToProject]: (input) =>
+            captureBeforeCheckout(currentSession, "GitCopyBack.undo", input).pipe(
+              Effect.flatMap((beforeCheckout) => GitCopyBack.undo(input, beforeCheckout)),
               Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
             ),
           [WS_METHODS.gitRunStackedAction]: (input) =>

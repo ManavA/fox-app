@@ -1,5 +1,14 @@
 import Foundation
 
+package struct BranchChanges: Codable, Equatable, Sendable {
+  package let files, added, removed: Int
+  package init(files: Int, added: Int, removed: Int) {
+    self.files = files
+    self.added = added
+    self.removed = removed
+  }
+}
+
 extension RemoteServer {
   package func pullChanges(_ directory: String) async throws {
     try await link.call("vcs.pull", ["cwd": directory])
@@ -10,16 +19,10 @@ extension RemoteServer {
   }
 
   package func pushChanges(_ directory: String, branch: String) async throws {
-    let data = try await link.response(
-      "git.runStackedAction",
-      [
-        "cwd": directory, "expectedBranch": branch, "action": "push",
-        "actionId": UUID().uuidString,
-      ])
-    struct Event: Decodable { let kind: String }
-    guard
-      try JSONDecoder().decode(Chunk<Event>.self, from: data).values.last?.kind == "action_finished"
-    else { throw FoxClientError.rejected("Push") }
+    for try await event in land(SourceGitAction(.push, cwd: directory, branch: branch)) {
+      if case .finished = event { return }
+    }
+    throw FoxClientError.rejected("Push")
   }
 }
 
@@ -128,7 +131,8 @@ extension RemoteServer: ChangesReader {
     return result.commits
   }
 
-  package func branchChangesFileCount(_ cwd: String) async throws -> Int? {
+  /// Files and lines of the same set: commits of the branch, open changes and new files.
+  package func branchChanges(_ cwd: String) async throws -> BranchChanges? {
     struct Input: Encodable, Sendable {
       let cwd: String
       let sourceKind = "branch-range"
@@ -136,14 +140,17 @@ extension RemoteServer: ChangesReader {
     }
     struct Result: Decodable, Sendable {
       struct Source: Decodable {
-        struct File: Decodable { let path: String }
+        struct File: Decodable { let additions, deletions: Int }
         let kind: String
         let files: [File]?
       }
       let sources: [Source]
     }
     let result: Result = try await read("review.getDiffPreview", Input(cwd: cwd))
-    return result.sources.first { $0.kind == "branch-range" }?.files?.count
+    return result.sources.first { $0.kind == "branch-range" }?.files.map { files in
+      BranchChanges(files: files.count, added: files.reduce(0) { $0 + $1.additions },
+        removed: files.reduce(0) { $0 + $1.deletions })
+    }
   }
 
   package func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool,

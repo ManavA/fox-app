@@ -63,8 +63,8 @@ import AppKit
   static let jumpLane: CGFloat = 40
   static let tabPadding: CGFloat = 12
   static let tabCloseGap: CGFloat = 4
-  static let sidebarRowHeight: CGFloat = 36
-  static let projectRowHeight: CGFloat = 40
+  static let sidebarRowHeight: CGFloat = 28
+  static let compactRowHeight: CGFloat = 24
 
   static let column: CGFloat = 1400
   static let narrowColumn: CGFloat = 780
@@ -117,6 +117,8 @@ import AppKit
   static let pickerHeaderGap: CGFloat = 4
   static let pickerContentInset: CGFloat = 16
   static let composerHeight: CGFloat = 112
+  static let composerGrowth: CGFloat = 157
+  static let composerShare: CGFloat = 0.4
   static let compactComposerHeight: CGFloat = 84
   static let composerTextInset: CGFloat = 16
   static let composerActionInset: CGFloat = 8
@@ -193,8 +195,6 @@ import AppKit
   static let utilitySymbol: CGFloat = 20
   static let thinStroke: CGFloat = 1.25
   static let focusWidth: CGFloat = 2
-  static let sidebarGrainOpacity: CGFloat = 0.035
-  static let t3ChatGrainOpacity: CGFloat = 7 / 255
   static let symbolWeight: NSFont.Weight = .light
 
   static func chatInset(for width: CGFloat) -> CGFloat {

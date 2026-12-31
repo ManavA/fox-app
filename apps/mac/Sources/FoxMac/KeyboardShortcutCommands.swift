@@ -108,7 +108,7 @@ extension Workspace {
         root.openSettings(.appearance)
         (root.preferences?.contentView as? Settings)?.editNativeTheme(creating: true)
       }
-    case "agent.peekNextNeedsYou": needsAttention.run?()
+    case "agent.peekNextNeedsYou": peekNextAttention()
     case "usage.open":
       if let usageSheet { usageSheet.close() } else { openUsage() }
     case "usage.cost", "usage.tokens", "usage.limits":

@@ -108,6 +108,9 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var pinOrderKey, activeOrderKey: String?
   package var settledAt, unsettledAt: Date?
   package var worktreePath: String?
+  package var limit: ChatLimit?
+  package var handoff: ChatHandoff?
+  package var guestMessages: Int?
   public var needsYou: Bool { status == .needsYou }
 }
 
@@ -115,7 +118,7 @@ package struct SidebarPullRequest: Codable, Sendable, Equatable {
   package let number: Int
   package let url: String
   package let source: String?
-  var snapshot: Snapshot? = nil
+  package var snapshot: Snapshot? = nil
 }
 
 package struct SidebarIssue: Codable, Sendable, Equatable {
@@ -222,6 +225,10 @@ public struct TerminalMessageContext: Codable, Sendable, Equatable {
     package let sectionId, sectionTitle, filePath, rangeLabel: String?
     let startIndex, endIndex: Int?
     let diff, fenceLanguage: String?
+    var annotationId, pageUrl, pageTitle, comment, targetSummary: String?
+    var styleChanges, elementIds: [String]?
+    var elements: [PageElement]?
+    var regionCount: Int?
 
     package init(terminalID: String, title: String, lines: ClosedRange<Int>, text: String) {
       version = 1
@@ -271,7 +278,7 @@ public struct TerminalMessageContext: Codable, Sendable, Equatable {
       fenceLanguage = "diff"
     }
 
-    private static func limit(_ value: String, to count: Int) -> String {
+    static func limit(_ value: String, to count: Int) -> String {
       if value.utf16.count <= count { return value }
       return String(decoding: value.utf16.prefix(count), as: UTF16.self)
     }

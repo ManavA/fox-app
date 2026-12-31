@@ -237,14 +237,14 @@ extension Workspace {
   }
 
   override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
-    guard let source = source(from: info.draggingPasteboard) else { return [] }
+    guard let source = source(from: info.draggingPasteboard) else { return acceptsFolders(info) ? .copy : [] }
     beginDrag(source, at: info.draggingLocation)
     dragSession?.pictured = true
     return draggingUpdated(info)
   }
 
   override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
-    guard let drag = dragSession else { return [] }
+    guard let drag = dragSession else { return acceptsFolders(info) ? .copy : [] }
     trackDrag(at: info.draggingLocation)
     return drag.drop?.isTarget == true ? .copy : []
   }
@@ -252,7 +252,7 @@ extension Workspace {
   override func draggingExited(_ info: (any NSDraggingInfo)?) { cancelDrag() }
 
   override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
-    guard dragSession != nil else { return false }
+    guard dragSession != nil else { return addDroppedFolders(Self.droppedFolders(info)) }
     if palette != nil { hidePalette() }
     endDrag(at: info.draggingLocation)
     return true

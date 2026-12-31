@@ -58,6 +58,11 @@ import Testing
   #expect(transcript.following)
   let secondary = try #require(workspace.secondary)
   let primary = try #require(workspace.primary)
+  #expect(!secondary.isHiddenOrHasHiddenAncestor && primary.isHiddenOrHasHiddenAncestor)
+  #expect(!workspace.switchPane.isHidden)
+  app.main.setContentSize(NSSize(width: 1300, height: 620))
+  workspace.layoutSubtreeIfNeeded()
+  #expect(!primary.isHiddenOrHasHiddenAncestor && workspace.switchPane.isHidden)
   #expect(
     primary.isHiddenOrHasHiddenAncestor || !secondary.convert(secondary.bounds, to: workspace).intersects(
       primary.convert(primary.bounds, to: workspace)))
@@ -259,7 +264,7 @@ import Testing
   let palette = try #require(w.palette)
   let visible = palette.table.visibleRect
   let rows = palette.table.rows(in: visible)
-  #expect((8...10).contains(rows.length))
+  #expect((8...12).contains(rows.length))
   #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
   #expect(w.bounds.contains(palette.frame))
 }
@@ -590,19 +595,19 @@ import Testing
   try #require(shelf.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
 
   func expectSections(_ sections: [(String, [String])]) throws {
-    #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) == sections.map { $0.0 })
+    #expect(sidebar.entries.filter { $0.chat == nil && $0.helpersOf == nil }.map(\.name) == sections.map { $0.0 })
     for (name, ids) in sections {
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
       #expect(header.count == ids.count)
       #expect(header.countLabel == (header.project != nil || ids.isEmpty ? nil : String(ids.count)))
-      if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
+      if name == "Settled" { #expect(header.accessibilityName == "Done, 1 chat") }
       let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
       #expect(rows.filter { $0.depth == 0 }.compactMap { $0.chat?.id } == ids)
     }
   }
   try expectSections([("Pinned", ["pin", "wait"]), ("Settled", ["done"])])
-  #expect(sidebar.entries.first { $0.chat?.id == "worker" }?.depth == 1)
+  #expect(sidebar.entries.first { $0.helpersOf == "done" }?.depth == 1)
   sidebar.pins.remove("wait")
   sidebar.update(shell.state, nil)
   try expectSections([("Pinned", ["pin"]), ("Needs you", ["wait"]), ("Settled", ["done"])])

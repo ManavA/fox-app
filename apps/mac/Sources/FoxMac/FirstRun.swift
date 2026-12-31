@@ -6,25 +6,17 @@ import FoxKit
 
 @MainActor final class FirstRunProgress {
   enum Step: String, CaseIterable {
-    case look, agents, permissions, work, done
-
-    var progressTitle: String {
-      switch self {
-      case .look: "Look"
-      case .agents: "Agents"
-      case .permissions: "Permissions"
-      case .work: "Work"
-      case .done: "Done"
-      }
-    }
+    case welcome, look, agents, permissions, work, phone, done
 
     var title: String {
       switch self {
-      case .look: "Welcome to Fox"
-      case .agents: "Set up an agent"
-      case .permissions: "Permissions of this Mac"
+      case .welcome: "Welcome to Fox"
+      case .look: "Make it yours"
+      case .agents: "Connect your agents"
+      case .permissions: "Let Fox use your Mac"
       case .work: "Bring your work"
-      case .done: "Bring your work"
+      case .phone: "On your phone"
+      case .done: "All set"
       }
     }
   }
@@ -40,15 +32,25 @@ import FoxKit
 
   var isComplete: Bool { legacyComplete || defaults.string(forKey: key) == "complete" }
   var hasRecord: Bool { defaults.object(forKey: key) != nil }
+  /// The person closed the setup before its end.
+  var isPaused: Bool { !isComplete && hasRecord && defaults.bool(forKey: key + ".paused") }
 
   var step: Step {
-    defaults.string(forKey: key).flatMap(Step.init(rawValue:)) ?? .look
+    defaults.string(forKey: key).flatMap(Step.init(rawValue:)) ?? .welcome
   }
 
-  func move(to step: Step) { defaults.set(step.rawValue, forKey: key) }
+  func move(to step: Step) {
+    defaults.removeObject(forKey: key + ".paused")
+    defaults.set(step.rawValue, forKey: key)
+  }
+
+  func pause(at step: Step) {
+    move(to: step)
+    defaults.set(true, forKey: key + ".paused")
+  }
 
   func shouldOpen(for shell: ShellState) -> Bool {
-    !isComplete && (hasRecord || (shell.projects.isEmpty && shell.chats.isEmpty))
+    !isComplete && !isPaused && (hasRecord || (shell.projects.isEmpty && shell.chats.isEmpty))
   }
   var project: String? {
     get { defaults.string(forKey: key + ".project") }
@@ -60,35 +62,56 @@ import FoxKit
   }
   func finish() {
     permission = nil
+    defaults.removeObject(forKey: key + ".paused")
     defaults.set("complete", forKey: key)
   }
 }
 
+/// Every measure of the first start.
+enum FirstRunMeasures {
+  static let width: CGFloat = 520, lookWidth: CGFloat = 600, sideRoom: CGFloat = 48
+  static let fox: CGFloat = 176
+  static let title: CGFloat = 25, largeTitle: CGFloat = 34, line: CGFloat = 15
+  static let underPicture: CGFloat = 13, underFox: CGFloat = 16, underTitle: CGFloat = 10
+  static let aboveCard: CGFloat = 20, aboveButtons: CGFloat = 24, underButtons: CGFloat = 10
+  static let agentRow: CGFloat = 44, keyRow: CGFloat = 40, permissionRow: CGFloat = 52, foot: CGFloat = 44
+  static let edge: CGFloat = 20, appTile: CGFloat = 104, terminal: CGFloat = 340, dot: CGFloat = 6, dotGap: CGFloat = 8, dotRoom: CGFloat = 42
+  static let travel: CGFloat = 24
+}
+
 @MainActor final class FirstRunPage: Surface {
+  private typealias M = FirstRunMeasures
   typealias Step = FirstRunProgress.Step
   weak var app: Application?
   let progress: FirstRunProgress
-  var step: Step
+  private(set) var step: Step
   let steps: [Step]
   private var style: Style
-  private var heading: NSTextField
-  private var sentence: NSTextField
-  private weak var activeHeading: NSTextField?
-  private let track = NSStackView()
-  private let footer = NSStackView()
-  private var skipButton: ActionButton?
+  private let scroll = OverlayScroll()
+  private let document = Surface()
+  private var group: NSStackView?
+  private var groupWidth: NSLayoutConstraint?
+  private weak var heading: NSTextField?
+  private weak var sentence: NSTextField?
   private var closeButton: ActionButton?
-  private var body: NSView?
+  private let dots = Surface()
   private var task: Task<Void, Never>?
   private var importedProject: String?
   private var readyAgentCount: Int?
-  private var agentsExpanded = false
+  private var showsAllThemes = false
+  private var themeOffset: CGFloat?
   var chosenProject: String? { importedProject ?? progress.project }
   private var importCandidates: [AgentImportCandidate]?
+  private var workOpen = false
+  private var workOffset: CGFloat = 0
+  private var importFailed = false
+  private var list: FirstRunScroll? {
+    didSet { list?.changed = { [weak self] in self?.needsLayout = true } }
+  }
+  private var terminalHeight: NSLayoutConstraint?
   private var importSelection = Set<String>()
   private var importBusy = false
   private var importNote = ""
-  private var importSummary = [String]()
   private let preview: Bool
   #if !FOX_STORE
     private lazy var nativeAgentSetup: EngineSetup? = {
@@ -100,75 +123,79 @@ import FoxKit
     var permissionHelper: (any FirstRunPermissionHelping)?
     private var permissionRefresh: Task<Void, Never>?
     private var previewAgents: AgentSetupModel?
+    private var agentCard: SoftCard?
     private var permissionState = [String: String]()
+    private var permissionsRead = false
     private var controlOn = false
     private var controlAvailable = false
+    private var controlBusy = false
+    private var controlYes: ControlYes?
+    private var permissionCard: FirstRunPermissionCard?
     private lazy var ghostty = preview ? nil : GhosttyLook.local()
     private var permissionTest: Task<Void, Never>?
     private var testResult: String?
-    private var permissionPage = -1
-    private var includesMicrophone = false
     private var permissionSystem = ProcessInfo.processInfo.operatingSystemVersion
 
     private var permissionRows: [EnginePermissions.Row] {
-      EnginePermissions.rows(system: permissionSystem).filter { $0.id != "full-disk-access" }
+      let rows = EnginePermissions.rows(system: permissionSystem)
+      return FirstRunPermissionCard.order.compactMap { id in rows.first { $0.id == id } }
+    }
+    private var missingPermissions: [EnginePermissions.Row] {
+      permissionRows.filter { permissionState[$0.id] != "Granted" }
     }
 
     func showPermissionPreview(system: OperatingSystemVersion? = nil, granted: Set<String> = [],
-      permission: String? = nil, summary: Bool = false
+      control: Bool? = nil, result: String? = nil
     ) {
       guard preview else { return }
       if let system { permissionSystem = system }
       permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") })
-      controlOn = granted.contains("accessibility")
+      permissionsRead = true
+      controlOn = control ?? granted.contains("accessibility")
       controlAvailable = true
-      if let permission {
-        includesMicrophone = permission == "microphone"
-        permissionPage = guidedRows.firstIndex { $0.id == permission } ?? permissionPage
-      } else if summary {
-        permissionPage = guidedRows.count + 1
-      }
-      render()
+      testResult = result
+      if permissionCard?.rows.map(\.name) == permissionRows.map(\.name) { refreshPermissions() } else { render() }
     }
-
-    private var guidedRows: [EnginePermissions.Row] {
-      let rows = permissionRows
-      let order = ["accessibility", "screen-recording"] + (includesMicrophone ? ["microphone"] : [])
-        + ["notifications"]
-      return order.compactMap { id in rows.first { $0.id == id } }
-    }
-
   #endif
 
   init(_ app: Application, progress: FirstRunProgress, step: Step? = nil, preview: Bool = false) {
     self.app = app
     self.progress = progress
     self.preview = preview
-    let hasPermissions: Bool
-    #if FOX_STORE
-      hasPermissions = false
-    #else
-      hasPermissions = app.localSetup != nil || preview
+    #if !FOX_STORE
+      let hasPermissions = app.localSetup != nil || preview
       permissionHelper = preview ? nil : app.localSetup?.permissions
     #endif
-    steps = Step.allCases.filter { $0 != .permissions || hasPermissions }
+    #if FOX_STORE
+      steps = [.look, .done]
+    #else
+      let hasPhone = app.destination?.local == true || preview
+      steps = Step.allCases.filter { ($0 != .permissions || hasPermissions) && ($0 != .phone || hasPhone) }
+    #endif
     let target = step ?? progress.step
-    self.step = steps.contains(target) ? target : .agents
+    self.step = steps.contains(target) ? target : steps[0]
     style = app.workspace.s
-    heading = FirstRunHeading("", font: style.font(15, .semibold), color: style.text)
-    sentence = NSTextField(wrappingLabelWithString: "")
     super.init(frame: .zero)
     appearance = app.workspace.appearance
     paint(style.canvas)
-    heading.alignment = .center
-    sentence.alignment = .center
-    sentence.font = style.font(1)
-    sentence.textColor = style.muted
-    for stack in [track, footer] {
-      stack.orientation = .horizontal
-      stack.alignment = .centerY
-      stack.spacing = 10
-    }
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.automaticallyAdjustsContentInsets = false
+    scroll.documentView = document
+    document.wantsLayer = true
+    document.translatesAutoresizingMaskIntoConstraints = false
+    let clip = scroll.contentView
+    let fits = document.heightAnchor.constraint(equalTo: clip.heightAnchor)
+    fits.priority = .defaultLow
+    NSLayoutConstraint.activate([
+      document.topAnchor.constraint(equalTo: clip.topAnchor),
+      document.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+      document.widthAnchor.constraint(equalTo: clip.widthAnchor),
+      document.heightAnchor.constraint(greaterThanOrEqualTo: clip.heightAnchor),
+      fits,
+    ])
+    addSubview(scroll)
+    addSubview(dots)
     #if !FOX_STORE
       if let helper = permissionHelper as? EnginePermissions {
         helper.onChange = { [weak self] in self?.checkPermissions() }
@@ -179,12 +206,6 @@ import FoxKit
         }
       }
     #endif
-    #if !FOX_STORE
-      includesMicrophone = progress.permission == "microphone"
-      if let saved = progress.permission, let index = guidedRows.firstIndex(where: { $0.id == saved }) {
-        permissionPage = index
-      }
-    #endif
     render()
   }
 
@@ -192,272 +213,334 @@ import FoxKit
 
   func move(to target: Step) {
     guard steps.contains(target), !importBusy else { return }
-    #if !FOX_STORE
-        if step == .agents && target != step { nativeAgentSetup?.leaveFirstRunAgents() }
-      if step == .permissions && target != step {
-        permissionTest?.cancel()
-        permissionTest = nil
-        (permissionHelper as? EnginePermissions)?.advanceAutomatically = false
-      }
-    #endif
+    let direction: CGFloat = (steps.firstIndex(of: target) ?? 0) < (steps.firstIndex(of: step) ?? 0) ? -1 : 1
+    leave(for: target)
     step = target
     progress.move(to: target)
-    render()
-    if window?.isKeyWindow == true {
-      layoutSubtreeIfNeeded()
-      let currentHeading = activeHeading ?? heading
-      if window?.makeFirstResponder(currentHeading) == true {
-        NSAccessibility.post(element: currentHeading, notification: .focusedUIElementChanged)
-      }
+    render(turning: direction)
+    if window?.isKeyWindow == true, let heading, window?.makeFirstResponder(heading) == true {
+      NSAccessibility.post(element: heading, notification: .focusedUIElementChanged)
     }
-    if let body { Motion.fadeIn(body) }
+  }
+
+  private func leave(for target: Step?) {
+    guard target != step else { return }
+    #if !FOX_STORE
+      if step == .agents { nativeAgentSetup?.leaveFirstRunAgents() }
+      if step == .permissions {
+        permissionTest?.cancel()
+        permissionTest = nil
+        permissionRefresh?.cancel()
+        permissionHelper?.leave()
+        controlYes = nil
+      }
+    #endif
   }
 
   private func finish() {
-    #if !FOX_STORE
-      nativeAgentSetup?.leaveFirstRunAgents()
-      (permissionHelper as? EnginePermissions)?.advanceAutomatically = false
-    #endif
+    leave(for: nil)
     progress.finish()
     app?.closeFirstRun(project: chosenProject)
   }
 
-  private func button(_ text: String, accent: Bool = false, icon: String? = nil, compact: Bool = false, plain: Bool = false, _ action: @escaping () -> Void) -> ActionButton {
-    let button = style.button(text, icon, action)
-    button.font = style.font(-1, .medium)
-    button.isBordered = false
-    button.heightAnchor.constraint(equalToConstant: compact ? 27 : 36).isActive = true
-    if !plain, icon == nil {
-      button.widthAnchor.constraint(
-        greaterThanOrEqualToConstant: ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width) + 28
-      ).isActive = true
-    }
-    if accent {
-      button.keyEquivalent = "\r"
-      button.isBordered = false
-      button.paint(style.accent, style.corner(compact || step == .permissions ? 7 : 18))
-      button.contentTintColor = style.onAccent
-      button.widthAnchor.constraint(greaterThanOrEqualToConstant: compact ? 58 : step == .permissions ? 178 : 208).isActive = true
-    }
-    if !accent && !plain {
-      button.paint(style.canvas, style.corner(icon == nil ? 8 : 18), style.line)
-      button.widthAnchor.constraint(greaterThanOrEqualToConstant: icon == nil ? 76 : 36).isActive = true
-    }
-    return button
+  private func close() {
+    guard !importBusy else { return }
+    leave(for: nil)
+    if progress.isComplete { progress.finish() } else { progress.pause(at: step) }
+    app?.closeFirstRun(project: chosenProject)
+  }
+
+  private func text(_ source: String) -> String { NativeStrings.text(source) }
+
+  private func button(
+    _ title: String, _ kind: SoftButton.Kind = .second, arrow: Bool = false,
+    height: CGFloat = SoftButton.height, _ action: @escaping () -> Void
+  ) -> SoftButton {
+    SoftButton(text(title), kind, style: style, arrow: arrow, height: height, action: action)
   }
 
   private var stepDescription: String {
     switch step {
-    case .look: "Pick how it looks. You can change everything later in Settings."
+    case .welcome: return text("Pick a look, connect your agents and bring your work.\nIt takes about a minute.")
+    case .look: return text("Choose light or dark, a style and a theme.")
     case .agents:
-      if let readyAgentCount, readyAgentCount > 0 {
-        readyAgentCount == 1 ? "1 agent is ready. You can add more now or later."
-          : "\(readyAgentCount) agents are ready. You can add more now or later."
-      } else { "This is the one step you need for chatting. Fox works with the agents you already pay for." }
-    case .permissions: "Agents can use your apps once you allow it."
-    case .work: "Continue the projects and chats you started in other apps."
-    case .done: "Continue the projects and chats you started in other apps."
+      guard let readyAgentCount else { return text("Fox works with the agents you already pay for.") }
+      return switch readyAgentCount {
+      case 0: text("Fox works with the agents you already pay for. One is enough.")
+      case 1: text("1 agent is ready.")
+      default: text("%d agents are ready.").replacingOccurrences(of: "%d", with: "\(readyAgentCount)")
+      }
+    case .permissions: return text("Agents can then use your apps. A Stop button stays on the screen.")
+    case .work: return text("Continue the projects and chats you started in other apps.")
+    case .phone: return text("Follow your agents and answer them from your phone or tablet.")
+    case .done: return text("Three keys worth knowing.")
     }
   }
 
-  func render() {
+  private var picture: SoftPicture {
+    switch step {
+    case .welcome: .fox(M.fox, style: style)
+    case .look: .tiles(("macwindow", .graphite), ("paintpalette.fill", .pink), style: style)
+    case .agents: .tile("sparkles", .purple, style: style)
+    case .permissions: .tile("hand.raised.fill", .blue, style: style)
+    case .work: .tile("tray.and.arrow.down.fill", .orange, style: style)
+    case .phone: .tile("iphone", .teal, style: style)
+    case .done: .app(M.appTile, style: style)
+    }
+  }
+
+  private var pageWidth: CGFloat { step == .look ? M.lookWidth : M.width }
+
+  func render() { render(turning: 0) }
+
+  private func render(turning direction: CGFloat) {
+    if step == .work, direction == 0 { workOffset = list?.offset ?? workOffset }
+    list = nil
+    terminalHeight = nil
     #if !FOX_STORE
-      permissionRefresh?.cancel()
+      permissionCard = nil
+      agentCard = nil
     #endif
-    skipButton?.removeFromSuperview()
+    let focused = direction == 0 ? (window?.firstResponder as? NSView)?.accessibilityLabel() : nil
+    let page = NSStackView()
+    page.orientation = .vertical
+    page.alignment = .centerX
+    page.spacing = 0
+    page.wantsLayer = true
+    page.translatesAutoresizingMaskIntoConstraints = false
+    let large = step == .welcome
+
+    let picture = picture
+    page.addArrangedSubview(picture)
+    page.setCustomSpacing(large ? M.underFox : M.underPicture, after: picture)
+    let heading = FirstRunHeading(text(step.title), font: style.soft(large ? M.largeTitle : M.title, .bold), color: style.text)
+    page.addArrangedSubview(heading)
+    page.setCustomSpacing(M.underTitle, after: heading)
+    let sentence = style.softLabel(stepDescription, M.line, muted: true, wraps: true)
+    sentence.alignment = .center
+    page.addArrangedSubview(sentence)
+    sentence.widthAnchor.constraint(lessThanOrEqualTo: page.widthAnchor, constant: large ? -80 : 0).isActive = true
+    self.heading = heading
+    self.sentence = sentence
+
+    let card = pageCard()
+    if let card {
+      page.setCustomSpacing(M.aboveCard, after: sentence)
+      page.addArrangedSubview(card)
+      card.widthAnchor.constraint(equalTo: page.widthAnchor).isActive = true
+    }
+    page.setCustomSpacing(M.aboveButtons, after: card ?? sentence)
+    let link = quietButton()
+    let beside = step == .welcome ? nil : link
+    let actions = NSStackView(views: mainButtons() + [beside].compactMap { $0 })
+    actions.setHuggingPriority(.required, for: .horizontal)
+    actions.spacing = 10
+    page.addArrangedSubview(actions)
+    if let link, beside == nil {
+      page.setCustomSpacing(M.underButtons, after: actions)
+      page.addArrangedSubview(link)
+    }
+
+    let old = group
+    group = page
+    document.addSubview(page)
+    let width = page.widthAnchor.constraint(equalToConstant: pageWidth)
+    groupWidth = width
+    let middle = page.centerYAnchor.constraint(equalTo: document.centerYAnchor)
+    middle.priority = .defaultHigh
+    NSLayoutConstraint.activate([
+      width, middle,
+      page.centerXAnchor.constraint(equalTo: document.centerXAnchor),
+      page.topAnchor.constraint(greaterThanOrEqualTo: document.topAnchor, constant: M.edge),
+      page.bottomAnchor.constraint(lessThanOrEqualTo: document.bottomAnchor, constant: -M.edge),
+    ])
+
+    #if FOX_STORE
+      let ahead = 2
+    #else
+      let ahead = 0
+    #endif
+    let here = ahead + (steps.firstIndex(of: step) ?? 0), pages = ahead + steps.count
+    dots.subviews.forEach { $0.removeFromSuperview() }
+    for index in 0..<pages {
+      let dot = Surface()
+      dot.paint(style.text.withAlphaComponent(index == here ? 0.8 : 0.2), style.corner(M.dot / 2))
+      dots.put(dot, CGFloat(index) * (M.dot + M.dotGap), 0, M.dot, M.dot)
+    }
+    dots.setAccessibilityElement(true)
+    dots.setAccessibilityRole(.staticText)
+    dots.setAccessibilityLabel("\(here + 1) / \(pages)")
+
     closeButton?.removeFromSuperview()
-    skipButton = nil
-    closeButton = style.button("Close setup", "xmark") { [weak self] in
-      guard let self else { return }
-      #if !FOX_STORE
-        if step == .permissions { previousPermission(); return }
-      #endif
-      finish()
+    let close = FirstRunCloseButton(text("Close setup"), style: style) { [weak self] in self?.close() }
+    close.isEnabled = !importBusy
+    close.isHidden = large && !progress.hasRecord
+    closeButton = close
+    addSubview(close)
+    needsLayout = true
+    fitWidth()
+    if direction != 0 { scroll.contentView.scroll(to: .zero) }
+    if let old {
+      layoutSubtreeIfNeeded()
+      FirstRunMotion.turn(from: old, to: page, by: direction * M.travel)
     }
-    closeButton?.isEnabled = !importBusy
-    closeButton?.isHidden = step != .permissions && !progress.hasRecord
-    activeHeading = nil
-    heading.stringValue = step == .agents && steps.contains(.permissions) ? "Agents and permissions" : step.title
-    sentence.stringValue = stepDescription
-    body?.removeFromSuperview()
-    for stack in [track, footer] { for view in stack.arrangedSubviews { view.removeFromSuperview() } }
-    let index = steps.firstIndex(of: step) ?? 0
-    let milestones: [Step] = [.look, .agents, .work]
-    let current = step == .permissions ? .agents : step == .done ? .work : step
-    let marker = milestones.firstIndex(of: current) ?? 0
-    for (offset, item) in milestones.enumerated() {
-      let dot = style.button(item.progressTitle) { [weak self] in self?.move(to: item) }
-      dot.title = ""
-      dot.setAccessibilityLabel("\(item.progressTitle), step \(offset + 1) of \(milestones.count)")
-      dot.setAccessibilityValue(current == item ? "Current step" : offset < marker ? "Previous step" : "Upcoming step")
-      dot.isEnabled = !importBusy
-      dot.paint(current == item ? style.accent : offset < marker ? style.accent.withAlphaComponent(0.45) : style.line.withAlphaComponent(0.38), style.corner(3))
-      dot.widthAnchor.constraint(equalToConstant: current == item ? 28 : 12).isActive = true
-      dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
-      track.addArrangedSubview(dot)
+    if let focused, !focused.isEmpty, let view = descendant(of: page, labelled: focused) {
+      window?.makeFirstResponder(view)
     }
-    if index > 0 && step != .permissions {
-      let back = button("Back", icon: "arrow.left") { [weak self] in
-        guard let self else { return }
-        move(to: step == .work ? .agents : steps[index - 1])
-      }
-      footer.addArrangedSubview(back)
-    }
-    if step == .look {
-      skipButton = style.button("Skip setup") { [weak self] in self?.finish() }
-    } else if step != .done && step != .permissions {
-      skipButton = style.button(step == .work ? "Start without importing" : "Skip this step") {
-        [weak self] in
-        guard let self else { return }
-        if step == .work { finish() } else { move(to: .work) }
-      }
-    }
-    if let skipButton {
-      skipButton.attributedTitle = NSAttributedString(string: skipButton.title,
-        attributes: [.font: style.font(-1), .foregroundColor: style.muted])
-    }
-    skipButton?.isEnabled = !importBusy
-    skipButton?.isHidden = (step == .agents && (readyAgentCount ?? 0) > 0)
-      || (step == .work && importCandidates?.isEmpty == true)
-    let next = button(
-      step == .done ? (chosenProject == nil ? "Start" : "Start a new chat")
-        : step == .work ? (importCandidates?.isEmpty == true ? "Start a new chat"
-          : importCandidates == nil ? "Import projects and chats" : "Import chats") : "Continue",
-      accent: true
-    ) { [weak self] in
-      guard let self else { return }
-      switch step {
-      case .done: finish()
-      case .work: if importCandidates?.isEmpty == true { finish() } else { importWork() }
-      case .agents: move(to: .work)
-      default: move(to: steps[index + 1])
-      }
-    }
-    next.isEnabled = !importBusy && (step != .agents || readyAgentCount != 0) && (step != .work || importCandidates?.isEmpty == true
-      || !importSelection.isEmpty || (importCandidates == nil && app?.workspace.server is RemoteServer))
-    if step != .permissions { footer.addArrangedSubview(next) }
-    body = switch step {
+    window?.recalculateKeyViewLoop()
+    #if !FOX_STORE
+      if step == .permissions { checkPermissions() }
+      if step == .work { findWork() }
+    #endif
+  }
+
+  private func pageCard() -> NSView? {
+    switch step {
+    case .welcome: nil
     case .look: look()
     case .agents: agents()
-    case .permissions: permissions()
-    case .work: work()
-    case .done: work()
+    case .permissions:
+      #if FOX_STORE
+        nil
+      #else
+        permissions()
+      #endif
+    case .work:
+      #if FOX_STORE
+        nil
+      #else
+        work()
+      #endif
+    case .phone:
+      #if FOX_STORE
+        nil
+      #else
+        phone()
+      #endif
+    case .done: keys()
     }
-    needsLayout = true
   }
 
-  private func stack() -> NSStackView {
-    let view = NSStackView()
-    view.orientation = .vertical
-    view.alignment = .leading
-    view.spacing = 14
-    return view
+  private func mainButtons() -> [NSView] {
+    let index = steps.firstIndex(of: step) ?? 0
+    var views = [NSView]()
+    if index > 0 {
+      let back = SoftBackButton(style, label: text("Back")) { [weak self] in
+        guard let self else { return }
+        move(to: steps[index - 1])
+      }
+      back.isEnabled = !importBusy
+      views.append(back)
+    }
+    let next: SoftButton
+    if step == .work, !importSelection.isEmpty {
+      next = button("Bring them in", .primary) { [weak self] in self?.importWork() }
+    } else if step == .done {
+      next = button("Start using Fox", .primary) { [weak self] in self?.finish() }
+    } else {
+      next = button("Continue", .primary, arrow: true,
+        height: step == .welcome ? SoftButton.large : SoftButton.height) { [weak self] in self?.goOn() }
+    }
+    next.isEnabled = !importBusy
+    views.append(next)
+    return views
   }
 
-  private func look() -> NSView {
-    guard let app else { return Surface() }
-    let content = stack()
-    let prefs = app.workspace.p
-    func wide(_ child: NSView) {
-      content.addArrangedSubview(child)
-      child.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
+  private func goOn() {
+    guard let index = steps.firstIndex(of: step), steps.indices.contains(index + 1) else { return finish() }
+    move(to: steps[index + 1])
+  }
+
+  private func quietButton() -> NSView? {
+    switch step {
+    case .welcome: return button("Skip for now", .plain) { [weak self] in self?.finish() }
+    case .permissions:
+      #if FOX_STORE
+        return nil
+      #else
+        let later = button("Not now", .plain) { [weak self] in self?.goOn() }
+        later.isHidden = permissionsRead && controlOn && missingPermissions.isEmpty
+        return later
+      #endif
+    case .work where !importSelection.isEmpty && !importBusy:
+      return button("Not now", .plain) { [weak self] in self?.goOn() }
+    default: return nil
     }
-    content.addArrangedSubview(style.label("Light or dark", -1, nil, .medium))
-    let modes = AppearanceModeCards(prefs) { [weak self] mode in
-      self?.applyLook { $0.mode = mode }
-    }
-    wide(modes)
-    content.setCustomSpacing(23, after: modes)
-    if !prefs.look.hasModes {
-      content.addArrangedSubview(style.label("This theme has one appearance.", -3, style.muted))
-    }
-    content.addArrangedSubview(style.label("Colors", -1, nil, .medium))
-    #if !FOX_STORE
-      if let ghostty {
-        let active = prefs.importedTerminalLook == ghostty
-        let sample = ghostty.apply(to: style.terminalTheme)
-        let swatches = NSStackView(views: (sample.ansi ?? []).prefix(8).map { rgb in
-          let view = Surface()
-          view.paint(NSColor(rgb: Int(rgb)), 2)
-          view.widthAnchor.constraint(equalToConstant: 8).isActive = true
-          view.heightAnchor.constraint(equalToConstant: 12).isActive = true
-          return view
-        })
-        swatches.spacing = 3
-        let spacer = Surface()
-        spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [swatches, style.label("Ghostty · Terminal colors", -2), spacer,
-          button(active ? "Undo" : "Use my Ghostty look") { [weak self] in
-            self?.applyLook { $0.importedTerminalLook = active ? nil : ghostty }
-          }])
-        row.orientation = .horizontal
-        row.alignment = .centerY
-        row.spacing = 8
-        wide(row)
+  }
+
+  private func look() -> NSView? {
+    guard let app else { return nil }
+    #if FOX_STORE
+      let ghostty: (() -> NSView)? = nil
+    #else
+      let ghostty: (() -> NSView)? = ghostty.map { found in
+        { [weak self] in self?.ghosttyRow(found) ?? Surface() }
       }
     #endif
-    let gallery = AppearanceThemeCards(prefs) { [weak self] theme in
-      self?.applyLook { $0.look = theme }
-    }
-    let border = Surface()
-    border.paint(style.canvas, style.corner(16), style.line.withAlphaComponent(0.62))
-    border.addSubview(gallery)
-    gallery.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      gallery.leadingAnchor.constraint(equalTo: border.leadingAnchor, constant: 1),
-      gallery.trailingAnchor.constraint(equalTo: border.trailingAnchor, constant: -1),
-      gallery.topAnchor.constraint(equalTo: border.topAnchor, constant: 1),
-      gallery.bottomAnchor.constraint(equalTo: border.bottomAnchor, constant: -1),
-    ])
-    border.heightAnchor.constraint(equalToConstant: 316).isActive = true
-    wide(border)
-    let privacy = style.label("Fox sends no usage data from this computer.", -3, style.muted)
-    privacy.alignment = .center
-    wide(privacy)
-    return viewport(content)
+    let card = FirstRunLookCard(app.workspace.p, style: style, showsAll: showsAllThemes, offset: themeOffset,
+      footer: ghostty?(), change: { [weak self] change in
+        guard let self else { return }
+        themeOffset = lookCard?.themeOffset
+        applyLook(change)
+      }, toggleAll: { [weak self] in
+        guard let self else { return }
+        showsAllThemes.toggle()
+        themeOffset = nil
+        render()
+      })
+    list = card.list
+    return card
   }
 
-  func showImportPreview(_ candidates: [AgentImportCandidate], summary: [String] = []) {
-    guard preview else { return }
-    importCandidates = candidates
-    importSelection = Set(candidates.filter { !$0.alreadyImported }.map(\.path))
-    importSummary = summary
-    importNote = summary.isEmpty ? (candidates.isEmpty ? "No importable chats found." : "")
-      : "Imported chats are ready in the sidebar."
-    render()
+  private var lookCard: FirstRunLookCard? {
+    group?.arrangedSubviews.lazy.compactMap { $0 as? FirstRunLookCard }.first
   }
+
+  #if !FOX_STORE
+    private func ghosttyRow(_ ghostty: GhosttyLook) -> NSView {
+      let active = app?.workspace.p.importedTerminalLook == ghostty
+      let sample = ghostty.apply(to: style.terminalTheme)
+      let swatches = NSStackView(views: (sample.ansi ?? []).prefix(8).map { rgb in
+        let view = Surface()
+        view.paint(NSColor(rgb: Int(rgb)), style.corner(2))
+        view.widthAnchor.constraint(equalToConstant: 8).isActive = true
+        view.heightAnchor.constraint(equalToConstant: 12).isActive = true
+        return view
+      })
+      swatches.spacing = 3
+      let space = Surface()
+      space.setContentHuggingPriority(.init(1), for: .horizontal)
+      let row = NSStackView(views: [swatches, style.softLabel(text("Terminal colors from Ghostty"), 13), space,
+        button(active ? "Undo" : "Use my Ghostty look", height: 24) { [weak self] in
+          self?.applyLook { $0.importedTerminalLook = active ? nil : ghostty }
+        }])
+      row.alignment = .centerY
+      return row
+    }
+  #endif
+
+  #if !FOX_STORE
+    func showImportPreview(_ candidates: [AgentImportCandidate], open: Bool = true, note: String = "") {
+      guard preview else { return }
+      importCandidates = candidates
+      workOpen = open
+      importSelection = open ? Set(candidates.filter { !$0.alreadyImported }.map(\.path)) : []
+      importNote = note
+      render()
+    }
+  #endif
 
   func updateAppearance(_ style: Style) {
-    let focused = (window?.firstResponder as? AppearanceCard)?.accessibilityLabel()
-    let offset = themeCards?.contentView.bounds.origin
     self.style = style
     appearance = style.appearance
     paint(style.canvas)
-    heading.textColor = style.text
-    heading.font = style.font(15, .semibold)
-    sentence.textColor = style.muted
-    sentence.font = style.font(1)
     render()
     layoutSubtreeIfNeeded()
-    themeCards?.layoutSubtreeIfNeeded()
-    if let offset, let themeCards {
-      themeCards.contentView.scroll(to: offset)
-      themeCards.reflectScrolledClipView(themeCards.contentView)
-    }
-    if let focused, let card = descendant(of: self, as: AppearanceCard.self, named: focused) {
-      window?.makeFirstResponder(card)
-    }
   }
 
-  private var themeCards: AppearanceThemeCards? {
-    body.flatMap { descendant(of: $0, as: AppearanceThemeCards.self) }
-  }
-
-  private func descendant<View: NSView>(
-    of root: NSView, as type: View.Type, named name: String? = nil
-  ) -> View? {
-    if let match = root as? View, name == nil || match.accessibilityLabel() == name { return match }
-    return root.subviews.lazy.compactMap { self.descendant(of: $0, as: type, named: name) }.first
+  private func descendant(of root: NSView, labelled name: String) -> NSView? {
+    if root is NSControl, root.acceptsFirstResponder, root.accessibilityLabel() == name { return root }
+    return root.subviews.lazy.compactMap { self.descendant(of: $0, labelled: name) }.first
   }
 
   private func applyLook(_ change: (inout Preferences) -> Void) {
@@ -477,7 +560,6 @@ import FoxKit
       model.loaded = true
       model.expandMoreAgents = more
       readyAgentCount = model.agents.filter(\.ready).count
-      agentsExpanded = more
       previewAgents = model
       render()
     }
@@ -485,477 +567,313 @@ import FoxKit
 
   private func agents() -> NSView {
     #if !FOX_STORE
-      checkPermissions()
       if let model = previewAgents {
-        return agentColumns(NSHostingView(rootView: AgentSetupPage(model: model, embedded: true)))
+        model.style = style
+        return agentsIn(NSHostingView(rootView: AgentSetupPage(model: model, embedded: true)))
       }
       if let setup = nativeAgentSetup {
-        let host = setup.firstRunAgents(onSummary: { [weak self] ready, expanded in
+        return agentsIn(setup.firstRunAgents(onSummary: { [weak self] ready, _ in
           guard let self, step == .agents else { return }
           readyAgentCount = ready
-          agentsExpanded = expanded
-          sentence.stringValue = stepDescription
-          skipButton?.isHidden = ready > 0
-          footer.arrangedSubviews.last.flatMap { $0 as? NSButton }?.isEnabled = ready > 0
-          if let columns = body as? OnboardingAgentColumns {
-            columns.expanded = expanded
-            columns.hasReadyAgent = ready > 0
-            columns.needsLayout = true
-          }
-          needsLayout = true
+          sentence?.stringValue = stepDescription
         }) { [weak self] view in
-          guard let self, step == .agents else { return }
-          setBody(agentColumns(view))
-        }
-        return agentColumns(host)
+          guard let self, step == .agents, let old = agentCard else { return }
+          let card = agentsIn(view)
+          group?.insertArrangedSubview(card, at: group?.arrangedSubviews.firstIndex(of: old) ?? 0)
+          group?.setCustomSpacing(M.aboveButtons, after: card)
+          old.removeFromSuperview()
+          if let group { card.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true }
+        })
       }
     #endif
-    let content = stack()
-    content.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
+    let card = SoftCard(style)
     for provider in app?.workspace.providers ?? [] {
+      let space = Surface()
+      space.setContentHuggingPriority(.init(1), for: .horizontal)
       let row = NSStackView(views: [
-        ProviderLogo.view(provider.icon(style)),
-        style.label(provider.title, -1, nil, .semibold),
-        style.label(provider.acceptsMessages ? "Ready" : "Not set up", -3, style.muted),
+        ProviderLogo.view(provider.icon(style)), style.softLabel(provider.title, 13, .medium), space,
+        style.softLabel(text(provider.acceptsMessages ? "Ready" : "Not set up"), 12, .medium, muted: true),
       ])
       row.spacing = 12
-      content.addArrangedSubview(row)
+      card.add(row, height: M.agentRow)
     }
-    if content.arrangedSubviews.isEmpty {
-      content.addArrangedSubview(style.label("No agents are configured on this computer.", -1))
+    if (app?.workspace.providers ?? []).isEmpty {
+      card.add(style.softLabel(text("No agents are configured on this computer."), 13, muted: true), height: M.agentRow)
     }
-    return agentColumns(content)
-  }
-
-  private func setBody(_ view: NSView) {
-    body?.removeFromSuperview()
-    body = view
-    needsLayout = true
-  }
-
-  private func agentColumns(_ hosted: NSView) -> NSView {
-    hosted.paint(style.panel, style.corner(16), style.line)
-    #if FOX_STORE
-      return hosted
-    #else
-      guard steps.contains(.permissions) else { return hosted }
-      let tile = permissionsTile()
-      let pair = OnboardingAgentColumns(hosted, tile)
-      pair.paint(style.canvas, style.corner(16), style.line)
-      pair.expanded = agentsExpanded
-      pair.hasReadyAgent = (readyAgentCount ?? 0) > 0
-      return pair
-    #endif
+    return card
   }
 
   #if !FOX_STORE
-    private func permissionsTile() -> NSView {
-      let tile = stack()
-      tile.alignment = .centerX
-      tile.spacing = 13
-      tile.edgeInsets = NSEdgeInsets(top: 18, left: 16, bottom: 18, right: 16)
-      tile.paint(style.panel, style.corner(16), style.line)
-      let granted = permissionRows.filter { permissionState[$0.id] == "Granted" }.count
-      let complete = granted == permissionRows.count && controlOn
-      let state = complete ? "All \(granted) granted"
-        : granted == 0 ? "None granted yet" : "\(granted) of \(permissionRows.count) granted"
-      let symbol = complete ? "checkmark" : "hand.raised"
-      let icon = NSImageView(image: NSImage(systemSymbolName: symbol,
-        accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 28, weight: .medium)) ?? NSImage())
-      icon.contentTintColor = complete ? .white : style.accent
-      icon.paint(complete ? style.green : style.accent.withAlphaComponent(0.12), style.corner(14))
-      icon.widthAnchor.constraint(equalToConstant: 54).isActive = true
-      icon.heightAnchor.constraint(equalToConstant: 54).isActive = true
-      tile.addArrangedSubview(icon)
-      tile.addArrangedSubview(style.label("Permissions of this Mac", 0, nil, .semibold))
-      tile.addArrangedSubview(style.label(state, -1, style.muted))
-      let purpose = NSTextField(wrappingLabelWithString: "Agents can then use your apps and read your folders without a question each time.")
-      purpose.alignment = .center
-      purpose.font = style.font(-2)
-      purpose.textColor = style.muted
-      tile.addArrangedSubview(purpose)
-      purpose.widthAnchor.constraint(equalTo: tile.widthAnchor, constant: -32).isActive = true
-      tile.addArrangedSubview(button(complete ? "Show" : "Grant", accent: !complete, compact: true, plain: complete) { [weak self] in
-        guard let self else { return }
-        permissionPage = complete ? guidedRows.count + 1 : controlOn
-          ? guidedRows.firstIndex { permissionState[$0.id] != "Granted" } ?? guidedRows.count
-          : -1
-        move(to: .permissions)
-      })
-      return tile
-    }
-  #endif
-
-  private func permissions() -> NSView {
-    let content = stack()
-    #if !FOX_STORE
-      if let helper = permissionHelper as? EnginePermissions {
-        helper.resumeFocus = progress.permission
-        helper.advanceAutomatically = false
-      }
-      let rows = guidedRows
-      if permissionPage > rows.count { return permissionSummary() }
-      let row = rows.indices.contains(permissionPage) ? rows[permissionPage] : nil
-      let isApproval = permissionPage < 0
-      let total = rows.count + 2
-      let marks = NSStackView(views: (0..<total).map { index in
-        let dot = Surface()
-        dot.paint(index == permissionPage + 1 ? style.text
-          : index < permissionPage + 1 ? style.green : style.line.withAlphaComponent(0.45), style.corner(4))
-        dot.widthAnchor.constraint(equalToConstant: 7).isActive = true
-        dot.heightAnchor.constraint(equalToConstant: 7).isActive = true
-        return dot
-      })
-      marks.spacing = 6
-      let spacer = Surface()
-      let progressRow = NSStackView(views: [
-        style.label("Let Fox use your Mac", -2, style.muted),
-        spacer,
-        style.label("Step \(permissionPage + 2) of \(total)", -3, style.muted),
-        marks,
-      ])
-      progressRow.alignment = .centerY
-      content.addArrangedSubview(progressRow)
-      progressRow.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-      let title = FirstRunHeading(row?.name ?? (isApproval ? "Let agents control this Mac" : "See it work"),
-        font: style.font(9, .semibold), color: style.text)
-      content.addArrangedSubview(title)
-      activeHeading = title
-      let explanation = switch row?.id {
-      case "screen-recording": "This lets agents take pictures of windows."
-      case "accessibility": "This lets agents read windows, click and type."
-      default: row?.purpose ?? (isApproval
-        ? "Agents in chats with Full access can then see the screen and use your apps, without asking for each step. A window with a Stop button stays on the screen meanwhile."
-        : "Fox opens a small window of its own and reads its title, the way agents read your windows. It clicks nothing and reads nothing else.")
-      }
-      func wrapped(_ text: String, size: CGFloat = 0) {
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.font = style.font(size)
-        label.textColor = style.muted
-        content.addArrangedSubview(label)
-        label.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-      }
-      wrapped(explanation)
-      if let row {
-        let description = row.id == "microphone"
-          ? "Open Microphone in System Settings and turn on Fox so you can dictate in chat."
-          : row.source == "app" ? "Allow Fox when macOS asks, then return here."
-          : "Fox shows a small card. Drag the Fox icon from it into the list."
-        let instructions = NSTextField(wrappingLabelWithString: description)
-        instructions.textColor = style.muted
-        instructions.font = style.font()
-        if row.id != "notifications" {
-          content.addArrangedSubview(instructions)
-          instructions.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-        }
-        let drawing = OnboardingPermissionDrawing(style: style, title: row.name, symbol: row.symbol,
-          browserPrompt: false)
-        if row.id != "notifications" {
-          content.addArrangedSubview(drawing)
-          drawing.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-          content.setCustomSpacing(64, after: drawing)
-        }
-        let state = permissionState[row.id] ?? "Not granted"
-        let action = switch row.id {
-        case "accessibility": "Allow screen control"
-        case "screen-recording": "Allow screen recording"
-        case "microphone": "Allow microphone"
-        default: "Allow notifications"
-        }
-        let actions = NSStackView(views: [
-          button(state == "Granted" ? "Continue" : action, accent: true) { [weak self] in
-            guard let self else { return }
-            if state == "Granted" { nextPermission() }
-            else {
-              progress.permission = row.id
-              permissionHelper?.open(start: row.id)
-            }
-          },
-          button("Skip", plain: true) { [weak self] in
-            self?.nextPermission()
-          },
-        ])
-        actions.spacing = 10
-        content.addArrangedSubview(actions)
-        switch row.id {
-        case "screen-recording": wrapped("If you skip this, agents cannot see pictures and drawn content, only text and buttons.", size: -2)
-        case "accessibility": wrapped("If you skip this, agents cannot read or control apps on this Mac.", size: -2)
-        case "microphone": wrapped("If you skip this, you can still type in chat.", size: -2)
-        default: wrapped("If you skip this, Fox will not send system notifications.", size: -2)
-        }
-      } else if isApproval {
-        let allow = button(controlOn ? "Continue" : "Turn on", accent: true, compact: true) { [weak self] in
-          guard let self else { return }
-          if controlOn { nextPermission() }
-          else { toggleControl(advance: true) }
-        }
-        allow.isEnabled = controlAvailable || preview
-        if let description = content.arrangedSubviews.last { content.setCustomSpacing(52, after: description) }
-        content.addArrangedSubview(NSStackView(views: [allow, button("Skip", plain: true) { [weak self] in
-          self?.nextPermission()
-        }]))
-        wrapped("If you skip this, agents cannot see or use your apps.", size: -2)
+    private func agentsIn(_ hosted: NSView) -> SoftCard {
+      let terminal = hosted is SetupTerminalContent
+      let card = SoftCard(style, inset: terminal ? 0 : 14)
+      if terminal {
+        list = nil
+        card.add(hosted)
+        terminalHeight = hosted.heightAnchor.constraint(equalToConstant: M.terminal)
+        terminalHeight?.isActive = true
+        card.layer?.masksToBounds = true
       } else {
-        if let testResult { wrapped(testResult, size: -1) }
-        let test = button("Run the test", accent: true, compact: true) { [weak self] in self?.runPermissionTest() }
-        test.isEnabled = (controlAvailable && controlOn || preview) && permissionTest == nil
-        let skip = button(testResult == nil ? "Skip" : "Continue", plain: true) { [weak self] in
-          self?.nextPermission()
-        }
-        if let description = content.arrangedSubviews.last { content.setCustomSpacing(52, after: description) }
-        content.addArrangedSubview(NSStackView(views: [test, skip]))
+        let scroll = FirstRunScroll(hosted)
+        card.add(scroll)
+        list = scroll
       }
-      if !isApproval {
-        content.addArrangedSubview(button("Back", plain: true) { [weak self] in self?.previousPermission() })
-      }
-      checkPermissions()
-    #endif
-    return viewport(content)
-  }
-
-  #if !FOX_STORE
-    private func permissionSummary() -> NSView {
-      let content = stack()
-      let missing = permissionRows.filter { permissionState[$0.id] != "Granted" }
-      let canControl = controlOn && !missing.contains { ["accessibility", "screen-recording"].contains($0.id) }
-      let complete = missing.isEmpty && canControl
-      content.addArrangedSubview(style.label("Let Fox use your Mac", -2, style.muted))
-      let title = FirstRunHeading(complete ? "All set" : "Done for now",
-        font: style.font(9, .semibold), color: style.text)
-      content.addArrangedSubview(title)
-      activeHeading = title
-      let description = NSTextField(wrappingLabelWithString: canControl
-        ? "Agents can use this computer in chats with Full access."
-        : "Agents can use your apps once the steps below are done. You can also grant these in Settings.")
-      description.font = style.font()
-      description.textColor = style.muted
-      content.addArrangedSubview(description)
-      description.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-      func add(_ row: NSStackView) {
-        row.alignment = .centerY
-        row.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
-        row.paint(style.panel, style.corner(8), style.line)
-        content.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-      }
-      if !controlOn {
-        add(NSStackView(views: [style.label("Computer control", -1), Surface(),
-          button("Set up", compact: true) { [weak self] in
-            self?.permissionPage = -1
-            self?.render()
-          },
-        ]))
-      }
-      for permission in missing {
-        let setup = button("Set up", compact: true) { [weak self] in
-          guard let self else { return }
-          includesMicrophone = permission.id == "microphone"
-          permissionPage = guidedRows.firstIndex { $0.id == permission.id } ?? guidedRows.count
-          progress.permission = permission.id
-          render()
-        }
-        setup.setAccessibilityLabel("Set up " + permission.name)
-        add(NSStackView(views: [style.label(permission.name, -1), Surface(), setup]))
-      }
-      if canControl {
-        let prompt = "Open the calculator, work out 18% of 240 and tell me the result."
-        let tryIt = button("Open in a new chat", compact: true) { [weak self] in
-          guard let self, let app else { return }
-          finish()
-          app.workspace.newChat(chosenProject)
-          guard let chat = app.workspace.focused else { return }
-          chat.editor.string = prompt
-          chat.editor.didChangeText()
-        }
-        content.addArrangedSubview(style.label("Something to try first", -2, style.muted))
-        content.addArrangedSubview(style.label(prompt, -1))
-        content.addArrangedSubview(tryIt)
-        content.addArrangedSubview(style.label("Choose Full access in that chat before you send it.", -2, style.muted))
-      }
-      content.addArrangedSubview(button("Done", accent: true, compact: true) { [weak self] in self?.move(to: .agents) })
-      checkPermissions()
-      return viewport(content)
+      needsLayout = true
+      agentCard = card
+      return card
     }
 
-    private func previousPermission() {
-      guard permissionPage >= 0 else { move(to: .agents); return }
-      permissionPage -= 1
-      progress.permission = guidedRows.indices.contains(permissionPage) ? guidedRows[permissionPage].id : nil
-      render()
+    private func permissions() -> NSView {
+      let card = FirstRunPermissionCard(style, rows: permissionRows, allow: { [weak self] id in
+        self?.allow(id)
+      }, control: { [weak self] on in
+        self?.setControl(on)
+      }, allowAll: { [weak self] in
+        self?.allowAll()
+      }, test: { [weak self] in
+        self?.runPermissionTest()
+      })
+      permissionCard = card
+      showPermissions(popping: false)
+      return card
     }
 
-    private func nextPermission() {
-      permissionPage = min(permissionPage + 1, guidedRows.count)
-      if permissionPage == guidedRows.count && !preview
-        && (!controlOn || permissionState["accessibility"] != "Granted") {
-        permissionPage += 1
+    private func showPermissions(popping: Bool) {
+      permissionCard?.show(states: permissionState, control: controlOn,
+        controlReady: preview || controlAvailable && !controlBusy,
+        controlHint: permissionsRead && !controlAvailable
+          ? text("Quit Fox, choose Stop everything, then open it again.") : nil,
+        testing: permissionTest != nil, result: testResult, popping: popping)
+    }
+
+    private func refreshPermissions() {
+      let done = controlOn && missingPermissions.isEmpty
+      showPermissions(popping: true)
+      let actions = group?.arrangedSubviews.last as? NSStackView
+      (actions?.arrangedSubviews.last as? SoftButton).map { if $0.kind == .plain { $0.isHidden = done } }
+    }
+
+    private func allow(_ id: String) {
+      progress.permission = id
+      permissionHelper?.allow(id, onward: false)
+    }
+
+    private func allowAll() {
+      if !controlOn { setControl(true) }
+      guard let first = missingPermissions.first else { return }
+      progress.permission = first.id
+      permissionHelper?.allow(first.id, onward: true)
+    }
+
+    private func setControl(_ on: Bool) {
+      if preview {
+        controlOn = on
+        refreshPermissions()
+        return
       }
-      progress.permission = guidedRows.indices.contains(permissionPage) ? guidedRows[permissionPage].id : nil
-      render()
-    }
-
-    private func toggleControl(advance: Bool = false) {
-      if preview && advance { nextPermission(); return }
-      guard let server = app?.workspace.server as? RemoteServer else { return }
+      guard let server = app?.workspace.server as? RemoteServer, !controlBusy else { return }
+      controlBusy = true
       Task {
         do {
-          if controlOn { try await server.turnOffMacComputerControl() }
-          else {
-            let approved = try await server.turnOnMacComputerControl()
-            if advance, approved, step == .permissions, permissionPage < 0 {
-              controlOn = true
-              nextPermission()
-            }
+          if on {
+            let yes = ControlYes()
+            controlYes = yes
+            defer { if controlYes === yes { controlYes = nil } }
+            app?.localSetup?.allowControlFromPage?(yes)
+            controlOn = try await server.turnOnMacComputerControl()
+          } else {
+            try await server.turnOffMacComputerControl()
+            controlOn = false
           }
-          checkPermissions()
         } catch { app?.workspace.report(error.localizedDescription) }
+        controlBusy = false
+        if step == .permissions { refreshPermissions() }
+        checkPermissions()
       }
     }
 
     private func runPermissionTest() {
       guard let server = app?.workspace.server as? RemoteServer, permissionTest == nil else { return }
-      testResult = "Checking computer control…"
+      testResult = text("Checking…")
       permissionTest = Task { [weak self] in
         let reason: String
         do {
           let title = try await server.testMacComputerControl()
-          reason = title.map { "Test passed. Fox can see \($0)." } ?? "Fox couldn’t see the test window."
+          reason = title.map { "It works. Fox can see \($0)." } ?? "Fox couldn’t see the test window."
         } catch { reason = error.localizedDescription }
         guard let self, !Task.isCancelled else { return }
         testResult = reason
         permissionTest = nil
-        render()
+        showPermissions(popping: false)
       }
-      render()
+      showPermissions(popping: false)
     }
-  #endif
 
-  #if !FOX_STORE
     func checkPermissions() {
-      guard step == .permissions || step == .agents, let permissionHelper else { return }
+      guard step == .permissions, let permissionHelper else { return }
       permissionRefresh?.cancel()
       permissionRefresh = Task { [weak self] in
         let state = await permissionHelper.states()
         let controls = try? await (self?.app?.workspace.server as? RemoteServer)?.macControlStatus()
-        guard let self, !Task.isCancelled, step == .permissions || step == .agents else { return }
-        let on = controls?.computerApproved == true
-        let available = controls != nil && app?.localSetup?.hasComputerChannel == true
-        guard state != permissionState || on != controlOn || available != controlAvailable else { return }
+        guard let self, !Task.isCancelled, step == .permissions else { return }
+        let first = !permissionsRead
+        permissionsRead = true
         permissionState = state
-        controlOn = on
-        controlAvailable = available
-        render()
+        if !preview, !controlBusy {
+          controlOn = controls?.computerApproved == true
+          controlAvailable = controls != nil && app?.localSetup?.hasComputerChannel == true
+        }
+        if first { showPermissions(popping: false) }
+        refreshPermissions()
       }
     }
   #endif
 
-  private func work() -> NSView {
-    let content = stack()
-    let card = stack()
-    card.spacing = 6
-    card.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-    card.paint(style.panel, style.corner(16), style.line)
-    func line(_ title: String, control: NSView? = nil) {
-      let label = NSTextField(wrappingLabelWithString: title)
-      label.font = style.font(-1)
-      label.textColor = style.muted
-      let row = NSStackView(views: [label])
-      row.spacing = 12
-      row.distribution = .fill
-      row.alignment = .centerY
-      if let control {
-        label.setContentHuggingPriority(.defaultLow - 1, for: .horizontal)
-        control.setContentHuggingPriority(.required, for: .horizontal)
-        control.setContentCompressionResistancePriority(.required, for: .horizontal)
-        row.addArrangedSubview(control)
-      }
-      card.addArrangedSubview(row)
-      row.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -28).isActive = true
-      if let control { row.trailingAnchor.constraint(equalTo: control.trailingAnchor).isActive = true }
+  private func keys() -> NSView {
+    let card = SoftCard(style)
+    let commands = app?.workspace.commands ?? []
+    for (title, name) in [("Command Palette…", "Search and commands"), ("New Chat…", "New chat"),
+      ("Toggle Terminal", "Show the terminal")] {
+      guard let keys = commands.first(where: { $0.title == title })?.shortcutKeys, !keys.isEmpty else { continue }
+      card.add(FirstRunKeyCap.row(text(name), keys: keys, style: style), height: M.keyRow)
     }
-    func rule() {
-      let border = Surface()
-      border.paint(style.line)
-      card.addArrangedSubview(border)
-      border.heightAnchor.constraint(equalToConstant: 1).isActive = true
-      border.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -28).isActive = true
-    }
-    if step == .done || importBusy || importCandidates?.isEmpty == true || !importNote.isEmpty {
-      if !importNote.isEmpty { line(importNote) }
-      else if step == .work && importCandidates?.isEmpty == true {
-        line("No projects found in your Claude Code and Codex history.")
-      }
-      for entry in importSummary { line(entry) }
-    } else if importCandidates == nil {
-      let choose = button("Choose projects", compact: true) { [weak self] in self?.importWork() }
-      choose.isEnabled = app?.workspace.server is RemoteServer
-      line("Fox copies your Codex and Claude Code projects, with their chats of the last 30 days.", control: choose)
-    }
-    if let candidates = importCandidates, !candidates.isEmpty {
-      let pickable = candidates.filter { !$0.alreadyImported }
-      let all = importSelection.count == pickable.count
-      line("\(importSelection.count) of \(pickable.count) selected",
-        control: button(all ? "Select none" : "Select all", compact: true) { [weak self] in
-          self?.importSelection = all ? [] : Set(pickable.map(\.path))
-          self?.render()
-        })
-      for candidate in candidates {
-        let selected = importSelection.contains(candidate.path)
-        let choice = ImportProjectCheck(title: candidate.title, selected: selected, style: style) { [weak self] in
-          guard let self else { return }
-          if importSelection.remove(candidate.path) == nil { importSelection.insert(candidate.path) }
-          render()
-        }
-        choice.isEnabled = !candidate.alreadyImported && !importBusy
-        choice.setAccessibilityLabel(candidate.title + ", \(candidate.threadCount) chats")
-        let name = style.label(candidate.title, -2, nil, .medium)
-        name.widthAnchor.constraint(equalToConstant: 96).isActive = true
-        let path = style.label(candidate.path, -4, style.muted)
-        path.font = .monospacedSystemFont(ofSize: style.font(-4).pointSize, weight: .regular)
-        path.lineBreakMode = .byTruncatingMiddle
-        path.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        path.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let marks = NSStackView(views: candidate.sources.map { driver in
-          ProviderLogo.view(style.providerIcon(driver: driver, name: driver), standaloneName: driver)
-        })
-        marks.spacing = 2
-        marks.widthAnchor.constraint(equalToConstant: 46).isActive = true
-        let count = style.label(candidate.alreadyImported ? "Imported" : "\(candidate.threadCount)", -3, style.muted)
-        count.alignment = .right
-        count.widthAnchor.constraint(equalToConstant: 50).isActive = true
-        let date = candidate.lastActiveAt.flatMap {
-          (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0))
-            ?? (try? Date.ISO8601FormatStyle().parse($0))
-        }
-        let age = style.label(date.map(SourceList.age) ?? "", -3, style.muted)
-        age.alignment = .right
-        age.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        let row = NSStackView(views: [choice, name, path, marks, count, age])
-        row.alignment = .centerY
-        row.spacing = 8
-        row.heightAnchor.constraint(greaterThanOrEqualToConstant: 27).isActive = true
-        card.addArrangedSubview(row)
-        row.widthAnchor.constraint(equalTo: card.widthAnchor, constant: -28).isActive = true
-      }
-    }
-    #if !FOX_STORE
-      rule()
-      line("Older chats, and chats from the ChatGPT and Claude websites", control: button("Import more chats", compact: true) { [weak self] in
-        guard let self, let app else { return }
-        guard !importBusy else { return }
-        app.workspace.openWorkLibrary(.importing)
-      })
-      if app?.destination?.local == true || preview {
-        rule()
-        line("Optional: use Fox in the browser of your phone", control: button("Pair a phone or tablet", compact: true) { [weak self] in
-          self?.pairPhone()
-        })
-      }
-    #endif
-    content.addArrangedSubview(card)
-    card.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
-    return viewport(content)
+    let note = style.softLabel(text("Fox sends no usage data."), 11, muted: true)
+    note.alignment = .center
+    let stack = NSStackView(views: [card, note])
+    stack.orientation = .vertical
+    stack.spacing = 12
+    card.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+    return stack
   }
+
+  #if !FOX_STORE
+    private func phone() -> NSView {
+      let card = SoftCard(style)
+      let connect = button("Connect a phone") { [weak self] in self?.pairPhone() }
+      let stack = NSStackView(views: [FirstRunDevices(style), connect])
+      stack.orientation = .vertical
+      stack.spacing = 16
+      stack.edgeInsets = NSEdgeInsets(top: 20, left: 0, bottom: 18, right: 0)
+      stack.arrangedSubviews[0].widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+      card.add(stack)
+      return card
+    }
+
+    private var workState: String {
+      if !importNote.isEmpty { return text(importNote) }
+      guard let importCandidates else { return text("Looking for projects…") }
+      func count(_ number: Int, _ one: String, _ many: String) -> String {
+        text(number == 1 ? one : many).replacingOccurrences(of: "%d", with: "\(number)")
+      }
+      if !importSelection.isEmpty { return count(importSelection.count, "1 project chosen", "%d projects chosen") }
+      return importCandidates.isEmpty ? text("No projects found")
+        : count(importCandidates.count, "1 project found", "%d projects found")
+    }
+
+    private func work() -> NSView {
+      let card = SoftCard(style)
+      let candidates = importCandidates ?? []
+      let choose = button(importFailed && importCandidates == nil ? "Try again" : workOpen ? "Close list" : "Choose", height: 24) { [weak self] in
+        guard let self else { return }
+        importNote = ""
+        importFailed = false
+        if importCandidates != nil {
+          workOpen.toggle()
+          if workOpen, importSelection.isEmpty {
+            importSelection = Set(candidates.filter { !$0.alreadyImported }.map(\.path))
+          }
+        }
+        render()
+      }
+      choose.isEnabled = !importBusy && (importCandidates == nil ? importFailed : !candidates.isEmpty)
+      choose.setAccessibilityValue(workOpen ? "Expanded" : "Collapsed")
+      let projects = FirstRunRow(style, symbol: "folder.fill", hue: .blue,
+        name: text("Codex and Claude Code projects"), reason: "", trailing: choose)
+      projects.hint = workState
+      card.add(projects, height: M.permissionRow)
+      if workOpen, !candidates.isEmpty {
+        let pickable = candidates.filter { !$0.alreadyImported }
+        let all = importSelection.count == pickable.count
+        let space = Surface()
+        space.setContentHuggingPriority(.init(1), for: .horizontal)
+        let head = NSStackView(views: [
+          style.softLabel(text("Fox copies the last 30 days. The originals stay."), 11, muted: true), space,
+          button(all ? "Select none" : "Select all", .plain, height: 24) { [weak self] in
+            self?.importSelection = all ? [] : Set(pickable.map(\.path))
+            self?.render()
+          }])
+        head.alignment = .centerY
+        card.add(head, height: 36)
+        let rows = NSStackView(views: candidates.map(projectRow))
+        rows.orientation = .vertical
+        rows.spacing = 0
+        for row in rows.arrangedSubviews { row.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true }
+        let scroll = FirstRunScroll(rows, offset: workOffset)
+        card.add(scroll, line: false)
+        list = scroll
+      }
+      let older = button("Open", height: 24) { [weak self] in
+        guard let self, !importBusy else { return }
+        app?.workspace.openWorkLibrary(.importing)
+      }
+      older.isEnabled = !importBusy
+      older.setAccessibilityLabel(text("Open") + ": " + text("Older chats and website exports"))
+      card.add(FirstRunRow(style, symbol: "archivebox.fill", hue: .graphite,
+        name: text("Older chats and website exports"), reason: text("Also from the ChatGPT and Claude websites."),
+        trailing: older), height: M.permissionRow)
+      return card
+    }
+
+    private func projectRow(_ candidate: AgentImportCandidate) -> NSView {
+      let choice = ImportProjectCheck(title: candidate.path, selected: importSelection.contains(candidate.path), style: style) { [weak self] in
+        guard let self else { return }
+        if importSelection.remove(candidate.path) == nil { importSelection.insert(candidate.path) }
+        render()
+      }
+      choice.isEnabled = !candidate.alreadyImported && !importBusy
+      choice.setAccessibilityLabel(candidate.title + ", "
+        + text(candidate.threadCount == 1 ? "1 chat" : "%d chats").replacingOccurrences(of: "%d", with: "\(candidate.threadCount)"))
+      let name = style.softLabel(candidate.title, 12, .medium)
+      name.setContentCompressionResistancePriority(.init(600), for: .horizontal)
+      let path = style.softLabel(candidate.path, 11, muted: true)
+      path.lineBreakMode = .byTruncatingMiddle
+      path.setContentHuggingPriority(.init(1), for: .horizontal)
+      path.setContentCompressionResistancePriority(.init(200), for: .horizontal)
+      let marks = NSStackView(views: candidate.sources.map { driver in
+        ProviderLogo.view(style.providerIcon(driver: driver, name: driver), standaloneName: driver)
+      })
+      marks.spacing = 4
+      let date = candidate.lastActiveAt.flatMap {
+        (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0))
+          ?? (try? Date.ISO8601FormatStyle().parse($0))
+      }
+      let age = style.softLabel(candidate.alreadyImported ? text("Imported") : date.map(SourceList.age) ?? "", 11, muted: true)
+      age.alignment = .right
+      age.widthAnchor.constraint(greaterThanOrEqualToConstant: 34).isActive = true
+      let row = NSStackView(views: [choice, name, path, marks, age])
+      row.alignment = .centerY
+      row.spacing = 10
+      row.edgeInsets.right = 10
+      row.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      return row
+    }
+
+    private func findWork() {
+      guard importCandidates == nil, !importBusy, !importFailed, task == nil,
+        let server = app?.workspace.server as? RemoteServer else { return }
+      task = Task { [weak self] in
+        let found = try? await server.agentImportCandidates()
+        guard let self else { return }
+        task = nil
+        importCandidates = found
+        if found == nil {
+          importFailed = true
+          importNote = "Couldn’t look for projects."
+        }
+        if step == .work { render() }
+      }
+    }
+  #endif
 
   #if !FOX_STORE
     func pairPhone(showRoutes: Bool = false) {
@@ -1023,145 +941,76 @@ import FoxKit
   #endif
 
   private func importWork() {
-    guard let app, let server = app.workspace.server as? RemoteServer, !importBusy else { return }
-    let oldCandidates = importCandidates
-    importBusy = true
-    importNote = oldCandidates == nil ? "Looking for projects and chats…" : "Importing…"
-    render()
-    task = Task { [weak self] in
-      guard let self else { return }
-      defer { importBusy = false; render() }
-      do {
-        if let candidates = oldCandidates {
-          let chosen = candidates.filter { importSelection.contains($0.path) }
-          guard !chosen.isEmpty else { importNote = "Choose projects to import."; return }
-          var count = 0
+    #if !FOX_STORE
+      guard let app, let server = app.workspace.server as? RemoteServer, !importBusy,
+        let candidates = importCandidates else { return }
+      let chosen = candidates.filter { importSelection.contains($0.path) }
+      guard !chosen.isEmpty else { return }
+      importBusy = true
+      importFailed = false
+      importNote = "Bringing them in…"
+      workOpen = false
+      render()
+      task = Task { [weak self] in
+        guard let self else { return }
+        var count = 0
+        do {
           for candidate in chosen {
             let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
             let id = existing ?? UUID().uuidString
             if existing == nil {
               try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path))
             }
-            let result = try await server.importAgentChats(project: id, root: candidate.path)
-            count += result.importedCount
-            importSummary.append("\(candidate.title) · \(result.importedCount) chats imported")
+            count += try await server.importAgentChats(project: id, root: candidate.path).importedCount
             importedProject = importedProject ?? id
             progress.project = importedProject
             importSelection.remove(candidate.path)
           }
-          importCandidates = []
-          importNote = "Imported \(count) chats."
-          step = .done
-          progress.move(to: .done)
-        } else {
-          let found = try await server.agentImportCandidates()
-          importCandidates = found
-          importSelection = Set(found.filter { !$0.alreadyImported }.map(\.path))
-          importNote = found.isEmpty ? "No importable chats found." : "Choose the projects you want to import."
+          importNote = text(count == 1 ? "1 chat is in the sidebar now." : "%d chats are in the sidebar now.")
+            .replacingOccurrences(of: "%d", with: "\(count)")
+          importCandidates = try? await server.agentImportCandidates()
+        } catch {
+          importNote = error.localizedDescription
+          importFailed = true
         }
-      } catch { importNote = error.localizedDescription }
-    }
-  }
-
-  private func viewport(_ content: NSStackView) -> NSView {
-    let scroll = OverlayScroll()
-    scroll.drawsBackground = false
-    scroll.hasVerticalScroller = true
-    scroll.scrollerStyle = .overlay
-    let document = Surface()
-    document.addSubview(content)
-    content.translatesAutoresizingMaskIntoConstraints = false
-    NSLayoutConstraint.activate([
-      content.topAnchor.constraint(equalTo: document.topAnchor, constant: 12),
-      content.leadingAnchor.constraint(equalTo: document.leadingAnchor, constant: 12),
-      content.trailingAnchor.constraint(equalTo: document.trailingAnchor, constant: -12),
-    ])
-    scroll.documentView = document
-    return scroll
-  }
-
-  override func layout() {
-    super.layout()
-    let width = min(step == .agents ? 720 : 552, bounds.width - 48)
-    let x = floor((bounds.width - width) / 2)
-    let vertical = switch step {
-    case .look: 0.116
-    case .work: 0.293
-    case .agents: agentsExpanded ? 0.117 : 0.268
-    default: 0.26
-    }
-    let y = max(48, floor(bounds.height * vertical))
-    let trackWidth = track.fittingSize.width
-    let footerWidth = footer.fittingSize.width
-    track.isHidden = step == .permissions
-    heading.isHidden = step == .permissions
-    sentence.isHidden = step == .permissions
-    put(track, floor(bounds.midX - trackWidth / 2), 12, trackWidth, 20)
-    if let closeButton { put(closeButton, bounds.width - 51, 17, 30, 28) }
-    put(heading, x, y, width, 38)
-    put(sentence, x, y + 46, width, 38)
-    if let body {
-      let top: CGFloat = step == .permissions ? 111 : y + (step == .agents ? 87 : 77)
-      put(body, x, top, width, max(0, bounds.height - top - (step == .permissions ? 48 : 109)))
-      if let scroll = body as? NSScrollView, let document = scroll.documentView,
-        let stack = document.subviews.first as? NSStackView {
-        document.setFrameSize(.init(width: scroll.contentSize.width,
-          height: max(scroll.contentSize.height, stack.fittingSize.height + 24)))
+        importBusy = false
+        task = nil
+        render()
       }
-    }
-    put(footer, floor(bounds.midX - footerWidth / 2), bounds.height - 100, footerWidth, 36)
-    if let skipButton { put(skipButton, bounds.midX - 120, bounds.height - 59, 240, 25) }
+    #endif
   }
 
-  override func cancelOperation(_ sender: Any?) {
-    guard !importBusy, let index = steps.firstIndex(of: step), steps.indices.contains(index + 1),
-      step != .work
-    else { return }
-    move(to: step == .permissions ? .agents : step == .agents ? .work : steps[index + 1])
+  private func fitWidth() {
+    let width = min(pageWidth, max(300, bounds.width - M.sideRoom))
+    groupWidth?.constant = width
+    #if !FOX_STORE
+      previewAgents?.width = width - 28
+      if previewAgents == nil, step == .agents { nativeAgentSetup?.setFirstRunWidth(width - 28) }
+    #endif
   }
-}
-
-@MainActor private final class OnboardingAgentColumns: OverlayScroll {
-  private let columns = Surface()
-  private let agents: NSView
-  private let permissions: NSView
-  var expanded = false
-  var hasReadyAgent = false
-
-  init(_ agents: NSView, _ permissions: NSView) {
-    self.agents = agents
-    self.permissions = permissions
-    super.init(frame: .zero)
-    drawsBackground = false
-    hasVerticalScroller = true
-    documentView = columns
-    columns.addSubview(agents)
-    columns.addSubview(permissions)
-  }
-
-  required init?(coder: NSCoder) { fatalError() }
 
   override func layout() {
-    super.layout()
-    let width = contentSize.width
-    let compact = width < 520
-    let tileWidth = compact ? width : floor(width * 0.355)
-    let tileHeight: CGFloat = 260
-    let agentHeight: CGFloat = expanded ? 550 : hasReadyAgent ? 248 : 292
-    let height = compact ? agentHeight + 14 + tileHeight : max(tileHeight, agentHeight)
-    columns.setFrameSize(NSSize(width: width, height: height + 8))
-    if compact {
-      columns.put(agents, 0, 0, width, agentHeight)
-      columns.put(permissions, 0, agentHeight + 14, tileWidth, tileHeight)
-    } else {
-      let left = width - tileWidth - 16
-      columns.put(agents, 0, 0, left, agentHeight)
-      columns.put(permissions, left + 16, 0, tileWidth, tileHeight)
+    put(scroll, 0, 0, bounds.width, bounds.height)
+    let width = CGFloat(dots.subviews.count) * (M.dot + M.dotGap) - M.dotGap
+    put(dots, floor(bounds.midX - width / 2), bounds.height - 26, width, M.dot)
+    if let closeButton { put(closeButton, bounds.width - 46, 14, 30, 28) }
+    if bounds.width > 0 { fitWidth() }
+    if let group, bounds.height > 0 {
+      func rest(_ part: CGFloat) -> CGFloat { bounds.height - 2 * M.dotRoom - group.fittingSize.height + part }
+      if let list { list.fit(rest(list.shownHeight)) }
+      if let height = terminalHeight { height.constant = min(M.terminal, max(160, rest(height.constant))) }
+      dots.isHidden = group.fittingSize.height + 2 * M.dotRoom > bounds.height + 1
     }
+    super.layout()
   }
+
+  override func cancelOperation(_ sender: Any?) {}
 }
 
 @MainActor private final class ImportProjectCheck: ActionButton {
+  override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets() }
+  override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
+
   init(title: String, selected: Bool, style: Style, action: @escaping () -> Void) {
     super.init(frame: .zero)
     self.title = ""
@@ -1184,6 +1033,26 @@ import FoxKit
   }
 
   required init?(coder: NSCoder) { fatalError() }
+}
+
+@MainActor private final class FirstRunCloseButton: ActionButton {
+  init(_ label: String, style: Style, action: @escaping () -> Void) {
+    super.init(frame: .zero)
+    title = ""
+    isBordered = false
+    squareCorners = style.terminal
+    image = style.symbol("xmark", label: label)
+    imagePosition = .imageOnly
+    contentTintColor = style.muted
+    toolTip = label
+    setAccessibilityLabel(label)
+    run = action
+    target = self
+    self.action = #selector(ActionButton.invoke)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+  override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 }
 
 @MainActor private final class FirstRunHeading: NSTextField {

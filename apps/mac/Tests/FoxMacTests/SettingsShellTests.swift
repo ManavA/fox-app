@@ -15,7 +15,7 @@ struct SettingsShellTests {
       settings.select(.general)
       settings.layoutSubtreeIfNeeded()
       func frames() -> [NSRect] {
-        [settings.navigation.frame, settings.search.frame, settings.header.frame, settings.headerLine.frame, settings.title.frame.origin.rect]
+        [settings.navigation.frame, settings.search.frame, settings.header.frame, settings.title.frame.origin.rect]
           + settings.selection.subviews.map(\.frame)
       }
       let expected = frames()
@@ -41,6 +41,64 @@ struct SettingsShellTests {
       let fill = try #require(marked.first?.layer?.backgroundColor)
       #expect(fill == settings.workspace.s.sidebarSelected.cgColor)
     }
+  }
+
+  @Test func backAndForwardFollowThePages() throws {
+    let settings = try SettingsPagesFixture().settings
+    #expect(!settings.historyButtons.back.isEnabled && !settings.historyButtons.forward.isEnabled)
+    settings.select(.chat)
+    settings.select(.voice)
+    settings.select(.voice)
+    settings.historyButtons.back.performClick(nil)
+    #expect(settings.page == .chat)
+    #expect(settings.historyButtons.forward.isEnabled)
+    settings.historyButtons.back.performClick(nil)
+    #expect(settings.page == .general && !settings.historyButtons.back.isEnabled)
+    settings.historyButtons.forward.performClick(nil)
+    settings.select(.about)
+    #expect(!settings.historyButtons.forward.isEnabled)
+  }
+
+  @Test func firstRowNamesTheServerOfTheWindow() throws {
+    let settings = try SettingsPagesFixture().settings
+    let row = try #require(settings.selection.subviews.first as? NSButton)
+    #expect(row.accessibilityLabel() == "Studio Mac, Running")
+    settings.workspace.connected = false
+    settings.refreshServerRow()
+    #expect(settings.selection.subviews.first?.accessibilityLabel() == "Studio Mac, Not connected")
+    (settings.selection.subviews.first as? NSButton)?.performClick(nil)
+    #expect(settings.page == .computers)
+  }
+
+  @Test func searchOpensAdvancedAndLightsTheRowOnce() async throws {
+    let fixture = try SettingsPagesFixture()
+    let settings = fixture.settings
+    settings.select(.general)
+    settings.layoutSubtreeIfNeeded()
+    #expect(try fixture.rows.scrollOffset(for: "Project order") == nil)
+    settings.select(.general, target: "Project order")
+    settings.layoutSubtreeIfNeeded()
+    #expect(try fixture.rows.scrollOffset(for: "Project order") != nil)
+    #expect(settings.generalAdvanced == ["sidebar"])
+    let choice = try #require(fixture.views(Choice.self).first { $0.accessibilityLabel() == "Project order" })
+    let row = try #require(choice.superview)
+    #expect((row.layer?.backgroundColor?.alpha ?? 0) > 0)
+    try await Task.sleep(for: .milliseconds(1100))
+    #expect(row.layer?.backgroundColor?.alpha == 0)
+  }
+
+  @Test func rowsAreFlatAndCardsHaveNoOutline() throws {
+    let fixture = try SettingsPagesFixture()
+    let settings = fixture.settings
+    settings.select(.general)
+    settings.layoutSubtreeIfNeeded()
+    let toggle = try #require(fixture.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Alert panel" })
+    let row = try #require(toggle.superview), card = try #require(row.superview)
+    #expect(row.frame.height == SettingsMeasures.row)
+    #expect(card.layer?.borderWidth == 0)
+    let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Alerts" })
+    let name = try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Alert panel" })
+    #expect(abs(settings.convert(title.bounds, from: title).minX - settings.convert(name.bounds, from: name).minX) <= 2)
   }
 
   @Test func advancedOpensWhereItCanBeSeen() throws {

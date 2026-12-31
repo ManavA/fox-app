@@ -69,7 +69,7 @@ import Testing
     let (app, child) = try windows()
     let number = WorkspaceDrag.windowNumber
     defer { WorkspaceDrag.windowNumber = number; app.children.forEach { $0.main.close() }; app.main.close(); _ = child }
-    WorkspaceDrag.windowNumber = { _ in -1 }
+    WorkspaceDrag.windowNumber = { _ in .min }
     let board = NSPasteboard.withUniqueName()
     board.setString("c", forType: PaletteBackdrop.chatType)
     let active = app.workspace.tabs.active

@@ -183,7 +183,7 @@ extension Conversation {
     return DraftLinkPort(scratch: { try await remote.ensureScratchProject() }, clone: { [weak self] url in
       guard let self else { throw CancellationError() }
       let project = try await remote.cloneLinkedRepository(url)
-      try await waitForLinkedClone(project, remote: remote)
+      try await Self.waitForLinkedClone(project, remote: remote)
       var stream = remote.shell().makeAsyncIterator()
       for _ in 0..<32 {
         guard let snapshot = try await stream.next() else { break }
@@ -215,7 +215,7 @@ extension Conversation {
     }
   }
 
-  func waitForLinkedClone(_ project: String, remote: RemoteServer,
+  static func waitForLinkedClone(_ project: String, remote: RemoteServer,
     progress: ((String) -> Void)? = nil
   ) async throws {
     let clock = ContinuousClock()

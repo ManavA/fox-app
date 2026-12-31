@@ -95,6 +95,9 @@ final class QuitShortcutMonitor {
       }
       let mode = app.workspace.p.confirmQuit ?? .hold
       guard mode != .direct else { return event }
+      #if !FOX_STORE
+        if !event.isARepeat, app.quitAsks { return event }
+      #endif
       guard !event.isARepeat else { return nil }
       switch gesture.press(mode, at: event.timestamp) {
       case .ignore: break

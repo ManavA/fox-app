@@ -277,6 +277,32 @@ extension ComputersTests {
     #expect(w.focused?.composerRequest.enabled == true && w.focused?.composerRequest.reason == nil)
   }
 
+  @MainActor @Test(.timeLimit(.minutes(1))) func noticeAnswersGoToTheComputerOfTheChat() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let app = window.app, w = app.workspace
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("chats of both") { w.shell.chats.count == 6 && laptop.current && w.connected }
+    let far = ComputerID.join("computer-b", "chat-2")
+    let chat = try #require(w.shell.chats.first { $0.id == far })
+    let attention = app.attention
+    attention.app = app
+    attention.pending["one"] = .init(chat: chat, kind: .request, request: "request-1")
+    await attention.respond("one", "allow")
+    try await eventually("answered on the laptop") { w.shell.chats.first { $0.id == far }?.needsYou == false }
+    #expect(w.shell.chats.first { $0.id == "chat-2" }?.needsYou == true)
+    #expect(w.tabs.containing(.chat(far)) == nil)
+
+    let home = try #require(w.shell.chats.first { $0.id == "chat-2" })
+    try await a.ask("drop")
+    try await eventually("studio offline") { !w.connected }
+    attention.pending["two"] = .init(chat: home, kind: .request, request: "request-1")
+    await attention.respond("two", "allow")
+    #expect(w.tabs.containing(.chat("chat-2")) != nil)
+  }
+
   @MainActor @Test(.timeLimit(.minutes(1))) func settingsManageEveryComputerAndNewChatsUseItsDefaults() async throws {
     let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
     defer { a.stop(); b.stop() }

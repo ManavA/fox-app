@@ -234,7 +234,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let s = workspace.s
     title = s.label("", -2)
     count = s.label("", -4)
-    close = s.button("Close tab", "xmark") { [weak workspace] in workspace?.close(id) }
+    close = s.button("Close tab", "xmark") { [weak workspace] in workspace?.closeTab(endingTerminal: id) }
     super.init(frame: .zero)
     button.workspace = workspace
     button.tabID = id
@@ -880,7 +880,7 @@ extension Workspace {
   func perform(_ action: TabAction, on id: String) {
     guard canPerform(action, on: id), let index = tabs.ids.firstIndex(of: id) else { return }
     switch action {
-    case .close: close(id)
+    case .close: closeTab(endingTerminal: id)
     case .closeOthers:
       if sidebarTerminalConfirmation != nil { Task { await closeOtherWorkspaceTabs(keeping: id) } }
       else { closeOtherTabs(keeping: id) }
@@ -1107,14 +1107,8 @@ extension Workspace {
       return
     }
     guard let window, window.attachedSheet == nil else { return }
-    let alert = NSAlert()
-    alert.messageText = prompt.title
-    alert.informativeText = prompt.message
-    alert.addButton(withTitle: "Close").hasDestructiveAction = true
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    alert.beginSheetModal(for: window) { response in
-      if response == .alertFirstButtonReturn { approved() }
-    }
+    GeneralDialog.confirmation(s, title: prompt.title, message: prompt.message, action: "Close", destructive: true,
+      symbol: "terminal", perform: approved).present(on: window)
   }
 
   private func unusedTerminalCandidate(_ id: String) -> TerminalRef? {

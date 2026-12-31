@@ -211,6 +211,7 @@ extension Application {
 
   private func refreshSettingsComputers() {
     guard let settings = (preferences as? SettingsWindow)?.settings else { return }
+    settings.refreshServerRow()
     switch settings.page {
     case .appearance: settings.refreshAppearanceTerminalHosts()
     case .projects: settings.loadProjectSettings()

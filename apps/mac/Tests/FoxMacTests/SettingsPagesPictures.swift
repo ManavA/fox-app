@@ -20,6 +20,7 @@ struct SettingsPagesPictures {
       preferences.look = theme == "hacker" ? Look(rawValue: "fox-hacker")! : theme == "paper" ? .paper : .fox
       if theme == "terminal" { preferences.appLook = .terminal }
       if theme.hasPrefix("contrast") { preferences.appearanceContrast = 200 }
+      if NativeStrings.languages.contains(theme) { preferences.language = theme }
       let fixture = try SettingsPagesFixture(preferences)
       let settings = fixture.settings
       let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760), styleMask: .borderless,

@@ -84,6 +84,30 @@ final class Transcript: OverlayScroll {
       }
     }
   }
+  var raceCards = [String: RaceCard]()
+  private var racesByRow = [String: [String]]()
+
+  func placeRaces() {
+    var next = [String: [String]]()
+    for card in raceCards.values.sorted(by: { ($0.group.createdAt ?? "") < ($1.group.createdAt ?? "") }) {
+      let asked = card.group.raceMessageIDs.first { indices[$0] != nil }
+      guard let row = asked ?? items.last(where: { $0.role == .user })?.id ?? items.last?.id else { continue }
+      next[row, default: []].append(card.group.swarmId)
+    }
+    guard next != racesByRow else { return }
+    let touched = Set(next.keys).union(racesByRow.keys).filter { next[$0] != racesByRow[$0] }
+    racesByRow = next
+    for id in touched { if let i = indices[id] { changed.insert(i) } }
+    refresh(follow: following)
+  }
+
+  func raceResized(_ id: String) {
+    guard let row = racesByRow.first(where: { $0.value.contains(id) })?.key, let i = indices[row] else { return }
+    let follow = following
+    changed.insert(i)
+    refresh(follow: follow)
+  }
+
   func toggle(_ id: String) {
     guard let i = indices[id] else { return }
     let open = !detailIsOpen(items[i])
@@ -206,8 +230,8 @@ final class Transcript: OverlayScroll {
     item.isAnswer && item.attachments.isEmpty
       && item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   }
+  var rewind: ((ChatMessage) -> Void)?
   #if !FOX_STORE
-    var rewind: ((ChatMessage) -> Void)?
     private(set) var showToolDetails = false
     func setToolDetails(_ enabled: Bool) {
       showToolDetails = enabled
@@ -467,7 +491,7 @@ final class Transcript: OverlayScroll {
         var work = false
         for i in rows {
           if items[i].isTranscriptWork { work = work || !foldedRows.contains(i) && !suppress(items[i]) }
-          else if items[i].isAnswer, work { headedAnswers.insert(i) }
+          else if items[i].isAnswer, work, chatDetail != .brief { headedAnswers.insert(i) }
         }
       }
       for i in rows {
@@ -843,6 +867,7 @@ final class Transcript: OverlayScroll {
       indices.removeAll()
       for (i, row) in rows.enumerated() { indices[row.id] = i }
       resetRows()
+      placeRaces()
       if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
       revealDestinationMessage()
       contentChanged?()
@@ -876,6 +901,7 @@ final class Transcript: OverlayScroll {
         let height: CGFloat = suppress(row) ? 0 : 60
         heights.append(height)
         offsets.append((offsets.last ?? 0) + height)
+        if !raceCards.isEmpty, row.role == .user { placeRaces() }
       }
       pending[row.id] = row
       if flushTask == nil {
@@ -1243,13 +1269,11 @@ final class Transcript: OverlayScroll {
               self?.conversation?.workspace?.openSideThread(target)
             }))
           }
-          #if !FOX_STORE
-            if item.role == .user, item.state != .queued, let rewind {
-              let source = item
-              menu.chatAction("Edit from here…") { rewind(source) }
-              row.extraActions.append(("Edit from here…", "pencil", { rewind(source) }))
-            }
-          #endif
+          if item.role == .user, item.state != .queued, let rewind {
+            let source = item
+            menu.chatAction("Undo from here…") { rewind(source) }
+            row.extraActions.append(("Undo from here…", "arrow.uturn.backward", { rewind(source) }))
+          }
           if item.role == .user, let task = item.automationID {
             row.extraActions.append(("Open automation", "calendar.badge.clock", { [weak self] in
               self?.openAutomation(task)
@@ -1271,7 +1295,7 @@ final class Transcript: OverlayScroll {
             : groupTitles[i] != nil && before.map({ items[$0].isAnswer }) == true ? 0
             : groupTitles[i] != nil && previous == .assistant ? Measures.stepParagraphGap - Measures.messageBottomGap
             : 0
-          let height = row.bind(
+          let bound = row.bind(
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
             groupCount: groupSizes[i], showGroup: groupIsOpen(i),
@@ -1280,6 +1304,8 @@ final class Transcript: OverlayScroll {
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },
             respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap)
+          let height = bound + row.place((racesByRow[items[i].id] ?? []).compactMap { raceCards[$0] },
+            below: bound, width: w, style: style)
           if height != heights[i] {
             heights[i] = height
             dirty = dirty ?? i

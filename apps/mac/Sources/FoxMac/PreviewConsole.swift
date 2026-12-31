@@ -27,13 +27,17 @@
 
     mutating func reset() { entries.removeAll() }
 
-    func context(for url: URL) -> String? {
-      guard Self.origin(url) != nil,
-        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    /// The address without its query, which can hold private values.
+    static func plainAddress(_ url: URL) -> String? {
+      guard origin(url) != nil, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
       else { return nil }
       parts.query = nil
       parts.fragment = nil
-      guard let address = parts.url?.absoluteString else { return nil }
+      return parts.url?.absoluteString
+    }
+
+    func context(for url: URL) -> String? {
+      guard let address = Self.plainAddress(url) else { return nil }
       let errors = entries.suffix(20).map { "    " + $0 }.joined(separator: "\n")
       return errors.isEmpty
         ? "Review this preview: " + address
@@ -99,6 +103,7 @@
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+      browser?.picker.stop()
       browser?.clearConsole()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

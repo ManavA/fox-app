@@ -685,7 +685,7 @@ extension Conversation {
 
 final class DraftFloatingMenu: Surface {
   enum Placement {
-    case project, workspace, trailing
+    case project, workspace, leading, trailing
   }
 
   private let controller: NSViewController
@@ -750,6 +750,9 @@ final class DraftFloatingMenu: Surface {
     case .workspace:
       x = frame.minX + 2
       y = frame.maxY + 6
+    case .leading:
+      x = frame.minX - 2
+      y = frame.minY - view.frame.height - 4
     case .trailing:
       x = frame.maxX - view.frame.width - (view.frame.width > 500 ? 6 : 2)
       y = frame.minY - view.frame.height - (view.frame.width > 500 ? 6 : 4)

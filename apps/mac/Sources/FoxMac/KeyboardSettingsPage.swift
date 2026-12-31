@@ -80,15 +80,14 @@ extension Settings {
     let field = shortcutSearch
     let style = workspace.s
     field.placeholderAttributedString = NSAttributedString(string: "Search keybindings", attributes: [
-      .font: style.font(-1), .foregroundColor: style.muted,
+      .font: style.settingsRowFont, .foregroundColor: style.muted,
     ])
-    field.font = style.font(-1)
+    field.font = style.settingsRowFont
     field.textColor = style.text
     field.isBezeled = false
     field.drawsBackground = false
     field.focusRingType = .none
-    let fill = style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
-    field.paint(fill, style.corner(8), style.muted.withAlphaComponent(0.72))
+    field.paint(style.settingsControlFill, style.corner(14), style.settingsContrastEdge)
   }
 
   private func scopeControls(_ card: Surface, width: CGFloat) -> CGFloat {
@@ -126,56 +125,46 @@ extension Settings {
       choice.useSettingsStyle(s, general: true)
     }
     func textWidth(_ text: String) -> CGFloat {
-      ceil((text as NSString).size(withAttributes: [.font: s.font(-1)]).width)
+      ceil((text as NSString).size(withAttributes: [.font: s.settingsRowFont]).width)
     }
-    let projectWidth = max(113, textWidth(projectTitles[projectIndex]) + 46)
-    let hostWidth = max(148, textWidth(hostTitles[hostIndex]) + 46)
+    let projectWidth = textWidth(projectTitles[projectIndex]) + 42
+    let hostWidth = textWidth(hostTitles[hostIndex]) + 42
     let join = hostIndex == 0 ? "across" : "on"
-    let joinWidth = max(hostIndex == 0 ? 42 : 19, textWidth(join) + 2)
-    let introWidth = max(136, textWidth("Applying settings for") + 4)
+    let joinWidth = textWidth(join) + 4
+    let introWidth = textWidth("Applying settings for") + 4
     let stacked = width < introWidth + projectWidth + joinWidth + hostWidth + 50
-    var x: CGFloat = 16
-    var y: CGFloat = 24
+    var x = SettingsMeasures.inset
+    var y = SettingsMeasures.pageTop
     for (index, entry) in ([
-      (s.label("Applying settings for", -1, s.muted), introWidth),
+      (s.label("Applying settings for", -2, s.muted), introWidth),
       (project, projectWidth),
-      (s.label(join, -1, s.muted), joinWidth),
+      (s.label(join, -2, s.muted), joinWidth),
       (host, hostWidth),
     ] as [(NSView, CGFloat)]).enumerated() {
-      if stacked && index == 2 { x = 16; y += 36 }
+      if stacked && index == 2 { x = SettingsMeasures.inset; y += 34 }
       let (view, length) = entry
       let text = view is NSTextField
-      card.put(view, x - (text ? 2 : 0), y + (text ? 3 : 0),
-        min(length + (text ? 12 : 0), max(1, width - x - 16)), 28)
+      let tall = text ? ceil(view.intrinsicContentSize.height) : SettingsMeasures.control
+      card.put(view, x, y + floor((SettingsMeasures.control - tall) / 2), min(length, max(1, width - x - 12)), tall)
       x += length + 6
     }
-    return y - 24
+    return y + SettingsMeasures.control
   }
 
   func renderKeyboardPage(in list: NSScrollView, document: Surface) {
     let s = workspace.s
     let viewport = max(320, list.contentSize.width)
-    let width = min(778, viewport - 60)
+    let inset = SettingsMeasures.inset
+    let width = min(SettingsMeasures.column, viewport - SettingsMeasures.pageSides * 2)
     let leading = floor((viewport - width) / 2)
     let scrollPosition = list.contentView.bounds.origin
     let page = Surface()
     for view in document.subviews where view !== shortcutSearch { view.removeFromSuperview() }
-    let scopeOffset = scopeControls(page, width: width)
+    var y = scopeControls(page, width: width) + 24
     let compact = width < 490
-    let controlsTop = 122 + scopeOffset
-    let searchOffset: CGFloat = compact ? 80 : 0
-    page.put(s.label("Keybindings", 1, s.text, .semibold), 15, 89 + scopeOffset, width - 32, 25)
+    y = keyboardHeading("Keybindings", on: page, y: y, width: width)
     let controls = keyboardCard()
-    page.put(controls, 0, controlsTop, width, 127 + searchOffset)
-    controls.put(s.label("Terminal prefix key", -1, s.text, .regular), 15, 13, compact ? width - 32 : width - 220, 21)
-    let help = s.label("Press the prefix in a terminal, then press a command key. Pause to see the keys.", -3, s.muted)
-    let helpWidth = compact ? width - 32 : width - 200
-    let helpWraps = compact || help.intrinsicContentSize.width > helpWidth
-    if helpWraps {
-      help.maximumNumberOfLines = 2
-      help.lineBreakMode = .byWordWrapping
-    }
-    controls.put(help, 15, helpWraps && !compact ? 34 : 37, helpWidth, helpWraps ? compact ? 34 : 30 : 19)
+    let help = "Press the prefix in a terminal, then press a command key. Pause to see the keys."
     let selected = workspace.p.keyboardTerminalPrefix
     let prefix = Choice("Terminal prefix key", TerminalPrefixChoice.allCases.map(\.title), selected.title) { [weak self] value in
       guard let next = TerminalPrefixChoice.allCases.first(where: { $0.title == value }) else { return }
@@ -183,50 +172,56 @@ extension Settings {
     }
     prefix.shownTitle = selected.title
     prefix.useSettingsStyle(s, general: true)
-    controls.put(prefix, compact ? 16 : width - 176, compact ? 75 : 20, 160, 28)
-    keyboardDivider(controls, y: compact ? 111 : 67, width: width)
-    let buttonsY: CGFloat = compact ? 163 : 81
-    let add = keyboardButton("", bordered: true) { [weak self] in
-      self?.beginKeyboardEdit()
-    }
+    let prefixWidth = max(72, prefix.titleWidth)
+    let name = s.label("Terminal prefix key", -2, s.text)
+    let note = s.label(help, -3, s.muted)
+    let noteWidth = width - inset * 2 - prefixWidth - 16
+    note.maximumNumberOfLines = 3
+    note.lineBreakMode = .byWordWrapping
+    note.cell?.wraps = true
+    let nameHeight = ceil(name.intrinsicContentSize.height)
+    let noteHeight = ceil(note.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: noteWidth, height: 400)).height ?? 16)
+    let prefixHeight = max(SettingsMeasures.tallRow, nameHeight + noteHeight + 20)
+    let top = floor((prefixHeight - nameHeight - noteHeight - 2) / 2)
+    controls.put(name, inset, top, noteWidth, nameHeight)
+    controls.put(note, inset, top + nameHeight + 2, noteWidth, noteHeight)
+    controls.put(prefix, width - inset - prefixWidth, floor((prefixHeight - SettingsMeasures.control) / 2), prefixWidth, SettingsMeasures.control)
+    keyboardDivider(controls, y: prefixHeight, width: width)
+    let barY = prefixHeight + 11
+    let buttonsY = barY + (compact ? 37 : 2)
+    let add = SoftButton("Add keybinding", .second, style: s, height: 24) { [weak self] in self?.beginKeyboardEdit() }
     add.isEnabled = keyboardEditable && keyboardNewDraft == nil
-    add.setAccessibilityLabel("Add keybinding")
-    let plus = NSImageView(image: s.symbol("plus", size: 14) ?? NSImage())
-    plus.contentTintColor = s.muted
-    plus.setAccessibilityElement(false)
-    let addLabel = s.label("Add keybinding", -1, add.isEnabled ? s.text : s.muted)
-    addLabel.setAccessibilityElement(false)
-    add.put(plus, 10, 9, 14, 14)
-    let addWidth = max(151, ceil(addLabel.intrinsicContentSize.width) + 38)
-    add.put(addLabel, 28, 6, addWidth - 32, 21)
-    controls.put(add, width - 57 - addWidth, buttonsY, addWidth, 32)
-    let open = keyboardButton("", "doc.badge.gearshape", bordered: true) { [weak self] in
+    let addWidth = add.intrinsicContentSize.width
+    let open = keyboardButton("", "doc.badge.gearshape") { [weak self] in
       self?.openSharedKeybindingsFile()
     }
     open.toolTip = "Open keybindings.json"
     open.setAccessibilityLabel("Open keybindings.json")
     open.isEnabled = keyboardTargetForFile != nil && keyboardConfig?.keybindingsConfigPath != nil
       && keyboardConfig?.availableEditors?.isEmpty == false
-    controls.put(open, width - 49, buttonsY, 32, 32)
-
-    var y: CGFloat = 280 + scopeOffset + searchOffset
+    controls.put(open, width - inset - 26, buttonsY - 1, 26, 26)
+    controls.put(add, width - inset - 34 - addWidth, buttonsY, addWidth, 24)
+    let controlsHeight = barY + (compact ? 72 : 39)
+    page.put(controls, 0, y, width, controlsHeight)
+    let searchY = y + barY
+    y += controlsHeight + 24
     var messages = [String]()
     if let message = keyboardAccessMessage { messages.append(message) }
     messages += ([keybindingsError].compactMap { $0 } + (keyboardConfig?.issues ?? []).map(\.message)).prefix(5)
     for message in messages {
-      let label = s.label(message, -2, s.muted)
+      let label = s.label(message, -3, s.muted)
       label.maximumNumberOfLines = 0
       label.lineBreakMode = .byWordWrapping
-      let height = max(24, ceil(label.cell?.cellSize(
-        forBounds: NSRect(x: 0, y: 0, width: width - 32, height: 400)).height ?? 24))
-      page.put(label, 16, y, width - 32, height)
-      y += height + 5
+      let height = ceil(label.cell?.cellSize(
+        forBounds: NSRect(x: 0, y: 0, width: width - inset * 2, height: 400)).height ?? 18)
+      page.put(label, inset, y - 10, width - inset * 2, height)
+      y += height + 8
     }
     if let draft = keyboardNewDraft {
       let card = keyboardCard()
       let height = keyboardEditor(draft, in: card, y: 0, width: width)
       page.put(card, 0, y, width, height)
-      y += height + 30
+      y += height + 24
     }
 
     let groups = KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut,
@@ -237,12 +232,11 @@ extension Settings {
     if keyboardLoading && keyboardConfig == nil {
       for height: CGFloat in [384, 288] {
         page.put(keyboardCard(), 0, y, width, height)
-        y += height + 38
+        y += height + SettingsMeasures.groupGap
       }
     } else {
       for group in groups {
-        page.put(s.label(group.title, 1, s.text, .semibold), 15, y + 5, width - 32, 26)
-        y += 39
+        y = keyboardHeading(group.title, on: page, y: y, width: width)
         let card = keyboardCard()
         var offset: CGFloat = 0
         for row in group.rows {
@@ -252,18 +246,18 @@ extension Settings {
             offset += keyboardEditor(draft, in: card, y: offset, width: width)
           } else {
             let item = keyboardRow(row, allRows: allRows, width: width)
-            card.put(item, 1, offset, width - 2, item.frame.height)
+            card.put(item, 0, offset, width, item.frame.height)
             if targetRow == row.label, reveal == nil { reveal = item }
             offset += item.frame.height
           }
         }
         page.put(card, 0, y, width, offset)
-        y += offset + 32
+        y += offset + SettingsMeasures.groupGap
       }
     }
     if groups.isEmpty && !keyboardLoading {
       let card = keyboardCard()
-      let empty = s.label("No keybindings match your search.", 0, s.muted)
+      let empty = s.label("No keybindings match your search.", -2, s.muted)
       empty.alignment = .center
       card.put(empty, 16, 40, width - 32, 32)
       page.put(card, 0, y, width, 112)
@@ -272,12 +266,12 @@ extension Settings {
     page.frame = NSRect(x: leading, y: 0, width: width, height: y + 16)
     document.addSubview(page, positioned: .below, relativeTo: shortcutSearch.superview == nil ? nil : shortcutSearch)
     if shortcutSearch.superview == nil { document.addSubview(shortcutSearch) }
-    shortcutSearch.frame = NSRect(x: leading + 16, y: controlsTop + (compact ? 121 : 80),
-      width: width - (compact ? 32 : 82 + addWidth), height: 34)
+    shortcutSearch.frame = NSRect(x: leading + inset, y: searchY,
+      width: width - (compact ? inset * 2 : inset * 2 + 46 + addWidth), height: 28)
     document.setFrameSize(NSSize(width: viewport, height: y + 16))
     if let reveal {
-      reveal.scrollToVisible(reveal.bounds)
-      reveal.paint(s.sidebarSelected, s.corner(5))
+      reveal.scrollToVisible(reveal.bounds.insetBy(dx: 0, dy: -60))
+      reveal.lightOnce(s)
       targetRow = nil
     } else {
       list.contentView.scroll(to: list.contentView.constrainBoundsRect(
@@ -289,50 +283,66 @@ extension Settings {
   private func keyboardRow(_ row: KeyboardShortcutRows.Row, allRows: [KeyboardShortcutRows.Row], width: CGFloat) -> Surface {
     let s = workspace.s
     let item = KeyboardRowSurface()
-    let compact = width < 490
-    let height: CGFloat = compact ? 103 : row.isUnassigned ? 67 : 73
-    let keyY = compact ? 69 : (height - 22) / 2
-    item.frame.size.height = height
-    item.identifier = NSUserInterfaceItemIdentifier(row.command)
-    let label = s.label(row.label, -1, s.text, .regular)
-    label.toolTip = row.command
-    label.lineBreakMode = .byTruncatingTail
-    let titleLimit = width - (compact ? 32 : 215)
-    let labelWidth = row.source == .standard ? titleLimit
-      : min(titleLimit - 88, label.intrinsicContentSize.width + 18)
-    item.put(label, 15, 13, labelWidth, 21)
-    if row.source != .standard {
-      let badge = s.label(row.source.rawValue, -3, s.muted)
-      badge.alignment = .center
-      badge.paint(.clear, s.corner(4), s.line)
-      item.put(badge, 23 + labelWidth, 15, badge.intrinsicContentSize.width + 12, 16)
-    }
-    if row.isUnassigned {
-      item.put(s.label("No keyboard shortcut assigned. Click Unassigned to set one.", -2, s.muted), 16, 36, width - (compact ? 32 : 150), 23)
-    } else {
-      item.put(s.label("When", -2, s.muted.withAlphaComponent(0.8)), 15, 38, 46, 20)
-      let condition = row.when.isEmpty ? "Always" : row.when
-      let when = keyboardButton(condition, "chevron.down", trailing: true) { [weak self] in
-        self?.beginKeyboardEdit(row)
-      }
-      when.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-      when.attributedTitle = NSAttributedString(string: condition + "  ", attributes: [
-        .font: when.font!, .foregroundColor: condition == "Always" ? s.muted : s.text,
-      ])
-      when.toolTip = condition
-      when.isEnabled = keyboardEditable
-      when.setAccessibilityLabel("Edit when clause for " + row.label)
-      item.put(when, 50, 37, min(width - (compact ? 68 : 240), max(60, when.intrinsicContentSize.width)), 22)
-    }
-
+    let inset = SettingsMeasures.inset
+    let compact = width < 420
+    let always = row.when.isEmpty || row.isUnassigned || row.source == .standard
     let marks = row.keyMarks
     let key = KeyboardKeyMarks(style: s, marks: marks)
+    let keySize = key.intrinsicContentSize
+    let line = always ? SettingsMeasures.row : SettingsMeasures.tallRow
+    let height = compact ? line + 28 : line
+    let keyY = compact ? line - 4 : floor((height - keySize.height) / 2)
+    item.frame.size.height = height
+    item.identifier = NSUserInterfaceItemIdentifier(row.command)
+    let label = s.label(row.label, -2, s.text)
+    label.toolTip = row.command
+    let titleLimit = compact ? width - inset * 2 : width - inset * 2 - keySize.width - 70
+    let badge = row.source == .standard ? nil : s.label(row.source.rawValue, -4, s.muted, .medium)
+    let badgeWidth = badge.map { ceil($0.intrinsicContentSize.width) + 14 } ?? 0
+    let labelWidth = min(titleLimit - (badge == nil ? 0 : badgeWidth + 8), ceil(label.intrinsicContentSize.width) + 6)
+    let labelHeight = ceil(label.intrinsicContentSize.height)
+    let labelY = always ? floor((SettingsMeasures.row - labelHeight) / 2) : 8
+    item.put(label, inset, labelY, labelWidth, labelHeight)
+    let labelEnd = inset + labelWidth + 8
+    if let badge {
+      badge.alignment = .center
+      badge.paint(s.settingsControlFill, s.corner(8), s.settingsContrastEdge)
+      item.put(badge, labelEnd, labelY + floor((labelHeight - 16) / 2), badgeWidth, 16)
+    }
+    if row.isUnassigned {
+      label.toolTip = "No keyboard shortcut assigned. Click Unassigned to set one."
+    } else {
+      let condition = row.when.isEmpty ? "Always" : row.when
+      let when = keyboardButton(condition) { [weak self] in self?.beginKeyboardEdit(row) }
+      when.alignment = .left
+      let mono = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+      when.font = mono
+      when.attributedTitle = NSAttributedString(string: condition, attributes: [.font: mono, .foregroundColor: s.muted])
+      let still = s.label(condition, -4, s.muted)
+      still.font = mono
+      still.toolTip = "When: " + condition
+      when.toolTip = "When: " + condition
+      when.isEnabled = keyboardEditable
+      when.setAccessibilityLabel("Edit when clause for " + row.label)
+      let size = min(when.intrinsicContentSize.width + 2, titleLimit)
+      if always {
+        item.quiet.append(when)
+        let start = labelEnd + (badge == nil ? 0 : badgeWidth + 8)
+        item.put(when, start, labelY + 1, max(0, min(size, titleLimit + inset - start)), labelHeight)
+      } else {
+        let word = s.label("When", -3, s.muted)
+        let wide = ceil(word.intrinsicContentSize.width) + 5
+        item.put(word, inset, labelY + labelHeight + 2, wide, ceil(word.intrinsicContentSize.height))
+        item.put(keyboardEditable ? when : still, inset + wide + 3, labelY + labelHeight + 2, min(size + 6, titleLimit - wide), 16)
+      }
+    }
+
     key.run = { [weak self] in self?.beginKeyboardEdit(row, recording: true) }
     key.isEnabled = keyboardEditable
     key.setAccessibilityLabel(row.isUnassigned ? "Unassigned" : marks.joined(separator: " "))
     key.toolTip = "Edit keys for " + row.label
-    let keyX = width - 16 - key.intrinsicContentSize.width
-    item.put(key, keyX, keyY, key.intrinsicContentSize.width, 22)
+    let keyX = compact ? inset : width - inset - keySize.width
+    item.put(key, keyX, keyY, keySize.width, keySize.height)
     if !row.actions.isEmpty && keyboardEditable {
       let actions = keyboardButton("", "ellipsis") {}
       actions.setAccessibilityLabel("Actions for " + row.label)
@@ -346,10 +356,8 @@ extension Settings {
         menu.popUp(positioning: nil, at: .zero, in: actions)
       }
       item.menu = menu
-      item.actions = actions
-      actions.alphaValue = 0
-      actions.responderChanged = { [weak actions] focused in if focused { actions?.alphaValue = 1 } }
-      item.put(actions, keyX - 30, keyY - 1, 24, 24)
+      item.quiet.append(actions)
+      item.put(actions, compact ? width - 38 : keyX - 30, keyY, 24, 24)
     }
     if let rule = row.rule, !row.isUnassigned {
       let conflicts = KeyboardShortcutRows.conflictLabels(for: rule.shortcut.source,
@@ -359,23 +367,31 @@ extension Settings {
         warning.contentTintColor = s.amber
         warning.toolTip = "Conflicts with " + conflicts.joined(separator: ", ")
         warning.setAccessibilityLabel(warning.toolTip)
-        item.put(warning, keyX - 53, keyY + 4, 15, 15)
+        item.put(warning, compact ? width - 60 : keyX - 53, keyY + 4, 15, 15)
       }
     }
+    item.hideQuiet()
     return item
+  }
+
+  private func keyboardHeading(_ title: String, on page: Surface, y: CGFloat, width: CGFloat) -> CGFloat {
+    let label = workspace.s.label(title, 0, workspace.s.text, .semibold)
+    let height = ceil(label.intrinsicContentSize.height)
+    page.put(label, SettingsMeasures.inset, y, width - SettingsMeasures.inset * 2, height)
+    return y + height + SettingsMeasures.titleGap
   }
 
   func keyboardCard() -> Surface {
     let card = Surface()
-    card.paint(workspace.s.panel, workspace.s.corner(8), workspace.s.windowLine)
+    workspace.s.settingsCard(card)
     card.layer?.masksToBounds = true
     return card
   }
 
   func keyboardDivider(_ parent: Surface, y: CGFloat, width: CGFloat) {
     let divider = Surface()
-    divider.paint(workspace.s.windowLine.withAlphaComponent(0.65))
-    parent.put(divider, 1, y, width - 2, 0.5)
+    divider.paint(workspace.s.settingsContrastEdge ?? workspace.s.softLine)
+    parent.put(divider, SettingsMeasures.inset, y, width - SettingsMeasures.inset * 2, 1)
   }
 
   func keyboardButton(_ title: String, _ symbol: String? = nil, bordered: Bool = false,
@@ -383,7 +399,7 @@ extension Settings {
     let s = workspace.s
     let button = s.button(title, symbol, run)
     button.isBordered = false
-    button.font = s.font(-1, .medium)
+    button.font = s.font(-2, .medium)
     if symbol != nil, !title.isEmpty {
       button.imagePosition = trailing ? .imageTrailing : .imageLeading
       let text = trailing ? title + "  " : "  " + title
@@ -393,7 +409,7 @@ extension Settings {
     }
     button.setChromeFocus(s.accent)
     if bordered {
-      button.paint(s.canvas, s.corner(8), s.muted.withAlphaComponent(0.7))
+      button.paint(s.settingsControlFill, s.corner(13), s.settingsContrastEdge)
       if symbol != nil && !title.isEmpty { button.alignment = .center }
     }
     return button
@@ -401,19 +417,34 @@ extension Settings {
 }
 
 private final class KeyboardRowSurface: Surface {
-  weak var actions: ActionButton?
+  /// Controls that show while the pointer or the focus is on the row.
+  var quiet: [ActionButton] = []
+  private var inside = false
+
+  func hideQuiet() {
+    for control in quiet {
+      control.alphaValue = 0
+      control.responderChanged = { [weak self, weak control] focused in
+        control?.alphaValue = focused || self?.inside == true ? 1 : 0
+      }
+    }
+  }
 
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
     for area in trackingAreas where area.owner === self { removeTrackingArea(area) }
-    if actions != nil {
+    if !quiet.isEmpty {
       addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseEnteredAndExited], owner: self))
     }
   }
 
-  override func mouseEntered(with event: NSEvent) { actions?.alphaValue = 1 }
+  override func mouseEntered(with event: NSEvent) {
+    inside = true
+    quiet.forEach { $0.alphaValue = 1 }
+  }
   override func mouseExited(with event: NSEvent) {
-    if window?.firstResponder !== actions { actions?.alphaValue = 0 }
+    inside = false
+    for control in quiet where window?.firstResponder !== control { control.alphaValue = 0 }
   }
 }
 
@@ -434,28 +465,36 @@ private final class KeyboardKeyMarks: ActionButton {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  private var attrs: [NSAttributedString.Key: Any] { [.font: style.font(-2), .foregroundColor: style.muted] }
-  private var widths: [CGFloat] { marks.map { max(20, ceil(($0 as NSString).size(withAttributes: attrs).width) + 8) } }
+  private var attrs: [NSAttributedString.Key: Any] {
+    [.font: style.font(-3, .medium), .foregroundColor: marks.isEmpty ? style.muted : style.text]
+  }
+  private var widths: [CGFloat] { marks.map { max(24, ceil(($0 as NSString).size(withAttributes: attrs).width) + 13) } }
+  private let empty = "Unassigned"
   override var intrinsicContentSize: NSSize {
-    let width = marks.isEmpty ? 84 : widths.reduce(0, +) + CGFloat(max(0, marks.count - 1) * 4)
-    return NSSize(width: width, height: 22)
+    let width = marks.isEmpty ? ceil((empty as NSString).size(withAttributes: attrs).width) + 4
+      : widths.reduce(0, +) + CGFloat(max(0, marks.count - 1) * 4)
+    return NSSize(width: width, height: 24)
   }
 
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
     if marks.isEmpty {
-      let text = "Unassigned" as NSString
-      let size = text.size(withAttributes: attrs)
-      text.draw(at: NSPoint(x: bounds.maxX - size.width, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+      let size = (empty as NSString).size(withAttributes: attrs)
+      (empty as NSString).draw(at: NSPoint(x: bounds.maxX - size.width, y: (bounds.height - size.height) / 2), withAttributes: attrs)
       return
     }
     var x: CGFloat = 0
+    let radius = style.corner(6)
     for (mark, width) in zip(marks, widths) {
-      style.text.withAlphaComponent(style.dark ? 0.13 : 0.075).setFill()
-      NSBezierPath(roundedRect: NSRect(x: x, y: 1, width: width, height: 20), xRadius: 4, yRadius: 4).fill()
-      let text = mark as NSString
-      let size = text.size(withAttributes: attrs)
-      text.draw(at: NSPoint(x: x + (width - size.width) / 2, y: (bounds.height - size.height) / 2), withAttributes: attrs)
+      style.canvas.mixed(toward: style.dark ? NSColor(rgb: 0) : style.text, amount: style.dark ? 0.5 : 0.24).setFill()
+      NSBezierPath(roundedRect: NSRect(x: x, y: 1, width: width, height: 23), xRadius: radius, yRadius: radius).fill()
+      style.canvas.mixed(toward: style.dark ? style.text : NSColor(rgb: 0xffffff), amount: style.dark ? 0.17 : 0.85).setFill()
+      NSBezierPath(roundedRect: NSRect(x: x, y: 1, width: width, height: 21), xRadius: radius, yRadius: radius).fill()
+      (style.settingsContrastEdge ?? style.text.withAlphaComponent(style.dark ? 0.12 : 0.16)).setStroke()
+      NSBezierPath(roundedRect: NSRect(x: x + 0.5, y: 1.5, width: width - 1, height: 20),
+        xRadius: max(0, radius - 0.5), yRadius: max(0, radius - 0.5)).stroke()
+      let size = (mark as NSString).size(withAttributes: attrs)
+      (mark as NSString).draw(at: NSPoint(x: x + (width - size.width) / 2, y: 1 + (21 - size.height) / 2), withAttributes: attrs)
       x += width + 4
     }
   }
