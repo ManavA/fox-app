@@ -16,6 +16,7 @@ extension Workspace {
       if let name = shell.chats.first(where: { $0.id == chat })?.title, !name.isEmpty {
         panel.titleLabel.stringValue = title + " for " + name
       }
+      if title == "FoxDB" { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
       if title == "Subagents" { panel.titleLabel.stringValue = NativeStrings.text("Helpers") }
       motion.begin()
       defer { motion.end() }
@@ -26,6 +27,7 @@ extension Workspace {
     }
     let pane = Pane.dock(surface, chat)
     let panel = Inspector(surface.rawValue, chat, remote, self)
+    if surface == .ready { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
     panel.dockPane = pane
     pendingInspector = panel
     if restoringInspector == nil {
@@ -169,6 +171,8 @@ final class Inspector: Surface {
   #endif
   var loadTask, previewTask: Task<Void, Never>?
   var busy = false
+  var memorySearch: Task<Void, Never>?
+  var moreMemory: (() -> Void)?
   var subagentRoster: [Chat]?
   var subagentGroups = [WorkGroups.Group]()
   var subagentTask, subagentClock: Task<Void, Never>?
@@ -266,6 +270,9 @@ final class Inspector: Surface {
     list.drawsBackground = false
     list.hasVerticalScroller = true
     controls.spacing = 6
+    list.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(listScrolled),
+      name: NSView.boundsDidChangeNotification, object: list.contentView)
     let text = detail.documentView as? NSTextView
     text?.isEditable = false
     text?.backgroundColor = s.canvas
@@ -346,6 +353,7 @@ final class Inspector: Surface {
       }
     }
   }
+  @objc private func listScrolled() { loadMoreMemory() }
   @objc private func syncDiffScroll(_ notification: Notification) {
     guard showsSplitPatch, !syncingDiff, let source = notification.object as? NSClipView else { return }
     let target = source === oldDetail.contentView ? detail : oldDetail
@@ -398,6 +406,7 @@ final class Inspector: Surface {
   func reset() {
     patchRevision += 1
     revision += 1
+    moreMemory = nil
     doc.subviews = []
     inlineTasks.values.forEach { $0.cancel() }
     inlineTasks.removeAll()
