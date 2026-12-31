@@ -83,7 +83,16 @@ import * as Exit from "effect/Exit";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import type { CDPSession, Download, FileChooser, Frame, Page } from "playwright-core";
+import type {
+  Browser,
+  BrowserContext,
+  CDPSession,
+  Cookie,
+  Download,
+  FileChooser,
+  Frame,
+  Page,
+} from "playwright-core";
 
 import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -109,7 +118,7 @@ import { type PageRequest, readPage as readWebPage } from "./readPage.ts";
 
 type ServerBrowserContextsLike = Pick<
   ServerBrowserContexts,
-  "contextFor" | "scratchPage" | "connectDesktopPage" | "clearProfile" | "close"
+  "contextFor" | "scratchContext" | "scratchPage" | "connectDesktopPage" | "clearProfile" | "close"
 >;
 
 interface ServerBrowserContextsFactory {
@@ -355,6 +364,19 @@ export class ServerBrowser extends Context.Service<
 
     /** Reads a page once in a hidden page of its own, without anyone's sign-ins. */
     readonly readPage: (request: PageRequest) => Effect.Effect<PageReading>;
+
+    /** A context of its own for pictures of pages, closed with the scope. */
+    readonly pictureContext: (
+      options: NonNullable<Parameters<Browser["newContext"]>[0]>,
+    ) => Effect.Effect<BrowserContext, ServerBrowserLaunchError, Scope.Scope>;
+    /** What a tab's page knows about the person, so that a picture shows the same data. */
+    readonly pageSession: (
+      threadId: string,
+      tabId: string,
+    ) => Effect.Effect<{
+      readonly cookies: ReadonlyArray<Cookie>;
+      readonly localStorage: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+    } | null>;
 
     readonly profileReporter: Effect.Effect<ProfileReporter, never, Scope.Scope>;
   }
@@ -4681,8 +4703,38 @@ const make = Effect.gen(function* () {
       reading.withPermits(1),
     );
 
+  const pictureContext: ServerBrowser["Service"]["pictureContext"] = (options) =>
+    Effect.acquireRelease(
+      Effect.tryPromise({
+        try: () => contexts.scratchContext(options),
+        catch: (cause) => new ServerBrowserLaunchError({ cause }),
+      }),
+      (context) => Effect.promise(() => context.close().catch(Function.constVoid)),
+    );
+
+  const pageSession: ServerBrowser["Service"]["pageSession"] = Effect.fn(
+    "ServerBrowser.pageSession",
+  )(function* (threadId: string, tabId: string) {
+    const page = tabs.get(tabKey(threadId, tabId))?.page;
+    if (page === undefined) return null;
+    return yield* Effect.tryPromise({
+      try: async () => ({
+        cookies: await page.context().cookies(page.url()),
+        localStorage: await page.evaluate(() =>
+          Object.entries(localStorage).map(([name, value]) => ({ name, value: String(value) })),
+        ),
+      }),
+      catch: (cause) => new ServerBrowserLaunchError({ cause }),
+    }).pipe(
+      Effect.timeout("1 second"),
+      Effect.orElseSucceed(() => null),
+    );
+  });
+
   return ServerBrowser.of({
     attachViewer,
+    pictureContext,
+    pageSession,
     readPage,
     clearProfile,
     profileReporter,

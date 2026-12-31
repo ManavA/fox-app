@@ -189,6 +189,8 @@ describe("runMigrations", () => {
           "ScheduledTaskWebhookSeen",
           "AgentFolderAccess",
           "PairedAnswers",
+          "PageChanges",
+          "PageStartPermissions",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

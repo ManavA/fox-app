@@ -568,6 +568,8 @@ const migrationEntries = [
   [202, "ScheduledTaskWebhookSeen", () => import("./Migrations/202_ScheduledTaskWebhookSeen.ts")],
   [203, "AgentFolderAccess", () => import("./Migrations/203_AgentFolderAccess.ts")],
   [204, "PairedAnswers", () => import("./Migrations/204_PairedAnswers.ts")],
+  [212, "PageChanges", () => import("./Migrations/212_PageChanges.ts")],
+  [213, "PageStartPermissions", () => import("./Migrations/213_PageStartPermissions.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
