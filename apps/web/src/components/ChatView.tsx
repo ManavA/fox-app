@@ -2926,6 +2926,7 @@ export default function ChatView(props: ChatViewProps) {
   const copyStart = useCopyStart({
     draft: isLocalDraftThread ? (draftThread ?? null) : null,
     enabled: isGitRepo && !activeProjectIsScratch && multipleModelSelections === null,
+    secondChatOwnCopy: activeProjectSettings.settings.secondChatOwnCopy,
     currentBranch: gitStatusQuery.data?.refName ?? null,
     cwd: gitStatusCwd,
   });

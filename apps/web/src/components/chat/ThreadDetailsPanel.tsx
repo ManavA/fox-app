@@ -15,7 +15,7 @@ import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ScrollArea } from "../ui/scroll-area";
 import GitActionsControl from "../GitActionsControl";
-import { CollisionRows } from "../fox/CollisionRows";
+import { ClashLine } from "../fox/CollisionRows";
 import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
@@ -76,7 +76,7 @@ function ThreadDetailsRows(props: ThreadDetailsPanelProps) {
           workspaceMutationId={props.workspaceMutationId}
         />
       ) : null}
-      <CollisionRows environmentId={environmentId} threadId={threadId} group />
+      <ClashLine environmentId={environmentId} threadId={threadId} />
       {gitCwd && project && (folderIsRepo || tracksFolders || worktreePath !== null) ? (
         <ThreadRepositorySections
           environmentId={environmentId}

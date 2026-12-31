@@ -1158,7 +1158,7 @@ describe("MessagesTimeline work rows", () => {
     expect(label.getBoundingClientRect().height).toBeLessThan(32);
   });
 
-  it("shows one clash when both worker rows are absent from the feed", async () => {
+  it("shows one line for the clashes of a group", async () => {
     setup();
     const edit = { path: "greet.ts", before: "return 0;", after: "return 1;" };
     const clash = {
@@ -1179,7 +1179,7 @@ describe("MessagesTimeline work rows", () => {
       environmentQuery.swarmData = undefined;
     });
     await using screen = await renderTimeline([message("See the group result", {}, "prompt")]);
-    const label = "Clashes with Worker A / Worker B: greet";
+    const label = "2 chats of this group change the same lines";
     await expect.element(screen.getByRole("button", { name: label })).toBeVisible();
     expect(screen.buttons(label)).toHaveLength(1);
   });

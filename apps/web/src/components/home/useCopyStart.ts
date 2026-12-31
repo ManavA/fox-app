@@ -19,6 +19,8 @@ export function useCopyStart(input: {
     readonly workspaceExplicit?: true;
   } | null;
   readonly enabled: boolean;
+  /** The lasting switch in Settings. */
+  readonly secondChatOwnCopy: boolean;
   readonly currentBranch: string | null;
   readonly cwd: string | null;
 }) {
@@ -42,7 +44,11 @@ export function useCopyStart(input: {
     return { ownCopy: false, includeChanges: false, changedFiles: 0 };
   }
   const onPresentBranch = draft.branch === null || draft.branch === currentBranch;
-  const ownCopy = draft.workspaceExplicit !== true && folder.workingChats > 0 && onPresentBranch;
+  const ownCopy =
+    input.secondChatOwnCopy &&
+    draft.workspaceExplicit !== true &&
+    folder.workingChats > 0 &&
+    onPresentBranch;
   return {
     ownCopy,
     includeChanges:

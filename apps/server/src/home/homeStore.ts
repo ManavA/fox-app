@@ -155,6 +155,22 @@ export const makeHomeStore = Effect.gen(function* () {
         rows.map((row) => ({ worktreePath: row.worktree_path, base: row.base_tree })),
       ),
     ),
+    /** Own copies whose result was added or undone, with no turn there since. */
+    settledPlaces: sql<{ readonly path: string }>`
+      SELECT DISTINCT json_extract(thread.payload_json, '$.worktreePath') AS path
+      FROM home_operations AS operation
+      JOIN orchestration_v2_projection_threads AS thread ON thread.thread_id = operation.thread_id
+      WHERE operation.kind <> 'fit' AND operation.state IN ('added', 'undone')
+        AND json_extract(thread.payload_json, '$.worktreePath') IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM orchestration_v2_projection_threads AS peer
+          JOIN orchestration_v2_projection_runs AS run ON run.thread_id = peer.thread_id
+          WHERE json_extract(peer.payload_json, '$.worktreePath') =
+              json_extract(thread.payload_json, '$.worktreePath')
+            AND (run.requested_at > operation.created_at
+              OR run.status IN ('preparing', 'starting', 'running', 'waiting'))
+        )
+    `.pipe(Effect.map((rows) => rows.map(({ path }) => path))),
     forgetCopy: (threadId: ThreadId) =>
       sql`DELETE FROM home_copies WHERE thread_id = ${threadId}`.pipe(Effect.asVoid),
     workingIn: (projectId: ProjectId) =>

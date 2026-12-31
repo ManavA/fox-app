@@ -1265,6 +1265,13 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("default workspace mode draft local worktree")],
   },
   {
+    id: "second-chat-own-copy",
+    title: msg("Second chat in the same project gets its own copy"),
+    to: "/settings/threads",
+    scope: "project-defaults",
+    searchTerms: [msg("two agents parallel same folder worktree separate copy")],
+  },
+  {
     id: "worktree-submodules",
     title: msg("Submodules"),
     to: "/settings/worktrees",
@@ -2284,6 +2291,7 @@ const SETTINGS_SUBSECTIONS = {
       "default-model",
       "fallback-model",
       "new-threads",
+      "second-chat-own-copy",
       "default-permissions",
     ],
   },

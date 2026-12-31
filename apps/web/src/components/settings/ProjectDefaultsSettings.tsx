@@ -30,6 +30,7 @@ import { Switch } from "../ui/switch";
 import { resolveDefaultModelSettingsPresentation } from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
+import { ScopedSwitch } from "./ScopedSwitch";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
 import { useSettingsScope } from "./SettingsScopeContext";
 import {
@@ -284,6 +285,32 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
     />
   );
 
+  const ownCopyRow = (
+    <SettingsRow
+      serverScoped
+      settingKeys={["secondChatOwnCopy"]}
+      {...searchableSetting("second-chat-own-copy")}
+      resetAction={
+        settings.secondChatOwnCopy !== DEFAULT_SERVER_SETTINGS.secondChatOwnCopy ? (
+          <SettingResetButton
+            ariaLabel={gt`Reset own copy for a second chat to default`}
+            onClick={() =>
+              updateSettings({ secondChatOwnCopy: DEFAULT_SERVER_SETTINGS.secondChatOwnCopy })
+            }
+          />
+        ) : null
+      }
+      control={
+        <ScopedSwitch
+          settingKeys={["secondChatOwnCopy"]}
+          checked={settings.secondChatOwnCopy}
+          onCheckedChange={(checked) => updateSettings({ secondChatOwnCopy: Boolean(checked) })}
+          aria-label={gt`Second chat in the same project gets its own copy`}
+        />
+      }
+    />
+  );
+
   const fallbackRow = !isProjectScope ? (
     <SettingsRow
       serverScoped
@@ -376,6 +403,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
           {modelRow}
           {fallbackRow}
           {workspaceRow}
+          {ownCopyRow}
         </>
       ) : category === "general" ? (
         <>
@@ -454,6 +482,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             }
           />
           {workspaceRow}
+          {ownCopyRow}
         </>
       ) : (
         <>

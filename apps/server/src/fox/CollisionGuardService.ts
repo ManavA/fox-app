@@ -307,12 +307,16 @@ const make = Effect.gen(function* () {
         return tree === undefined ? [] : [[tree.root, base] as const];
       }),
     );
+    const settled = new Set(
+      (yield* copies.settledPlaces).flatMap((path) => byPath.get(path)?.root ?? []),
+    );
     const titles = yield* projections.getThreadTitles(bindings.map(({ threadId }) => threadId));
     const next = yield* Effect.forEach(
       repositories,
       ([common, trees]) =>
         scanRepository(
           [...trees]
+            .filter(([root]) => !settled.has(root))
             .toSorted(([a], [b]) => a.localeCompare(b))
             .map(([root, ids]) => ({ root, threadIds: ids.toSorted(), start: starts.get(root) })),
           titles,
@@ -324,6 +328,7 @@ const make = Effect.gen(function* () {
               Effect.succeed({
                 partial: true,
                 clashes: (byRepository.get(common) ?? []).flatMap((entry) => {
+                  if (settled.has(entry.leftRoot) || settled.has(entry.rightRoot)) return [];
                   const leftIds = trees.get(entry.leftRoot);
                   const rightIds = trees.get(entry.rightRoot);
                   if (!leftIds || !rightIds) return [];

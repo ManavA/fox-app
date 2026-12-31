@@ -89,6 +89,7 @@ import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
 import { formatShortTimestamp } from "../timestampFormat";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
 import { AddToProject } from "./home/AddToProject";
+import { ClashList } from "./fox/CollisionRows";
 import { ChatChangesNotes } from "./home/ChatChangesNotes";
 import { useChatChanges } from "./home/useChatChanges";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
@@ -1922,6 +1923,7 @@ export default function DiffPanel({
             {threadRef && canReadFiles ? (
               <AddToProject threadRef={threadRef} revision={workspaceMutationId} />
             ) : null}
+            {isChatSelection && threadRef ? <ClashList {...threadRef} /> : null}
             {isChatSelection && chatChanges ? <ChatChangesNotes changes={chatChanges} /> : null}
             {preview?.incomplete && (selectedPatchError || !isLoadingSelectedPatch) && (
               <p className="shrink-0 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-2xs text-muted-foreground">

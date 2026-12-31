@@ -1,6 +1,6 @@
 import { useAttentionItem } from "../../state/attention";
 import { attentionReasonLabel } from "../../state/attention.logic";
-import { CollisionRows } from "../fox/CollisionRows";
+import { ClashMark } from "../fox/CollisionRows";
 import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
 import { agentWorkingSince } from "../../state/agentList";
 import { formatModelSlugName } from "@t3tools/shared/model";
@@ -912,6 +912,8 @@ export function ThreadTopStatusLabel(props: {
 type SidebarThreadRowProps = {
   thread: SidebarThreadSummary;
   raceStatus?: RaceStatus | undefined;
+  /** The chats this one started, whose clashes its row stands for. */
+  clashWorkers?: ReadonlySet<string> | undefined;
   // "folder" is a one-line row inside a boring sidebar project folder;
   // "folder-multiline" adds the card's top and bottom line items under it.
   // "outline" is a row under a thread group.
@@ -1621,6 +1623,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   ) : null;
   const showPin =
     props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
+  const clashMark =
+    props.preview || (thread.worktreePath === null && props.clashWorkers === undefined) ? null : (
+      <ClashMark
+        environmentId={thread.environmentId}
+        threadId={thread.id}
+        workerThreadIds={props.clashWorkers}
+      />
+    );
   const pinIndicator = showPin ? (
     props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <SharedTooltipTrigger
@@ -2164,6 +2174,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : multiline && !agent ? (
               titleLineItems
             ) : null}
+            {clashMark}
             {pinIndicator}
             {hostPressureIcon}
             {(multiline && !agent) || !shows("terminals") ? null : terminalStatusIcon}
@@ -2334,9 +2345,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {attentionLine}
           {multiline && !agent ? metaLine : null}
         </ThreadHoverCardTrigger>
-        {props.preview || thread.worktreePath === null ? null : (
-          <CollisionRows environmentId={thread.environmentId} threadId={thread.id} />
-        )}
       </li>
     );
   }
@@ -2412,6 +2420,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
+              {clashMark}
               {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}

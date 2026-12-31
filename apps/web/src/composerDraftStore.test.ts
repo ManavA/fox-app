@@ -1699,6 +1699,19 @@ describe("composerDraftStore draft promotion", () => {
     h.flush();
     expect(starting()).toEqual([]);
   });
+
+  it("releases a draft from storage that an earlier version left starting", () => {
+    const h = draftPromotionHarness();
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId });
+    h.arrive(threadRef, { latestRun: null, latestUserMessageAt: null });
+    const state = useComposerDraftStore.getState();
+    expect(promotingDraftThreadKeys(state)).toEqual([scopedThreadKey(threadRef)]);
+    const { merge } = useComposerDraftStore.persist.getOptions();
+    const reopened = merge!(partializeComposerDraftStoreState(state), state);
+    expect(reopened.draftThreadsByThreadKey[draftId]?.promotedTo).toEqual(threadRef);
+    expect(promotingDraftThreadKeys(reopened)).toEqual([]);
+  });
 });
 
 describe("composerDraftStore modelSelection", () => {

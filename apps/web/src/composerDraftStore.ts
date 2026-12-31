@@ -3056,7 +3056,10 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
-    ...(persistedDraftThread.startFailed ? { startFailed: true } : {}),
+    // No send outlives the page, so a draft from storage starts nothing.
+    ...(persistedDraftThread.startFailed || persistedDraftThread.promotedTo
+      ? { startFailed: true }
+      : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,

@@ -27,7 +27,6 @@ import {
   useListHold,
 } from "../state/agentList";
 import { AgentSectionHeader, agentSectionRowId, AgentSubagentRow } from "./sidebar/AgentListRows";
-import { CollisionRows } from "./fox/CollisionRows";
 import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
@@ -4310,6 +4309,7 @@ export default function Sidebar({
                       section: SidebarSection,
                       // The tree row of the project folder this row sits in.
                       folderRow?: string,
+                      clashWorkers?: ReadonlySet<string>,
                     ) => {
                       const threadKey = scopedThreadKey(
                         scopeThreadRef(thread.environmentId, thread.id),
@@ -4344,6 +4344,7 @@ export default function Sidebar({
                           }
                           thread={thread}
                           raceStatus={raceStatuses.get(threadKey)}
+                          clashWorkers={clashWorkers}
                           variant={rowVariant}
                           agentDetail={agent}
                           lastInGroup={
@@ -4578,7 +4579,12 @@ export default function Sidebar({
                           );
                           for (const thread of section.threads) {
                             items.push(
-                              renderThreadRow(thread, "active", agentSectionRowId(section.state)),
+                              renderThreadRow(
+                                thread,
+                                "active",
+                                agentSectionRowId(section.state),
+                                section.groupWorkers.get(threadShellKey(thread)),
+                              ),
                             );
                             for (const child of section.subagents.get(threadShellKey(thread)) ??
                               []) {
@@ -4590,21 +4596,6 @@ export default function Sidebar({
                                   isActive={routeThreadKey === threadShellKey(child)}
                                   onOpen={navigateToThread}
                                 />,
-                              );
-                            }
-                            const workers = section.groupWorkers.get(threadShellKey(thread));
-                            if (workers !== undefined) {
-                              items.push(
-                                <li
-                                  key={`clashes:${threadShellKey(thread)}`}
-                                  className="list-none ps-5 empty:hidden"
-                                >
-                                  <CollisionRows
-                                    environmentId={thread.environmentId}
-                                    threadId={thread.id}
-                                    workerThreadIds={workers}
-                                  />
-                                </li>,
                               );
                             }
                           }

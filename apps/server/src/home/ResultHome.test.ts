@@ -29,6 +29,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as CopyStart from "./copyStart.ts";
+import { makeHomeStore } from "./homeStore.ts";
 import * as ResultHome from "./ResultHome.ts";
 
 const codex = {
@@ -248,6 +249,8 @@ it.live("brings results of three chats home and takes one back", () =>
       for (const { threadId } of [one, two, three]) yield* machine.end(threadId, ["list.txt"]);
 
       expect(yield* home.status(one.threadId)).toMatchObject({ state: "ready", files: 1 });
+      const { settledPlaces } = yield* makeHomeStore;
+      expect(yield* settledPlaces).toEqual([]);
       const first = yield* home.add({ threadId: one.threadId, kind: "changes" });
       expect(first).toMatchObject({ state: "added", added: { kind: "changes", files: 1 } });
       expect(yield* home.add({ threadId: two.threadId, kind: "changes" })).toMatchObject({
@@ -268,6 +271,7 @@ it.live("brings results of three chats home and takes one back", () =>
       expect(yield* fs.readFileString(list)).toBe(before);
       expect((yield* home.fit(three.threadId)).state).toBe("fitting");
       yield* machine.started(three.threadId, 2);
+      expect(new Set(yield* settledPlaces)).toEqual(new Set([one.copy, two.copy]));
       expect(yield* fs.readFileString(`${three.copy}/list.txt`)).toContain("<<<<<<<");
       const { turn } = machine.turns.findLast(({ turn }) => turn.threadId === three.threadId)!;
       expect(JSON.stringify(turn.message)).toContain("list.txt");
@@ -282,6 +286,7 @@ it.live("brings results of three chats home and takes one back", () =>
 
       const twoAdded = (yield* home.status(two.threadId)).added!;
       expect((yield* home.undo({ threadId: two.threadId, id: twoAdded.id })).state).toBe("ready");
+      expect(new Set(yield* settledPlaces)).toEqual(new Set([one.copy, two.copy, three.copy]));
       const after = yield* fs.readFileString(list);
       expect(after).toContain("line 15\n");
       expect(after).toContain("first line one\n");
