@@ -410,7 +410,12 @@ export function useCommandPaletteAsk(input: {
       ...(item.threadContentMatch
         ? {}
         : change?.effect
-          ? { description: change.effect }
+          ? {
+              description:
+                ASK_SETTING_CONTROLS[value.slice(8)]?.kind === "size"
+                  ? note(change.effect)
+                  : change.effect,
+            }
           : pickedBefore
             ? { description: note(gt`Picked before`) }
             : reason && (kind === "action" || kind === "setting")
