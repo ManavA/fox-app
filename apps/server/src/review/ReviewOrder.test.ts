@@ -209,6 +209,28 @@ describe("ReviewOrder", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("undoes a block of a view that hides whitespace, next to a line with new spacing", () =>
+    Effect.gen(function* () {
+      const { root, write, read, layer } = yield* scenario({
+        "src/a.ts": "open();\nsend(1);\nclose();\nend();\n",
+      });
+      yield* write("src/a.ts", "  open();\nsend(2);\n  close();\nend();\n");
+      yield* Effect.gen(function* () {
+        const order = yield* ReviewOrder.ReviewOrder;
+        const input = { cwd: root, sourceKind: "working-tree" as const };
+        const block = { newStart: 2, removed: ["send(1);"], added: ["send(2);"] };
+        const wrong = yield* order
+          .undo({ order: input, file: { path: "src/a.ts", block: { ...block, newStart: 3 } } })
+          .pipe(Effect.flip);
+        assert.strictEqual(wrong._tag === "ReviewPartError" && wrong.reason, "changed");
+        const { undoId } = yield* order.undo({ order: input, file: { path: "src/a.ts", block } });
+        assert.strictEqual(yield* read("src/a.ts"), "  open();\nsend(1);\n  close();\nend();\n");
+        yield* order.redo({ cwd: root, undoId });
+        assert.strictEqual(yield* read("src/a.ts"), "  open();\nsend(2);\n  close();\nend();\n");
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("folds an exported rename only when no other file has either name", () =>
     Effect.gen(function* () {
       const renamed = {

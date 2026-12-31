@@ -2089,10 +2089,7 @@ export default function DiffPanel({
                     );
                   }}
                 >
-                  <DiffBlockUndo
-                    undo={diffIgnoreWhitespace ? null : diffUndo}
-                    files={renderableFileEntries}
-                  >
+                  <DiffBlockUndo undo={diffUndo} files={renderableFileEntries}>
                     <AnnotatableCodeView
                       key={collapseScopeKey ?? reviewSectionId}
                       environmentId={activeThread?.environmentId}
@@ -2122,11 +2119,7 @@ export default function DiffPanel({
                             />
                             {diffUndo ? (
                               <span data-diff-copy-path className="inline-flex">
-                                <DiffFileUndo
-                                  fileDiff={fileDiff}
-                                  blocks={!diffIgnoreWhitespace}
-                                  undo={diffUndo}
-                                />
+                                <DiffFileUndo fileDiff={fileDiff} undo={diffUndo} />
                               </span>
                             ) : null}
                           </>

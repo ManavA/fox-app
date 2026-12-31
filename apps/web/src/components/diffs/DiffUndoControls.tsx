@@ -33,19 +33,16 @@ const canUndoFile = (fileDiff: FileDiffMetadata) =>
 /** The file header's menu: the whole file, or one block of it. */
 export function DiffFileUndo({
   fileDiff,
-  blocks: withBlocks,
   undo,
 }: {
   readonly fileDiff: FileDiffMetadata;
-  /** False while the view hides whitespace: its blocks are not those of the file. */
-  readonly blocks: boolean;
   readonly undo: DiffUndo;
 }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
   if (!canUndoFile(fileDiff)) return null;
   const path = resolveFileDiffPath(fileDiff);
-  const blocks = open && withBlocks ? changedBlocks(fileDiff) : [];
+  const blocks = open ? changedBlocks(fileDiff) : [];
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger

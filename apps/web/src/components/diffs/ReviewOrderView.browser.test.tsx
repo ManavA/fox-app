@@ -387,7 +387,7 @@ describe("undo in the view by file", () => {
       throw new Error("no changed line");
     }, 10_000);
 
-  it.each([1600, 390])("undoes a block and a file and restores them at %s", async (width) => {
+  it.each([1600, 390])("undoes a block and restores it at %s", async (width) => {
     using _environment = environment();
     using server = reviewServer(() => Effect.succeed(ORDER));
     using _preview = answerRpc(WS_METHODS.reviewGetDiffPreview, () => Effect.succeed(PREVIEW));
@@ -395,6 +395,7 @@ describe("undo in the view by file", () => {
     // The other tests left the read of the branch unanswered.
     useDiffPanelStore.getState().selectGitScope(ref, "unstaged");
     useDiffPanelStore.getState().setOrder("file");
+    await expect.element(view()).not.toBeInTheDocument();
     const line = await changedLine();
     const pointer = { bubbles: true, composed: true, pointerType: "mouse" } as const;
     if (width === 1600) line.dispatchEvent(new PointerEvent("pointermove", pointer));
@@ -420,7 +421,15 @@ describe("undo in the view by file", () => {
     });
     await page.getByRole("button", { name: "Restore", exact: true }).click();
     await expect.element(page.getByText("Undone in total.ts")).not.toBeInTheDocument();
+  });
 
+  it("undoes a file from its header", async () => {
+    using _environment = environment();
+    using server = reviewServer(() => Effect.succeed(ORDER));
+    using _preview = answerRpc(WS_METHODS.reviewGetDiffPreview, () => Effect.succeed(PREVIEW));
+    await using _app = await openReview(1280);
+    useDiffPanelStore.getState().selectGitScope(ref, "unstaged");
+    useDiffPanelStore.getState().setOrder("file");
     await page.getByRole("button", { name: `Undo changes in ${FILE}` }).click();
     await page.getByRole("menuitem", { name: "Undo this file" }).click();
     await expect.element(page.getByText("Undone in total.ts")).toBeVisible();

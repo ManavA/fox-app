@@ -653,12 +653,7 @@ export const make = Effect.gen(function* () {
       return yield* new ReviewPartError({ reason: "not-found" });
     }
     if (block === undefined) return { root, edit: undoFile(source) };
-    const run = source.file.runs.find(
-      (candidate) =>
-        candidate.newStart === block.newStart &&
-        sameLines(candidate.oldLines, block.removed) &&
-        sameLines(candidate.newLines, block.added),
-    );
+    const run = source.file.runs.flatMap((candidate) => blockOfRun(candidate, block) ?? [])[0];
     if (!run) return yield* new ReviewPartError({ reason: "changed" });
     return {
       root,
@@ -727,6 +722,25 @@ const untrackedFile = (name: string): ChangedFile => ({
 
 const sameLines = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
   a.length === b.length && a.every((line, index) => line === b[index]);
+
+/**
+ * The shown block as a run of its own. A view that hides whitespace changes shows only a piece of
+ * a run whose other lines differ by spacing.
+ */
+function blockOfRun(
+  run: ChangedFile["runs"][number],
+  { newStart, removed, added }: NonNullable<NonNullable<ReviewUndoPartInput["file"]>["block"]>,
+): ChangedFile["runs"][number] | null {
+  const from = newStart - run.newStart;
+  if (from < 0 || !sameLines(run.newLines.slice(from, from + added.length), added)) return null;
+  if (from > run.newLines.length) return null;
+  for (let old = 0; old + removed.length <= run.oldLines.length; old++) {
+    if (sameLines(run.oldLines.slice(old, old + removed.length), removed)) {
+      return { oldStart: run.oldStart + old, oldLines: removed, newStart, newLines: added };
+    }
+  }
+  return null;
+}
 
 const undoRun = ({ after }: Source, run: ChangedFile["runs"][number]) => ({
   at: run.newStart,
