@@ -385,7 +385,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   }
 
   private func setStatus(_ text: String, error: Bool = false) {
-    status.stringValue = text
+    status.stringValue = NativeStrings.text(text)
     status.textColor = error ? style.red : style.muted
   }
 
@@ -398,7 +398,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       card.paint(style.panel, style.corner(8), style.line)
       card.put(style.label(entry.title, -1, style.text, .medium), 12, 7, 251, 20)
       let count = entry.downloadCount ?? 0
-      let downloads = count == 1 ? "1 download" : "\(count.formatted()) downloads"
+      let downloads = NativeStrings.format("Downloads: %@", count.formatted())
       card.put(style.label("\(entry.namespace) · \(downloads)", -3, style.muted), 12, 27, 249, 17)
       let descriptionText = entry.description.flatMap { $0.isEmpty ? nil : $0 }
       let description = NSTextField(wrappingLabelWithString: descriptionText ?? "A community color theme for your editor.")
@@ -408,7 +408,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       card.put(description, 12, 48, 355, 30)
       if let source = entry.homepage, source.scheme == "https", source.user == nil, source.password == nil {
         let link = style.button("", "arrow.up.right.square") { NSWorkspace.shared.open(source) }
-        link.setAccessibilityLabel("View source for " + entry.title)
+        link.setAccessibilityLabel(NativeStrings.format("View source for %@", entry.title))
         card.put(link, 263, 8, 24, 25)
       }
       let updating = isInstalled?(entry) == true
@@ -431,10 +431,10 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   ) {
     guard updating, let window else { install(entry, entries: entries); return }
     let alert = NSAlert()
-    alert.messageText = "Update “\(entry.title)”?"
-    alert.informativeText = "This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed."
-    alert.addButton(withTitle: "Update")
-    alert.addButton(withTitle: "Cancel")
+    alert.messageText = NativeStrings.format("Update “%@”?", entry.title)
+    alert.informativeText = NativeStrings.text("This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed.")
+    alert.addButton(withTitle: NativeStrings.text("Update"))
+    alert.addButton(withTitle: NativeStrings.text("Cancel"))
     alert.beginSheetModal(for: window) { [weak self] response in
       if response == .alertFirstButtonReturn { self?.install(entry, entries: entries) }
     }
@@ -443,7 +443,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   private func install(_ entry: AppearanceThemeCatalog.Entry, entries: [AppearanceThemeCatalog.Entry]) {
     guard installation == nil else { return }
     request?.cancel()
-    setStatus("Installing \(entry.title)…")
+    setStatus(NativeStrings.format("Installing %@…", entry.title))
     query.isEnabled = false
     sortChoice?.isEnabled = false
     for option in options { option.isEnabled = false }

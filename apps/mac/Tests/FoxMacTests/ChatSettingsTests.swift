@@ -78,7 +78,7 @@ extension ChatSettingsTests {
     try set("Show formatting while you type", false)
     try choose("Send with", "⌘ + Enter for multiline prompts")
     #expect(workspace.p.effectiveSendShortcut == .multiline)
-    #expect(FollowUpBehavior.help(for: workspace.p.effectiveSendShortcut).contains("for multiline prompts"))
+    #expect(FollowUpBehavior.help(for: workspace.p.effectiveSendShortcut).contains("⌘ + Enter / ⌘ + Shift + Enter"))
     try choose("Send with", "⌘ + Enter always")
     try set("Make large pictures smaller", false)
     try set("Show skills in the / menu", false)

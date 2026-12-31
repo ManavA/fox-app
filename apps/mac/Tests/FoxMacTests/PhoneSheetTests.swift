@@ -1,0 +1,114 @@
+import AppKit
+import FoxKit
+import Testing
+
+@testable import FoxMac
+
+actor PhoneSheetHost: PhonePairingHost {
+  var setup: String
+  var asked: [(URL, PhoneSession?)] = []
+  var closed: [String] = []
+  var list = PhoneDevices(devices: [("old", "Old tablet")], openCodes: [])
+
+  init(_ setup: String = #"{"state":"no-tailscale"}"#) { self.setup = setup }
+
+  func phoneAlertsSetup() async throws -> PhoneAlertsSetup {
+    try JSONDecoder().decode(PhoneAlertsSetup.self, from: Data(setup.utf8))
+  }
+  func phoneCode(at base: URL, for session: PhoneSession?) async throws -> PhoneCode {
+    asked.append((base, session))
+    let id = "code\(asked.count)"
+    list.openCodes = [id]
+    return PhoneCode(id: id, url: base.appending(path: "pair"), expires: PhoneSheetTests.start + 300 * Double(asked.count))
+  }
+  func closePhonePairingLink(_ id: String) async throws { closed.append(id) }
+  func phoneDevices() async throws -> PhoneDevices { list }
+  func join() { list = PhoneDevices(devices: [("old", "Old tablet"), ("new", "Field phone")], openCodes: []) }
+}
+
+@MainActor
+@Suite(.serialized)
+struct PhoneSheetTests {
+  nonisolated static let start = Date(timeIntervalSince1970: 1_800_000_000)
+  let network = URL(string: "http://192.168.1.20:4010")!
+
+  func sheet(_ host: PhoneSheetHost, _ routes: PhoneRoutes, session: PhoneSession? = nil,
+    permissions: Set<String> = ["access:write", "orchestration:operate"], alerts: (() -> Void)? = nil
+  ) -> PhoneSheet {
+    PhoneSheet(Style(Preferences()), language: nil, host: host, routes: routes, permissions: permissions,
+      session: session, alerts: alerts)
+  }
+
+  func views(_ sheet: PhoneSheet) -> [NSView] {
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    return all(sheet.dialog.panel.contentView!)
+  }
+  func texts(_ sheet: PhoneSheet) -> [String] { views(sheet).compactMap { ($0 as? NSTextField)?.stringValue } }
+  func button(_ sheet: PhoneSheet, _ title: String) -> ActionButton? {
+    views(sheet).compactMap { $0 as? ActionButton }.first { $0.title == title }
+  }
+
+  @Test func theCodeShowsAtOnceCountsDownAndNamesTheDevice() async throws {
+    let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }), alerts: {})
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    #expect(await host.asked.map(\.0) == [network])
+    #expect(views(sheet).contains { $0.accessibilityLabel() == "Pairing code for the phone" })
+    await sheet.step(1, now: Self.start + 1)
+    #expect(texts(sheet).contains("Expires in 4:59"))
+    await sheet.step(2, now: Self.start + 300)
+    #expect(await host.asked.count == 2)
+    await host.join()
+    await sheet.step(3, now: Self.start + 303)
+    #expect(texts(sheet).contains("Field phone is connected"))
+    #expect(button(sheet, "Set up alerts") != nil)
+  }
+
+  @Test func bothRoutesOpenFromTheSheet() async throws {
+    let host = PhoneSheetHost(#"{"state":"not-shared","servePort":8443}"#)
+    var opened: [String] = []
+    let sheet = sheet(host, PhoneRoutes(openLocal: { opened.append("local") }, openTailscale: { opened.append("tailscale \($0 ?? 0)") }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    #expect(sheet.route == .local)
+    #expect(await host.asked.isEmpty)
+    try #require(button(sheet, "Allow and restart Fox")).performClick(nil)
+    for _ in 0..<50 where opened.isEmpty { await Task.yield() }
+    try #require(button(sheet, "From anywhere")).performClick(nil)
+    #expect(opened == ["local"])
+  }
+
+  @Test func aFailedRestartSaysWhyAndOffersItAgain() async throws {
+    let sheet = sheet(PhoneSheetHost(), PhoneRoutes(openLocal: { throw FoxClientError.rejected("Fox is busy.") }))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    try #require(button(sheet, "Allow and restart Fox")).performClick(nil)
+    for _ in 0..<50 where !texts(sheet).contains(where: { $0.contains("Fox is busy.") }) { await Task.yield() }
+    #expect(texts(sheet).contains { $0.contains("Fox is busy.") })
+    #expect(button(sheet, "Allow and restart Fox")?.isEnabled == true)
+  }
+
+  @Test func aChatStartsWithWatchOnlyAndAChangeEndsTheOldCode() async throws {
+    let host = PhoneSheetHost()
+    let sheet = sheet(host, PhoneRoutes(local: { network }), session: PhoneSession(environmentID: "home", threadID: "chat"))
+    sheet.render()
+    await sheet.step(0, now: Self.start)
+    #expect(await host.asked.last?.1?.control == false)
+    let picker = try #require(views(sheet).compactMap { $0 as? Choice }.first)
+    #expect(picker.titleOfSelectedItem == "Watch only")
+    picker.choose?("Allow replies")
+    for _ in 0..<200 {
+      if await host.asked.count == 2, await host.closed == ["code1"] { break }
+      await Task.yield()
+    }
+    #expect(await host.asked.last?.1?.control == true)
+    #expect(await host.closed == ["code1"])
+  }
+
+  @Test func watchOnlyIsTheOnlyChoiceWithoutTheRightToReply() throws {
+    let sheet = sheet(PhoneSheetHost(), PhoneRoutes(local: { network }),
+      session: PhoneSession(environmentID: "home", threadID: "chat", terminalID: "shell"), permissions: ["access:write"])
+    sheet.render()
+    #expect(views(sheet).compactMap { $0 as? Choice }.first?.itemTitles == ["Watch only"])
+  }
+}

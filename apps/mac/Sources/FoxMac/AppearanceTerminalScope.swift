@@ -165,14 +165,14 @@ extension Settings {
     } else if !enabled && !available.isEmpty { status = "This connection lacks permission to change these settings." }
     else {
       let failed = targets.compactMap { target in
-        appearanceTerminalFailures[target.id].flatMap { $0 == "Disconnected" ? nil : "Could not load from \(target.label): \($0)" }
+        appearanceTerminalFailures[target.id].flatMap { $0 == "Disconnected" ? nil : NativeStrings.format("Could not load from %1$@: %2$@", target.label, NativeStrings.text($0)) }
       }
       status = failed.isEmpty ? nil : failed.joined(separator: "\n")
     }
 
     func managed(_ key: String) -> String? {
       targets.lazy.compactMap { self.appearanceTerminalPolicies[$0.id] }
-        .first { $0.locks(key) }.map { "Managed by \($0.organization)." }
+        .first { $0.locks(key) }.map { NativeStrings.format("Managed by %@.", $0.organization) }
     }
     let marksPolicy = managed("terminalCommandMarks")
     let highlightPolicy = managed("terminalInputHighlighting")
@@ -201,7 +201,7 @@ extension Settings {
 
     let lines = Set(available.map { appearanceTerminalHosts[$0.id]?.terminalHistoryLines ?? 5_000 })
     let options = Set([5_000, 10_000, 25_000, 50_000]).union(lines).sorted()
-    let labels = options.map { $0.formatted(.number.locale(Locale(identifier: "en_US"))) + " lines" }
+    let labels = options.map { NativeStrings.format("%@ lines", $0.formatted(.number.locale(Locale(identifier: NativeStrings.resolvedLanguage)))) }
     let selected = lines.count > 1 ? "Mixed" : labels[options.firstIndex(of: lines.first ?? 5_000) ?? 0]
     let history = Choice("Lines kept in a terminal", (lines.count > 1 ? ["Mixed"] : []) + labels, selected) {
       [weak self] value in
@@ -227,7 +227,7 @@ extension Settings {
       if let id = appearanceTargets.first?.id, let value = result.saved[id] { workspace.terminalAppearance = value }
       if !result.failed.isEmpty {
         appearanceTerminalError = targets.compactMap { target in
-          result.failed[target.id].map { "Could not save on \(target.label): \($0)" }
+          result.failed[target.id].map { NativeStrings.format("Could not save on %1$@: %2$@", target.label, NativeStrings.text($0)) }
         }.joined(separator: "\n")
       }
       if page == .appearance { redrawAppearance() }

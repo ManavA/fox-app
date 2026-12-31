@@ -103,16 +103,8 @@ public final class RemoteServer: FoxServer {
   }
 
   package func phonePairingLink(at base: URL) async throws -> (id: String, url: URL) {
-    let credential = try await link.phoneCredential()
-    var parts = URLComponents(url: base.appending(path: "pair"), resolvingAgainstBaseURL: false)
-    var token = URLComponents()
-    token.queryItems = [URLQueryItem(name: "token", value: credential.credential)]
-    parts?.percentEncodedFragment = token.percentEncodedQuery
-    guard let url = parts?.url else {
-      try? await link.revokePhoneCredential(credential.id)
-      throw FoxClientError.invalidEndpoint
-    }
-    return (credential.id, url)
+    let code = try await phoneCode(at: base, for: nil)
+    return (code.id, code.url)
   }
 
   package func closePhonePairingLink(_ id: String) async throws {

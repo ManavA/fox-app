@@ -34,15 +34,12 @@ extension Settings {
       }.count
       let summary: String
       if !connected {
-        let credentialName = label.split(separator: " ").map { word in
-          word == word.uppercased() ? String(word) : word.lowercased()
-        }.joined(separator: " ")
-        summary = "Not connected. Add your \(credentialName) to list its issues."
+        summary = NativeStrings.format("Not connected. To list its issues, add: %@.", NativeStrings.text(label))
       } else if let account {
         let noun = tracker["scopeNoun"]?.string ?? "project"
         summary = linked == 0
-          ? "Connected as \(account) · no projects linked yet. Link one to a \(title) \(noun) to list its issues."
-          : "Connected as \(account) · \(linked) \(linked == 1 ? "project" : "projects") linked"
+          ? NativeStrings.format("Connected as %1$@. Link a project to a %2$@ to list its issues.", account, title + " " + noun)
+          : NativeStrings.format("Connected as %1$@. Linked projects: %2$@.", account, String(linked))
       } else {
         summary = tracker["detail"]?.string ?? "The saved credential was rejected."
       }
@@ -51,7 +48,7 @@ extension Settings {
         guard let self, let rows else { return }
         toggleSourceDisclosure(key, rows: rows)
       }
-      expand.setAccessibilityLabel("Toggle \(title) details")
+      expand.setAccessibilityLabel(NativeStrings.format("Toggle %@ details", title))
       rows.item(title, summary, icon: "", image: sourceMark(kind, ready: connected && account != nil), controls: [expand],
         stateColor: workspace.s.muted.withAlphaComponent(0.8),
         headingDetail: tracker["workspace"]?.string, badge: connected && account == nil ? "Credential rejected" : nil)
@@ -70,7 +67,7 @@ extension Settings {
             toggleSourceDisclosure(addKey, rows: rows)
           }
           add.isEnabled = host.permissions.contains("settings:write")
-          rows.item("Another account", "Connect a second \(title) workspace or user.", icon: "", controls: [add])
+          rows.item("Another account", NativeStrings.format("Connect a second %@ workspace or user.", title), icon: "", controls: [add])
         }
       }
     }
@@ -116,7 +113,7 @@ extension Settings {
       if let token {
         guard !token.isEmpty else { return }
         if let missing = values.first(where: { $0.value.isEmpty }) {
-          status.stringValue = "Enter the \(missing.label.lowercased()) first."
+          status.stringValue = NativeStrings.format("Enter this first: %@.", NativeStrings.text(missing.label))
           rows.needsLayout = true
           return
         }
@@ -157,7 +154,7 @@ extension Settings {
       controls.append(clear)
     }
     let url = adding ? nil : sourceWebURL(credential["helpUrl"]?.string)
-    let detail = adding ? "For the new \(title) account." : url == nil ? "Stored on the server." : "Stored on the server. Create one"
+    let detail = adding ? NativeStrings.format("For the new %@ account.", title) : url == nil ? "Stored on the server." : "Stored on the server. Create one"
     rows.item(label, detail, icon: "", controls: controls, link: url.map { ("Create one", $0) }, liveStatus: status)
   }
 
@@ -175,7 +172,7 @@ extension Settings {
     let hasBindings = bindings.values.contains { $0.fields["tracker"]?.string == kind && $0.fields["accountId"]?.string == account }
     guard !host.shell.projects.isEmpty, !scopes.isEmpty || hasBindings else { return }
     rows.item("Projects",
-      "Pick one or more \(title) \(noun)s for each project. Their issues list beside the repository's own, and agents file new issues in the first one unless asked for another.", icon: "")
+      NativeStrings.format("For each project, pick where its %@ issues come from. They list beside the repository’s own. Agents file new issues in the first place you pick.", title), icon: "")
     for project in host.shell.projects {
       let binding = bindings[project.id]?.fields ?? [:]
       let bound = binding["tracker"]?.string == kind && binding["accountId"]?.string == account

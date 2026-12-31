@@ -36,6 +36,7 @@ import FoxKit
   #if !FOX_STORE
     var phoneNetworkURL: (() -> URL?)?
     var allowPhoneNetwork: (() async throws -> Void)?
+    var allowPhoneTailscale: ((Int?) async throws -> Void)?
   #endif
   private var pendingFirstRun: FirstRunProgress?
   @objc private func rememberComposerActivity() {

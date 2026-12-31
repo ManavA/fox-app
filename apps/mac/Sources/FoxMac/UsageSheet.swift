@@ -625,7 +625,7 @@ final class UsageShares: Surface, Fitted {
     let bar = NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: bounds.width, height: 8), xRadius: s.corner(4), yRadius: s.corner(4))
     NSGraphicsContext.saveGraphicsState()
     bar.addClip()
-    s.raised.setFill()
+    s.meterTrack.setFill()
     bar.fill()
     var x: CGFloat = 0
     for part in parts {
@@ -798,7 +798,7 @@ private final class UsageTableLine: ActionButton {
         if let icon = row.icon { PageControl.draw(icon, tint: nil, in: NSRect(x: 10, y: 9, width: 16, height: 16)); left = 34 }
         drawPageText(row.cells[0], s.font(-1), s.text, left, row.share == nil ? 8 : 5, width - left - 10)
         if let share = row.share {
-          s.raised.setFill()
+          s.meterTrack.setFill()
           NSRect(x: left, y: 25, width: width - left - 24, height: 3).fill()
           (row.color ?? s.accent).setFill()
           NSRect(x: left, y: 25, width: (width - left - 24) * share, height: 3).fill()
@@ -837,9 +837,9 @@ final class UsageLimitRow: Surface, Fitted {
     drawPageText(row.label, s.font(-1, .medium), s.text, 0, 0, bounds.width - 90)
     drawPageText(words, s.font(-1), low ? s.red : s.text, bounds.width, 0, 86, right: true)
     let track = NSRect(x: 0, y: 24, width: bounds.width, height: 8)
-    s.raised.setFill()
+    s.meterTrack.setFill()
     NSBezierPath(roundedRect: track, xRadius: s.corner(4), yRadius: s.corner(4)).fill()
-    (low ? s.red : row.used >= 75 ? s.amber : s.accent).setFill()
+    row.color(s).setFill()
     let share = showUsed ? used : 1 - used
     if share > 0 { NSBezierPath(roundedRect: NSRect(x: 0, y: 24, width: max(8, bounds.width * share), height: 8), xRadius: s.corner(4), yRadius: s.corner(4)).fill() }
     if let pace {

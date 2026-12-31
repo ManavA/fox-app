@@ -7,6 +7,8 @@ struct UsageBarReading {
   let resetsAt: String?
   var minutes: Int?
 
+  func color(_ style: Style) -> NSColor { used >= 90 ? style.red : used >= 75 ? style.amber : style.accent }
+
   static func rows(providers: [Provider], sources: [NativeUsageSource], model: FoxModel?) -> [Self] {
     let selected = providers.filter { model == nil || $0.instanceId == model?.instanceId }
     let providerRows = selected.flatMap { provider -> [Self] in
@@ -72,10 +74,10 @@ final class UsageBar: Surface {
     value.alignment = .right
     put(value, width - 90, 0, 90, 20)
     let track = Surface()
-    track.paint(style.settingsControlFill, style.corner(3), style.settingsContrastEdge)
+    track.paint(style.meterTrack, style.corner(3), style.settingsContrastEdge)
     put(track, 0, 25, width, 6)
     let fill = Surface()
-    fill.paint(limit.used >= 90 ? style.amber : style.accent, style.corner(3))
+    fill.paint(limit.color(style), style.corner(3))
     track.put(fill, 0, 0, fillWidth, 6)
     setAccessibilityElement(true)
     setAccessibilityRole(.progressIndicator)

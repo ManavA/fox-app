@@ -11,7 +11,7 @@ final class SettingsForm {
   private var closed: () -> Void = {}
   private var saved = false
 
-  init(_ style: Style, title: String, verb: String = "Save", language: String? = nil) {
+  init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice) {
     self.style = style
     self.verb = verb
     dialog = GeneralDialog(style, language: language)
@@ -33,6 +33,11 @@ final class SettingsForm {
   }
 
   func block(_ control: NSView, height: CGFloat) { dialog.add(control, height: height) }
+
+  func resize(_ control: NSView, to height: CGFloat) {
+    control.constraints.first { $0.firstAttribute == .height && $0.secondItem == nil }?.constant = height
+    dialog.layout()
+  }
 
   @discardableResult
   func field(_ label: String, value: String = "", secure: Bool = false) -> NSTextField {

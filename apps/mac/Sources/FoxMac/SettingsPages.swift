@@ -335,7 +335,7 @@ import FoxKit
       }
       self.badge = badge.map {
         let color = $0 == "Coming Soon" ? style.amber : $0 == "Credential rejected" ? style.red : style.text
-        let label = style.label(NativeStrings.text($0), -3, color, .medium)
+        let label = style.label(NativeStrings.parts($0), -3, color, .medium)
         label.paint(($0 == "Not authenticated" ? style.muted : color).withAlphaComponent(0.10), style.corner(4))
         label.alignment = .center
         return label
@@ -344,7 +344,7 @@ import FoxKit
       self.reset = reset
       self.below = below
       self.status = liveStatus ?? status.map {
-        let field = TranscriptLabel(wrappingLabelWithString: NativeStrings.text($0))
+        let field = TranscriptLabel(wrappingLabelWithString: NativeStrings.parts($0))
         field.font = style.font(-3)
         field.textColor = style.muted
         return field
@@ -354,18 +354,18 @@ import FoxKit
       title.font = style.settingsRowFont
       title.textColor = style.text
       title.toolTip = displayName
-      state = TranscriptLabel(wrappingLabelWithString: NativeStrings.text(subtitle))
+      state = TranscriptLabel(wrappingLabelWithString: NativeStrings.parts(subtitle))
       state.font = style.font(-3)
       state.textColor = stateColor ?? style.muted
-      state.toolTip = subtitle.isEmpty ? nil : NativeStrings.text(subtitle)
+      state.toolTip = subtitle.isEmpty ? nil : NativeStrings.parts(subtitle)
       if general || chatPage, !controls.isEmpty, link == nil {
         state.isHidden = subtitle == name
       }
       quiet = general && link == nil && stateColor == nil && SettingsRows.quietRows.contains(name)
       if quiet {
         state.isHidden = true
-        title.toolTip = NativeStrings.text(subtitle)
-        controls.first?.setAccessibilityHelp(NativeStrings.text(subtitle))
+        title.toolTip = NativeStrings.parts(subtitle)
+        controls.first?.setAccessibilityHelp(NativeStrings.parts(subtitle))
       }
       if let (label, url) = link, let range = subtitle.range(of: label) {
         let font = style.font(-3)
@@ -380,7 +380,7 @@ import FoxKit
         state.stringValue = prefix
       }
       self.details = details.map { value in
-        let field = TranscriptLabel(wrappingLabelWithString: NativeStrings.text(value))
+        let field = TranscriptLabel(wrappingLabelWithString: NativeStrings.parts(value))
         field.font = style.font(-3)
         field.textColor = style.muted
         field.isSelectable = true

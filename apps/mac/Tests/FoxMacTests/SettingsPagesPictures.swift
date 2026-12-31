@@ -21,6 +21,8 @@ struct SettingsPagesPictures {
       if theme == "terminal" { preferences.appLook = .terminal }
       if theme.hasPrefix("contrast") { preferences.appearanceContrast = 200 }
       if NativeStrings.languages.contains(theme) { preferences.language = theme }
+      NativeStrings.choice = preferences.language
+      defer { NativeStrings.choice = nil }
       let fixture = try SettingsPagesFixture(preferences)
       let settings = fixture.settings
       let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760), styleMask: .borderless,
@@ -46,15 +48,49 @@ struct SettingsPagesPictures {
         let form = SettingsForm(fixture.workspace.s, title: "New task", verb: "Create task")
         form.field("Name", value: "Nightly dependency check")
         _ = form.multiline("Prompt", value: "Update outdated dependencies and open a PR if tests pass.")
-        form.add("Schedule", Choice("Schedule", ["At a time", "Once"], "At a time") { _ in }, height: 28)
+        for schedule in [ScheduleText.examples[1].schedule, ScheduleText.examples[2].schedule,
+          .object(["type": .string("once"), "runAt": .string("2099-01-01T09:00:00Z")])] {
+          form.add("When", ScheduleTime(schedule, style: fixture.workspace.s), height: ScheduleTime.height)
+        }
         form.field("Key", value: "sample", secure: true)
-        form.note("Use 09:30 for a time.")
         form.finish { "Add a title, prompt, project, and model." }
         form.submit()
         try shoot(form.dialog, "form")
-        let pairing = PairingForm(fixture.workspace.s, language: nil) { _, _ in }
+        for open in [false, true] {
+          let theme = SettingsForm(fixture.workspace.s, title: "Create theme", verb: "Create theme", language: preferences.language)
+          theme.field("Theme name", value: "Harbor")
+          let colors = ThemeColorEditor(.derived(background: 0x10212b, accent: 0xffa94d), derives: true, style: fixture.workspace.s)
+          if open { colors.toggle() }
+          theme.block(colors, height: colors.height)
+          theme.finish { nil }
+          try shoot(theme.dialog, open ? "theme-open" : "theme")
+        }
+        try shoot(LicenseList.text(LicenseEntry(name: "sample", version: "1.0.0", license: "MIT", sourceUrl: "https://trail-map.example",
+          noticeText: String(repeating: "Permission is hereby granted, free of charge, to any person obtaining a copy.\n", count: 40)),
+          style: fixture.workspace.s, language: preferences.language), "license")
+        let phoneHost = PhoneSheetHost(#"{"state":"not-shared"}"#)
+        func phone(_ name: String, _ routes: PhoneRoutes, session: PhoneSession? = nil, joined: Bool = false) async throws {
+          let sheet = PhoneSheet(fixture.workspace.s, language: preferences.language, host: phoneHost, routes: routes,
+            permissions: ["access:write", "orchestration:operate"], session: session, alerts: {})
+          sheet.render()
+          await sheet.step(0, now: PhoneSheetTests.start)
+          if joined {
+            await phoneHost.join()
+            await sheet.step(1, now: PhoneSheetTests.start)
+          }
+          try shoot(sheet.dialog, name)
+        }
+        let network = PhoneRoutes(local: { URL(string: "http://192.168.1.20:4010") })
+        try await phone("phone", network)
+        try await phone("phone-chat", network, session: PhoneSession(environmentID: "home", threadID: "chat"))
+        try await phone("phone-restart", PhoneRoutes(openLocal: {}))
+        try await phone("phone-joined", network, joined: true)
+        let pairing = PairingForm(fixture.workspace.s, language: preferences.language, link: { _ in }) { _, _ in }
         pairing.render()
         try shoot(pairing.dialog, "pair-start")
+        pairing.accept([NearbyComputer(id: "laptop", name: "Field laptop", address: "192.168.1.20:4010"),
+          NearbyComputer(id: "build", name: "Build server", address: "192.168.1.31:4010")])
+        try shoot(pairing.dialog, "pair-found")
         for (name, step) in [
           ("pair-code", #"{"step":"code","code":"ABCDEFGH","addresses":["192.168.1.20"]}"#),
           ("pair-confirm", #"{"step":"confirm","other":{"label":"Field laptop"},"digits":"482913","showedCode":true,"asked":"workers"}"#),
@@ -63,12 +99,19 @@ struct SettingsPagesPictures {
           try shoot(pairing.dialog, name)
         }
       }
+      if environment["FOX_SETTINGS_BLOCKED"] == "1" { settings.acceptAlertPermission(.denied) }
+      defer { settings.acceptAlertPermission(.authorized) }
       for width in widths {
         window.setContentSize(NSSize(width: width, height: 760))
         for page in Settings.pages where wanted?.contains(page.route) != false {
           await fixture.open(page)
+          if page == .licenses, let resources = environment["FOX_SETTINGS_RESOURCES"] {
+            settings.hostState.licenses = LicenseCatalog.read(URL(filePath: resources))
+            settings.redrawHostPage()
+            settings.layoutSubtreeIfNeeded()
+          }
           if environment["FOX_SETTINGS_OPEN"] == "1" {
-            for title in ["Advanced", "larger", "Recent decisions"] { settings.hostState.open.insert(page.rawValue + "|" + title) }
+            for title in ["Advanced", "larger", "Recent decisions", "Submodules"] { settings.hostState.open.insert(page.rawValue + "|" + title) }
             settings.redrawHostPage()
           }
           let scroll = settings.shortcutsScroll ?? settings.subviews.compactMap { $0 as? SettingsRows }.first

@@ -107,7 +107,7 @@ extension SourceList {
 
   func confirmSettingsUnpin(_ chat: Chat) -> Bool {
     guard let window else { return false }
-    GeneralDialog.confirmation(s, title: "Unpin “" + chat.title + "”?", message: "",
+    GeneralDialog.confirmation(s, title: NativeStrings.format("Unpin “%@”?", chat.title), message: "",
       action: "Unpin") { [weak self] in
       if self?.pins.contains(chat.id) == true { self?.togglePin(chat, confirmed: true) }
     }.present(on: window)
@@ -129,7 +129,7 @@ func settingsArchiveButton(_ style: Style, _ chat: Chat, archive: @escaping () -
     }
     armed = true
     button?.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
-    button?.toolTip = "Confirm archive “" + chat.title + "”"
+    button?.toolTip = NativeStrings.format("Confirm archive “%@”", chat.title)
     button?.setAccessibilityLabel("Confirm archive")
   }
   button.interaction = { [weak button] hovering, pressed in
@@ -163,7 +163,7 @@ extension Settings {
     if !phones.isEmpty { generalPhoneOptions(rows, status.options) }
   }
 
-  private func showPhoneAlertsSetup() {
+  func showPhoneAlertsSetup() {
     guard let window, window.attachedSheet == nil, workspace.connected,
       let server = generalAPI else { return }
     let dialog = GeneralPhoneDialog(settings: self, server: server)
@@ -307,6 +307,14 @@ extension Settings {
   func generalSettings(_ rows: SettingsRows) {
     let p = workspace.p
     rows.section("Alerts")
+    if Self.alertsBlocked {
+      rows.item("macOS blocks Fox’s notifications.", controls: [
+        rows.action("Open System Settings", for: "Notifications") {
+          let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? "")
+          if let url = URL(string: page) { NSWorkspace.shared.open(url) }
+        },
+      ])
+    }
     for kind in AttentionKind.allCases {
       let choice = Choice(kind.settingTitle, AlertMode.allCases.map(\.title), p.alertMode(kind).title) {
         [weak self] title in
