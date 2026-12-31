@@ -53,7 +53,10 @@ extension Chat {
     let text = summary.flatMap { $0.isEmpty ? nil : $0 }
     switch pendingRequestKind {
     case "user_input": return text.map { "Asks: \($0)" } ?? "Asks a question"
-    case "command": return text.map { "Wants to run \($0)" } ?? "Wants to run a command"
+    case "command":
+      guard let text else { return "Wants to run a command" }
+      let command = ChatMessage.shellCommand(text)
+      return command.readsAsTitle ? command : "Wants to run \(command)"
     case "file-change": return text.map { "Needs approval: \($0)" } ?? "Wants to change files"
     case "file-read": return text.map { "Needs approval: \($0)" } ?? "Wants to read a file"
     case "auth_refresh": return nil
@@ -465,6 +468,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var scrolled: (() -> Void)?
   var showsAttention: Bool {
     let visible = contentView.bounds
+    guard entries.contains(where: { $0.name == "Needs you" && $0.agentSection && $0.disclosure == true }) else { return false }
     return entries.indices.contains {
       (entries[$0].chat?.needsYou == true || entries[$0].name == "Needs you" && entries[$0].agentSection)
         && table.rect(ofRow: $0).midY > visible.minY && table.rect(ofRow: $0).midY < visible.maxY

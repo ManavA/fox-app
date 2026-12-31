@@ -604,13 +604,7 @@ final class Welcome: Surface {
     case .ask:
       break
     }
-    let alert = NSAlert()
-    alert.messageText = "Quit Fox?"
-    alert.informativeText = "Keep agents and terminals running in the background, or end local work and shut down the local server."
-    alert.addButton(withTitle: "Keep working")
-    alert.addButton(withTitle: "Stop everything")
-    alert.addButton(withTitle: "Cancel")
-    alert.buttons[2].keyEquivalent = "\u{1b}"
+    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()))
     alert.beginSheetModal(for: main) { [weak self] answer in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
       switch answer {

@@ -548,11 +548,12 @@ extension Conversation {
 
   func makeDraftPermissions() -> Surface {
     let modes = availableDraftPermissions
-    let list = PermissionList(frame: NSRect(x: 6, y: 32, width: 308, height: CGFloat(modes.count) * 44))
+    let width: CGFloat = s.monospaced ? 408 : 320
+    let list = PermissionList(frame: NSRect(x: 6, y: 32, width: width - 12, height: CGFloat(modes.count) * 44))
     let bottom = list.frame.maxY + 6
-    let surface = draftMenuSurface(s, width: 320, height: bottom + 72)
+    let surface = draftMenuSurface(s, width: width, height: bottom + 72)
     surface.put(s.label("Permissions", -3, s.muted), 14, 9, 280, 18)
-    surface.put(list, 6, 32, 308, list.frame.height)
+    surface.put(list, 6, 32, width - 12, list.frame.height)
     for index in modes {
       let denial = draftPermissionDenial(index)
       let row = PermissionRow(NewChatChoices.permissionNames[index],
@@ -570,12 +571,12 @@ extension Conversation {
     list.start(at: modes.firstIndex(of: draftPermissionIndex) ?? 0)
     let rule = Surface()
     rule.paint(s.line)
-    surface.put(rule, 12, bottom, 296, 1)
+    surface.put(rule, 12, bottom, width - 24, 1)
     surface.put(s.label("Super agent mode", -1, s.muted), 14, bottom + 8, 238, 20)
     let help = NSTextField(wrappingLabelWithString: "You can turn it on only in the Fox desktop app, on the computer it is for.")
     help.font = s.font(-3)
     help.textColor = s.muted
-    surface.put(help, 14, bottom + 29, 246, 36)
+    surface.put(help, 14, bottom + 29, width - 74, 36)
     let toggle = DraftMenuSwitch("Super agent mode", style: s) { [weak self] in
       #if !FOX_STORE
         guard let self else { return }
@@ -586,7 +587,7 @@ extension Conversation {
     }
     toggle.value = false
     toggle.isEnabled = false
-    surface.put(toggle, 281, bottom + 26, 25, 20)
+    surface.put(toggle, width - 39, bottom + 26, 25, 20)
     #if !FOX_STORE
       if workspace?.owner?.root.localSetup != nil, online, let remote = server as? RemoteServer {
         Task { [weak toggle] in

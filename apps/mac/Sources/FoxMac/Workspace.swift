@@ -1849,7 +1849,7 @@ final class Workspace: Surface {
         h - listTop - listBottom)
     #endif
     sidebar.layoutShelves()
-    needsAttention.paint(s.sidebar)
+    needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), Measures.rowRadius)
     rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28)
     placeAttention()
     let footerSize = Measures.sidebarFooterButton

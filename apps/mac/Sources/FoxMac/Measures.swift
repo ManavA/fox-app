@@ -169,7 +169,7 @@ import AppKit
   static let codeHeaderControl: CGFloat = 24
   static let codeBadgeSize: CGFloat = 12
   static let codeBadgeType: CGFloat = 7
-  static let codeHeaderBadge: CGFloat = 15
+  static let codeHeaderBadge: CGFloat = 16
   static let codeBaselineStep: CGFloat = 20
   static let codeBottomPadding: CGFloat = 12
   static let blockGap: CGFloat = 16

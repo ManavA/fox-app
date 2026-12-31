@@ -318,4 +318,47 @@ import Testing
     #expect(seen > 60)
     #expect(weak.isEmpty, "\(weak.sorted())")
   }
+
+  @Test func quitChoicesLookDifferent() throws {
+    let style = Style(Preferences())
+    let buttons = quitAlert(style).buttons
+    #expect(buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
+    #expect(buttons.map(\.keyEquivalent) == ["\r", "", "\u{1b}"])
+    let inks = buttons.map { $0.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor }
+    #expect(inks == [style.onAccent, style.red, style.muted])
+    #expect(buttons[0].layer?.backgroundColor == style.accent.cgColor)
+    #expect(!buttons[2].isBordered)
+  }
+
+  @Test func requestRowsNameOnlyRealCommandsAsRuns() {
+    func detail(_ text: String) -> String? {
+      Chat(id: "a", projectID: "p", title: "Trail", status: .needsYou, updatedAt: .now, pendingSummary: text,
+        pendingRequestKind: "command").sidebarRequestDetail
+    }
+    #expect(detail("Run the route tests") == "Run the route tests")
+    #expect(detail("git diff --stat") == "Wants to run git diff --stat")
+    #expect(detail("/bin/zsh -lc 'npm test'") == "Wants to run npm test")
+    #expect(detail("Rscript trails.R") == "Wants to run Rscript trails.R")
+    #expect(detail("make") == "Wants to run make")
+  }
+
+  @Test func closedAttentionSectionBringsTheLineBack() throws {
+    let (window, workspace, _) = try make()
+    defer { window.close() }
+    #expect(workspace.needsAttention.isHidden)
+    workspace.sidebar.expandedShelves.insert("Needs you")
+    workspace.update(workspace.shell)
+    workspace.layoutSubtreeIfNeeded()
+    #expect(!workspace.needsAttention.isHidden)
+  }
+
+  @Test(arguments: ["TS", "$", "JSON"]) func languageMarkHoldsItsText(_ text: String) {
+    let style = Style(Preferences())
+    let size = Measures.codeHeaderBadge
+    #expect(size == 16)
+    let image = style.badge(text, tint: style.blue, on: style.codeBackground, size: size)
+    let face = NSFont.systemFont(ofSize: Measures.codeBadgeType * size / Measures.codeBadgeSize, weight: .medium)
+    #expect(image.size.height == 16)
+    #expect(image.size.width >= (text as NSString).size(withAttributes: [.font: face]).width + 3)
+  }
 }

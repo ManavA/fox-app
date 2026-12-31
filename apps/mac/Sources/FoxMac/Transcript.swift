@@ -1202,6 +1202,7 @@ final class Transcript: OverlayScroll {
             before == nil ? Measures.conversationTopGap
             : previous == .user ? 0
             : item.role == .user ? Measures.messageGap - (before.map { trailingSpace(items[$0]) } ?? 0)
+            : item.proposedPlan == true ? Measures.blockGap
             : item.isAnswer && previous != .assistant ? Measures.answerRuleGap
             : groupTitles[i] != nil && before.map({ items[$0].isAnswer }) == true ? 0
             : groupTitles[i] != nil && previous == .assistant ? Measures.stepParagraphGap - Measures.messageBottomGap

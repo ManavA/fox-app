@@ -361,3 +361,12 @@ func confirmApproval(_ choice: ApprovalChoice, in window: NSWindow?, run: @escap
     if result == .alertSecondButtonReturn { run() }
   }
 }
+
+extension String {
+  var readsAsTitle: Bool {
+    let words = split(whereSeparator: \.isWhitespace)
+    guard words.count > 1, let first = words.first, let initial = first.first, initial.isUppercase,
+      first.allSatisfy(\.isLetter), first != "R", first != "Rscript" else { return false }
+    return !contains(where: { "|&;<>$=`\\".contains($0) }) && !words.contains { $0.hasPrefix("-") }
+  }
+}

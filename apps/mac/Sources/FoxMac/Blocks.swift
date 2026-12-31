@@ -188,7 +188,7 @@ extension MessageRow {
         name.setAccessibilityLabel(language.isEmpty ? "Code" : language)
         let nameHeight = tag == nil ? ceil(name.fittingSize.height) : Measures.codeHeaderBadge
         card.put(name, Measures.codePadding - (tag == nil ? 2 : 0), floor((Measures.codeHeaderHeight - nameHeight) / 2),
-          tag == nil ? width - 82 : Measures.codeHeaderBadge, nameHeight)
+          tag == nil ? width - 82 : name.fittingSize.width, nameHeight)
         let control = Measures.codeHeaderControl
         let controlY = (Measures.codeHeaderHeight - control) / 2
         card.put(copy, width - control - Measures.codeHeaderTrailingInset, controlY, control, control)

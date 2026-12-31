@@ -305,15 +305,16 @@ extension Style {
   func badge(_ text: String, tint: NSColor, on surface: NSColor, size: CGFloat, trailing: CGFloat = 0) -> NSImage {
     let fill = surface.mixed(toward: tint, amount: 0.18)
     let ink = tint.readable(on: [fill])
-    return NSImage(size: NSSize(width: size + trailing, height: size), flipped: true) { _ in
+    let face = NSFont.systemFont(ofSize: Measures.codeBadgeType * size / Measures.codeBadgeSize, weight: .medium)
+    let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
+    let mark = text as NSString
+    let markSize = mark.size(withAttributes: attributes)
+    let width = max(size, ceil(markSize.width) + 4)
+    return NSImage(size: NSSize(width: width + trailing, height: size), flipped: true) { _ in
       fill.setFill()
-      NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: size, height: size),
+      NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: size),
         xRadius: size / 6, yRadius: size / 6).fill()
-      let face = NSFont.systemFont(ofSize: Measures.codeBadgeType * size / Measures.codeBadgeSize, weight: .medium)
-      let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
-      let mark = text as NSString
-      let markSize = mark.size(withAttributes: attributes)
-      mark.draw(at: NSPoint(x: (size - markSize.width) / 2, y: (size - markSize.height) / 2),
+      mark.draw(at: NSPoint(x: (width - markSize.width) / 2, y: (size - markSize.height) / 2),
         withAttributes: attributes)
       return true
     }
@@ -348,7 +349,7 @@ extension Style {
       trailing: Measures.fileBadgeGap)
     let attachment = NSTextAttachment()
     attachment.image = image
-    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: size + Measures.fileBadgeGap, height: size)
+    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: image.size.width, height: size)
     let tile = NSMutableAttributedString(attachment: attachment)
     tile.addAttributes(attributes, range: NSRange(location: 0, length: tile.length))
     body.append(tile)
@@ -876,7 +877,8 @@ final class MessageRow: Surface {
     if promptSign {
       let sign = s.label(">", -1, s.terminal ? s.accent : s.muted, s.terminal ? .bold : .regular)
       sign.setAccessibilityElement(false)
-      box.put(sign, character - 2, y, character + 4, ceil(sign.fittingSize.height))
+      let signHeight = ceil(sign.fittingSize.height)
+      box.put(sign, character - 2, y + (Measures.promptLineHeight + s.size - 15 - signHeight) / 2 + 1, character + 4, signHeight)
     }
     if item.isAnswer, !thinking, showsAnswerHeading {
       let heading = TranscriptLabel(labelWithString: "Answer")
@@ -1025,7 +1027,7 @@ final class MessageRow: Surface {
       y += height + 6
       let show = s.button("Open diff") { [openDiff] in openDiff?(path) }
       show.paint(s.canvas, 8, s.line)
-      box.put(show, activityInset + 5, y, 74, 23)
+      box.put(show, activityInset + (insideGroup ? Measures.stepTextInset : 5), y, ceil(show.intrinsicContentSize.width) + 20, 23)
       y += 28
     } else if open, item.isCommand == true, let outputState, let resizeOutput,
       case .tool(let input, let output?, _) = item.detail, !output.isEmpty {
@@ -1119,6 +1121,8 @@ final class MessageRow: Surface {
       if !body.isHidden {
         let bodyHeight = user ? max(Measures.promptLineHeight + s.size - 15, height - 2) : height
         if user, bodyHeight >= Measures.promptFoldHeight, !open {
+          let line = Measures.promptLineHeight + s.size - 15
+          let folded = floor(Measures.promptFoldedHeight / line) * line
           let clip = Surface()
           clip.paint(.clear)
           clip.layer?.masksToBounds = true
@@ -1126,12 +1130,9 @@ final class MessageRow: Surface {
           let fade = Surface()
           fade.paint(.clear)
           fade.setSurfaceGradient(from: s.message.withAlphaComponent(0), to: s.message)
-          let end = Surface()
-          end.paint(s.message)
-          clip.put(end, 0, Measures.promptFoldedHeight - 12, measure + 4, 12)
-          clip.put(fade, 0, Measures.promptFoldedHeight - 56, measure + 4, 44)
-          box.put(clip, bodyInset - 2, y, measure + 4, Measures.promptFoldedHeight)
-          y += Measures.promptFoldedHeight
+          clip.put(fade, 0, folded - 2 * line, measure + 4, 2 * line + 4)
+          box.put(clip, bodyInset - 2, y, measure + 4, folded)
+          y += folded + 4
         } else {
           box.put(body, user ? bodyInset - 2 : bodyInset, y, user ? measure + 4 : measure, bodyHeight)
           y += bodyHeight

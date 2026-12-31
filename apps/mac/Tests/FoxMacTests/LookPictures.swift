@@ -179,6 +179,11 @@ private struct LookTerminal: TerminalSession {
           try shot("permissions-\(size)", host)
         }
       }
+      if wants("quit") {
+        let alert = quitAlert(workspace.s)
+        alert.layout()
+        try shot("quit", try #require(alert.window.contentView))
+      }
       if wants("narrow") {
         load(LookFixture.short())
         for width in [520.0, 640, 760] {
@@ -192,6 +197,10 @@ private struct LookTerminal: TerminalSession {
         try shot("sidebar")
         resize(1280, 330)
         try shot("sidebar-low")
+        let clip = workspace.sidebar.contentView
+        clip.scroll(to: NSPoint(x: 0, y: workspace.sidebar.table.frame.height - clip.bounds.height))
+        workspace.sidebar.reflectScrolledClipView(clip)
+        try shot("sidebar-scrolled")
       }
       if wants("tabs") {
         for width in [1280.0, 1000] {

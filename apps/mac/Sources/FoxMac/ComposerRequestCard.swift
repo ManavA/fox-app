@@ -85,7 +85,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     approvalText.addSubview(approvalCommand)
     addSubview(approvalBack)
     addSubview(folder)
-    paintChrome(style.panel, radius: Measures.composerRadius, edge: style.windowLine)
+    paintChrome(style.panel, radius: style.terminal ? 0 : Measures.composerRadius, edge: style.windowLine)
     disclosure.run = { [weak self] in self?.toggleDisclosure() }
     dismiss.run = { [weak self] in self?.dismissQuestion() }
     previous.run = { [weak self] in self?.stepBack() }
