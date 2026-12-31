@@ -47,8 +47,8 @@ extension Workspace {
     closingTerminals.formUnion(refs)
     for pane in members {
       drawerPanes = drawerPanes.filter { $0.value != pane }
-      if let tab = tabs.containing(pane) {
-        if tabs.active != tab { selectTab(tab) }
+      if let tab = tabs.containing(pane), let layout = tabs.layouts[tab] {
+        let leaves = layout.leaves
         if leaves == [pane], let ref = pane.terminalRef,
           !tabs.inactiveTerminalGroups.contains(where: { $0.leaves.contains { $0.chatID == ref.chatID } })
         {
@@ -63,7 +63,9 @@ extension Workspace {
           tabs.emptyTerminalDocks.insert(tab)
         }
         removeTerminalPane(pane)
-        if leaves.contains(where: { $0.terminalRef != nil }) { tabs.emptyTerminalDocks.remove(tab) }
+        if tabs.layouts[tab]?.leaves.contains(where: { $0.terminalRef != nil }) == true {
+          tabs.emptyTerminalDocks.remove(tab)
+        }
       } else {
         tabs.forgetTerminalGroupMember(pane)
       }

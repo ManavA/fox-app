@@ -89,8 +89,12 @@
 
     func showWelcome() {
       task?.cancel()
-      app?.save()
+      app?.saveOpenWorkspaces()
       for child in app?.children ?? [] { child.main.close() }
+      for peer in app?.composerPeers.values.map({ $0 }) ?? [] {
+        peer.main.close()
+        for child in peer.children { child.main.close() }
+      }
       app?.closeQuickEntry()
       app?.attention.stop()
       app?.preferences?.close()
@@ -222,7 +226,7 @@
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-      app?.save()
+      app?.saveOpenWorkspaces()
       task?.cancel()
     }
   }

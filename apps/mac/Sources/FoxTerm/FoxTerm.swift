@@ -36,7 +36,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
           try? await Task.sleep(for: .milliseconds(530))
           guard !Task.isCancelled, let self else { return }
           guard visible, window?.isKeyWindow == true, window?.firstResponder === self else {
-            showBlink(false)
+            resetCursorBlink()
             return
           }
           viewport.hideCursor.toggle()
@@ -167,9 +167,22 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private var copyMode = false {
     didSet { if oldValue != copyMode { modeChanged?(prefix, copyMode) } }
   }
+  private func resetCursorBlink() {
+    showBlink(false)
+    invalidate()
+  }
+
+  public override func becomeFirstResponder() -> Bool {
+    guard super.becomeFirstResponder() else { return false }
+    resetCursorBlink()
+    return true
+  }
+
   public override func resignFirstResponder() -> Bool {
+    guard super.resignFirstResponder() else { return false }
     prefix = false
-    return super.resignFirstResponder()
+    resetCursorBlink()
+    return true
   }
   private var manualPan = false
   private var viewport = Viewport()
@@ -187,7 +200,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private var drawnRevision: UInt64?
   private var forceDisplay = true
   private var renderer: Renderer?
-  private var observation: NSObjectProtocol?
+  private var windowObservers = [NSObjectProtocol]()
   private var reader: Task<Void, Never>?
   private var writer: Task<Void, Never>?
   private enum Request: Sendable {
@@ -223,7 +236,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     resizeGrid()
   }
   isolated deinit {
-    if let observation { NotificationCenter.default.removeObserver(observation) }
+    for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
     disconnect()
   }
   public func disconnect() {
@@ -390,17 +403,18 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    if let observation { NotificationCenter.default.removeObserver(observation) }
+    for observer in windowObservers { NotificationCenter.default.removeObserver(observer) }
+    windowObservers.removeAll()
     if let window {
-      observation = NotificationCenter.default.addObserver(
-        forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
-      ) { [weak self] _ in
-        MainActor.assumeIsolated {
-          self?.invalidate()
+      for event in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification,
+        NSWindow.didResignKeyNotification] {
+        let observer = NotificationCenter.default.addObserver(forName: event, object: window, queue: .main) {
+          [weak self] _ in MainActor.assumeIsolated { self?.resetCursorBlink() }
         }
+        windowObservers.append(observer)
       }
     }
-    invalidate()
+    resetCursorBlink()
   }
   public override func viewDidHide() {
     super.viewDidHide()

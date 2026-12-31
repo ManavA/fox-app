@@ -20,7 +20,7 @@ struct StashedPrompt: Codable, Equatable, Identifiable {
   }
 }
 
-struct QueuedPromptEdit {
+struct QueuedPromptEdit: Codable {
   let run: String
   let previousText: String
   let text: String
@@ -166,7 +166,7 @@ extension Conversation {
   }
 
   var canStashPrompt: Bool {
-    workspace != nil && !draft.sending && !draft.sendHeld && draft.loadingFiles == 0
+    workspace != nil && draft.pendingFirstMessage == nil && !draft.sending && !draft.sendHeld && draft.loadingFiles == 0
       && draft.queueEdit == nil && (!draft.text.isEmpty || !draft.files.isEmpty || draft.freshContext)
   }
 
@@ -179,7 +179,8 @@ extension Conversation {
   }
 
   func restoreStash(_ id: UUID) {
-    guard let workspace, !draft.sending, !draft.sendHeld, draft.loadingFiles == 0, draft.queueEdit == nil,
+    guard let workspace, draft.pendingFirstMessage == nil, !draft.sending, !draft.sendHeld,
+      draft.loadingFiles == 0, draft.queueEdit == nil,
       let index = workspace.composerStash.firstIndex(where: { $0.id == id }) else { return }
     let recovered = workspace.composerStash.remove(at: index)
     if canStashPrompt { stashPrompt() }
@@ -201,7 +202,7 @@ extension Conversation {
     if items.isEmpty { menu.chatAction("No stashed prompts", enabled: false) {} }
     for item in items {
       let row = NSMenu()
-      row.chatAction("Restore stashed prompt") { [weak self] in self?.restoreStash(item.id) }
+      row.chatAction("Restore stashed prompt", enabled: draft.pendingFirstMessage == nil) { [weak self] in self?.restoreStash(item.id) }
       row.chatAction("Delete stashed prompt") { [weak self] in self?.deleteStash(item.id) }
       menu.addItem(withTitle: item.title, action: nil, keyEquivalent: "").submenu = row
     }
@@ -222,14 +223,18 @@ extension Conversation {
 
   func beginQueueEdit(_ entry: ChatMessage) {
     guard online, !draft.sending, !draft.sendHeld, let run = entry.runID, entry.state == .queued else { return }
-    cancelQueueEdit()
+    guard draft.queueEdit?.run != run else { return }
+    cancelQueueEdit(preserveChanges: true)
     draft.queueEdit = QueuedPromptEdit(run: run, previousText: draft.text, text: entry.text)
     replaceComposerPrompt(entry.text)
     window?.makeFirstResponder(editor)
   }
 
-  func cancelQueueEdit() {
+  func cancelQueueEdit(preserveChanges: Bool = false) {
     guard let edit = draft.queueEdit else { return }
+    if preserveChanges, !draft.text.isEmpty, draft.text != edit.text, let workspace {
+      workspace.composerStash.insert(.init(text: draft.text, files: [], fresh: false), at: 0)
+    }
     draft.queueEdit = nil
     replaceComposerPrompt(edit.previousText)
   }
@@ -243,7 +248,12 @@ extension Conversation {
       defer { draft.sending = false; draft.visible?.refresh() }
       do {
         try await server.send(.editQueued(id, runID: edit.run, text: text))
-        if draft.queueEdit?.run == edit.run { draft.visible?.cancelQueueEdit() }
+        if draft.queueEdit?.run == edit.run, draft.text == text {
+          draft.queueEdit = nil
+          draft.text = edit.previousText
+          draft.visible?.replaceComposerPrompt(edit.previousText)
+          workspace?.changed?()
+        }
       } catch { report?(error.localizedDescription) }
     }
   }
@@ -287,7 +297,7 @@ extension Conversation {
     Task {
       do {
         try await server.send(.changeQueued(id, runID: run, action: action))
-        if draft.queueEdit?.run == run { draft.visible?.cancelQueueEdit() }
+        if draft.queueEdit?.run == run { (draft.visible ?? self).cancelQueueEdit(preserveChanges: true) }
       } catch { report?(error.localizedDescription) }
     }
   }

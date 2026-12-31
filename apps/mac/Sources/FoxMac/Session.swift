@@ -130,6 +130,8 @@ struct SavedWorkspace: Codable {
     var newChat: NewChatChoices? = nil
     var selection: FoxModel? = nil
     var pendingFirstMessage: FirstMessage? = nil
+    var pendingFirstUploads: [Int: FoxKit.Attachment]? = nil
+    var queueEdit: QueuedPromptEdit? = nil
   }
   var windows: [SavedWorkspace]?
   var frame: String?
@@ -153,7 +155,7 @@ struct SavedWorkspace: Codable {
     pins = w.sidebar.pins
     recentDraftFolders = w.recentDraftFolders
     pinnedDraftMachines = w.pinnedDraftMachines
-    composerStash = w.composerStash
+    composerStash = w.owner?.parent == nil ? w.composerStash : nil
     awayLastActive = w.awayLastActive
     tabs = w.tabs
     if !w.p.restore {
@@ -174,11 +176,16 @@ struct SavedWorkspace: Codable {
           })
       }
     #endif
-    drafts = w.drafts.compactMapValues {
-      $0.text.isEmpty && $0.files.isEmpty && !$0.freshContext && $0.newChat == nil ? nil :
-        Message(text: $0.text, files: $0.files, freshContext: $0.freshContext ? true : nil,
-          newChat: $0.newChat, selection: $0.newChat == nil ? nil : $0.selection,
-          pendingFirstMessage: $0.pendingFirstMessage)
+    drafts = w.drafts.compactMapValues { draft in
+      let text = draft.queueEdit?.previousText ?? draft.text
+      let edit = draft.queueEdit.map { QueuedPromptEdit(run: $0.run, previousText: $0.previousText, text: draft.text) }
+        ?? draft.pendingQueueEdit
+      guard !text.isEmpty || !draft.files.isEmpty || draft.freshContext || draft.newChat != nil || edit != nil
+      else { return nil }
+      return Message(text: text, files: draft.files, freshContext: draft.freshContext ? true : nil,
+        newChat: draft.newChat, selection: draft.newChat == nil ? nil : draft.selection,
+        pendingFirstMessage: draft.pendingFirstMessage,
+        pendingFirstUploads: draft.pendingFirstMessage == nil ? nil : draft.uploadedFiles, queueEdit: edit)
     }
   }
   @MainActor func restore(_ w: Workspace) {
@@ -188,7 +195,12 @@ struct SavedWorkspace: Codable {
     w.sidebar.pins = pins ?? []
     w.recentDraftFolders = recentDraftFolders ?? []
     w.pinnedDraftMachines = pinnedDraftMachines ?? []
-    w.composerStash = composerStash ?? []
+    if w.owner?.parent == nil {
+      w.composerStash = composerStash ?? []
+    } else if let composerStash {
+      var seen = Set(w.composerStash.map(\.id))
+      w.composerStash.append(contentsOf: composerStash.filter { seen.insert($0.id).inserted })
+    }
     w.awayLastActive = awayLastActive
     if w.p.restore || !tabs.ids.isEmpty {
       w.tabs = tabs
@@ -203,6 +215,8 @@ struct SavedWorkspace: Codable {
       draft.newChat = item.newChat
       draft.selection = item.selection
       draft.pendingFirstMessage = item.pendingFirstMessage
+      draft.uploadedFiles = item.pendingFirstUploads ?? [:]
+      draft.pendingQueueEdit = item.queueEdit
       return draft
     }
   }

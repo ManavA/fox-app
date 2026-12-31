@@ -4,9 +4,15 @@ import FoxKit
 import UniformTypeIdentifiers
 
 struct Attachment: Codable, Sendable, Equatable {
+  struct LegacyFile: Codable, Sendable, Equatable {
+    let upload: FoxKit.Attachment?
+    let environmentID: String?
+  }
+
   let name: String
   var text = ""
   var bytes: Data?
+  var legacyFile: LegacyFile? = nil
   var terminalContext: TerminalMessageContext.Record?
   var data: Data { bytes ?? Data((terminalContext?.text ?? text).utf8) }
   enum PreviewKind { case image, audio, file }
@@ -16,6 +22,7 @@ struct Attachment: Codable, Sendable, Equatable {
     return .file
   }
   var mime: String {
+    if let upload = legacyFile?.upload { return upload.mimeType }
     if let source = CGImageSourceCreateWithData(data as CFData, nil),
       let type = CGImageSourceGetType(source)
     {
@@ -222,6 +229,7 @@ extension Conversation {
   }
 
   private func appendPrepared(_ values: [Attachment]) -> Bool {
+    guard draft.pendingFirstMessage == nil else { return false }
     let all = draft.files + values
     guard all.count <= 100, all.reduce(0, { $0 + $1.data.count }) <= 83_886_080,
       values.allSatisfy({ $0.data.count <= 10_485_760 || !$0.mime.hasPrefix("image/") })
@@ -325,7 +333,16 @@ extension Conversation {
     guard draft.files.indices.contains(index) else { throw FoxClientError.invalidFrame }
     let file = draft.files[index]
     do {
-      let result = try await upload(file)
+      let result: FoxKit.Attachment
+      if let legacy = file.legacyFile {
+        let environment = workspace?.owner?.root.destination?.environmentID ?? workspace?.serverInfo?.environmentID
+        guard let environment, let reference = legacy.upload, legacy.environmentID == environment else {
+          throw FoxClientError.rejected("Reattach \(file.name) to send it from this environment.")
+        }
+        result = reference
+      } else {
+        result = try await upload(file)
+      }
       if draft.files.indices.contains(index), draft.files[index] == file {
         draft.uploadedFiles[index] = result
         draft.failedUploads.remove(index)
@@ -338,7 +355,8 @@ extension Conversation {
   }
 
   func retryComposerFile(_ index: Int) {
-    guard let remote = server as? RemoteServer, draft.loadingFiles == 0, !draft.sending else { return }
+    guard let remote = server as? RemoteServer, draft.loadingFiles == 0, !draft.sending,
+      draft.pendingFirstMessage == nil else { return }
     draft.loadingFiles += 1
     refresh()
     Task {
@@ -375,7 +393,8 @@ extension Conversation {
       }
       doc.put(
         s.button("Remove " + file.name, "xmark") { [weak self] in
-          guard let self, !draft.sending, draft.loadingFiles == 0, draft.files.indices.contains(i) else { return }
+          guard let self, !draft.sending, draft.pendingFirstMessage == nil,
+            draft.loadingFiles == 0, draft.files.indices.contains(i) else { return }
           draft.files.remove(at: i)
           draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
             if entry.key != i { result[entry.key > i ? entry.key - 1 : entry.key] = entry.value }

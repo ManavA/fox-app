@@ -788,15 +788,21 @@ extension Workspace {
     focus(value)
   }
   func closePane(_ value: Pane) {
-    guard let id = tabs.active, let tree = tabs.layout else { return }
+    guard let id = tabs.containing(value),
+      let tree = tabs.layouts[id] else { return }
     guard let next = tree.removing(value) else {
       closeTabs([id])
       return
     }
-    zoomed = nil
     tabs.replace(id, with: next)
-    displayTab()
-    focus(selected)
+    if tabs.active == id {
+      zoomed = nil
+      displayTab()
+      focus(selected)
+    } else {
+      rebuildStrip()
+      changed?()
+    }
   }
   func discardTerminalView(_ pane: Pane) {
     for host in [panes.removeValue(forKey: pane), parked.removeValue(forKey: pane)].compactMap({ $0 }) {
@@ -807,15 +813,25 @@ extension Workspace {
 
   func removeTerminalPane(_ pane: Pane) {
     tabs.forgetTerminalGroupMember(pane)
-    if let layout = tabs.layout, let group = layout.terminalGroup(containing: pane),
+    if let id = tabs.containing(pane), let layout = tabs.layouts[id],
+      let group = layout.terminalGroup(containing: pane),
       group.leaves == [pane], let index = tabs.inactiveTerminalGroups.firstIndex(where: { candidate in
         !candidate.leaves.isEmpty && candidate.leaves.count <= 4
           && candidate.leaves.allSatisfy { $0.chatID == pane.chatID && tabs.containing($0) == nil }
       })
     {
       let next = tabs.inactiveTerminalGroups.remove(at: index)
-      arrangePanes(layout.replacingGroup(group, with: next))
-      focus(tabs.focusedTerminal(in: next.leaves))
+      let updated = layout.replacingGroup(group, with: next)
+      let target = tabs.focusedTerminal(in: next.leaves)
+      if tabs.active == id {
+        arrangePanes(updated)
+        focus(target)
+      } else {
+        tabs.replace(id, with: updated)
+        if let target { tabs.remember(target, in: id) }
+        rebuildStrip()
+        changed?()
+      }
     } else {
       closePane(pane)
     }

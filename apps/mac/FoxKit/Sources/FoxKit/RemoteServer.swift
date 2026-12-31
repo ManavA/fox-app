@@ -498,6 +498,11 @@ extension Link {
       ])
     case .message(let id, let text):
       try await dispatch(.deliver(id, text: text))
+    case .implementPlan(let id, let plan, let markdown):
+      let message = WireSend(type: Wire.messageDispatch, commandId: key, threadId: id, createdBy: "user",
+        creationSource: "web", messageId: UUID().uuidString, text: "PLEASE IMPLEMENT THIS PLAN:\n" + markdown,
+        attachments: [], dispatchMode: Delivery.immediate.wire, freshContext: nil, manualContinuationOfRunId: nil, context: nil)
+      try await call(Wire.dispatch, PlanImplementationMessage(message: message, planId: plan))
     case .deliver(let id, let text, let attachments, let mode, let freshContext, let context):
       try await call(
         Wire.dispatch,
@@ -579,3 +584,16 @@ extension RemoteServer {
 }
 
 extension RemoteServer: ServerFolderReader {}
+
+struct PlanImplementationMessage: Encodable, Sendable {
+  let message: WireSend
+  let planId: String
+  private enum CodingKeys: String, CodingKey { case sourcePlanRef }
+  private struct Reference: Encodable { let threadId, planId: String }
+
+  func encode(to encoder: Encoder) throws {
+    try message.encode(to: encoder)
+    var values = encoder.container(keyedBy: CodingKeys.self)
+    try values.encode(Reference(threadId: message.threadId, planId: planId), forKey: .sourcePlanRef)
+  }
+}

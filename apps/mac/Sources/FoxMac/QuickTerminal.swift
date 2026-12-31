@@ -104,7 +104,7 @@ final class QuickTerminal: Surface {
   private(set) var opening: Task<Void, Never>?
   private var projectID: ProjectID?
   private var session: TerminalRef?
-  private var openedSession: TerminalRef?
+  private var closingSession: Task<Void, Never>?
   private weak var source: Workspace?
 
   init(_ style: Style = Style(Preferences())) {
@@ -150,7 +150,6 @@ final class QuickTerminal: Surface {
     if source !== workspace {
       close()
       source = workspace
-      openedSession = nil
     }
     apply(from: workspace)
     let style = workspace.s
@@ -188,11 +187,9 @@ final class QuickTerminal: Surface {
     opening = Task { [weak self, weak workspace] in
       guard let self, let workspace else { return }
       do {
+        await closingSession?.value
         try Task.checkCancellation()
-        if openedSession != ref && !workspace.terminals.contains(where: { $0.ref == ref }) {
-          try await workspace.server.send(.openTerminal(ref, cwd: project.path, size: .init(cols: 90, rows: 22)))
-        }
-        openedSession = ref
+        try await workspace.server.send(.openTerminal(ref, cwd: project.path, size: .init(cols: 90, rows: 22)))
         guard !Task.isCancelled, session == ref else { return }
         let terminal = TerminalView(frame: .zero)
         PaneView.configureTerminalAppearance(terminal, style: style, preferences: workspace.p)
@@ -201,10 +198,19 @@ final class QuickTerminal: Surface {
         if let remote = workspace.server as? RemoteServer {
           terminal.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: ref.chatID) }
         }
-        terminal.onExit = { [weak self, weak workspace] _ in
-          self?.openedSession = nil
-          self?.close()
-          workspace?.dispatch(.closeTerminal(ref))
+        terminal.onExit = { [weak self, weak workspace, weak terminal] _ in
+          guard let self, let terminal, self.terminal === terminal else { return }
+          close()
+          guard let workspace else { return }
+          workspace.terminals.removeAll { $0.ref == ref }
+          closingSession = Task { [weak workspace] in
+            guard let workspace else { return }
+            do {
+              try await workspace.server.send(.closeTerminal(ref))
+            } catch {
+              workspace.report(error.localizedDescription)
+            }
+          }
         }
         terminal.onError = { [weak self] error in self?.status.stringValue = error.localizedDescription }
         self.terminal = terminal

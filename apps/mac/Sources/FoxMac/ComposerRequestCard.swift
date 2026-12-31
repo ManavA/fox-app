@@ -285,7 +285,10 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
 extension Conversation {
   func implementComposerPlan(_ row: ChatMessage) {
     guard let window, let remote = server as? RemoteServer,
-      online, !working, !draft.sending, row.proposedPlan == true, !row.streaming else { return }
+      online, !working, !draft.sending, row.proposedPlan == true, !row.streaming,
+      let plan = row.planID else { return }
+    let heading = "## Proposed plan\n\n"
+    let markdown = row.text.hasPrefix(heading) ? String(row.text.dropFirst(heading.count)) : row.text
     let alert = NSAlert()
     alert.messageText = "Implement this plan?"
     alert.informativeText = "Fox will start a new turn in normal mode."
@@ -299,8 +302,8 @@ extension Conversation {
         defer { draft.sending = false; draft.visible?.refresh() }
         do {
           try await remote.configureChat(id, interaction: "default")
-          try await remote.send(.deliver(id, text: "Implement the proposed plan."))
-          composerPlan = nil
+          try await remote.send(.implementPlan(id, planID: plan, markdown: markdown))
+          if composerPlan?.planID == plan { composerPlan = nil }
         } catch { report?(error.localizedDescription) }
       }
     }

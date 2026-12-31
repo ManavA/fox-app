@@ -54,7 +54,11 @@ final class Workspace: Surface {
   var pinnedDraftMachines = Set<String>()
   var restoredTabs = false
   var drafts = [String: Draft]()
-  var composerStash = [StashedPrompt]()
+  var composerStash: [StashedPrompt] {
+    get { (owner?.root.workspace ?? self).environmentComposerStash }
+    set { (owner?.root.workspace ?? self).environmentComposerStash = newValue }
+  }
+  private var environmentComposerStash = [StashedPrompt]()
   var recentDraftFolders = [String]()
   var scratchRoot: String? {
     didSet {
@@ -331,6 +335,7 @@ final class Workspace: Surface {
   var confirmsTerminalPaste: Bool { p.confirmTerminalPaste ?? tabs.confirmTerminalPaste }
   var terminalAppearance = AppearanceTerminalSettings.defaults {
     didSet {
+      guard terminalAppearance != oldValue else { return }
       for host in Array(panes.values) + Array(parked.values) {
         if let terminal = host.content as? TerminalView { configureTerminalBehavior(terminal) }
       }
@@ -338,6 +343,9 @@ final class Workspace: Surface {
         configureTerminalBehavior(terminal)
       }
       owner?.root.quickTerminal.apply(from: self)
+      for child in owner?.children ?? [] {
+        child.workspace.terminalAppearance = terminalAppearance
+      }
     }
   }
 

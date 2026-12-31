@@ -108,13 +108,8 @@ import FoxKit
     DistributedNotificationCenter.default().removeObserver(self)
   }
   let workspaceKey: SymmetricKey?
+  let workspaceDefaults: UserDefaults
   let destination: Destination?
-  private var linkedChatWindows: [Application] = []
-
-  func retainLinkedChatWindow(_ app: Application) {
-    linkedChatWindows.removeAll { !$0.main.isVisible }
-    linkedChatWindows.append(app)
-  }
 
   var pairedEnvironments: [Destination] = []
   var pairedSessionStore: NativeKeychain?
@@ -140,13 +135,29 @@ import FoxKit
     }
 
     private func showRecoveredDrafts() {
+      if let parent { parent.showRecoveredDrafts(); return }
       let form = SettingsForm(title: "Recovered drafts", verb: "Done")
       for (index, draft) in workspace.recoveredDrafts.enumerated() {
         let files = draft.files.map(\.name).joined(separator: ", ")
         let label = files.isEmpty ? "Draft \(index + 1)" : "Draft \(index + 1) (\(files))"
         form.multiline(label, value: draft.text).isEditable = false
+        form.block(workspace.s.button("Restore Draft") { [weak self, weak form] in
+          form?.dismiss()
+          self?.restoreRecoveredDraft(at: index)
+        }, height: 28)
       }
       form.present(on: main) { nil }
+    }
+
+    func restoreRecoveredDraft(at index: Int) {
+      guard workspace.recoveredDrafts.indices.contains(index) else { return }
+      let draft = workspace.recoveredDrafts[index]
+      workspace.newChat()
+      guard let composer = workspace.focused, composer.draft.newChat != nil else { return }
+      composer.draft.files = draft.files
+      composer.replaceComposerPrompt(draft.text)
+      workspace.recoveredDrafts.remove(at: index)
+      save()
     }
 
     func refreshUpdate() {
@@ -164,9 +175,9 @@ import FoxKit
   var saveTask: Task<Void, Never>?
   init(
     server: any FoxServer, live: Bool = true, window: NSWindow? = nil,
-    destination: Destination? = nil, workspaceKey: SymmetricKey? = nil
+    destination: Destination? = nil, workspaceKey: SymmetricKey? = nil, defaults: UserDefaults = .standard
   ) {
-    let defaults = UserDefaults.standard
+    workspaceDefaults = defaults
     let p =
       live
       ? defaults.data(forKey: "appearance").flatMap {
@@ -325,6 +336,9 @@ import FoxKit
           guard let self, !Task.isCancelled else { return }
           if case .ready(let info) = state { pairedPermissions[peer.environmentID] = info.permissions }
           else { pairedPermissions[peer.environmentID] = nil }
+          if let app = composerPeers[peer.environmentID], (app.workspace.server as? RemoteServer) === server {
+            app.connection(state)
+          }
           if let settings = preferences?.contentView as? Settings, settings.page == .appearance {
             settings.refreshAppearanceTerminalHosts()
           }
@@ -335,9 +349,8 @@ import FoxKit
           for try await state in server.shell() {
             guard let self, !Task.isCancelled else { return }
             workspace.pairedProjectShells[peer.environmentID] = (peer, state)
-            linkedChatWindows.removeAll { !$0.main.isVisible }
-            for app in linkedChatWindows where app.destination?.environmentID == peer.environmentID {
-              app.workspace.update(state)
+            if let app = composerPeers[peer.environmentID], (app.workspace.server as? RemoteServer) === server {
+              app.applyPairedShell(state)
             }
           }
         } catch {}
@@ -439,8 +452,7 @@ import FoxKit
               }
             #endif
             children.forEach(sync)
-            for saved in restoredWindows { spawn(saved, nil) }
-            restoredWindows = []
+            if !shell.stale { restoreWorkspaceWindows() }
           }
           attention?.refresh()
         }
@@ -578,6 +590,18 @@ import FoxKit
     children.forEach(sync)
     for host in w.panes.values { (host.content as? Conversation)?.online = w.connected }
   }
+  func applyPairedShell(_ shell: ShellState) {
+    workspace.update(shell)
+    children.forEach(sync)
+    if !shell.stale { restoreWorkspaceWindows() }
+  }
+
+  private func restoreWorkspaceWindows() {
+    let windows = restoredWindows
+    restoredWindows = []
+    for saved in windows { spawn(saved, nil) }
+  }
+
   func scheduleSave() {
     if let parent {
       parent.scheduleSave()
@@ -592,19 +616,24 @@ import FoxKit
   }
   func saveDevicePreferences() {
     guard destination != nil else { return }
-    UserDefaults.standard.set(try? JSONEncoder().encode(workspace.p), forKey: "appearance")
+    workspaceDefaults.set(try? JSONEncoder().encode(workspace.p), forKey: "appearance")
+  }
+
+  func saveOpenWorkspaces() {
+    for peer in composerPeers.values { peer.save() }
+    save()
   }
 
   func save() {
     guard let destination else { return }
-    let defaults = UserDefaults.standard
+    let defaults = workspaceDefaults
     saveDevicePreferences()
-    guard workspace.hasShell else { return }
+    guard workspace.hasShell || composerHome != nil else { return }
     var saved = SavedWorkspace(workspace)
     for child in children {
       saved.drafts.merge(SavedWorkspace(child.workspace).drafts) { original, _ in original }
     }
-    let windows = children.compactMap { child -> SavedWorkspace? in
+    let windows = restoredWindows + children.compactMap { child -> SavedWorkspace? in
       var result = SavedWorkspace(child.workspace)
       guard workspace.p.restore || !result.tabs.ids.isEmpty else { return nil }
       result.drafts = [:]
@@ -779,11 +808,16 @@ import FoxKit
       add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
     #endif
     add("Window", "Reopen tabs and panes at launch") { a, w in
-      var preferences = w.p
-      preferences.restore.toggle()
-      w.apply(preferences)
-      a.root.save()
-      w.report(preferences.restore ? "Reopen tabs and panes is on" : "Reopen tabs and panes is off")
+      let root = a.root.composerHome ?? a.root
+      let restore = !root.workspace.p.restore
+      let peers = root.composerPeers.values
+      for app in [root] + root.children + peers.flatMap({ [$0] + $0.children }) {
+        var preferences = app.workspace.p
+        preferences.restore = restore
+        app.workspace.apply(preferences)
+      }
+      root.saveOpenWorkspaces()
+      w.report(restore ? "Reopen tabs and panes is on" : "Reopen tabs and panes is off")
     }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
     if ConnectJoinNotices.configuration() != nil {

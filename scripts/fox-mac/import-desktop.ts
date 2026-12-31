@@ -10,6 +10,10 @@ const keys = new Set([
   "t3code:theme",
   "t3code:theme-appearance-mode",
   "t3code:theme-follow-system",
+  "t3code:theme-halves:v1",
+  "t3code.hiddenNavigationEntries",
+  "t3.pullRequests.preferences",
+  "t3code:usage-page-preferences:v1",
   "t3code:client-settings:v1",
 ]);
 const items = await Effect.runPromise(

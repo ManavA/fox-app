@@ -45,7 +45,7 @@ extension Conversation {
     menu.insertItem(.separator(), at: 0)
     let hosts = NSMenu()
     hosts.autoenablesItems = false
-    let home = workspace.owner?.composerHome ?? workspace.owner?.root
+    let home = workspace.owner?.root.composerHome ?? workspace.owner?.root
     let available = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
       .filter { $0.workspace.connected && $0.workspace.hasShell }
       .filter { app in Self.projectOn(app.workspace, matching: draftProject) != nil }
@@ -127,7 +127,7 @@ extension Conversation {
   private func runDraftOn(_ machine: ComposerMachine, addProject: Bool) {
     guard let workspace, let owner = workspace.owner, let remote = server as? RemoteServer,
       !draft.sending, draft.pendingFirstMessage == nil else { return }
-    let home = owner.composerHome ?? owner.root
+    let home = owner.root.composerHome ?? owner.root
     let project = draftProject
     showDraftFailure(.notice("Connecting to " + machine.label + "…"))
     Task {
@@ -155,15 +155,22 @@ extension Conversation {
             expectedEnvironmentID: machine.environmentId, store: keychain)
           guard let info = try await Self.waitForMachine(linked.connection()) else { throw FoxClientError.disconnected }
           let key = try await keychain.workspaceKey(destination)
-          app = Application(server: linked, destination: destination, workspaceKey: key)
-          app.composerHome = home
-          app.workspace.serverInfo = info
-          app.workspace.permissions = info.permissions
-          app.workspace.providers = try await linked.providers()
+          let providers = try await linked.providers()
           var shells = linked.shell().makeAsyncIterator()
-          if let shell = try await shells.next() { app.workspace.update(shell) }
-          home.composerPeers[machine.environmentId] = app
-          app.start(hidden: true)
+          let shell = try await shells.next()
+          if let existing = home.composerPeers[machine.environmentId] {
+            app = existing
+          } else {
+            app = Application(server: linked, destination: destination, workspaceKey: key,
+              defaults: home.workspaceDefaults)
+            app.composerHome = home
+            app.workspace.serverInfo = info
+            app.workspace.permissions = info.permissions
+            app.workspace.providers = providers
+            if let shell { app.applyPairedShell(shell) }
+            home.composerPeers[machine.environmentId] = app
+            app.start(hidden: true)
+          }
         }
         let target = app.workspace
         if let match = Self.projectOn(target, matching: project) {

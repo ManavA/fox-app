@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import FoxTerm
 
 extension Workspace {
   func keybindingCommand(_ id: String) -> String? {
@@ -33,15 +34,21 @@ extension Workspace {
   var keybindingContext: [String: Bool] {
     let responder = window?.firstResponder as? NSView
     let composer = focused?.editor
+    let panel = inspector?.classicPane?.content
+    let terminalOpen = leaves.contains { if case .terminal = $0 { return true }; return false }
+    let previewOpen = leaves.contains(where: \.isBrowser)
     return [
       "isMac": true,
+      "isDesktop": true,
+      "terminalOpen": terminalOpen || panel is TerminalView,
+      "previewOpen": previewOpen || panel is Browser,
       "terminalFocus": terminal != nil,
       "previewFocus": focusedBrowser != nil,
       "editableFocus": (responder as? NSTextView)?.isEditable == true,
       "composerFocus": composer != nil && responder === composer,
       "composerEmpty": focused?.draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
       "turnRunning": focused?.working ?? false,
-      "rightPanelOpen": inspector != nil,
+      "rightPanelOpen": inspector != nil || leaves.count > 1,
     ]
   }
 

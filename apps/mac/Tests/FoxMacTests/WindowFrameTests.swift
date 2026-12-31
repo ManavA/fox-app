@@ -229,17 +229,25 @@ import Testing
 }
 
 @Test @MainActor func windowFrameCloseOthersWaitsForBusyTerminalConfirmation() async throws {
-  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  let app = Application(server: FixtureServer(), live: false)
+  let workspace = app.workspace
+  defer {
+    if let sheet = app.main.attachedSheet { app.main.endSheet(sheet, returnCode: .alertFirstButtonReturn) }
+  }
   let project = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
   let chat = Chat(id: "chat", projectID: project.id, title: "Map notes", status: .idle, updatedAt: .now)
   workspace.update(.init(projects: [project], chats: [chat]))
   let keep = try #require(workspace.tabs.active)
   let idle = workspace.tabs.insert(.pane(.terminal(chat.id, "idle")))
   let busy = workspace.tabs.insert(.pane(.terminal(chat.id, "busy")))
+  let split = workspace.tabs.insert(.split(UUID(), false, 0.5, .pane(.chat(chat.id)), .pane(.terminal(chat.id, "split"))))
   workspace.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
     [{"threadId":"chat","terminalId":"idle","cwd":"/sample/field-notes","label":"Idle",
       "status":"running","hasRunningSubprocess":false},
      {"threadId":"chat","terminalId":"busy","cwd":"/sample/field-notes","label":"Shell",
+      "status":"running","hasRunningSubprocess":true},
+     {"threadId":"chat","terminalId":"split","cwd":"/sample/field-notes","label":"Split shell",
       "status":"running","hasRunningSubprocess":true}]
     """.utf8))
   var approved = false
@@ -256,11 +264,12 @@ import Testing
   }
   workspace.sidebarTerminalClose = { closed.append($0.terminalID) }
   await workspace.closeOtherWorkspaceTabs(keeping: keep)
-  #expect(workspace.tabs.ids == [keep, idle, busy])
+  #expect(workspace.tabs.ids == [keep, idle, busy, split])
   #expect(closed.isEmpty)
   approved = true
   await workspace.closeOtherWorkspaceTabs(keeping: keep)
   #expect(prompts == [["Trail checks"], ["Trail checks"]])
+  #expect(app.main.attachedSheet == nil)
   #expect(closed == ["idle", "busy"])
   #expect(workspace.tabs.ids == [keep])
   #expect(workspace.tabs.active == keep)

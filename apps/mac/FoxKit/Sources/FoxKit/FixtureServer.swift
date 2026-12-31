@@ -246,6 +246,9 @@ public actor FixtureServer: FoxServer {
       state.chats.removeAll { $0.id == id }
       history[id] = nil
       archived[id] = nil
+    case .implementPlan(let id, _, let markdown):
+      try await send(.deliver(id, text: "PLEASE IMPLEMENT THIS PLAN:\n" + markdown))
+      return
     case .deliver(let id, let text, let files, let mode, _, _):
       let queued: Bool
       if case .queue = mode { queued = true } else { queued = false }
