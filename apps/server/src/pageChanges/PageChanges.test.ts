@@ -205,3 +205,26 @@ it.live("a slow folder of one chat does not delay another chat, and its own comp
     }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live("old files are removed beside the start, before a new comparison writes there", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cleaned = yield* Deferred.make<void>();
+    const { layer, compare } = yield* setUp({ cleaning: Deferred.await(cleaned) });
+    const built = yield* Effect.gen(function* () {
+      const { worktreesDir } = yield* ServerConfig.ServerConfig;
+      const folder = path.join(worktreesDir, ".page-changes");
+      yield* fs.makeDirectory(path.join(folder, "before-old"), { recursive: true });
+      const comparing = yield* Effect.forkChild(compare, { startImmediately: true });
+      assert.isTrue(
+        Option.isNone(yield* Fiber.await(comparing).pipe(Effect.timeoutOption("1 second"))),
+      );
+      assert.deepEqual(yield* fs.readDirectory(folder), ["before-old"]);
+      yield* Deferred.succeed(cleaned, undefined);
+      assert.isNotNull((yield* Fiber.join(comparing)).baseCommit);
+      assert.deepEqual(yield* fs.readDirectory(folder), []);
+    }).pipe(Effect.provide(layer), Effect.timeoutOption("20 seconds"));
+    assert.isTrue(Option.isSome(built));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

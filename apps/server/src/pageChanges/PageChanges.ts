@@ -31,7 +31,7 @@ import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
 import { makeHomeGit } from "../home/homeGit.ts";
-import { forkParked } from "../serverActivation.ts";
+import { forkParked, forkParkedFiber } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { joinAreas } from "./areas.ts";
@@ -392,6 +392,13 @@ const make = Effect.gen(function* () {
       return current === undefined ? Effect.void : Fiber.await(current.fiber);
     });
 
+  // A crash can leave whole package folders here, so nothing but a new checkout waits for it.
+  const cleaning = yield* forkParkedFiber(
+    fs
+      .remove(path.join(worktreesDir, ".page-changes"), { recursive: true, force: true })
+      .pipe(Effect.ignore({ log: true })),
+  );
+
   const settle = (baseline: Baseline) =>
     baseline.taking === null ? Effect.void : Fiber.await(baseline.taking).pipe(Effect.asVoid);
 
@@ -443,7 +450,10 @@ const make = Effect.gen(function* () {
     const baseServer =
       !lacksBefore || base === null
         ? null
-        : yield* checkoutCommit({ cwd: workspace.cwd, commit: base.commit, parent: folder }).pipe(
+        : yield* Fiber.await(cleaning).pipe(
+            Effect.andThen(
+              checkoutCommit({ cwd: workspace.cwd, commit: base.commit, parent: folder }),
+            ),
             Effect.flatMap((cwd) =>
               startProject({ cwd, command: base.start.command, previewUrl: base.start.url }),
             ),
@@ -801,9 +811,6 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  yield* fs
-    .remove(path.join(worktreesDir, ".page-changes"), { recursive: true, force: true })
-    .pipe(Effect.ignore({ log: true }));
   yield* forkParked(
     threads.streamReactorEvents("withTurnItems").pipe(
       Stream.runForEach((event) => {
