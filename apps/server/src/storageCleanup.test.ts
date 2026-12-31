@@ -907,6 +907,11 @@ describe("checkpoint ref cleanup", () => {
           yield* fs.makeDirectory(captureIndexOf(ref), { recursive: true });
         }
         yield* command(repo, ["update-ref", retained.at(-1)!, "HEAD"]);
+        const homeRef = (id: string, name: string) =>
+          `refs/fox/home/${Base64Url.encode(id)}/${name}`;
+        for (const id of ["deleted", "active"])
+          for (const name of ["start", "home-1", "home-1-undo"])
+            yield* command(repo, ["update-ref", homeRef(id, name), "HEAD"]);
         yield* command(repo, ["pack-refs", "--all"]);
         yield* command(repo, ["worktree", "remove", worktree]);
         const hooks = `${repo}/.git/hooks`;
@@ -919,6 +924,14 @@ describe("checkpoint ref cleanup", () => {
         yield* command(repo, ["config", "core.hooksPath", hooks]);
         yield* service.runNow;
         expect(yield* listRefs()).toEqual(retained.sort());
+        const homeRefs = yield* command(repo, [
+          "for-each-ref",
+          "--format=%(refname)",
+          "refs/fox/home/",
+        ]);
+        expect(homeRefs.stdout.trim().split("\n")).toEqual(
+          ["home-1", "home-1-undo", "start"].map((name) => homeRef("active", name)),
+        );
         expect(yield* fs.exists(`${repo}/.git/hook-ran`)).toBe(false);
         // A deleted thread's capture index goes with its refs; a live thread keeps its own.
         expect(yield* fs.exists(captureIndexOf(deleted.at(-1)!))).toBe(false);
