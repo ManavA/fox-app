@@ -119,14 +119,15 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
     hosts.every((host) => host.work !== null) &&
     hosts.reduce((count, host) => count + (host.work?.length ?? 0), 0) === targets.length;
   const stopAllLabel = allWorkAvailable ? gt`Stop all` : gt`Stop available work`;
-  const stop = async (items: ReadonlyArray<StopTarget>, bulk = false) => {
+  const stop = async (items: ReadonlyArray<StopTarget>, only?: string) => {
+    const bulk = only === undefined;
     setBusy(true);
     try {
       if (
         !(await requestConfirmDialog(
           bulk
             ? gt`Stop the available work shown here? Unsaved progress may be lost.`
-            : gt`Stop this work? Unsaved progress may be lost.`,
+            : gt`Stop "${{ title: only }}"? Unsaved progress may be lost.`,
           { confirmLabel: bulk ? stopAllLabel : gt`Stop`, variant: "destructive" },
         ))
       )
@@ -218,6 +219,7 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
                     ? null
                     : (stamp.toDateString() === today ? time : dateAndTime).format(stamp);
                   const canStop = canStopWork(host, entry);
+                  const title = entry.title || kind;
                   return (
                     <li
                       className="flex items-center gap-2 py-2"
@@ -232,7 +234,7 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
                       ])}
                     >
                       <div className="min-w-0 flex-1">
-                        <p className="break-words text-sm">{entry.title || kind}</p>
+                        <p className="break-words text-sm">{title}</p>
                         <p className="text-xs text-muted-foreground">
                           {kind}
                           {when === null ? null : (
@@ -243,6 +245,7 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
                       <Button
                         size="xs"
                         variant="ghost"
+                        aria-label={gt`Open ${{ title }}`}
                         onClick={() => void openWork(host.id, entry)}
                       >{gt`Open`}</Button>
                       {canStop ? (
@@ -250,7 +253,8 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
                           size="xs"
                           variant="ghost"
                           disabled={busy}
-                          onClick={() => void stop([{ environmentId: host.id, entry }])}
+                          aria-label={gt`Stop ${{ title }}`}
+                          onClick={() => void stop([{ environmentId: host.id, entry }], title)}
                         >{gt`Stop`}</Button>
                       ) : null}
                     </li>
@@ -263,7 +267,7 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
       </div>
       {targets.length > 0 ? (
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={() => void stop(targets, true)}>
+          <Button variant="outline" disabled={busy} onClick={() => void stop(targets)}>
             {stopAllLabel}
           </Button>
         </DialogFooter>

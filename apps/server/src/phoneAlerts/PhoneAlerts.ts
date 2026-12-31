@@ -28,6 +28,7 @@ import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
@@ -379,7 +380,7 @@ const make = Effect.gen(function* () {
     threadIds: ReadonlyArray<ThreadId>,
   ) {
     const { leases, updatedAt } = yield* policy.snapshot;
-    return leases.some(
+    const watching = leases.filter(
       (lease) =>
         lease.visible &&
         lease.focused &&
@@ -387,6 +388,14 @@ const make = Effect.gen(function* () {
         DateTime.isGreaterThan(lease.expiresAt, updatedAt) &&
         lease.scopes.some((scope) => scope.type === "thread" && threadIds.includes(scope.threadId)),
     );
+    if (watching.length === 0) return false;
+    // Whoever may only watch cannot answer, so the one who can must hear of it.
+    const mayAnswer = new Set(
+      (yield* storage(sessions.listActive()))
+        .filter(({ scopes }) => scopes.includes(AuthOrchestrationOperateScope))
+        .map(({ sessionId }) => sessionId),
+    );
+    return watching.some(({ sessionId }) => mayAnswer.has(sessionId));
   });
 
   /** The question or the approval's own words. */

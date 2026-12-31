@@ -268,3 +268,22 @@ it.effect("closes an open tunnel when the setting turns it off", () =>
     yield* Effect.promise(() => Promise.all([clientClosed, upstreamClosed.promise]));
   }),
 );
+
+it.effect("dials nothing while it does not know its own port", () =>
+  Effect.gen(function* () {
+    const upstream = yield* listen(() => undefined);
+    const error = yield* Effect.flip(
+      Effect.gen(function* () {
+        const tunnel = yield* PreviewTunnel.PreviewTunnel;
+        yield* tunnel.connect({ port: upstream.port, servedPort: undefined });
+      }).pipe(
+        Effect.provide(
+          PreviewTunnel.layer.pipe(
+            Layer.provide(ServerSettings.layerTest({ enablePreviewTunnel: true })),
+          ),
+        ),
+      ),
+    );
+    expect(error._tag).toBe("PreviewTunnelPortRefusedError");
+  }),
+);

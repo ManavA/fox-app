@@ -243,8 +243,13 @@ it("explains the macOS question before Fox looks for computers", async () => {
 
 it("asks for an invite word only when the relay wants one", async () => {
   const done: Array<unknown> = [];
-  const rows = (relay: Partial<PairingRelay>, problem: string | null = null) => (
+  const rows = (
+    relay: Partial<PairingRelay>,
+    problem: string | null = null,
+    phonesOnly = false,
+  ) => (
     <PairingRelayRows
+      phonesOnly={phonesOnly}
       relay={{
         on: true,
         address: "https://relay.example",
@@ -262,6 +267,13 @@ it("asks for an invite word only when the relay wants one", async () => {
   await expect.element(word).not.toBeInTheDocument();
   await screen.getByRole("switch", { name: "Reach my computers from anywhere" }).click();
   expect(done.splice(0)).toEqual([{ on: true }]);
+
+  await screen.rerender(rows({ state: "off" }, null, true));
+  await expect.element(word).toBeVisible();
+  await expect.element(screen.getByText(/^Ready\./)).toBeVisible();
+  await screen.rerender(rows({ state: "alone", hasWord: true }, null, true));
+  await expect.element(word).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/No phone or browser/)).toBeVisible();
 
   await screen.rerender(rows({ state: "word_needed" }));
   await word.fill(" a long word ");

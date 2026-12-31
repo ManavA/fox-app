@@ -79,8 +79,28 @@ export function readHostedPairingRequest(
 }
 
 let heldRequest: HostedPairingRequest | null = null;
+/** Says after a reload that there was a code, and nothing about it. */
+const OPENED_KEY = "fox:pairing-opened";
 /** The person went on to another page. */
-export const dropHostedPairingRequest = () => void (heldRequest = null);
+export const dropHostedPairingRequest = () => {
+  heldRequest = null;
+  window.sessionStorage.removeItem(OPENED_KEY);
+};
+/** The page was loaded again, which loses a code that is kept nowhere. */
+export const lostHostedPairingRequest = () =>
+  heldRequest === null && window.sessionStorage.getItem(OPENED_KEY) !== null;
+
+export const heldPairingToken = () => heldRequest?.token ?? null;
+/** A link pasted into the same tab differs only behind `#`, so the page does not load again. */
+export const watchHostedPairingRequest = (changed: () => void) => {
+  const look = () => {
+    const before = heldRequest;
+    takeHostedPairingRequest();
+    if (heldRequest !== before) changed();
+  };
+  window.addEventListener("hashchange", look);
+  return () => window.removeEventListener("hashchange", look);
+};
 /**
  * The request of this page. One for the relay holds secrets, so the first look takes them out of
  * the address, where history and every script could read them, and keeps them here.
@@ -89,6 +109,7 @@ export function takeHostedPairingRequest(): HostedPairingRequest | null {
   const request = readHostedPairingRequest();
   if (request?.invitation === undefined) return request ?? heldRequest;
   heldRequest = request;
+  window.sessionStorage.setItem(OPENED_KEY, "1");
   const clean = stripPairingTokenFromUrl(new URL(window.location.href));
   window.history.replaceState(window.history.state, document.title, clean);
   return request;

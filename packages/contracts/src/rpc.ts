@@ -74,6 +74,7 @@ import {
 import {
   BrowserLinkInput,
   BrowserLinkOffer,
+  BrowserLinkProgress,
   NearbyComputer,
   PairedComputerAccessInput,
   PairedComputerAnswersInput,
@@ -947,6 +948,7 @@ export const WS_METHODS = {
   pairingRemove: "pairing.remove",
   pairingSetRelay: "pairing.setRelay",
   pairingOfferBrowserLink: "pairing.offerBrowserLink",
+  pairingBrowserLinkProgress: "pairing.browserLinkProgress",
   pairingMemorySubscribe: "pairing.memory.subscribe",
   pairingMemorySet: "pairing.memory.set",
   pairingMemoryConnect: "pairing.memory.connect",
@@ -1540,6 +1542,13 @@ const WsPairingOfferBrowserLinkRpc = Rpc.make(WS_METHODS.pairingOfferBrowserLink
   payload: BrowserLinkInput,
   success: BrowserLinkOffer,
   error: pairingErrors,
+});
+
+const WsPairingBrowserLinkProgressRpc = Rpc.make(WS_METHODS.pairingBrowserLinkProgress, {
+  payload: BrowserLinkInput,
+  success: BrowserLinkProgress,
+  error: pairingErrors,
+  stream: true,
 });
 
 const memorySyncErrors = Schema.Union([MemorySyncError, EnvironmentAuthorizationError]);
@@ -3909,6 +3918,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPairingRemoveRpc,
   WsPairingSetRelayRpc,
   WsPairingOfferBrowserLinkRpc,
+  WsPairingBrowserLinkProgressRpc,
   WsPairingMemorySubscribeRpc,
   WsPairingMemorySetRpc,
   WsPairingMemoryConnectRpc,

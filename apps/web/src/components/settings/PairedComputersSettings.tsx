@@ -205,7 +205,11 @@ export function PairedComputersSettings({
         <MemorySyncSettings environmentId={environmentId} computers={computers} />
       )}
       {state.data?.relay === undefined || !usesRelay(computers.length, state.data.relay) ? null : (
-        <PairingRelaySettings environmentId={environmentId} relay={state.data.relay} />
+        <PairingRelaySettings
+          environmentId={environmentId}
+          relay={state.data.relay}
+          phonesOnly={computers.length === 0}
+        />
       )}
       {open ? (
         <PairingDialog

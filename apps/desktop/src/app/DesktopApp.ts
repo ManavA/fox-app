@@ -489,12 +489,18 @@ const startup = Effect.gen(function* () {
   }
 
   yield* appIdentity.configure;
+  const backgroundService = yield* DesktopBackgroundService.DesktopBackgroundService;
   yield* lifecycle.register(
     updates.isInstallActive,
-    (yield* DesktopBackgroundService.DesktopBackgroundService).confirmQuit(
+    backgroundService.confirmQuit(
       readServiceActivity.pipe(Effect.provideContext(yield* serviceActivityContext)),
     ),
-    updates.installOnQuit,
+    // The person's choice comes first: what goes on and what stops. Then the update installs.
+    ({ beforeStop, afterStop }) =>
+      updates.installOnQuit({
+        beforeStop: beforeStop.pipe(Effect.andThen(backgroundService.prepareQuit)),
+        afterStop: backgroundService.finishQuit.pipe(Effect.andThen(afterStop)),
+      }),
   );
   const languageReady = yield* Deferred.make<void>();
   const lifecycleContext =

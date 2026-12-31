@@ -95,7 +95,18 @@ app and pairing two computers by code do not use the relay yet.
   AES-256-GCM and a counter. An end is a sealed frame too, so the relay cannot cut an answer short
   unnoticed.
 - **The secret never reaches a server.** It stands behind `#` in the QR's address. The first browser to
-  prove it gets a secret for the pair, and the code is used up. After that both check each other's key.
+  prove it gets a secret for the pair. The code is used up only when the room of the pair is open, so a relay
+  that refuses this room costs no code. After that both check each other's key.
+- **One room for all codes of a computer.** New codes wait in the same room (`door`), which the computer makes
+  anew within a day. The first bytes of a browser's greeting are a hint made from its secret, which tells
+  the computer the code that it means. The hint decides nothing; the channel proves the secret.
+- **One device key per browser and computer.** A browser that scans again keeps its key. Both sides store the
+  new pair beside the old one, and the old pair and its session end only after the new sign-in. A scan
+  that is given up therefore costs no access.
+- **A browser spends from the budget of its computer,** the one that vouched for it. A return of the same line
+  within ten minutes is no new connection, and pauses between dials grow.
+- **The dialog hears why.** `offerBrowserLink` returns a reason when there is no way through the relay, and
+  `browserLinkProgress` says when a device has used the code.
 - **The relay way gives no rights.** The browser still trades the normal pairing token for a session,
   so scopes, expiry and the device list are the same. Revoking the device, or letting the code
   expire, also ends its room. `BrowserLinks` learns the session from the token answer.

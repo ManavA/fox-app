@@ -9,8 +9,12 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
-import { takeHostedPairingRequest } from "../hostedPairing";
-import { useState } from "react";
+import {
+  heldPairingToken,
+  takeHostedPairingRequest,
+  watchHostedPairingRequest,
+} from "../hostedPairing";
+import { useState, useSyncExternalStore } from "react";
 import { skipPermissionNotice } from "../components/PermissionUpdateNotice";
 
 const SessionHandoff = Schema.Struct({
@@ -68,12 +72,18 @@ function chatPath(session: SessionHandoff): string {
 const decodeSessionHandoff = Schema.decodeUnknownOption(Schema.fromJsonString(SessionHandoff));
 
 function PairRouteView() {
-  const router = useRouter();
   const search = Route.useSearch();
+  // A new link in this tab starts the page over.
+  const token = useSyncExternalStore(watchHostedPairingRequest, heldPairingToken);
+  return <PairView key={token} linked={search.session} />;
+}
+
+function PairView({ linked }: { readonly linked: SessionHandoff | undefined }) {
+  const router = useRouter();
   // The relay's link has it behind `#`, so that the page's server does not learn which chat it is.
   const [session] = useState(
     () =>
-      search.session ??
+      linked ??
       Option.getOrUndefined(
         decodeSessionHandoff(takeHostedPairingRequest()?.invitation?.session ?? ""),
       ),

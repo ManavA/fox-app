@@ -74,6 +74,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.peerLinksSubscribeThread
   | typeof WS_METHODS.pairingSubscribe
   | typeof WS_METHODS.pairingNearby
+  | typeof WS_METHODS.pairingBrowserLinkProgress
   | typeof WS_METHODS.pairingMemorySubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeActivityLines

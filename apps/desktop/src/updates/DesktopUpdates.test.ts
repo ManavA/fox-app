@@ -301,8 +301,16 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
         harness.emit("update-downloaded", { version: "1.2.4" });
         yield* flushCallbacks;
-        assert.isTrue(yield* updates.installOnQuit(Effect.void));
+        const step = (name: string) => Effect.sync(() => void harness.installSteps.push(name));
+        assert.isTrue(
+          yield* updates.installOnQuit({ beforeStop: step("before"), afterStop: step("after") }),
+        );
         assert.equal(harness.quitAndInstalls(), 1);
+        assert.isTrue(
+          harness.installSteps.indexOf("before") < harness.installSteps.indexOf("closeSshTunnels"),
+        );
+        // The choice at quit is carried out, then the installer ends the app.
+        assert.deepEqual(harness.installSteps.slice(-2), ["after", "quitAndInstall"]);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -327,11 +335,15 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
         harness.emit("update-downloaded", { version: "1.2.4" });
         yield* flushCallbacks;
-        assert.isFalse(yield* updates.installOnQuit(Effect.void));
+        assert.isFalse(
+          yield* updates.installOnQuit({ beforeStop: Effect.void, afterStop: Effect.void }),
+        );
         assert.equal((yield* updates.getState).errorContext, "install");
         const steps = [...harness.installSteps];
         yield* TestClock.adjust("10 seconds");
-        assert.isFalse(yield* updates.installOnQuit(Effect.void));
+        assert.isFalse(
+          yield* updates.installOnQuit({ beforeStop: Effect.void, afterStop: Effect.void }),
+        );
         assert.deepEqual(harness.installSteps, steps);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));

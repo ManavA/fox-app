@@ -47,14 +47,11 @@ it("caps registered admissions by key and network until the next UTC day", () =>
     ).toHaveProperty("expiresAt");
   }
   for (const { key } of keys.slice(0, 1)) {
-    for (let used = 0; used < 200; used++) {
+    for (let used = 0; used < 600; used++) {
       expect(registration.admit(key, network, today)).toHaveProperty("expiresAt");
     }
   }
   expect(registration.admit("a", "192.0.2.2", today)).toEqual({ reason: "limit", until: tomorrow });
-  for (let used = 0; used < 100; used++) {
-    expect(registration.admit("e", network, today)).toHaveProperty("expiresAt");
-  }
   expect(registration.admit("e", network, today)).toEqual({ reason: "limit", until: tomorrow });
   expect(registration.admit("e", network, tomorrow)).toHaveProperty("expiresAt");
 });
@@ -99,4 +96,21 @@ it("keeps a part of the day's admissions for devices from the days before", () =
   }
   expect(refused).toBe(true);
   expect(registration.admit("old", "192.0.2.1", tomorrow)).toHaveProperty("expiresAt");
+});
+
+it("renews devices of earlier days when new keys took all grants of the day", () => {
+  const start = Date.UTC(2027, 0, 4);
+  const later = start + 28 * 86_400_000;
+  const limits = { global: 100, network: 5, site: 10 };
+  const registration = new Registration(memoryStore());
+  const grant = (key: string, network: string, now: number) =>
+    registration.grant({ key, at: now }, network, now, true, limits);
+  grant("old", "192.0.2.1", start);
+  for (let index = 0; index < 100; index++) {
+    // Some of them share the network of the old device.
+    const network = index < 5 ? "192.0.2.1" : `198.51.100.${Math.floor(index / 5)}`;
+    expect(grant(`new-${index}`, network, later)).toHaveProperty("expiresAt");
+  }
+  expect(grant("one-more", "203.0.113.1", later)).toMatchObject({ reason: "limit" });
+  expect(grant("old", "192.0.2.1", later)).toHaveProperty("expiresAt");
 });

@@ -1,5 +1,12 @@
 import { siteOf } from "./address.ts";
-import { NEWCOMER_SHARE, dayOf, nextDayAt, type Allowance, type DailyLimits } from "./limits.ts";
+import {
+  DIALS_PER_KEY,
+  NEWCOMER_SHARE,
+  dayOf,
+  nextDayAt,
+  type Allowance,
+  type DailyLimits,
+} from "./limits.ts";
 import type { Store } from "./store.ts";
 
 export interface Spend extends Partial<Allowance> {
@@ -12,6 +19,10 @@ export interface Spend extends Partial<Allowance> {
   readonly code: boolean;
   /** Without an invite of its own on a relay that asks for one. */
   readonly registered?: boolean;
+  /** Who vouched for this guest. The guest spends from that device's day too. */
+  readonly voucher?: { readonly key: string; readonly registered: boolean };
+  /** The same device was in this room a moment ago, so its key pays for no new connection. */
+  readonly again?: boolean;
   /** The pair was here before today. */
   readonly known: boolean;
   /** It has happened already, so it counts in any case; the answer says whether more may follow. */
@@ -30,6 +41,9 @@ export type Decision =
 const KINDS = ["connections", "rooms", "ends", "messages", "bytes", "alerts"] as const;
 /** A connection is of no use without these. */
 const NEEDED_TO_CONNECT: ReadonlyArray<keyof Allowance> = ["messages", "bytes"];
+
+/** Whose limits apply, whose count it is, and what is counted there. */
+type Scope = readonly [keyof DailyLimits, string, Partial<Allowance>];
 
 const hex = (bytes: Uint8Array) =>
   Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -53,22 +67,33 @@ export class Budget {
   async spend(input: Spend, now: number): Promise<Decision> {
     const address = await this.#hashOf(input.network, now);
     const site = siteOf(input.network);
-    const scopes: ReadonlyArray<readonly [keyof DailyLimits, string]> = [
-      ["all", "all"],
-      ...(input.invite === null ? [] : ([["invite", `invite:${input.invite}`]] as const)),
-      [input.code ? "codeRoom" : "room", `room:${input.room}`],
-      [input.registered ? "registered" : "key", `key:${input.key}`],
-      ["address", `address:${address}`],
+    const { voucher } = input;
+    const ofKey = input.again ? { ...input, connections: 0 } : input;
+    const payer = voucher ?? { key: input.key, registered: input.registered === true };
+    const scopes: ReadonlyArray<Scope> = [
+      ["all", "all", input],
+      ...(input.invite === null ? [] : ([["invite", `invite:${input.invite}`, input]] as const)),
+      [input.code ? "codeRoom" : "room", `room:${input.room}`, input],
+      [input.registered ? "registered" : "key", `key:${input.key}`, ofKey],
+      ...(voucher === undefined
+        ? []
+        : ([[voucher.registered ? "registered" : "key", `key:${voucher.key}`, ofKey]] as const)),
+      ["address", `address:${address}`, input],
       ...(site === input.network
         ? []
-        : ([["site", `site:${await this.#hashOf(site, now)}`]] as const)),
+        : ([["site", `site:${await this.#hashOf(site, now)}`, input]] as const)),
     ];
-    if (input.used) this.#add(input, scopes, now);
-    for (const [scope, subject] of scopes) {
+    const dials = payer.registered ? (input.connections ?? 0) : 0;
+    const dialed = `dials:${payer.key}`;
+    if (dials > 0 && this.#spent(dialed, now).connections + dials > DIALS_PER_KEY) {
+      return { ok: false, what: "connections", until: nextDayAt(now), everybody: false };
+    }
+    if (input.used) this.#add(scopes, now);
+    for (const [scope, subject, wants] of scopes) {
       const spent = this.#spent(subject, now);
       const over = (share: number) =>
         KINDS.find((kind) => {
-          const wanted = input[kind] ?? 0;
+          const wanted = wants[kind] ?? 0;
           const everyoneIsNew = kind === "rooms" || kind === "ends";
           const limit = Math.floor(this.#limits[scope][kind] * (everyoneIsNew ? 1 : share));
           if (input.used) return wanted > 0 && spent[kind] >= limit;
@@ -86,7 +111,8 @@ export class Budget {
         over(1) === what;
       return { ok: false, what, until: nextDayAt(now), everybody };
     }
-    if (!input.used) this.#add(input, scopes, now);
+    if (!input.used) this.#add(scopes, now);
+    if (dials > 0) this.#add([["registered", dialed, { connections: dials }]], now);
     return { ok: true };
   }
 
@@ -104,15 +130,15 @@ export class Budget {
     return row ?? { connections: 0, rooms: 0, ends: 0, messages: 0, bytes: 0, alerts: 0 };
   }
 
-  #add(input: Spend, scopes: ReadonlyArray<readonly [unknown, string]>, now: number) {
-    for (const [, subject] of scopes) {
+  #add(scopes: ReadonlyArray<Scope>, now: number) {
+    for (const [, subject, amount] of scopes) {
       this.#store.run(
         `INSERT INTO spent VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET ${KINDS.map(
           (kind) => `${kind} = ${kind} + excluded.${kind}`,
         ).join(", ")}`,
         dayOf(now),
         subject,
-        ...KINDS.map((kind) => input[kind] ?? 0),
+        ...KINDS.map((kind) => amount[kind] ?? 0),
       );
     }
   }

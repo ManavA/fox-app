@@ -28,6 +28,15 @@ const settle = Effect.gen(function* () {
   }
 });
 
+// An install looks on the real disk for a database to back up, which no number of yields waits for.
+const signalInstall = () => {
+  const started = Deferred.makeUnsafe<void>();
+  return {
+    quitAndInstall: Deferred.succeed(started, undefined).pipe(Effect.asVoid),
+    installed: Deferred.await(started),
+  };
+};
+
 const request = (requestId: string): DesktopTelemetryRequestDesktopUpdate => ({
   version: 1,
   type: "requestDesktopUpdate",
@@ -94,7 +103,8 @@ function terminalReports(reports: DesktopUpdateStatusReport[]): DesktopUpdateSta
 
 describe("DesktopRemoteUpdates", () => {
   it.effect("drives check, download, and install with no local confirmation", () => {
-    const harness = makeHarness();
+    const { installed, quitAndInstall } = signalInstall();
+    const harness = makeHarness({ quitAndInstall });
 
     return runRemoteUpdatesTest(harness, ({ reports, requests, commits }) =>
       Effect.gen(function* () {
@@ -141,7 +151,7 @@ describe("DesktopRemoteUpdates", () => {
           type: "commitDesktopUpdate",
           requestId: "req-1",
         });
-        yield* settle;
+        yield* installed;
         assert.equal(harness.quitAndInstalls(), 1);
 
         const statuses = reports
@@ -192,7 +202,8 @@ describe("DesktopRemoteUpdates", () => {
   );
 
   it.effect("does not renew the preparation lease when a retry recovers its token", () => {
-    const harness = makeHarness();
+    const { installed, quitAndInstall } = signalInstall();
+    const harness = makeHarness({ quitAndInstall });
 
     return runRemoteUpdatesTest(harness, ({ reports, requests, commits }) =>
       Effect.gen(function* () {
@@ -228,7 +239,7 @@ describe("DesktopRemoteUpdates", () => {
           type: "commitDesktopUpdate",
           requestId: "req-new",
         });
-        yield* settle;
+        yield* installed;
         assert.equal(harness.quitAndInstalls(), 1);
       }),
     );
@@ -398,7 +409,7 @@ describe("DesktopRemoteUpdates", () => {
       ),
     });
 
-    return runRemoteUpdatesTest(harness, ({ reports, requests, commits }) =>
+    return runRemoteUpdatesTest(harness, ({ takeTerminalReport, requests, commits }) =>
       Effect.gen(function* () {
         yield* Queue.offer(requests, request("req-4"));
         yield* settle;
@@ -412,9 +423,8 @@ describe("DesktopRemoteUpdates", () => {
           type: "commitDesktopUpdate",
           requestId: "req-4",
         });
-        yield* settle;
 
-        const terminals = terminalReports(reports);
+        const terminals = [yield* takeTerminalReport, yield* takeTerminalReport];
         assert.deepEqual(
           terminals.map((report) => report.outcome),
           ["ready-to-install", "failed"],
@@ -426,6 +436,7 @@ describe("DesktopRemoteUpdates", () => {
 
   it.effect("does not misread a lingering install error as a failed retry", () => {
     let installAttempts = 0;
+    const second = signalInstall();
     const harness = makeHarness({
       quitAndInstall: Effect.suspend(() => {
         installAttempts += 1;
@@ -438,11 +449,11 @@ describe("DesktopRemoteUpdates", () => {
                 cause: new Error("first attempt failed"),
               }),
             )
-          : Effect.void;
+          : second.quitAndInstall;
       }),
     });
 
-    return runRemoteUpdatesTest(harness, ({ reports, requests, commits }) =>
+    return runRemoteUpdatesTest(harness, ({ reports, takeTerminalReport, requests, commits }) =>
       Effect.gen(function* () {
         yield* Queue.offer(requests, request("req-5"));
         yield* settle;
@@ -455,7 +466,8 @@ describe("DesktopRemoteUpdates", () => {
           type: "commitDesktopUpdate",
           requestId: "req-5",
         });
-        yield* settle;
+        yield* takeTerminalReport;
+        assert.equal((yield* takeTerminalReport).outcome, "failed");
         yield* Queue.offer(requests, request("req-6"));
         yield* settle;
         yield* Queue.offer(commits, {
@@ -463,6 +475,7 @@ describe("DesktopRemoteUpdates", () => {
           type: "commitDesktopUpdate",
           requestId: "req-6",
         });
+        yield* second.installed;
         yield* settle;
 
         const retryTerminals = terminalReports(reports).filter(
@@ -537,7 +550,8 @@ describe("DesktopRemoteUpdates", () => {
   });
 
   it.effect("does not run the installer twice for a repeated commit", () => {
-    const harness = makeHarness();
+    const { installed, quitAndInstall } = signalInstall();
+    const harness = makeHarness({ quitAndInstall });
 
     return runRemoteUpdatesTest(harness, ({ requests, commits }) =>
       Effect.gen(function* () {
@@ -554,7 +568,7 @@ describe("DesktopRemoteUpdates", () => {
           requestId: "req-repeat",
         } as const;
         yield* Queue.offer(commits, commit);
-        yield* settle;
+        yield* installed;
         yield* Queue.offer(commits, commit);
         yield* settle;
 

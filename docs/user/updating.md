@@ -50,6 +50,6 @@ Provider updates are separate. Open **Settings → Providers**, select a provide
 
 ## Continue chats after restarts
 
-**Settings → Maintenance → Continue chats after restarts** lets supported active chats resume in the same conversation once Fox starts again. Background commands that the restart ended may need to be started again.
+**Settings → Maintenance → Continue chats after restarts** lets supported active chats resume in the same conversation once Fox starts again. Background commands that the restart ended may need to be started again. This also holds after the computer itself restarted: a card then tells you which chats go on. With the setting off, the card asks whether to continue them.
 
 A chat that was working and did not continue by itself says "Fox restarted while this was running." **Continue** lets the agent go on in the same conversation. It is told to check whether its last command finished before it repeats it. For an agent that cannot reopen its conversation, **Send again** puts your last message back in the text field, and you send it. A chat you had stopped, settled or archived shows nothing.

@@ -807,6 +807,7 @@ const make = Effect.gen(function* () {
   yield* relay.serve({
     onStream: (fingerprint, stream) => door.accept(stream, fingerprint),
     onState: lineChanged,
+    onGuestState: publish,
   });
   yield* memory.serve((row, body) =>
     ask(row, PairDoor.MEMORY_ROUTE, body, { limits: PairDoor.MEMORY_LIMITS }),

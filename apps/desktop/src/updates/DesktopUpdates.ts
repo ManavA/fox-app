@@ -49,6 +49,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopNetworkCost from "../app/DesktopNetworkCost.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
+import type { QuitInstallSteps } from "../app/DesktopLifecycle.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
@@ -302,7 +303,7 @@ export class DesktopUpdates extends Context.Service<
     ) => Effect.Effect<DesktopUpdateCheckResult>;
     readonly download: Effect.Effect<DesktopUpdateActionResult>;
     readonly install: Effect.Effect<DesktopUpdateActionResult>;
-    readonly installOnQuit: (flushBounds: Effect.Effect<void>) => Effect.Effect<boolean>;
+    readonly installOnQuit: (steps: QuitInstallSteps) => Effect.Effect<boolean>;
     readonly noteStartup: Effect.Effect<void>;
     readonly markStartupHealthy: Effect.Effect<void>;
     readonly setRecordingCheck: (check: Effect.Effect<boolean>) => Effect.Effect<void>;
@@ -1333,7 +1334,10 @@ export const make = Effect.gen(function* () {
   });
 
   let preparingInstall: { error: Option.Option<unknown> } | undefined;
-  const installDownloadedUpdate = (expectedVersion: string | undefined, relaunch: boolean) =>
+  const installDownloadedUpdate = (
+    expectedVersion: string | undefined,
+    quit: QuitInstallSteps | undefined,
+  ) =>
     Effect.scoped(
       Effect.gen(function* () {
         const admission = yield* admitAfterCheck(
@@ -1387,7 +1391,8 @@ export const make = Effect.gen(function* () {
               return { accepted: true, completed: false, failed: true };
             }
           }
-          yield* writeUpdateRestartMarker;
+          // After a quit, only what the person chose to keep goes on.
+          if (quit === undefined) yield* writeUpdateRestartMarker;
           yield* writeUpdateInProgressMarker;
           const state = yield* Ref.get(updateStateRef);
           if (state.downloadedVersion !== null) {
@@ -1405,6 +1410,7 @@ export const make = Effect.gen(function* () {
             instance.snapshot.pipe(Effect.map((snapshot) => snapshot.desiredRunning)),
           );
           yield* Ref.set(installRunningBackendsRef, runningInstances);
+          if (quit !== undefined) yield* quit.beforeStop;
           // Finish stopping the backends even when native staging fails. Recovery restarts them.
           const preparation = { error: Option.none<unknown>() };
           preparingInstall = preparation;
@@ -1433,9 +1439,10 @@ export const make = Effect.gen(function* () {
             return { accepted: true, completed: false, failed: true };
           }
           if (environment.platform === "darwin") yield* keepMacAppName;
+          if (quit !== undefined) yield* quit.afterStop;
           yield* electronUpdater.quitAndInstall({
             isSilent: true,
-            isForceRunAfter: relaunch,
+            isForceRunAfter: quit === undefined,
           });
           return { accepted: true, completed: false, failed: false };
         }).pipe(
@@ -1526,7 +1533,7 @@ export const make = Effect.gen(function* () {
 
   const installWithExpectedVersion = Effect.fn("desktop.updates.install")(function* (
     expectedVersion?: string,
-    relaunch = true,
+    quit?: QuitInstallSteps,
   ) {
     if (yield* Ref.get(desktopState.quitting)) {
       return {
@@ -1612,7 +1619,7 @@ export const make = Effect.gen(function* () {
     }
     const result = yield* installDownloadedUpdate(
       expectedVersion ?? retainedVersion ?? undefined,
-      relaunch,
+      quit,
     );
     return {
       accepted: result.accepted,
@@ -1661,9 +1668,10 @@ export const make = Effect.gen(function* () {
     return { accepted: true, completed: false, failed: false, state: yield* getState };
   });
 
-  const runAutomaticInstall = (quitting: boolean, flushBounds = Effect.void) =>
+  const runAutomaticInstall = (quit?: QuitInstallSteps) =>
     scheduleMutex.withPermits(1)(
       Effect.gen(function* () {
+        const quitting = quit !== undefined;
         const state = yield* Ref.get(updateStateRef);
         const record = autoInstallRecord;
         if (
@@ -1705,8 +1713,7 @@ export const make = Effect.gen(function* () {
         const downloaded =
           state.status === "downloaded" && state.downloadedVersion === record.version;
         if (whileBusy.action === "install" && downloaded) {
-          yield* flushBounds;
-          const result = yield* installWithExpectedVersion(record.version, !quitting);
+          const result = yield* installWithExpectedVersion(record.version, quit);
           return result.accepted && !result.failed;
         }
         if (quitting) return false;
@@ -1812,7 +1819,7 @@ export const make = Effect.gen(function* () {
 
   const startUpdatePollers: Effect.Effect<void, never, Scope.Scope> = Effect.gen(function* () {
     if (!manualInstall) {
-      yield* runAutomaticInstall(false).pipe(
+      yield* runAutomaticInstall().pipe(
         Effect.repeat(Schedule.spaced("5 seconds")),
         Effect.forkScoped,
       );
@@ -2507,8 +2514,8 @@ export const make = Effect.gen(function* () {
         activeRecording = check;
       }),
     ),
-    installOnQuit: Effect.fn("DesktopUpdates.installOnQuit")(function (flushBounds) {
-      return runAutomaticInstall(true, flushBounds);
+    installOnQuit: Effect.fn("DesktopUpdates.installOnQuit")(function (steps) {
+      return runAutomaticInstall(steps);
     }),
     install: installWhenIdle().pipe(
       Effect.map(({ accepted, completed, state }) => ({ accepted, completed, state })),

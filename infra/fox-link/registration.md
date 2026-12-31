@@ -36,7 +36,8 @@ generate its own keys and networks can share a quota.
   next send a frame. Use this for an incident affecting the whole relay.
 - `DAILY_REGISTRATIONS` defaults to 100 and
   `DAILY_REGISTRATIONS_PER_NETWORK` defaults to 5. A value of 0 blocks new
-  daily grants within that scope. Registration and renewal share these counts.
+  daily grants within that scope. Renewals of a live lease have counts of their own, ten times as
+  large, so new keys cannot keep a device from renewing.
   IPv6 uses a /64 and IPv4 uses the address from Cloudflare.
   `DAILY_REGISTRATIONS_PER_SITE` defaults to 10 and counts all networks of an
   IPv6 /48 together. A separate edge limiter allows 10 registration attempts
@@ -44,7 +45,7 @@ generate its own keys and networks can share a quota.
 
 The registration object applies the key, network and global limits together in
 one transaction. Accepted grants have a hard UTC-day ceiling across locations.
-A separate admission budget allows 200 registered requests per key, 300 per
+A separate admission budget allows 600 registered requests per key, 600 per
 network, 600 per /48 and 5,000 for the service per UTC day. Keys that enrolled
 today share at most 70% of the 5,000, so a flood of new keys cannot lock out the
 others. It counts valid signed requests from registered devices before room
@@ -52,7 +53,7 @@ decisions. A 429 reports when the admission or grant limit resets.
 
 A registered device is limited over time and not per connection: at most 4,000
 messages and 136 MiB in any minute, and 100,000 messages, 2 GiB and 200
-connections per UTC day. An open, idle phone uses about 3,000 messages a day.
+lines to other devices per UTC day. A return to the same line within ten minutes is free. An open, idle phone uses about 3,000 messages a day.
 A connection stays open over midnight and ends with its lease. The shared relay
 budgets apply on top and can stop traffic sooner. [README.md](README.md) has all
 limits and the highest possible cost. Monitor Worker requests, Durable Object
@@ -85,8 +86,8 @@ rows read, 100,000 rows written and 13,000 GB-seconds of Durable Object duration
 per day. [Workers pricing](https://developers.cloudflare.com/workers/platform/pricing/)
 [Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/)
 
-At the default cap, accepted registrations and renewals change at most 301
-SQLite rows per day before cleanup and alarm bookkeeping. At steady state
+At the default caps, accepted registrations change at most 301 and renewals at
+most 3,001 SQLite rows per day before cleanup and alarm bookkeeping. At steady state
 there can be up to 3,000 active leases at the default cap. A registration
 requests one Durable Object call after signature verification. In invite mode
 with registration enabled, opening or acting on a room with an enrolled key
@@ -109,8 +110,8 @@ This estimate assumes 1,000 established pairs with 2,000 device keys, one
 connection per device per day, and 100 relayed frames per pair at 8 KiB each.
 That is 100,000 frames and about 0.76 GiB per day. Enrolling 2,000 keys at
 100 grants per day takes at least 20 days. If renewals are spread evenly
-over 27 days, about 74 renewals happen per day. That leaves about 26 daily
-grants available for new keys. Each network also needs to stay within its
+over 27 days, about 74 renewals happen per day. They do not take from the 100
+daily grants for new keys. Each network also needs to stay within its
 five-grant daily limit.
 
 Budget up to 5,000 Worker requests, 15,000 billed Durable Object requests,

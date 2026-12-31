@@ -72,6 +72,7 @@ import { resolveInitialServerAuthGateState } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import {
   dropHostedPairingRequest,
+  lostHostedPairingRequest,
   takeHostedPairingRequest,
   isHostedStaticApp,
 } from "../hostedPairing";
@@ -108,7 +109,7 @@ export const Route = createRootRoute({
 
     if (
       location.pathname === "/pair" &&
-      (hostedPairingPageOpened || takeHostedPairingRequest() !== null)
+      (hostedPairingPageOpened || takeHostedPairingRequest() !== null || lostHostedPairingRequest())
     ) {
       hostedPairingPageOpened = true;
       return {
