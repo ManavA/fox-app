@@ -110,5 +110,9 @@ After an update, Fox tells you once where older copies still are. It deletes not
 If a new Fox changes your chats and then cannot start, its **Details** has **Go back to the earlier
 Fox**. It puts back the chats from before the update and opens the download page for the earlier version.
 
+Before an update changes your chats, Fox saves a copy as `statev2.before-upgrade-from-….sqlite`. Fox
+keeps the newest three copies, all from the last 14 days, and those needed to go back. It removes older
+ones after a good start. **Settings → Maintenance** shows their size and has **Remove old copies**.
+
 On the command line, `fox-app` prints the same advice and exits with code 76. The background service
 waits instead of starting again and again. Run `fox-app update` to go on.

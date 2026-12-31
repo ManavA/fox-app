@@ -2547,6 +2547,11 @@
   "2b05c9878fcc5d2a": ["Lizenzeintrag ", ["number"], " hat eine ungültige Struktur."],
   "2b06b17fd9b66a11": [["count", "plural", { "one": ["Versucht, ", ["count"], " Projekt zu löschen"], "other": ["Versucht, ", ["count"], " Projekte zu löschen"] }]],
   "2b083cdcf213ce2f": "Zurückgewinnen",
+  "1332eec74682231b": "Kopien von vor den Updates",
+  "b522da938bc2451e": [["count", "plural", { "one": [["count"], " Kopie, ", ["size"]], "other": [["count"], " Kopien, ", ["size"]] }]],
+  "bbfe5eba06cfb0c7": ["Alte Kopien auf ", ["environment"], " konnten nicht entfernt werden"],
+  "bb73ee8ce3e0b2f3": ["Alte Kopien belegen ", ["size"], ". Fox behält die neuesten drei und alle aus den letzten 14 Tagen."],
+  "3cdbbd43c3e6e8f9": "Nichts zu entfernen. Fox behält die neuesten drei und alle aus den letzten 14 Tagen.",
   "2b0b172fde910204": ["Auf ", ["label"], " veröffentlicht"],
   "2b1a501a3f2c347b": [
     [
@@ -13848,6 +13853,7 @@
   "f0b5887a12663c84": "Drücke das Mikrofon, um das Diktat zu starten.",
   "f0ca7f4a753eb8c2": "Review-Urteil",
   "f0d321812ac7d718": "Wird entfernt…",
+  "9c4ad6d828bf8cdc": "Alte Kopien entfernen",
   "f0d4573b2e03e2a7": "Berechtigungen",
   "f0d49fad92e40d2e": "An den Agenten gesendeter Prompt",
   "f0d5a188e60dd51a": "Messung bei Bedarf",

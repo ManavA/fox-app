@@ -108,3 +108,7 @@ cannot help.
 Switching to an earlier copy keeps the newer database under its own name. `database-switch.json` brings
 it back on the next start of a build that can open it. A return after a failed update writes no such
 record, so later chats are never hidden by the database of a build that did not start.
+
+`safetyCopies.ts` removes old copies 30 seconds after a good start. It keeps the newest three, those younger
+than 14 days, and those that `last-used-by.json` names for a way back. It removes nothing without that note
+or while `database-switch.json` exists.

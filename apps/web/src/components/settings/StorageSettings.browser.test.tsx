@@ -1,6 +1,10 @@
 import { act, render, type Screen } from "../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
-import { DEFAULT_SERVER_SETTINGS, type StorageCleanupReport } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type SafetyCopies,
+  type StorageCleanupReport,
+} from "@t3tools/contracts/settings";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -13,6 +17,7 @@ const state = vi.hoisted(() => ({
   run: vi.fn(),
   update: vi.fn(),
   report: null as StorageCleanupReport | null,
+  copies: undefined as SafetyCopies | undefined,
 }));
 
 vi.mock(import("../../state/server"), async (original) => {
@@ -20,11 +25,27 @@ vi.mock(import("../../state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const report = Atom.make(() => ({ _tag: "Success", value: state.report, waiting: false }));
   const allowed = Atom.make(true);
+  const database = Atom.make(() => ({
+    _tag: "Success",
+    value: {
+      databaseBytes: 0,
+      reclaimableBytes: 0,
+      incrementalVacuumEnabled: true,
+      compactCommand: "",
+      ...(state.copies === undefined ? {} : { safetyCopies: state.copies }),
+    },
+    waiting: false,
+  }));
   return {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
       storageCleanupReport: (() => report) as never,
+      databaseStorage: (() => database) as never,
+      removeOldSafetyCopies: {
+        ...actual.serverEnvironment.removeOldSafetyCopies,
+        permissionAtom: () => allowed,
+      },
       runStorageCleanup: {
         ...actual.serverEnvironment.runStorageCleanup,
         permissionAtom: () => allowed,
@@ -47,6 +68,7 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
         environment: {
           capabilities: {
             storageCleanup: true,
+            databaseStorage: true,
             storageCleanupRun: true,
             settledWorktreeCleanup: true,
           },
@@ -122,6 +144,7 @@ function setup() {
     settings: state.settings,
   }));
   state.report = null;
+  state.copies = undefined;
   state.run.mockReset();
   state.update.mockReset();
 }
@@ -299,4 +322,36 @@ it("names the first folder a cleanup could not remove and counts the others", as
       expect.objectContaining({ description: "old-branch: It is in use. 2 more failed." }),
     ),
   );
+});
+
+it("shows the size of the copies from before updates and removes the old ones", async () => {
+  setup();
+  state.targets = state.targets.slice(0, 1);
+  state.copies = { count: 5, bytes: 5 * 1024 ** 2, oldCount: 2, oldBytes: 2 * 1024 ** 2 };
+  state.run.mockResolvedValue({ _tag: "Success", value: undefined });
+  await using screen = await render(panel());
+  await expect
+    .element(screen.getByRole("heading", { name: /^5 copies, 5(\.00)? MB$/ }))
+    .toBeVisible();
+  await expect.element(screen.getByText(/Old copies use 2(\.00)? MB\./)).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Remove old copies" }));
+  expect(state.run).toHaveBeenCalledExactlyOnceWith({ environmentId: "env-a", input: {} });
+});
+
+it("offers nothing to remove while every copy is still needed, and no section without copies", async () => {
+  setup();
+  state.copies = { count: 1, bytes: 1024 ** 2, oldCount: 0, oldBytes: 0 };
+  {
+    await using screen = await render(panel());
+    await expect
+      .element(screen.getByRole("button", { name: "Remove old copies" }).first())
+      .toBeDisabled();
+    await expect.element(screen.getByRole("heading", { name: /^env-b: 1 copy, / })).toBeVisible();
+  }
+  state.copies = undefined;
+  await using screen = await render(panel());
+  await expect.element(screen.getByRole("heading", { name: rule })).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Remove old copies" }))
+    .not.toBeInTheDocument();
 });

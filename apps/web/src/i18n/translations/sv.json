@@ -2466,6 +2466,11 @@
   "2b05c9878fcc5d2a": ["Licensposten ", ["number"], " har en ogiltig form."],
   "2b06b17fd9b66a11": [["count", "plural", { "one": ["Försökte ta bort ", ["count"], " projekt"], "other": ["Försökte ta bort ", ["count"], " projekt"] }]],
   "2b083cdcf213ce2f": "Återta",
+  "1332eec74682231b": "Kopior från före uppdateringar",
+  "b522da938bc2451e": [["count", "plural", { "one": [["count"], " kopia, ", ["size"]], "other": [["count"], " kopior, ", ["size"]] }]],
+  "bbfe5eba06cfb0c7": ["Det gick inte att ta bort gamla kopior på ", ["environment"]],
+  "bb73ee8ce3e0b2f3": ["Gamla kopior använder ", ["size"], ". Fox behåller de tre senaste och alla från de senaste 14 dagarna."],
+  "3cdbbd43c3e6e8f9": "Inget att ta bort. Fox behåller de tre senaste och alla från de senaste 14 dagarna.",
   "2b0b172fde910204": ["Publicerat till ", ["label"]],
   "2b1a501a3f2c347b": [
     [
@@ -13493,6 +13498,7 @@
   "f0b5887a12663c84": "Tryck på mikrofonen för att börja diktera.",
   "f0ca7f4a753eb8c2": "Granskningsbeslut",
   "f0d321812ac7d718": "Tar bort…",
+  "9c4ad6d828bf8cdc": "Ta bort gamla kopior",
   "f0d4573b2e03e2a7": "Behörigheter",
   "f0d49fad92e40d2e": "Prompt som skickades till agenten",
   "f0d5a188e60dd51a": "Samplar vid behov",

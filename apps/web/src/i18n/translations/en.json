@@ -2416,6 +2416,11 @@
   "2b05c9878fcc5d2a": ["License entry ", ["number"], " has an invalid shape."],
   "2b06b17fd9b66a11": [["count", "plural", { "one": ["Tried to delete ", ["count"], " project"], "other": ["Tried to delete ", ["count"], " projects"] }]],
   "2b083cdcf213ce2f": "Reclaim",
+  "1332eec74682231b": "Copies from before updates",
+  "b522da938bc2451e": [["count", "plural", { "one": [["count"], " copy, ", ["size"]], "other": [["count"], " copies, ", ["size"]] }]],
+  "bbfe5eba06cfb0c7": ["Could not remove old copies on ", ["environment"]],
+  "bb73ee8ce3e0b2f3": ["Old copies use ", ["size"], ". Fox keeps the newest three and all from the last 14 days."],
+  "3cdbbd43c3e6e8f9": "Nothing to remove. Fox keeps the newest three and all from the last 14 days.",
   "2b0b172fde910204": ["Published to ", ["label"]],
   "2b1a501a3f2c347b": [
     [
@@ -13213,6 +13218,7 @@
   "f0b5887a12663c84": "Press the microphone to start dictating.",
   "f0ca7f4a753eb8c2": "Review verdict",
   "f0d321812ac7d718": "Removing…",
+  "9c4ad6d828bf8cdc": "Remove old copies",
   "f0d4573b2e03e2a7": "Permissions",
   "f0d49fad92e40d2e": "Prompt sent to the agent",
   "f0d5a188e60dd51a": "Sampling on demand",

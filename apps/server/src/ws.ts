@@ -4981,6 +4981,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.serverRemoveOldSafetyCopies]: () => databaseStorage.removeOldCopies,
           [WS_METHODS.pairingSubscribe]: (_input) => pairedComputers.subscribe,
           [WS_METHODS.pairingNearby]: (_input) => pairedComputers.nearby,
           [WS_METHODS.pairingShowCode]: (_input) => pairedComputers.showCode,
