@@ -397,4 +397,50 @@ describe("DesktopLifecycle", () => {
         ).pipe(Effect.provide(layer));
       }),
   );
+
+  it.effect.each(["darwin", "linux"] as const)(
+    "carries out the choice before an update ends the app on %s",
+    (platform) => {
+      const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
+      const layer = DesktopLifecycle.layer.pipe(
+        Layer.provideMerge(layerElectronApp(appListeners)),
+        Layer.provideMerge(layerElectronTheme),
+        Layer.provideMerge(layerElectronWindow()),
+        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+            platform,
+            isDevelopment: false,
+            appImagePath: Option.none(),
+          } as DesktopEnvironment.DesktopEnvironment["Service"]),
+        ),
+        Layer.provideMerge(DesktopShutdown.layer),
+        Layer.provideMerge(DesktopState.layer),
+      );
+      return Effect.scoped(
+        Effect.gen(function* () {
+          const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
+          const state = yield* DesktopState.DesktopState;
+          const installed = yield* Deferred.make<void>();
+          let held = false;
+          const event = { preventDefault: () => void (held = true) } as Electron.Event;
+          yield* lifecycle.register(Effect.succeed(false), Effect.succeed(true), (steps) =>
+            Effect.gen(function* () {
+              yield* steps.beforeStop;
+              assert.isTrue(yield* Ref.get(state.quitClosedWindows), "the choice counts as a quit");
+              yield* steps.afterStop;
+              held = false;
+              if (platform === "darwin") appListeners.get("before-quit")?.(event);
+              yield* Deferred.succeed(installed, undefined);
+              return true;
+            }),
+          );
+          appListeners.get("before-quit")?.(event);
+          assert.isTrue(held);
+          yield* Deferred.await(installed);
+          assert.isFalse(held, "the installer's plain quit must go through");
+        }),
+      ).pipe(Effect.provide(layer));
+    },
+  );
 });
