@@ -6,6 +6,7 @@ import {
   type RaceStatus,
   SwarmPlace,
   SwarmTask,
+  RaceKeptFolder,
 } from "@t3tools/contracts/swarm";
 import type { SwarmRunOn } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
@@ -36,6 +37,8 @@ const RaceState = Schema.Struct({
       lastMessageAt: Schema.NullOr(Schema.String),
       cleanup: Schema.Array(Schema.String),
       discard: Schema.Boolean,
+      /** Folders that stay for ignored files that exist only there. */
+      keptFolders: Schema.optionalKey(Schema.Array(RaceKeptFolder)),
       /** The addition to take back. Results kept before Fox noted it cannot be undone. */
       homeId: Schema.optionalKey(Schema.String),
     }),

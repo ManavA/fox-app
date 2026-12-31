@@ -919,8 +919,8 @@ export function WorktreeCleanupSection() {
                     settings.worktreeKeepWhen === "any-local-files"
                       ? gt`Includes ignored files, except node_modules. Kept folder copies lose only node_modules.`
                       : settings.worktreeKeepWhen === "tracked-changes"
-                        ? gt`Deletes untracked and ignored files, including .env. Kept folder copies lose only installed packages and build caches.`
-                        : gt`Keeps edits and untracked files. Deletes ignored files, including .env. Kept folder copies lose only installed packages and build caches.`
+                        ? gt`Deletes untracked files. Keeps ignored files that no tool can make again, such as .env. Kept folder copies lose only installed packages and build caches.`
+                        : gt`Keeps edits, untracked files and ignored files that no tool can make again, such as .env. Kept folder copies lose only installed packages and build caches.`
                   }
                   serverScoped={!isProjectScope}
                   control={
