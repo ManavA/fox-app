@@ -72,6 +72,8 @@ export interface UpdatesHarnessOptions {
   /** Whether Fox publishes server and CLI releases, which an administrator's mirror copies. */
   readonly published?: boolean;
   /** Stands in for asking the servers whether anything runs in them. */
+  readonly systemIdleSeconds?: number;
+  readonly online?: Effect.Effect<boolean>;
   readonly whileIdle?: DesktopWaitingSwitch.DesktopWaitingSwitch["Service"]["whileIdle"];
 }
 
@@ -159,6 +161,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   } satisfies ElectronUpdater.ElectronUpdater["Service"]);
 
   const layerPowerMonitor = Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
+    getSystemIdleTime: Effect.succeed(options.systemIdleSeconds ?? 0),
+    isOnline: options.online ?? Effect.succeed(true),
     onSimpleEvent: (eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => addListener(eventName, listener)),

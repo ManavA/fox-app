@@ -1,14 +1,24 @@
 # Updating Fox
 
-Starting with Fox 2 beta 5 on Mac, Fox looks for a new version when it starts and every hour, and downloads it in the background. When it is ready, an update button shows at the bottom of the sidebar. Choose it to restart into the new version. Your chats and settings stay.
+On desktop, open **Settings**, then **About** to see your version, check status and when Fox last checked. Select **Check now** to look for an update, or **What is new** to open the release notes.
 
-**Settings → About** has a switch for **Automatic updates**. With it off, Fox looks only when you choose **Check for Updates**. Fox does not download by itself on a connection that your system marks as metered.
+Fox checks when it starts, once an hour, after wake and when the network returns. It downloads updates in the background on unmetered connections. The first time you open a build with automatic installation, Fox lets you know if you previously turned automatic downloads off.
 
-**Beta versions** in the same place gives you new versions early. It is on if you have used a beta, and stays on when a stable version comes out. Turn it off to wait for the next stable version. Fox never goes back to an older version.
+Under **Install updates automatically**, choose **When I am away** to install at a quiet moment after ten minutes without input. Fox waits for running agent turns and terminal commands. Choose **When I quit** to install during a quit you confirm. Quiet updates can also run overnight while your computer is awake.
 
-Fox installs an update only if the download is complete and unchanged, holds the version that the release names, and comes from the same developer as your copy. If a download fails, Fox tries again after 1 hour, then after longer and longer waits of up to 3 days. **Check for Updates** tries at once.
+When an update is offered, use **In 1 hour** or **Tonight** to give yourself more time. You can postpone for up to 24 hours after Fox first offers the update. A countdown gives you ten minutes to finish. Fox can wait up to two hours for running work after postponement ends, within 26 hours of the first offer. A required update can give you up to an hour from its offer and shows the reason in About.
 
-"Move Fox to Applications to update" means that Fox runs from the disk image or from a folder it cannot write to. Nothing was stopped. Move Fox to Applications, open it there, and update again.
+You can still read your chats when Fox is offline. If a release requires a newer version, About shows the reason and how to update. On systems where a package manager owns Fox, install the update through that package manager.
+
+Fox makes a recovery copy of the local database before installing and removes aged copies after a successful startup. If a build repeatedly fails to start and you return to a working version, Fox holds the failed build and shows a recovery message. Previous installers are available from **What is new** on the release page.
+
+**Beta versions** gives you new versions early. It stays on if you have used a beta. Turn it off to wait for the next stable version. Fox never goes back to an older version.
+
+After a failed download, Fox retries after an hour. The wait grows on repeated failures, up to three days. **Check now** looks up the current release. If Fox asks you to move it to Applications, move the app there and open it again before updating.
+
+## Managed installations
+
+Administrators can set `limits.updates` in their managed policy. Use `mode: "off"` to disable updates. In `mode: "auto"`, `holdVersion` limits which exact version Fox offers. Set `installWindow` with integer `startHour` and `endHour` from 0 to 23 to allow automatic installation during a local time window. For example, a start of 22 and an end of 6 allows installs overnight, up to 6 a.m. The window applies to automatic installs, including at quit. Its end is exclusive.
 
 ## Updating from the public beta 2
 
@@ -16,13 +26,13 @@ Beta 2 needs one manual update. Download the disk image from [Fox Releases](http
 
 ## Linux
 
-Fox does not update itself on Linux. It looks for a new version when it starts and every hour, and shows a button that opens the release page. Download the new AppImage or `.deb` there and replace your copy. Fox downloads and installs nothing by itself. Turn off **Settings → About → Look for new versions** to look only when you choose **Check for Updates**.
+Fox does not update itself on Linux. It looks for a new version when it starts and every hour, and shows a button that opens the release page. Download the new AppImage or `.deb` there and replace your copy. Fox downloads and installs nothing by itself. Open **Settings**, then **About** and select **Check now** to check between scheduled checks.
 
 A release without a Linux package is not announced. If an administrator set an update source for your computer, or your distribution packages Fox, update through them.
 
 ## Updating from an older version
 
-Back up your Fox data folder before updating. The new server can migrate the database when it starts. See [Chat migration](./thread-migration.md).
+When replacing Fox by hand, back up your Fox data folder before updating. The new server can migrate the database when it starts. See [Chat migration](./thread-migration.md).
 
 <a id="update-refused-old-service-launcher"></a>
 
@@ -32,7 +42,7 @@ If an earlier installation runs a background service, stop that service from its
 
 ## Updates wait for your agents
 
-When you choose to install a downloaded update, Fox waits for work that a restart would interrupt. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [keeps running or opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to restart at once. Work that Fox cannot keep running may stop. After a day, the same line also shows at the bottom of the sidebar.
+When you choose to install a downloaded update, Fox waits for work that a restart would interrupt. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [keeps running or opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to restart at once. Work that Fox cannot keep running may stop. The sidebar shows the countdown and the work Fox is waiting for.
 
 A machine that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
 

@@ -1462,7 +1462,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "automatic-updates",
-    title: msg("Automatic updates"),
+    title: msg("Install updates automatically"),
     to: "/settings/about",
     searchTerms: [msg("auto update check download new version")],
     desktopOnly: true,
