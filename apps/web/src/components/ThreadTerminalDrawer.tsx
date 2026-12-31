@@ -2091,6 +2091,28 @@ function TerminalSessionViewport({
         tabIndex={-1}
         className="relative min-h-0 flex-1 overflow-hidden bg-(--terminal-background)"
       />
+      {sharing?.lastInputDevice ||
+      sharing?.followingSize ||
+      (sizedElsewhere && canTakeOverSize && canOperateTerminal) ? (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t bg-card px-2 py-1">
+          {sharing?.lastInputDevice || sharing?.followingSize ? (
+            <span
+              role="status"
+              className="flex min-w-0 flex-wrap items-center gap-x-2 text-xs text-muted-foreground"
+            >
+              {sharing.lastInputDevice ? (
+                <span className="truncate">
+                  {gt`Last input from ${{ device: sharing.lastInputDevice }}`}
+                </span>
+              ) : null}
+              {sharing.followingSize ? <span>{gt`Following another device’s size`}</span> : null}
+            </span>
+          ) : null}
+          {(sizedElsewhere || sharing?.followingSize) && canTakeOverSize && canOperateTerminal ? (
+            <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
+          ) : null}
+        </div>
+      ) : null}
       {startFailed && canOperateTerminal ? (
         <div className="flex shrink-0 border-t px-2 py-1">
           <Button size="xs" variant="ghost" disabled={isOpening} onClick={() => void tryAgain()}>
@@ -2171,32 +2193,6 @@ function TerminalSessionViewport({
         >
           {gt`Copy mode`}
         </span>
-      ) : null}
-      {!copyMode &&
-      !find.open &&
-      (sharing?.lastInputDevice ||
-        sharing?.followingSize ||
-        (sizedElsewhere && canTakeOverSize && canOperateTerminal)) ? (
-        <div className="absolute end-2 top-1 z-10 flex max-w-[calc(100%-1rem)] items-center gap-1">
-          {sharing?.lastInputDevice || sharing?.followingSize ? (
-            <span
-              role="status"
-              className="flex min-w-0 items-center gap-2 rounded-sm bg-card px-1.5 text-xs"
-            >
-              {sharing.lastInputDevice ? (
-                <span className="truncate">
-                  {gt`Last input from ${{ device: sharing.lastInputDevice }}`}
-                </span>
-              ) : null}
-              {sharing.followingSize ? (
-                <span className="shrink-0">{gt`Following another device’s size`}</span>
-              ) : null}
-            </span>
-          ) : null}
-          {(sizedElsewhere || sharing?.followingSize) && canTakeOverSize && canOperateTerminal ? (
-            <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
-          ) : null}
-        </div>
       ) : null}
       {find.open ? (
         <FindBar
