@@ -3582,7 +3582,7 @@ export const layerVcsStatusAndWorkspaceWsRpc = VcsStatusAndWorkspaceWsRpcGroup.t
   }),
 );
 
-export const layerTerminalWsRpc = (handheld: boolean) =>
+export const layerTerminalWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
   TerminalWsRpcGroup.toLayer(
     Effect.gen(function* () {
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -3593,6 +3593,11 @@ export const layerTerminalWsRpc = (handheld: boolean) =>
       const terminalViewerPrefix = yield* random.uuidV4();
       const terminalViewerId = (metadata: { readonly client: { readonly id: number } }) =>
         `${terminalViewerPrefix}:${metadata.client.id}`;
+      const handheld =
+        currentSession.deviceType === "mobile" || currentSession.deviceType === "tablet";
+      const device = currentSession.deviceName
+        ? { id: currentSession.sessionId, name: currentSession.deviceName }
+        : undefined;
       const prepareTerminalLaunch = yield* makePrepareTerminalLaunch(
         threadManagement.getThreadShell,
       );
@@ -3610,7 +3615,7 @@ export const layerTerminalWsRpc = (handheld: boolean) =>
             prepareTerminalLaunch(input).pipe(
               Effect.map((launch) =>
                 terminalManager
-                  .attachOutputStream(launch.input, terminalViewerId(metadata), handheld)
+                  .attachOutputStream(launch.input, terminalViewerId(metadata), handheld, device)
                   .pipe(Stream.provideService(TerminalManager.TerminalCwdRecovery, launch.recover)),
               ),
             ),
@@ -3841,9 +3846,7 @@ const layerWsRpc = (
       clientAnalyticsProps,
     }).pipe(Layer.provide(Layer.effect(Swarms.PeerSwarmAdmission, Swarms.Swarms))),
     layerVcsStatusAndWorkspaceWsRpc,
-    layerTerminalWsRpc(
-      currentSession.deviceType === "mobile" || currentSession.deviceType === "tablet",
-    ),
+    layerTerminalWsRpc(currentSession),
     Layer.effectContext(
       Effect.gen(function* () {
         const currentSessionId = currentSession.sessionId;

@@ -929,6 +929,7 @@ function TerminalSessionViewport({
   // Attaching starts with the viewport, while the WASM surface is still loading;
   // the surface reads the session itself, so output chunks never re-render here.
   useAtomMount(terminalSessionAtom);
+  const sharing = useAtomValue(terminalSessionAtom, (session) => session.sharing);
   const readTerminalSession = useEffectEvent(() => appAtomRegistry.get(terminalSessionAtom));
   const [messageTarget, setMessageTarget] = useState(() =>
     readTerminalMessageDraftTarget(messageKey),
@@ -2171,9 +2172,30 @@ function TerminalSessionViewport({
           {gt`Copy mode`}
         </span>
       ) : null}
-      {sizedElsewhere && canTakeOverSize && canOperateTerminal && !copyMode && !find.open ? (
-        <div className="absolute end-2 top-1 z-10 opacity-0 group-focus-within/viewport:opacity-100 group-hover/viewport:opacity-100">
-          <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
+      {!copyMode &&
+      !find.open &&
+      (sharing?.lastInputDevice ||
+        sharing?.followingSize ||
+        (sizedElsewhere && canTakeOverSize && canOperateTerminal)) ? (
+        <div className="absolute end-2 top-1 z-10 flex max-w-[calc(100%-1rem)] items-center gap-1">
+          {sharing?.lastInputDevice || sharing?.followingSize ? (
+            <span
+              role="status"
+              className="flex min-w-0 items-center gap-2 rounded-sm bg-card px-1.5 text-xs"
+            >
+              {sharing.lastInputDevice ? (
+                <span className="truncate">
+                  {gt`Last input from ${{ device: sharing.lastInputDevice }}`}
+                </span>
+              ) : null}
+              {sharing.followingSize ? (
+                <span className="shrink-0">{gt`Following another device’s size`}</span>
+              ) : null}
+            </span>
+          ) : null}
+          {(sizedElsewhere || sharing?.followingSize) && canTakeOverSize && canOperateTerminal ? (
+            <Button size="xs" variant="outline" onClick={takeOverSize}>{gt`Use my size`}</Button>
+          ) : null}
         </div>
       ) : null}
       {find.open ? (

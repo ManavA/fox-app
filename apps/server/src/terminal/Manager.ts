@@ -75,6 +75,7 @@ import {
   type TerminalRenameInput,
   type TerminalCloseInput,
   type TerminalEvent,
+  type TerminalSharing,
   type TerminalMetadataStreamEvent,
   type TerminalInspectTabInput,
   type TerminalTabInfo,
@@ -82,6 +83,7 @@ import {
   type TerminalObserveInput,
   type TerminalColors,
   type TerminalResizeInput,
+  type TerminalSessionInput,
   type TerminalSessionSnapshot,
   type TerminalSessionStatus,
   type TerminalFinishedCommand,
@@ -337,6 +339,7 @@ export class TerminalManager extends Context.Service<
       registerCleanup?: (stop: () => void) => void,
       viewerId?: string,
       handheld?: boolean,
+      device?: TerminalViewerDevice,
     ) => Effect.Effect<() => void, TerminalError>;
 
     /**
@@ -347,6 +350,7 @@ export class TerminalManager extends Context.Service<
       input: TerminalAttachInput,
       viewerId: string,
       handheld?: boolean,
+      device?: TerminalViewerDevice,
     ) => Stream.Stream<TerminalAttachStreamEvent, TerminalError>;
 
     readonly observeStream: (
@@ -528,6 +532,7 @@ interface TerminalSessionState {
   eventSequence: number;
   inputCount: number;
   cols: number;
+  lastInputDevice?: TerminalViewerDevice;
   rows: number;
   process: PtyAdapter.PtyProcess | null;
   shell: string | null;
@@ -574,6 +579,11 @@ interface TerminalGrid {
 }
 
 /** One client connection attached to a terminal, possibly through several streams. */
+interface TerminalViewerDevice {
+  readonly id: string;
+  readonly name: string;
+}
+
 interface TerminalViewer {
   streams: number;
   colors?: TerminalColors;
@@ -581,6 +591,7 @@ interface TerminalViewer {
   readonly handheld: boolean;
   readonly pans: boolean;
   tookOver: boolean;
+  readonly device: TerminalViewerDevice | undefined;
   answersQueries: boolean;
   /** Output streams that overflowed and have not resumed; such a viewer misses queries. */
   behindStreams: number;
@@ -3219,6 +3230,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) => {
     let viewers = terminalViewers.get(sessionKey);
     if (!viewers) {
+    device: TerminalViewerDevice | undefined,
       viewers = new Map();
       terminalViewers.set(sessionKey, viewers);
     }
@@ -3236,6 +3248,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         tookOver: false,
         answersQueries: false,
         behindStreams: 0,
+        device,
       });
     }
   };
@@ -3266,22 +3279,50 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     return true;
   };
 
-  const sharedViewerGrid = (sessionKey: string): TerminalGrid | null => {
+  const sharedGridViewers = (sessionKey: string) => {
     const sized = [...(terminalViewers.get(sessionKey)?.values() ?? [])].filter(({ grid }) => grid);
     const panning = sized.filter(({ pans }) => pans);
     const decides =
       panning.find(({ tookOver }) => tookOver) ??
       panning.find(({ handheld }) => !handheld) ??
       panning[0];
-    return sized
-      .filter((viewer) => viewer === decides || !viewer.pans)
-      .reduce<TerminalGrid | null>(
-        (shared, { grid }) => ({
-          cols: Math.min(shared?.cols ?? Infinity, grid!.cols),
-          rows: Math.min(shared?.rows ?? Infinity, grid!.rows),
-        }),
-        null,
-      );
+    return { decides, limits: sized.filter((viewer) => viewer === decides || !viewer.pans) };
+  };
+
+  const sharedViewerGrid = (sessionKey: string): TerminalGrid | null =>
+    sharedGridViewers(sessionKey).limits.reduce<TerminalGrid | null>(
+      (shared, { grid }) => ({
+        cols: Math.min(shared?.cols ?? Infinity, grid!.cols),
+        rows: Math.min(shared?.rows ?? Infinity, grid!.rows),
+      }),
+      null,
+    );
+
+  const terminalSharing = (
+    sessionKey: string,
+    viewerId: string,
+    lastInputDevice: TerminalViewerDevice | undefined,
+  ): TerminalSharing | null => {
+    const viewers = terminalViewers.get(sessionKey);
+    const viewer = viewers?.get(viewerId);
+    const device = viewer?.device;
+    if (!viewers || !viewer || !device) return null;
+    const others = [...viewers.values()].filter(
+      (other) => other.device && other.device.id !== device.id,
+    );
+    if (others.length === 0) return null;
+    const { decides, limits } = sharedGridViewers(sessionKey);
+    return {
+      lastInputDevice: lastInputDevice?.name ?? null,
+      followingSize:
+        (viewer.pans && decides !== undefined && others.includes(decides)) ||
+        (viewer.grid !== null &&
+          limits.some(
+            (other) =>
+              others.includes(other) &&
+              (other.grid!.cols < viewer.grid!.cols || other.grid!.rows < viewer.grid!.rows),
+          )),
+    };
   };
 
   /** Attached viewers own the size; a caller's own size only applies when none has reported one. */
@@ -3355,7 +3396,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
 
   const applySharedGrid = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
     const session = yield* getSession(threadId, terminalId);
-    if (Option.isNone(session)) return;
+    if (Option.isNone(session)) return false;
     const process = session.value.process;
     const shared = sharedViewerGrid(toSessionKey(threadId, terminalId));
     if (
@@ -3364,12 +3405,13 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       !shared ||
       (shared.cols === session.value.cols && shared.rows === session.value.rows)
     ) {
-      return;
+      return false;
     }
     yield* resizeSession(session.value, process, shared.cols, shared.rows);
   });
 
   const clearKillFiber = Effect.fn("terminal.clearKillFiber")(function* (
+    return true;
     process: PtyAdapter.PtyProcess | null,
   ) {
     if (!process) return;
@@ -4268,6 +4310,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const requireSession = Effect.fn("terminal.requireSession")(function* (
     threadId: string,
     terminalId: string,
+  const notifySharing = Effect.fnUntraced(function* (threadId: string, terminalId: string) {
+    const listeners = sessionEventListeners.get(toSessionKey(threadId, terminalId));
+    if (!listeners?.size) return;
+    const session = Option.getOrUndefined(yield* getSession(threadId, terminalId));
+    if (!session) return;
+    const event: TerminalEvent = {
+      type: "activity",
+      threadId,
+      terminalId,
+      hasRunningSubprocess: hasForegroundWork(session),
+      label: terminalWireLabel(session),
+    };
+    for (const listener of listeners) {
+      yield* listener(event).pipe(Effect.ignoreCause({ log: true }));
+    }
+  });
+
   ): Effect.fn.Return<TerminalSessionState, TerminalSessionLookupError> {
     return yield* Effect.flatMap(getSession(threadId, terminalId), (session) =>
       Effect.fromOption(session, () => new TerminalSessionLookupError({ threadId, terminalId })),
@@ -6306,13 +6365,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     handheld: boolean,
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
-    retainViewer(sessionKey, viewer, grid, handheld, input.pansSharedGrid === true);
+    retainViewer(sessionKey, viewer, grid, handheld, input.pansSharedGrid === true, device);
+    device: TerminalViewerDevice | undefined,
     let retained = true;
     return () => {
       if (!retained) return;
       retained = false;
       if (releaseViewer(sessionKey, viewer)) {
-        runFork(withThreadLock(input.threadId, applySharedGrid(input.threadId, input.terminalId)));
+        runFork(
+          withThreadLock(
+            input.threadId,
+            applySharedGrid(input.threadId, input.terminalId).pipe(
+              Effect.flatMap((resized) =>
+                device && !resized ? notifySharing(input.threadId, input.terminalId) : Effect.void,
+              ),
+            ),
+          ),
+        );
       }
     };
   };
@@ -6320,12 +6389,33 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   const attachStream: TerminalManager["Service"]["attachStream"] = (
     input,
     listener,
+  const withSharing =
+    (
+      input: TerminalObserveInput,
+      viewerId: string,
+      listener: (event: TerminalAttachStreamEvent) => Effect.Effect<void>,
+    ) =>
+    (event: TerminalAttachStreamEvent) =>
+      event.type === "snapshot" || event.type === "activity"
+        ? Effect.flatMap(getSession(input.threadId, input.terminalId), (session) =>
+            listener({
+              ...event,
+              sharing: terminalSharing(
+                toSessionKey(input.threadId, input.terminalId),
+                viewerId,
+                Option.getOrUndefined(session)?.lastInputDevice,
+              ),
+            }),
+          )
+        : listener(event);
+
     registerCleanup,
     viewerId,
     handheld = false,
   ) => {
     const viewer = viewerId ?? `stream:${++anonymousViewerCount}`;
     let detach = () => {};
+    device,
     const initial = Effect.suspend(() => {
       detach = retainViewerOnce(
         input,
@@ -6335,12 +6425,15 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           : null,
         handheld,
       );
-      return Effect.andThen(showColors(input, viewer), openOrAttachForStream(input));
     });
+        device,
+      );
+      return Effect.andThen(showColors(input, viewer), openOrAttachForStream(input)).pipe(
+        Effect.tap(() => (device ? notifySharing(input.threadId, input.terminalId) : Effect.void)),
     return streamSession(
       input,
       initial,
-      listener,
+      device ? withSharing(input, viewer, listener) : listener,
       registerCleanup &&
         ((stop) =>
           registerCleanup(() => {
@@ -6403,6 +6496,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
   ) => {
     const sessionKey = toSessionKey(input.threadId, input.terminalId);
     let behind = false;
+    device,
     let ended = false;
     const setBehind = (value: boolean) => {
       if (ended || behind === value) return;
@@ -6456,7 +6550,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
     };
     return Stream.unwrap(
       Effect.acquireRelease(
-        Effect.sync(() => retainViewerOnce(input, viewerId, null, handheld)),
+        Effect.sync(() => retainViewerOnce(input, viewerId, null, handheld, device)),
         (release) =>
           Effect.sync(() => {
             setBehind(false);
@@ -6467,11 +6561,23 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         Effect.as(
           terminalOutputStream<TerminalAttachStreamEvent, TerminalError>(
             (listener, registerCleanup) =>
-              attachStream(input, listener, stopsBehind(registerCleanup), viewerId, handheld),
+              attachStream(
+                input,
+                listener,
+                stopsBehind(registerCleanup),
+                viewerId,
+                handheld,
+                device,
+              ),
             (listener, registerCleanup) =>
               Effect.suspend(() => {
                 setBehind(false);
-                return resyncSession(input, listener, stopsBehind(registerCleanup), delivered);
+                return resyncSession(
+                  input,
+                  device ? withSharing(input, viewerId, listener) : listener,
+                  stopsBehind(registerCleanup),
+                  delivered,
+                );
               }),
           ).pipe(
             Stream.map((event) => {
@@ -6651,7 +6757,24 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
           if (viewerId === undefined) session.omittedQueries = [];
         },
         catch: writeError,
-      });
+      }).pipe(
+        Effect.tap(() => {
+          if (input.reply || binary || data.length === 0 || viewerId === undefined)
+            return Effect.void;
+          const viewers = terminalViewers.get(sessionKey);
+          const viewer = viewers?.get(viewerId);
+          const device = viewer?.device;
+          if (
+            !viewers ||
+            !device ||
+            (session.lastInputDevice?.id === device.id &&
+              session.lastInputDevice.name === device.name)
+          )
+            return Effect.void;
+          session.lastInputDevice = device;
+          return viewers.size > 1 ? notifySharing(threadId, terminalId) : Effect.void;
+        }),
+      );
     if (
       phase &&
       (viewerId === undefined || input.binary || input.reply || (bracketed && input.plainWrite))
@@ -6861,9 +6984,14 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
       viewer.grid = { cols: input.cols, rows: input.rows };
       if (input.takeOver) {
         for (const other of terminalViewers.get(sessionKey)!.values()) other.tookOver = false;
+      const changed = viewer.grid?.cols !== input.cols || viewer.grid.rows !== input.rows;
         viewer.tookOver = true;
       }
-      return yield* applySharedGrid(input.threadId, input.terminalId);
+      const resized = yield* applySharedGrid(input.threadId, input.terminalId);
+      if (viewer.device && !resized && (input.takeOver || changed)) {
+        yield* notifySharing(input.threadId, input.terminalId);
+      }
+      return;
     }
     // A caller that is not attached cannot override the viewers that are.
     if (sharedViewerGrid(sessionKey)) return;

@@ -121,8 +121,8 @@ private constructor(
     terminalView.dismissKeyboard()
   }
 
-  override fun setOnInput(listener: Callback<(data: String) -> Unit>?) {
-    terminalView.onInput = listener?.let { cb -> { data -> cb.callAndForget(data) } }
+  override fun setOnInput(listener: Callback<(data: String, reply: Boolean) -> Unit>?) {
+    terminalView.onInput = listener?.let { cb -> { data, reply -> cb.callAndForget(data, reply) } }
   }
 
   override fun setOnPaste(listener: Callback<(text: String) -> Unit>?) {

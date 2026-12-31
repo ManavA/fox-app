@@ -800,6 +800,7 @@ function ThreadTerminal(props: {
   const writeInput = async (
     data: string,
     plainWrite?: TerminalWriteInput["plainWrite"],
+    reply = false,
   ): Promise<boolean> => {
     if (
       !isRunning ||
@@ -815,6 +816,7 @@ function ThreadTerminal(props: {
         terminalId,
         data,
         ...(plainWrite ? { plainWrite } : {}),
+        ...(reply ? { reply } : {}),
       },
     });
     return result._tag === "Success";
@@ -884,11 +886,12 @@ function ThreadTerminal(props: {
     void pasteSession.write(resolved.data, writeInput);
   };
 
-  const handleInput = (data: string) => {
-    if (data.length === 0) {
+  const handleInput = (data: string, reply?: boolean) => {
+    if (data.length === 0) return;
+    if (reply) {
+      void writeInput(data, undefined, true);
       return;
     }
-
     writeModifiedInput(data);
   };
 
@@ -1242,6 +1245,23 @@ function ThreadTerminal(props: {
                     backgroundColor: terminalTheme.background,
                   }}
                 />
+                {terminal.sharing?.lastInputDevice || terminal.sharing?.followingSize ? (
+                  <View
+                    accessibilityLiveRegion="polite"
+                    className="flex-row flex-wrap gap-x-2 bg-card px-2 py-1"
+                  >
+                    {terminal.sharing.lastInputDevice ? (
+                      <Text numberOfLines={1} className="shrink text-xs text-foreground-muted">
+                        {gt`Last input from ${{ device: terminal.sharing.lastInputDevice }}`}
+                      </Text>
+                    ) : null}
+                    {terminal.sharing.followingSize ? (
+                      <Text className="text-xs text-foreground-muted">
+                        {gt`Following another device’s size`}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : null}
                 <TerminalSurface
                   ref={surfaceRef}
                   autoFocus={canOperateTerminal && terminalAutoFocus}

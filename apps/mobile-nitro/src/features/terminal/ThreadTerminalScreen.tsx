@@ -532,11 +532,18 @@ function ThreadTerminal(props: {
   const writeInput = async (
     data: string,
     plainWrite?: TerminalWriteInput["plainWrite"],
+    reply = false,
   ): Promise<boolean> => {
     if (!isRunning || !readEnvironmentScope(environmentId, AuthTerminalOperateScope)) return false;
     const result = await runAtomCommand(appAtomRegistry, terminalEnvironment.write, {
       environmentId,
-      input: { threadId, terminalId, data, ...(plainWrite ? { plainWrite } : {}) },
+      input: {
+        threadId,
+        terminalId,
+        data,
+        ...(plainWrite ? { plainWrite } : {}),
+        ...(reply ? { reply } : {}),
+      },
     });
     return result._tag === "Success";
   };
@@ -947,8 +954,13 @@ function ThreadTerminal(props: {
         focusRequest={isRunning && canOperate ? keyboardFocusRequest : 0}
         captureRequest={captureRequest}
         accessory={accessory}
-        onInput={(data) => {
-          if (isRunning && canOperate && data.length > 0) writeModifiedInput(data);
+        onInput={(data, reply) => {
+          if (!isRunning || !canOperate || data.length === 0) return;
+          if (reply) {
+            void writeInput(data, undefined, true);
+            return;
+          }
+          writeModifiedInput(data);
         }}
         onPaste={(text) => {
           if (!isRunning || !canOperate) return;
@@ -1035,6 +1047,20 @@ function ThreadTerminal(props: {
           </Text>
           <Button compact label={m(msg("Run again"))} onPress={() => answerInterrupted("run")} />
           <Button compact label={m(msg("Dismiss"))} onPress={() => answerInterrupted("dismiss")} />
+        </View>
+      ) : null}
+      {showsSurface && (terminal.sharing?.lastInputDevice || terminal.sharing?.followingSize) ? (
+        <View layout={{ paddingHorizontal: 8, paddingVertical: 4 }}>
+          {terminal.sharing.lastInputDevice ? (
+            <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+              {m(msg`Last input from ${{ device: terminal.sharing.lastInputDevice }}`)}
+            </Text>
+          ) : null}
+          {terminal.sharing.followingSize ? (
+            <Text fontSize={12} color={theme.muted} numberOfLines={1}>
+              {m(msg("Following another device’s size"))}
+            </Text>
+          ) : null}
         </View>
       ) : null}
       {content}

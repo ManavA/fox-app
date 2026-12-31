@@ -150,6 +150,7 @@ export interface AuthenticatedSession {
   readonly origin?: OrchestrationV2LinkOrigin;
   readonly expiresAt?: DateTime.DateTime;
   readonly deviceType?: AuthClientMetadata["deviceType"];
+  readonly deviceName?: string;
 }
 
 /** Desktop, a paired phone or browser, and the hosted app. A token from the command line is none. */
@@ -1013,6 +1014,7 @@ export const make = Effect.gen(function* () {
           subject: session.subject,
           method: session.method,
           deviceType: session.client.deviceType,
+          deviceName: clientSessionLabel(session.client).trim().slice(0, 128),
           scopes: scopesInUse(session),
           ...(session.proofKeyThumbprint ? { proofKeyThumbprint: session.proofKeyThumbprint } : {}),
           ...(session.pairedSessionId ? { pairedSessionId: session.pairedSessionId } : {}),
@@ -1860,6 +1862,7 @@ export const make = Effect.gen(function* () {
             subject: session.subject,
             method: session.method,
             deviceType: session.client.deviceType,
+            deviceName: clientSessionLabel(session.client).trim().slice(0, 128),
             scopes: scopesInUse(session),
             ...(session.proofKeyThumbprint
               ? { proofKeyThumbprint: session.proofKeyThumbprint }

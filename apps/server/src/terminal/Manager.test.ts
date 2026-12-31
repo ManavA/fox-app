@@ -966,6 +966,70 @@ it.layer(
     }),
   );
 
+  it.effect("reports the last typing device and size following to each viewer", () =>
+    Effect.gen(function* () {
+      const { manager } = yield* createManager();
+      const states = new Map<string, unknown>();
+      const detached = yield* Deferred.make<void>();
+      let detaching = false;
+      const attach = (id: string, name: string, deviceId = id) =>
+        manager
+          .attachStream(
+            { ...openInput({ cols: 80, rows: 24 }), pansSharedGrid: true },
+            (event) =>
+              Effect.gen(function* () {
+                if (!("sharing" in event)) return;
+                states.set(id, event.sharing);
+                if (detaching && id === "a" && event.sharing === null) {
+                  yield* Deferred.succeed(detached, undefined);
+                }
+              }),
+            undefined,
+            id,
+            false,
+            { id: deviceId, name },
+          )
+          .pipe(Effect.tap((stop) => Effect.addFinalizer(() => Effect.sync(stop))));
+      const terminal = { threadId: "thread-1", terminalId: DEFAULT_TERMINAL_ID };
+      yield* attach("a", "Work laptop");
+      const stop = yield* attach("b", "Travel tablet");
+
+      expect(states.get("b")).toEqual({ lastInputDevice: null, followingSize: true });
+
+      yield* manager.write({ ...terminal, data: "x" }, "a");
+      expect(states.get("b")).toEqual({
+        lastInputDevice: "Work laptop",
+        followingSize: true,
+      });
+      yield* manager.write({ ...terminal, data: "\x1b[?12;2$y", reply: true }, "b");
+      expect(states.get("a")).toEqual({
+        lastInputDevice: "Work laptop",
+        followingSize: false,
+      });
+
+      yield* manager.resize({ ...terminal, cols: 80, rows: 24, takeOver: true }, "b");
+      expect(states.get("a")).toEqual({
+        lastInputDevice: "Work laptop",
+        followingSize: true,
+      });
+      yield* manager.write({ ...terminal, data: "y" }, "b");
+      expect(states.get("a")).toEqual({
+        lastInputDevice: "Travel tablet",
+        followingSize: true,
+      });
+
+      detaching = true;
+      stop();
+      yield* Deferred.await(detached);
+      expect(states.get("a")).toBeNull();
+      yield* attach("b-reconnected", "Travel tablet", "b");
+      expect(states.get("b-reconnected")).toEqual({
+        lastInputDevice: "Travel tablet",
+        followingSize: true,
+      });
+    }),
+  );
+
   // Every attached renderer answers the same query; a second DECRQM answer breaks Vim's input.
   it.effect("lets one attached viewer answer terminal queries on a shared PTY", () =>
     Effect.gen(function* () {
