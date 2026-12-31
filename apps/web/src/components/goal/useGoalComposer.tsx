@@ -35,7 +35,7 @@ export function useGoalComposer({
   readonly available: boolean;
   readonly prompt: string;
   readonly onPromptChange: (prompt: string) => void;
-  readonly onSend: (goal: GoalSettings) => Promise<void>;
+  readonly onSend: (goal: GoalSettings, onStarted: () => void) => Promise<void>;
 }) {
   const m = useMessages();
   const [openFor, setOpenFor] = useState<ThreadId | null>(null);
@@ -117,10 +117,11 @@ export function useGoalComposer({
             retry: proposal.refresh,
           }}
           onClose={() => setOpenFor(null)}
-          onSubmit={(settings) => {
-            setOpenFor(null);
-            void onSend(settings);
-          }}
+          onSubmit={(settings) =>
+            void onSend(settings, () =>
+              setOpenFor((current) => (current === threadId ? null : current)),
+            )
+          }
         />
       </Suspense>
     ) : null,

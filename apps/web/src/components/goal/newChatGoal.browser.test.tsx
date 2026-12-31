@@ -86,3 +86,49 @@ it("a goal typed in a new chat starts once that chat exists", async () => {
     ]),
   );
 });
+
+const answerProposal = () =>
+  answerRpc(WS_METHODS.goalPropose, () =>
+    Effect.succeed({ checks: [{ check: { type: "command", command: "npm test" }, kind: "test" }] }),
+  );
+const check = page.getByRole("textbox", { name: "Command of check 1" });
+const typeMessage = async (text: string) => {
+  await page.getByTestId("composer-editor").click();
+  await cdp().send("Input.insertText", { text });
+  await userEvent.keyboard("{Enter}");
+};
+
+it("keeps the goal and its checks when the message is not sent", async () => {
+  using _environment = installFakeEnvironment([], {
+    acceptCommands: true,
+    goals: true,
+    settings: { defaultThreadEnvMode: "local" },
+  });
+  const thread = threadWithHistory("refused-goal", 0);
+  const launched = vi.fn();
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, () =>
+    Effect.suspend(() => {
+      launched();
+      return Effect.die("The folder is gone");
+    }),
+  );
+  using _propose = answerProposal();
+  const draftId = DraftId.make("draft-refused-goal");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: thread.id,
+      envMode: "local",
+      workspaceExplicit: true,
+    });
+  await using _app = await openApp(`/draft/${draftId}`);
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await typeMessage("/goal The harbour list loads");
+  await check.fill("npm test harbour");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await vi.waitFor(() => expect(launched).toHaveBeenCalled());
+  await expect
+    .element(page.getByRole("textbox", { name: "Goal", exact: true }))
+    .toHaveValue("The harbour list loads");
+  await expect.element(check).toHaveValue("npm test harbour");
+});

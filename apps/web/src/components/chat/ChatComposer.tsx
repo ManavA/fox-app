@@ -668,7 +668,7 @@ export interface ChatComposerProps {
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onRaceSend: (agents: RaceStart["agents"], onStarted: () => void) => Promise<void>;
-  onGoalSend: (goal: GoalSettings) => Promise<void>;
+  onGoalSend: (goal: GoalSettings, onStarted: () => void) => Promise<void>;
   onSteerNextQueuedMessage: () => boolean;
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
