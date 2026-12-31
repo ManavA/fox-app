@@ -92,7 +92,7 @@ import Testing
         box.type("")
         let choice = box.chat.draft.selection
         box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4").setting("serviceTier", to: .choice("fast"))
-        box.show()
+        box.chat.refresh()
         try shot("fast")
         box.chat.draft.selection = choice
         await pause()

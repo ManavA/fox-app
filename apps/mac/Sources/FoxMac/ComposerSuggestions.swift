@@ -400,6 +400,19 @@ extension Conversation {
   }
 }
 
+/// Puts the words of a chip on the line of the text around it.
+private final class ChipCell: NSTextAttachmentCell {
+  private let drop: CGFloat
+
+  init(_ icon: NSImage, font: NSFont) {
+    drop = 2 + abs(font.descender)
+    super.init(imageCell: icon)
+  }
+  required init(coder: NSCoder) { fatalError() }
+
+  override func cellBaselineOffset() -> NSPoint { NSPoint(x: 0, y: -ceil(drop)) }
+}
+
 @MainActor
 private final class FileMention: NSTextAttachment {
   let reference: String
@@ -408,7 +421,7 @@ private final class FileMention: NSTextAttachment {
     self.reference = reference
     let icon = Self.chip((path as NSString).lastPathComponent, style: style)
     super.init(data: nil, ofType: nil)
-    attachmentCell = NSTextAttachmentCell(imageCell: icon)
+    attachmentCell = ChipCell(icon, font: style.font(-2, .medium))
     bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
   }
 
@@ -419,7 +432,7 @@ private final class FileMention: NSTextAttachment {
     let size = NSSize(width: ceil(title.size().width) + 16, height: ceil(title.size().height) + 4)
     let icon = NSImage(size: size, flipped: false) { bounds in
       style.raised.setFill()
-      let chip = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 5, yRadius: 5)
+      let chip = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: style.corner(5), yRadius: style.corner(5))
       chip.fill()
       style.line.setStroke()
       chip.stroke()
@@ -441,7 +454,7 @@ private final class TeamMention: NSTextAttachment {
     self.address = address
     super.init(data: nil, ofType: nil)
     let icon = FileMention.chip(address.title, style: style)
-    attachmentCell = NSTextAttachmentCell(imageCell: icon)
+    attachmentCell = ChipCell(icon, font: style.font(-2, .medium))
     bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
   }
   required init?(coder: NSCoder) { return nil }

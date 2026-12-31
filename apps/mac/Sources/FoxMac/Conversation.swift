@@ -845,7 +845,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         ?? NativeStrings.text("Not connected. Your message waits here.")
     }
     let suggested = shownNextPrompt
-    if let suggested { hint.stringValue = suggested.split(whereSeparator: \.isNewline).joined(separator: " ") }
+    if let suggested { hint.stringValue = suggested.split(whereSeparator: \.isNewline).joined(separator: " ") + "  \u{21E5}" }
     hint.lineBreakMode = .byTruncatingTail
     editor.setAccessibilityHelp(suggested.map { said("Suggested: %1$@. Press Tab to use it.", $0) })
     if escapeArmed { hint.stringValue = NativeStrings.text("Esc again to stop") }

@@ -484,7 +484,7 @@ extension Conversation {
         button.font = s.font(-2)
         button.contentTintColor = s.text
         button.imageHugsTitle = true
-        width = min(220, ceil(button.intrinsicContentSize.width) + 44)
+        width = min(file.pastedLines == nil ? 220 : 280, ceil(button.intrinsicContentSize.width) + 44)
         let height: CGFloat = inline ? 22 : 32
         let y: CGFloat = inline ? 0 : 14
         let chip = Surface()

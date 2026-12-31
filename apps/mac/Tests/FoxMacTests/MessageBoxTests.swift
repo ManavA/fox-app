@@ -583,17 +583,17 @@ import Testing
         context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
     }
     box.chat.offer(.init(runId: "older", text: "Old words"))
-    #expect(box.chat.hint.stringValue != "Old words")
+    #expect(box.chat.hint.stringValue.hasPrefix("Ask anything"))
     box.chat.offer(.init(runId: run, text: "Add a test"))
-    #expect(box.chat.hint.stringValue == "Add a test")
+    #expect(box.chat.hint.stringValue == "Add a test  \u{21E5}")
     #expect(box.chat.handleEditorKey(try key(48)))
     #expect(box.chat.draft.text == "Add a test")
     box.type("")
-    #expect(box.chat.hint.stringValue != "Add a test")
+    #expect(box.chat.hint.stringValue.hasPrefix("Ask anything"))
     box.chat.offer(.init(runId: run, text: "Add a test"))
     box.type("N")
     box.type("")
-    #expect(box.chat.hint.stringValue != "Add a test")
+    #expect(box.chat.hint.stringValue.hasPrefix("Ask anything"))
   }
 
   @Test func oneTextReachesTheWholeGroup() async throws {
