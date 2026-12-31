@@ -104,8 +104,8 @@ test(
         await expect(workspace).toHaveAttribute("aria-label", /^Folder: /);
       } else {
         await workspace.tap();
-        await screen.getByRole("option", "New folder copy", { exact: true }).tap();
-        await expect(workspace).toContainText("New folder copy");
+        await screen.getByRole("menuitemradio", "New folder copy", { exact: true }).tap();
+        await expect(workspace).toHaveAttribute("aria-label", "Folder: New folder copy");
       }
       if ((await browser.evaluate(() => location.pathname)) !== draftPath) {
         throw new Error("The project picker opened a different draft.");
@@ -119,16 +119,16 @@ test(
       await app.screenshot(`draft-after-held-${branch}-checkout`);
       if (roundTrip) {
         await workspace.tap();
-        await screen.getByRole("option", "New folder copy", { exact: true }).tap();
+        await screen.getByRole("menuitemradio", "New folder copy", { exact: true }).tap();
         await expect(branchPicker).toHaveAttribute(
           "aria-label",
           /^Branch: (Select ref|(From )?main\b)/,
         );
         await runPromise(run("git", ["switch", "main"], { cwd: project }));
         await workspace.tap();
-        await screen.getByRole("option", "Project folder", { exact: true }).tap();
+        await screen.getByRole("menuitemradio", "Project folder", { exact: true }).tap();
       } else {
-        await expect(workspace).toContainText("New folder copy");
+        await expect(workspace).toHaveAttribute("aria-label", "Folder: New folder copy");
       }
     }
   },
