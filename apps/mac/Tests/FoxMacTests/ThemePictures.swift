@@ -1853,9 +1853,9 @@ extension ThemePictures {
     #endif
     let fixture = FixtureServer()
     let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map",
-      icon: .init(kind: "monogram", name: nil, color: "fuchsia", emoji: nil, text: "TM"))
+      projectIcon: .object(["kind": .string("monogram"), "color": .string("fuchsia"), "text": .string("TM")]))
     let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes",
-      icon: .init(kind: "monogram", name: nil, color: "pink", emoji: nil, text: "FN"))
+      projectIcon: .object(["kind": .string("monogram"), "color": .string("pink"), "text": .string("FN")]))
     let start = Date.now.addingTimeInterval(-14_400)
     let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
       status: .idle, updatedAt: start, model: FoxModel(instanceId: "codex", model: "gpt-5.4"),
@@ -2144,9 +2144,9 @@ extension ThemePictures {
       let edition = "direct"
     #endif
     let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map",
-      icon: .init(kind: "monogram", name: nil, color: "fuchsia", emoji: nil, text: "TM"))
+      projectIcon: .object(["kind": .string("monogram"), "color": .string("fuchsia"), "text": .string("TM")]))
     let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes",
-      icon: .init(kind: "monogram", name: nil, color: "pink", emoji: nil, text: "FN"))
+      projectIcon: .object(["kind": .string("monogram"), "color": .string("pink"), "text": .string("FN")]))
     let providers = try JSONDecoder().decode([FoxKit.Provider].self, from: Data("""
       [
         {"instanceId":"codex","driver":"codex","displayName":"Codex","status":"ready","models":[

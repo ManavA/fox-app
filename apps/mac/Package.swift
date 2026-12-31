@@ -19,7 +19,7 @@ let package = Package(
     .target(name: "TestShell", path: "Tests/TestShell"),
     .testTarget(name: "FoxTermTests", dependencies: ["FoxTerm", "TestShell"]),
     .executableTarget(name: "FoxMac", dependencies: ["FoxKit", "FoxTerm"],
-      resources: [.copy("Localization/Localizable.xcstrings")]),
+      resources: [.copy("Localization/Localizable.xcstrings"), .copy("ProjectArtwork")]),
     .executableTarget(name: "fox-kit-probe", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxKitTests", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxMacTests", dependencies: ["FoxMac", "FoxKit", "FoxTerm", "TestShell"], exclude: ["setup-server.mjs"]),

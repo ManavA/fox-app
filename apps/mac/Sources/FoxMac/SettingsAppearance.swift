@@ -365,6 +365,8 @@ extension Settings {
     create.imagePosition = .imageLeading
     add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
     add.imagePosition = .imageLeading
+    create.settingsImageInsets = true
+    add.settingsImageInsets = true
     themeSearch.placeholderString = "Search themes"
     themeSearch.setAccessibilityLabel("Search themes")
     themeSearch.stringValue = themeQuery
@@ -1023,7 +1025,9 @@ private final class AppearanceThemeToolbar: Surface {
       trailing -= 8
     }
     put(segment, right - 126, 36, 126, 28)
-    put(useFor, right - 179, 36, 50, 26)
+    let labelWidth = ceil(useFor.intrinsicContentSize.width)
+    let labelHeight = ceil(useFor.intrinsicContentSize.height)
+    put(useFor, right - 132 - labelWidth, 36 + (28 - labelHeight) / 2, labelWidth, labelHeight)
     put(search, 8, 36, min(192, max(100, right - 195)), 28)
   }
 

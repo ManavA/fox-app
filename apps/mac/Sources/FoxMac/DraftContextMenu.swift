@@ -318,6 +318,7 @@ extension Conversation {
 
   func setDraftStartFromRemote(_ enabled: Bool) {
     guard draft.newChat?.worktree == true, draft.newChat?.worktreePath == nil else { return }
+    draft.worktreeManuallyChosen = true
     draft.newChat?.startFromOrigin = enabled
     refresh()
   }
@@ -409,6 +410,7 @@ extension Conversation {
       do {
         let result = try await change()
         guard draft.newChat?.projectID == project else { return }
+        draft.worktreeManuallyChosen = true
         draft.newChat?.branch = result.worktree == nil ? nil : result.branch
         draft.newChat?.worktreePath = result.worktree
         draft.newChat?.worktree = result.worktree != nil
@@ -423,6 +425,7 @@ extension Conversation {
   }
 
   func selectCurrentDraftCheckout() {
+    draft.worktreeManuallyChosen = true
     draft.newChat?.pick(nil)
     refresh()
   }

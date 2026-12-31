@@ -131,14 +131,19 @@ struct WireAction: Codable, Sendable {
 struct WireProject: Codable, Sendable {
   let id: String
   let title: String
+  let hasCustomTitle: Bool?
   let workspaceRoot: String
   let createdAt: String?
   let updatedAt: String?
   let pinnedAt: String?
   let repositoryIdentity: WireRepositoryIdentity?
-  let scripts: [ComposerProjectScript]?
-  let projectIcon: NamedChatGroup.Icon?
+  let archivedAt: String?
+  let projectIcon: JSONValue?
+  let faviconPath: String?
   let defaultModelSelection: FoxModel?
+  let defaultThreadEnvMode: String?
+  let scripts: [JSONValue]?
+  let trackedFolders: [JSONValue]?
 }
 
 struct WireLineage: Codable, Sendable {

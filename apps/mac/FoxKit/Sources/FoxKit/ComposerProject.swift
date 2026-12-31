@@ -184,15 +184,16 @@ package struct ComposerProjectTools: Decodable, Sendable {
   package let settings: Settings?
 
   package func scripts(_ project: Project) -> [ComposerProjectScript] {
+    let projectScripts = project.scripts?.compactMap { $0.decode(ComposerProjectScript.self) } ?? []
     if let settings {
       if let scripts = settings.projectSettingsOverrides?[project.id]?.defaultProjectScripts { return scripts }
       let fallback = settings.defaultProjectScripts ?? []
       if settings.projectSettingsFolded == true { return fallback }
       if let entry = settings.projectScriptOverrides?[project.id] { return entry ?? fallback }
-      if let scripts = project.scripts, !scripts.isEmpty { return scripts }
+      if !projectScripts.isEmpty { return projectScripts }
       return fallback
     }
-    return project.scripts ?? []
+    return projectScripts
   }
 }
 

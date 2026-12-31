@@ -374,14 +374,30 @@ extension WireProject {
     Project(id: id, name: title, path: workspaceRoot, createdAt: createdAt.map(date), updatedAt: updatedAt.map(date),
       pinnedAt: pinnedAt.map(date),
       repositoryKey: repositoryIdentity?.origin?.canonicalKey ?? repositoryIdentity?.canonicalKey,
-      scripts: scripts, icon: projectIcon, defaultModelSelection: defaultModelSelection)
+      repositoryRootPath: repositoryIdentity?.rootPath,
+      repositoryDisplayName: repositoryIdentity?.groupDisplayName,
+      repositoryName: repositoryIdentity?.name, hasCustomTitle: hasCustomTitle,
+      archivedAt: archivedAt.map(date), projectIcon: projectIcon, faviconPath: faviconPath,
+      defaultModelSelection: defaultModelSelection, defaultThreadEnvMode: defaultThreadEnvMode,
+      scripts: scripts, trackedFolders: trackedFolders)
   }
 }
 
 struct WireRepositoryIdentity: Codable, Sendable {
-  struct Origin: Codable, Sendable { let canonicalKey: String }
+  struct Origin: Codable, Sendable {
+    let canonicalKey: String
+    let displayName: String?
+  }
   let canonicalKey: String
   let origin: Origin?
+  let rootPath: String?
+  let displayName: String?
+  let name: String?
+
+  var groupDisplayName: String? {
+    if let origin { return origin.displayName ?? origin.canonicalKey }
+    return displayName
+  }
 }
 
 struct Cursor {
@@ -475,6 +491,7 @@ struct ShellProjection {
       default: return false
       }
     }
+    state.snapshotSequence = cursor.sequence
     var children: [String: [String]] = [:]
     for row in state.chats { if let p = row.parentID { children[p, default: []].append(row.id) } }
     state.groups = state.chats.compactMap { row in

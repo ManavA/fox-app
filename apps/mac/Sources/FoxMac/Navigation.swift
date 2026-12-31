@@ -136,24 +136,21 @@ final class SidebarSurface: Surface {
 }
 
 @MainActor enum ProjectMark {
-  static func image(_ project: Project, style: Style, muted: Bool = false) -> NSImage {
-    guard let icon = project.icon else { return image(project.name, style: style, muted: muted) }
-    if icon.kind == "emoji", let emoji = icon.emoji {
-      return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { _ in
-        (emoji as NSString).draw(at: .zero, withAttributes: [.font: NSFont.systemFont(ofSize: 13)])
+  static func image(_ project: Project, style: Style, muted: Bool = false, fileImage: NSImage? = nil) -> NSImage {
+    let icon = project.projectIcon?.fields ?? [:]
+    if let fileImage, project.faviconPath != nil, icon.isEmpty { return fileImage }
+    if let name = icon["name"]?.string, let image = ProjectLucideArtwork.image(name) { return image }
+    if let emoji = icon["emoji"]?.string {
+      return NSImage(size: NSSize(width: 16, height: 16), flipped: true) { rect in
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        (emoji as NSString).draw(in: rect.offsetBy(dx: 0, dy: 1), withAttributes: [
+          .font: NSFont.systemFont(ofSize: 12), .paragraphStyle: paragraph,
+        ])
         return true
       }
     }
-    let symbols = [
-      "folder": "folder", "rocket": "paperplane", "terminal": "terminal", "code": "chevron.left.forwardslash.chevron.right",
-      "globe": "globe", "book": "book", "map": "map", "database": "cylinder", "box": "shippingbox",
-    ]
-    if icon.kind == "lucide", let name = icon.name, let symbol = symbols[name],
-      let mark = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
-      return mark.withSymbolConfiguration(.init(pointSize: 13, weight: .regular)) ?? mark
-    }
-    let text = icon.kind == "monogram" ? icon.text : nil
-    return image(project.name, style: style, text: text, color: icon.color, muted: muted)
+    return image(project.name, style: style, text: icon["text"]?.string, color: icon["color"]?.string, muted: muted)
   }
 
   static func image(_ name: String, style: Style, text: String? = nil, color override: String? = nil,
@@ -1301,7 +1298,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           continue
         case "projectIcon":
           guard let project else { continue }
-          view = NSImageView(image: ProjectMark.image(project.name, style: s))
+          view = NSImageView(image: ProjectMark.image(project, style: s))
           preferred = 15
         case "agents":
           guard let provider else { continue }

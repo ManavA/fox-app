@@ -339,8 +339,10 @@ import FoxKit
           if let app = composerPeers[peer.environmentID], (app.workspace.server as? RemoteServer) === server {
             app.connection(state)
           }
-          if let settings = preferences?.contentView as? Settings, settings.page == .appearance {
-            settings.refreshAppearanceTerminalHosts()
+          if let settings = (preferences as? SettingsWindow)?.settings {
+            if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
+            if settings.page == .projects { settings.loadProjectSettings() }
+            if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
           }
         }
       })
@@ -351,6 +353,10 @@ import FoxKit
             workspace.pairedProjectShells[peer.environmentID] = (peer, state)
             if let app = composerPeers[peer.environmentID], (app.workspace.server as? RemoteServer) === server {
               app.applyPairedShell(state)
+            }
+            if let settings = (preferences as? SettingsWindow)?.settings {
+              if settings.page == .projects { settings.redrawProjectSettings() }
+              if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
             }
           }
         } catch {}
@@ -524,6 +530,13 @@ import FoxKit
       w.connected = true
       w.permissions = info.permissions
       w.appearanceStage = Self.appearanceStage(info.version)
+      if let remote = w.server as? any ProjectSettingsHost {
+        Task { [weak w] in
+          if let value = try? await remote.projectSettingsRequest("server.getSettings", [:]), w?.connected == true {
+            w?.projectDefaults = value.fields
+          }
+        }
+      }
       if let remote = w.server as? any AppearanceTerminalHost {
         Task { [weak w] in
           guard let value = try? await remote.appearanceTerminalSettings(),
@@ -586,8 +599,10 @@ import FoxKit
       page.generalPhoneDialog?.render()
       page.refreshGeneralHost()
     }
-    if wasConnected != w.connected, let settings = preferences?.contentView as? Settings, settings.page == .appearance {
-      settings.refreshAppearanceTerminalHosts()
+    if wasConnected != w.connected, let settings = (preferences as? SettingsWindow)?.settings {
+      if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
+      if settings.page == .projects { settings.loadProjectSettings() }
+      if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
     }
     attention.refresh()
     children.forEach(sync)
@@ -659,9 +674,7 @@ import FoxKit
     preferences = window
     let settings = window.settings
     if let page {
-      #if !FOX_STORE
-        if let project { settings.projectSelection = project }
-      #endif
+      if page == .projects, let project { settings.selectProjectSettings(project) }
       settings.select(page, target: target)
     } else if !window.isVisible {
       settings.render()
@@ -786,6 +799,7 @@ import FoxKit
       if w.inspector?.showingChanges == true { w.inspector?.setSideBySide(true) }
     }
     add("View", "Files") { _, w in w.inspectFiles() }
+    add("View", "Project Issues…") { _, w in w.openSourceProjectIssues() }
     add("File", "Open Inspected File in Editor") { _, w in w.openInspectedFile() }
     add("File", "Find File…", "p") { _, w in if w.terminal == nil { w.findProjectFile() } }
     add("View", "Search Project…", "f", [.command, .shift]) { _, w in
@@ -803,11 +817,11 @@ import FoxKit
     add("View", "Usage") { _, w in w.openReport(.usage) }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
+    add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
     #else
       add("Window", "Needs you") { _, w in w.openWorkLibrary(.needs) }
-      add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
       add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
     #endif
     add("Window", "Reopen tabs and panes at launch") { a, w in

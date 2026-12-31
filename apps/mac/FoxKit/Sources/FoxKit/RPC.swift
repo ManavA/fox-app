@@ -16,6 +16,14 @@ private struct Frame: Decodable {
   let exit: Exit?
 }
 
+package func issueTrackerFailureDetail(_ data: Data) -> String? {
+  let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
+  let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
+  let detail = failure?.fields["error"]?.fields
+  guard detail?["_tag"] == .string("IssueTrackerConnectionError") else { return nil }
+  return detail?["detail"]?.string
+}
+
 private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) throws -> String {
   String(
     decoding: try JSONEncoder().encode(Request(id: id, tag: tag, payload: payload)), as: UTF8.self)
@@ -32,7 +40,7 @@ private final class Subscription {
 
   func start(_ shell: ShellProjection, pagedSettledChats: Bool) throws -> String {
     switch feed {
-    case .setup(let tag, let payload, _): return try request(id, tag, payload)
+    case .decoded(let tag, let payload, _, _): return try request(id, tag, payload)
     case .commandOutput(let chat, let item, _):
       return try request(id, "orchestration.subscribeCommandOutput", ["threadId": chat, "itemId": item])
     case .terminals: return try request(id, Wire.terminals, [String: String]())
@@ -67,7 +75,7 @@ private final class Subscription {
   ) throws {
     let decoder = JSONDecoder()
     switch feed {
-    case .setup(_, _, let c): c.yield(data)
+    case .decoded(_, _, _, let c): c.yield(data)
     case .commandOutput(_, _, let c):
       for frame in try decoder.decode(Chunk<CommandOutputFrame>.self, from: data).values { c.yield(frame) }
     case .terminals(let c):
@@ -215,7 +223,7 @@ actor Link {
       if shell.cursor.sequence != nil { c.yield(shell.state) }
       if feeds[shellKey] != nil { return }
       key = shellKey
-    case .setup(_, _, let c):
+    case .decoded(_, _, _, let c):
       key = UUID()
       c.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
     case .commandOutput(_, _, let c):
@@ -313,8 +321,8 @@ actor Link {
   func call<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws {
     _ = try await response(tag, payload)
   }
-  func response<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws -> Data {
-    try await requestResponse(tag, payload, snapshot: false)
+  func response<T: Encodable & Sendable>(_ tag: String, _ payload: T, timeout: Duration = .seconds(30)) async throws -> Data {
+    try await requestResponse(tag, payload, snapshot: false, timeout: timeout)
   }
   func snapshot(_ tag: String) async throws -> Data {
     try await snapshot(tag, [String: String]())
@@ -323,14 +331,14 @@ actor Link {
     try await requestResponse(tag, payload, snapshot: true)
   }
   private func requestResponse<T: Encodable & Sendable>(
-    _ tag: String, _ payload: T, snapshot: Bool
+    _ tag: String, _ payload: T, snapshot: Bool, timeout: Duration = .seconds(30)
   ) async throws -> Data {
     guard let socket else { throw stopped ?? FoxClientError.disconnected }
     try Task.checkCancellation()
     let id = next()
     let frame = try request(id, tag, payload)
     let deadline = Task {
-      try await Task.sleep(for: .seconds(30))
+      try await Task.sleep(for: timeout)
       if snapshot { await interrupt(id, socket) } else { fail(id) }
     }
     defer { deadline.cancel() }
@@ -498,7 +506,7 @@ actor Link {
       if frame._tag == "Defect" { throw FoxClientError.disconnected }
       guard let id = frame.requestId else { continue }
       if frame._tag == "Exit" {
-        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
+        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected(issueTrackerFailureDetail(data) ?? "RPC")
         if let c = pending.removeValue(forKey: id) {
           firstChunk.remove(id)
           let result = lastChunk.removeValue(forKey: id) ?? data
@@ -554,7 +562,11 @@ actor Link {
     shell.state.stale = true
     socket = nil
     for id in Array(pending.keys) { fail(id) }
-    for sub in feeds.values {
+    for (key, sub) in Array(feeds) {
+      if case .decoded(_, _, false, _) = sub.feed {
+        finish(key, FoxClientError.disconnected)
+        continue
+      }
       if case .timeline(_, let c) = sub.feed { c.yield(.stale(true)) }
       sub.id = ""
     }

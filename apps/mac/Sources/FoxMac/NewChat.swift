@@ -101,6 +101,17 @@ extension Workspace {
     if let project = chromeProject?.id {
       menu.chatAction("New chat in this project") { [weak self] in self?.newChat(project) }
     }
+    if let project = chromeProject {
+      menu.chatAction("Project settings") { [weak self] in
+        self?.owner?.openSettings(.projects, project: project.id)
+      }
+      for action in projectActionsForWorkspace(project) {
+        guard let name = action.fields["name"]?.string else { continue }
+        menu.chatAction(name, enabled: permissions.contains("terminal:operate")) { [weak self] in
+          self?.runProjectAction(action)
+        }
+      }
+    }
     menu.chatAction("Add project") { [weak self] in self?.addProject() }
     menu.popUp(positioning: nil, at: .zero, in: projectMenu)
   }
@@ -235,7 +246,7 @@ extension Conversation {
 
   func setDraftFolder(_ path: String) {
     guard let workspace, draft.newChat != nil, !draft.sending else { return }
-    let existing = workspace.shell.projects.first { $0.path == path }
+    let existing = workspace.shell.projects.first { $0.path == path && $0.archivedAt == nil }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
     draftFeedback = nil
     retryDraft = nil
@@ -245,6 +256,11 @@ extension Conversation {
     draft.newChat?.folder = existing == nil ? path : nil
     draft.newChat?.repositories = nil
     draft.newChat?.pick(nil)
+    let defaults = workspace.newProjectChatDefaults(existing)
+    draft.newChat?.worktree = defaults.worktree
+    draft.worktreeManuallyChosen = false
+    workspace.loadWorkspaceDefault(for: draft, project: existing)
+    if let model = defaults.model { draft.selection = model }
     workspace.recentDraftFolders.removeAll { $0 == path }
     workspace.recentDraftFolders.insert(path, at: 0)
     workspace.recentDraftFolders = Array(workspace.recentDraftFolders.prefix(8))
@@ -455,6 +471,7 @@ extension Conversation {
   }
 
   func selectDraftBranch(_ ref: Branch?) {
+    draft.worktreeManuallyChosen = true
     if draft.newChat?.worktree == true && (ref == nil || ref?.current == true) {
       draft.newChat?.branch = nil
       draft.newChat?.worktreePath = nil
@@ -471,10 +488,12 @@ extension Conversation {
     menu.chatAction("Current checkout") { [weak self] in self?.selectCurrentDraftCheckout() }
     menu.items.last?.state = draft.newChat?.worktree == true ? .off : .on
     menu.chatAction("New worktree") { [weak self] in
-      self?.draft.newChat?.worktree = true
-      self?.draft.newChat?.worktreePath = nil
-      self?.updateDraftBranch(force: true)
-      self?.refresh()
+      guard let self else { return }
+      draft.worktreeManuallyChosen = true
+      draft.newChat?.worktree = true
+      draft.newChat?.worktreePath = nil
+      updateDraftBranch(force: true)
+      refresh()
     }
     if case .ready(let refs) = draftBranches {
       for ref in refs where !ref.current && ref.worktreePath != nil {

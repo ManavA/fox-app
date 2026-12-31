@@ -97,10 +97,16 @@ extension RemoteServer {
   func setupStream<T: Decodable & Sendable>(
     _ tag: String, _ input: SetupInput, unpack: @escaping @Sendable (Data) throws -> [T]
   ) -> AsyncThrowingStream<T, Error> {
+    decodedStream(tag, input, unpack: unpack)
+  }
+
+  func decodedStream<T: Sendable>(
+    _ tag: String, _ input: any Encodable & Sendable, reconnect: Bool = true, unpack: @escaping @Sendable (Data) throws -> [T]
+  ) -> AsyncThrowingStream<T, Error> {
     AsyncThrowingStream { sink in
       let frames = AsyncThrowingStream<Data, Error>.makeStream()
       let task = Task { [link] in
-        await link.subscribe(.setup(tag, input, frames.continuation))
+        await link.subscribe(.decoded(tag, input, reconnect: reconnect, frames.continuation))
         do {
           for try await frame in frames.stream {
             for value in try unpack(frame) { sink.yield(value) }

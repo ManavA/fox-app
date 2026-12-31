@@ -17,6 +17,15 @@ private final class LiteralTextCell: NSTextFieldCell {
 }
 
 private final class LiteralSearchCell: NSSearchFieldCell {
+  var centersSearchText = false
+  override func searchTextRect(forBounds rect: NSRect) -> NSRect {
+    let text = super.searchTextRect(forBounds: rect)
+    guard centersSearchText else { return text }
+    let iconEnd = searchButtonCell == nil ? rect.minX : searchButtonRect(forBounds: rect).maxX
+    let start = min(text.maxX, max(rect.minX + 10, iconEnd + 6))
+    return NSRect(x: start, y: rect.midY - text.height / 2, width: text.maxX - start, height: text.height)
+  }
+
   override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
     let editor = super.setUpFieldEditorAttributes(textObj)
     (editor as? NSTextView)?.useLiteralInput()
@@ -32,6 +41,11 @@ final class LiteralTextField: NSTextField {
 }
 
 final class LiteralSearchField: NSSearchField {
+  convenience init(centersSearchText: Bool) {
+    self.init(frame: .zero)
+    (cell as? LiteralSearchCell)?.centersSearchText = centersSearchText
+  }
+
   override class var cellClass: AnyClass? {
     get { LiteralSearchCell.self }
     set {}

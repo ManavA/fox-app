@@ -61,11 +61,14 @@ extension Workspace {
     let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
     let context = keybindingContext
     for rule in config.keybindings.reversed() {
+      let eventKey = rule.command.hasPrefix("script.") && event.keyCode == 117
+        ? ProjectActionShortcut.specialKeys["delete"] : key
       guard rule.whenAst?.matches(context) != false, let binding = rule.shortcut.binding,
-        binding.key == key, binding.flags == flags.rawValue,
-        let title = keybindingCommand(rule.command),
-        let command = commands.first(where: { $0.title == title })
+        binding.key == eventKey, binding.flags == flags.rawValue
       else { continue }
+      if runProjectShortcut(rule.command) { return true }
+      guard let title = keybindingCommand(rule.command),
+        let command = commands.first(where: { $0.title == title }) else { continue }
       command.run()
       return true
     }
@@ -107,13 +110,7 @@ extension SettingsKeybindings.Rule {
 
 extension SettingsKeybindings.Shortcut {
   var binding: Binding? {
-    let specialKeys: [String: String] = [
-      "enter": "\r", "escape": "\u{1b}", "space": " ", "tab": "\t", "backspace": "\u{7f}",
-      "arrowup": String(UnicodeScalar(NSUpArrowFunctionKey)!),
-      "arrowdown": String(UnicodeScalar(NSDownArrowFunctionKey)!),
-      "arrowleft": String(UnicodeScalar(NSLeftArrowFunctionKey)!),
-      "arrowright": String(UnicodeScalar(NSRightArrowFunctionKey)!),
-    ]
+    let specialKeys = ProjectActionShortcut.specialKeys.merging(["tab": "\t", "esc": "\u{1b}"]) { existing, _ in existing }
     let value: String
     if let special = specialKeys[key] {
       value = special

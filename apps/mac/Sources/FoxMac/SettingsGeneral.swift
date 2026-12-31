@@ -48,6 +48,15 @@ extension ShellState {
 }
 
 extension Project {
+  func groupingPreferenceKey(environment: String) -> String {
+    let path = self.path.trimmingCharacters(in: .whitespacesAndNewlines)
+    let windows = path.hasPrefix("\\\\") || path.range(of: #"^[A-Za-z]:"#, options: .regularExpression) != nil
+    let trimmed = path.replacingOccurrences(of: windows ? #"[\\/]+$"# : #"/+$"#,
+      with: "", options: .regularExpression)
+    let normalized = trimmed.isEmpty || windows && trimmed.count == 2 ? path : trimmed
+    let keyPath = windows ? normalized.replacingOccurrences(of: "/", with: "\\").lowercased() : normalized
+    return environment + ":" + keyPath
+  }
   func sortFallback(_ order: ProjectSortOrder) -> Date {
     (order == .created ? createdAt : updatedAt ?? createdAt) ?? .distantPast
   }
@@ -271,7 +280,7 @@ enum ProjectGroupingMode: String, Codable {
     guard self != .separate, let repository = project.repositoryKey, !repository.isEmpty else {
       return "project:" + project.id
     }
-    return self == .repository ? "repository:" + repository : "repository-path:" + repository + ":" + project.path
+    return "repository:" + ProjectSettingsValues.group(project, environment: "", rule: rawValue)
   }
 }
 
@@ -481,23 +490,17 @@ extension Workspace {
   }
 
   var projectPickerGroups: [[ProjectChoice]] {
-    let local = orderedSettingsProjects.filter { $0.path != scratchRoot }
+    let local = orderedSettingsProjects.filter { $0.path != scratchRoot && $0.archivedAt == nil }
       .map { ProjectChoice(project: $0, destination: nil) }
     let peers = (owner?.root.workspace.pairedProjectShells ?? pairedProjectShells).values
       .filter { !$0.1.stale }.sorted { $0.0.environmentID < $1.0.environmentID }
     let projects = local + peers.flatMap { peer, shell in
-      shell.projects.map { ProjectChoice(project: $0, destination: peer) }
+      shell.projects.filter { $0.archivedAt == nil }.map { ProjectChoice(project: $0, destination: peer) }
     }
     let mode = p.sidebarProjectGroupingMode ?? .repository
     func key(_ choice: ProjectChoice) -> String {
       let environment = choice.destination?.environmentID ?? owner?.destination?.environmentID ?? ""
-      let path = choice.project.path.trimmingCharacters(in: .whitespacesAndNewlines)
-      let windows = path.hasPrefix("\\\\") || path.range(of: #"^[A-Za-z]:"#, options: .regularExpression) != nil
-      let trimmed = path.replacingOccurrences(of: windows ? #"[\\/]+$"# : #"/+$"#,
-        with: "", options: .regularExpression)
-      let normalized = trimmed.isEmpty || windows && trimmed.count == 2 ? path : trimmed
-      let keyPath = windows ? normalized.replacingOccurrences(of: "/", with: "\\").lowercased() : normalized
-      let override = p.sidebarProjectGroupingOverrides?[environment + ":" + keyPath]
+      let override = p.sidebarProjectGroupingOverrides?[choice.project.groupingPreferenceKey(environment: environment)]
       let key = (override ?? mode).key(for: choice.project)
       if key.hasPrefix("project:") { return (choice.destination?.environmentID ?? "") + "\0" + key }
       return key

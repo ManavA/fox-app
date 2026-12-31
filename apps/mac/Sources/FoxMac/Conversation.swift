@@ -11,6 +11,7 @@ import UniformTypeIdentifiers
   var answers = [String: String]()
   var selection: FoxModel?
   var newChat: NewChatChoices?
+  var worktreeManuallyChosen = false
   var launched = false
   var registeredFolder = false
   var pendingFirstMessage: FirstMessage?

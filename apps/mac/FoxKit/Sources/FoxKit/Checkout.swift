@@ -13,6 +13,7 @@ package struct Checkout: Decodable, Sendable {
   package struct PR: Decodable, Sendable {
     package let url: String
     package let state: String
+    package var number: Int?
   }
   package struct Provider: Decodable, Sendable { package let name: String }
   package let sourceControlProvider: Provider?
@@ -69,33 +70,49 @@ extension RemoteServer: ProjectReader {
     return result.sources.map { $0.diff + ($0.truncated ? "\n… truncated" : "") }.joined(
       separator: "\n")
   }
-  package func git(_ cwd: String, branch: String, message: String?, paths: [String]?) async throws
-    -> String?
-  {
-    struct Action: Encodable {
-      let actionId = UUID().uuidString
-      let cwd, expectedBranch, action: String
-      let commitMessage: String?
-      let filePaths: [String]?
-    }
-    struct Event: Decodable {
-      struct Result: Decodable {
-        struct PR: Decodable { let url: String? }
+  package func git(_ cwd: String, branch: String, message: String?, paths: [String]?) async throws -> String? {
+    try await git(cwd, branch: branch, message: message, paths: paths, project: nil, chat: nil)
+  }
+
+  package func git(_ cwd: String, branch: String, message: String?, paths: [String]?,
+    project: String?, chat: String?
+  ) async throws -> String? {
+    guard let action = SourceGitAction(cwd: cwd, branch: branch, project: project, chat: chat,
+      message: message, paths: paths) else { throw FoxClientError.invalidFrame }
+    struct Event: Decodable, Sendable {
+      struct Result: Decodable, Sendable {
+        struct PR: Decodable, Sendable { let url: String? }
         let pr: PR
       }
       let kind: String
       let result: Result?
     }
-    guard message == nil || paths?.isEmpty == false else { throw FoxClientError.invalidFrame }
-    let data = try await link.response(
-      "git.runStackedAction",
-      Action(
-        cwd: cwd, expectedBranch: branch, action: message == nil ? "create_pr" : "commit",
-        commitMessage: message, filePaths: paths))
-    guard let event = try JSONDecoder().decode(Chunk<Event>.self, from: data).values.last,
-      event.kind == "action_finished"
-    else { throw FoxClientError.rejected("Git action") }
-    return event.result?.pr.url
+    let progress = decodedStream("git.runStackedAction", action, reconnect: false) {
+      try JSONDecoder().decode(Chunk<Event>.self, from: $0).values
+    }
+    for try await event in progress {
+      if event.kind == "action_finished", let result = event.result { return result.pr.url }
+      if event.kind == "action_failed" { break }
+    }
+    throw FoxClientError.rejected("Git action")
+  }
+}
+
+package struct SourceGitAction: Encodable, Sendable {
+  let actionId = UUID().uuidString
+  let cwd, expectedBranch, action: String
+  let projectId, threadId, commitMessage: String?
+  let filePaths: [String]?
+
+  package init?(cwd: String, branch: String, project: String?, chat: String?, message: String?, paths: [String]?) {
+    guard paths?.isEmpty != true, paths != nil || message == nil else { return nil }
+    self.cwd = cwd
+    expectedBranch = branch
+    action = paths == nil ? "create_pr" : "commit"
+    projectId = project
+    threadId = chat
+    commitMessage = message
+    filePaths = paths
   }
 }
 

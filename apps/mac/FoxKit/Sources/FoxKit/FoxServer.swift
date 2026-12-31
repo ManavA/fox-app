@@ -51,9 +51,17 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var updatedAt: Date?
   package var pinnedAt: Date?
   package var repositoryKey: String?
-  package var scripts: [ComposerProjectScript]?
-  package var icon: NamedChatGroup.Icon?
+  package var repositoryRootPath: String?
+  package var repositoryDisplayName: String?
+  package var repositoryName: String?
+  package var hasCustomTitle: Bool?
+  package var archivedAt: Date?
+  package var projectIcon: JSONValue?
+  package var faviconPath: String?
   package var defaultModelSelection: FoxModel?
+  package var defaultThreadEnvMode: String?
+  package var scripts: [JSONValue]?
+  package var trackedFolders: [JSONValue]?
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {
@@ -111,6 +119,7 @@ public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
 
 public struct ShellState: Codable, Sendable, Equatable {
   public internal(set) var stale = false
+  package var snapshotSequence: Int?
   public var projects: [Project]
   public var chats: [Chat]
   public var groups: [ChatGroup]

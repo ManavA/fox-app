@@ -213,6 +213,7 @@ struct Preferences: Codable {
   var diffColors: DiffColors?
   var diffIgnoreWhitespace: Bool?
   var diffLayout: DiffLayoutPreference?
+  var lastPullRequestMergeMethod: String?
   var restore = true
   #if !FOX_STORE
     var terminalColors: TerminalColors?
@@ -586,6 +587,60 @@ class ActionButton: NSButton {
     handlesFirstClick || super.acceptsFirstMouse(for: event)
   }
 
+  private var settingsGlyph: NSImageView?
+  var settingsImageInsets = false {
+    didSet {
+      settingsGlyph?.removeFromSuperview()
+      settingsGlyph = nil
+      if settingsImageInsets, let image {
+        let glyph = SettingsButtonGlyph(image: image)
+        glyph.imageScaling = .scaleProportionallyUpOrDown
+        glyph.contentTintColor = contentTintColor
+        glyph.setAccessibilityElement(false)
+        addSubview(glyph)
+        settingsGlyph = glyph
+      }
+      invalidateIntrinsicContentSize()
+      needsLayout = true
+      needsDisplay = true
+    }
+  }
+
+  override var intrinsicContentSize: NSSize {
+    guard settingsImageInsets, let image else { return super.intrinsicContentSize }
+    let title = measuredSettingsTitle
+    return NSSize(width: ceil(title.size().width) + min(image.size.width, 14) + 20, height: 28)
+  }
+
+  private var measuredSettingsTitle: NSAttributedString {
+    let value = attributedTitle.mutableCopy() as? NSMutableAttributedString ?? NSMutableAttributedString(string: title)
+    if value.length > 0 {
+      let range = NSRange(location: 0, length: value.length)
+      value.addAttribute(.font, value: font ?? NSFont.systemFont(ofSize: 13), range: range)
+      value.addAttribute(.foregroundColor, value: contentTintColor ?? NSColor.labelColor, range: range)
+    }
+    return value
+  }
+
+  override func layout() {
+    super.layout()
+    guard let settingsGlyph, let image else { return }
+    let titleWidth = measuredSettingsTitle.size().width
+    let iconWidth = min(image.size.width, 14)
+    let x = alignment == .left ? 8 : max(8, round((bounds.width - iconWidth - 4 - titleWidth) / 2))
+    settingsGlyph.frame = NSRect(x: x, y: round((bounds.height - 14) / 2), width: iconWidth, height: 14)
+    settingsGlyph.contentTintColor = contentTintColor
+  }
+
+  private func drawSettingsTitle(beside settingsGlyph: NSImageView) {
+    let title = measuredSettingsTitle
+    let titleHeight = title.size().height
+    let x = settingsGlyph.frame.maxX + 4
+    title.draw(with: NSRect(x: x, y: round((bounds.height - titleHeight) / 2),
+      width: max(0, bounds.width - x - 8), height: titleHeight),
+      options: [.truncatesLastVisibleLine, .usesLineFragmentOrigin])
+  }
+
   var interaction: ((Bool, Bool) -> Void)? {
     didSet { updateTrackingAreas() }
   }
@@ -619,7 +674,8 @@ class ActionButton: NSButton {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
+    if let settingsGlyph { drawSettingsTitle(beside: settingsGlyph) }
+    else { super.draw(dirtyRect) }
     guard let chromeFocus, let window, window.isKeyWindow, window.firstResponder === self else { return }
     let width = Measures.focusWidth
     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2),
@@ -661,6 +717,10 @@ class ActionButton: NSButton {
   var run: (() -> Void)?
   @objc func invoke() { run?() }
 }
+private final class SettingsButtonGlyph: NSImageView {
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?

@@ -96,8 +96,8 @@ extension GeneralSettingsTests {
     let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
     let projects = try JSONDecoder().decode([Project].self, from: Data(
       """
-      [{"id":"trail-main","name":"trail-map","path":"/sample/trail-map","repositoryKey":"remote:trail-map"},
-      {"id":"trail-alt","name":"trail-map","path":"/sample/trail-map-alt","repositoryKey":"remote:trail-map"},
+      [{"id":"trail-main","name":"trail-map","path":"/sample/trail-map","repositoryKey":"remote:trail-map","repositoryRootPath":"/sample/trail-map"},
+      {"id":"trail-alt","name":"trail-map","path":"/sample/trail-map-alt/docs","repositoryKey":"remote:trail-map","repositoryRootPath":"/sample/trail-map-alt"},
       {"id":"notes","name":"field-notes","path":"/sample/field-notes","repositoryKey":"remote:field-notes"}]
       """.utf8))
     workspace.update(ShellState(projects: projects))

@@ -116,48 +116,6 @@
         icon: "text.bubble")
     }
 
-    func githubCard(_ rows: SettingsRows, github: GitHubSetup?, available: Bool) {
-      rows.section("Accounts")
-      let account = SetupRow(github: github)
-      let action = rows.action(available ? account.actionTitle : "Retry", for: "GitHub") {
-        [weak self] in
-        if available { self?.manageSetup(account, github: github) } else { self?.render() }
-      }
-      rows.item(
-        "GitHub", available ? account.status : "GitHub status is unavailable.",
-        icon: account.symbol, controls: [action])
-    }
-
-    func sourcePreferences(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
-      rows.section("Repositories")
-      flag(
-        rows, server, prefs: prefs, .defaultAutoPull,
-        "Automatic pull", "Pull changes when a project is eligible for an update.",
-        icon: "arrow.down")
-      rows.section("Pull requests")
-      flag(
-        rows, server, prefs: prefs, .removeAgentCreditsOnMerge,
-        "Remove agent credits", "Remove agent credits from pull request merge messages.",
-        icon: "person.crop.circle")
-      guard scopedProject == nil else { return }
-      let methods = [
-        "Server default": "", "Merge": "merge", "Squash": "squash", "Rebase": "rebase",
-        "Fast-forward": "fast-forward",
-      ]
-      let selected =
-        methods.first { $0.value == (prefs.pullRequestMergeMethod ?? "") }?.key ?? "Server default"
-      let choice = Choice(
-        "Merge method", ["Server default", "Merge", "Squash", "Rebase", "Fast-forward"], selected
-      ) {
-        [weak self, weak rows] title in
-        guard let self, let rows, let method = methods[title] else { return }
-        hostAction(rows) { try await server.mergeMethod(method.isEmpty ? nil : method) }
-      }
-      rows.picker(
-        "Merge method", choice, state: "Default for pull requests on this environment.",
-        icon: "arrow.triangle.merge")
-    }
-
     func worktreePreferences(_ rows: SettingsRows, _ server: RemoteServer, prefs: HostPreferences) {
       rows.clear()
       rows.section("Creation")

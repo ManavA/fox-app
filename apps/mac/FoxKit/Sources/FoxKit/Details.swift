@@ -178,6 +178,9 @@ public struct Provider: Decodable, Sendable {
     package let slug, name, minVersion: String
   }
 
+  package var supportsTextGeneration: Bool?
+  package var investigatesCheckout: Bool?
+
   package var acceptsMessages: Bool {
     !models.isEmpty && availability != "unavailable" && installed != false && enabled != false
       && auth?.status != "unauthenticated" && status != "disabled" && (status != "error" || modelsRetained == true)
@@ -187,6 +190,7 @@ public struct Provider: Decodable, Sendable {
     public var shortName: String? = nil
     public var subProvider: String? = nil
     public var isDefault: Bool? = nil
+    package var isCustom: Bool? = nil
     public let slug, name: String
     public let capabilities: Capabilities?
     package var notice: String? = nil
@@ -392,14 +396,14 @@ struct WireCommandText: Codable {
   let text: String
   let cwd: String?
 }
-enum JSONValue: Codable, Sendable {
+package enum JSONValue: Codable, Equatable, Sendable {
   case string(String)
   case bool(Bool)
   case number(Double)
   case array([Self])
   case object([String: Self])
   case null
-  init(from decoder: Decoder) throws {
+  package init(from decoder: Decoder) throws {
     let c = try decoder.singleValueContainer()
     if c.decodeNil() {
       self = .null
@@ -415,7 +419,7 @@ enum JSONValue: Codable, Sendable {
       self = .object(try c.decode([String: Self].self))
     }
   }
-  func encode(to encoder: Encoder) throws {
+  package func encode(to encoder: Encoder) throws {
     var c = encoder.singleValueContainer()
     switch self {
     case .null: try c.encodeNil()
@@ -426,7 +430,7 @@ enum JSONValue: Codable, Sendable {
     case .object(let x): try c.encode(x)
     }
   }
-  var display: String? {
+  package var display: String? {
     if case .string(let s) = self { return s }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]

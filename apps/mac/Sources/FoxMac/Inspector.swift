@@ -127,6 +127,7 @@ final class Inspector: Surface {
   var revision = 0
   var cwd = ""
   var staged = Set<String>()
+  private weak var sourceWriterButton: NSButton?
   var selectedPath: String?
   #if !FOX_STORE
     var localIndex: LocalGitIndex?
@@ -476,7 +477,23 @@ final class Inspector: Surface {
     #endif
     commit.isBordered = true
     commit.isEnabled = canWrite && !staged.isEmpty
-    if canWrite && !files.isEmpty { controls.addArrangedSubview(commit) }
+    if canWrite && !files.isEmpty {
+      controls.addArrangedSubview(commit)
+      let write = s.button("Write and commit…") { [weak self] in
+        guard let self, let window, !busy, !staged.isEmpty else { return }
+        let paths = staged.sorted()
+        let form = SettingsForm(title: "Write and commit to " + branch + "?", verb: "Write and commit")
+        form.note("Use the source control writer to write a message and commit the selected files.")
+        form.present(on: window) { [weak self] in
+          self?.performGit(branch, nil, paths)
+          return nil
+        }
+      }
+      write.paint(s.panel, 8, s.line)
+      write.isEnabled = !staged.isEmpty
+      controls.addArrangedSubview(write)
+      sourceWriterButton = write
+    }
     let small = value.workingTree.filesOmitted != true && files.count <= 10
       && files.reduce(0, { $0 + $1.insertions + $1.deletions }) <= 400
     let expanded = showingChanges && (small || workspace?.p.diffFilesCollapsed == false)
@@ -526,6 +543,9 @@ final class Inspector: Surface {
       }
     }
     loadDiffFiles(inlineFiles.filter(\.expanded))
+    if canWrite, !value.hasPrimaryRemote {
+      addSourcePublish()
+    }
     if let pr = value.pr, pr.state == "open" {
       let open = s.button("Open pull request") { Self.openPR(pr.url) }
       #if !FOX_STORE
@@ -533,6 +553,7 @@ final class Inspector: Surface {
       #endif
       open.isBordered = true
       controls.addArrangedSubview(open)
+      addSourcePullRequestActions(pr, beside: open)
     } else if canWrite, value.hasPrimaryRemote, !value.isDefaultRef,
       value.sourceControlProvider != nil
     {
@@ -575,10 +596,12 @@ final class Inspector: Surface {
     if let url = webAddress(raw) { NSWorkspace.shared.open(url) }
   }
   func performGit(_ branch: String, _ message: String?, _ paths: [String]?) {
-    guard let remote = remote as? RemoteServer, !busy, workspace?.connected == true else { return }
+    guard let remote = remote as? RemoteServer, !busy, let workspace, workspace.connected else { return }
+    let project = workspace.shell.chats.first { $0.id == chat }?.projectID
     status.stringValue = "Working…"
     run { [self] in
-      if let url = try await remote.git(cwd, branch: branch, message: message, paths: paths) {
+      if let url = try await remote.git(cwd, branch: branch, message: message, paths: paths,
+        project: project, chat: chat) {
         Self.openPR(url)
       }
       staged.removeAll()
@@ -614,6 +637,7 @@ final class Inspector: Surface {
     #endif
     staged.formSymmetricDifference([path])
     (controls.arrangedSubviews.first as? NSButton)?.isEnabled = !staged.isEmpty
+    sourceWriterButton?.isEnabled = !staged.isEmpty
   }
   func toggleDiff(_ path: String) {
     if let row = doc.subviews.compactMap({ $0 as? InspectorDiffFile }).first(where: { $0.path == path }) {
