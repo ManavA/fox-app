@@ -108,6 +108,9 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var pinOrderKey, activeOrderKey: String?
   package var settledAt, unsettledAt: Date?
   package var worktreePath: String?
+  package var limit: ChatLimit?
+  package var handoff: ChatHandoff?
+  package var guestMessages: Int?
   public var needsYou: Bool { status == .needsYou }
 }
 
@@ -115,7 +118,7 @@ package struct SidebarPullRequest: Codable, Sendable, Equatable {
   package let number: Int
   package let url: String
   package let source: String?
-  var snapshot: Snapshot? = nil
+  package var snapshot: Snapshot? = nil
 }
 
 package struct SidebarIssue: Codable, Sendable, Equatable {

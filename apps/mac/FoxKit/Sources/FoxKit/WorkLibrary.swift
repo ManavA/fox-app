@@ -222,6 +222,39 @@ extension RemoteServer {
   }
 }
 
+/// One worker's part of a group.
+package struct GroupTask: Codable, Equatable, Sendable {
+  package let task: String
+  package let provider, model: String?
+
+  package init(task: String, provider: String? = nil, model: String? = nil) {
+    self.task = task
+    self.provider = provider
+    self.model = model
+  }
+}
+
+package protocol TeamServer: Sendable {
+  func upload(name: String, mime: String, data: Data) async throws -> Attachment
+  func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]) async throws
+  func startGroup(_ lead: String, tasks: [GroupTask]) async throws
+}
+
+extension RemoteServer: TeamServer {
+  package func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]) async throws {
+    try await raceChat(chat, task: task, agents: agents.map { FoxModel(instanceId: $0.instanceId, model: $0.model) },
+      attachments: attachments, efforts: agents.map(\.effort))
+  }
+
+  package func startGroup(_ lead: String, tasks: [GroupTask]) async throws {
+    struct Input: Encodable {
+      let leadThreadId: String
+      let tasks: [GroupTask]
+    }
+    try await link.call("swarm.start", Input(leadThreadId: lead, tasks: tasks))
+  }
+}
+
 package struct PairedAttentionSource: Decodable, Sendable {
   package struct Thread: Decodable, Sendable {
     package let threadId, title: String

@@ -71,9 +71,36 @@ struct WireEvent: Codable, Sendable {
   }
 }
 
-private func date(_ text: String) -> Date {
+func date(_ text: String) -> Date {
   (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     ?? (try? Date(text, strategy: .iso8601)) ?? .distantPast
+}
+
+func linePatch(_ oldStr: String, _ newStr: String) -> String? {
+  guard oldStr != newStr else { return nil }
+  // Trim common edges in linear time. A replacement may contain unchanged interior lines.
+  func lines(_ text: String) -> [Substring] {
+    if text.isEmpty { return [] }
+    var result = text.split(separator: "\n", omittingEmptySubsequences: false)
+    if result.last == "" { result.removeLast() }
+    return result
+  }
+  let a = lines(oldStr)
+  let b = lines(newStr)
+  var start = 0
+  while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
+  var end = 0
+  while end < min(a.count, b.count) - start, a[a.count - end - 1] == b[b.count - end - 1] {
+    end += 1
+  }
+  var result = a[..<start].suffix(3).map { " " + $0 }
+  result += a[start..<(a.count - end)].map { "-" + $0 }
+  result += b[start..<(b.count - end)].map { "+" + $0 }
+  result += a.suffix(end).prefix(3).map { " " + $0 }
+  if oldStr.hasSuffix("\n") != newStr.hasSuffix("\n") {
+    result.append(newStr.hasSuffix("\n") ? "+ Final newline" : "- Final newline")
+  }
+  return result.joined(separator: "\n")
 }
 
 extension WireMessage {
@@ -148,30 +175,8 @@ extension WireItem {
 
   private var patch: String? {
     if let diffStr, !diffStr.isEmpty { return diffStr }
-    guard let oldStr, let newStr, oldStr != newStr else { return nil }
-    // Trim common edges in linear time. A replacement may contain unchanged interior lines.
-    func lines(_ text: String) -> [Substring] {
-      if text.isEmpty { return [] }
-      var result = text.split(separator: "\n", omittingEmptySubsequences: false)
-      if result.last == "" { result.removeLast() }
-      return result
-    }
-    let a = lines(oldStr)
-    let b = lines(newStr)
-    var start = 0
-    while start < min(a.count, b.count), a[start] == b[start] { start += 1 }
-    var end = 0
-    while end < min(a.count, b.count) - start, a[a.count - end - 1] == b[b.count - end - 1] {
-      end += 1
-    }
-    var result = a[..<start].suffix(3).map { " " + $0 }
-    result += a[start..<(a.count - end)].map { "-" + $0 }
-    result += b[start..<(b.count - end)].map { "+" + $0 }
-    result += a.suffix(end).prefix(3).map { " " + $0 }
-    if oldStr.hasSuffix("\n") != newStr.hasSuffix("\n") {
-      result.append(newStr.hasSuffix("\n") ? "+ Final newline" : "- Final newline")
-    }
-    return result.joined(separator: "\n")
+    guard let oldStr, let newStr else { return nil }
+    return linePatch(oldStr, newStr)
   }
 
   var row: ChatMessage? {
@@ -369,7 +374,8 @@ extension WireThread {
       readyToMerge: pullRequests?.contains(where: \.readyToMerge), pinnedAt: pinnedAt.map(date),
       pendingRequestKind: pendingRuntimeRequest?.kind, pinOrderKey: pinOrderKey,
       activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
-      unsettledAt: unsettledAt.map(date), worktreePath: worktreePath)
+      unsettledAt: unsettledAt.map(date), worktreePath: worktreePath, limit: limit, handoff: handoff,
+      guestMessages: pendingGuestMessageCount.flatMap { $0 > 0 ? $0 : nil })
   }
 }
 extension WireProject {
