@@ -49,12 +49,14 @@ test(
     if (!worktree) throw new Error("The thread has no linked worktree");
 
     await t3.open({ threadId });
-    await screen.getByRole("button", "Chat actions for Work to delete").tap();
-    await screen.getByRole("menuitem", "Delete", { exact: true }).tap();
+    const row = screen.getByRole("button", "Work to delete, demo");
+    await row.waitFor({ timeout: 60_000 });
+    await row.secondaryTap();
+    await screen.getByRole("menuitem", "Delete…", { exact: true }).tap();
     const dialog = screen.getByRole("alertdialog");
-    await dialog.getByText('Delete thread "Work to delete"?', { exact: false }).waitFor();
+    await dialog.getByText('Delete chat "Work to delete"?', { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
-    await dialog.getByText("Delete the worktree too?", { exact: false }).waitFor();
+    await dialog.getByText("Delete the folder copy too?", { exact: false }).waitFor();
 
     const newOwner = await runPromise(
       Effect.gen(function* () {
@@ -77,13 +79,11 @@ test(
     await runPromise(
       Effect.flatMap(FileSystem.FileSystem, (fs) => fs.writeFileString(notes, "keep me\n")),
     );
-    await dialog.getByRole("button", "Confirm", { exact: true }).tap();
-    await screen
-      .getByRole("button", "Chat actions for Work to delete")
-      .waitFor({ state: "hidden" });
+    await dialog.getByRole("button", "Delete the folder", { exact: true }).tap();
+    await screen.getByRole("button", "Work to delete, demo").waitFor({ state: "hidden" });
 
     await t3.open({ threadId: newOwner.threadId });
-    await screen.getByRole("button", "Chat actions for Continuing work").waitFor();
+    await screen.getByRole("button", "Continuing work, demo").waitFor();
     await app.screenshot("continuing-thread-after-other-thread-deleted");
     expect(await runPromise(Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(notes)))).toBe(
       true,

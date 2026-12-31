@@ -4112,6 +4112,22 @@ describe("storage cleanup reports and local file policies", () => {
       }),
     ),
   );
+  it.live.each([
+    ["same", "removed"],
+    ["changed", "kept"],
+    ["missing", "kept"],
+  ] as const)("compares an ignored .env with the project folder: %s", ([state, outcome]) =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, fs, repo, worktree } = yield* cleanupFixture();
+        yield* fs.writeFileString(`${worktree}/.env`, "KEY=1\n");
+        if (state !== "missing")
+          yield* fs.writeFileString(`${repo}/.env`, state === "same" ? "KEY=1\n" : "KEY=2\n");
+        expect((yield* service.runNow).entries[0]).toMatchObject({ outcome });
+        expect(yield* fs.exists(`${worktree}/.env`)).toBe(outcome === "kept");
+      }),
+    ),
+  );
   it.live("keeps all files when a late tracked edit blocks removal", () =>
     runCleanupTest(
       Effect.gen(function* () {
