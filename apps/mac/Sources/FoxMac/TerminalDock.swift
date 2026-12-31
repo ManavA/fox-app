@@ -20,11 +20,11 @@ final class TerminalDock: Surface {
   private lazy var emptyNew = button("New Terminal", "plus") { [weak self] in
     self?.workspace?.splitWorkspaceTerminal(split: false)
   }
-  private var groupClose = [Pane: ActionButton]()
+  private var groupClose = [Pane: TerminalDockButton]()
   private var rowTargets = [(Pane, NSView)]()
   private var lastSelectedGroup: Pane?
   private let groupRule = Surface()
-  private var groupButtons = [Pane: ActionButton]()
+  private var groupButtons = [Pane: TerminalDockButton]()
   private var filesPane: Pane?
   private lazy var filesTab = button("Files", "doc.on.doc") { [weak self] in self?.openFiles() }
   private lazy var addGroup = button("Add tab", "plus") { [weak self] in self?.showAddGroupMenu() }
@@ -69,7 +69,7 @@ final class TerminalDock: Surface {
     guard let workspace, let chat = source?.chatID ?? workspace.emptyStandaloneTerminal?.chatID
       ?? workspace.contextChat?.id ?? workspace.primary?.id else { return [] }
     let known = Set(workspace.terminals.filter {
-      $0.threadId == chat && $0.status != "closed" && ($0.agent != nil || $0.status != "exited")
+      $0.threadId == chat && $0.status != "closed" && ($0.agent != nil || $0.status != "exited" || workspace.terminalDraftNeedsRecovery($0.ref))
         && !workspace.closingTerminals.contains($0.ref)
         && (workspace.tabs.containing(.terminal(chat, $0.terminalId)) == nil
           || leaves.contains(.terminal(chat, $0.terminalId)))
@@ -88,8 +88,10 @@ final class TerminalDock: Surface {
     }
     let order = Dictionary(workspace.terminals.enumerated().map { ($0.element.ref, $0.offset) },
       uniquingKeysWith: min)
+    let savedOrder = workspace.tabs.terminalSurfaceOrder
     func firstIndex(_ group: [Pane]) -> Int {
-      group.compactMap { $0.terminalRef.flatMap { order[$0] } }.min() ?? order.count
+      savedOrder.firstIndex(where: group.contains)
+        ?? (savedOrder.count + (group.compactMap { $0.terminalRef.flatMap { order[$0] } }.min() ?? order.count))
     }
     return ([leaves] + saved + ungrouped).filter { !$0.isEmpty }.sorted {
       firstIndex($0) < firstIndex($1)
@@ -148,12 +150,14 @@ final class TerminalDock: Surface {
     let count = groups.reduce(0) { $0 + $1.count }
     let displaysGroups = files != nil || groups.count > 1 || (source == nil && !groups.isEmpty)
     listCanPin = rect.width >= 720
-    showPinned = listCanPin && count > 1 && workspace.tabs.terminalListPinned && workspace.zoomed == nil
+    let groupLayout = source.flatMap { workspace.tabs.layout?.terminalGroup(containing: $0) }
+    showPinned = listCanPin && count > 1 && workspace.tabs.terminalListPinned
+      && workspace.maximizedTerminal(in: groupLayout) == nil
     list.title = rect.width < 272 ? "\(count)" : "\(count) terminals"
     list.setAccessibilityLabel("\(count) terminals")
     list.imagePosition = .imageTrailing
-    hide.toolTip = "Hide Terminal (⌘J)"
-    hide.setAccessibilityLabel("Hide Terminal")
+    hide.toolTip = isDocked ? "Close pane" : "Hide Terminal (⌘J)"
+    hide.setAccessibilityLabel(isDocked ? "Close pane" : "Hide Terminal")
     zoom.toolTip = expanded ? "Restore panel size" : "Maximize panel"
     zoom.setAccessibilityLabel(zoom.toolTip)
     zoom.image = NSImage(systemSymbolName: expanded ? "arrow.down.right.and.arrow.up.left"
@@ -200,7 +204,7 @@ final class TerminalDock: Surface {
     title.textColor = style.text
     title.lineBreakMode = .byTruncatingTail
     let titleInset: CGFloat = titleIcon.isHidden ? 12 : 34
-    put(title, titleInset, 6, max(0, rect.width - titleInset - controls.reduce(0) { $0 + $1.1 } - 10), 20)
+    put(title, titleInset, 8, max(0, rect.width - titleInset - controls.reduce(0) { $0 + $1.1 } - 10), 20)
     if !title.isHidden && count > 1 && allowed && source != nil {
       put(closeGroup, title.frame.minX + title.intrinsicContentSize.width + 6, 4, 24, 24)
       closeGroup.alphaValue = 0
@@ -310,12 +314,12 @@ final class TerminalDock: Surface {
       if tab is TerminalDockButton {
         tab.imagePosition = .noImage
       } else { tab.imagePosition = .imageLeading }
-      tab.font = style.font(-3, selected ? .medium : .regular)
+      tab.font = style.font(-3)
       tab.contentTintColor = selected ? style.text : style.muted
       tab.setAccessibilityValue(selected)
-      tab.paint(selected ? style.activeTab : .clear, 6)
+      tab.paint(selected ? style.hover : .clear, 6)
       tab.interaction = { [weak tab] hovered, pressed in
-        tab?.paint(selected ? style.activeTab : pressed ? style.pressed : hovered ? style.hover : .clear, 6)
+        tab?.paint(pressed ? style.pressed : selected || hovered ? style.hover : .clear, 6)
       }
       let width = min(maximum, ceil(tab.cell?.cellSize.width ?? 60) + (tab is TerminalDockButton ? 30 : 14))
       groupDocument.put(tab, x, 10, width, 24)
@@ -334,7 +338,7 @@ final class TerminalDock: Surface {
         activate(pane)
       }
       groupButtons[pane] = tab
-      (tab as? TerminalDockButton)?.rename = allowed ? { [weak self, weak tab] in
+      tab.rename = allowed ? { [weak self, weak tab] in
         guard let self, let tab else { return }
         beginRename(pane, over: tab, in: groupDocument)
       } : nil
@@ -348,12 +352,20 @@ final class TerminalDock: Surface {
       let selected = filesPane == nil && leaves.contains(pane)
       placeTab(tab, selected: selected, maximum: .greatestFiniteMagnitude)
       tab.alignment = .right
-      let close = groupClose[pane] ?? button("Close terminal group", "xmark") { [weak self] in
+      let close = groupClose[pane] ?? dragButton { [weak self] in
         guard let self, let current = sessionGroups.first(where: { $0.contains(pane) }) else { return }
         self.workspace?.closeTerminalGroup(current)
       }
       groupClose[pane] = close
+      tab.contextMenu = { [weak self, weak tab] in
+        self?.groupMenu(for: pane) { tab?.rename?() }
+      }
+      close.contextMenu = tab.contextMenu
+      tab.middleClick = close.run
+      close.middleClick = close.run
       close.isEnabled = allowed
+      close.imagePosition = .imageOnly
+      close.toolTip = "Close terminal group"
       close.setAccessibilityLabel("Close \(tab.title)")
       close.contentTintColor = selected ? style.text : style.muted
       close.image = indicator.image
@@ -366,7 +378,10 @@ final class TerminalDock: Surface {
       }
       groupDocument.put(close, tab.frame.minX + 3, 11, 22, 22)
       if selected { selectedFrame = tab.frame }
-      bindDrag(tab, pane: pane)
+      tab.drop = { [weak self] point in
+        guard let self, let target = groupTab(at: point), let button = groupButtons[target] else { return }
+        reorderGroup(pane, relativeTo: target, after: button.convert(point, from: nil).x >= button.bounds.midX)
+      }
     }
     addGroup.contentTintColor = style.muted
     addGroup.setInteraction(hover: style.hover, pressed: style.pressed)
@@ -401,13 +416,32 @@ final class TerminalDock: Surface {
     !isHidden && bounds.contains(convert(point, from: nil)) && filesPane == nil
   }
 
-  func finishDrag(_ pane: Pane, at point: NSPoint) {
-    guard let workspace else { return }
-    let group = groupButtons.first { pane, tab in
+  private func groupTab(at point: NSPoint) -> Pane? {
+    groupButtons.first { pane, tab in
       !groupStrip.isHidden && groupScroll.bounds.contains(groupScroll.convert(point, from: nil))
         && (tab.bounds.contains(tab.convert(point, from: nil))
           || groupClose[pane].map { $0.bounds.contains($0.convert(point, from: nil)) } == true)
     }?.key
+  }
+
+  func reorderGroup(_ pane: Pane, relativeTo target: Pane, after: Bool) {
+    guard let workspace, workspace.allowsWorkspaceOperation("terminal:operate") else { return }
+    let groups = sessionGroups
+    guard let from = groups.firstIndex(where: { $0.contains(pane) }),
+      let to = groups.firstIndex(where: { $0.contains(target) }), from != to else { return }
+    var ordered = groups
+    let group = ordered.remove(at: from)
+    ordered.insert(group, at: to - (from < to ? 1 : 0) + (after ? 1 : 0))
+    let members = Set(groups.flatMap { $0 })
+    workspace.tabs.terminalSurfaceOrder.removeAll(where: members.contains)
+    workspace.tabs.terminalSurfaceOrder.append(contentsOf: ordered.compactMap(\.first))
+    workspace.needsLayout = true
+    workspace.changed?()
+  }
+
+  func finishDrag(_ pane: Pane, at point: NSPoint) {
+    guard let workspace else { return }
+    let group = groupTab(at: point)
     let pinned = !pinnedList.isHidden ? rowTargets.first { _, row in
       pinnedList.bounds.contains(pinnedList.convert(point, from: nil))
         && row.bounds.contains(row.convert(point, from: nil))
@@ -415,10 +449,13 @@ final class TerminalDock: Surface {
     let overStrip = !groupStrip.isHidden && groupStrip.bounds.contains(groupStrip.convert(point, from: nil))
     let overList = !pinnedList.isHidden && pinnedList.bounds.contains(pinnedList.convert(point, from: nil))
     let overTerminal = workspace.pane(at: point)?.0
-    let onPane = overTerminal.flatMap { leaves.contains($0) ? $0 : nil }
     workspace.workspaceMenu?.dismiss(restoreFocus: false)
-    if let target = group ?? pinned ?? onPane {
-      move(pane, toGroupContaining: target)
+    if let target = group ?? pinned {
+      if !sessionGroups.contains(where: { $0.contains(pane) && $0.contains(target) }) {
+        move(pane, toGroupContaining: target)
+      }
+    } else if let target = overTerminal, leaves.contains(target), let host = workspace.panes[target] {
+      move(pane, toGroupContaining: target, side: PaneDrop(at: host.convert(point, from: nil), in: host.bounds))
     } else if overStrip || overList || bounds.contains(convert(point, from: nil)) {
       move(pane, toGroupContaining: nil)
     }
@@ -428,15 +465,16 @@ final class TerminalDock: Surface {
     (row as? TerminalDockButton)?.drop = { [weak self] point in self?.finishDrag(pane, at: point) }
   }
 
-  func move(_ pane: Pane, toGroupContaining target: Pane?) {
+  func move(_ pane: Pane, toGroupContaining target: Pane?, side: PaneDrop = .bottom) {
     guard let workspace, workspace.allowsWorkspaceOperation("terminal:operate"),
       let tab = workspace.tabs.active, let layout = workspace.tabs.layout, let source,
       let active = layout.terminalGroup(containing: source),
       let from = sessionGroups.first(where: { $0.contains(pane) }),
-      pane != target, target.map({ !from.contains($0) }) ?? (from.count > 1)
+      pane != target, target != nil || from.count > 1
     else { return }
     let destination = target.flatMap { target in sessionGroups.first { $0.contains(target) } }
-    guard (destination?.count ?? 0) < 4 else { return }
+    let sameGroup = target.map(from.contains) == true
+    guard sameGroup || side == .swap || (destination?.count ?? 0) < 4 else { return }
     var parked = workspace.tabs.inactiveTerminalGroups
     func tree(for representative: Pane) -> Layout {
       if active.leaves.contains(representative) { return active }
@@ -445,12 +483,43 @@ final class TerminalDock: Surface {
     let origin = tree(for: pane)
     let receiving = target.map(tree)
     parked.removeAll { $0.leaves.contains(pane) || $0 == receiving }
-    if let remaining = origin.removing(pane), origin != active { parked.append(remaining) }
+    let remaining = origin.removing(pane)
+    let next: Layout
+    if let target, let receiving {
+      if side == .swap {
+        if sameGroup {
+          next = origin.swapping(pane, target)
+        } else {
+          next = receiving.replacing(target, with: .pane(pane))
+          parked.append(origin.replacing(pane, with: .pane(target)))
+        }
+      } else {
+        guard let base = sameGroup ? remaining : receiving else { return }
+        next = base.replacing(target, with: side.placing(.pane(pane), at: target))
+        if !sameGroup, let remaining { parked.append(remaining) }
+      }
+    } else {
+      next = .pane(pane)
+      if let remaining { parked.append(remaining) }
+    }
+    if sameGroup {
+      workspace.tabs.transferTerminalMaximize(from: origin, to: next)
+    } else if side != .swap {
+      workspace.tabs.transferTerminalMaximize(from: origin, to: remaining)
+      if let receiving { workspace.tabs.transferTerminalMaximize(from: receiving, to: next) }
+    }
     if origin != active && receiving != active { parked.append(active) }
-    if origin == active, let remaining = active.removing(pane) { parked.append(remaining) }
-    let next = if let target, let receiving {
-      receiving.adding(pane, beside: target, down: true)
-    } else { Layout.pane(pane) }
+    if !sameGroup {
+      if side == .swap, let target {
+        workspace.tabs.terminalSurfaceOrder = workspace.tabs.terminalSurfaceOrder.map {
+          $0 == pane ? target : $0 == target ? pane : $0
+        }
+      } else {
+        workspace.tabs.terminalSurfaceOrder = workspace.tabs.terminalSurfaceOrder.compactMap {
+          $0 == pane ? remaining?.leaves.first : $0
+        }
+      }
+    }
     workspace.tabs.inactiveTerminalGroups = parked
     workspace.tabs.replace(tab, with: layout.replacingGroup(active, with: next))
     workspace.tabs.remember(pane, in: tab)
@@ -460,11 +529,35 @@ final class TerminalDock: Surface {
 
   private func openList() {
     guard let workspace else { return }
-    if showPinned {
+    if workspace.workspaceMenu?.dismissalTrigger === list {
+      workspace.workspaceMenu?.dismiss()
+    } else if showPinned {
       togglePin()
     } else {
       workspace.showWorkspaceMenu(sessionMenu(), at: list, trailing: true, width: 210)
+      workspace.workspaceMenu?.dismissalTrigger = list
     }
+  }
+
+  func groupMenu(for pane: Pane, rename: @escaping () -> Void) -> NSMenu? {
+    let groups = sessionGroups
+    guard let index = groups.firstIndex(where: { $0.contains(pane) }) else { return nil }
+    let menu = NSMenu()
+    let allowed = workspace?.allowsWorkspaceOperation("terminal:operate") == true
+    menu.chatAction("Rename", enabled: allowed, run: rename)
+    menu.chatAction("Close", enabled: allowed) { [weak self] in
+      self?.workspace?.closeTerminalGroup(groups[index])
+    }
+    menu.chatAction("Close others", enabled: allowed && groups.count > 1) { [weak self] in
+      self?.workspace?.closeTerminalGroup(groups.enumerated().filter { $0.offset != index }.flatMap(\.element))
+    }
+    menu.chatAction("Close to the right", enabled: allowed && index < groups.count - 1) { [weak self] in
+      self?.workspace?.closeTerminalGroup(groups.dropFirst(index + 1).flatMap { $0 })
+    }
+    menu.chatAction("Close all", enabled: allowed) { [weak self] in
+      self?.workspace?.closeTerminalGroup(groups.flatMap { $0 })
+    }
+    return menu
   }
 
   func sessionMenu() -> NSMenu {
@@ -483,9 +576,12 @@ final class TerminalDock: Surface {
         menu.items.last?.state = pane == source ? .on : .off
         menu.items.last?.image = indicator?.image
         menu.items.last?.toolTip = indicator?.attention
-        let actions = actions(for: pane)
+        let actions = actions(for: pane) { [weak self] in
+          self?.workspace?.workspaceMenu?.rename(pane)
+        }
         if let close = actions.item(withTitle: "Close Terminal") {
-          menu.items.last?.representedObject = WorkspaceMenuRowActions(menu: actions, close: close, drop: { [weak self] point in self?.finishDrag(pane, at: point) })
+          menu.items.last?.representedObject = WorkspaceMenuRowActions(menu: actions, close: close,
+            pane: pane, name: name, rename: { [weak workspace] value in workspace?.renameDockTerminal(pane, name: value) }, drop: { [weak self] point in self?.finishDrag(pane, at: point) })
         }
       }
     }
@@ -534,35 +630,37 @@ final class TerminalDock: Surface {
         row.title = name
         row.setAccessibilityLabel(name)
         row.toolTip = indicator.attention
-        row.image = indicator.image
-        row.imagePosition = .imageLeading
-        row.font = style.font(-3)
+        row.font = style.font(-3, pane == source ? .medium : .regular)
         rowTargets.append((pane, row))
-        row.alignment = .left
-        row.menu = actions(for: pane)
-        row.contentTintColor = style.text
-        row.paint(pane == source ? style.activeTab : .clear, 6)
-        listRows.put(row, 6, y, width - 40, 28)
+        row.menu = actions(for: pane) { [weak self, weak row] in
+          if let self, let row { beginRename(pane, over: row, in: listRows) }
+        }
+        row.rename = allowed ? { [weak self, weak row] in
+          if let self, let row { beginRename(pane, over: row, in: listRows) }
+        } : nil
+        row.title = ""
+        let ink = pane == source ? style.text : style.muted
+        let title = style.label(name, -3, ink, pane == source ? .medium : .regular)
+        title.setAccessibilityElement(false)
+        row.put(title, 30, 5, width - 48, 18)
+        listRows.put(row, 6, y, width - 12, 28)
         let close = style.button("Close Terminal", "xmark") { [weak self] in
           self?.workspace?.closeTerminalFromList(pane)
         }
         close.isEnabled = allowed
-        listRows.put(close, width - 34, y, 28, 28)
+        close.menu = row.menu
+        row.configureTerminalRow(close: close, icon: indicator.image, selected: pane == source, style: style)
+        listRows.put(close, 10, y + 3, 22, 22)
         y += 28
       }
     }
     listRows.frame = NSRect(x: 0, y: 0, width: width, height: y + 4)
   }
 
-  private func actions(for pane: Pane) -> NSMenu {
+  private func actions(for pane: Pane, rename: @escaping () -> Void) -> NSMenu {
     let menu = NSMenu()
     let allowed = workspace?.allowsWorkspaceOperation("terminal:operate") == true
-    menu.chatAction("Rename", enabled: allowed) { [weak self] in
-      guard let self else { return }
-      workspace?.workspaceMenu?.dismiss()
-      activate(pane)
-      workspace?.panes[pane]?.renameTerminal()
-    }
+    menu.chatAction("Rename", enabled: allowed) { rename() }
     menu.chatAction("Close Terminal", enabled: allowed) { [weak self] in
       self?.workspace?.workspaceMenu?.dismiss()
       self?.workspace?.closeTerminalFromList(pane)
@@ -606,6 +704,26 @@ final class TerminalDock: Surface {
         workspace.arrangePanes(next)
       }
       workspace.focus(pane)
+    }
+  }
+}
+
+extension ActionButton {
+  func configureTerminalRow(close: ActionButton, icon: NSImage?, selected: Bool, style: Style) {
+    let base = selected ? style.sidebarSelected : NSColor.clear
+    let cross = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
+    close.image = icon
+    close.contentTintColor = selected ? style.text : style.muted
+    paint(base, 4)
+    interaction = { [weak self, weak close] hovered, pressed in
+      self?.paint(pressed ? style.pressed : hovered ? style.hover : base, 4)
+      if let close, close.isEnabled { close.image = hovered ? cross : icon }
+    }
+    close.interaction = { [weak close] hovered, pressed in
+      guard let close, close.isEnabled else { return }
+      close.image = hovered ? cross : icon
+      close.paint(pressed ? style.pressed : hovered ? style.hover : .clear, 4)
     }
   }
 }

@@ -42,6 +42,7 @@ extension Workspace {
     let before = layoutTab.flatMap { tabs.layouts[$0] }
     let layouts = tabs.inactiveTerminalGroups
     let hidden = tabs.hiddenTerminalLayouts
+    let maximized = tabs.maximizedTerminalGroups
     let drawers = drawerPanes.filter { members.contains($0.value) }
     let focus = layoutTab.flatMap(tabs.focused)
     closingTerminals.formUnion(refs)
@@ -77,6 +78,7 @@ extension Workspace {
     let after = layoutTab.flatMap { tabs.layouts[$0] }
     let afterGroups = tabs.inactiveTerminalGroups
     let afterHidden = tabs.hiddenTerminalLayouts
+    let afterMaximized = tabs.maximizedTerminalGroups
     for ref in refs.subtracting(live) { endClosedTerminal(ref) }
     changed?()
     guard !live.isEmpty else { return }
@@ -96,6 +98,8 @@ extension Workspace {
         }
         tabs.inactiveTerminalGroups = layouts.compactMap(living)
         tabs.hiddenTerminalLayouts = hidden.compactMapValues(living)
+        tabs.maximizedTerminalGroups.subtract(afterMaximized.subtracting(maximized))
+        tabs.maximizedTerminalGroups.formUnion(maximized.subtracting(afterMaximized))
       } else {
         let missing = restores.filter { !tabs.presentedTerminal($0) }
         if let first = missing.first, tabs.emptyTerminalDocks.contains(tab), let layout = tabs.layouts[tab],

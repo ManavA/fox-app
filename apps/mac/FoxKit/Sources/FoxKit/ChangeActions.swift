@@ -60,7 +60,67 @@ package enum CompletedTurnChanges: Sendable {
   case waiting, belowThreshold, ready(String)
 }
 
-extension RemoteServer {
+package struct ReviewFileStat: Decodable, Sendable {
+  package let path: String
+  package let previousPath, changeType: String?
+  package let additions, deletions: Int
+}
+
+package struct ReviewPatchSource: Decodable, Sendable {
+  package let kind: String
+  package let baseRef, headRef: String?
+  package let diff: String
+  package let truncated: Bool
+  package let mergeBase: String?
+  package let patchesDeferred: Bool?
+  package let files: [ReviewFileStat]?
+}
+
+package struct ReviewCheckpoint: Decodable, Sendable {
+  package let appRunOrdinal: Int?
+  package let status: String
+  package let runId: String?
+}
+
+package struct ReviewTurnPatch: Decodable, Sendable {
+  package struct Repository: Decodable, Sendable {
+    package let name, repositoryPath, diff: String
+  }
+  package let diff: String
+  package let repositories: [Repository]?
+}
+
+package struct ReviewRef: Decodable, Sendable {
+  package let name: String
+  package let remoteName: String?
+}
+
+package protocol ChangesReader: ProjectReader {
+  func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit]
+  func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool,
+    ignoreWhitespace: Bool) async throws -> ReviewPatchSource?
+  func reviewFilePatch(cwd: String, source: ReviewPatchSource, file: ReviewFileStat,
+    ignoreWhitespace: Bool) async throws -> String
+  func reviewFileContents(cwd: String, source: ReviewPatchSource, oldPath: String,
+    newPath: String, changeType: String) async throws -> String
+  func reviewCheckpoints(chat: String) async throws -> [ReviewCheckpoint]
+  func reviewTurnPatch(chat: String, turn: Int, wholeChat: Bool, ignoreWhitespace: Bool) async throws -> ReviewTurnPatch
+}
+
+extension RemoteServer: ChangesReader {
+  package func reviewRefs(cwd: String, refKind: String, query: String) async throws -> [ReviewRef] {
+    struct Input: Encodable, Sendable {
+      let cwd, refKind: String
+      let query: String?
+      let includeMatchingRemoteRefs = true
+      let limit = 100
+    }
+    struct Result: Decodable, Sendable { let refs: [ReviewRef] }
+    let result: Result = try await read("vcs.listRefs", Input(
+      cwd: cwd, refKind: refKind, query: query.isEmpty ? nil : query))
+    return result.refs
+  }
+
   package func reviewCommits(cwd: String, base: String?) async throws -> [ReviewCommit] {
     struct Input: Encodable, Sendable { let cwd: String; let baseRef: String? }
     struct Result: Decodable, Sendable { let commits: [ReviewCommit] }
@@ -86,30 +146,108 @@ extension RemoteServer {
     return result.sources.first { $0.kind == "branch-range" }?.files?.count
   }
 
-  package func reviewPatch(cwd: String, base: String?, commit: String?) async throws -> String {
+  package func reviewPatch(cwd: String, base: String?, commit: String?, workingTree: Bool,
+    ignoreWhitespace: Bool) async throws -> ReviewPatchSource?
+  {
     struct Input: Encodable, Sendable {
       let cwd: String
       let baseRef, commitSha, sourceKind: String?
+      let ignoreWhitespace: Bool
+      let metadataOnly = true
     }
-    struct Result: Decodable, Sendable {
-      struct Source: Decodable { let diff: String; let truncated: Bool }
-      let sources: [Source]
-    }
+    struct Result: Decodable, Sendable { let sources: [ReviewPatchSource] }
+    let kind = workingTree ? "working-tree" : commit == nil ? "branch-range" : "commit"
     let result: Result = try await read("review.getDiffPreview", Input(
-      cwd: cwd, baseRef: base, commitSha: commit, sourceKind: commit == nil ? "branch-range" : nil))
-    return result.sources.map { $0.diff + ($0.truncated ? "\n[truncated]" : "") }.joined(separator: "\n")
+      cwd: cwd, baseRef: workingTree ? nil : base, commitSha: commit,
+      sourceKind: commit == nil ? kind : nil, ignoreWhitespace: ignoreWhitespace))
+    return result.sources.first { $0.kind == kind }
   }
 
-  package func reviewChatPatch(chat: String, wholeChat: Bool) async throws -> String {
-    let checkpoints = try await reviewCheckpoints(chat: chat, metadataOnly: true)
-    guard let latest = checkpoints.checkpoints.compactMap({ checkpoint in
-      checkpoint.status == "stale" || checkpoint.runId == nil ? nil : checkpoint.appRunOrdinal
-    }).max() else { return "" }
-    return try await reviewTurnPatch(chat: chat, from: wholeChat ? 0 : max(0, latest - 1), to: latest)
+  package func reviewFilePatch(cwd: String, source: ReviewPatchSource, file: ReviewFileStat,
+    ignoreWhitespace: Bool) async throws -> String
+  {
+    struct Input: Encodable, Sendable {
+      struct File: Encodable, Sendable {
+        let value: ReviewFileStat
+        let sourceKind: String
+        enum CodingKeys: String, CodingKey { case path, previousPath, sourceKind, changeType }
+        func encode(to encoder: Encoder) throws {
+          var values = encoder.container(keyedBy: CodingKeys.self)
+          try values.encode(value.path, forKey: .path)
+          try values.encode(value.previousPath, forKey: .previousPath)
+          try values.encode(sourceKind, forKey: .sourceKind)
+          try values.encodeIfPresent(value.changeType, forKey: .changeType)
+        }
+      }
+      let cwd: String
+      let baseRef, commitSha, sourceKind, mergeBase: String?
+      let ignoreWhitespace: Bool
+      let file: File
+    }
+    struct Result: Decodable, Sendable { let sources: [ReviewPatchSource] }
+    let result: Result = try await read("review.getDiffPreview", Input(
+      cwd: cwd, baseRef: source.baseRef, commitSha: source.kind == "commit" ? source.headRef : nil,
+      sourceKind: source.kind == "commit" ? nil : source.kind, mergeBase: source.mergeBase,
+      ignoreWhitespace: ignoreWhitespace, file: .init(value: file, sourceKind: source.kind)))
+    guard let patch = result.sources.first(where: { $0.kind == source.kind }) else { return "" }
+    return patch.diff + (patch.truncated ? "\n[truncated]" : "")
+  }
+
+  package func reviewFileContents(cwd: String, source: ReviewPatchSource, oldPath: String,
+    newPath: String, changeType: String) async throws -> String
+  {
+    struct Input: Encodable, Sendable {
+      let cwd, sourceKind, changeType, oldPath, newPath: String
+      let baseRef, headRef: String?
+      enum CodingKeys: String, CodingKey {
+        case cwd, sourceKind, changeType, oldPath, newPath, baseRef, headRef
+      }
+      func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(cwd, forKey: .cwd)
+        try values.encode(sourceKind, forKey: .sourceKind)
+        try values.encode(changeType, forKey: .changeType)
+        try values.encode(oldPath, forKey: .oldPath)
+        try values.encode(newPath, forKey: .newPath)
+        try values.encode(baseRef, forKey: .baseRef)
+        try values.encode(headRef, forKey: .headRef)
+      }
+    }
+    struct Result: Decodable, Sendable { let newContents: String }
+    let result: Result = try await read("review.getDiffFileContents", Input(
+      cwd: cwd, sourceKind: source.kind, changeType: changeType, oldPath: oldPath,
+      newPath: newPath, baseRef: source.baseRef, headRef: source.headRef))
+    return result.newContents
+  }
+
+  package func reviewCheckpoints(chat: String) async throws -> [ReviewCheckpoint] {
+    struct Input: Encodable, Sendable {
+      let threadId: String
+      let fields = ["checkpoints"]
+      let omitCheckpointFiles = true
+      let acceptPrunedOffWindowMessages = true
+    }
+    struct Result: Decodable, Sendable { let checkpoints: [ReviewCheckpoint] }
+    let result: Result = try await read("orchestration.getThreadProjection", Input(threadId: chat))
+    return result.checkpoints.filter { $0.status != "stale" && $0.runId != nil && ($0.appRunOrdinal ?? 0) > 0 }
+      .sorted { ($0.appRunOrdinal ?? 0) > ($1.appRunOrdinal ?? 0) }
+  }
+
+  package func reviewTurnPatch(chat: String, turn: Int, wholeChat: Bool,
+    ignoreWhitespace: Bool) async throws -> ReviewTurnPatch
+  {
+    struct Input: Encodable, Sendable {
+      let threadId: String
+      let fromTurnCount, toTurnCount: Int
+      let ignoreWhitespace: Bool
+    }
+    return try await read("orchestration.getTurnDiff", Input(threadId: chat,
+      fromTurnCount: wholeChat ? 0 : max(0, turn - 1), toTurnCount: turn,
+      ignoreWhitespace: ignoreWhitespace))
   }
 
   package func completedTurnChanges(chat: String, run: String) async throws -> CompletedTurnChanges {
-    let projection = try await reviewCheckpoints(chat: chat, metadataOnly: false)
+    let projection = try await completedCheckpoints(chat: chat)
     let checkpoints = projection.checkpoints.filter { $0.runId == run && $0.status != "stale" }
     let candidates = checkpoints.filter { $0.status == "ready" }
     if candidates.isEmpty, checkpoints.isEmpty || checkpoints.contains(where: { $0.status == "missing" }) {
@@ -126,11 +264,12 @@ extension RemoteServer {
     }
     guard count >= 3 || lines >= 50,
       let ordinal = checkpoints.compactMap(\.appRunOrdinal).max() else { return .belowThreshold }
-    let patch = try await reviewTurnPatch(chat: chat, from: max(0, ordinal - 1), to: ordinal)
+    let turn = try await reviewTurnPatch(chat: chat, turn: ordinal, wholeChat: false, ignoreWhitespace: false)
+    let patch = ([turn.diff] + (turn.repositories ?? []).map(\.diff)).filter { !$0.isEmpty }.joined(separator: "\n")
     return patch.isEmpty ? .belowThreshold : .ready(patch)
   }
 
-  private struct ReviewCheckpoints: Decodable, Sendable {
+  private struct CompletedCheckpoints: Decodable, Sendable {
     struct Totals: Decodable, Sendable { let count, additions, deletions: Int }
     struct File: Decodable, Sendable { let additions, deletions: Int }
     struct Scope: Decodable, Sendable { let id: String; let repositoryPath: String? }
@@ -145,26 +284,13 @@ extension RemoteServer {
     let checkpointScopes: [Scope]
   }
 
-  private func reviewCheckpoints(chat: String, metadataOnly: Bool) async throws -> ReviewCheckpoints {
+  private func completedCheckpoints(chat: String) async throws -> CompletedCheckpoints {
     struct Input: Encodable, Sendable {
       let threadId: String
       let fields = ["checkpoints", "checkpointScopes"]
-      let omitCheckpointFiles: Bool
+      let omitCheckpointFiles = false
       let acceptPrunedOffWindowMessages = true
     }
-    return try await read("orchestration.getThreadProjection", Input(threadId: chat, omitCheckpointFiles: metadataOnly))
-  }
-
-  private func reviewTurnPatch(chat: String, from: Int, to: Int) async throws -> String {
-    struct Input: Encodable, Sendable { let threadId: String; let fromTurnCount, toTurnCount: Int }
-    struct Result: Decodable, Sendable {
-      struct Repository: Decodable { let name, diff: String }
-      let diff: String
-      let repositories: [Repository]?
-    }
-    let result: Result = try await read("orchestration.getTurnDiff",
-      Input(threadId: chat, fromTurnCount: from, toTurnCount: to))
-    let repositories = (result.repositories ?? []).filter { !$0.diff.isEmpty }.map { $0.diff }
-    return ([result.diff] + repositories).filter { !$0.isEmpty }.joined(separator: "\n")
+    return try await read("orchestration.getThreadProjection", Input(threadId: chat))
   }
 }

@@ -21,6 +21,7 @@
 
     func start(
       _ remote: UInt16, server: RemoteServer,
+      ready: (@MainActor @Sendable (UInt16) -> Void)? = nil,
       report: @escaping @MainActor @Sendable (String) -> Void
     ) {
       guard remote > 0, forwards[remote] == nil,
@@ -63,6 +64,7 @@
                 report("Couldn’t assign a loopback port. Try again.")
                 return
               }
+              ready?(local)
               report("Forwarded port \(remote) to 127.0.0.1:\(local).")
             case .failed, .waiting:
               self.forwards[remote] = nil
@@ -74,6 +76,9 @@
         listener.start(queue: queue)
       } catch { report("Couldn’t open a listener on this Mac.") }
     }
+
+    func localPort(for port: UInt16) -> UInt16? { forwards[port]?.local }
+    func stop(_ port: UInt16) { forwards[port] = nil }
 
     func stopAll() { forwards.removeAll() }
 

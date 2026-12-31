@@ -152,6 +152,7 @@ struct WireProject: Codable, Sendable {
 struct WireLineage: Codable, Sendable {
   let parentThreadId: String?
   let relationshipToParent: String?
+  let sideChat: Bool?
 }
 
 struct WirePending: Codable, Sendable {

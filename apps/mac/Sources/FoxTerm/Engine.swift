@@ -2,12 +2,6 @@ import CGhostty
 import Foundation
 import FoxKit
 
-struct TerminalCommandMark: Sendable {
-  let row: Int
-  let output: Range<Int>
-  let succeeded: Bool?
-}
-
 struct DisplayFrame: Sendable {
   let size: TerminalSize
   let frame: FoxFrame
@@ -17,7 +11,8 @@ struct DisplayFrame: Sendable {
   let top: Int
   let revision: UInt64
   let selection: UInt32
-  let marks: [TerminalCommandMark]
+  let marks: [(Int, Screen.CommandStatus)]
+  let theme: TerminalTheme
   let inputColor: UInt32
 
   init(_ screen: Screen) {
@@ -30,9 +25,9 @@ struct DisplayFrame: Sendable {
     top = screen.top
     revision = screen.revision
     selection = screen.theme.selection
-    let range = (top - 1)..<(top + size.rows)
-    marks = screen.commands.filter { range.contains($0.row) }
+    theme = screen.theme
     inputColor = screen.theme.ansi?[6] ?? screen.theme.foreground
+    marks = screen.commandMarks(in: max(0, top - 1)..<(top + size.rows))
   }
 }
 

@@ -41,5 +41,6 @@ bool ft_image(FoxVT *, FoxImage *);
 GhosttyString ft_selection(FoxVT *, int cols, int start, int end, bool block);
 bool ft_find(FoxVT *, GhosttyString, bool older, int cols, int *start, int *end);
 size_t ft_find_status(FoxVT *, size_t *selected);
+bool ft_primary_prompt(FoxVT *, int cols, int row);
 bool ft_command_region(FoxVT *, int cols, int count, int clicked,
                        int *first_input, int *last_input, int *last_output);

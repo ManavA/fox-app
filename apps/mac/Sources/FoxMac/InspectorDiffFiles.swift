@@ -3,7 +3,10 @@ import FoxKit
 
 extension Inspector {
   var expandedDiffPaths: Set<String> {
-    Set(doc.subviews.compactMap { ($0 as? InspectorDiffFile).flatMap { $0.expanded ? $0.path : nil } })
+    if showingChanges {
+      return Set(inlineDiff.visibleFiles.map(\.path)).subtracting(inlineDiff.collapsed)
+    }
+    return Set(doc.subviews.compactMap { ($0 as? InspectorDiffFile).flatMap { $0.expanded ? $0.path : nil } })
   }
 
   func addReviewFiles(_ files: [ChatReviewFile], expanded: Bool) {
@@ -19,19 +22,7 @@ extension Inspector {
   func diffDisclosure(_ row: InspectorDiffFile) -> ActionButton {
     let button = s.button(row.path) { [weak self, weak row] in
       guard let self, let row else { return }
-      #if !FOX_STORE
-        if let index = localIndex, [.staged, .unstaged].contains(changesScope),
-          row.expanded, selectedPath != row.path {
-          configureIndexActions(index, for: row)
-          return
-        }
-      #endif
       setDiffExpanded(!row.expanded, row: row)
-      #if !FOX_STORE
-        if row.expanded, let index = localIndex, [.staged, .unstaged].contains(changesScope) {
-          configureIndexActions(index, for: row)
-        }
-      #endif
     }
     button.alignment = .left
     button.lineBreakMode = .byTruncatingMiddle
@@ -39,77 +30,16 @@ extension Inspector {
     return button
   }
 
-  func setDiffExpanded(_ expanded: Bool, row: InspectorDiffFile, load: Bool = true) {
+  func setDiffExpanded(_ expanded: Bool, row: InspectorDiffFile) {
     row.expanded = expanded
     row.disclosure?.setAccessibilityValue(expanded ? "Expanded" : "Collapsed")
-    if expanded {
-      if load { loadDiffFile(row) }
-    }
-    else {
-      row.load?.cancel()
-      if selectedPath == row.path {
-        selectedPath = nil
-        #if !FOX_STORE
-          clearPatchControls()
-        #endif
-      }
-    }
+    if expanded { renderDiffFile(row) }
     needsLayout = true
   }
 
-  func loadDiffFile(_ row: InspectorDiffFile) {
-    row.load?.cancel()
-    if let raw = row.sourcePatch {
-      let patch = workspace?.p.diffIgnoreWhitespace != false ? DiffWhitespace.filtered(raw) : raw
-      row.show(patch, sideBySide: sideBySide, style: s)
-      return
-    }
-    let path = row.path
-    row.show("Loading " + path + "…", sideBySide: false, style: s)
-    #if !FOX_STORE
-      if let index = localIndex, showingChanges, [.staged, .unstaged].contains(changesScope) {
-        let showing = changesScope == .staged
-        row.load = Task { [weak self, weak row] in
-          let patch = try? await Task.detached { try index.patch(path, staged: showing) }.value
-          guard let self, let row, !Task.isCancelled else { return }
-          row.indexPatch = patch
-          displayIndexPatch(row)
-        }
-        previewTask = row.load
-        return
-      }
-    #endif
-    row.load = Task { [weak self, weak row] in
-      guard let self else { return }
-      do {
-        let patch = try await previewPatch(path)
-        guard let row, !Task.isCancelled else { return }
-        row.show(patch, sideBySide: sideBySide, style: s)
-      } catch {
-        guard let row, !Task.isCancelled else { return }
-        row.show(error.localizedDescription, sideBySide: false, style: s)
-      }
-      needsLayout = true
-    }
-    previewTask = row.load
-  }
-
-  func cancelDiffFiles() {
-    initialDiffLoads?.cancel()
-    for case let row as InspectorDiffFile in doc.subviews { row.load?.cancel() }
-  }
-
-  func loadDiffFiles(_ rows: [InspectorDiffFile]) {
-    initialDiffLoads?.cancel()
-    initialDiffLoads = Task { [weak self] in
-      for row in rows {
-        guard let self, !Task.isCancelled else { return }
-        if row.expanded, row.superview === doc {
-          loadDiffFile(row)
-          await row.load?.value
-        }
-      }
-    }
+  private func renderDiffFile(_ row: InspectorDiffFile) {
+    let hides = workspace?.p.diffIgnoreWhitespace != false
+    row.show(hides ? DiffWhitespace.filtered(row.sourcePatch) : row.sourcePatch, sideBySide: sideBySide, style: s)
   }
 
   func refreshInlineDiffStyle() {
@@ -119,36 +49,28 @@ extension Inspector {
   }
 
   func refreshDiffWhitespace() {
-    let rows = doc.subviews.compactMap { $0 as? InspectorDiffFile }.filter(\.expanded)
-    for row in rows where row.sourcePatch != nil { loadDiffFile(row) }
-    loadDiffFiles(rows.filter { $0.sourcePatch == nil })
-    #if !FOX_STORE
-      if let path = selectedPath, let row = doc.subviews.compactMap({ $0 as? InspectorDiffFile })
-        .first(where: { $0.path == path }), let index = localIndex {
-        configureIndexActions(index, for: row)
-      }
-    #endif
+    if showingChanges {
+      workspace?.tabs.changesDiffOptions.hideWhitespace = nil
+      reload()
+      return
+    }
+    for case let row as InspectorDiffFile in doc.subviews where row.expanded { renderDiffFile(row) }
     needsLayout = true
   }
 }
 
 final class InspectorDiffFile: Surface {
   let path: String
-  let sourcePatch: String?
+  let sourcePatch: String
   var expanded = false
   weak var disclosure: ActionButton?
-  var load: Task<Void, Never>?
   var renderedPatch = ""
-  var counts: (label: NSTextField, added: Int, removed: Int)?
-  #if !FOX_STORE
-    var indexPatch: LocalGitIndex.Patch?
-  #endif
   private let before = NSTextField(wrappingLabelWithString: "")
   private let after = NSTextField(wrappingLabelWithString: "")
   private var split = false
   private var measured: (width: CGFloat, old: CGFloat, new: CGFloat)?
 
-  init(path: String, sourcePatch: String? = nil) {
+  init(path: String, sourcePatch: String) {
     self.path = path
     self.sourcePatch = sourcePatch
     super.init(frame: .zero)

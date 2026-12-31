@@ -223,7 +223,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Lineage",
         document(o.OrchestrationV2AppThreadLineage),
-        "parentThreadId relationshipToParent",
+        "parentThreadId relationshipToParent sideChat",
       ),
       record(
         "Pending",

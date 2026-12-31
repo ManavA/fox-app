@@ -207,7 +207,7 @@ public actor FixtureServer: FoxServer {
   }
   public func send(_ command: FoxCommand) async throws {
     switch command {
-    case .openTerminal(let ref, let cwd, _, _, _, let startIn, _):
+    case .openTerminal(let ref, let cwd, _, _, _, let startIn, _, _):
       let source = tabs.first { $0.threadId == ref.chatID && $0.terminalId == startIn }
       tabs.removeAll { $0.ref == ref }
       tabs.append(

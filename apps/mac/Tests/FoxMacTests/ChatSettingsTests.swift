@@ -176,7 +176,6 @@ extension ChatSettingsTests {
     workspace.inspectChanges()
     let inspector = try #require(workspace.inspector)
     await inspector.loadTask?.value
-    await inspector.initialDiffLoads?.value
     let auto = inspector.expandedDiffPaths
     #expect(auto.count > 1)
     let path = try #require(auto.sorted().first)
@@ -185,7 +184,6 @@ extension ChatSettingsTests {
     workspace.p.diffFilesCollapsed = false
     inspector.reload()
     await inspector.loadTask?.value
-    await inspector.initialDiffLoads?.value
     #expect(inspector.expandedDiffPaths == auto)
     inspector.dismiss()
 

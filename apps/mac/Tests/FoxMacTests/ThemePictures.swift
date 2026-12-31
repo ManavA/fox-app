@@ -213,6 +213,100 @@ struct ThemePictures {
     }
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_CHANGES_PAGE"] != nil))
+  func captureChangesPage() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    let folder = URL(filePath: try #require(environment["FOX_CHANGES_PAGE"]))
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let bitmap = environment["FOX_THEME_BITMAP"] == "1"
+    if !bitmap {
+      try await waitForIdle()
+      _ = NSApplication.shared.setActivationPolicy(.accessory)
+      try #require(!NSApp.isActive)
+    }
+    #if FOX_STORE
+      let edition = "store"
+    #else
+      let edition = "direct"
+    #endif
+    let window = CaptureWindow(contentRect: NSRect(x: 40, y: 40, width: 1440, height: 900),
+      styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let server = WorkspacePictureServer(changesPage: true)
+    let app = Application(server: server, live: false, window: window)
+    let workspace = app.workspace
+    workspace.status.stringValue = ""
+    workspace.providers = [
+      .init(status: "ready", instanceId: "codex", driver: "codex", displayName: "Codex",
+        models: [.init(slug: "gpt-5.4", name: "GPT-5.4", capabilities: nil)]),
+      .init(status: "ready", instanceId: "claude", driver: "claudeAgent", displayName: "Claude",
+        models: [.init(slug: "claude-sonnet-4-6", name: "Sonnet 4.6", capabilities: nil)]),
+    ]
+    let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
+    let date = Date.now.addingTimeInterval(-14_400)
+    let chat = Chat(id: "distance", projectID: trail.id, title: "Fix the distance function",
+      status: .idle, updatedAt: date, model: .init(instanceId: "codex", model: "gpt-5.4"))
+    let review = Chat(id: "review", projectID: notes.id, title: "Review trail labels",
+      status: .idle, updatedAt: date, model: .init(instanceId: "claude", model: "claude-sonnet-4-6"))
+    workspace.update(.init(projects: [trail, notes], chats: [chat, review]))
+    workspace.tabs = Tabs()
+    _ = workspace.tabs.open(chat.id)
+    workspace.displayTab()
+    var messages = Self.comparisonChat(at: date)
+    messages[1].text = messages[1].text.replacingOccurrences(of: "## What changed\n\n", with: "")
+      .replacingOccurrences(of: "Sources/distance.ts", with: "distance.ts")
+    messages[1].text = messages[1].text.split(separator: "\n", omittingEmptySubsequences: false)
+      .filter { !$0.hasPrefix("printf ") }.joined(separator: "\n")
+    workspace.inspectChanges()
+    let inspector = try #require(workspace.inspector)
+    var answer = messages[1]
+    answer.runID = "distance-fix"
+    let edit = ChatMessage(id: "distance-edit", role: .diff, text: "", createdAt: date,
+      runID: "distance-fix", detail: .diff(path: "distance.ts", patch: "+return Math.abs(difference);"))
+    await inspector.loadTask?.value
+    await inspector.inlineTasks["distance.ts"]?.value
+    await inspector.inlineTasks["preview.html"]?.value
+    try #require(inspector.showingChanges)
+    try #require(inspector.inlineDiff.patches.count == 2,
+      "Scope \(inspector.changesScope), files \(inspector.inlineDiff.files.map(\.path)), status \(inspector.status.stringValue), root \(inspector.cwd)")
+    for (index, entry) in [(Mode.light, "light"), (.dark, "dark")].enumerated() {
+      var preferences = workspace.p
+      preferences.mode = entry.0
+      preferences.look = .fox
+      preferences.diffLayout = .stacked
+      preferences.sidebarAgentsByState = false
+      preferences.sidebarWorkingShelfEnabled = false
+      preferences.boringSidebarEnabled = true
+      workspace.apply(preferences)
+      window.appearance = NSAppearance(named: entry.0 == .dark ? .darkAqua : .aqua)
+      workspace.layoutSubtreeIfNeeded()
+      let current = try #require(workspace.primary)
+      current.acceptChatUpdate(.snapshot([edit, answer]))
+      current.checkoutStatus = try await server.checkout("/sample/trail-map")
+      current.needsLayout = true
+      workspace.layoutSubtreeIfNeeded()
+      current.layoutSubtreeIfNeeded()
+      current.transcript.flush()
+      current.transcript.scrollToMessage("answer")
+      try #require(current.transcript.mounted > 0 && !current.transcript.isHiddenOrHasHiddenAncestor,
+        "Conversation \(current.frame), transcript \(current.transcript.frame), hero \(current.isHero)")
+      workspace.sidebar.table.layoutSubtreeIfNeeded()
+      for row in 0..<workspace.sidebar.table.numberOfRows {
+        _ = workspace.sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true)
+      }
+      inspector.inlineDiff.scroll.contentView.scroll(to: .zero)
+      inspector.inlineDiff.layoutSubtreeIfNeeded()
+      let gutter = inspector.inlineDiff.doc.subviews.lazy.flatMap(\.subviews)
+        .first { $0.identifier?.rawValue == "diff-comment:preview.html:+19" } as? ActionButton
+      gutter?.interaction?(true, false)
+      try await capture(window, "\(edition)-\(entry.1)-changes-panel", style: workspace.s,
+        frameNumber: index + 1, in: folder, bitmap: bitmap, menu: nil, anchor: nil,
+        terminal: nil, scale: 2)
+    }
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_WORKSPACE_PICTURES"] != nil
     || ProcessInfo.processInfo.environment["FOX_TERMINAL_PAGE_PICTURES"] != nil))
   func captureWorkspaceParity() async throws {
@@ -826,8 +920,7 @@ struct ThemePictures {
     await comparison.loadTask?.value
     comparison.diff("Sources/MapCamera.swift")
     await comparison.previewTask?.value
-    comparison.layoutControl.selectItem(withTitle: "Side by Side")
-    comparison.layoutControl.change()
+    comparison.setSideBySide(true)
     try await shot("26-side-by-side")
     comparison.dismiss()
 
@@ -1415,6 +1508,16 @@ struct ThemePictures {
           context.addRect(view.bounds)
           context.addRect(covered)
           context.clip(using: .evenOdd)
+        }
+        if let scroll = terminal.superview?.subviews.compactMap({ $0 as? TerminalHistoryScroller }).first,
+          !scroll.isHidden, !scroll.thumbFrame.isEmpty
+        {
+          let thumb = scroll.convert(scroll.thumbFrame, to: view)
+          let mask = NSBezierPath(rect: view.bounds)
+          mask.appendRoundedRect(NSRect(x: thumb.minX, y: view.bounds.height - thumb.maxY,
+            width: thumb.width, height: thumb.height), xRadius: 1.5, yRadius: 1.5)
+          mask.windingRule = .evenOdd
+          mask.addClip()
         }
         NSImage(cgImage: image, size: rect.size).draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
@@ -2254,11 +2357,13 @@ extension ThemePictures {
 private actor WorkspacePictureTerminal: TerminalSession {
   private let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
   init(_ index: Int, command: Bool = false, rows: Int = 0) {
-    let history = command && rows > 0 ? String(repeating: "\r\n", count: rows + 8) + "\u{1b}[H" : ""
+    let prompt = command || index >= 6 ? "sample-mac:trail-map % " : "fixture:trail-map % "
+    let history = command && rows > 0 ? String(repeating: "\r\n", count: rows + 4) + "\u{1b}[H" : ""
     let firstLine = command
-      ? "fixture:trail-map % \u{1b}[34mgit \u{1b}[35mstatus \u{1b}[33m--short\u{1b}[0m\r\n" : ""
+      ? "\u{1b}]133;A\u{7}\(prompt)\u{1b}]133;B\u{7}\u{1b}[34mgit \u{1b}[35mstatus \u{1b}[33m--short\u{1b}[0m\u{1b}]133;C\u{7}\r\n" : ""
     stream.continuation.yield(.snapshot(Data(
-      (history + firstLine + "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\nfixture:trail-map % ").utf8)))
+      (history + firstLine + "\u{1b}[31m M\u{1b}[0m distance.ts\r\n\u{1b}[31m??\u{1b}[0m preview.html\r\n"
+        + (command ? "\u{1b}]133;D;0\u{7}\u{1b}]133;A\u{7}\u{1b}[?25l" : "") + prompt).utf8)))
     stream.continuation.yield(.title("Terminal \(index)"))
   }
   nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
@@ -2267,6 +2372,10 @@ private actor WorkspacePictureTerminal: TerminalSession {
 }
 
 final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
+  private let changesPage: Bool
+
+  init(changesPage: Bool = false) { self.changesPage = changesPage }
+
   let fixture = FixtureServer(sample: true)
   func connection() -> AsyncStream<ConnectionState> { fixture.connection() }
   func shell() -> AsyncThrowingStream<ShellState, Error> { fixture.shell() }
@@ -2285,7 +2394,36 @@ final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
       """.utf8))
   }
   func patch(_ cwd: String, path: String) async throws -> String {
-    switch path {
+    if changesPage, path == "preview.html" {
+      let html = """
+        <!doctype html>
+        <html lang="en">
+        <meta charset="utf-8">
+        <title>Trail map</title>
+        <style>
+        body{margin:0;padding:42px 28px;background:#e9efdf;color:#213826;font:15px system-ui}
+        h1{font-size:30px;margin:0 0 6px}
+        p{margin:0 0 28px;color:#526b52}
+        figure{margin:0;background:#fafbf6;border:1px solid #c5d5bd;border-radius:16px;overflow:hidden}
+        svg{display:block;width:100%;height:auto;background:#dae8d0}
+        figcaption{padding:18px}
+        strong{display:block;font-size:18px;margin-bottom:9px}
+        </style>
+        <h1>Trail map</h1><p>Routes around Cedar Ridge</p>
+        <figure>
+        <svg viewBox="0 0 480 300" role="img" aria-label="Cedar Ridge loop map">
+        <path fill="#bad5b8" d="M0 220 90 60 145 155 218 50 311 170 380 80 480 245 480 300H0Z"/>
+        <path fill="#afc3b3" d="M270 0 375 35 410 115 480 130V0Z"/>
+        <path fill="none" stroke="#407851" stroke-width="7" stroke-linecap="round" stroke-dasharray="8 9" d="M95 223 C145 195 150 113 225 112 S290 183 340 150 400 170 385 216 314 253 245 226 162 229 95 223Z"/>
+        <circle cx="95" cy="223" r="9" fill="#1e6d35"/>
+        </svg>
+        <figcaption><strong>Cedar Ridge loop</strong>Distance, elevation and route notes.</figcaption>
+        </figure>
+        """
+      return "diff --git a/preview.html b/preview.html\nnew file mode 100644\n--- /dev/null\n+++ b/preview.html\n@@ -0,0 +1,23 @@\n"
+        + html.split(separator: "\n").map { "+" + $0 }.joined(separator: "\n")
+    }
+    return switch path {
     case "distance.ts":
       """
       diff --git a/distance.ts b/distance.ts

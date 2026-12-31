@@ -40,38 +40,22 @@
       previewTask = Task { [weak self] in
         guard let self else { return }
         let patch = try? await Task.detached { try index.patch(path, staged: showing) }.value
-        guard revision == token, !Task.isCancelled else { return }
+        guard patchRevision == token, !Task.isCancelled else { return }
         if let patch, !patch.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           localPatch = patch
           let raw = patch.header + patch.hunks.joined()
-          show(workspace?.p.diffIgnoreWhitespace != false ? DiffWhitespace.filtered(raw) : raw)
+          show(hidesWhitespace ? DiffWhitespace.filtered(raw) : raw)
         } else if showing {
           show("No staged patch for " + path)
         } else if staged.contains(path) {
           show("No unstaged patch for " + path)
         } else {
           let fallback = try? await previewPatch(path)
-          guard revision == token, !Task.isCancelled else { return }
+          guard patchRevision == token, !Task.isCancelled else { return }
           show(fallback?.isEmpty == false ? fallback! : "No preview for " + path)
         }
         addPatchControls(index, path: path)
       }
-    }
-
-    func displayIndexPatch(_ row: InspectorDiffFile) {
-      let patch = row.indexPatch.map { $0.header + $0.hunks.joined() } ?? ""
-      let text = workspace?.p.diffIgnoreWhitespace != false ? DiffWhitespace.filtered(patch) : patch
-      row.show(text.trimmingCharacters(in: .newlines).isEmpty ? "" : text,
-        sideBySide: sideBySide, style: s)
-      if let index = localIndex, selectedPath == row.path { configureIndexActions(index, for: row) }
-      needsLayout = true
-    }
-
-    func configureIndexActions(_ index: LocalGitIndex, for row: InspectorDiffFile) {
-      selectedPath = row.path
-      clearPatchControls()
-      localPatch = row.indexPatch
-      addPatchControls(index, path: row.path)
     }
 
     private func addPatchControls(_ index: LocalGitIndex, path: String) {
@@ -93,7 +77,7 @@
       fileRow.addArrangedSubview(file)
       if let patch = localPatch, patch.hunk(0) != nil {
         let indices = patch.hunks.indices.filter { index in
-          guard workspace?.p.diffIgnoreWhitespace != false else { return true }
+          guard hidesWhitespace else { return true }
           return DiffWhitespace.filtered(patch.hunks[index]).split(separator: "\n").contains {
             $0.hasPrefix("+") || $0.hasPrefix("-")
           }
@@ -215,6 +199,10 @@
     }
 
     func refreshChanges(_ root: String) async {
+      if showingChanges, remote is any ChangesReader, changesScope != .staged, changesScope != .unstaged {
+        loadReviewScope()
+        return
+      }
       do {
         let checkout = try await remote.checkout(root)
         await refreshIndex(checkout)

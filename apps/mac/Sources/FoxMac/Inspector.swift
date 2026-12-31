@@ -65,7 +65,17 @@ extension Workspace {
   func inspectChanges() {
     guard let panel = inspector("Changes") else { return }
     panel.showingChanges = true
-    panel.changesScope = .branch
+    let options = tabs.changesDiffOptions
+    if let raw = options.scopes?[panel.chat] ?? options.defaultScope,
+      let scope = ChangesScope(rawValue: raw) { panel.changesScope = scope }
+    else { panel.changesScope = .branch }
+    if let selection = options.selections?[panel.chat] {
+      panel.selectedTurn = selection.turn
+      panel.selectedCommit = selection.commit
+      panel.selectedCommitTitle = selection.commitTitle
+      panel.reviewRepository = selection.gitRepository
+      panel.turnRepository = selection.turnRepository
+    }
     panel.reload()
   }
 }
@@ -108,16 +118,17 @@ final class Inspector: Surface {
   lazy var chatDetails: ActionButton = s.button("Chat details", "info.circle") { [weak self] in
     guard let self else { return }
     showsChatDetails.toggle()
+    if !showsChatDetails { changesChatDetails.close() }
     needsLayout = true
   }
   var showsChatDetails = false
-  lazy var chatCaption = s.label("", -2, s.muted)
+  let changesChatDetails = TerminalChatDetails()
   private var refPicker: NSPopover?
   lazy var automatic: ActionButton = s.button("Automatic", "chevron.down") { [weak self] in
     self?.pickBaseRef()
   }
   lazy var scopeButton: ActionButton = s.button("Branch", "chevron.down") { [weak self] in self?.showScope() }
-  lazy var stacked = s.button("Stacked diff view", "list.bullet.rectangle") { [weak self] in
+  lazy var stacked = s.button("Stacked diff view", "rectangle.split.1x2") { [weak self] in
     self?.setSideBySide(false)
   }
   lazy var columns = s.button("Split diff view", "rectangle.split.2x1") { [weak self] in
@@ -125,10 +136,15 @@ final class Inspector: Surface {
   }
   lazy var more: ActionButton = s.button("More diff options", "ellipsis") { [weak self] in self?.showDiffOptions() }
   var revision = 0
+  var patchRevision = 0
   var cwd = ""
   var staged = Set<String>()
   private weak var sourceWriterButton: NSButton?
-  var selectedPath: String?
+  var selectedPath: String? {
+    didSet { if let selectedPath, showingChanges { inlineDiff.revealPath = selectedPath } }
+  }
+  var collapsedByScope = [String: Set<String>]()
+  var collapseKey = ""
   #if !FOX_STORE
     var localIndex: LocalGitIndex?
     var unstagedPaths: Set<String>?
@@ -138,7 +154,7 @@ final class Inspector: Surface {
     var localPatch: LocalGitIndex.Patch?
     let patchControls = NSStackView()
   #endif
-  var loadTask, previewTask, initialDiffLoads: Task<Void, Never>?
+  var loadTask, previewTask: Task<Void, Never>?
   var busy = false
   struct SubagentEntry: Equatable {
     let id, title: String
@@ -151,6 +167,28 @@ final class Inspector: Surface {
   var proactiveTurnPatch: String?
   var baseRef: String?
   var selectedCommit: String?
+  var selectedCommitTitle: String?
+  var selectedTurn: Int?
+  var turnRepository: String?
+  var reviewRepository: String?
+  var reviewTurns = [ReviewCheckpoint]()
+  var turnPatch: ReviewTurnPatch?
+  var reviewSource: ReviewPatchSource?
+  var reviewFiles = [String: ReviewFileStat]()
+  var gitRepositories = [(path: String, cwd: String, name: String)]()
+  var checkoutStatus: Checkout?
+  var refTask: Task<Void, Never>?
+  var scopeTask: Task<Void, Never>?
+  var contextTasks = [String: Task<Void, Never>]()
+  lazy var diffNotice = s.label("", -2, s.muted)
+  lazy var diffHeader = Surface()
+  lazy var diffRule = Surface()
+  lazy var headerRule = Surface()
+  lazy var layoutTrack = Surface()
+  lazy var panelFocus = Surface()
+  lazy var repositories = s.button("All repositories", "chevron.down") { [weak self] in
+    self?.showRepositories()
+  }
   var forceLoadScope: Task<Void, Never>?
   var patchText = ""
   private var syncingDiff = false
@@ -175,15 +213,6 @@ final class Inspector: Surface {
     inlineDiff.setCollapsed(collapseLargeDiffs && isLargeInlineDiff)
   }
   lazy var oldDetail = OverlayScroll.forText(wrap: s.wordWrap)
-  lazy var scopeControl = Choice("Changes scope", ChangesScope.allCases.map(\.rawValue), changesScope.rawValue) {
-    [weak self] value in
-    if let scope = ChangesScope(rawValue: value) { self?.setScope(scope) }
-  }
-  lazy var layoutControl = Choice("Diff layout", ["Unified", "Side by Side"],
-    sideBySide ? "Side by Side" : "Unified") { [weak self] value in
-      self?.setSideBySide(value == "Side by Side")
-    }
-
   var pinnedKind: PinnedChatPane?
   var classicPane: PaneView?
   var customContent: NSView? {
@@ -216,6 +245,7 @@ final class Inspector: Surface {
     close = s.button("Close", "xmark") {}
     refresh = s.button("Refresh", "arrow.clockwise") {}
     super.init(frame: .zero)
+    if title == "Changes" { connectChanges() }
     close.run = { [weak self] in self?.dismiss() }
     refresh.run = { [weak self] in self?.reload() }
     paint(s.panel, 0, s.line)
@@ -251,6 +281,7 @@ final class Inspector: Surface {
     titleLabel.textColor = s.text
     titleLabel.font = s.font(-2, .medium)
     inlineDiff.style = s
+    inlineDiff.paint(s.canvas)
     inlineDiff.needsLayout = true
     status.textColor = s.muted
     status.font = s.font(-2)
@@ -266,9 +297,6 @@ final class Inspector: Surface {
       (row as? SubagentRow)?.apply(style)
       let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
       row.paint(selected ? s.raised : .clear, 6)
-      if let counts = (row as? InspectorDiffFile)?.counts {
-        updateChangeCounts(counts.label, added: counts.added, removed: counts.removed)
-      }
       for case let button as ActionButton in row.subviews {
         button.font = s.font(-2, .medium)
         button.contentTintColor = s.text
@@ -276,12 +304,16 @@ final class Inspector: Surface {
     }
   }
   func dismiss() {
+    changesChatDetails.close()
+    patchRevision += 1
     revision += 1
     inlineTasks.values.forEach { $0.cancel() }
     inlineTasks.removeAll()
     previewTask?.cancel()
-    cancelDiffFiles()
     forceLoadScope?.cancel()
+    scopeTask?.cancel()
+    refTask?.cancel()
+    contextTasks.values.forEach { $0.cancel() }
     loadTask?.cancel()
     if let dockPane, workspace?.leaves.contains(dockPane) == true {
       workspace?.closePane(dockPane)
@@ -338,7 +370,6 @@ final class Inspector: Surface {
     let layout: DiffLayoutPreference = split ? .split : .stacked
     sideBySide = split
     refreshInlineDiffStyle()
-    layoutControl.selectItem(withTitle: split ? "Side by Side" : "Unified")
     workspace?.needsLayout = true
     show(patchText)
     needsLayout = true
@@ -346,13 +377,25 @@ final class Inspector: Surface {
   }
 
   func reset() {
-    cancelDiffFiles()
+    patchRevision += 1
     revision += 1
     doc.subviews = []
     inlineTasks.values.forEach { $0.cancel() }
     inlineTasks.removeAll()
     inlineDiff.files.removeAll()
     inlineDiff.patches.removeAll()
+    inlineDiff.patchErrors.removeAll()
+    contextTasks.values.forEach { $0.cancel() }
+    contextTasks.removeAll()
+    inlineDiff.context.removeAll()
+    inlineDiff.contextLoading.removeAll()
+    inlineDiff.contextErrors.removeAll()
+    inlineDiff.contextVisible.removeAll()
+    inlineDiff.rawPatch = ""
+    reviewSource = nil
+    reviewFiles.removeAll()
+    turnPatch = nil
+    diffNotice.stringValue = ""
     for child in controls.arrangedSubviews { child.removeFromSuperview() }
     #if !FOX_STORE
       clearPatchControls()
@@ -382,7 +425,8 @@ final class Inspector: Surface {
       reloadAction()
       return
     }
-    if showingChanges, !changesScope.readsWorkingTree, remote is RemoteServer || proactiveTurnPatch != nil {
+    if showingChanges, remote is any ChangesReader || proactiveTurnPatch != nil,
+      changesScope != .staged, changesScope != .unstaged {
       loadReviewScope()
       return
     }
@@ -397,16 +441,17 @@ final class Inspector: Surface {
       render(checkout)
     }
   }
-  func render(_ value: Checkout) {
+  func render(_ value: Checkout, populateFiles: Bool = true) {
     defer {
       if workspace?.current?.id == chat, value.workingTree.filesOmitted != true {
         workspace?.chromeChangesCount = value.workingTree.files.count
       }
     }
-    branchLabel = value.refName ?? "Detached HEAD"
+    checkoutStatus = value
+    branchLabel = value.isRepo ? value.refName ?? "HEAD" : ""
     branchStats = (value.workingTree.files.reduce(0) { $0 + $1.insertions },
       value.workingTree.files.reduce(0) { $0 + $1.deletions })
-    guard !showingChanges || changesScope.readsWorkingTree || !(remote is RemoteServer) else { return }
+
     if showingChanges, changesScope == .staged || changesScope == .unstaged {
       #if !FOX_STORE
         if localIndex == nil {
@@ -499,11 +544,7 @@ final class Inspector: Surface {
       controls.addArrangedSubview(write)
       sourceWriterButton = write
     }
-    let small = value.workingTree.filesOmitted != true && files.count <= 10
-      && files.reduce(0, { $0 + $1.insertions + $1.deletions }) <= 400
-    let expanded = showingChanges && (small || workspace?.p.diffFilesCollapsed == false)
-    var inlineFiles = [InspectorDiffFile]()
-    if showingChanges {
+    if showingChanges, populateFiles {
       inlineDiff.files = files.map { .init(path: $0.path, added: $0.insertions, removed: $0.deletions) }
       inlineDiff.patches = [:]
       inlineDiff.load = { [weak self] path in self?.loadInlinePatch(path) }
@@ -513,8 +554,7 @@ final class Inspector: Surface {
       }
     }
     for file in files {
-      let inline = showingChanges ? InspectorDiffFile(path: file.path) : nil
-      let row = inline ?? Surface()
+      let row = Surface()
       let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(stage))
       check.identifier = .init(file.path)
       check.toolTip = "Stage for this commit"
@@ -528,26 +568,20 @@ final class Inspector: Surface {
         }
       #endif
       check.state = staged.contains(file.path) ? .on : .off
-      let button = inline.map(diffDisclosure) ?? s.button(file.path) {
+      let button = s.button(file.path) {
         [weak self] in self?.toggleDiff(file.path)
       }
       button.alignment = .left
       button.lineBreakMode = .byTruncatingMiddle
       let stats = s.label("", -4, s.muted)
       updateChangeCounts(stats, added: file.insertions, removed: file.deletions)
-      inline?.counts = (stats, file.insertions, file.deletions)
       stats.alignment = .right
       button.setAccessibilityLabel(
         "\(file.path), \(file.insertions) added, \(file.deletions) removed")
       stats.setAccessibilityElement(false)
       row.subviews = [check, button, stats]
       doc.addSubview(row)
-      if let inline {
-        inlineFiles.append(inline)
-        setDiffExpanded(expanded, row: inline, load: false)
-      }
     }
-    loadDiffFiles(inlineFiles.filter(\.expanded))
     if canWrite, !value.hasPrimaryRemote {
       addSourcePublish()
     }
@@ -582,10 +616,12 @@ final class Inspector: Surface {
     needsLayout = true
     #if !FOX_STORE
       if canWrite { addBranchControls(value) }
-      if !showingChanges, let previous = selectedPath, files.contains(where: { $0.path == previous }) {
+    #endif
+    if !showingChanges {
+      if let previous = selectedPath, files.contains(where: { $0.path == previous }) {
         diff(previous)
       }
-    #endif
+    }
   }
   private func updateChangeCounts(_ label: NSTextField, added: Int, removed: Int) {
     let counts = NSMutableAttributedString(string: "+\(added)", attributes: [
@@ -645,8 +681,8 @@ final class Inspector: Surface {
     sourceWriterButton?.isEnabled = !staged.isEmpty
   }
   func toggleDiff(_ path: String) {
-    if let row = doc.subviews.compactMap({ $0 as? InspectorDiffFile }).first(where: { $0.path == path }) {
-      setDiffExpanded(!row.expanded, row: row)
+    if showingChanges {
+      inlineDiff.toggle(path)
       return
     }
     if selectedPath != path {
@@ -664,17 +700,13 @@ final class Inspector: Surface {
   }
 
   func diff(_ path: String) {
-    if let row = doc.subviews.compactMap({ $0 as? InspectorDiffFile }).first(where: { $0.path == path }) {
-      setDiffExpanded(true, row: row)
-      return
-    }
-    revision += 1
+    patchRevision += 1
     selectedPath = path
     for row in doc.subviews {
       let selected = row.subviews.first?.identifier?.rawValue == path
       row.paint(selected ? s.raised : .clear, 6)
     }
-    let token = revision
+    let token = patchRevision
     previewTask?.cancel()
     show("Loading " + path + "…")
     #if !FOX_STORE
@@ -685,12 +717,15 @@ final class Inspector: Surface {
     #endif
     previewTask = Task {
       let result = try? await previewPatch(path)
-      if revision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
+      if patchRevision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
     }
+  }
+  var hidesWhitespace: Bool {
+    workspace?.tabs.changesDiffOptions.hideWhitespace ?? (workspace?.p.diffIgnoreWhitespace != false)
   }
   func previewPatch(_ path: String) async throws -> String {
     if let server = remote as? RemoteServer {
-      try await server.patch(cwd, path: path, ignoreWhitespace: workspace?.p.diffIgnoreWhitespace != false)
+      try await server.patch(cwd, path: path, ignoreWhitespace: hidesWhitespace)
     } else {
       try await remote.patch(cwd, path: path)
     }
@@ -700,11 +735,11 @@ final class Inspector: Surface {
     let w = bounds.width
     let h = bounds.height
     let inline = doc.subviews.contains { $0 is InspectorDiffFile }
-    if dockPane != nil, showingChanges, !inlineDiff.files.isEmpty || changesScope != .commit {
+    if showingChanges {
       layoutChanges(width: w, height: h)
       return
     }
-    for view in [inlineDiff, automatic, branchCaption, addedCaption, removedCaption, chatDetails, chatCaption,
+    for view in [inlineDiff, automatic, branchCaption, addedCaption, removedCaption, chatDetails,
       scopeButton, stacked, columns, more] { view.isHidden = true }
     for view in [list, detail, controls, status, refresh] { view.isHidden = false }
     put(titleLabel, 16, 9, w - 133, 26)
@@ -720,33 +755,11 @@ final class Inspector: Surface {
       for view in [list, detail, controls, status, refresh] { view.isHidden = true }
       return
     }
-    let offset: CGFloat = showingChanges ? 31 : 0
-    if showingChanges {
-      scopeControl.menu?.autoenablesItems = false
-      #if FOX_STORE
-        let canReadIndex = false
-      #else
-        let canReadIndex = localIndex != nil
-      #endif
-      for scope in [ChangesScope.staged, .unstaged] {
-        scopeControl.item(withTitle: scope.rawValue)?.isEnabled = canReadIndex
-      }
-      let split = floor(w / 2)
-      put(scopeControl, 12, 37, split - 20, 26)
-      put(layoutControl, split, 37, w - split - 12, 26)
-    }
-    put(status, 16, 39 + offset, w - 32, 22)
-    put(controls, 12, 66 + offset, w - 24, 32)
-    let top: CGFloat = (controls.arrangedSubviews.isEmpty ? 66 : 104) + offset
-    #if !FOX_STORE
-      let indexInset = CGFloat(patchControls.arrangedSubviews.count) * 32
-      if inline, indexInset > 0 { put(patchControls, 12, top, w - 24, indexInset - 5) }
-    #else
-      let indexInset: CGFloat = 0
-    #endif
-    let listTop = top + (inline ? indexInset : 0)
-    let l = inline ? max(0, h - listTop - 8) : min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
-    put(list, 12, listTop, w - 24, l)
+    put(status, 16, 39, w - 32, 22)
+    put(controls, 12, 66, w - 24, 32)
+    let top: CGFloat = controls.arrangedSubviews.isEmpty ? 66 : 104
+    let l = inline ? max(0, h - top - 8) : min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
+    put(list, 12, top, w - 24, l)
     let rowWidth = list.contentSize.width
     var y: CGFloat = 0
     for row in doc.subviews {
@@ -756,7 +769,7 @@ final class Inspector: Surface {
       y += height
       if let button = row as? ActionButton {
         button.alignment = .left
-      } else if let file, file.sourcePatch != nil, let button = file.disclosure {
+      } else if let button = file?.disclosure {
         row.put(button, 8, 2, rowWidth - 16, 26)
       } else if row.subviews.count >= 3 {
         row.put(row.subviews[0], 0, 2, 24, 26)
@@ -784,43 +797,91 @@ final class Inspector: Surface {
     #endif
   }
   var inlineTasks = [String: Task<Void, Never>]()
-  private func loadInlinePatch(_ path: String) {
-    guard inlineTasks[path] == nil else { return }
+  func loadInlinePatch(_ path: String) {
+    guard inlineTasks[path] == nil, inlineTasks.count < 6 else { return }
+    inlineDiff.patchErrors[path] = nil
+    let token = revision
     inlineTasks[path] = Task { [weak self, remote, cwd] in
-      let patch = try? await remote.patch(cwd, path: path)
-      guard let self, !Task.isCancelled else { return }
-      inlineTasks[path] = nil
-      inlineDiff.patches[path] = patch ?? ""
-      inlineDiff.needsLayout = true
+      guard let self else { return }
+      defer {
+        if revision == token {
+          inlineTasks[path] = nil
+          inlineDiff.needsLayout = true
+        }
+      }
+      do {
+        let patch: String
+        if let server = remote as? any ChangesReader, let reviewSource, let file = reviewFiles[path] {
+          patch = try await server.reviewFilePatch(cwd: cwd, source: reviewSource, file: file,
+            ignoreWhitespace: hidesWhitespace)
+        } else {
+          #if !FOX_STORE
+            if let localIndex, changesScope == .staged || changesScope == .unstaged {
+              let staged = changesScope == .staged
+              let result = try await Task.detached { try localIndex.patch(path, staged: staged) }.value
+              patch = result.header + result.hunks.joined()
+            } else {
+              patch = try await previewPatch(path)
+            }
+          #else
+            patch = try await previewPatch(path)
+          #endif
+        }
+        guard revision == token, !Task.isCancelled else { return }
+        inlineDiff.patches[path] = patch
+      } catch {
+        guard revision == token, !Task.isCancelled else { return }
+        inlineDiff.patchErrors[path] = error.localizedDescription
+      }
     }
   }
 
   private func layoutChanges(width: CGFloat, height: CGFloat) {
-    for view in [list, detail, oldDetail, controls, scopeControl, layoutControl] { view.isHidden = true }
+    for view in [list, detail, oldDetail, controls] { view.isHidden = true }
     for view in [inlineDiff, automatic, branchCaption, addedCaption, removedCaption, chatDetails,
       scopeButton, stacked, columns, more] { view.isHidden = false }
     refresh.isHidden = true
+    paint(s.canvas)
+    titleLabel.font = s.font(-2, .medium)
+    titleLabel.textColor = s.text
+    status.textColor = s.muted
+    branchCaption.textColor = s.muted
     addedCaption.textColor = s.codeAdded
     removedCaption.textColor = s.codeRemoved
+    addedCaption.font = s.font(-4, mono: true)
+    removedCaption.font = s.font(-4, mono: true)
+    for button in [automatic, chatDetails, maximize, close, columns, more] {
+      button.contentTintColor = s.muted
+    }
     branchCaption.stringValue = branchLabel
     addedCaption.stringValue = branchStats.added == 0 ? "" : "+\(branchStats.added)"
-    removedCaption.stringValue = branchStats.removed == 0 ? "" : "−\(branchStats.removed)"
+    removedCaption.stringValue = branchStats.removed == 0 ? "" : "-\(branchStats.removed)"
     for label in [branchCaption, addedCaption, removedCaption] {
       label.lineBreakMode = .byTruncatingTail
     }
-    let branchWidth = min(90, ceil(branchCaption.intrinsicContentSize.width) + 4)
+    let branchWidth = branchLabel.isEmpty ? 0 : min(90, ceil(branchCaption.intrinsicContentSize.width) + 4)
     let addedWidth = ceil(addedCaption.intrinsicContentSize.width) + 4
     let removedWidth = ceil(removedCaption.intrinsicContentSize.width) + 4
     let titleWidth = ceil(titleLabel.intrinsicContentSize.width) + 4
     let branchX = 16 + titleWidth
+    diffHeader.paint(s.panel)
+    headerRule.paint(s.line)
+    diffRule.paint(s.line)
+    layoutTrack.paint(s.canvas.mixed(toward: s.text, amount: 0.20), 8)
+    panelFocus.paint(dockPane != nil && workspace?.selected == dockPane ? s.blue : s.line)
+    put(diffHeader, 0, 0, width, 32)
+    put(panelFocus, 0, 0, width, 2)
+    put(headerRule, 0, 31.5, width, 0.5)
+    put(diffRule, 0, 71.5, width, 0.5)
     put(titleLabel, 12, 6, titleWidth, 20)
     put(branchCaption, branchX, 6, branchWidth, 20)
     put(addedCaption, branchX + branchWidth, 7, addedWidth, 18)
     put(removedCaption, branchX + branchWidth + addedWidth, 7, removedWidth, 18)
-    automatic.title = baseRef ?? "Automatic"
+    automatic.title = reviewSource?.baseRef ?? baseRef ?? "Automatic"
     automatic.imagePosition = .imageTrailing
     automatic.font = s.font(-2)
-    automatic.isEnabled = cwd != "" || remote is RemoteServer
+    automatic.isHidden = changesScope != .branch
+    automatic.isEnabled = !cwd.isEmpty && checkoutStatus?.isRepo == true
     let baseX = branchX + branchWidth + addedWidth + removedWidth + 6
     put(automatic, baseX, 2, max(0, min(100, width - baseX - 157)), 28)
     chatDetails.title = "Chat details"
@@ -832,33 +893,56 @@ final class Inspector: Surface {
     scopeButton.title = switch changesScope {
     case .branch: "Branch"
     case .chat: "Chat"
-    case .turn: "Turn"
-    case .commit: "Commit"
+    case .turn: selectedTurn.map { "Turn \($0)" } ?? "Latest turn"
+    case .commit: selectedCommitTitle ?? "Commit"
     default: changesScope.rawValue
     }
     scopeButton.imagePosition = .imageTrailing
     scopeButton.font = s.font(-2)
-    put(scopeButton, 8, 35, 91, 28)
-    put(stacked, width - 111, 35, 28, 26)
-    put(columns, width - 83, 35, 28, 26)
-    put(more, width - 44, 35, 28, 26)
-    stacked.paint(sideBySide ? .clear : s.activeTab, 5, s.line)
-    columns.paint(sideBySide ? s.activeTab : .clear, 5, s.line)
-    var y: CGFloat = 68
-    chatCaption.isHidden = !showsChatDetails
-    if showsChatDetails {
-      chatCaption.stringValue = workspace?.shell.chats.first(where: { $0.id == chat })?.title ?? ""
-      put(chatCaption, 12, y, width - 24, 22)
-      y += 23
+    scopeButton.contentTintColor = s.text
+    scopeButton.paint(s.canvas.mixed(toward: s.text, amount: 0.045), 8)
+    let scopeWidth = min(width / 3, max(72, scopeButton.intrinsicContentSize.width + 15))
+    put(scopeButton, 8, 40, scopeWidth, 24)
+    let available = turnPatch?.repositories ?? []
+    let turnScope = changesScope == .turn || changesScope == .chat
+    repositories.isHidden = turnScope ? available.isEmpty : gitRepositories.isEmpty
+    repositories.title = turnScope
+      ? available.first { $0.repositoryPath == turnRepository }?.name ?? (turnRepository == "" ? "Thread folder" : "All repositories")
+      : gitRepositories.first { $0.path == reviewRepository }?.name ?? "Thread folder"
+    repositories.imagePosition = .imageTrailing
+    repositories.paint(s.raised, 8)
+    put(repositories, 14 + scopeWidth, 40, min(145, max(0, width - scopeWidth - 134)), 24)
+    put(layoutTrack, width - 110, 38, 70, 28)
+    put(stacked, width - 108, 40, 32, 24)
+    put(columns, width - 74, 40, 32, 24)
+    put(more, width - 36, 38, 28, 28)
+    stacked.contentTintColor = sideBySide ? s.muted : s.text
+    columns.contentTintColor = sideBySide ? s.text : s.muted
+    let selectedFill = s.dark ? s.canvas.mixed(toward: s.text, amount: 0.35) : s.panel
+    stacked.paint(sideBySide ? .clear : selectedFill, 6)
+    columns.paint(sideBySide ? selectedFill : .clear, 6)
+    var y: CGFloat = 72
+    diffNotice.isHidden = diffNotice.stringValue.isEmpty
+    if !diffNotice.isHidden {
+      put(diffNotice, 12, y, width - 24, 26)
+      y += 26
     }
-    status.isHidden = !inlineDiff.files.isEmpty
-    if inlineDiff.files.isEmpty {
-      put(status, 12, y, width - 24, 22)
-      y += 23
+    changesChatDetails.isHidden = !showsChatDetails
+    if showsChatDetails, let workspace, let selected = workspace.shell.chats.first(where: { $0.id == chat }) {
+      let available = changesChatDetails.show(selected, in: workspace, width: width - 8)
+      let detailsHeight = min(available, (workspace.bounds.height * 0.4).rounded(.down))
+      put(changesChatDetails, 4, y, width - 8, detailsHeight)
+      y += detailsHeight
     }
-    inlineDiff.options = workspace?.tabs.changesDiffOptions ?? .init()
+    status.isHidden = !inlineDiff.files.isEmpty || !inlineDiff.rawPatch.isEmpty
+    if !status.isHidden {
+      status.alignment = .center
+      put(status, 12, y + max(0, (height - y - 22) / 2), width - 24, 22)
+    }
+    var options = workspace?.tabs.changesDiffOptions ?? .init()
+    options.hideWhitespace = hidesWhitespace
+    inlineDiff.options = options
     inlineDiff.split = sideBySide
-    inlineDiff.needsLayout = true
     put(inlineDiff, 0, y, width, max(0, height - y))
   }
 
@@ -882,24 +966,90 @@ final class Inspector: Surface {
     refPicker = popover
     popover.show(relativeTo: automatic.bounds, of: automatic, preferredEdge: .maxY)
     picker.window?.makeFirstResponder(picker.search)
-    Task { [weak picker, chat] in
-      do {
-        guard let cwd = await remote.directory(chat) else { throw FoxClientError.disconnected }
-        async let local = remote.branches(cwd)
-        async let remoteRefs = remote.branches(cwd, refKind: "remote")
-        picker?.refs = try await Array(Set((local + remoteRefs).map(\.name))).sorted()
-      } catch { picker?.showError(error.localizedDescription) }
+    let directory = cwd
+    let current = branchLabel
+    picker.onSearch = { [weak self, weak picker] query in
+      guard let self else { return }
+      refTask?.cancel()
+      refTask = Task {
+        do {
+          async let local = remote.reviewRefs(cwd: directory, refKind: "local", query: query)
+          async let remoteRefs = remote.reviewRefs(cwd: directory, refKind: "remote", query: query)
+          let options = try await ChangesRefPicker.choices(local: local, remote: remoteRefs, current: current)
+          guard !Task.isCancelled else { return }
+          picker?.refs = options
+        } catch {
+          guard !Task.isCancelled else { return }
+          picker?.showError(error.localizedDescription)
+        }
+      }
     }
+    picker.onSearch?("")
   }
 
   private func showScope() {
     guard let workspace else { return }
     let menu = NSMenu()
-    for scope in ChangesScope.allCases {
-      menu.chatAction(scope.rawValue) { [weak self] in self?.setScope(scope) }
-      menu.items.last?.state = scope == changesScope ? .on : .off
+    for scope in [ChangesScope.branch, .uncommitted, .turn] {
+      menu.chatAction(scope.rawValue) { [weak self] in
+        self?.selectedTurn = nil
+        self?.setScope(scope)
+      }
+      menu.items.last?.state = scope == changesScope && selectedTurn == nil ? .on : .off
     }
-    workspace.showWorkspaceMenu(menu, at: scopeButton, trailing: false, width: 166)
+    let turns = NSMenu()
+    let commits = NSMenu()
+    for (title, submenu) in [("Turn", turns), ("Commits", commits)] {
+      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      item.submenu = submenu
+      menu.addItem(item)
+    }
+    guard let remote = remote as? any ChangesReader, !cwd.isEmpty else {
+      turns.chatAction("No completed turns yet.", enabled: false) {}
+      commits.chatAction("This connection cannot read local diffs.", enabled: false) {}
+      workspace.showWorkspaceMenu(menu, at: scopeButton, trailing: false, width: 188)
+      return
+    }
+    turns.chatAction("Loading checkpoint diff...", enabled: false) {}
+    commits.chatAction("Loading commits...", enabled: false) {}
+    workspace.showWorkspaceMenu(menu, at: scopeButton, trailing: false, width: 188)
+    scopeTask?.cancel()
+    scopeTask = Task { [weak self, cwd, baseRef, chat] in
+      async let history = remote.reviewCommits(cwd: cwd, base: baseRef)
+      do {
+        let checkpoints = try await remote.reviewCheckpoints(chat: chat)
+        guard !Task.isCancelled else { return }
+        turns.removeAllItems()
+        for checkpoint in checkpoints {
+          guard let ordinal = checkpoint.appRunOrdinal else { continue }
+          turns.chatAction("Turn \(ordinal)") { [weak self] in
+            self?.selectedTurn = ordinal
+            self?.setScope(.turn)
+          }
+        }
+        if turns.items.isEmpty { turns.chatAction("No completed turns yet.", enabled: false) {} }
+      } catch {
+        guard !Task.isCancelled else { return }
+        turns.removeAllItems()
+        turns.chatAction(error.localizedDescription, enabled: false) {}
+      }
+      do {
+        let list = try await history
+        guard !Task.isCancelled else { return }
+        commits.removeAllItems()
+        for commit in list {
+          commits.chatAction(commit.subject) { [weak self] in
+            self?.selectedCommit = commit.sha
+            self?.selectedCommitTitle = commit.subject
+            self?.setScope(.commit)
+          }
+        }
+        if list.isEmpty { commits.chatAction("No commits on this branch.", enabled: false) {} }
+      } catch {
+        commits.removeAllItems()
+        commits.chatAction(error.localizedDescription, enabled: false) {}
+      }
+    }
   }
 
   func showChangesCommands() {
@@ -980,7 +1130,13 @@ final class Inspector: Surface {
       self?.needsLayout = true
     }
     menu.items.last?.state = (workspace.tabs.changesDiffOptions.wrap ?? s.wordWrap) ? .on : .off
-    option("Hide whitespace changes", \.hideWhitespace)
+    menu.chatAction("Hide whitespace changes") { [weak self, weak workspace] in
+      guard let self, let workspace else { return }
+      workspace.tabs.changesDiffOptions.hideWhitespace = !hidesWhitespace
+      workspace.changed?()
+      reload()
+    }
+    menu.items.last?.state = hidesWhitespace ? .on : .off
     if inlineDiff.files.contains(where: { ChangesInlineDiff.isTest($0.path) }) {
       option("Hide test files", \.hideTests)
     }
@@ -990,6 +1146,9 @@ final class Inspector: Surface {
       menu.chatAction(collapsed ? "Expand all files" : "Collapse all files") { [weak self] in
         self?.inlineDiff.setCollapsed(!collapsed)
       }
+    }
+    if dockPane == nil {
+      menu.chatAction("Changes actions…") { [weak self] in self?.showChangesCommands() }
     }
     workspace.showWorkspaceMenu(menu, at: more, trailing: true, width: 214)
   }

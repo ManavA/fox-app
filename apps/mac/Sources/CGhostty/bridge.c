@@ -488,7 +488,7 @@ size_t ft_find_status(FoxVT *v, size_t *selected) {
   return total;
 }
 
-static bool primary_prompt(FoxVT *v, int cols, int row_index) {
+bool ft_primary_prompt(FoxVT *v, int cols, int row_index) {
   GhosttyGridRef ref;
   GhosttyRow row;
   GhosttyRowSemanticPrompt prompt;
@@ -503,13 +503,13 @@ bool ft_command_region(FoxVT *v, int cols, int count, int clicked, int *first_in
   int target = clicked / cols;
   int oldest = target > 400 ? target - 400 : 0;
   int prompt = target;
-  while (prompt >= oldest && !primary_prompt(v, cols, prompt))
+  while (prompt >= oldest && !ft_primary_prompt(v, cols, prompt))
     --prompt;
   if (prompt < oldest)
     return false;
   int end = prompt + 1;
   int rows = count / cols;
-  while (end < rows && end - prompt <= 400 && !primary_prompt(v, cols, end))
+  while (end < rows && end - prompt <= 400 && !ft_primary_prompt(v, cols, end))
     ++end;
   *first_input = -1;
   *last_input = -1;

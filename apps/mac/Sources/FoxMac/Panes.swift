@@ -32,16 +32,27 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   var hovered = false {
     didSet { if hovered != oldValue { updateChrome(); needsLayout = true } }
   }
+  var selectedTerminal = false {
+    didSet { if selectedTerminal != oldValue { updateChrome() } }
+  }
   private func updateChrome() {
     guard let palette else { return }
-    if let terminal = content as? TerminalView, docked {
-      terminal.cursorIsActive = focused
-      header.paint(focused ? palette.sidebarSelected : NSColor(rgb: Int(terminal.theme.background)))
-      label.font = palette.font(-3, focused ? .medium : .regular)
+    let highlighted = focused || selectedTerminal
+    if pane?.terminalRef != nil, docked {
+      let terminal = content as? TerminalView
+      terminal?.cursorIsActive = focused
+      let background = terminal.map { NSColor(rgb: Int($0.theme.background)) } ?? palette.canvas
+      header.paint(highlighted ? palette.sidebarSelected : background)
+      label.font = palette.font(-3, highlighted ? .medium : .regular)
+      folderLabel.font = palette.font(-3, .regular)
     } else {
       header.paint(focused ? palette.panel : palette.sidebar)
     }
-    label.textColor = focused ? palette.text : palette.muted
+    label.textColor = highlighted ? palette.text : palette.muted
+    if pane?.terminalRef != nil {
+      kind.contentTintColor = highlighted ? palette.text
+        : palette.muted.blended(withFraction: 0.35, of: palette.text) ?? palette.muted
+    }
     edge.layer?.backgroundColor = palette.paneFocusInk(
       terminalBackground: (content as? TerminalView)?.theme.background).cgColor
     edge.isHidden = chatHeaderHidden || standalone || !focused
@@ -50,7 +61,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     tools.alphaValue = finding || focused || hovered ? 1 : 0.68
   }
   private let folderLabel = NSTextField(labelWithString: "")
-  private let historyScroller = NSScroller()
+  private let historyScroller = TerminalHistoryScroller()
   private let findBar = Surface()
   private let find = LiteralSearchField()
   private let findStatus = NSTextField(labelWithString: "")
@@ -160,7 +171,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       for button in tools.subviews.prefix(2) { (button as? ActionButton)?.isEnabled = total > 0 }
     }
     historyScroller.scrollerStyle = .overlay
-    historyScroller.knobStyle = s.dark ? .light : .dark
+    historyScroller.ink = s.muted.withAlphaComponent(s.dark ? 0.68 : 0.44)
     historyScroller.target = self
     historyScroller.action = #selector(scrollHistory(_:))
     historyScroller.setAccessibilityLabel("Terminal scrollback")
@@ -262,6 +273,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     historyScroller.isHidden = false
     historyScroller.doubleValue = scroll.position
     historyScroller.knobProportion = scroll.proportion
+    historyScroller.needsDisplay = true
   }
 
   @objc private func scrollHistory(_ sender: NSScroller) {
@@ -296,9 +308,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       search(false)
       return true
     }
-    if selector == #selector(insertNewline(_:)) {
+    let modified = selector == #selector(insertNewlineIgnoringFieldEditor(_:))
+    if selector == #selector(insertNewline(_:)) || modified {
       (content as? TerminalView)?.findNext(
-        older: NSApp.currentEvent?.modifierFlags.contains(.shift) != true)
+        older: modified || NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
       return true
     }
     return false
@@ -343,7 +356,12 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   let close, zoom: ActionButton
   var standalone = false
   var docked = false {
-    didSet { if docked != oldValue { updateChrome(); needsLayout = true } }
+    didSet {
+      guard docked != oldValue else { return }
+      (content as? TerminalView)?.reservesCommandGutter = docked
+      updateChrome()
+      needsLayout = true
+    }
   }
   var terminalHeaderVisible = true {
     didSet { if terminalHeaderVisible != oldValue { needsLayout = true } }
@@ -387,10 +405,12 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     put(edge, 0, 0, w, 2)
     let compact = w < 180
     let paneActions = terminal && docked && terminalHeaderVisible
-    let paneZoomed = workspace?.zoomed != nil && workspace?.zoomed == pane
+    let terminalGroup = pane.flatMap { workspace?.tabs.layout?.terminalGroup(containing: $0) }
+    let paneZoomed = workspace?.maximizedTerminal(in: terminalGroup) == pane && pane != nil
     let showPaneZoom = paneActions && terminalCanZoom && !compact && (hovered || paneZoomed)
     if showPaneZoom {
-      zoom.toolTip = paneZoomed ? "Restore panel size" : "Maximize terminal"
+      zoom.toolTip = "Full-size pane on or off"
+      zoom.setAccessibilityValue(paneZoomed)
       zoom.setAccessibilityLabel(zoom.toolTip)
       zoom.image = NSImage(systemSymbolName: paneZoomed ? "arrow.down.right.and.arrow.up.left"
         : "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)?
@@ -444,13 +464,13 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         tools.put(button, CGFloat(index) * 24, 0, 24, 24)
       }
     }
-    let x: CGFloat = 10
+    let x: CGFloat = docked ? 3 : 10
     var terminalTop = start
     if let interruptedOffer, !interruptedOffer.isHidden {
       put(interruptedOffer, 0, start, w, 30)
       terminalTop += 30
     }
-    let topInset: CGFloat = paneActions ? 3 : 6
+    let topInset: CGFloat = docked ? (paneActions && terminalCanZoom ? 3 : 9) : 6
     let editorHeight = terminalEditor == nil ? 0 : min(140, bounds.height * 0.75)
     put(content, x, terminalTop + topInset, max(0, w - x - 4),
       max(0, bounds.height - terminalTop - topInset - 4 - editorHeight))
@@ -575,7 +595,7 @@ extension Workspace {
     tabs.remember(pane, in: id)
     if zoomedTerminalTab == id { needsLayout = true }
     if zoomed != nil {
-      zoomed = pane
+      zoomed = pane.terminalRef == nil ? pane : nil
       needsLayout = true
     }
     for (key, view) in panes { view.focused = key == pane }
@@ -608,11 +628,33 @@ extension Workspace {
     guard let target = selected, let i = leaves.firstIndex(of: target) else { return }
     focus(leaves[(i + step + leaves.count) % leaves.count])
   }
+  func maximizedTerminal(in group: Layout?) -> Pane? {
+    guard let group, let groupID = group.splitID, tabs.maximizedTerminalGroups.contains(groupID)
+    else { return nil }
+    return tabs.focusedTerminal(in: group.leaves)
+  }
+
+  var effectiveZoom: Pane? {
+    let terminal = selected?.terminalRef != nil ? selected : leaves.first { $0.terminalRef != nil }
+    return zoomed ?? terminal.flatMap { maximizedTerminal(in: tabs.layout?.terminalGroup(containing: $0)) }
+  }
+
   func toggleZoom(_ key: Pane?) {
     guard leaves.count > 1 else { return }
-    zoomed = zoomed == nil ? key : nil
+    if let zoomed {
+      self.zoomed = nil
+      focus(zoomed)
+    } else if let target = key?.terminalRef == nil ? effectiveZoom : key,
+      let groupID = tabs.layout?.terminalGroup(containing: target)?.splitID
+    {
+      if tabs.maximizedTerminalGroups.remove(groupID) == nil { tabs.maximizedTerminalGroups.insert(groupID) }
+      focus(target)
+      changed?()
+    } else if key?.terminalRef == nil {
+      zoomed = key
+      focus(key)
+    }
     needsLayout = true
-    focus(key)
   }
   func toggleTerminalDrawer() {
     guard let chat = contextChat, !openingDrawer else { return }
@@ -694,7 +736,7 @@ extension Workspace {
         }
         do {
           try await server.send(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28),
-            worktree: drafts[chat]?.newChat?.worktreePath))
+            worktree: drafts[chat]?.newChat?.worktreePath, projectRoot: folder.path))
           mount()
         } catch {
           guard origin == tabs.active else { return }
@@ -844,6 +886,10 @@ extension Workspace {
     }
   }
 
+  func terminalDraftNeedsRecovery(_ ref: TerminalRef) -> Bool {
+    (owner?.root.workspace ?? self).terminalMessageDrafts[ref]?.text.isEmpty == false
+  }
+
   private func closeExitedTerminal(_ pane: Pane) {
     guard let ref = pane.terminalRef, let tab = tabs.containing(pane), let layout = tabs.layouts[tab] else { return }
     if tab == tabs.active {
@@ -922,11 +968,32 @@ extension Workspace {
       }
       view.onExit = { [weak host] code in
         host?.terminalTitle(code == 0 ? "Terminal closed" : "Process exited (\(code))", stopped: true)
-        if key.terminalRef?.agent == nil { host?.workspace?.closeExitedTerminal(key) }
+        if key.terminalRef?.agent == nil {
+          if (host?.content as? TerminalView)?.hasRecoverableInput != true {
+            host?.workspace?.closeExitedTerminal(key)
+          }
+        }
         else { host?.workspace?.offerTerminalRecovery(key, message: "Process exited (\(code))") }
       }
       if let remote = server as? RemoteServer {
+        view.usesLocalDropPaths = owner?.root.destination?.local == true
         view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: chat) }
+        view.openFileLink = { [weak host] candidates in
+          guard let workspace = host?.workspace,
+            workspace.allowsWorkspaceOperation("orchestration:operate"),
+            workspace.allowsWorkspaceOperation("filesystem:read"),
+            let cwd = workspace.terminals.first(where: { $0.ref == ref })?.cwd
+              ?? workspace.shell.projects.first(where: { $0.id == project })?.path else { return }
+          let editor = workspace.p.favoriteDraftEditor
+          Task { [weak workspace] in
+            do { try await remote.openTerminalFile(candidates, cwd: cwd, preferredEditor: editor) }
+            catch { workspace?.report(error.localizedDescription) }
+          }
+        }
+      }
+      view.onWebLink = { [weak host] url, external in
+        if let workspace = host?.workspace { workspace.openTerminalWebLink(url, external: external) }
+        else { NSWorkspace.shared.open(url) }
       }
       view.prefixAction = { [weak host] keyName in
         guard let self = host?.workspace, self.selected == key else { return }
@@ -1004,7 +1071,7 @@ extension Workspace {
     host.pane = key
     host.configure(s, p)
     if key.terminalRef != nil, !host.terminalStopped {
-      host.name(paneTitle(key), folder: host.folder)
+      host.name(paneTitle(key), folder: terminals.first { $0.ref == key.terminalRef }?.paneDetail ?? host.folder)
     }
     host.titleChanged = { [weak host] in
       host?.workspace?.rebuildStrip()
@@ -1155,13 +1222,15 @@ extension Workspace {
       if terminalDock == nil, let first = tree.leaves.first, first.terminalRef != nil,
         tree.leaves.allSatisfy({ $0.terminalRef != nil && $0.chatID == first.chatID })
       {
-        let group = tabs.layout?.terminalGroup(containing: first)?.leaves ?? tree.leaves
+        let groupLayout = tabs.layout?.terminalGroup(containing: first)
+        let group = groupLayout?.leaves ?? tree.leaves
         let dockKey = group.first ?? first
         let dock = terminalDocks[dockKey] ?? TerminalDock(self)
         terminalDocks[dockKey] = dock
         usedDocks.insert(dockKey)
         let room = dock.place(in: rect, terminals: group)
-        place(tree, room, terminalDock: dock)
+        let shown = maximizedTerminal(in: groupLayout).map(Layout.pane) ?? tree
+        place(shown, room, terminalDock: dock)
         return
       }
       switch tree {
@@ -1172,6 +1241,8 @@ extension Workspace {
           host.terminalHeaderVisible = terminalDock?.showsPaneHeaders ?? true
           host.terminalCanZoom = (tabs.layout?.terminalGroup(containing: key)?.leaves.count ?? 0) > 1
           if let ref = key.terminalRef {
+            let group = tabs.layout?.terminalGroup(containing: key)?.leaves ?? [key]
+            host.selectedTerminal = tabs.focusedTerminal(in: group) == key
             host.applyTerminalIndicator(terminalIndicator(key))
             (host.content as? TerminalLaunchPanel)?.canRetry = allowsWorkspaceOperation("terminal:operate")
             let command = terminals.first { $0.ref == ref && $0.status == "running" }?.interruptedCommand
@@ -1233,9 +1304,10 @@ extension Workspace {
       canvas.put(revealTerminal, max(0, (canvas.bounds.width - 156) / 2),
         max(0, (canvas.bounds.height - 30) / 2), 156, 30)
     }
-    let normalTree = zoomed.map(Layout.pane) ?? workspaceLayout
+    let normalTree = zoomed.flatMap { $0.terminalRef == nil ? Layout.pane($0) : nil } ?? workspaceLayout
     let expanded = zoomedTerminalTab != nil && zoomedTerminalTab == tabs.active
-    let terminalTree = selected.flatMap { normalTree?.terminalGroup(containing: $0) }
+    let terminalTree = (selected?.terminalRef != nil ? selected : effectiveZoom).flatMap { normalTree?.terminalGroup(containing: $0) }
+      ?? normalTree?.leaves.first(where: { $0.terminalRef != nil }).flatMap { normalTree?.terminalGroup(containing: $0) }
     let tree = hiddenTerminal ? nil : (expanded ? terminalTree ?? normalTree : normalTree)
     let sized = tree.map { presentedRatios($0, in: canvas.bounds) }
     let shown = sized?.presentation(in: canvas.bounds, focused: selected)
@@ -1278,5 +1350,25 @@ extension Workspace {
       handle.removeFromSuperview()
       handles[key] = nil
     }
+  }
+}
+
+
+final class TerminalHistoryScroller: NSScroller {
+  var ink = NSColor.clear {
+    didSet { needsDisplay = true }
+  }
+
+  var thumbFrame: NSRect {
+    let knob = rect(for: .knob)
+    guard !knob.isEmpty else { return .zero }
+    return NSRect(x: bounds.maxX - 4, y: knob.minY, width: 3, height: knob.height)
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    let thumb = thumbFrame
+    guard !thumb.isEmpty else { return }
+    ink.setFill()
+    NSBezierPath(roundedRect: thumb, xRadius: 1.5, yRadius: 1.5).fill()
   }
 }

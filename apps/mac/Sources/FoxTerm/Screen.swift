@@ -57,49 +57,49 @@ final class Screen {
   private var cursorDefault = GHOSTTY_CURSOR_STYLE_BLOCK
   private var blinkDefault = true
   var historyLines = 10_000
-  var markCommands = false { didSet { installPromptCallback() } }
-  var promptRow: Int?
-  var outputStart: Int?
-  var commands: [TerminalCommandMark] = []
-  private var previousHistoryTotal = 0
 
-  private var cursorPosition: Int {
-    var row: UInt16 = 0
-    var column: UInt16 = 0
-    ghostty_terminal_get(ft_terminal(vt), GHOSTTY_TERMINAL_DATA_CURSOR_Y, &row)
-    ghostty_terminal_get(ft_terminal(vt), GHOSTTY_TERMINAL_DATA_CURSOR_X, &column)
-    let bar = scroll(0)
-    return (max(0, Int(bar.total) - size.rows) + Int(row)) * size.cols + Int(column)
+  private struct Command {
+    let prompt: GhosttyTrackedGridRef
+    var status: CommandStatus?
+  }
+  private var commands = [Command]()
+
+  enum CommandStatus: Sendable { case running, succeeded, failed, unknown }
+
+  private func resetCommands() {
+    for command in commands { ghostty_tracked_grid_ref_free(command.prompt) }
+    commands.removeAll(keepingCapacity: true)
   }
 
-  func installPromptCallback() {
-    let callback: GhosttyTerminalSemanticPromptFn = { _, context, event in
-      guard let context, let value = event?.pointee else { return }
-      Unmanaged<Screen>.fromOpaque(context).takeUnretainedValue().semanticPrompt(value)
-    }
-    ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
-      markCommands ? unsafeBitCast(callback, to: UnsafeRawPointer.self) : nil)
-  }
-
-  func semanticPrompt(_ value: GhosttyTerminalSemanticPrompt) {
+  private func report(_ event: GhosttyTerminalSemanticPrompt) {
     guard !ft_alternate_screen(vt) else { return }
-    switch value.kind {
+    switch event.kind {
     case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START:
-      if value.prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY {
-        promptRow = cursorPosition / size.cols
+      guard event.prompt_kind == GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY else { return }
+      let terminal = ft_terminal(vt)
+      var x: UInt16 = 0, y: UInt16 = 0
+      guard ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_X, &x) == GHOSTTY_SUCCESS,
+        ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y) == GHOSTTY_SUCCESS else { return }
+      var point = GhosttyPoint()
+      point.tag = GHOSTTY_POINT_TAG_ACTIVE
+      point.value.coordinate = .init(x: x, y: UInt32(y))
+      var ref: GhosttyTrackedGridRef?
+      guard ghostty_terminal_grid_ref_track(terminal, point, &ref) == GHOSTTY_SUCCESS,
+        let ref else { return }
+      if let last = commands.last, last.status == nil || row(last.prompt) == row(ref) {
+        ghostty_tracked_grid_ref_free(commands.removeLast().prompt)
+      } else if commands.last?.status == .running { commands[commands.count - 1].status = .unknown }
+      commands.append(Command(prompt: ref))
+      while let first = commands.first, commands.count > 4096 || !ghostty_tracked_grid_ref_has_value(first.prompt) {
+        ghostty_tracked_grid_ref_free(commands.removeFirst().prompt)
       }
     case GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START:
-      outputStart = cursorPosition
+      if !commands.isEmpty, commands.last?.status == nil { commands[commands.count - 1].status = .running }
     case GHOSTTY_SEMANTIC_PROMPT_COMMAND_END:
-      guard let start = outputStart else { return }
-      let stop = cursorPosition
-      outputStart = nil
-      if stop >= start {
-        let row = promptRow ?? start / size.cols
-        commands.removeAll { $0.row >= row }
-        commands.append(TerminalCommandMark(row: row, output: start..<stop,
-          succeeded: value.has_exit_code ? value.exit_code == 0 : nil))
-        if commands.count > 512 { commands.removeFirst(commands.count - 512) }
+      if commands.last?.status == .running {
+        commands[commands.count - 1].status = event.has_exit_code
+          ? event.exit_code == 0 ? .succeeded : .failed
+          : .unknown
       }
     default: break
     }
@@ -108,14 +108,6 @@ final class Screen {
   func configureHistory() {
     var lines = historyLines + 1_000
     ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_LINES, &lines)
-  }
-
-  func jumpPrompt(_ direction: Int) {
-    var change = GhosttyTerminalScrollViewport()
-    change.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA_PROMPT
-    change.value.delta_prompt = direction
-    ghostty_terminal_scroll_viewport(ft_terminal(vt), change)
-    dirty = true
   }
 
   func defaultCursor(style: String, blink: Bool) {
@@ -136,12 +128,34 @@ final class Screen {
     ghostty_terminal_set(ft_terminal(vt), GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_BLINK, &blinkDefault)
   }
 
+  private func row(_ ref: GhosttyTrackedGridRef) -> Int? {
+    var point = GhosttyPointCoordinate()
+    guard ghostty_tracked_grid_ref_point(ref, GHOSTTY_POINT_TAG_SCREEN, &point) == GHOSTTY_SUCCESS else { return nil }
+    return Int(point.y)
+  }
+
+  func commandMarks(in range: Range<Int>) -> [(Int, CommandStatus)] {
+    guard !ft_alternate_screen(vt) else { return [] }
+    return commands.compactMap { command in
+      guard let status = command.status, let line = row(command.prompt), range.contains(line),
+        ft_primary_prompt(vt, Int32(size.cols), Int32(line)) else { return nil }
+      return (line, status)
+    }
+  }
+
+  func jumpToCommand(older: Bool) -> Bool {
+    let start = top
+    let range = older ? 0..<start : min(start + 1, count / size.cols)..<(count / size.cols)
+    let marks = commandMarks(in: range)
+    guard let target = (older ? marks.last : marks.first)?.0 else { return false }
+    return Int(scroll(target - start).offset) != start
+  }
   init(cols: Int = 80, rows: Int = 24) {
     size = TerminalSize(cols: cols, rows: rows)
     vt = ft_new(UInt16(cols), UInt16(rows))!
     configure()
   }
-  deinit { ft_free(vt) }
+  deinit { resetCommands(); ft_free(vt) }
 
   private func configure() {
     apply(theme)
@@ -158,7 +172,12 @@ final class Screen {
     }
     ghostty_terminal_set(
       t, GHOSTTY_TERMINAL_OPT_WRITE_PTY, unsafeBitCast(write, to: UnsafeRawPointer.self))
-    installPromptCallback()
+    let semantic: GhosttyTerminalSemanticPromptFn = { _, context, event in
+      guard let context, let event else { return }
+      Unmanaged<Screen>.fromOpaque(context).takeUnretainedValue().report(event.pointee)
+    }
+    ghostty_terminal_set(t, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT,
+      unsafeBitCast(semantic, to: UnsafeRawPointer.self))
     dirty = true
   }
   func resize(_ next: TerminalSize) {
@@ -166,31 +185,10 @@ final class Screen {
       ghostty_terminal_resize(ft_terminal(vt), UInt16(next.cols), UInt16(next.rows), 9, 19)
         == GHOSTTY_SUCCESS
     else { return }
-    if size.cols != next.cols {
-      commands.removeAll()
-      promptRow = nil
-      outputStart = nil
-    }
     size = next
     configure()
   }
   func feed(_ data: Data) {
-    if markCommands {
-      let total = Int(scroll(0).total)
-      if total < previousHistoryTotal {
-        let pruned = previousHistoryTotal - total
-        commands = commands.compactMap { mark in
-          guard mark.row >= pruned else { return nil }
-          let cells = pruned * size.cols
-          return TerminalCommandMark(row: mark.row - pruned,
-            output: max(0, mark.output.lowerBound - cells)..<max(0, mark.output.upperBound - cells),
-            succeeded: mark.succeeded)
-        }
-        promptRow = promptRow.map { max(0, $0 - pruned) }
-        outputStart = outputStart.map { max(0, $0 - pruned * size.cols) }
-      }
-      previousHistoryTotal = total
-    }
     data.withUnsafeBytes { raw in
       if let p = raw.bindMemory(to: UInt8.self).baseAddress {
         ghostty_terminal_vt_write(ft_terminal(vt), p, raw.count)
@@ -208,10 +206,7 @@ final class Screen {
   func replace(_ data: Data) {
     let send = reply
     reply = nil
-    commands.removeAll()
-    promptRow = nil
-    outputStart = nil
-    previousHistoryTotal = 0
+    resetCommands()
     ft_free(vt)
     vt = ft_new(UInt16(size.cols), UInt16(size.rows))!
     configure()

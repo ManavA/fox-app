@@ -115,7 +115,11 @@ extension Workspace {
         return event
       }
       if !workspaceMenu.bounds.contains(workspaceMenu.convert(event.locationInWindow, from: nil)) {
+        let toggle = event.type == .leftMouseDown && workspaceMenu.dismissalTrigger.map {
+          !$0.isHiddenOrHasHiddenAncestor && $0.bounds.contains($0.convert(event.locationInWindow, from: nil))
+        } == true
         workspaceMenu.dismiss()
+        if toggle { return nil }
       } else {
         return event
       }

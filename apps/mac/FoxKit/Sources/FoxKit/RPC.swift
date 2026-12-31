@@ -159,6 +159,7 @@ actor Link {
   private var lastChunk = [String: Data]()
   private var firstChunk = Set<String>()
   func directory(_ id: String) -> String? { shell.directory(id) }
+  func threadWorktree(_ id: String) -> String? { shell.worktrees[id] }
 
   @discardableResult
   func mergeOlderSettled(_ page: OlderSettledPage, for shelf: OlderSettledShelf) throws -> [Chat] {

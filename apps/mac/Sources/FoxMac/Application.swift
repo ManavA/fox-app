@@ -791,10 +791,7 @@ import FoxKit
     for scope in ChangesScope.allCases {
       add("View", "Changes: " + scope.rawValue) { _, w in
         if w.inspector?.showingChanges != true { w.inspectChanges() }
-        if let panel = w.inspector {
-          panel.scopeControl.selectItem(withTitle: scope.rawValue)
-          panel.setScope(scope)
-        }
+        w.inspector?.setScope(scope)
       }
     }
     add("View", "Changes Actions…") { _, w in
@@ -922,8 +919,8 @@ import FoxKit
         inspector.dismiss()
       } else if !w.usesWorkspaceTabs {
         a.main.close()
-      } else if w.zoomed != nil {
-        w.toggleZoom(w.selected)
+      } else if let zoom = w.effectiveZoom {
+        w.toggleZoom(zoom)
       } else if w.leaves.count > 1, let key = w.selected,
         key.terminalRef != nil || key.dockSurface != nil
       {

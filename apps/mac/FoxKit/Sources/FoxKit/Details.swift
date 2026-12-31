@@ -109,8 +109,8 @@ public struct ModelSetting: Codable, Sendable, Equatable {
   }
 }
 public struct Provider: Decodable, Sendable {
-  package struct UsageLimits: Decodable, Sendable {
-    package struct Window: Decodable, Sendable {
+  package struct UsageLimits: Decodable, Sendable, Equatable {
+    package struct Window: Decodable, Sendable, Equatable {
       package let label: String
       package let usedPercent: Double
       package let resetsAt: String?
@@ -120,9 +120,15 @@ public struct Provider: Decodable, Sendable {
     package let windows: [Window]
     package let needsUsageAccess: Bool?
     package let unavailable: Unavailable?
+    package let externalUsage: External?
 
-    package struct Unavailable: Decodable, Sendable {
-      package let reason: String
+    package struct Unavailable: Decodable, Sendable, Equatable {
+      package let reason: String?
+      package let message: String?
+    }
+    package struct External: Decodable, Sendable, Equatable {
+      package let label: String
+      package let url: URL
     }
   }
   package var usageLimits: UsageLimits?
@@ -342,6 +348,11 @@ public enum NativeAgent: String, Sendable, CaseIterable {
 public struct TerminalInfo: Decodable, Sendable, Equatable {
   public let threadId, terminalId, cwd, status: String
   public private(set) var label: String
+  package var paneDetail: String {
+    if hasRunningSubprocess == true, let programName { return programName }
+    return cwd.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? cwd
+  }
+
   package let hasRunningSubprocess: Bool?
   package var interruptedCommand: String?
   package let worktreePath: String?

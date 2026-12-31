@@ -950,7 +950,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     for host in [a, b] {
       if host.content is TerminalView {
         #expect(host.header.isHidden)
-        #expect(host.content.frame.minY == 6)
+        #expect(host.content.frame.minY == 9)
       } else {
         #expect(host.header.frame.height == 30)
       }

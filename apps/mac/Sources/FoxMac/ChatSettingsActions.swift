@@ -680,7 +680,6 @@ extension Inspector {
   func loadPullRequestCode(_ ref: ChatPullRequestRef, reader: any ChatLinkSourceControl, cursor: String?) {
     guard !busy else { return }
     if cursor == nil {
-      cancelDiffFiles()
       doc.subviews = []
       selectedPath = nil
       show("")

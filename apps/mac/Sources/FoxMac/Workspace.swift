@@ -369,7 +369,7 @@ final class Workspace: Surface {
         guard !host.terminalStopped, case .terminal(let chat, let id) = pane,
           let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
         else { continue }
-        host.name(info.label, folder: (info.cwd as NSString).lastPathComponent)
+        host.name(info.label, folder: info.paneDetail)
         (host.content as? TerminalView)?.refreshMessageAvailability()
       }
       rebuildStrip()
@@ -1428,10 +1428,15 @@ final class Workspace: Surface {
     open(id)
   }
 
-  func conversation(_ id: String) -> Conversation {
+  func chatDraft(_ id: String) -> Draft {
     let draft = owner?.root.workspace.drafts[id] ?? drafts[id] ?? Draft(p)
     owner?.root.workspace.drafts[id] = draft
     drafts[id] = draft
+    return draft
+  }
+
+  func conversation(_ id: String) -> Conversation {
+    let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server, live: live)
     bindConversation(view)
     return view

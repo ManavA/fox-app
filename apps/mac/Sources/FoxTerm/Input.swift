@@ -35,6 +35,32 @@ extension Screen {
     if count > 0 { return URL(string: String(decoding: bytes.prefix(count), as: UTF8.self)) }
     return Viewport().highlights(cells[y]).links[x]
   }
+  func fileLinkCandidates(at index: Int) -> [String] {
+    update()
+    let row = index / size.cols - top
+    let column = index % size.cols
+    guard cells.indices.contains(row), cells[row].indices.contains(column) else { return [] }
+    let cells = cells[row]
+    let prefix = cells.prefix(column).map(\.text).joined()
+    let line = cells.map(\.text).joined()
+    let offset = prefix.utf16.count
+    let matches = line.matches(of: /"[^"]+"|'[^']+'|`[^`]+`|[^\s<>"'`()\[\]{}|,;]+/)
+    guard let match = matches.first(where: { NSLocationInRange(offset, NSRange($0.range, in: line)) })
+    else { return [] }
+    let raw = String(match.output)
+    let quoted = raw.first == "'" || raw.first == "\"" || raw.first == "`"
+    let path = quoted ? String(raw.dropFirst().dropLast()) : raw
+    guard path != "Node.js", !path.contains("://") || path.hasPrefix("file:///"),
+      path.contains("/") || path.contains(".") else { return [] }
+    let clean = String(path.reversed().drop(while: { ".,;".contains($0) }).reversed())
+    let positions = line[match.range.upperBound...].prefixMatch(of: /(?:\(([1-9][0-9]*)(?:[,:] ?([1-9][0-9]*))?\)|[,:]?(?: on)? line ([1-9][0-9]*)\b)/)
+    if let position = positions, let row = position.1 ?? position.3 {
+      return [clean + ":" + row + (position.2.map { ":" + $0 } ?? "")]
+    }
+    if path == clean || clean.isEmpty || path == ".." { return [path] }
+    return [path, clean]
+  }
+
   var top: Int { Int(scroll(0).offset) }
   var count: Int { Int(scroll(0).total) * size.cols }
 

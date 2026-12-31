@@ -329,6 +329,7 @@ package struct WorkspaceLaunchSettings: Decodable, Sendable {
     }
   }
 
+  package let terminalCommandMarks: Bool?
   package let providerInstances: [String: Instance]?
   package struct ProjectOverride: Decodable, Sendable {
     package let defaultModelSelection: FoxModel?
@@ -474,7 +475,10 @@ extension Link {
       try await call(
         Wire.dispatch,
         Rollback(commandId: key, threadId: id, scopeId: scope, checkpointId: checkpoint))
-    case .openTerminal(let ref, let cwd, let size, let selection, let worktree, let startIn, let retry):
+    case .openTerminal(let ref, let cwd, let size, let selection, let worktree, let startIn, let retry, let projectRoot):
+      var env: [String: String] = [:]
+      env["T3CODE_PROJECT_ROOT"] = projectRoot
+      env["T3CODE_WORKTREE_PATH"] = worktree.flatMap { $0.isEmpty ? nil : $0 }
       struct Open: Encodable {
         let threadId, terminalId, cwd: String
         let cols, rows: Int
@@ -482,13 +486,14 @@ extension Link {
         let nativeModelSelection: FoxModel?
         let worktreePath: String?
         let startIn: String?
+        let env: [String: String]?
       }
       try await call(
         Wire.open,
         Open(
           threadId: ref.chatID, terminalId: ref.terminalID, cwd: cwd, cols: size.cols,
           rows: size.rows, nativeAgentAction: ref.agent == nil ? nil : (retry ? "retry" : "start"),
-          nativeModelSelection: selection, worktreePath: worktree, startIn: startIn))
+          nativeModelSelection: selection, worktreePath: worktree, startIn: startIn, env: env.isEmpty ? nil : env))
     case .closeTerminal(let ref):
       try await call(Wire.close, TerminalCloseInput(ref))
     case .interruptedTerminalCommand(let ref, let action):

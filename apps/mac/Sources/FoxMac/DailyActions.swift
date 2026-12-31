@@ -126,8 +126,8 @@ extension Workspace {
         return true
       }
     }
-    if zoomed != nil {
-      toggleZoom(selected)
+    if let effectiveZoom {
+      toggleZoom(effectiveZoom)
       return true
     }
     return false

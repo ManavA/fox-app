@@ -39,6 +39,7 @@ package protocol ProjectReader: AnyObject, Sendable {
 
 extension RemoteServer: ProjectReader {
   package func directory(_ id: String) async -> String? { await link.directory(id) }
+  package func threadWorktree(_ id: String) async -> String? { await link.threadWorktree(id) }
   package func checkout(_ cwd: String) async throws -> Checkout {
     try await read("vcs.refreshStatus", ["cwd": cwd])
   }

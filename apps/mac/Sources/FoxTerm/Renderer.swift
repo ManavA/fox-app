@@ -12,7 +12,6 @@ struct Viewport {
   var block = false
   var hideCursor = false
   var highlightInput = false
-  var markCommands = false
   var cursorIsActive = true
   var caret: Int?
   var panX = 0, panY = 0
@@ -31,6 +30,8 @@ struct Viewport {
   var search = ""
   var marked = ""
   var offset: Float = 0
+  var commandMarks = true
+  var commandGutter = 0
 
   func highlights(_ row: [Cell]) -> (matches: Set<Int>, links: [Int: URL]) {
     guard !search.isEmpty || row.contains(where: { $0.text == ":" }) else { return ([], [:]) }
@@ -76,9 +77,6 @@ struct Viewport {
       let r = indexInFrame - (extra ? 1 : 0)
       let y = Float(r * 38) + offset
       let (matches, links) = highlights(row)
-      if markCommands, let success = screen.marks.first(where: { $0.row == screen.top + r })?.succeeded {
-        fill(1, y + 15, 5, 8, success ? 0x4baa6b : 0xe36869)
-      }
       for (i, c) in row.enumerated() where c.width > 0 {
         let x = Float(i * 18)
         let w = Float(c.width * 18)
@@ -157,9 +155,21 @@ struct Viewport {
       }
     }
     var all = images(0) + backgrounds + images(1) + result + images(2)
-    if panX != 0 || panY != 0 {
+    if panX != 0 || panY != 0 || commandGutter > 0 {
       for i in all.indices {
-        all[i].rect -= SIMD4<Float>(Float(panX * 18), Float(panY * 38), 0, 0)
+        all[i].rect += SIMD4<Float>(Float(commandGutter - panX * 18), -Float(panY * 38), 0, 0)
+      }
+    }
+    if commandMarks, panX == 0 {
+      for (row, status) in screen.marks {
+        let y = Float((row - screen.top - panY) * 38) + offset
+        let prominent = status == .failed
+        let ink: UInt32 = switch status {
+        case .failed: screen.theme.ansi?[1] ?? 0xc05754
+        case .succeeded: screen.theme.ansi?[2] ?? 0x398053
+        case .running, .unknown: Cell.dim(screen.theme.foreground, over: screen.theme.background)
+        }
+        all.append(Paint(rect: [0, y + (prominent ? 2 : 11), commandGutter > 0 ? 6 : 3, prominent ? 34 : 16], color: ink, glyph: nil))
       }
     }
     return all
@@ -289,7 +299,7 @@ final class Renderer {
     bitmap(DisplayFrame(screen), view)
   }
   func bitmap(_ screen: DisplayFrame, _ view: Viewport) -> CGImage? {
-    let width = screen.size.cols * 18
+    let width = screen.size.cols * 18 + view.commandGutter
     let height = screen.size.rows * 38
     if let device {
       let d = MTLTextureDescriptor.texture2DDescriptor(
