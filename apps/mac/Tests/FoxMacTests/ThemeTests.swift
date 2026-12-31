@@ -23,18 +23,12 @@ struct NativeThemeTests {
     #expect(style.windowLine.contrast(with: style.canvas) < style.line.contrast(with: style.canvas))
     let conversation = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
     #expect(conversation.composer.layer?.cornerRadius == Measures.composerRadius)
-    #expect(conversation.composer.layer?.borderColor == style.composerLine.cgColor)
-    let highlights = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAShapeLayer } ?? []
-    let gradients = conversation.composer.layer?.sublayers?.compactMap { $0 as? CAGradientLayer } ?? []
-    if mode == .light {
-      #expect(highlights.isEmpty && gradients.isEmpty)
-    } else {
-      #expect(style.composerLine != style.windowLine)
-      #expect(highlights.first?.strokeColor == style.composerHighlight?.cgColor)
-      #expect(gradients.first?.colors?.count == 2)
-      #expect(style.composerBottom != style.composerSurface)
-    }
-    #expect(conversation.composer.layer?.borderWidth == 1)
+    #expect(conversation.composer.layer?.borderWidth == 0)
+    #expect(conversation.composer.layer?.backgroundColor == style.boxFill.cgColor)
+    #expect(style.boxFill != style.canvas)
+    preferences.appLook = .terminal
+    let terminal = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
+    #expect(terminal.composer.layer?.borderWidth == 1 && terminal.composer.layer?.cornerRadius == 0)
     #expect(Measures.hairline(scale: 2) == 0.5)
     #expect(Measures.hairline(scale: 1) == 1)
     #expect(style.chromeFill(selected: true, hovering: true) == style.activeTab)

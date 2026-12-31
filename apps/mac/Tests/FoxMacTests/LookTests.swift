@@ -103,6 +103,8 @@ import Testing
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
     load(chat, LookFixture.full())
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
+    chat.transcript.setChatDetail(.brief)
+    #expect(!words(chat).contains("Answer"))
   }
 
   @Test func userMessagesHaveEqualSpaceAndStayWhole() throws {

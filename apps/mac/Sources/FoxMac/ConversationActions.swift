@@ -41,9 +41,6 @@ extension NSMenu {
       }
       menu.chatAction("Insert file, command or skill…") { [weak self] in self?.chooseContext() }
       if let server = server as? RemoteServer {
-        menu.chatAction("Race this task…", enabled: online && !working && !draft.text.isEmpty) {
-          [weak self] in self?.raceDraft(server)
-        }
         let permissions = NSMenu()
         for (title, value) in Settings.permissionModes + [("Full access", "full-access")] {
           permissions.chatAction(title, enabled: online) { [weak self] in

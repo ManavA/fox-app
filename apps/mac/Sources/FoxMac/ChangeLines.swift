@@ -16,7 +16,7 @@ extension Conversation {
     let hint = NativeStrings.text(onBranch
       ? "All changes of this branch, also from before this chat. New files count with all their lines."
       : "All changes in this folder, also from before this chat. New files count with all their lines.")
-    for label in [changeInsertions, changeDeletions, changeScope] { label.toolTip = hint }
+    for part in [changeInsertions, changeDeletions, changeScope, changesLink] as [NSView] { part.toolTip = hint }
     if changeScope.superview !== changeDeletions.superview { changeDeletions.superview?.addSubview(changeScope) }
     let x = changeDeletions.frame.maxX + 2, width = ceil(changeScope.intrinsicContentSize.width) + 4
     changeScope.isHidden = changeDeletions.isHidden || x + width > right
