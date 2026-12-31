@@ -342,12 +342,14 @@ for (const [name, sample] of Object.entries(TASKS)) {
   const teacher = await open(name, {});
   const items = await show(sample);
   await teacher.close();
-  const task = readRecording(items, SHOWN_ON);
+  const task = readRecording(items, SHOWN_ON, "linux");
   say(`== ${name}: ${items.length} recorded`);
   if (only !== undefined) for (const item of items) say(JSON.stringify(item));
   for (const item of task.items)
     for (const step of item.do === "each" ? item.steps : [item])
-      say(`   ${item.do === "each" ? "each: " : ""}${stepWords(step, showMarks(task))}`);
+      say(
+        `   ${item.do === "each" ? "each: " : ""}${stepWords(step, showMarks(task), task.system)}`,
+      );
   if (JSON.stringify(items).includes("made-up-secret"))
     failures.push(`${name}: keeps the password`);
 

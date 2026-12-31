@@ -353,7 +353,12 @@ const SCENES: Record<string, Scene> = {
       await expect.element(page.getByRole("dialog").first()).toBeVisible();
     },
   },
-  "task-recording": { ...TASK, ready: "Do the task now", tasks: recordingState },
+  "task-recording": {
+    front: '[aria-label="Teach a task"]',
+    path: chatPath,
+    ready: "Fox is recording",
+    tasks: recordingState,
+  },
   "task-steps": {
     ...TASK,
     ready: "New task",

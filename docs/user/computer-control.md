@@ -33,10 +33,10 @@ If the [background service](./background-service.md#keep-agents-working-after-yo
 Show Fox a task once on a Mac, and Fox can repeat it.
 
 1. Choose **Teach a task** in **Settings → Providers → Saved skills**, or in the command palette. It is there in the Fox desktop app on a Mac.
-2. Do the task as you always do. A sign on the screen and in the menu bar says that Fox is recording, with **Pause** and **Stop**. **Ctrl+Shift+Esc** stops it too. You can take as long as you want.
+2. Do the task as you always do. A sign on the screen and in the menu bar says that Fox is recording, with **Pause** and **Stop**. A line at the top of Fox has both too. **Ctrl+Shift+Esc** also stops it. You can take as long as you want.
 3. Read the steps. Change what a step writes, move or delete steps, or turn on **Ask me first**. Dates, file names and lists that Fox found stand under **Changes each time**. Press **Changes each time** in any other step that writes a text to make it a value too.
 4. Press **Try it**. Fox waits before each step.
-5. Name the task and save it. It is a saved skill, and any agent can run it.
+5. Fox proposes a name. Keep or change it, then save the task. It is a saved skill, and any agent can run it.
 
 If you did the same steps for three rows of a table or three files of a folder, Fox repeats them for all rows or files.
 

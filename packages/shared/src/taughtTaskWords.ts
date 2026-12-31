@@ -70,15 +70,49 @@ const nameOf = (control: TaskControl | undefined) => {
   return control.name === "" ? `the ${roleOf(control)}` : `"${control.name}"`;
 };
 
-/** Tasks are taught on macOS so far, so `mod` is its Command key. */
-const keyWords = (keys: string) =>
-  keys
-    .split("+")
-    .map((key) => (key === "mod" ? "Command" : `${key.slice(0, 1).toUpperCase()}${key.slice(1)}`))
-    .join("+");
+const MAC_MODIFIERS = [
+  ["ctrl", "⌃"],
+  ["alt", "⌥"],
+  ["shift", "⇧"],
+  ["mod", "⌘"],
+] as const;
+const MAC_KEYS: Readonly<Record<string, string>> = {
+  enter: "Return",
+  backspace: "Delete",
+  delete: "Forward Delete",
+};
+const KEYS: Readonly<Record<string, string>> = {
+  mod: "Ctrl",
+  escape: "Esc",
+  pageup: "Page Up",
+  pagedown: "Page Down",
+  left: "Left Arrow",
+  right: "Right Arrow",
+  up: "Up Arrow",
+  down: "Down Arrow",
+};
+
+/** Keys as they stand on the keyboard: ⌘S on a Mac, Ctrl+S elsewhere. */
+export const keyWords = (keys: string, system: TaughtTask["system"] = "macos") => {
+  // The last key can be a plus itself.
+  const [, before = "", last = keys] = /^(.*)\+(.+)$/u.exec(keys) ?? [];
+  const held = before.split("+").filter((key) => key !== "");
+  const isMac = system === "macos";
+  const said = (key: string) =>
+    (isMac ? MAC_KEYS[key] : undefined) ??
+    KEYS[key] ??
+    `${key.slice(0, 1).toUpperCase()}${key.slice(1)}`;
+  return isMac
+    ? `${MAC_MODIFIERS.flatMap(([key, sign]) => (held.includes(key) ? [sign] : [])).join("")}${said(last)}`
+    : [...held, last].map(said).join("+");
+};
 
 /** One step in plain words, with `show` turning marks into what the reader calls them. */
-export const stepWords = (step: TaskStep, show: (text: string) => string = (text) => text) => {
+export const stepWords = (
+  step: TaskStep,
+  show: (text: string) => string = (text) => text,
+  system?: TaughtTask["system"],
+) => {
   const name = nameOf(step.control);
   const where = step.window === "" ? step.app.name : step.window;
   const said = () => {
@@ -94,7 +128,7 @@ export const stepWords = (step: TaskStep, show: (text: string) => string = (text
       case "type":
         return `Type "${step.text}"`;
       case "key":
-        return `Press ${keyWords(step.keys ?? "")}`;
+        return `Press ${keyWords(step.keys ?? "", system)}`;
       case "menu":
         return `Choose ${(step.path ?? []).join(" > ")}`;
       case "copy":

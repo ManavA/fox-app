@@ -171,7 +171,7 @@ export const checkTask = (task: TaughtTask, values: ReadonlyMap<string, string>)
       const texts = [step.text ?? "", step.window, step.control?.name ?? "", ...(step.path ?? [])];
       const [gone] = texts.flatMap(missing).filter((mark) => !mark.startsWith("row."));
       if (gone !== undefined && step.do !== "copy")
-        return `Step "${stepWords(step)}" uses "${gone}", which this task no longer has.`;
+        return `Step "${stepWords(step, undefined, task.system)}" uses "${gone}", which this task no longer has.`;
     }
   }
   return undefined;
@@ -389,7 +389,7 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
       return yield* stop(step, `There is no value for "${left[0]}".`);
     const at: Progress = {
       step,
-      words: stepWords(step),
+      words: stepWords(step, undefined, task.system),
       done,
       ...(round.at === undefined ? {} : { round: round.at }),
     };

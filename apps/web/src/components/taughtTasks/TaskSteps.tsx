@@ -96,7 +96,9 @@ function StepRow({
     useSortable({ id: item.id });
   const isOpen = open === item.id;
   const words =
-    item.do === "each" ? loopWords(item, task) : stepWords(item, (text) => shownText(task, text));
+    item.do === "each"
+      ? loopWords(item, task)
+      : stepWords(item, (text) => shownText(task, text), task.system);
   const asks = item.do !== "each" && (isRisky(item) || item.ask === true || item.do === "you");
   return (
     <li

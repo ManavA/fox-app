@@ -7,23 +7,15 @@ import type {
   TaughtTasksSaveInput,
   TaughtTasksState,
 } from "@t3tools/contracts/taughtTasks";
-import { T, useGT } from "gt-react";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { requestConfirmDialog } from "../../confirmDialog";
 import type { TaughtTaskView } from "../../state/taughtTasks";
-import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
+import { Dialog, DialogPopup } from "../ui/dialog";
 import { toastManager } from "../ui/toast";
 import { editOf, type TaskEdit, TaskEditor } from "./TaskEditor";
-import { Problem } from "./taskParts";
+import { RecordingLine } from "./RecordingLine";
 import { TaskRunPanel, TaskValues } from "./TaskRunPanel";
 
 /** A message when it did not work. */
@@ -38,7 +30,7 @@ export interface TaughtTaskCommands {
 
 const OVER: ReadonlySet<TaskRun["status"]> = new Set(["done", "failed", "stopped"]);
 
-/** One window for the whole way: show the task, change its steps, try it, save it, run it. */
+/** The whole way: a line while the task is shown, then a window to change, try, save and run it. */
 export function TaughtTaskDialog({
   state,
   view,
@@ -71,15 +63,13 @@ export function TaughtTaskDialog({
   const needsPerson = run?.status === "asks" || run?.status === "find" || run?.status === "next";
 
   const shown =
-    recording !== null
-      ? "recording"
-      : run !== null && (run.id === followed || needsPerson)
-        ? `run:${run.id}:${needsPerson ? `${run.status}:${run.done}` : ""}`
-        : view?.open === "run"
-          ? "values"
-          : canEdit
-            ? "edit"
-            : null;
+    run !== null && (run.id === followed || needsPerson)
+      ? `run:${run.id}:${needsPerson ? `${run.status}:${run.done}` : ""}`
+      : view?.open === "run"
+        ? "values"
+        : canEdit
+          ? "edit"
+          : null;
 
   const attempt = async <A,>(command: Answered<A>) => {
     setBusy(true);
@@ -150,40 +140,20 @@ export function TaughtTaskDialog({
     leave();
   };
 
+  if (recording !== null)
+    return (
+      <RecordingLine
+        recording={recording}
+        problem={problem}
+        disabled={busy || !canUse}
+        onRecord={(action) => void attempt(commands.record(action))}
+      />
+    );
   if (shown === null || shown === closed) return null;
   return (
     <Dialog open disablePointerDismissal onOpenChange={(open) => !open && close()}>
       <DialogPopup className={shown === "edit" ? "sm:max-w-2xl" : "sm:max-w-md"}>
-        {recording !== null ? (
-          <>
-            <DialogHeader>
-              <DialogTitle>
-                {recording.paused ? gt`Recording is paused` : gt`Do the task now`}
-              </DialogTitle>
-            </DialogHeader>
-            <DialogPanel>
-              <p role="status" className="min-h-10 text-sm wrap-anywhere text-muted-foreground">
-                {recording.last ?? gt`Fox writes down each step.`}
-              </p>
-              <Problem>{problem}</Problem>
-            </DialogPanel>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                disabled={busy || !canUse}
-                onClick={() => void attempt(commands.record(recording.paused ? "resume" : "pause"))}
-              >
-                {recording.paused ? gt`Resume` : gt`Pause`}
-              </Button>
-              <Button
-                disabled={busy || !canUse}
-                onClick={() => void attempt(commands.record("stop"))}
-              >
-                <T>Stop</T>
-              </Button>
-            </DialogFooter>
-          </>
-        ) : run !== null && shown.startsWith("run:") ? (
+        {run !== null && shown.startsWith("run:") ? (
           <TaskRunPanel
             key={shown}
             run={run}

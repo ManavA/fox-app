@@ -7,7 +7,14 @@ import { Button } from "../ui/button";
 import { DialogFooter, DialogHeader, DialogPanel, DialogTitle } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { changeField, countSteps, isLoopField, removeField, skillName } from "./taskEdits";
+import {
+  changeField,
+  countSteps,
+  isLoopField,
+  proposeTitle,
+  removeField,
+  skillName,
+} from "./taskEdits";
 import { Field, Problem } from "./taskParts";
 import { TaskSteps } from "./TaskSteps";
 
@@ -19,7 +26,7 @@ export interface TaskEdit {
 }
 
 export const editOf = (task: TaughtTask, saved: SavedTask | null): TaskEdit => ({
-  title: saved?.name ?? "",
+  title: saved?.name ?? proposeTitle(task),
   description: saved?.description ?? null,
   task,
   past: [],
@@ -77,6 +84,10 @@ export function TaskEditor({
                     id={id}
                     value={title}
                     maxLength={64}
+                    autoFocus
+                    onFocus={({ target }) => {
+                      if (title === proposeTitle(task)) target.select();
+                    }}
                     aria-invalid={unnamed && name === ""}
                     onChange={({ target }) => onEdit({ ...edit, title: target.value })}
                   />

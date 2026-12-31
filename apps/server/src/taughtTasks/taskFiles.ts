@@ -45,8 +45,11 @@ export const taskInstructions = (name: string, task: TaughtTask) => {
   const show = showMarks(task);
   const lines = task.items.flatMap((item) =>
     item.do === "each"
-      ? [loopWords(item, task), ...item.steps.map((step) => `  - ${stepWords(step, show)}`)]
-      : [stepWords(item, show)],
+      ? [
+          loopWords(item, task),
+          ...item.steps.map((step) => `  - ${stepWords(step, show, task.system)}`),
+        ]
+      : [stepWords(item, show, task.system)],
   );
   let number = 0;
   const fields = task.fields.map(({ id, name, kind, columns, date }) => {

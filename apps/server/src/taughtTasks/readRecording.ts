@@ -548,7 +548,11 @@ export const withIds = (items: ReadonlyArray<TaskItem>): ReadonlyArray<TaskItem>
 };
 
 /** Turns what a person did into a task that Fox can repeat. */
-export const readRecording = (recorded: ReadonlyArray<RecordedItem>, today: Day): TaughtTask => {
+export const readRecording = (
+  recorded: ReadonlyArray<RecordedItem>,
+  today: Day,
+  system: NonNullable<TaughtTask["system"]> = "macos",
+): TaughtTask => {
   // Braces in what the person typed must not read as marks.
   const safe = JSON.parse(
     JSON.stringify(recorded).replaceAll("{{", "{ {"),
@@ -567,6 +571,7 @@ export const readRecording = (recorded: ReadonlyArray<RecordedItem>, today: Day)
   items.push(...rest);
   return {
     version: 1,
+    system,
     items: withIds(proposeFields(items, fields, today)),
     fields,
     skipped: [

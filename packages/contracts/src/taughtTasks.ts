@@ -123,6 +123,8 @@ export type TaskItem = typeof TaskItem.Type;
 
 export const TaughtTask = Schema.Struct({
   version: Schema.Literal(1),
+  /** Where it was shown, for the names of its keys. macOS when left out. */
+  system: Schema.optionalKey(Schema.Literals(["macos", "linux", "windows"])),
   items: Schema.Array(TaskItem).check(Schema.isMaxLength(2_000)),
   fields: Schema.Array(TaskField).check(Schema.isMaxLength(100)),
   /** Apps that were used while recording and that Fox never watches. */

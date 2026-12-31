@@ -104,15 +104,19 @@ it("teaches a task: record, change the steps, try them, save", async () => {
   using _environment = installFakeEnvironment([chat], { taughtTasks: true });
   await using _app = await openApp(settings);
   await button("Teach a task").click();
-  await expect.element(page.getByText("Do the task now")).toBeVisible();
+  await expect.element(page.getByText("Fox is recording")).toBeVisible();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
   await button("Pause").click();
   await expect.element(page.getByText("Recording is paused")).toBeVisible();
   await button("Resume").click();
   await button("Stop").click();
 
+  const name = page.getByLabelText("Name", { exact: true });
+  await expect.element(name).toHaveFocus();
+  await expect.element(name).toHaveValue("Export sales report");
   await expect.element(step(/^Write "\[File name\]"/u)).toBeVisible();
   await button('Move down: Click "Export" in Ledger').click();
-  await button("Delete: Press Command+S in Orders").click();
+  await button("Delete: Press ⌘S in Orders").click();
   await step(/^Write "\[File name\]"/u).click();
   await page.getByLabelText("Text", { exact: true }).fill("[File name] of [Month]");
   await userEvent.tab();
@@ -125,9 +129,10 @@ it("teaches a task: record, change the steps, try them, save", async () => {
   await button("Do this step").click();
   await button("Close").first().click();
 
+  await name.fill("");
   await button("Save").click();
   await expect.element(page.getByRole("alert").getByText("Give it a name.")).toBeVisible();
-  await page.getByLabelText("Name", { exact: true }).fill("Weekly Report");
+  await name.fill("Weekly Report");
   await button("Save").click();
   await expect.element(page.getByText("Task saved").first()).toBeVisible();
   expect(server.calls.slice(0, 4)).toEqual(["start", "pause", "resume", "stop"]);

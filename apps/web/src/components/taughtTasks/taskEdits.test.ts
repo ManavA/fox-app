@@ -5,6 +5,7 @@ import {
   addField,
   changeStep,
   moveItem,
+  proposeTitle,
   removeField,
   removeItem,
   shownText,
@@ -52,4 +53,14 @@ it("shows values by name and reads them back", () => {
 it("makes a skill name of any title", () => {
   expect(skillName("Monatsbericht für Größe 3!")).toBe("monatsbericht-fur-grosse-3");
   expect(skillName("  ")).toBe("");
+});
+
+it("proposes a name from the steps", () => {
+  const [exportStep, , , orders] = reportTask.items;
+  expect(proposeTitle(reportTask)).toBe("Export sales report");
+  const without = { ...reportTask, fields: [] };
+  expect(proposeTitle(without)).toBe("Export orders");
+  expect(proposeTitle({ ...without, items: [exportStep!] })).toBe("Export ledger");
+  expect(proposeTitle({ ...without, items: [orders!] })).toBe("Orders");
+  expect(proposeTitle({ ...without, items: [] })).toBe("");
 });

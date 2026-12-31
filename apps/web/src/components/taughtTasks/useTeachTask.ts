@@ -1,4 +1,5 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
@@ -10,11 +11,13 @@ import {
   useTeachesTasks,
 } from "../../state/taughtTasks";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { closeAppModal, isAppModalPage } from "../sidebar/mainAppLocation";
 import { toastManager } from "../ui/toast";
 
 /** `teach` is null where this device cannot record, such as in a browser. */
 export function useTeachTask(environmentId: EnvironmentId | null) {
   const gt = useGT();
+  const router = useRouter();
   const teaches = useTeachesTasks(environmentId);
   const { data } = useEnvironmentQuery(
     environmentId !== null && teaches
@@ -36,6 +39,7 @@ export function useTeachTask(environmentId: EnvironmentId | null) {
         title: gt`Fox could not start recording`,
         description: taskProblem(result) ?? "",
       });
+    else if (isAppModalPage(router.state.location.pathname)) void closeAppModal(router);
   };
   return {
     teach: data?.canRecord === true ? teach : null,

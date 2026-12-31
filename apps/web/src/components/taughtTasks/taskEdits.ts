@@ -108,6 +108,54 @@ export const isLoopField = (task: TaughtTask, id: string) =>
 export const countSteps = (task: TaughtTask) =>
   task.items.reduce((count, item) => count + (item.do === "each" ? item.steps.length : 1), 0);
 
+/** Buttons that say nothing about what a task is for. */
+const COMMON = new Set(
+  `ok okay yes no done next back continue cancel close open new add edit select choose apply save
+  save_as file menu more options settings start begin go`
+    .split(/\s+/u)
+    .map((word) => word.replace("_", " ")),
+);
+
+/** "Export sales report": the first telling button or menu, and the file, table or window for it. */
+export const proposeTitle = (task: TaughtTask) => {
+  const plain = (text: string) =>
+    text
+      .replaceAll(/\{\{[^}]*\}\}|\d[\d./:-]*/gu, " ")
+      .replaceAll(/\.{3}|…|["[\]{}]/gu, " ")
+      .replaceAll(/\s+/gu, " ")
+      .trim();
+  const steps = task.items.flatMap((item) => (item.do === "each" ? item.steps : [item]));
+  const pressed = steps.flatMap((step) => {
+    const name =
+      step.do === "menu"
+        ? step.path?.at(-1)
+        : step.do === "click" && /^(?:button|menuitem|link)$/u.test(step.control?.role ?? "")
+          ? step.control?.name
+          : undefined;
+    const said = plain(name ?? "");
+    return said === "" || COMMON.has(said.toLowerCase()) ? [] : [{ said, step }];
+  });
+  const [action] = pressed;
+  const [first] = steps;
+  const fileName = task.fields.find(
+    ({ name, kind }) => kind === "file" || (kind === "text" && /\bfile|save as/iu.test(name)),
+  )?.value;
+  const file = plain((fileName?.split("/").at(-1) ?? "").replace(/\.[a-z0-9]{1,5}$/iu, ""));
+  const loop = task.items.find((item) => item.do === "each");
+  const rows = loop?.over.kind === "rows" ? plain(loop.over.table.name) : "";
+  const place = action?.step ?? first;
+  const thing = [file, rows, plain(place?.window ?? ""), place?.app.name ?? ""].find(
+    (text) => text !== "" && text.toLowerCase() !== action?.said.toLowerCase(),
+  );
+  const words =
+    action === undefined
+      ? (thing ?? "")
+      : action.said.includes(" ") || thing === undefined
+        ? action.said
+        : `${action.said} ${thing.slice(0, 1).toLowerCase()}${thing.slice(1)}`;
+  return words.slice(0, 64).trim();
+};
+
 /** Skills have plain names; people write whatever they like. */
 export const skillName = (title: string) =>
   title

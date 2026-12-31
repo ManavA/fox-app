@@ -118,6 +118,8 @@ const make = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
+  const platform = yield* HostProcess.Platform;
+  const system = platform === "darwin" ? "macos" : platform === "win32" ? "windows" : "linux";
   const scope = yield* Effect.scope;
   const files = Context.make(FileSystem.FileSystem, fs).pipe(Context.add(Path.Path, path));
   const changes = yield* PubSub.sliding<void>(1);
@@ -147,8 +149,8 @@ const make = Effect.gen(function* () {
     items: ReadonlyArray<RecordedItem>,
     now: Parameters<typeof readRecording>[1],
   ) => {
-    const item = readRecording(items.slice(-3), now).items.at(-1);
-    return item === undefined || item.do === "each" ? null : stepWords(item);
+    const item = readRecording(items.slice(-3), now, system).items.at(-1);
+    return item === undefined || item.do === "each" ? null : stepWords(item, undefined, system);
   };
 
   const state = Effect.fnUntraced(function* (canRecord: boolean) {
@@ -171,7 +173,7 @@ const make = Effect.gen(function* () {
 
   const ended = Effect.fnUntraced(function* (kept: Recording) {
     recording = undefined;
-    if (kept.keep) draft = readRecording(kept.items, yield* today);
+    if (kept.keep) draft = readRecording(kept.items, yield* today, system);
     yield* changed;
   });
 
