@@ -38,7 +38,7 @@ import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLeases } from "../workspace/workspaceLease.ts";
 import { type ChatRef, ownFiles, type TurnPeer } from "./chatChanges.ts";
 import { failClash, makeHomeGit } from "./homeGit.ts";
-import { refOf, saveStart } from "./copyStart.ts";
+import { branchStart, refOf, saveStart } from "./copyStart.ts";
 import { type HomeRow, makeHomeStore, type PeerRun } from "./homeStore.ts";
 
 export interface BringInput {
@@ -244,12 +244,7 @@ const make = Effect.gen(function* () {
             Effect.flatMap((ref) => git.treeOfCommit(root, ref)),
             Effect.orElseSucceed(() => null),
           );
-    const [mine, theirs] = [yield* git.headOf(root), yield* git.headOf(folder)];
-    const shared =
-      first !== null || mine === null || theirs === null
-        ? null
-        : yield* git.mergeBase(root, mine, theirs);
-    const start = first ?? (yield* git.treeOfCommit(root, shared ?? mine));
+    const start = first ?? (yield* branchStart(git, root, folder));
     return yield* saveStart(git, store, shell.id, copy, start);
   });
   const continueFrom: ResultHome["Service"]["continueFrom"] = Effect.fn("ResultHome.continueFrom")(
@@ -426,12 +421,25 @@ const make = Effect.gen(function* () {
     return yield* status(input.threadId);
   });
 
+  /** Whether the copy was made again from its branch after this result was added. */
+  const cameBackWithout = Effect.fnUntraced(function* (
+    shell: OrchestrationV2ThreadShell,
+    copy: string,
+    row: HomeRow,
+  ) {
+    const known = yield* stored(store.copy(shell.id));
+    if (known === null || known.base === row.result) return false;
+    const project = yield* folderOf({ ...shell, worktreePath: null });
+    return known.base === (yield* branchStart(git, copy, project));
+  });
+
   const undo: ResultHome["Service"]["undo"] = Effect.fn("ResultHome.undo")(function* (input) {
     const row = yield* stored(store.operation(input.id));
     if (row === null || row.threadId !== input.threadId)
       return yield* fail("not-added", "This result is not in the folder.");
-    const { worktreePath: copy } = yield* openShell(input.threadId);
-    if (copy === null || !(yield* exists(copy)))
+    const shell = yield* openShell(input.threadId);
+    const copy = shell.worktreePath;
+    if (copy === null || !(yield* exists(copy)) || (yield* cameBackWithout(shell, copy, row)))
       return yield* fail(
         "no-copy",
         "The copy was removed, so this is the only place with the result.",

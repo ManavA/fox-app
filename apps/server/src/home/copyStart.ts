@@ -31,6 +31,17 @@ export const saveStart = Effect.fn("home.saveStart")(function* (
   return row;
 });
 
+/** The files a copy has when only its branch is checked out, without the branch's own commits. */
+export const branchStart = Effect.fn("home.branchStart")(function* (
+  git: HomeGit,
+  copy: string,
+  folder: string,
+) {
+  const [mine, theirs] = [yield* git.headOf(copy), yield* git.headOf(folder)];
+  const shared = mine === null || theirs === null ? null : yield* git.mergeBase(copy, mine, theirs);
+  return yield* git.treeOfCommit(copy, shared ?? mine);
+});
+
 /** For the launch of a chat: the project's present files, and a new copy that begins with them. */
 export class CopyStart extends Context.Service<
   CopyStart,
@@ -50,7 +61,10 @@ export class CopyStart extends Context.Service<
       /** Without one the copy begins with its commit. */
       readonly snapshot?: string | undefined;
     }) => Effect.Effect<void, HomeFailure>;
-    /** A copy that the person removed after adding its result begins again with the project. */
+    /**
+     * A copy that the person removed after adding its result begins again with the project. One
+     * whose folder went away has only its branch, so its result is only the branch's commits.
+     */
     readonly again: (input: {
       readonly threadId: ThreadId;
       readonly copy: string;
@@ -82,7 +96,10 @@ const make = Effect.gen(function* () {
     again: Effect.fn("CopyStart.again")(
       function* ({ threadId, copy, folder }) {
         const [known, added] = [yield* store.copy(threadId), yield* store.latestAdded(threadId)];
-        if (known !== null || added === null) return;
+        if (known !== null || added === null) {
+          yield* saveStart(git, store, threadId, copy, yield* branchStart(git, copy, folder));
+          return;
+        }
         const { commit } = yield* present(folder, threadId);
         yield* begin({ threadId, copy, snapshot: commit });
       },

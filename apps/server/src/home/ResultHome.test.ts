@@ -437,3 +437,48 @@ it.live("puts the folder back when the server stopped in the middle of adding", 
     }),
   ),
 );
+
+it.live("counts only the branch as the result of a copy that came back without its files", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const home = yield* ResultHome.ResultHome;
+      yield* openProject(machine);
+      const run = (cwd: string, ...args: ReadonlyArray<string>) =>
+        git.execute({ operation: "test", cwd, args });
+      const comeBack = Effect.fnUntraced(function* (chat: { threadId: ThreadId; copy: string }) {
+        const branch = (yield* run(chat.copy, "branch", "--show-current")).stdout.trim();
+        yield* run(machine.cwd, "worktree", "remove", "--force", chat.copy);
+        yield* run(machine.cwd, "worktree", "add", chat.copy, branch);
+        yield* Effect.gen(function* () {
+          const start = yield* CopyStart.CopyStart;
+          yield* start.again({ ...chat, folder: machine.cwd });
+        }).pipe(Effect.provide(CopyStart.layer));
+      });
+      yield* fs.writeFileString(`${machine.cwd}/mine.txt`, "not committed\n");
+      const lost = yield* launch(machine, "lost", true);
+      const kept = yield* launch(machine, "kept", true);
+      yield* fs.writeFileString(`${lost.copy}/committed.txt`, "committed\n");
+      yield* run(lost.copy, "add", "committed.txt");
+      yield* run(lost.copy, "commit", "-m", "Own commit");
+      yield* fs.writeFileString(`${kept.copy}/new.txt`, "new\n");
+      yield* machine.end(lost.threadId, ["committed.txt"]);
+      yield* machine.end(kept.threadId, ["new.txt"]);
+
+      yield* comeBack(lost);
+      expect(yield* home.status(lost.threadId)).toMatchObject({ state: "ready", files: 1 });
+      yield* home.add({ threadId: lost.threadId, kind: "changes" });
+      expect(yield* fs.readFileString(`${machine.cwd}/committed.txt`)).toBe("committed\n");
+      expect(yield* fs.readFileString(`${machine.cwd}/mine.txt`)).toBe("not committed\n");
+
+      const { added } = yield* home.add({ threadId: kept.threadId, kind: "changes" });
+      yield* comeBack(kept);
+      expect(yield* home.status(kept.threadId)).toMatchObject({ state: "added", files: 0 });
+      expect(
+        yield* Effect.flip(home.undo({ threadId: kept.threadId, id: added!.id })),
+      ).toMatchObject({ code: "no-copy" });
+      expect(yield* fs.readFileString(`${machine.cwd}/new.txt`)).toBe("new\n");
+    }).pipe(Effect.provide(machine.serverLayer())),
+  ),
+);
