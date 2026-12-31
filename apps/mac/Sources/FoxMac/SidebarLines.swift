@@ -13,7 +13,7 @@ final class SidebarFade: NSView {
 
 /// Says what happened to a chat, with Undo as a button. It moves to the window when the side list is closed.
 final class SidebarUndoLine: Surface {
-  static let height: CGFloat = 32
+  static let height: CGFloat = 30
   let label: NSTextField
   private(set) var undo: SoftButton
   private let action: () -> Void
@@ -39,7 +39,13 @@ final class SidebarUndoLine: Surface {
     label.textColor = floating ? s.text : s.sidebarText
     label.toolTip = text
     setAccessibilityLabel(text)
-    paint(floating ? s.panel : s.softFill, floating ? s.corner(Self.height / 2) : s.corner(8), floating ? s.windowLine : nil)
+    paint(floating ? s.panel : s.softFill, floating ? s.corner(Self.height / 2) : s.corner(8))
+    layer?.masksToBounds = !floating
+    layer?.zPosition = floating ? 3 : 0
+    layer?.shadowColor = NSColor.black.cgColor
+    layer?.shadowOpacity = floating ? s.dark ? 0.45 : 0.18 : 0
+    layer?.shadowRadius = 10
+    layer?.shadowOffset = CGSize(width: 0, height: 3)
     needsLayout = true
   }
 
@@ -94,5 +100,16 @@ final class CrashLine: Surface {
     put(label, 10, 8, bounds.width - 20, 36)
     put(details, 8, 48, details.intrinsicContentSize.width, 24)
     put(close, details.frame.maxX + 4, 48, close.intrinsicContentSize.width, 24)
+  }
+}
+
+extension Workspace {
+  /// With the side list closed the line stands in the active pane, below the message box.
+  func placeFloatingUndo() {
+    guard sidebarUndoLine.superview === canvas else { return }
+    let room = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0.frame } ?? canvas.bounds
+    let width = min(room.width - 24, sidebarUndoLine.width)
+    canvas.put(sidebarUndoLine, floor(room.midX - width / 2), floor(room.maxY - 16 - SidebarUndoLine.height), width, SidebarUndoLine.height)
+    canvas.addSubview(sidebarUndoLine, positioned: .above, relativeTo: nil)
   }
 }

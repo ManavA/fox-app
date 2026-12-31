@@ -201,6 +201,7 @@ import FoxKit
         let row = workspace.updateRow
         row.plan = updater.countdown != nil ? updater.text
           : updater.wait.later.flatMap { $0 > .now ? NativeStrings.text("After {time}").replacing("{time}", with: $0.formatted(date: .omitted, time: .shortened)) : nil }
+        row.later = updater.wait.later
         row.choices = { [weak self, weak updater] in
           guard let self, let updater else { return NSMenu() }
           return updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }

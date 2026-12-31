@@ -596,7 +596,14 @@ final class Workspace: Surface {
         needsLayout = true
       }
     }
-    lazy var updateRow = UpdatePill(s) { [weak self] force in self?.updater?.apply(force: force) }
+    lazy var updateRow = {
+      let row = UpdatePill(s) { [weak self] force in self?.updater?.apply(force: force) }
+      row.ask = { [weak self] chats in
+        guard let self, let window, window.attachedSheet == nil else { return }
+        updateQuestion(chats).present(on: window)
+      }
+      return row
+    }()
     var workLibrary: NSWindow?
   #endif
   var palette: Palette?
@@ -2037,9 +2044,7 @@ final class Workspace: Surface {
       let folded = shownWidth == 0
       sidebarUndoLine.show(label, s, floating: folded)
       if folded {
-        let width = min(w - 24, sidebarUndoLine.width)
-        put(sidebarUndoLine, floor((w - width) / 2), h - SidebarUndoLine.height - 8, width, SidebarUndoLine.height)
-        if sidebarUndoLine.superview !== self { addSubview(sidebarUndoLine) }
+        if sidebarUndoLine.superview !== canvas { canvas.addSubview(sidebarUndoLine) }
       } else {
         if sidebarUndoLine.superview !== rail { rail.addSubview(sidebarUndoLine) }
         rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, SidebarUndoLine.height)
@@ -2243,6 +2248,8 @@ final class Workspace: Surface {
     notice.place(warning, in: NSRect(x: sw, y: top, width: inspectorFillsCanvas ? room : room - panelWidth, height: h - top))
     if noticeArrives { Motion.fadeIn(notice) }
     layoutPanes()
+    placeFloatingUndo()
+    refreshArchivedLines()
     if let overlayInspector {
       put(overlayInspector, w - panelWidth, top, panelWidth, h - top)
     }

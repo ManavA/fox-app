@@ -574,6 +574,21 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var snoozePresets = SidebarSnoozePreset.defaults
   var snoozeSelection: (([Chat], Date) -> Void)?
 
+  static func wholeWidth(_ label: NSTextField) -> CGFloat {
+    ceil(max(label.intrinsicContentSize.width, label.attributedStringValue.size().width + 4)) + 5
+  }
+
+  static let countMark = NSUserInterfaceItemIdentifier("count")
+
+  /// The number is smaller than its title, so both stand on the title's baseline.
+  static func alignCount(in button: SidebarAction) {
+    guard let count = button.subviews.first(where: { $0.identifier == countMark }) else { return }
+    let line = { (view: NSView) in
+      button.isFlipped ? view.frame.minY + view.firstBaselineOffsetFromTop : view.frame.maxY - view.firstBaselineOffsetFromTop
+    }
+    count.frame.origin.y += line(button.label) - line(count)
+  }
+
   func snoozeChoices() -> [SidebarSnoozePreset.Choice] {
     SidebarSnoozePreset.choices(snoozePresets, now: .now)
   }
@@ -1161,6 +1176,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       count.lineBreakMode = .byClipping
       count.setAccessibilityElement(false)
       count.autoresizingMask = [.minXMargin]
+      count.identifier = Self.countMark
       let width = ceil(count.intrinsicContentSize.width) + 2
       view.put(count, w - rightInset - width, y, width, height)
       return width + 8
@@ -1219,6 +1235,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
       button.trailingInset = end + addCount(to: button, rightInset: end, y: floor((high - 18) / 2), height: 18)
       button.layoutSubtreeIfNeeded()
+      Self.alignCount(in: button)
       return cell
     }
     if let project = e.project {
@@ -1256,6 +1273,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         26 + markWidth
         + addCount(
           to: b, rightInset: 26 + markWidth, y: floor((h - countHeight) / 2), height: countHeight)
+      b.layoutSubtreeIfNeeded()
+      Self.alignCount(in: b)
       return cell
     }
     guard let chat = e.chat else {
@@ -1342,7 +1361,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           wait.autoresizingMask = [.minXMargin]
           wait.setAccessibilityLabel(NativeStrings.text("Waiting time") + " " + wait.stringValue)
           wait.lineBreakMode = .byClipping
-          let width = ceil(wait.intrinsicContentSize.width) + 5
+          let width = Self.wholeWidth(wait)
           cell.put(wait, w - trailing - width, y - detailHeight, width, detailHeight)
           room -= width + 4
         }
@@ -1354,7 +1373,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       time.autoresizingMask = [.minXMargin]
       cell.time = time
       time.lineBreakMode = .byClipping
-      timeWidth = markAtRight ? 16 : max(23, ceil(time.fittingSize.width) + 5)
+      timeWidth = markAtRight ? 16 : max(23, Self.wholeWidth(time))
       cell.put(time, w - trailing - timeWidth, y + 1, markAtRight ? 0 : timeWidth, s.size + 2)
     }
     let showClock = wake != nil
