@@ -154,6 +154,9 @@ function Notes({
   }
   const query = foldSearchText(search.trim());
   const { notes } = list.data;
+  const hasPlaces =
+    place !== "everywhere" ||
+    (notes.length > 0 && (currentProjectId !== null || notes.some((note) => note.archived)));
   const shown = notes.filter(
     (note) =>
       note.archived === (place === "archive") &&
@@ -163,7 +166,7 @@ function Notes({
   return (
     <>
       <div className="flex flex-wrap items-center gap-2">
-        <InputGroup className="min-w-48 flex-1">
+        <InputGroup variant="plain" className="min-w-48 flex-1">
           <InputGroupAddon>
             <SearchIcon />
           </InputGroupAddon>
@@ -175,27 +178,31 @@ function Notes({
             onChange={(event) => setSearch(event.target.value)}
           />
         </InputGroup>
-        <ToggleGroup
-          aria-label={gt`Which notes`}
-          value={[place]}
-          onValueChange={([value]) => {
-            if (value) setPlace(value as Place);
-          }}
-        >
-          <Toggle value="everywhere">
-            <T>All notes</T>
-          </Toggle>
-          {currentProjectId === null ? null : (
-            <Toggle value="here">
-              <T>This project</T>
+        {hasPlaces ? (
+          <ToggleGroup
+            variant="segmented"
+            size="segmented"
+            aria-label={gt`Which notes`}
+            value={[place]}
+            onValueChange={([value]) => {
+              if (value) setPlace(value as Place);
+            }}
+          >
+            <Toggle variant="segmented" size="segmented" value="everywhere">
+              <T>All notes</T>
             </Toggle>
-          )}
-          {notes.some((note) => note.archived) ? (
-            <Toggle value="archive">
-              <T>Archive</T>
-            </Toggle>
-          ) : null}
-        </ToggleGroup>
+            {currentProjectId === null ? null : (
+              <Toggle variant="segmented" size="segmented" value="here">
+                <T>This project</T>
+              </Toggle>
+            )}
+            {notes.some((note) => note.archived) ? (
+              <Toggle variant="segmented" size="segmented" value="archive">
+                <T>Archive</T>
+              </Toggle>
+            ) : null}
+          </ToggleGroup>
+        ) : null}
       </div>
       {shown.length === 0 ? (
         <p role="status" className="py-8 text-center text-sm text-muted-foreground">

@@ -62,7 +62,7 @@ export function ProviderSessionsScreen() {
           <Note>
             {online && provider !== undefined
               ? m(msg("Add a project before importing sessions."))
-              : m(msg("Connect an environment to change its settings."))}
+              : m(msg("Connect a computer to change its settings."))}
           </Note>
         </SettingsPage>
       ) : (

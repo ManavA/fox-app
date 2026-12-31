@@ -152,7 +152,7 @@ export function PullRequestCheckoutMenu({
           <GitBranchIcon className="mt-1 size-3.5 shrink-0 self-start" />
           <span className="flex min-w-0 flex-col">
             <span>
-              <T>In a separate worktree</T>
+              <T>In a separate folder copy</T>
             </span>
             <span className="text-xs text-muted-foreground">
               <T>Its own folder and chat. Nothing you have open moves.</T>

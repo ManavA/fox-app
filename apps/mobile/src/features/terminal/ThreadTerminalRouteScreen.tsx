@@ -1141,7 +1141,7 @@ function ThreadTerminal(props: {
               environmentLabel={
                 environment.presentation?.entry.target.label ??
                 selectedEnvironmentConnection?.environmentLabel ??
-                gt({ context: "fallback environment name" })`Environment`
+                gt({ context: "fallback environment name" })`Computer`
               }
               connection={
                 environment.presentation?.connection ?? {

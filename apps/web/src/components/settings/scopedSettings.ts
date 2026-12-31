@@ -440,12 +440,12 @@ export function planScopedSettingsPatch(
           : isProjectScope
             ? m(
                 msg(
-                  "Connect the selected checkouts, or update their environments, to save a project override.",
+                  "Connect the selected folders, or update their computers, to save a project override.",
                 ),
               )
             : scope.kind === "environment"
               ? m(msg`Connect ${{ environment: scope.label }} to save this setting.`)
-              : m(msg("Connect an environment to save this setting."));
+              : m(msg("Connect a computer to save this setting."));
   return { clientPatch, hasClientWrite, serverWrites, unavailableReason };
 }
 
@@ -516,9 +516,7 @@ export function planScopedSettingsClear(
       serverWrites.length > 0
         ? null
         : m(
-            msg(
-              "Connect the selected checkouts, or update their environments, to reset this override.",
-            ),
+            msg("Connect the selected folders, or update their computers, to reset this override."),
           ),
   };
 }
@@ -592,7 +590,7 @@ export function planProjectOverridesClear(
     hasClientWrite: false,
     serverWrites,
     unavailableReason:
-      serverWrites.length > 0 ? null : m(msg("Connect the environments to reset these overrides.")),
+      serverWrites.length > 0 ? null : m(msg("Connect the computers to reset these overrides.")),
   };
 }
 
@@ -797,8 +795,8 @@ async function persistScopedSettingsPlan(
           message:
             environment.serverVersion !== undefined &&
             resolveVersionMismatch(environment.serverVersion) === null
-              ? m(msg("This setting no longer exists in the Fox version this environment runs."))
-              : m(msg("This environment does not support this setting. Update Fox on it.")),
+              ? m(msg("This setting no longer exists in the Fox version this computer runs."))
+              : m(msg("This computer does not support this setting. Update Fox on it.")),
         },
       ];
     }

@@ -39,9 +39,9 @@ export function resolveNewTaskWorkspaceLabel(
   resolve: MessageResolver = mSource,
 ): string {
   if (input.workspaceMode === "worktree") {
-    return resolve(msg("New worktree"));
+    return resolve(msg("New folder copy"));
   }
-  return input.worktreePath ? resolve(msg("Current worktree")) : resolve(msg("Current checkout"));
+  return input.worktreePath ? resolve(msg("This folder copy")) : resolve(msg("Project folder"));
 }
 
 export function resolveNewTaskBranchWorktreePath(input: {

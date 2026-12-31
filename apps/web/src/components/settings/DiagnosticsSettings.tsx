@@ -975,7 +975,7 @@ function DiagnosticsSettingsBody() {
       <SettingsPageContainer>
         <p className="text-sm text-muted-foreground">
           {environmentId === null
-            ? gt`Connect an environment to see diagnostics.`
+            ? gt`Connect a computer to see diagnostics.`
             : diagnosticsAccess.isPending
               ? gt`Checking diagnostics access…`
               : diagnosticsAccess.error}

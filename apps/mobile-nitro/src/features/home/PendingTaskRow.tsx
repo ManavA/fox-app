@@ -95,7 +95,7 @@ export async function openPendingTask(task: PendingTask, environmentLabel: strin
   const index = await showAlert(
     task.title,
     environmentLabel === null
-      ? mNow(msg("Sends when its environment reconnects."))
+      ? mNow(msg("Sends when its computer reconnects."))
       : mNow(msg`Sends when ${{ environment: environmentLabel }} reconnects.`),
     [
       { title: mNow(msg("OK")), style: "cancel" },

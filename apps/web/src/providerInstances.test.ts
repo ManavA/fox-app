@@ -76,7 +76,7 @@ describe("isProviderInstancePickerReady", () => {
       }),
       subProviders: [
         { name: "Gateway" },
-        { name: "Codex", unavailableReason: "Signed out. Run `fx login codex` on this machine." },
+        { name: "Codex", unavailableReason: "Signed out. Run `fx login codex` on this computer." },
       ],
     });
     const ready = (snapshot: ServerProvider) =>

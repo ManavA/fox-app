@@ -131,7 +131,7 @@ export function branchBadgeLabel(
     return resolve(msg({ context: "branch badge, the checked-out branch" })`current`);
   }
   if (input.branch.worktreePath && input.branch.worktreePath !== input.project?.workspaceRoot) {
-    return resolve(msg({ context: "branch badge, checked out in another worktree" })`worktree`);
+    return resolve(msg({ context: "branch badge, checked out in another worktree" })`folder copy`);
   }
   if (input.branch.isRemote) {
     return resolve(msg({ context: "branch badge, a remote-tracking branch" })`remote`);
@@ -708,7 +708,7 @@ export function NewTaskFlowProvider(
     if (!isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
-        messages(msg("Could not switch machine")),
+        messages(msg("Could not switch computer")),
         errorDisplayMessage(error, messages) ??
           (triage?._tag === "Failure"
             ? messages(msg("The server could not prepare triage."))

@@ -28,7 +28,7 @@ export function AgentSectionHeader(props: {
   const gt = useGT();
   const label = {
     "needs-you": gt({ context: "sidebar section: agents waiting for the user" })`Needs you`,
-    done: gt({ context: "sidebar section" })`Done`,
+    done: gt({ context: "sidebar section" })`New results`,
     working: gt({ context: "sidebar section" })`Working`,
     idle: gt({ context: "sidebar section" })`Idle`,
   }[props.state];

@@ -4,9 +4,9 @@ Run Grok Build locally in Fox through the bundled Cursor SDK.
 
 ## Prerequisites and sign-in
 
-- **Node.js 22.13+** on the environment's machine.
+- **Node.js 22.13+** on that computer.
 - A **paid Grok Build plan** via browser sign-in or an API key.
-- Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Providers**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on remote environments and configured mobile instances too). To use a key, open **Settings → Providers → Grok Build** and choose **Use API key**.
+- Choose **Sign in** next to Grok Build on the Welcome page or in **Settings → Providers**. It turns Grok Build on and opens a sign-in page at `cursor.com` (works on other computers and configured mobile instances too). To use a key, open **Settings → Providers → Grok Build** and choose **Use API key**.
 
 Each Grok Build instance keeps its own login separate from the desktop app and CLI. An API key replaces browser sign-in until you remove it. **Switch account** or **Sign out** stops running chats for that instance while keeping history (to revoke a key early, delete it in your account dashboard).
 
@@ -26,7 +26,7 @@ Chats from the retired Grok Build ACP integration remain readable in Fox. To con
 
 ## Sandbox blocked on Ubuntu
 
-Ubuntu 23.10 and later use AppArmor to block the sandbox that restricted modes need, so turns fail with "Grok Build could not start its command sandbox on this host". Allow it once on the machine that runs Fox:
+Ubuntu 23.10 and later use AppArmor to block the sandbox that restricted modes need, so turns fail with "Grok Build could not start its command sandbox on this host". Allow it once on the computer that runs Fox:
 
 1. Save this as `/etc/apparmor.d/t3-cursor-sandbox`:
 

@@ -32,13 +32,13 @@ import {
 const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
 const PREPARED: PreparedConnection = {
   environmentId: ENVIRONMENT_ID,
-  label: "Remote environment",
+  label: "Remote computer",
   httpBaseUrl: "https://remote.example.test",
   socketUrl: "wss://remote.example.test/ws",
   httpAuthorization: { _tag: "Bearer", token: "token" },
   target: new BearerConnectionTarget({
     environmentId: ENVIRONMENT_ID,
-    label: "Remote environment",
+    label: "Remote computer",
     connectionId: "connection-1",
   }),
 };

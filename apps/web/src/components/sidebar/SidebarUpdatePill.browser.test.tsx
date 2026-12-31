@@ -143,7 +143,7 @@ describe("SidebarUpdatePill update everything", () => {
 
     await expect.element(page.getByText("Nothing to update")).toBeVisible();
     await expect.element(page.getByText("1 skipped")).toBeVisible();
-    await expect.element(page.getByText("Update 0 machines?")).not.toBeInTheDocument();
+    await expect.element(page.getByText("Update 0 computers?")).not.toBeInTheDocument();
     await expect.element(page.getByRole("table")).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Update", exact: true })).toBeDisabled();
   });

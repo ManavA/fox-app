@@ -112,7 +112,7 @@ export function AboutScreen() {
         />
       </GroupedSection>
       {presentations.size === 0 ? null : (
-        <GroupedSection title={m(msg("Environments"))}>
+        <GroupedSection title={m(msg("Computers"))}>
           {[...presentations.entries()].map(([environmentId, presentation]) => {
             const version = presentation.serverConfig?.environment.serverVersion;
             const connected = presentation.connection.phase === "connected";
@@ -194,17 +194,15 @@ export function ClientStorageScreen() {
         {isAndroid
           ? m(
               msg(
-                "This device caches each environment's chat list, opened chats, their images and server config in the app cache directory so chats paint before they load. Clearing it keeps your environments, sign-ins and settings; the cache refills as you use the app. Android may also clear it when storage runs low.",
+                "This device caches each computer's chat list, opened chats, their images and server config in the app cache directory so chats paint before they load. Clearing it keeps your computers, sign-ins and settings; the cache refills as you use the app. Android may also clear it when storage runs low.",
               ),
             )
           : m(
-              msg`This device caches each environment's chat list, opened chats, their images and server config under ${{ path: "Library/Caches/t3code" }} so chats paint before they load. Clearing it keeps your environments, sign-ins and settings; the cache refills as you use the app. iOS may also clear it when storage runs low.`,
+              msg`This device caches each computer's chat list, opened chats, their images and server config under ${{ path: "Library/Caches/t3code" }} so chats paint before they load. Clearing it keeps your computers, sign-ins and settings; the cache refills as you use the app. iOS may also clear it when storage runs low.`,
             )}
       </Note>
-      <GroupedSection title={m(msg("Cached environments"))}>
-        {entries.length === 0 ? (
-          <TextBlock lines={[m(msg("No environments are cached."))]} />
-        ) : null}
+      <GroupedSection title={m(msg("Cached computers"))}>
+        {entries.length === 0 ? <TextBlock lines={[m(msg("No computers are cached."))]} /> : null}
         {entries.map(([environmentId, entry]) => (
           <ConfirmRow
             key={environmentId}
@@ -225,7 +223,7 @@ export function ClientStorageScreen() {
           <ConfirmRow
             icon="trash"
             title={m(msg("Clear all cached data"))}
-            confirmTitle={m(msg("Tap again to clear every environment's cache"))}
+            confirmTitle={m(msg("Tap again to clear every computer's cache"))}
             destructive
             disabled={state.busy}
             onConfirm={() => clear(entries.map(([environmentId]) => environmentId))}

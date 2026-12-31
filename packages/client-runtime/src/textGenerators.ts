@@ -378,7 +378,7 @@ export function textGeneratorView(
     ready: ({ config }) => config !== null,
     lock: (environment) =>
       kind === "local" && environment.config?.environment.capabilities.localTextGenerator !== true
-        ? msg("Update this environment to use its built-in text generator.")
+        ? msg("Update this computer to use its built-in text generator.")
         : textGeneratorLock(
             environment,
             editing?.cells.find(
@@ -718,7 +718,7 @@ export function textGeneratorModelRows(
       const reason = Cause.hasInterruptsOnly(result.cause)
         ? resolve(msg("The connection dropped before this finished."))
         : (errorDisplayMessage(Cause.squash(result.cause), resolve) ??
-          resolve(msg("The environment request failed.")));
+          resolve(msg("The computer request failed.")));
       problems.push(cells.length === 1 ? reason : `${environment.label}: ${reason}`);
     } else if (!models) loading = true;
   }

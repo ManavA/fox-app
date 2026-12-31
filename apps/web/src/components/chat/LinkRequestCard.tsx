@@ -140,8 +140,8 @@ function PendingLinkRequest(props: {
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-sm font-medium text-foreground">
           {item.url === undefined
-            ? gt`Link a machine to this environment`
-            : gt`Link ${{ target }} to this environment`}
+            ? gt`Link another computer to this one`
+            : gt`Link ${{ target }} to this computer`}
         </p>
         {item.reason.trim() ? (
           <p dir={textDirection(item.reason)} className="text-sm text-muted-foreground">
@@ -166,7 +166,7 @@ function PendingLinkRequest(props: {
             <T>Decline</T>
           </Button>
           <Button type="button" size="xs" disabled={declining} onClick={() => setOpen(true)}>
-            {picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
+            {picksMachine(item) ? gt`Choose computer…` : gt`Review link…`}
           </Button>
         </div>
       ) : (
@@ -354,13 +354,13 @@ function LinkRequestDialog(props: {
     >
       <WizardPopup>
         <WizardHeader
-          title={pickMachine || unnamed ? gt`Link a machine` : gt`Link ${{ targetName }}`}
-          description={gt`Agents here can then launch, message and wait on chats there. Revoke it in that machine's Sharing & access.`}
+          title={pickMachine || unnamed ? gt`Link a computer` : gt`Link ${{ targetName }}`}
+          description={gt`Agents here can then launch, message and wait on chats there. Revoke it in that computer's Sharing & access.`}
         >
           {steps.length > 1 && !useExisting ? (
             <WizardSteps
               steps={[
-                gt({ context: "wizard step title" })`Machine`,
+                gt({ context: "wizard step title" })`Computer`,
                 gt({ context: "wizard step title" })`Access`,
               ]}
               currentStep={steps.indexOf(current)}
@@ -415,13 +415,13 @@ function LinkRequestDialog(props: {
                       <span className="block text-xs text-muted-foreground">
                         {unnamed ? (
                           <T>
-                            This app has no address for a machine that another machine can reach.
+                            This app has no address for a computer that another computer can reach.
                             Enter its https or Tailscale address.
                           </T>
                         ) : (
                           <T>
                             This app has no address for <Var>{target.label}</Var> that another
-                            machine can reach. Enter its https or Tailscale address.
+                            computer can reach. Enter its https or Tailscale address.
                           </T>
                         )}
                       </span>
@@ -475,7 +475,7 @@ function LinkRequestDialog(props: {
                         <span className="block text-xs text-muted-foreground">
                           {unnamed ? (
                             <T>
-                              Create a link on a machine: Settings → Sharing & access → Clients →
+                              Create a link on a computer: Settings → Sharing & access → Clients →
                               Create link, then paste its code here.
                             </T>
                           ) : (
@@ -495,8 +495,8 @@ function LinkRequestDialog(props: {
             {useExisting ? (
               <p className="text-xs text-muted-foreground">
                 <T>
-                  This environment is already linked to <Var>{targetName}</Var>. The agent can use
-                  that link as it is; change its access in Settings → Environments.
+                  This computer is already linked to <Var>{targetName}</Var>. The agent can use that
+                  link as it is; change its access in Settings → Computers.
                 </T>
               </p>
             ) : null}
@@ -556,7 +556,7 @@ function MachinePicker(props: {
   return (
     <div className="space-y-2">
       <span id={labelId} className="block text-xs font-medium">
-        {gt({ context: "label for a list of machines to choose from" })`Machine`}
+        {gt({ context: "label for a list of machines to choose from" })`Computer`}
       </span>
       <RadioGroup
         aria-labelledby={labelId}

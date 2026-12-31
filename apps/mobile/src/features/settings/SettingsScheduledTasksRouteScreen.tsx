@@ -483,8 +483,8 @@ export function SettingsScheduledTasksRouteScreen() {
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt`Connect an environment to view and create scheduled tasks.`
-              : gt`No environments match these filters. Change the filter above.`}
+              ? gt`Connect a computer to view and create scheduled tasks.`
+              : gt`No computers match these filters. Change the filter above.`}
           </Text>
         )}
       </ScrollView>
@@ -666,8 +666,8 @@ function SettingsScheduledTaskEditorScreen({ title }: { readonly title: string }
         ) : (
           <Text className="px-2 text-base text-foreground-muted">
             {availableTargets.length === 0
-              ? gt`Connect an environment to create a scheduled task.`
-              : gt`No environments match the current filters. Change the filters to create a task.`}
+              ? gt`Connect a computer to create a scheduled task.`
+              : gt`No computers match the current filters. Change the filters to create a task.`}
           </Text>
         )}
       </ScrollView>
@@ -828,7 +828,7 @@ function TaskForm({
     if (draft.schedule.mode === "once" && !offersOnce) {
       Dialog.alert(
         gt`Once is not available here`,
-        gt`This environment runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
+        gt`This computer runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
       );
       return;
     }
@@ -860,12 +860,12 @@ function TaskForm({
     ) {
       Dialog.alert(
         gt`Incomplete task`,
-        gt`Add a name, prompt, project, model, valid schedule, and checkout path if needed.`,
+        gt`Add a name, prompt, project, model, valid schedule, and folder path if needed.`,
       );
       return;
     }
     if (!projects.some((project) => project.id === draft.projectId)) {
-      Dialog.alert(gt`Project unavailable`, gt`Choose a project in this environment.`);
+      Dialog.alert(gt`Project unavailable`, gt`Choose a project on this computer.`);
       return;
     }
     const input: ScheduledTaskUpsertInput = {
@@ -926,7 +926,7 @@ function TaskForm({
 
         {environmentUnavailable ? (
           <Text className="px-1 text-base text-danger-foreground">
-            <T>This environment is disconnected. Reconnect before saving.</T>
+            <T>This computer is disconnected. Reconnect before saving.</T>
           </Text>
         ) : null}
         <SettingsSection>
@@ -1118,7 +1118,7 @@ function TaskForm({
             label={gt`Run in`}
             value={
               draft.workspace === "worktree"
-                ? gt`New worktree`
+                ? gt`New folder copy`
                 : draft.workspace === "root"
                   ? gt`Project checkout`
                   : gt`Specific checkout`
@@ -1126,7 +1126,7 @@ function TaskForm({
             actions={[
               {
                 id: "worktree",
-                title: gt`New worktree`,
+                title: gt`New folder copy`,
                 state: draft.workspace === "worktree" ? "on" : undefined,
               },
               {
@@ -1163,7 +1163,7 @@ function TaskForm({
           ) : null}
           {draft.workspace === "existing_worktree" ? (
             <FormField
-              label={gt`Checkout path`}
+              label={gt`Folder path`}
               disabled={saving}
               value={draft.checkoutPath}
               borderTop
@@ -1505,7 +1505,7 @@ function TaskForm({
         </SettingsSection>
         {draft.schedule.mode === "fixed_time" ? (
           <Text className="px-2 text-sm text-foreground-muted">
-            <T>Time uses the environment's time zone, which may differ from your phone's.</T>
+            <T>Time uses the computer's time zone, which may differ from your phone's.</T>
           </Text>
         ) : null}
       </View>

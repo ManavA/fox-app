@@ -75,11 +75,11 @@ function ArchivedThreadsHeader(props: {
           items: [
             {
               id: "environment",
-              title: gt({ context: "filter menu heading" })`Environment`,
+              title: gt({ context: "filter menu heading" })`Computer`,
               items: [
                 {
                   id: "all-environments",
-                  title: gt`All environments`,
+                  title: gt`All computers`,
                   selected: props.selectedEnvironmentId === null,
                   onPress: () => props.onEnvironmentChange(null),
                 },
@@ -404,9 +404,7 @@ export function ArchivedThreadsScreen(props: {
     return (
       <EmptyState
         detail={
-          isFiltered
-            ? gt`Try another search or environment.`
-            : gt`Chats you archive will appear here.`
+          isFiltered ? gt`Try another search or computer.` : gt`Chats you archive will appear here.`
         }
         title={isFiltered ? gt`No matching chats` : gt`No archived chats`}
       />

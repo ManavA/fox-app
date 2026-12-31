@@ -169,8 +169,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
       status={
         mixedModel
           ? automaticModel
-            ? gt`Automatic defaults differ. Select one environment or choose a shared model to edit effort.`
-            : gt`Defaults differ. Select one environment or choose a shared model to edit effort.`
+            ? gt`Automatic defaults differ. Select one computer or choose a shared model to edit effort.`
+            : gt`Defaults differ. Select one computer or choose a shared model to edit effort.`
           : (presentation.providerNote ?? effortDisabledReason)
       }
       resetAction={
@@ -504,8 +504,8 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
             title={gt`Automatically pull`}
             description={
               isProjectScope
-                ? gt`Keeps this project's default branch current when the checkout has no local changes or commits.`
-                : gt`Keeps the default branch current when the checkout has no local changes or commits. Projects can override it.`
+                ? gt`Keeps this project's default branch current when the folder has no local changes or commits.`
+                : gt`Keeps the default branch current when the folder has no local changes or commits. Projects can override it.`
             }
             resetAction={
               settings.defaultAutoPull ? (
@@ -633,13 +633,13 @@ export function WorktreeSubmodulesRow() {
       {...searchableSetting("worktree-submodules")}
       description={
         isProjectScope
-          ? gt`How new worktrees in this project populate git submodules.`
-          : gt`How new worktrees populate git submodules. Projects and their t3.json can override it.`
+          ? gt`How new folder copies in this project populate git submodules.`
+          : gt`How new folder copies populate git submodules. Projects and their t3.json can override it.`
       }
       resetAction={
         !isProjectScope && settings.worktreeSubmodules !== null ? (
           <SettingResetButton
-            ariaLabel={gt`Reset worktree submodules to default`}
+            ariaLabel={gt`Reset folder copy submodules to default`}
             onClick={() => updateSettings({ worktreeSubmodules: null })}
           />
         ) : null
@@ -651,7 +651,7 @@ export function WorktreeSubmodulesRow() {
             if (isWorktreeSubmodules(value)) updateSettings({ worktreeSubmodules: value });
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Worktree submodules`}>
+          <SelectTrigger size="sm" aria-label={gt`Folder copy submodules`}>
             <SelectValue>
               {(value: string | null) =>
                 isWorktreeSubmodules(value)

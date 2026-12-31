@@ -142,7 +142,7 @@ export function RaceResultCard({
             files === 1
               ? gt`1 file from ${{ name: winner?.title ?? "" }} goes into the project folder.`
               : gt`${{ count: files }} files from ${{ name: winner?.title ?? "" }} go into the project folder.`
-          }\n${gt`The changes and worktrees of ${{ names }} are deleted.`}`,
+          }\n${gt`The changes and folder copies of ${{ names }} are deleted.`}`,
           { variant: "destructive", initialFocus: "cancel", confirmLabel: gt`Keep and delete` },
           view,
         );

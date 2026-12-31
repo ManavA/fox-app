@@ -48,38 +48,38 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
           return [msg("Relay rejected the authenticated request.")];
       }
     case "RelayEnvironmentLinkProofExpiredError":
-      return [msg("Relay rejected an expired environment link proof.")];
+      return [msg("Relay rejected an expired computer link proof.")];
     case "RelayEnvironmentLinkProofInvalidError":
-      return [msg`Relay rejected the environment link proof (${{ reason: error.reason }}).`];
+      return [msg`Relay rejected the computer link proof (${{ reason: error.reason }}).`];
     case "RelayEnvironmentConnectNotAuthorizedError":
       // "Not authorized" covers non-auth causes too; surface the reason so a
       // missing link does not read as a credential problem.
       if (error.reason === "environment_link_not_found") {
         return [
           msg(
-            "Relay has no active link for this environment. If it was deregistered from Fox Connect, link it again on that machine.",
+            "Relay has no active link for this computer. If it was removed from Fox Connect, link it again there.",
           ),
         ];
       }
       if (error.reason === "managed_endpoint_allocation_not_ready") {
-        return [msg("The environment's Fox Connect tunnel is still being set up.")];
+        return [msg("The computer's Fox Connect tunnel is still being set up.")];
       }
       if (error.reason === "endpoint_provider_not_managed") {
         return [
           msg(
-            "This environment is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Fox Connect on.",
+            "This computer is linked only to publish agent activity, so it cannot accept connections. On that computer, open Settings > Sharing & access and turn Fox Connect on.",
           ),
         ];
       }
       return error.reason
-        ? [msg`Relay rejected the environment connection request (${{ reason: error.reason }}).`]
-        : [msg("Relay rejected the environment connection request.")];
+        ? [msg`Relay rejected the computer connection request (${{ reason: error.reason }}).`]
+        : [msg("Relay rejected the computer connection request.")];
     case "RelayEnvironmentEndpointUnavailableError":
-      return [msg`Relay could not reach the environment endpoint (${{ reason: error.reason }}).`];
+      return [msg`Relay could not reach the computer endpoint (${{ reason: error.reason }}).`];
     case "RelayEnvironmentEndpointTimedOutError":
-      return [msg("Relay timed out while contacting the environment endpoint.")];
+      return [msg("Relay timed out while contacting the computer endpoint.")];
     case "RelayEnvironmentLinkFailedError":
-      return [msg`Relay could not link the environment (${{ reason: error.reason }}).`];
+      return [msg`Relay could not link the computer (${{ reason: error.reason }}).`];
     case "RelayEnvironmentLinkUnavailableError":
       return error.provisioningStage
         ? [
@@ -89,27 +89,27 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
     case "RelayEnvironmentLinkLimitExceededError":
       return error.maxTunnels < T3CHAT_PLAN_TUNNEL_LIMITS.premier
         ? [
-            msg`Relay refused the link: this account already has its maximum of ${{ maxTunnels: error.maxTunnels }} managed tunnels. Unlink an environment, or link a paid T3 Chat account in your Fox Connect account settings on web or desktop. Pro raises the default limit to ${{ pro: T3CHAT_PLAN_TUNNEL_LIMITS.pro }} and Premier to ${{ premier: T3CHAT_PLAN_TUNNEL_LIMITS.premier }}.`,
+            msg`Relay refused the link: this account already has its maximum of ${{ maxTunnels: error.maxTunnels }} managed tunnels. Unlink a computer, or link a paid T3 Chat account in your Fox Connect account settings on web or desktop. Pro raises the default limit to ${{ pro: T3CHAT_PLAN_TUNNEL_LIMITS.pro }} and Premier to ${{ premier: T3CHAT_PLAN_TUNNEL_LIMITS.premier }}.`,
           ]
         : [
-            msg`Relay refused the link: this account already has its maximum of ${{ maxTunnels: error.maxTunnels }} managed tunnels. Unlink an environment to free one up.`,
+            msg`Relay refused the link: this account already has its maximum of ${{ maxTunnels: error.maxTunnels }} managed tunnels. Unlink a computer to free one up.`,
           ];
     case "RelayAgentActivityPublishProofExpiredError":
       return [msg("Relay rejected an expired agent activity publish proof.")];
     case "RelayAgentActivityPublishProofInvalidError":
       return [msg`Relay rejected the agent activity publish proof (${{ reason: error.reason }}).`];
     case "RelayAgentActivityPublishRateLimitedError":
-      return [msg("Relay is limiting agent activity updates from this environment.")];
+      return [msg("Relay is limiting agent activity updates from this computer.")];
     case "RelayHostRequestInvalidError":
       return error.reason === "key_mismatch"
-        ? [msg("This machine's key changed. Refresh and compare the code again.")]
-        : [msg`Relay rejected the machine request (${{ reason: error.reason }}).`];
+        ? [msg("This computer's key changed. Refresh and compare the code again.")]
+        : [msg`Relay rejected the computer request (${{ reason: error.reason }}).`];
     case "RelayHostRequestNotFoundError":
-      return [msg("This machine request no longer exists.")];
+      return [msg("This computer request no longer exists.")];
     case "RelayHostRequestConflictError":
-      return [msg("This machine request was already handled.")];
+      return [msg("This computer request was already handled.")];
     case "RelayHostRequestRateLimitedError":
-      return [msg("Too many machines are waiting for this address.")];
+      return [msg("Too many computers are waiting for this address.")];
     case "RelayInternalError":
       return [msg`Relay encountered an internal error (${{ reason: error.reason }}).`];
   }

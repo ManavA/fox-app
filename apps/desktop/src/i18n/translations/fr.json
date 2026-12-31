@@ -60,7 +60,7 @@
   ],
   "6a64649936565fad": ["Le service en arrière-plan de Fox utilise ce home T3 (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
   "c597c4e9191d57bb": ["Le service en arrière-plan de Fox utilise ce home T3 (PID ", ["pid"], ", port ", ["port"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
-  "f6531366d36576d2": [
+  "cd55cb4ce226d310": [
     "Un autre serveur Fox (par exemple `fox-app serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
     ["pid"],
     ", port ",
@@ -69,15 +69,15 @@
     ["version"],
     "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "4f1724241c81939f": [
+  "d595fd069aaf760d": [
     "Un autre serveur Fox (par exemple `fox-app serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
     ["pid"],
     ", port ",
     ["port"],
     "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
-  "98f22d2462790e6b": "Désactiver l’environnement local ?",
-  "bee84022401eda79": "Le service en arrière-plan fonctionne déjà, donc Fox ne peut pas démarrer son propre serveur. Le service continue de fonctionner et vous pouvez vous y connecter dans Paramètres → Environnements.",
+  "f087a8c668603e77": "Désactiver l’environnement local ?",
+  "c773dcef109defe7": "Le service en arrière-plan fonctionne déjà, donc Fox ne peut pas démarrer son propre serveur. Le service continue de fonctionner et vous pouvez vous y connecter dans Paramètres → Environnements.",
   "ef38662af2745542": "Désactiver et ouvrir",
   "94d4edac4845ac31": ["Fox contrôle ", ["app"]],
   "92364f37f5b4bbbd": "En pause pendant que vous utilisez le pointeur",
@@ -110,7 +110,7 @@
   "47fc369e9a4a7dd4": "Accès complet au disque",
   "ef12f05d3e016fff": "Les agents peuvent lire les dossiers protégés par macOS, sans demander à chaque fois.",
   "09c824c2dfe2fb8c": "Notifications",
-  "6b4fe234cf542f84": "Fox vous prévient quand un agent a besoin de vous ou a terminé.",
+  "16a43297751027cd": "Fox vous prévient quand un agent a besoin de vous ou a terminé.",
   "9b71ef8d48c55e91": "Microphone",
   "95575a5203c93865": "Seulement pour la dictée. Vous pouvez vous en passer.",
   "aeb01164f1817aea": "Accorder",
@@ -245,12 +245,13 @@
   "e70c04e71faf3b55": "Zoom",
   "212f81a832f97856": "Tout ramener au premier plan",
   "b6cdad5a66a21f36": "Aide",
+  "2a4da5eaa81170a7": "Aide de Fox",
   "cfbdf75fdb0c8102": "Interface personnalisée",
   "9a04aba67a35c741": "Fox chargera cette interface au démarrage. Revenez à l’originale via Affichage.",
   "8186594f19285dea": "URL du serveur de développement ou dossier de compilation",
   "d0e24bc088b596e9": "Parcourir…",
   "823f1de841139edb": "N’utilisez que du code de confiance.",
-  "bcc8af7701664bbc": "Cette interface et ses futures modifications peuvent accéder à vos environnements connectés et exécuter des commandes avec vos droits.",
+  "ac6d521f3bcf2857": "Cette interface et ses futures modifications peuvent accéder à vos environnements connectés et exécuter des commandes avec vos droits.",
   "913be9aaf7c9ef7c": "Utilisation à vos risques et périls. La responsabilité de T3 Tools est limitée.",
   "5b9857a9cd0e7a6f": "Conditions d’utilisation",
   "da5fddb339325f89": "Guide des interfaces personnalisées",

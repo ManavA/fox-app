@@ -4891,7 +4891,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             isEnvironmentRequestInvalidError(error) &&
             error.reason === "thread_transcript_too_large"
               ? gt`This chat exceeds the attachment size limit. Try a shorter chat.`
-              : gt`Check that its environment is connected and up to date, then try again.`,
+              : gt`Check that its computer is connected and up to date, then try again.`,
         });
       }
       toastManager.close(loadingToast);
@@ -5898,14 +5898,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                             if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
                           }}
                         >
-                          <span className="pointer-coarse:hidden">
+                          <span className="max-sm:hidden pointer-coarse:hidden">
                             <Kbd dir="ltr" variant="outline">
                               ⇥ Tab
                             </Kbd>
                           </span>
                           <span
                             aria-hidden="true"
-                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground pointer-coarse:inline-flex"
+                            className="hidden h-5 items-center justify-center rounded-full border border-foreground/15 px-1.5 text-muted-foreground max-sm:inline-flex pointer-coarse:inline-flex"
                           >
                             <ArrowRightIcon className="size-3.5" />
                           </span>

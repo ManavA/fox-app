@@ -1977,14 +1977,14 @@ const SWIPE_BUTTONS = {
     accessibilityLabel: (title: string) => msg`Wake ${{ title }} now`,
   },
   unsettle: {
-    label: msg({ context: "verb, thread action" })`Un-settle`,
+    label: msg({ context: "verb, thread action" })`Not done`,
     icon: "arrow.uturn.backward",
-    accessibilityLabel: (title: string) => msg`Un-settle ${{ title }}`,
+    accessibilityLabel: (title: string) => msg`Not done ${{ title }}`,
   },
   settle: {
-    label: msg({ context: "verb, thread action" })`Settle`,
+    label: msg({ context: "verb, thread action" })`Mark done`,
     icon: "checkmark",
-    accessibilityLabel: (title: string) => msg`Settle ${{ title }}`,
+    accessibilityLabel: (title: string) => msg`Mark done ${{ title }}`,
   },
 } as const;
 
@@ -2070,7 +2070,7 @@ function threadRowMenu(input: {
     ? [
         {
           id: "auto-settle",
-          title: m(msg("Auto-settle behavior")),
+          title: m(msg("When a chat is done by itself")),
           image: "timer",
           subactions: [
             {
@@ -2178,7 +2178,7 @@ function threadRowMenu(input: {
       ? [
           {
             id: "continue-elsewhere",
-            title: m(msg("Continue on another machine")),
+            title: m(msg("Continue on another computer")),
             image: "arrow.up.right",
             disabled: !threadRuntimeCanArchive(thread.runtime),
           },
@@ -2222,7 +2222,7 @@ function threadRowMenu(input: {
       direct: [
         {
           id: "unsettle",
-          title: m(msg({ context: "verb, thread action" })`Un-settle`),
+          title: m(msg({ context: "verb, thread action" })`Not done`),
           image: "arrow.uturn.backward",
         },
         ...pin,
@@ -2249,7 +2249,7 @@ function threadRowMenu(input: {
     direct: [
       {
         id: "settle",
-        title: m(msg({ context: "verb, thread action" })`Settle`),
+        title: m(msg({ context: "verb, thread action" })`Mark done`),
         image: "checkmark",
       },
       ...snooze,

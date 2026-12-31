@@ -198,7 +198,7 @@ export function AddEnvironmentDialog({
     handleOpenChange(false);
     toastManager.add({
       type: "success",
-      title: routeTarget ? gt`Route added` : gt`Environment connected`,
+      title: routeTarget ? gt`Route added` : gt`Computer connected`,
       description: routeTarget
         ? gt`${{ environment: routeTarget.label }} can now be reached over SSH ${{ host: target.alias }}.`
         : gt`${{ host: target.alias }} is ready over an SSH-managed tunnel.`,
@@ -296,7 +296,7 @@ export function AddEnvironmentDialog({
         : {
             type: "success",
             title: gt`Backend added`,
-            description: gt`The environment is saved and will reconnect on app startup.`,
+            description: gt`The computer is saved and will reconnect on app startup.`,
           },
     );
     setIsAddingSavedBackend(false);
@@ -508,7 +508,7 @@ export function AddEnvironmentDialog({
       {relayRouteOffer !== null ? (
         <div className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2">
           <p className="text-xs text-muted-foreground">
-            <T>This machine is on your Fox Connect account. Use it as a fallback route.</T>
+            <T>This computer is on your Fox Connect account. Use it as a fallback route.</T>
           </p>
           <Button
             size="xs"
@@ -529,7 +529,7 @@ export function AddEnvironmentDialog({
         onClick={() => void handleAddSavedBackend()}
       >
         <PlusIcon className="size-3.5" />
-        {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+        {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add computer`}
       </Button>
     </div>
   );
@@ -660,7 +660,7 @@ export function AddEnvironmentDialog({
           onClick={() => void handleAddSavedBackend()}
         >
           <PlusIcon className="size-3.5" />
-          {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add environment`}
+          {isAddingSavedBackend ? gt`Adding…` : routeTarget ? gt`Add route` : gt`Add computer`}
         </Button>
       </div>
     </div>
@@ -696,14 +696,14 @@ export function AddEnvironmentDialog({
               ? gt`Add a route to ${{ environment: routeTarget.label }}`
               : prefill
                 ? gt`Connect to ${{ environment: prefill.label }}`
-                : gt`Add Environment`}
+                : gt`Add Computer`}
           </DialogTitle>
           <DialogDescription>
             {routeTarget
-              ? gt`Pair this machine again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second machine.`
+              ? gt`Pair this computer again over another address, such as its Tailscale name. It joins the existing routes instead of adding a second computer.`
               : prefill
                 ? gt`Create a pairing code on ${{ environment: prefill.label }}, in its Settings → Sharing & access or with \`fox-app auth pairing create\`, and enter it here.`
-                : gt`Pair another environment to this client.`}
+                : gt`Pair another computer to this client.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

@@ -31,7 +31,7 @@ export function formatEnvironmentQueryError(
   const error = Cause.squash(cause);
   return (
     (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??
-    resolve(msg("The environment request failed."))
+    resolve(msg("The computer request failed."))
   );
 }
 

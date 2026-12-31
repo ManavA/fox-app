@@ -44,7 +44,7 @@ export function BrandMark(props: { readonly compact?: boolean; readonly stageLab
         </View>
         {!compact ? (
           <Text className="text-xs font-medium text-foreground-muted">
-            <T>Mobile control surface for your live coding environments</T>
+            <T>Mobile control surface for your live coding computers</T>
           </Text>
         ) : null}
       </View>

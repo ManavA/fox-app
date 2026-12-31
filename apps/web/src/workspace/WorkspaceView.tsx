@@ -1473,7 +1473,7 @@ export function WorkspaceView({
       ) : null}
       {tabLaunch.hasWorktree ? (
         <MenuSub>
-          <MenuSubTrigger>{gt`New worktree`}</MenuSubTrigger>
+          <MenuSubTrigger>{gt`New folder copy`}</MenuSubTrigger>
           <MenuSubPopup>
             {tabLaunch.choices
               .filter(({ kind }) => kind !== "chat")
@@ -1618,7 +1618,9 @@ export function WorkspaceView({
             </Menu>
           ) : null}
           {terminalHeaderHidden || mainTerminalId ? nativeControls : null}
-          {!agentInTab && draftId === undefined && available.length > 0 ? (
+          {!agentInTab &&
+          (draftId === undefined || (space?.tabs.length ?? 0) > 1) &&
+          available.length > 0 ? (
             <span data-calm-reveal="">
               <SplitMenu
                 available={

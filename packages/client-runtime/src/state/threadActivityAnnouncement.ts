@@ -14,7 +14,7 @@ export const THREAD_STATUS_TEXT = {
   working: msg("Working"),
   approval: msg("Needs approval"),
   input: msg("Needs your input"),
-  done: msg("Done"),
+  done: msg("New result"),
   failed: msg("Failed"),
   stopped: msg("Stopped"),
 } as const;

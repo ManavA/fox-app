@@ -620,28 +620,28 @@ export function IssuesScreen(
                         ? gt`No results`
                         : gt`No matching issues`
                       : scopedCapable.length > 0
-                        ? gt`Environment offline`
+                        ? gt`Computer offline`
                         : project !== null && connected.length > 0
                           ? gt`No matching issues`
                           : capable.length > 0
-                            ? gt`Environment offline`
+                            ? gt`Computer offline`
                             : environments.length > 0
                               ? gt`Issues unavailable`
-                              : gt`Connect an environment`
+                              : gt`Connect a computer`
                 }
                 detail={
                   list.error ??
                   (scopedConnected.length > 0
-                    ? gt`Issues from your environments' projects appear here.`
+                    ? gt`Issues from your computers' projects appear here.`
                     : scopedCapable.length > 0
                       ? gt`Reconnect to load issues.`
                       : project !== null && connected.length > 0
-                        ? gt`Issues from your environments' projects appear here.`
+                        ? gt`Issues from your computers' projects appear here.`
                         : capable.length > 0
                           ? gt`Reconnect to load issues.`
                           : environments.length > 0
-                            ? gt`Update the environment's T3 Code server to browse issues.`
-                            : gt`Add an environment in Settings to browse its issues.`)
+                            ? gt`Update the computer's T3 Code server to browse issues.`
+                            : gt`Add a computer in Settings to browse its issues.`)
                 }
                 variant="plain"
               />

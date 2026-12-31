@@ -357,7 +357,7 @@ function TextGeneratorWizard({
           }
           description={
             usesKey
-              ? gt`Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this environment.`
+              ? gt`Writes chat titles, commit messages, and other short text without starting a coding agent. Your API key is stored on this computer.`
               : gt`Writes chat titles, commit messages, and pull request text on this computer.`
           }
         >

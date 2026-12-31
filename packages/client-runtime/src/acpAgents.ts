@@ -158,6 +158,6 @@ export function acpAgentChoices(
         : Cause.hasInterruptsOnly(failed.cause)
           ? resolve(msg("The connection dropped before this finished."))
           : (errorDisplayMessage(Cause.squash(failed.cause), resolve) ??
-            resolve(msg("The environment request failed."))),
+            resolve(msg("The computer request failed."))),
   };
 }

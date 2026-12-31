@@ -330,7 +330,7 @@ describe("Spec: Authenticated Environment HTTP Requests", () => {
         HttpAuth.expectFailure(
           {
             _tag: "RemoteEnvironmentAuthFetchError",
-            message: "The environment rejected the renewed session authorization.",
+            message: "The computer rejected the renewed session authorization.",
           },
           { deniesScope: "orchestration:read" },
         ),
@@ -408,7 +408,7 @@ describe("Spec: Authenticated Environment HTTP Requests", () => {
         HttpAuth.fetch(host, "session"),
         HttpAuth.expectFailure({
           _tag: "RemoteEnvironmentAuthFetchError",
-          message: "Could not authorize the environment request.",
+          message: "Could not authorize the computer request.",
           cause: { _tag: "ConnectionTransientError" },
         }),
         HttpAuth.expectLastCall({

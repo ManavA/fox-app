@@ -103,7 +103,7 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
           "min-w-0 flex-initial justify-start",
           selection.needsChoice && "text-warning-foreground dark:text-warning-foreground",
         )}
-        aria-label={gt`Repositories in the new worktree: ${{ selection: selection.label }}`}
+        aria-label={gt`Repositories in the new folder copy: ${{ selection: selection.label }}`}
         data-composer-context-control
       >
         <FolderGitIcon className="size-3 shrink-0" aria-hidden />
@@ -126,7 +126,7 @@ export const WorktreeRepositoriesControl = memo(function WorktreeRepositoriesCon
             <MenuGroupLabel>
               {selection.needsChoice
                 ? gt`Choose the repositories this chat works on`
-                : gt`Each gets its own worktree on the chat's branch`}
+                : gt`Each gets its own folder copy on the chat's branch`}
             </MenuGroupLabel>
             {visible.length === 0 ? (
               <MenuItem disabled>

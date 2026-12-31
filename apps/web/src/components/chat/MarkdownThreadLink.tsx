@@ -152,7 +152,7 @@ export function MarkdownThreadLink(props: {
     const unknown =
       writtenRef.environmentId === props.environmentId
         ? gt`Chat no longer available`
-        : gt`Chat on another machine`;
+        : gt`Chat on another computer`;
     return <UnresolvedChip label={props.label ?? unknown} tooltip={unknown} />;
   }
   const ref = resolved?.ref ?? writtenRef;

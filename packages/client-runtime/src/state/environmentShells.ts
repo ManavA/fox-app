@@ -138,7 +138,7 @@ function withoutDeferredPullRequests(value: DeferredShellSnapshot): Orchestratio
   return snapshot;
 }
 
-const SHELL_SYNCHRONIZATION_ERROR_MESSAGE = msg("Could not synchronize environment data.");
+const SHELL_SYNCHRONIZATION_ERROR_MESSAGE = msg("Could not synchronize computer data.");
 
 /** The shell stream failed; the rows it already holds stay on screen. */
 export class ShellSyncError extends Schema.TaggedError<ShellSyncError>()("ShellSyncError", {

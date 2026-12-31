@@ -179,7 +179,7 @@ export function AddEnvironmentScreen() {
               id: "add",
               title: connecting
                 ? m(msg({ context: "connection status" })`Connecting`)
-                : m(msg("Add environment")),
+                : m(msg("Add computer")),
               systemImage: "checkmark",
             },
           ],
@@ -302,7 +302,7 @@ export function AddEnvironmentScreen() {
             {error ??
               m(
                 msg(
-                  "For machines on your local network or tailnet. The machine keeps its own provider credentials.",
+                  "For computers on your local network or tailnet. The computer keeps its own provider credentials.",
                 ),
               )}
           </Text>

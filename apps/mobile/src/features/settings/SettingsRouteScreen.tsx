@@ -133,7 +133,7 @@ function ConfiguredSettingsRouteScreen() {
           disabled: !isLoaded,
           onPress: openAccount,
         },
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        environmentsRow(gt`Computers`, Object.keys(savedConnectionsById).length),
         accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
         {
           id: "SettingsNotifications",
@@ -152,7 +152,7 @@ function LocalSettingsRouteScreen() {
   return (
     <SettingsList
       connections={[
-        environmentsRow(gt`Environments`, Object.keys(savedConnectionsById).length),
+        environmentsRow(gt`Computers`, Object.keys(savedConnectionsById).length),
         accessRow(gt`Sharing & access`, Object.keys(savedConnectionsById).length),
       ]}
     />
@@ -300,7 +300,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
           "arrow.triangle.branch",
           gt`Source control & issues`,
         ),
-        serverPage("SettingsWorktrees", "square.on.square", gt`Worktrees`),
+        serverPage("SettingsWorktrees", "square.on.square", gt`Folder copies`),
       ],
     },
     {

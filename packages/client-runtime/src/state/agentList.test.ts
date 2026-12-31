@@ -52,7 +52,7 @@ describe("resolveAgentListState", () => {
     ["a subagent's approval", { pendingSubagentRequest: "approval" }, "needs-you"],
     ["a run", { runtime: runtime("running") }, "working"],
     [
-      "a run on a machine that is away",
+      "a run on a computer that is away",
       { runtime: runtime("running"), connectionPhase: "offline" },
       "working",
     ],

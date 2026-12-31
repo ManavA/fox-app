@@ -308,7 +308,7 @@ it("shows the missing Mac bundle and offers only model downloads", async () => {
     .not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Advanced" }).click();
   await screen
-    .getByRole("textbox", { name: "Path to llama-server on this environment" })
+    .getByRole("textbox", { name: "Path to llama-server on this computer" })
     .fill("/opt/llama/bin/llama-server");
   await screen.getByRole("button", { name: "Save" }).click();
   expect(actions).toEqual([

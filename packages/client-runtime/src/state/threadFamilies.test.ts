@@ -40,7 +40,7 @@ const row = (id: string, title = id) =>
 
 const TARGET = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("environment-family"),
-  label: "Family environment",
+  label: "Family computer",
   httpBaseUrl: "https://family.example.test",
   wsBaseUrl: "wss://family.example.test",
 });

@@ -241,12 +241,12 @@ it("hides and restores an environment's threads and drafts from the project pick
   await expect.element(draft).toBeInTheDocument();
   await expect.element(remoteThread).toBeInTheDocument();
   await screen.getByRole("combobox", { name: "Projects", exact: true }).click();
-  await page.getByRole("button", { name: "All environments" }).click();
+  await page.getByRole("button", { name: "All computers" }).click();
   await page.getByRole("checkbox", { name: "Studio" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   await expect.element(remoteThread).not.toBeInTheDocument();
   await expect.element(draft).not.toBeInTheDocument();
-  await page.getByRole("checkbox", { name: "All environments" }).click();
+  await page.getByRole("checkbox", { name: "All computers" }).click();
   await expect.element(remoteThread).toBeInTheDocument();
   await expect.element(draft).toBeInTheDocument();
 });
@@ -774,7 +774,7 @@ describe("sidebar render isolation", () => {
     expect(router.state.location.pathname).toBe("/local/thread-1");
 
     await act(() => selection.clearSelection());
-    await userEvent.click(row(1).getByRole("button", { name: "Settle chat", exact: true }));
+    await userEvent.click(row(1).getByRole("button", { name: "Mark chat as done", exact: true }));
     expect(settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: settledThread.environmentId,
       input: { threadId: settledThread.id },
@@ -887,7 +887,7 @@ describe("sidebar settle sweep", () => {
     const rowAt = (index: number) =>
       screen.container.querySelector<HTMLElement>(`[data-sidebar-row="${keys[index]}"]`)!;
     await expect.element(page.elementLocator(rowAt(3))).toBeInTheDocument();
-    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Settle chat"]')!;
+    const button = rowAt(0).querySelector<HTMLElement>('button[aria-label="Mark chat as done"]')!;
     const start = button.getBoundingClientRect();
     const outsideX = rowAt(0).getBoundingClientRect().right + 400;
     const pointer = (type: string, x: number, y: number, buttons: number) =>
@@ -1418,7 +1418,7 @@ describe("sidebar thread card layout", () => {
     },
     // Threads on two machines show the environment; the long thread lives on the second one.
     {
-      name: "two environments, wide environment on the bottom line",
+      name: "two computers, wide computer on the bottom line",
       layout: {
         top: ["projectIcon", "projectName", "spacer", "time"],
         middle: ["title"],
@@ -1428,7 +1428,7 @@ describe("sidebar thread card layout", () => {
       environments: 2,
     },
     {
-      name: "two environments, wide environment crowding the title's line",
+      name: "two computers, wide computer crowding the title's line",
       layout: {
         top: ["projectIcon", "title", "environment:wide", "spacer", "time"],
         middle: [],
@@ -1631,7 +1631,7 @@ describe("sidebar thread card layout", () => {
       const showsEnvironment =
         card.querySelector(`[aria-label="${environmentLabel}"]`) !== null ||
         card.textContent?.includes(environmentLabel) === true;
-      expect(showsEnvironment, `${state}: environment shown`).toBe(placesEnvironment);
+      expect(showsEnvironment, `${state}: computer shown`).toBe(placesEnvironment);
       const title = screen.getByText(thread(state).title, { exact: true }).first().element();
       expect(title.getBoundingClientRect().width, state).toBeGreaterThan(0);
       // Hover swaps the status label for the row's controls.

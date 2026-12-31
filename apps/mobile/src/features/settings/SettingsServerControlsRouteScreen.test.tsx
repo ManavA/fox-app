@@ -220,7 +220,7 @@ describe("SettingsServerControlsRouteScreen", () => {
     act(() => root.render(<SettingsThreadsRouteScreen />));
 
     const autoSettle = [...container.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find(
-      (button) => button.textContent === "Auto-settle merged chats",
+      (button) => button.textContent === "Merged chats are done",
     )!;
     expect(autoSettle.disabled).toBe(true);
   });

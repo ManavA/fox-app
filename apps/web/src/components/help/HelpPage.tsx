@@ -38,7 +38,7 @@ export default function HelpPage({
     <AppPageWindow windowId="help" title={gt`Help`}>
       <div className="flex min-h-0 flex-1 max-sm:flex-col">
         <div className="flex min-h-0 shrink-0 flex-col gap-2 border-border p-3 max-sm:max-h-2/5 max-sm:border-b sm:w-72 sm:border-e">
-          <InputGroup>
+          <InputGroup variant="plain">
             <InputGroupAddon>
               <SearchIcon />
             </InputGroupAddon>

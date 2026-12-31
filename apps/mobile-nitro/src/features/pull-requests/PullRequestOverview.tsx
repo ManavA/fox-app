@@ -579,7 +579,7 @@ function MergeControls(props: { readonly pr: PullRequestDetail }) {
       : mergeUnavailableReason(pr, permissions.canWrite, termKind, m)) ??
     (stack.stack
       ? !stack.supportsStackActions
-        ? m(msg("This environment can display stacks but cannot merge them."))
+        ? m(msg("This computer can display stacks but cannot merge them."))
         : !stack.isFresh
           ? m(msg("Refresh the stack before merging."))
           : (scope?.reason ?? null)

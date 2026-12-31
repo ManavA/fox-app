@@ -21,7 +21,7 @@ import {
 
 const TARGET = new BearerConnectionTarget({
   environmentId: EnvironmentId.make("environment-1"),
-  label: "Remote environment",
+  label: "Remote computer",
   connectionId: "connection-1",
 });
 

@@ -697,7 +697,7 @@ export const make = Effect.gen(function* () {
       return yield* new ConnectionBlockedError({
         reason: "configuration",
         ...translatableDetail(
-          msg`That address claims to be ${{ host: saved.target.label }}, which is already saved. Add it as a route from that environment's settings instead.`,
+          msg`That address claims to be ${{ host: saved.target.label }}, which is already saved. Add it as a route from that computer's settings instead.`,
         ),
       });
     }

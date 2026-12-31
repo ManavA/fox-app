@@ -1818,7 +1818,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     const prepared = yield* SubscriptionRef.get(supervisor.prepared);
     if (Option.isNone(prepared)) {
       return yield* new EnvironmentHttpConnectionNotReadyError({
-        ...translatableMessage(msg("The environment HTTP connection is not ready.")),
+        ...translatableMessage(msg("The computer HTTP connection is not ready.")),
       });
     }
     return yield* loader.load(prepared.value, input);

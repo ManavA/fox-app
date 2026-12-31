@@ -163,13 +163,13 @@ export function LinkedEnvironmentsSettings({
       }
     >
       {links.error ? (
-        <SettingsRow title={gt`Could not load linked environments`} description={links.error} />
+        <SettingsRow title={gt`Could not load linked computers`} description={links.error} />
       ) : !links.data ? (
-        <SettingsRow title={gt`Loading linked environments…`} role="status" />
+        <SettingsRow title={gt`Loading linked computers…`} role="status" />
       ) : links.data.links.length === 0 ? (
         <SettingsRow
-          title={gt`No linked environments`}
-          description={gt`Link another machine running Fox, such as a VPS, so agents here can launch and drive chats there.`}
+          title={gt`No linked computers`}
+          description={gt`Link another computer running Fox, such as a VPS, so agents here can launch and drive chats there.`}
         />
       ) : (
         linksAsPaired(links.data.links, paired.get(environmentId) ?? []).map((link) => (
@@ -472,7 +472,7 @@ export function LinkEnvironmentDialog({
     const minted = await mintPairingCodeOn(targetId, access);
     if (Result.isSuccess(minted)) return minted.success;
     setMintFailed((failed) => new Set(failed).add(targetId));
-    failureToast(gt`Could not link the environment`, linkRequestFailureMessage(minted.failure, m));
+    failureToast(gt`Could not link the computer`, linkRequestFailureMessage(minted.failure, m));
     return null;
   };
   const submit = async () => {
@@ -561,7 +561,7 @@ export function LinkEnvironmentDialog({
       handleOpenChange(false);
     } else if (!isAtomCommandInterrupted(result)) {
       linkFailureToast(
-        gt`Could not link the environment`,
+        gt`Could not link the computer`,
         squashAtomCommandFailure(result),
         atomCommandFailureMessage(result, await getMessages()),
       );
@@ -580,11 +580,11 @@ export function LinkEnvironmentDialog({
         <DialogHeader>
           <DialogTitle>
             {source === null ? (
-              <T>Link an environment</T>
+              <T>Link a computer</T>
             ) : through !== null ? (
               gt`Link ${{ source: source.label }} to ${{ target: through.label }}`
             ) : machine === null ? (
-              gt`Link ${{ label: source.label }} to another machine`
+              gt`Link ${{ label: source.label }} to another computer`
             ) : (
               gt`Link ${{ source: source.label }} to ${{ target: machine.label }}`
             )}
@@ -592,7 +592,7 @@ export function LinkEnvironmentDialog({
           <DialogDescription>
             <T>
               Agents here can then launch, message and wait on chats there. It appears under Clients
-              in that environment's Sharing & access, where it can be revoked.
+              in that computer's Sharing & access, where it can be revoked.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -649,7 +649,7 @@ export function LinkEnvironmentDialog({
                 {machine !== null ? (
                   <span className="block text-xs text-muted-foreground">
                     <T>
-                      This app has no address for <Var>{machine.label}</Var> that another machine
+                      This app has no address for <Var>{machine.label}</Var> that another computer
                       can reach. Enter its https or Tailscale address.
                     </T>
                   </span>

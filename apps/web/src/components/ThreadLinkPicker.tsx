@@ -112,7 +112,7 @@ export function ThreadLinkPicker({
   const threads = useAtomValue(threadLinkPickerThreadsAtomFamily(environmentId));
   const projects = useProjects();
   const otherEnvironmentIds = useConnectedEnvironmentIds().filter((id) => id !== environmentId);
-  const environmentLabel = useEnvironmentLabel(environmentId) ?? gt`this environment`;
+  const environmentLabel = useEnvironmentLabel(environmentId) ?? gt`this computer`;
   const [query, setQuery] = useState("");
   // Mounts older settled threads matching the query, which shells may leave out.
   const localSearch = useThreadSearch([environmentId], query, { titlesOnly: true });
@@ -148,13 +148,13 @@ export function ThreadLinkPicker({
             ) : notice === "elsewhere" ? (
               query.trim() === "" ? (
                 <T>
-                  No active chats on <Var>{environmentLabel}</Var>. Chats on other environments
-                  can't be linked here.
+                  No active chats on <Var>{environmentLabel}</Var>. Chats on other computers can't
+                  be linked here.
                 </T>
               ) : (
                 <T>
                   No matching active chats on <Var>{environmentLabel}</Var>. Chats on other
-                  environments can't be linked here.
+                  computers can't be linked here.
                 </T>
               )
             ) : (

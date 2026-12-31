@@ -196,7 +196,7 @@ function PendingHandoffRequest(props: {
       <div className="flex min-h-9 min-w-0 items-center gap-2 px-2.5 pb-1">
         <MonitorUpIcon aria-hidden className="size-4 shrink-0 text-icon-muted" />
         <h3 className="min-w-0 flex-1 text-sm font-medium text-foreground">
-          <T>Move this chat to another machine?</T>
+          <T>Move this chat to another computer?</T>
         </h3>
       </div>
       <div className="flex min-w-0 flex-col gap-2.5 rounded-lg border border-border bg-background px-2.5 pt-2 pb-2.5">
@@ -213,12 +213,12 @@ function PendingHandoffRequest(props: {
             if (value) setPicked(value);
           }}
         >
-          <SelectTrigger size="sm" aria-label={gt`Machine to continue on`}>
+          <SelectTrigger size="sm" aria-label={gt`Computer to continue on`}>
             <SelectValue>
               {target?.label ??
                 (targets.data === null && targets.error === null
-                  ? gt`Asking linked machines…`
-                  : gt`Choose a machine`)}
+                  ? gt`Asking linked computers…`
+                  : gt`Choose a computer`)}
             </SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
@@ -243,7 +243,7 @@ function PendingHandoffRequest(props: {
         {toLink !== undefined ? (
           <div className="flex min-w-0 flex-col gap-2">
             <p className="px-1 text-xs text-muted-foreground">
-              {gt`This machine is not linked to ${{ machine: toLink.label }} yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.`}
+              {gt`This computer is not linked to ${{ machine: toLink.label }} yet. Moving the chat links them first, with a code this device creates there. Choose what agents here may do there.`}
             </p>
             <LinkAccessPicker value={access} onChange={setAccess} disabled={disabled} forWriting />
           </div>
@@ -251,7 +251,7 @@ function PendingHandoffRequest(props: {
         {project.picker}
         {needsProject && project.picker === null && project.clone === undefined ? (
           <p className="px-1 text-xs text-muted-foreground">
-            {chosen?.reason ?? gt`No project is available on this machine.`}
+            {chosen?.reason ?? gt`No project is available on this computer.`}
           </p>
         ) : null}
         {(error ?? targets.error) !== null ? (
@@ -260,7 +260,7 @@ function PendingHandoffRequest(props: {
           </p>
         ) : !canMove ? (
           <p className="px-1 text-xs text-muted-foreground">
-            <T>Only someone who can run agents on this machine can move it or decline.</T>
+            <T>Only someone who can run agents on this computer can move it or decline.</T>
           </p>
         ) : null}
         <div className="flex flex-wrap items-center justify-end gap-1">

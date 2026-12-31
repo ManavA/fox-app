@@ -458,7 +458,7 @@ export function workflowRunState(
       return { word: resolve(msg({ context: "workflow run status" })`Waiting`), tone: "quiet" };
     }
     case "completed":
-      return { word: resolve(msg({ context: "workflow run status" })`Done`), tone: "done" };
+      return { word: resolve(msg({ context: "workflow run status" })`Finished`), tone: "done" };
     case "stopped":
       return { word: resolve(msg({ context: "workflow run status" })`Stopped`), tone: "quiet" };
     case "skipped":

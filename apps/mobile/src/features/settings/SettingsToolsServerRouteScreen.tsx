@@ -97,7 +97,7 @@ export function SettingsToolsServerRouteScreen({
         {row === undefined ? (
           <Text className="px-2 text-base text-foreground-muted">
             {tools.online.length === 0
-              ? gt`Connect an environment to change its settings.`
+              ? gt`Connect a computer to change its settings.`
               : gt`This MCP server no longer exists.`}
           </Text>
         ) : (
@@ -274,7 +274,7 @@ function ServerSections(props: {
         <SettingsSection
           separated
           {...(definitions.length > 1
-            ? { footer: gt`Your environments run this server differently.` }
+            ? { footer: gt`Your computers run this server differently.` }
             : row.project !== undefined
               ? { footer: gt`Only agents working in this project get it.` }
               : {})}
@@ -306,7 +306,7 @@ function ServerSections(props: {
       ) : null}
       <SettingsSection
         separated
-        {...(single ? {} : { title: gt`Environments` })}
+        {...(single ? {} : { title: gt`Computers` })}
         {...(environmentsFooter.length > 0 ? { footer: environmentsFooter.join("\n") } : {})}
       >
         {shownEnvironments.flatMap((environment) => {

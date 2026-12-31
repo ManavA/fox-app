@@ -33,7 +33,7 @@ export function environmentTransportLabel(
   resolve: MessageResolver = mSource,
 ): string {
   const { entry } = environment;
-  if (entry.target._tag === "PrimaryConnectionTarget") return resolve(msg("This machine"));
+  if (entry.target._tag === "PrimaryConnectionTarget") return resolve(msg("This computer"));
   const routes = connectionRoutes(entry);
   if (routes.length > 1) {
     const active =

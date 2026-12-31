@@ -32,7 +32,7 @@ export function pickerHtml(source: string, error?: string) {
     permissions: escapeHtml(
       m(
         msg(
-          "This frontend and future edits can access your connected environments and run commands with your permissions.",
+          "This frontend and future edits can access your connected computers and run commands with your permissions.",
         ),
       ),
     ),

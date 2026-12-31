@@ -197,6 +197,7 @@ const SOURCES: Readonly<Record<AskKind, string>> = {
   note: msg("Note"),
   terminal: msg("Terminal"),
   page: msg("Page"),
+  help: msg("Help"),
   skill: msg("Skill"),
   project: msg("Project"),
   task: msg("Task"),
@@ -491,7 +492,7 @@ function OpenCommandPaletteContent() {
       {
         key: "environments",
         kind: "action",
-        title: m(msg("Manage environments")),
+        title: m(msg("Manage computers")),
         searchTerms: ["connections", "server", "remote"],
         run: () => openAppLink({ kind: "settings", screen: { name: "Environments" } }),
       },
@@ -583,7 +584,7 @@ function OpenCommandPaletteContent() {
         key: "triage",
         kind: "action",
         title: m(msg("Triage an issue")),
-        detail: label ? m(msg`On ${{ environment: label }}`) : m(msg("On this machine")),
+        detail: label ? m(msg`On ${{ environment: label }}`) : m(msg("On this computer")),
         searchTerms: ["triage", "bug", "issue", "report", "broken", "debug", "help", "support"],
         run: () => void startTriage(triageEnvironmentId),
       });

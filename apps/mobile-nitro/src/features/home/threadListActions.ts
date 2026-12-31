@@ -140,14 +140,7 @@ async function executeAction(
   impactHaptic();
   const succeeded = await (async () => {
     if ((action === "settle" || action === "unsettle") && !configLoaded(thread)) {
-      alert(
-        title,
-        m(
-          msg(
-            "This environment's server does not support settling yet. Update the server to use Settle.",
-          ),
-        ),
-      );
+      alert(title, m(msg("Update Fox on this computer to mark chats as done.")));
       return false;
     }
     if (action === "archive" && !threadRuntimeCanArchive(thread.runtime)) {
@@ -446,7 +439,7 @@ export async function snoozeThread(input: Thread, snoozedUntil: string) {
         title,
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+            "This computer's server does not support snoozing yet. Update the server to use Snooze.",
           ),
         ),
       );
@@ -503,7 +496,7 @@ export async function unsnoozeThread(input: Thread) {
         title,
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to wake this chat.",
+            "This computer's server does not support snoozing yet. Update the server to wake this chat.",
           ),
         ),
       );
@@ -534,11 +527,7 @@ export async function pinThread(input: Thread, restoreOrderKey?: string | null) 
   if (!configLoaded(thread)) {
     alert(
       title,
-      m(
-        msg(
-          "This environment's server does not support pinning yet. Update the server to use Pin.",
-        ),
-      ),
+      m(msg("This computer's server does not support pinning yet. Update the server to use Pin.")),
     );
     return false;
   }
@@ -578,11 +567,7 @@ export async function unpinThread(input: Thread) {
   if (!configLoaded(thread)) {
     alert(
       title,
-      m(
-        msg(
-          "This environment's server does not support pinning yet. Update the server to use Pin.",
-        ),
-      ),
+      m(msg("This computer's server does not support pinning yet. Update the server to use Pin.")),
     );
     return false;
   }
@@ -611,14 +596,7 @@ export async function setThreadAutoSettle(input: Thread, enabled: boolean) {
   const capabilities = appAtomRegistry.get(environmentServerConfigsAtom).get(thread.environmentId)
     ?.environment.capabilities;
   if (capabilities?.threadAutoSettleOptOut !== true) {
-    alert(
-      title,
-      m(
-        msg(
-          "This environment's server does not support turning auto-settle off per chat yet. Update the server to use it.",
-        ),
-      ),
-    );
+    alert(title, m(msg("Update Fox on this computer to change this for one chat.")));
     return false;
   }
   impactHaptic();
@@ -651,7 +629,7 @@ export async function regenerateThreadTitle(input: Thread) {
       title,
       m(
         msg(
-          "This environment's server does not support title regeneration yet. Update the server to regenerate chat titles.",
+          "This computer's server does not support title regeneration yet. Update the server to regenerate chat titles.",
         ),
       ),
     );
@@ -799,7 +777,7 @@ export async function moveThread(input: Thread, direction: ThreadMoveDestination
       title,
       m(
         msg(
-          "This environment's server does not support reordering these chats. Update the server to arrange them.",
+          "This computer's server does not support reordering these chats. Update the server to arrange them.",
         ),
       ),
     );
@@ -925,13 +903,7 @@ export async function settleThreads(inputThreads: ReadonlyArray<Thread>): Promis
       continue;
     }
     if (!configLoaded(thread)) {
-      failures.push(
-        m(
-          msg(
-            "This environment's server does not support settling yet. Update the server to use Settle.",
-          ),
-        ),
-      );
+      failures.push(m(msg("Update Fox on this computer to mark chats as done.")));
       continue;
     }
     eligible.push(thread);
@@ -996,13 +968,7 @@ export async function unsettleThreads(inputThreads: ReadonlyArray<Thread>): Prom
       continue;
     }
     if (!configLoaded(thread)) {
-      failures.push(
-        m(
-          msg(
-            "This environment's server does not support settling yet. Update the server to use Settle.",
-          ),
-        ),
-      );
+      failures.push(m(msg("Update Fox on this computer to mark chats as done.")));
       continue;
     }
     eligible.push(thread);
@@ -1065,7 +1031,7 @@ export async function snoozeThreads(
       failures.push(
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to use Snooze.",
+            "This computer's server does not support snoozing yet. Update the server to use Snooze.",
           ),
         ),
       );
@@ -1155,7 +1121,7 @@ export async function unsnoozeThreads(inputThreads: ReadonlyArray<Thread>): Prom
       failures.push(
         m(
           msg(
-            "This environment's server does not support snoozing yet. Update the server to wake this chat.",
+            "This computer's server does not support snoozing yet. Update the server to wake this chat.",
           ),
         ),
       );
@@ -1220,9 +1186,7 @@ export async function pinThreads(inputThreads: ReadonlyArray<Thread>): Promise<n
     if (!configLoaded(thread)) {
       failures.push(
         m(
-          msg(
-            "This environment's server does not support pinning yet. Update the server to use Pin.",
-          ),
+          msg("This computer's server does not support pinning yet. Update the server to use Pin."),
         ),
       );
       continue;
@@ -1299,9 +1263,7 @@ export async function unpinThreads(inputThreads: ReadonlyArray<Thread>): Promise
     if (!configLoaded(thread)) {
       failures.push(
         m(
-          msg(
-            "This environment's server does not support pinning yet. Update the server to use Pin.",
-          ),
+          msg("This computer's server does not support pinning yet. Update the server to use Pin."),
         ),
       );
       continue;
@@ -1371,7 +1333,7 @@ export async function regenerateThreadTitles(inputThreads: ReadonlyArray<Thread>
       failures.push(
         m(
           msg(
-            "This environment's server does not support title regeneration yet. Update the server to regenerate chat titles.",
+            "This computer's server does not support title regeneration yet. Update the server to regenerate chat titles.",
           ),
         ),
       );

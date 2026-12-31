@@ -299,7 +299,7 @@ function modelReconciliationHarness(
         {
           target: new PrimaryConnectionTarget({
             environmentId,
-            label: "Environment",
+            label: "Computer",
             httpBaseUrl: "https://example.test",
             wsBaseUrl: "wss://example.test",
           }),

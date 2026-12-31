@@ -209,13 +209,13 @@ export function LinkSeveralEnvironmentsDialog({
         <DialogHeader>
           <DialogTitle>
             {sourceLabel === undefined
-              ? gt`Link several environments`
-              : gt`Link several machines from ${{ source: sourceLabel }}`}
+              ? gt`Link several computers`
+              : gt`Link several computers from ${{ source: sourceLabel }}`}
           </DialogTitle>
           <DialogDescription>
             <T>
-              Agents here can then launch, message and wait on chats on each machine you pick. Each
-              appears under Clients in that machine's Sharing & access, where it can be revoked.
+              Agents here can then launch, message and wait on chats on each computer you pick. Each
+              appears under Clients in that computer's Sharing & access, where it can be revoked.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -231,16 +231,16 @@ export function LinkSeveralEnvironmentsDialog({
             {candidates.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {presetOnly ? (
-                  <T>This app is not connected to any of the machines you picked.</T>
+                  <T>This app is not connected to any of the computers you picked.</T>
                 ) : (
-                  <T>This app knows no other machines. Add them under Environments first.</T>
+                  <T>This app knows no other computers. Add them under Computers first.</T>
                 )}
               </p>
             ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-foreground">
-                    <T>Machines</T>
+                    <T>Computers</T>
                   </span>
                   <Button
                     type="button"
@@ -266,11 +266,11 @@ export function LinkSeveralEnvironmentsDialog({
                     className="flex items-center justify-between gap-2 text-xs text-muted-foreground"
                   >
                     {linksState === "loading" ? (
-                      <T>Checking which machines are already linked…</T>
+                      <T>Checking which computers are already linked…</T>
                     ) : (
                       <>
                         <span className="text-destructive">
-                          {gt`Could not check which machines are already linked, so none can be picked: ${{ error: links.error ?? "" }}`}
+                          {gt`Could not check which computers are already linked, so none can be picked: ${{ error: links.error ?? "" }}`}
                         </span>
                         <Button
                           type="button"
@@ -360,8 +360,8 @@ export function LinkSeveralEnvironmentsDialog({
                 {gt`${plural(
                   { count: unlisted },
                   {
-                    one: part`${n} machine needs a pairing code, so it is not listed.`,
-                    other: part`${n} machines need a pairing code, so they are not listed.`,
+                    one: part`${n} computer needs a pairing code, so it is not listed.`,
+                    other: part`${n} computers need a pairing code, so they are not listed.`,
                   },
                 )}`}
               </p>
@@ -372,8 +372,8 @@ export function LinkSeveralEnvironmentsDialog({
                   ? gt`${plural(
                       { linked: summary.linked },
                       {
-                        one: part`Linked ${n} machine.`,
-                        other: part`Linked ${n} machines.`,
+                        one: part`Linked ${n} computer.`,
+                        other: part`Linked ${n} computers.`,
                       },
                     )}`
                   : gt`Linked ${{ linked: summary.linked }} of ${{ total: outcomes.size }}. The ones that failed stay selected, so you can try them again.`}
@@ -381,8 +381,8 @@ export function LinkSeveralEnvironmentsDialog({
                   ? ` ${gt`${plural(
                       { count: backFailed },
                       {
-                        one: part`${n} machine could not link back.`,
-                        other: part`${n} machines could not link back.`,
+                        one: part`${n} computer could not link back.`,
+                        other: part`${n} computers could not link back.`,
                       },
                     )}`}`
                   : null}
@@ -398,7 +398,7 @@ export function LinkSeveralEnvironmentsDialog({
                 />
                 <span className="min-w-0 space-y-0.5">
                   <span className="block font-medium text-foreground">
-                    {gt`Also link each machine back to ${{ source: sourceLabel }}`}
+                    {gt`Also link each computer back to ${{ source: sourceLabel }}`}
                   </span>
                   <span className="block text-xs text-muted-foreground">
                     {gt`Agents there can then work on ${{ source: sourceLabel }} too.`}
@@ -406,8 +406,8 @@ export function LinkSeveralEnvironmentsDialog({
                       ? ` ${gt`${plural(
                           { count: oneWayOnly },
                           {
-                            one: part`${n} machine stays one-way.`,
-                            other: part`${n} machines stay one-way.`,
+                            one: part`${n} computer stays one-way.`,
+                            other: part`${n} computers stay one-way.`,
                           },
                         )}`}`
                       : null}
@@ -428,8 +428,8 @@ export function LinkSeveralEnvironmentsDialog({
                 : gt`${plural(
                     { count: chosen.length },
                     {
-                      one: part`Link ${n} machine`,
-                      other: part`Link ${n} machines`,
+                      one: part`Link ${n} computer`,
+                      other: part`Link ${n} computers`,
                     },
                   )}`}
             </Button>

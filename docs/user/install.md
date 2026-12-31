@@ -36,7 +36,7 @@ You can move `caches`, `tools` or `worktrees` from `~/.fox`, or all of `~/.foxdb
 
 ## Providers
 
-Open **Settings → Providers**, select the environment, and enable the providers you use. Installation and sign-in always happen on the **environment's machine**. The upstream mobile app lists each account once for all your environments: tap one, then an environment, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the environments you choose. If Codex, Claude or Antigravity is missing on an environment, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when Fox can't update that installation.
+Open **Settings → Providers**, select the computer, and enable the providers you use. Installation and sign-in always happen on the **computer**. The upstream mobile app lists each account once for all your computers: tap one, then a computer, to turn it on, sign in, or change its settings and environment variables. **Add provider** adds another account or provider to the computers you choose. If Codex, Claude or Antigravity is missing on a computer, you can install it there as you sign in. The same page updates a provider that is behind, or shows the command to run when Fox can't update that installation.
 
 | Provider           | Install and authenticate                                                                                                                | Guide                                     |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |

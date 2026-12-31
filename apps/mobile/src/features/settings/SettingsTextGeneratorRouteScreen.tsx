@@ -105,7 +105,7 @@ export function SettingsTextGeneratorRouteScreen({
         {row === undefined ? (
           <Text className="px-2 text-base text-foreground-muted">
             {online.length === 0
-              ? gt`Connect an environment to change its settings.`
+              ? gt`Connect a computer to change its settings.`
               : gt`This text generator no longer exists.`}
           </Text>
         ) : (
@@ -165,7 +165,7 @@ export function SettingsTextGeneratorRouteScreen({
               </SettingsSection>
             )}
             {single ? null : (
-              <SettingsSection separated title={gt`Environments`}>
+              <SettingsSection separated title={gt`Computers`}>
                 {sortMatrixEnvironments(row, environments).map((environment) => {
                   const lock = lockOf(environment);
                   return (

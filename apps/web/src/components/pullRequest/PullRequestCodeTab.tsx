@@ -1686,8 +1686,8 @@ function PullRequestCodeTab({
                     <>
                       <T>
                         This host keeps no shared record of which files you have read, so these
-                        ticks are kept by this environment. They follow you between the apps
-                        connected to it, but the host's own web UI will not show them.
+                        ticks are kept by this computer. They follow you between the apps connected
+                        to it, but the host's own web UI will not show them.
                       </T>
                     </>
                   }

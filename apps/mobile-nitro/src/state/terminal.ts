@@ -54,7 +54,7 @@ function terminalErrorText(cause: Cause.Cause<unknown>): string {
   const error = Cause.squash(cause);
   return error instanceof Error && error.message.trim().length > 0
     ? error.message
-    : m(msg("The environment request failed."));
+    : m(msg("The computer request failed."));
 }
 
 /** apps/mobile's useAttachedTerminalSession, streaming only: output goes to the native view. */

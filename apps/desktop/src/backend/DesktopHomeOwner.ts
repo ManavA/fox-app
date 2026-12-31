@@ -260,10 +260,10 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: strin
       }
       return owner.serverVersion
         ? m(
-            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Fox app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
         : m(
-            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Fox app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
           );
     },
   });
@@ -274,10 +274,10 @@ export const TURN_OFF_LOCAL_ENVIRONMENT_RESPONSE = 0;
 /** Offers to open without a local server while the background service owns this T3 home. */
 export const serviceOwnedHomePrompt = (): Electron.MessageBoxOptions => ({
   type: "warning",
-  message: m(msg("Turn off local environment?")),
+  message: m(msg("Stop running agents on this computer?")),
   detail: m(
     msg(
-      "The background service is already running, so Fox can't start its own server. The service keeps running, and you can connect to it in Settings → Environments.",
+      "The background service is already running, so Fox can't start its own server. The service keeps running, and you can connect to it in Settings → Computers.",
     ),
   ),
   buttons: [m(msg("Turn off and open")), m(msg({ context: "button, quits the app" })`Quit`)],

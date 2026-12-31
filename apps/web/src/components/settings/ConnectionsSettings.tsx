@@ -223,7 +223,7 @@ function AccessSettings() {
     return (
       <SettingsPageContainer>
         <div className="flex flex-wrap items-center gap-3 px-3 text-sm text-muted-foreground sm:px-4">
-          <p>{m(msg("This environment is no longer available."))}</p>
+          <p>{m(msg("This computer is no longer available."))}</p>
           <Button
             size="xs"
             variant="outline"
@@ -235,7 +235,7 @@ function AccessSettings() {
               })
             }
           >
-            {gt`All environments`}
+            {gt`All computers`}
           </Button>
         </div>
       </SettingsPageContainer>
@@ -1085,7 +1085,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
             }
           />
         ) : desktopServerExposureState ? (
-          gt`Only this machine can connect, plus your own devices when Fox Connect is on.`
+          gt`Only this computer can connect, plus your own devices when Fox Connect is on.`
         ) : (
           gt`Loading…`
         )
@@ -1108,7 +1108,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
           : isLocalBackendNetworkAccessible
             ? gt`Remote access is already configured. Change network exposure where the server starts.`
             : currentAuthPolicy === "loopback-browser"
-              ? gt`Only this machine can connect. Restart with a non-loopback host for remote pairing.`
+              ? gt`Only this computer can connect. Restart with a non-loopback host for remote pairing.`
               : gt`Network exposure information is unavailable.`
       }
       control={
@@ -1220,7 +1220,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
                         type="button"
                         variant="ghost-muted"
                         size="icon-xs"
-                        aria-label={gt`More actions for this machine`}
+                        aria-label={gt`More actions for this computer`}
                       />
                     }
                   >
@@ -1346,7 +1346,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
             {accessServerConfig?.environment.capabilities.previewTunnelSetting ? (
               <SettingsRow
                 title={searchableSetting("preview-tunnel").title}
-                description={gt`Lets other devices open this machine's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this machine.`}
+                description={gt`Lets other devices open this computer's local servers: browser tabs loaded on the device, Open on this device, and port forwarding. Off: browser tabs stream from this computer.`}
                 managed={previewTunnelDenial}
                 control={
                   <Switch
@@ -1661,8 +1661,8 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
       ) : (
         <SettingsSection {...searchableSetting("connections-environment")}>
           <SettingsRow
-            title={gt`No environment selected`}
-            description={gt`Connect an environment to view its settings and access.`}
+            title={gt`No computer selected`}
+            description={gt`Connect a computer to view its settings and access.`}
           />
         </SettingsSection>
       )}
@@ -1680,11 +1680,11 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
       ) : null}
       <SettingsSection
         {...searchableSetting("remote-environments")}
-        title={gt`Environments`}
+        title={gt`Computers`}
         titleAction={
           roomForMap ? (
             <ToggleGroup
-              aria-label={gt`Show environments as`}
+              aria-label={gt`Show computers as`}
               value={[environmentsView]}
               onValueChange={(next) => {
                 const value = next[0];
@@ -1784,7 +1784,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
                   ) : null}
                   {showOtherHeading ? (
                     <div className="bg-muted/20 px-3 py-1.5 text-xs font-medium text-muted-foreground sm:px-4">
-                      <T context="section heading for unpinned environments">Other environments</T>
+                      <T context="section heading for unpinned environments">Other computers</T>
                     </div>
                   ) : null}
                   <SavedBackendListRow

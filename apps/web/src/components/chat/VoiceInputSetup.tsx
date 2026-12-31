@@ -109,7 +109,7 @@ export const VoiceInputSetup = memo(function VoiceInputSetup(props: {
             props.step === 0
               ? environmentLabel !== null
                 ? gt`Download a speech model once. Your audio is transcribed on ${{ destination: environmentLabel }}.`
-                : gt`Download a speech model once. Your audio is transcribed on your transcription environment.`
+                : gt`Download a speech model once. Your audio is transcribed on your transcription computer.`
               : gt`Pick a microphone, then start talking.`
           }
         />

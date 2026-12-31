@@ -310,10 +310,14 @@ export function useThreadActionMenu(input: {
         }
         case "settle":
           if (settleAndAdvance(threadRef)) return;
-          await reportFailure(m(msg("Failed to settle chat")), () => settleThread(threadRef));
+          await reportFailure(m(msg("Could not mark the chat as done")), () =>
+            settleThread(threadRef),
+          );
           return;
         case "unsettle":
-          await reportFailure(m(msg("Failed to un-settle chat")), () => unsettleThread(threadRef));
+          await reportFailure(m(msg("Could not mark the chat as not done")), () =>
+            unsettleThread(threadRef),
+          );
           return;
         case "unsnooze":
           await reportFailure(m(msg("Failed to wake chat")), () => unsnoozeThread(threadRef));
@@ -329,7 +333,7 @@ export function useThreadActionMenu(input: {
         }
         case "auto-settle:enabled":
         case "auto-settle:disabled":
-          await reportFailure(m(msg("Failed to update auto-settle")), () =>
+          await reportFailure(m(msg("Could not save when chats are done")), () =>
             setThreadAutoSettle(threadRef, action === "auto-settle:enabled"),
           );
           return;

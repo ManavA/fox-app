@@ -42,7 +42,7 @@ export function useResourceTelemetry(
   });
   const retry = async () => {
     if (environmentId === null) {
-      throw new Error(resolve(msg("No environment is selected.")));
+      throw new Error(resolve(msg("No computer is selected.")));
     }
     if (
       !readEnvironmentScope(environmentId, AuthEnvironmentMaintainScope) ||

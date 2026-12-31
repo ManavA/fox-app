@@ -216,7 +216,7 @@ it.each([{ cpu: null, accelerated: 2.1 }])(
 it("tests the selected model after download and preserves its transcript across filters", async () => {
   const target = new PrimaryConnectionTarget({
     environmentId: EnvironmentId.make("voice-filter"),
-    label: "Test environment",
+    label: "Test computer",
     httpBaseUrl: window.location.origin,
     wsBaseUrl: "ws://localhost",
   });
@@ -404,7 +404,7 @@ it("tests the selected model after download and preserves its transcript across 
 it("treats a silent model test as a quiet note, not an error to retry", async () => {
   const target = new PrimaryConnectionTarget({
     environmentId: EnvironmentId.make("voice-silence"),
-    label: "Test environment",
+    label: "Test computer",
     httpBaseUrl: window.location.origin,
     wsBaseUrl: "ws://localhost",
   });

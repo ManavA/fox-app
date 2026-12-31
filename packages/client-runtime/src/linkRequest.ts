@@ -91,7 +91,7 @@ export const linkDestination = (address: string): string => originOf(address) ??
 export const linkRequestTargetName = (
   item: Pick<LinkRequestItem, "url">,
   resolve: M = mSource,
-): string => (item.url === undefined ? resolve(msg("a machine")) : linkDestination(item.url));
+): string => (item.url === undefined ? resolve(msg("a computer")) : linkDestination(item.url));
 
 /** A machine the user could link a thread's environment to. */
 export interface LinkableMachine {
@@ -471,10 +471,10 @@ export function linkRequestDisplay(
         label:
           access === undefined
             ? target === undefined
-              ? resolve(msg("Linked a machine"))
+              ? resolve(msg("Linked a computer"))
               : resolve(msg`Linked ${{ target }}`)
             : target === undefined
-              ? resolve(msg`Linked a machine · ${{ access }}`)
+              ? resolve(msg`Linked a computer · ${{ access }}`)
               : resolve(msg`Linked ${{ target }} · ${{ access }}`),
       };
     }
@@ -486,7 +486,7 @@ export function linkRequestDisplay(
         outcome: "failed",
         label:
           item.failure === undefined
-            ? resolve(msg("Could not link: the other environment refused"))
+            ? resolve(msg("Could not link: the other computer refused"))
             : resolve(msg`Could not link: ${{ failure: item.failure }}`),
       };
     case "cancelled":

@@ -84,9 +84,9 @@ export function PullRequestRoutingSettings({
     >
       <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4">
         <T>
-          Machines you trust here can read PR data through each other's source control access.
-          Enable both machines. Read and act may use broader permissions than the machine that owns
-          them. This applies only to this device.
+          Computers you trust here can read PR data through each other's source control access.
+          Enable both computers. Read and act may use broader permissions than the computer that
+          owns them. This applies only to this device.
         </T>
       </p>
       {environments.map((environment) => (

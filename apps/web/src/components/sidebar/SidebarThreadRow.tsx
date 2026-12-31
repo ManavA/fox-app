@@ -206,7 +206,7 @@ function PendingSyncLabel() {
       render={<span />}
       label={
         <>
-          <T>Waiting to sync with its environment</T>
+          <T>Waiting to sync with its computer</T>
         </>
       }
     >
@@ -708,13 +708,13 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   settle: (
     <>
       <CircleCheckIcon aria-hidden className="size-3" />
-      <T>Settle</T>
+      <T>Mark done</T>
     </>
   ),
   unsettle: (
     <>
       <Undo2Icon aria-hidden className="size-3" />
-      <T>Un-settle</T>
+      <T>Not done</T>
     </>
   ),
   wake: (
@@ -2263,7 +2263,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     render={
                       <button
                         type="button"
-                        aria-label={gt`Un-settle chat`}
+                        aria-label={gt`Mark chat as not done`}
                         onClick={handleUnsettleClick}
                         onPointerDown={handleActionPointerDown}
                         className={cn(
@@ -2274,7 +2274,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                     }
                     label={
                       <>
-                        <T>Un-settle chat</T>
+                        <T>Mark chat as not done</T>
                       </>
                     }
                   >
@@ -2323,7 +2323,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         render={
                           <button
                             type="button"
-                            aria-label={gt`Settle chat`}
+                            aria-label={gt`Mark chat as done`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
                             className="inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-2 text-xs text-muted-foreground hover:text-foreground"
@@ -2331,7 +2331,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                         label={
                           <>
-                            <T>Settle chat</T>
+                            <T>Mark chat as done</T>
                           </>
                         }
                       >
@@ -2497,7 +2497,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         render={
                           <button
                             type="button"
-                            aria-label={gt`Settle chat`}
+                            aria-label={gt`Mark chat as done`}
                             onClick={handleSettleClick}
                             onPointerDown={handleActionPointerDown}
                             className="-mr-1 inline-flex cursor-pointer items-center gap-1 rounded-md bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground"
@@ -2505,12 +2505,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                         label={
                           <>
-                            <T>Settle chat</T>
+                            <T>Mark chat as done</T>
                           </>
                         }
                       >
                         <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        <T>Mark done</T>
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>

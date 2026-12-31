@@ -146,8 +146,8 @@ function PendingLinkRequest(props: {
       <View className="gap-1">
         <Text className="font-t3-bold text-base text-foreground">
           {item.url === undefined
-            ? gt`Link a machine to this environment`
-            : gt`Link ${{ target: linkDestination(item.url) }} to this environment`}
+            ? gt`Link another computer to this one`
+            : gt`Link ${{ target: linkDestination(item.url) }} to this computer`}
         </Text>
         {item.reason.trim() ? (
           <Text
@@ -170,7 +170,7 @@ function PendingLinkRequest(props: {
       {canAnswer ? (
         <>
           <Button
-            label={picksMachine(item) ? gt`Choose machine…` : gt`Review link…`}
+            label={picksMachine(item) ? gt`Choose computer…` : gt`Review link…`}
             disabled={declining}
             onPress={() => setOpen(true)}
             tone="primary"
@@ -327,7 +327,7 @@ function LinkRequestSheet(props: {
 
   return (
     <Sheet
-      title={pickMachine || targetName === null ? gt`Link a machine` : gt`Link ${{ targetName }}`}
+      title={pickMachine || targetName === null ? gt`Link a computer` : gt`Link ${{ targetName }}`}
       onClose={props.onClose}
       // An answer that lands after a close would still link, and would close a reopened sheet.
       dismissDisabled={busy}
@@ -344,7 +344,7 @@ function LinkRequestSheet(props: {
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
             <T>
               Agents here can then launch, message and wait on chats there. It appears under Clients
-              in that machine's Sharing & access, where it can be revoked.
+              in that computer's Sharing & access, where it can be revoked.
             </T>
           </Text>
           {item.url !== undefined && target.kind === "machine" ? (
@@ -363,7 +363,7 @@ function LinkRequestSheet(props: {
             </Text>
             <Text className="font-sans text-xs leading-snug text-warning-foreground">
               <T>
-                This app cannot confirm it is one of your machines. The pairing code you paste is
+                This app cannot confirm it is one of your computers. The pairing code you paste is
                 sent there.
               </T>
             </Text>
@@ -373,7 +373,7 @@ function LinkRequestSheet(props: {
           </View>
         ) : null}
         {pickMachine ? (
-          <SettingsSection title={gt`Machine`}>
+          <SettingsSection title={gt`Computer`}>
             {machines.map((machine, index) => (
               <MachineRow
                 key={machine.environmentId}
@@ -389,7 +389,7 @@ function LinkRequestSheet(props: {
             ))}
             <SettingsChoiceRow
               label={gt`Another address…`}
-              description={gt`Link a machine this app does not know, by its https or Tailscale address.`}
+              description={gt`Link a computer this app does not know, by its https or Tailscale address.`}
               selected={selected === ANOTHER_ADDRESS}
               separated={machines.length > 0}
               disabled={busy}
@@ -416,7 +416,7 @@ function LinkRequestSheet(props: {
             {target.kind === "machine" ? (
               <Text className="font-sans text-xs text-foreground-muted">
                 <T>
-                  This app has no address for <Var>{target.label}</Var> that another machine can
+                  This app has no address for <Var>{target.label}</Var> that another computer can
                   reach. Enter its https or Tailscale address.
                 </T>
               </Text>
@@ -426,8 +426,8 @@ function LinkRequestSheet(props: {
         {useExisting ? (
           <Text className="font-sans text-sm leading-5 text-foreground-muted">
             <T>
-              This environment is already linked to <Var>{targetName}</Var>. The agent can use that
-              link as it is; change its access in Settings → Environments.
+              This computer is already linked to <Var>{targetName}</Var>. The agent can use that
+              link as it is; change its access in Settings → Computers.
             </T>
           </Text>
         ) : target.kind === "none" ? null : (
@@ -461,7 +461,7 @@ function LinkRequestSheet(props: {
                 <Text className="font-sans text-xs text-foreground-muted">
                   {targetName === null ? (
                     <T>
-                      Create a link on a machine: Settings → Sharing & access → Clients → Create
+                      Create a link on a computer: Settings → Sharing & access → Clients → Create
                       link, then paste its code here.
                     </T>
                   ) : (
@@ -489,7 +489,7 @@ function LinkRequestSheet(props: {
             <Text className="font-sans text-xs text-foreground-muted">
               <T>
                 An agent here never gets more there than its own mode here either. Chats it starts
-                there cannot change that environment's own chats, projects or settings.
+                there cannot change that computer's own chats, projects or settings.
               </T>
             </Text>
           </>

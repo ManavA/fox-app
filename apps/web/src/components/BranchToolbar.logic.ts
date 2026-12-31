@@ -96,7 +96,7 @@ export function resolveContextStripLabelsCompact(input: {
 }
 
 export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = mSource): string {
-  return mode === "worktree" ? resolve(msg("New worktree")) : resolve(msg("Current checkout"));
+  return mode === "worktree" ? resolve(msg("New folder copy")) : resolve(msg("Project folder"));
 }
 
 /** Names the uncommitted files that the copy starts with. */
@@ -118,7 +118,7 @@ export function resolveCurrentWorkspaceLabel(
   resolve: MessageResolver = mSource,
 ): string {
   return activeWorktreePath
-    ? resolve(msg("Current worktree"))
+    ? resolve(msg("This folder copy"))
     : resolveEnvModeLabel("local", resolve);
 }
 
@@ -128,10 +128,10 @@ export function resolveLockedWorkspaceLabel(
   resolve: MessageResolver = mSource,
 ): string {
   if (activeWorktreePath)
-    return activeWorktreePath.split(/[\\/]/).findLast(Boolean) ?? resolve(msg("Worktree"));
+    return activeWorktreePath.split(/[\\/]/).findLast(Boolean) ?? resolve(msg("Folder copy"));
   return effectiveEnvMode === "worktree"
     ? resolveEnvModeLabel("worktree", resolve)
-    : resolve(msg("Local checkout"));
+    : resolve(msg("Project folder"));
 }
 
 export interface PreviousWorktreeSeed {
@@ -177,8 +177,8 @@ export function resolvePreviousWorktreeLabel(
   resolve: MessageResolver = mSource,
 ): string {
   return seed.branch
-    ? resolve(msg`Previous worktree (${{ branch: seed.branch }})`)
-    : resolve(msg("Previous worktree"));
+    ? resolve(msg`Previous folder copy (${{ branch: seed.branch }})`)
+    : resolve(msg("Previous folder copy"));
 }
 
 export function resolveEffectiveEnvMode(input: {

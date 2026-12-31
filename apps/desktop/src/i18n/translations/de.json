@@ -60,7 +60,7 @@
   ],
   "6a64649936565fad": ["Der T3-Code-Hintergrunddienst verwendet dieses T3-Home (PID ", ["pid"], ", Port ", ["port"], ", Version ", ["version"], "). Stoppe ihn mit `", ["command"], "` und öffne Fox dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."],
   "c597c4e9191d57bb": ["Der T3-Code-Hintergrunddienst verwendet dieses T3-Home (PID ", ["pid"], ", Port ", ["port"], "). Stoppe ihn mit `", ["command"], "` und öffne Fox dann erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."],
-  "f6531366d36576d2": [
+  "cd55cb4ce226d310": [
     "Ein anderer T3-Code-Server (zum Beispiel `fox-app serve` oder einer, der über SSH gestartet wurde) verwendet dieses T3-Home (PID ",
     ["pid"],
     ", Port ",
@@ -69,15 +69,15 @@
     ["version"],
     "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Fox erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "4f1724241c81939f": [
+  "d595fd069aaf760d": [
     "Ein anderer T3-Code-Server (zum Beispiel `fox-app serve` oder einer, der über SSH gestartet wurde) verwendet dieses T3-Home (PID ",
     ["pid"],
     ", Port ",
     ["port"],
     "). Wenn eine T3-Code-App auf einem anderen Rechner ihn über SSH gestartet hat, startet diese App ihn neu: Entferne oder trenne dort diese SSH-Umgebung oder beende diese App. Stoppe dann den Server und öffne Fox erneut. Du kannst auch ein separates T3CODE_HOME setzen und mit dem laufenden Server koppeln."
   ],
-  "98f22d2462790e6b": "Lokale Umgebung ausschalten?",
-  "bee84022401eda79": "Der Hintergrunddienst läuft bereits, daher kann Fox keinen eigenen Server starten. Der Dienst läuft weiter, und du kannst dich unter Einstellungen → Umgebungen mit ihm verbinden.",
+  "f087a8c668603e77": "Lokale Umgebung ausschalten?",
+  "c773dcef109defe7": "Der Hintergrunddienst läuft bereits, daher kann Fox keinen eigenen Server starten. Der Dienst läuft weiter, und du kannst dich unter Einstellungen → Umgebungen mit ihm verbinden.",
   "ef38662af2745542": "Ausschalten und öffnen",
   "94d4edac4845ac31": ["Fox steuert ", ["app"]],
   "92364f37f5b4bbbd": "Pausiert, während du den Mauszeiger benutzt",
@@ -110,7 +110,7 @@
   "47fc369e9a4a7dd4": "Festplattenvollzugriff",
   "ef12f05d3e016fff": "Agenten können Ordner lesen, die macOS schützt, ohne jedes Mal zu fragen.",
   "09c824c2dfe2fb8c": "Mitteilungen",
-  "6b4fe234cf542f84": "Fox meldet sich, wenn ein Agent dich braucht oder fertig ist.",
+  "16a43297751027cd": "Fox meldet sich, wenn ein Agent dich braucht oder fertig ist.",
   "9b71ef8d48c55e91": "Mikrofon",
   "95575a5203c93865": "Nur zum Diktieren. Du kannst das weglassen.",
   "aeb01164f1817aea": "Erteilen",
@@ -245,12 +245,13 @@
   "e70c04e71faf3b55": "Zoomen",
   "212f81a832f97856": "Alle nach vorne bringen",
   "b6cdad5a66a21f36": "Hilfe",
+  "2a4da5eaa81170a7": "Fox-Hilfe",
   "cfbdf75fdb0c8102": "Eigenes Frontend",
   "9a04aba67a35c741": "Fox lädt dieses Frontend beim Start. Über „Ansicht“ kannst du jederzeit zurückwechseln.",
   "8186594f19285dea": "Entwicklungsserver-URL oder Build-Ordner",
   "d0e24bc088b596e9": "Durchsuchen…",
   "823f1de841139edb": "Verwende nur Code, dem du vertraust.",
-  "bcc8af7701664bbc": "Dieses Frontend und künftige Änderungen können auf deine verbundenen Umgebungen zugreifen und Befehle mit deinen Berechtigungen ausführen.",
+  "ac6d521f3bcf2857": "Dieses Frontend und künftige Änderungen können auf deine verbundenen Umgebungen zugreifen und Befehle mit deinen Berechtigungen ausführen.",
   "913be9aaf7c9ef7c": "Nutzung auf eigene Gefahr. Die Haftung von T3 Tools ist beschränkt.",
   "5b9857a9cd0e7a6f": "Nutzungsbedingungen",
   "da5fddb339325f89": "Anleitung für eigene Frontends",

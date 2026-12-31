@@ -7,7 +7,7 @@ A T3 Connect connection passes through four stages:
 3. **The host's tunnel** (`cloudflared`) forwards the request to the host.
 4. **Fox on the host** answers.
 
-When a connection fails, open **Settings → Environments**, select the environment, and choose **Details**—the first failed stage identifies the cause below. On the host itself, run `fox-app connect status` or check **Settings → Sharing & access**.
+When a connection fails, open **Settings → Computers**, select the computer, and choose **Details**—the first failed stage identifies the cause below. On the host itself, run `fox-app connect status` or check **Settings → Sharing & access**.
 
 ## The host's tunnel is offline
 
@@ -22,7 +22,7 @@ T3 Connect could not reach the host's tunnel (host is asleep/offline, Fox isn't 
 `cloudflared` connects outbound to Cloudflare on **TCP and UDP port 7844** (normal web traffic still works when 7844 is blocked).
 
 - **Tailscale exit node**: Run `tailscale set --exit-node=` on the host or allow outbound 7844 on the exit node.
-- **Work VPN / firewall**: Allow outbound TCP/UDP 7844, or bypass T3 Connect by adding a direct Tailscale route ([Reach one machine several ways](./remote-access.md#reach-one-machine-several-ways)).
+- **Work VPN / firewall**: Allow outbound TCP/UDP 7844, or bypass T3 Connect by adding a direct Tailscale route ([Reach one computer several ways](./remote-access.md#reach-one-computer-several-ways)).
 
 ## The tunnel works, but Fox does not answer
 
@@ -55,7 +55,7 @@ If it keeps failing, or the app says **This device can't reach T3 Connect**, che
 
 1. Check for captive portals or dead Wi-Fi.
 2. Temporarily disable VPNs, firewalls, ad blockers, or DNS filters (on iPhone, test turning off Wi-Fi **Connectivity Assist**).
-3. Try another network or add a direct Tailscale route ([Reach one machine several ways](./remote-access.md#reach-one-machine-several-ways)).
+3. Try another network or add a direct Tailscale route ([Reach one computer several ways](./remote-access.md#reach-one-computer-several-ways)).
 
 ## Sign-in, account, or link problems
 
@@ -64,7 +64,7 @@ If it keeps failing, or the app says **This device can't reach T3 Connect**, che
 - **Link not yet applied**: Restart Fox on the host (`fox-app service restart` or restart desktop app).
 - **Expired session**: Sign out of T3 Connect and sign back in.
 - **Waiting for device approval**: Approve the displayed code from an existing device or run `fox-app auth connect-device approve <code>` on the host ([Approve new devices](./remote-access.md#approve-new-devices)).
-- **Machine limit reached**: Deregister an unused host or [link a paid T3 Chat account](./remote-access.md#more-machines-with-t3-chat), then restart the host.
+- **Computer limit reached**: Deregister an unused host or [link a paid T3 Chat account](./remote-access.md#more-computers-with-t3-chat), then restart the host.
 
 ## The clock is off
 
@@ -72,7 +72,7 @@ T3 Connect uses short-lived signed proofs. Enable automatic date and time on bot
 
 ## The host runs an older Fox
 
-Update Fox on the host machine ([Updating Fox](./updating.md)).
+Update Fox on the host computer ([Updating Fox](./updating.md)).
 
 ## T3 Connect returned an error
 
@@ -90,7 +90,7 @@ After fixing a permanent error, restart the host (`fox-app service restart` or r
 
 Open an issue on [Fox Issues](https://github.com/ManavA/fox-app/issues) with:
 
-- **Copy diagnostics** from the environment's **Details**
+- **Copy diagnostics** from the computer's **Details**
 - Output of `fox-app connect status` on the host
 - Trace ID (if shown)
 - `~/.fox/userdata/logs/relay-client.ndjson` (tunnel tokens are already stripped)

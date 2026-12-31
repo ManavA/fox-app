@@ -131,8 +131,8 @@ export function ProvidersScreen() {
             {scopeConfigPending
               ? m(msg("Loading…"))
               : projectSelected
-                ? m(msg("Select a project with a checkout on a connected environment."))
-                : m(msg("Select a connected environment."))}
+                ? m(msg("Select a project with a folder on a connected computer."))
+                : m(msg("Select a connected computer."))}
           </Note>
         ) : (
           <EnvironmentMatrix

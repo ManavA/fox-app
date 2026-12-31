@@ -22,7 +22,7 @@ it("shows the detected version, distinct index states, and fixes", async () => {
   await expect.element(screen.getByText("Indexed", { exact: true })).toBeVisible();
   await expect
     .element(
-      screen.getByText("Use a FoxDB MCP tool from this worktree to index it.", { exact: true }),
+      screen.getByText("Use a FoxDB MCP tool from this folder copy to index it.", { exact: true }),
     )
     .toBeVisible();
 });

@@ -147,7 +147,7 @@ const expiredReply = (): Reply => ({
 
 const threadMissingReply = (): Reply => ({
   ok: false,
-  message: m(msg("That chat didn't load. Check that its environment is connected.")),
+  message: m(msg("That chat didn't load. Check that its computer is connected.")),
 });
 
 async function perform(request: IntentRequest, expiresAt: number | undefined): Promise<Reply> {
@@ -186,7 +186,7 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
       if (project === null || config === null) {
         return {
           ok: false,
-          message: m(msg("That project didn't load. Check that its environment is connected.")),
+          message: m(msg("That project didn't load. Check that its computer is connected.")),
         };
       }
       // The composer reads the project's refs first; without them a non-Git project could get
@@ -233,7 +233,7 @@ async function perform(request: IntentRequest, expiresAt: number | undefined): P
         ok: true,
         message: started.queued
           ? m(
-              msg`Saved a chat in ${{ project: project.title }}. It starts when the environment connects.`,
+              msg`Saved a chat in ${{ project: project.title }}. It starts when the computer connects.`,
             )
           : m(msg`Started a chat in ${{ project: project.title }}.`),
       };

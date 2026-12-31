@@ -1034,7 +1034,7 @@ export function WorkflowInbox({
       description={
         !lookupFailed ? (
           <T>
-            This environment has no run with that link.{" "}
+            This computer has no run with that link.{" "}
             <button
               type="button"
               className="cursor-pointer underline underline-offset-2 hover:text-foreground"

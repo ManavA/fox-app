@@ -140,7 +140,7 @@ export function ScheduledTasksScreen() {
   return (
     <SettingsPage lazy>
       {targets.length === 0 ? (
-        <Note>{m(msg("Connect an environment to view and create scheduled tasks."))}</Note>
+        <Note>{m(msg("Connect a computer to view and create scheduled tasks."))}</Note>
       ) : null}
       {targets.map((target) => (
         <Fragment key={target.environmentId}>
@@ -664,7 +664,7 @@ function ScheduledTaskEditor(props: {
       void showAlert(
         m(msg("Once is not available here")),
         m(
-          msg`This environment runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
+          msg`This computer runs an older ${{ product: "T3 Code" }}. Update it to schedule a one-time task, or pick another schedule.`,
         ),
       );
       return;
@@ -704,15 +704,12 @@ function ScheduledTaskEditor(props: {
     ) {
       void showAlert(
         m(msg("Incomplete task")),
-        m(msg("Add a name, prompt, project, model, valid schedule, and checkout path if needed.")),
+        m(msg("Add a name, prompt, project, model, valid schedule, and folder path if needed.")),
       );
       return;
     }
     if (!projects.some((project) => project.id === currentDraft.projectId)) {
-      void showAlert(
-        m(msg("Project unavailable")),
-        m(msg("Choose a project in this environment.")),
-      );
+      void showAlert(m(msg("Project unavailable")), m(msg("Choose a project on this computer.")));
       return;
     }
     const input: ScheduledTaskUpsertInput = {
@@ -816,7 +813,7 @@ function ScheduledTaskEditor(props: {
       )}
       {environmentUnavailable ? (
         <Note tone="danger">
-          {m(msg("This environment is disconnected. Reconnect before saving."))}
+          {m(msg("This computer is disconnected. Reconnect before saving."))}
         </Note>
       ) : null}
       {canMoveDraft || task !== null ? (
@@ -1039,7 +1036,7 @@ function ScheduledTaskEditor(props: {
           label={m(msg("Run in"))}
           value={
             draft.workspace === "worktree"
-              ? m(msg("New worktree"))
+              ? m(msg("New folder copy"))
               : draft.workspace === "root"
                 ? m(msg("Project checkout"))
                 : m(msg("Specific checkout"))
@@ -1051,7 +1048,7 @@ function ScheduledTaskEditor(props: {
               items={[
                 {
                   id: "worktree",
-                  title: m(msg("New worktree")),
+                  title: m(msg("New folder copy")),
                   group: "workspace",
                   on: draft.workspace === "worktree",
                 },
@@ -1095,7 +1092,7 @@ function ScheduledTaskEditor(props: {
         {draft.workspace === "existing_worktree" ? (
           <FormField
             key={`checkout:${checkoutPathRevision}:${base.checkoutPath}`}
-            label={m(msg("Checkout path"))}
+            label={m(msg("Folder path"))}
             placeholder="/path/to/worktree"
             defaultValue={draft.checkoutPath}
             disabled={disabled}
@@ -1113,7 +1110,7 @@ function ScheduledTaskEditor(props: {
         {...(draft.schedule.mode === "fixed_time"
           ? {
               footer: m(
-                msg("Time uses the environment's time zone, which may differ from your phone's."),
+                msg("Time uses the computer's time zone, which may differ from your phone's."),
               ),
             }
           : {})}

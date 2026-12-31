@@ -119,7 +119,7 @@ export function FoxProblem(props: FoxProblemProps) {
     case "no-commit":
       return (
         <FoxNotice>
-          <p>{gt`This checkout has no commits.`}</p>
+          <p>{gt`This folder has no commits.`}</p>
         </FoxNotice>
       );
     case "no-git":

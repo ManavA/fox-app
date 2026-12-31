@@ -11,8 +11,8 @@ const REASONS: Record<Exclude<NonNullable<Support>, "available">, string> = {
   ),
   missing: msg("This installation of Fox does not include the program that keeps terminals."),
 };
-const OLDER_SERVER = msg("Update Fox on this machine to use this.");
-const SEVERAL = msg("Not available on the selected machines.");
+const OLDER_SERVER = msg("Update Fox on this computer to use this.");
+const SEVERAL = msg("Not available on the selected computers.");
 
 /** Whether the terminal host runs on any of these machines, why not, and on which it does not. */
 export function terminalHostUse(

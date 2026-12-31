@@ -334,8 +334,8 @@ export function PullRequestsScreen() {
       environments.length === 0
         ? {
             icon: "arrow.triangle.pull",
-            title: m(msg("Connect an environment")),
-            detail: m(msg("Add an environment in Settings to browse its pull requests.")),
+            title: m(msg("Connect a computer")),
+            detail: m(msg("Add a computer in Settings to browse its pull requests.")),
           }
         : listing === null &&
             (list.waiting || (returning && serving.length > 0 && connectedIds.size === 0))
@@ -343,7 +343,7 @@ export function PullRequestsScreen() {
           : serving.length === 0 || (listing === null && connectedIds.size === 0)
             ? {
                 icon: "wifi.slash",
-                title: m(msg("Environment offline")),
+                title: m(msg("Computer offline")),
                 detail: m(msg("Reconnect to load pull requests that aren't saved on this device.")),
               }
             : listing === null && list.failures.length > 0
@@ -356,7 +356,7 @@ export function PullRequestsScreen() {
                   icon: "arrow.triangle.pull",
                   title: query ? m(msg("No results")) : m(msg("No matching pull requests")),
                   detail: m(
-                    msg("Pull requests from the selected environments' projects appear here."),
+                    msg("Pull requests from the selected computers' projects appear here."),
                   ),
                 },
     [

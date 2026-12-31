@@ -589,7 +589,7 @@ const listenRefusingEndpoint = (headers: Record<string, string>) =>
     closeServer,
   );
 
-it.effect.each([{ case: "the environment reports nothing on the probe port", refused: true }])(
+it.effect.each([{ case: "the computer reports nothing on the probe port", refused: true }])(
   "decides a forward's machine only on proof: $case",
   ({ refused }) =>
     Effect.gen(function* () {

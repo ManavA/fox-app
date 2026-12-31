@@ -87,7 +87,7 @@ export function SettingsUsageSourceRouteScreen({
         {row === undefined ? (
           <Text className="px-2 text-base text-foreground-muted">
             {online.length === 0
-              ? gt`Connect an environment to change its settings.`
+              ? gt`Connect a computer to change its settings.`
               : gt`This usage source no longer exists.`}
           </Text>
         ) : (
@@ -109,7 +109,7 @@ export function SettingsUsageSourceRouteScreen({
                 }
               />
             </SettingsSection>
-            <SettingsSection separated title={gt`Environments`}>
+            <SettingsSection separated title={gt`Computers`}>
               {sortMatrixEnvironments(row, environments).map((environment) => {
                 const cell = cellOn(environment);
                 const lock = cell === undefined ? null : usageSourceLock(environment, cell.id);

@@ -79,7 +79,7 @@ export function UseInAnotherAppDialog({ requested }: { readonly requested: Envir
               <GateMessage
                 title={
                   environment === null
-                    ? gt`Connect to an environment first.`
+                    ? gt`Connect to a computer first.`
                     : gt`Fox Connect is not available in this build.`
                 }
               />

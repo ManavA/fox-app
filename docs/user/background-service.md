@@ -22,7 +22,7 @@ On macOS and Linux, Fox can offer to continue saved work after the computer rest
 
 ## Manage the service
 
-Install the `fox-app` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
+Install the `fox-app` CLI first ([Command line](./install.md#command-line)), then run these commands on the host computer:
 
 | Task                                    | Command                                                         |
 | --------------------------------------- | --------------------------------------------------------------- |
@@ -43,11 +43,11 @@ Install the `fox-app` CLI first ([Command line](./install.md#command-line)), the
 
 Only one server can use a T3 home at a time. On macOS and Linux, the desktop app connects to a running service by itself. To go back to the app's own server, set **Settings → General → Keep my work running when I quit Fox** to **Stop everything**, then quit and open Fox again.
 
-On Windows, choose **Turn off and open** if the service is already running when you open the desktop app. This turns off **Settings → Environments → Local environment** and leaves the service running. If your projects don't appear, sign in to T3 Connect, or run `fox-app pair` and add the link in **Settings → Environments**. To go back to the app's own server, run `fox-app service uninstall`, then turn **Local environment** back on.
+On Windows, choose **Turn off and open** if the service is already running when you open the desktop app. This turns off **Settings → Computers → Local computer** and leaves the service running. If your projects don't appear, sign in to T3 Connect, or run `fox-app pair` and add the link in **Settings → Computers**. To go back to the app's own server, run `fox-app service uninstall`, then turn **Local computer** back on.
 
 ## Local network access
 
-With T3 Connect on, your signed-in desktop and mobile apps connect directly over your LAN or Tailscale when they can reach the host there, and through T3 Connect otherwise. There is nothing to turn on. A Linux virtual machine opens only Tailscale by itself, because its other network can belong to a hosting provider. If it is on your own LAN, run `fox-app up --lan`. Direct connections use plain HTTP, so on a network you don't trust, add `T3CODE_HOST=127.0.0.1` to `service.env` to keep every connection inside T3 Connect. Hosted `app.t3.codes` always uses T3 Connect.
+With T3 Connect on, your signed-in desktop and mobile apps connect directly over your LAN or Tailscale when they can reach the host there, and through T3 Connect otherwise. There is nothing to turn on. A Linux virtual computer opens only Tailscale by itself, because its other network can belong to a hosting provider. If it is on your own LAN, run `fox-app up --lan`. Direct connections use plain HTTP, so on a network you don't trust, add `T3CODE_HOST=127.0.0.1` to `service.env` to keep every connection inside T3 Connect. Hosted `app.t3.codes` always uses T3 Connect.
 
 To pair devices over your LAN or tailnet without T3 Connect, run `fox-app up --lan` (sets `T3CODE_LAN=true` in `service.env`), or `fox-app up --no-lan` to stop. `T3CODE_HOST` overrides `T3CODE_LAN`.
 
@@ -84,19 +84,19 @@ It previews system changes, asks for confirmation and `sudo`, and optionally pro
 When the host is in trouble, the sidebar (or a pill at the bottom of the chat
 list on mobile) says so: **Low on memory** (this can happen before
 memory runs out), **Almost out of disk space** (where Fox keeps its data and
-worktrees), **Machine overloaded** (work waiting for a CPU), or **Disk I/O waits**
+folder copies), **Computer overloaded** (work waiting for a CPU), or **Disk I/O waits**
 (some tasks are waiting for disk reads or writes).
-A machine that is merely busy shows nothing. With several machines in trouble,
+A computer that is merely busy shows nothing. With several computers in trouble,
 one notice covers them all. On Linux the warning names the agents using the most
-memory or CPU, and you can force stop one there to free the machine for the
+memory or CPU, and you can force stop one there to free the computer for the
 rest. Their chats also show a warning icon in the chat list.
 
 You can hide the notice until the problem clears, for an hour, or until tomorrow
 (on mobile, swipe the pill away to hide it until the problem clears). Hiding
 lasts only on that device, and a different problem always shows. A notice hidden
 until the problem clears also shows again if the problem comes back later, or if
-no device was connected to that machine for a while. The chat warning icons
-stay. A machine running an older T3
+no device was connected to that computer for a while. The chat warning icons
+stay. A computer running an older T3
 Code can't tell when a problem clears, so there only the timed choices are
 offered and a swipe hides the pill for an hour.
 
@@ -116,7 +116,7 @@ For T3 Connect issues, see [T3 Connect troubleshooting](./t3-connect-troubleshoo
 
 ## Reclaim database space
 
-Fox automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each machine. Once its database passes 1 GiB, Fox then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
+Fox automatically prunes old internal history while keeping conversations. To keep large databases small, turn on **Settings → Labs → Delete old tool calls** on each computer. Once its database passes 1 GiB, Fox then permanently deletes tool calls, their output and reasoning that nobody has needed for a while:
 
 - **Subagents:** after 2 days without activity. The parent chat keeps the prompt and the answer.
 - **Other chats:** after 30 days without activity.
@@ -126,7 +126,7 @@ Messages, answers, plans, failed steps, checkpoints, rendered pages, side chats 
 
 With or without it, very long tool input and output is shortened when it is saved.
 
-Fox returns freed space to the disk in the background while you keep working. With 1 GiB or more to return, that takes minutes to a few hours. To get it back at once, use **Reclaim** in **Settings → Maintenance** on any client. Fox on that machine goes offline for a few minutes, and running agents stop. Databases from older versions never shrink on their own until you do this once.
+Fox returns freed space to the disk in the background while you keep working. With 1 GiB or more to return, that takes minutes to a few hours. To get it back at once, use **Reclaim** in **Settings → Maintenance** on any client. Fox on that computer goes offline for a few minutes, and running agents stop. Databases from older versions never shrink on their own until you do this once.
 
 For manually started servers (or CLI use), stop any hand-started server or desktop app and run:
 

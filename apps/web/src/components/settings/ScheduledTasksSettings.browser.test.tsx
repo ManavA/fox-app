@@ -303,7 +303,7 @@ describe("ScheduledTasksSettings", () => {
     await using screen = await render(<ScheduledTasksSettings />);
     await screen.getByRole("button", { name: "New task" }).click();
     await page.getByRole("combobox", { name: "Workspace" }).click();
-    await page.getByRole("option", { name: "Use the project checkout" }).click();
+    await page.getByRole("option", { name: "Use the project folder" }).click();
     await fillTitleAndPrompt();
     await page.getByRole("button", { name: "Model: GPT-5.4", exact: true }).click();
     await page.getByRole("option", { name: /GPT-5.4/ }).click();
@@ -406,7 +406,7 @@ describe("ScheduledTasksSettings", () => {
       await expect
         .element(screen.getByRole("status", { name: "Loading scheduled tasks…" }))
         .toBeVisible();
-      await expect.element(screen.getByText("Environment disconnected")).not.toBeInTheDocument();
+      await expect.element(screen.getByText("Computer disconnected")).not.toBeInTheDocument();
     }
     state.secondary = true;
     await screen.rerender(<ScheduledTasksSettings key="multi" />);

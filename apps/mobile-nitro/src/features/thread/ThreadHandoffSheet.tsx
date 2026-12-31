@@ -46,7 +46,7 @@ export function ThreadHandoffSheet() {
   const targetsError =
     targets._tag === "Failure"
       ? (errorDisplayMessage(Cause.squash(targets.cause), m) ??
-        m(msg("Could not load linked machines.")))
+        m(msg("Could not load linked computers.")))
       : null;
   const [picked, setPicked] = useState<EnvironmentId>();
   const [starting, setStarting] = useState<EnvironmentId | null>(null);
@@ -115,11 +115,11 @@ export function ThreadHandoffSheet() {
       ) : null}
       {targetsData === null ? (
         <Text fontSize={14} color={theme.muted}>
-          {targetsError ?? m(msg("Asking linked machines…"))}
+          {targetsError ?? m(msg("Asking linked computers…"))}
         </Text>
       ) : options.length === 0 ? (
         <Text fontSize={14} color={theme.muted}>
-          {m(msg("This machine has no linked machines. Link one in Settings on desktop or web."))}
+          {m(msg("This computer has no linked computers. Link one in Settings on desktop or web."))}
         </Text>
       ) : (
         <GroupedSection>

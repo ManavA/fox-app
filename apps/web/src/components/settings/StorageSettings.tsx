@@ -84,13 +84,13 @@ export function WorktreesDirectoryRow() {
   return (
     <SettingsRow
       {...setting("storage-worktrees-location")}
-      description={gt`Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use the T3 home folder.`}
+      description={gt`Folder where new folder copies are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing folder copies stay where they are. Leave empty to use the T3 home folder.`}
       serverScoped
       settingKeys={["worktreesDirectory"]}
       resetAction={
         mixed || settings.worktreesDirectory !== "" ? (
           <SettingResetButton
-            ariaLabel={gt`Reset worktree location to default`}
+            ariaLabel={gt`Reset folder copy location to default`}
             onClick={() => updateSettings({ worktreesDirectory: "" })}
           />
         ) : null
@@ -98,7 +98,7 @@ export function WorktreesDirectoryRow() {
       control={
         <Input
           key={`${scopeKey}:${mixed}:${settings.worktreesDirectory}`}
-          aria-label={gt`Worktree location`}
+          aria-label={gt`Folder copy location`}
           autoCapitalize="none"
           spellCheck={false}
           placeholder={mixed ? gt`Mixed` : gt`Default`}
@@ -326,7 +326,7 @@ function lastRunSummary(
   if (!first) return "";
   if (machineCount <= 1) return first.counts;
   if (entries.length === machineCount && entries.every((entry) => entry.counts === first.counts)) {
-    return resolve(msg`${{ counts: first.counts }} on every machine`);
+    return resolve(msg`${{ counts: first.counts }} on every computer`);
   }
   return entries.map((entry) => `${entry.label}: ${entry.counts}`).join(" · ");
 }
@@ -386,7 +386,7 @@ function CleanupResults({
           entry.kind === "worktree"
             ? ((entry.threadId === null
                 ? entry.path
-                : entry.path?.split(/[\\/]/).findLast(Boolean)) ?? gt`Worktrees`)
+                : entry.path?.split(/[\\/]/).findLast(Boolean)) ?? gt`Folder copies`)
             : entry.kind === "logs"
               ? gt`Rotated logs`
               : gt`Browser artifacts`;
@@ -401,7 +401,7 @@ function CleanupResults({
                 </span>
                 <span className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-l border-border/60 pl-3">
                   <span>
-                    <T>Machine</T>
+                    <T>Computer</T>
                   </span>
                   <span className="text-foreground/80">{environmentLabel}</span>
                   {entry.projectPath && (
@@ -685,7 +685,7 @@ function StorageCleanupScopeNotice() {
         )
         .map((environment) => environment.environmentId)}
     >
-      {gt`Update the selected environments to use storage cleanup, or choose a machine that supports it.`}
+      {gt`Update the selected computers to use storage cleanup, or choose one that supports it.`}
     </SettingsScopeNotice>
   );
 }
@@ -716,7 +716,7 @@ export function WorktreeCleanupSection() {
           key
         ] !== settings[key],
     )
-      ? gt`Mixed across selected machines`
+      ? gt`Mixed across selected computers`
       : undefined;
   // A policy locks these through worktreeCleanup, which also reaches each project's own rules.
   const lockablePath = (key: keyof WorktreeCleanupRules) =>
@@ -738,7 +738,7 @@ export function WorktreeCleanupSection() {
     return (
       <SettingsSection id="storage-worktrees" title={gt`Cleanup`} variant="plain">
         <SettingsScopeNotice inline target="all">
-          {gt`Update the selected machines to configure project worktree cleanup.`}
+          {gt`Update the selected computers to configure project folder copy cleanup.`}
         </SettingsScopeNotice>
       </SettingsSection>
     );
@@ -756,13 +756,13 @@ export function WorktreeCleanupSection() {
       <>
         {isProjectScope && (
           <SettingsRow
-            title={gt`Automatic worktree cleanup`}
+            title={gt`Automatic folder copy cleanup`}
             description={
               mode === "off"
-                ? gt`Keep this project's worktrees until you delete them manually.`
+                ? gt`Keep this project's folder copies until you delete them manually.`
                 : mode === "custom"
                   ? gt`Use these rules for this project.`
-                  : gt`Use each machine's worktree cleanup settings.`
+                  : gt`Use each computer's folder copy cleanup settings.`
             }
             serverScoped
             settingKeys={["worktreeCleanup"]}
@@ -777,7 +777,7 @@ export function WorktreeCleanupSection() {
                     updateSettings({ worktreeCleanup: { mode: "custom", rules: {} } });
                 }}
               >
-                <SelectTrigger size="sm" aria-label={gt`Automatic worktree cleanup`}>
+                <SelectTrigger size="sm" aria-label={gt`Automatic folder copy cleanup`}>
                   <SelectValue>
                     {mixedModes
                       ? gt`Mixed`
@@ -806,42 +806,42 @@ export function WorktreeCleanupSection() {
         {(!isProjectScope || (!mixedModes && mode === "custom")) && (
           <>
             <SettingsRow
-              title={gt`Delete worktrees with deleted chats`}
+              title={gt`Delete folder copies with deleted chats`}
               status={ruleStatus("worktreeOnDelete")}
               managedPaths={lockablePath("worktreeOnDelete")}
-              description={gt`Remove unused worktrees when active or archived chats are deleted. Worktrees with local changes are kept.`}
+              description={gt`Remove unused folder copies when active or archived chats are deleted. Folder copies with local changes are kept.`}
               serverScoped={!isProjectScope}
               control={
                 <Switch
-                  aria-label={gt`Delete worktrees with deleted chats`}
+                  aria-label={gt`Delete folder copies with deleted chats`}
                   checked={settings.worktreeOnDelete}
                   onCheckedChange={(worktreeOnDelete) => updateWorktree({ worktreeOnDelete })}
                 />
               }
             />
             <SettingsRow
-              title={gt`Delete merged worktrees`}
+              title={gt`Delete merged folder copies`}
               status={ruleStatus("worktreeOnMerge")}
               managedPaths={lockablePath("worktreeOnMerge")}
-              description={gt`Remove worktrees whose pull request is merged and whose commits are included in the default branch.`}
+              description={gt`Remove folder copies whose pull request is merged and whose commits are included in the default branch.`}
               serverScoped={!isProjectScope}
               control={
                 <Switch
-                  aria-label={gt`Delete merged worktrees`}
+                  aria-label={gt`Delete merged folder copies`}
                   checked={settings.worktreeOnMerge}
                   onCheckedChange={(worktreeOnMerge) => updateWorktree({ worktreeOnMerge })}
                 />
               }
             />
             <SettingsRow
-              title={gt`Delete inactive worktrees`}
+              title={gt`Delete inactive folder copies`}
               status={ruleStatus("worktreeAfterDays")}
               managedPaths={lockablePath("worktreeAfterDays")}
-              description={gt`Remove worktrees after their chats have been inactive for this many days. Branches and chat history are kept.`}
+              description={gt`Remove folder copies after their chats have been inactive for this many days. Branches and chat history are kept.`}
               serverScoped={!isProjectScope}
               control={
                 <RetentionControl
-                  label={gt`Delete inactive worktrees`}
+                  label={gt`Delete inactive folder copies`}
                   value={settings.worktreeAfterDays}
                   onChange={(worktreeAfterDays, onFailed) =>
                     updateWorktree({ worktreeAfterDays }, { onFailed })
@@ -860,21 +860,21 @@ export function WorktreeCleanupSection() {
                     true,
                 ) && (
                   <SettingsRow
-                    title={gt`Delete settled worktrees`}
+                    title={gt`Delete folder copies of done chats`}
                     managedPaths={lockablePath("worktreeSettledAfterDays")}
                     status={[
                       ruleStatus("worktreeSettledAfterDays"),
                       environments.length > connectedEnvironments.length
-                        ? gt`Offline machines will not get this setting`
+                        ? gt`Offline computers will not get this setting`
                         : undefined,
                     ]
                       .filter(Boolean)
                       .join(". ")}
-                    description={gt`Remove worktrees this many days after their chat settles. Set 0 days to remove them at the next cleanup. Branches and chat history are kept.`}
+                    description={gt`Remove folder copies this many days after their chat is done. Set 0 days to remove them at the next cleanup. Branches and chat history are kept.`}
                     serverScoped={!isProjectScope}
                     control={
                       <RetentionControl
-                        label={gt`Delete settled worktrees`}
+                        label={gt`Delete folder copies of done chats`}
                         value={settings.worktreeSettledAfterDays}
                         minimum={0}
                         onChange={(worktreeSettledAfterDays, onFailed) =>
@@ -885,14 +885,14 @@ export function WorktreeCleanupSection() {
                   />
                 )}
               <SettingsRow
-                title={gt`Delete unchanged worktrees`}
+                title={gt`Delete unchanged folder copies`}
                 status={ruleStatus("worktreeUnchanged")}
                 managedPaths={lockablePath("worktreeUnchanged")}
-                description={gt`Remove worktrees with no commits beyond the default branch.`}
+                description={gt`Remove folder copies with no commits beyond the default branch.`}
                 serverScoped={!isProjectScope}
                 control={
                   <Switch
-                    aria-label={gt`Delete unchanged worktrees`}
+                    aria-label={gt`Delete unchanged folder copies`}
                     checked={settings.worktreeUnchanged}
                     onCheckedChange={(worktreeUnchanged) => updateWorktree({ worktreeUnchanged })}
                   />
@@ -908,10 +908,10 @@ export function WorktreeCleanupSection() {
                   managedPaths={lockablePath("worktreeKeepWhen")}
                   description={
                     settings.worktreeKeepWhen === "any-local-files"
-                      ? gt`Includes ignored files, except node_modules. Kept worktrees lose only node_modules.`
+                      ? gt`Includes ignored files, except node_modules. Kept folder copies lose only node_modules.`
                       : settings.worktreeKeepWhen === "tracked-changes"
-                        ? gt`Deletes untracked and ignored files, including .env. Kept worktrees lose only installed packages and build caches.`
-                        : gt`Keeps edits and untracked files. Deletes ignored files, including .env. Kept worktrees lose only installed packages and build caches.`
+                        ? gt`Deletes untracked and ignored files, including .env. Kept folder copies lose only installed packages and build caches.`
+                        : gt`Keeps edits and untracked files. Deletes ignored files, including .env. Kept folder copies lose only installed packages and build caches.`
                   }
                   serverScoped={!isProjectScope}
                   control={
@@ -926,7 +926,10 @@ export function WorktreeCleanupSection() {
                           updateWorktree({ worktreeKeepWhen: next });
                       }}
                     >
-                      <SelectTrigger size="sm" aria-label={gt`Keep worktrees with local changes`}>
+                      <SelectTrigger
+                        size="sm"
+                        aria-label={gt`Keep folder copies with local changes`}
+                      >
                         <SelectValue>
                           {ruleStatus("worktreeKeepWhen")
                             ? gt`Mixed`
@@ -980,11 +983,11 @@ export function StorageCleanupSections() {
   const settledLogsStatus = useDebouncedValue(`${targetIdsKey}:${logsMixed}`, 300);
   const artifactsStatus =
     targets.length > 1 && settledArtifactsStatus === `${targetIdsKey}:true`
-      ? gt`Mixed across selected machines`
+      ? gt`Mixed across selected computers`
       : undefined;
   const logsStatus =
     targets.length > 1 && settledLogsStatus === `${targetIdsKey}:true`
-      ? gt`Mixed across selected machines`
+      ? gt`Mixed across selected computers`
       : undefined;
   if (scope.kind === "project" || scope.kind === "checkout") return null;
   const update = (patch: Partial<StorageCleanupSettings>, options: SaveOptions) =>

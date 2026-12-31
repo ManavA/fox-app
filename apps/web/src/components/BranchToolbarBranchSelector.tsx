@@ -114,7 +114,7 @@ interface BranchToolbarBranchSelectorProps {
   composerTarget?: ComposerThreadTarget | undefined;
 }
 
-const WORKTREE_CHANGE_BLOCKED_MESSAGE = msg("Stop the current turn to switch worktrees.");
+const WORKTREE_CHANGE_BLOCKED_MESSAGE = msg("Stop the current turn to switch folder copies.");
 
 // Both branch pickers for a draft share the latest selection.
 const latestDraftPicks = new Map<DraftId, { token: symbol; stop: () => void }>();
@@ -872,7 +872,7 @@ export function BranchToolbarBranchSelector({
             icon={<SourceControlIcon className="size-3.5 shrink-0 text-muted-foreground" />}
             title={
               <span className="truncate font-medium">
-                {gt`Checkout ${select(
+                {gt`Folder ${select(
                   { term: changeRequestTermKind(sourceControlPresentation.terminology) },
                   {
                     mr: "merge request",

@@ -240,7 +240,7 @@ function mapEnvironmentAuthInvalidError(
   if (error.reason === "missing_credential") {
     return new ConnectionBlockedError({
       reason: "authentication",
-      ...translatableDetail(msg("The environment did not receive credentials for this request.")),
+      ...translatableDetail(msg("The computer did not receive credentials for this request.")),
       traceId: error.traceId,
       hop: "server",
       via,
@@ -250,7 +250,7 @@ function mapEnvironmentAuthInvalidError(
   if (error.credentialFailureReason === "session_expired") {
     return new ConnectionBlockedError({
       reason: "authentication",
-      ...translatableDetail(msg("The environment session has expired.")),
+      ...translatableDetail(msg("The computer session has expired.")),
       traceId: error.traceId,
       hop: "server",
       via,
@@ -260,7 +260,7 @@ function mapEnvironmentAuthInvalidError(
   if (error.credentialFailureReason === "session_revoked") {
     return new ConnectionBlockedError({
       reason: "authentication",
-      ...translatableDetail(msg("The environment session was revoked.")),
+      ...translatableDetail(msg("The computer session was revoked.")),
       traceId: error.traceId,
       hop: "server",
       via,
@@ -277,8 +277,8 @@ function mapEnvironmentAuthInvalidError(
     reason: "authentication",
     ...translatableDetail(
       ...(dpop || error.dpopFailureReason !== undefined
-        ? dpopFailureText(msg("The environment credential is invalid."), error.dpopFailureReason)
-        : [msg("The environment credential is invalid.")]),
+        ? dpopFailureText(msg("The computer credential is invalid."), error.dpopFailureReason)
+        : [msg("The computer credential is invalid.")]),
     ),
     traceId: error.traceId,
     hop: "server",
@@ -309,9 +309,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentOperationForbiddenError":
       return new ConnectionBlockedError({
         reason: "permission",
-        ...translatableDetail(
-          msg("The environment credential does not grant the required access."),
-        ),
+        ...translatableDetail(msg("The computer credential does not grant the required access.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -319,7 +317,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentRequestInvalidError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("The environment rejected the authentication request.")),
+        ...translatableDetail(msg("The computer rejected the authentication request.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -327,7 +325,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentResourceNotFoundError":
       return new ConnectionBlockedError({
         reason: "configuration",
-        ...translatableDetail(msg("The environment endpoint could not be found.")),
+        ...translatableDetail(msg("The computer endpoint could not be found.")),
         traceId: error.traceId,
         hop: "server",
         via,
@@ -358,7 +356,7 @@ export function mapRemoteEnvironmentError(
     case "EnvironmentInternalError":
       return new ConnectionTransientError({
         reason: "remote-unavailable",
-        ...translatableDetail(msg("The environment could not authorize the connection.")),
+        ...translatableDetail(msg("The computer could not authorize the connection.")),
         traceId: error.traceId,
         hop: "server",
         via,

@@ -134,7 +134,7 @@ describe("collectServerUpdateTargets", () => {
       ["no-scope", "no permission"],
       ["busy", "already updating"],
       ["manual", "needs a manual update"],
-      ["wsl-backend", "update Fox on that machine"],
+      ["wsl-backend", "update Fox on that computer"],
       ["refused", "old launcher"],
     ]);
   });
@@ -245,8 +245,8 @@ describe("collectChannelSwitchTargets", () => {
         "ahead",
         `its database has changes ${NIGHTLY} does not support yet; stay on Stable until Nightly has them`,
       ],
-      ["old-desktop", "change the update track on that machine"],
-      ["behind-desktop", "update Fox on that machine"],
+      ["old-desktop", "change the update track on that computer"],
+      ["behind-desktop", "update Fox on that computer"],
       ["no-nightly", "Example Corp manages Fox updates. Only stable releases can be installed."],
     ]);
   });

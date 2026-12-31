@@ -397,7 +397,7 @@ export default function WorkflowDefinitionEditor({
       return (
         <WorkflowsEmpty
           title={gt`${{ name: away }} is not connected`}
-          description={gt`Its workflows show again when it reconnects. Pick another environment to see its runs.`}
+          description={gt`Its workflows show again when it reconnects. Pick another computer to see its runs.`}
         />
       );
     }

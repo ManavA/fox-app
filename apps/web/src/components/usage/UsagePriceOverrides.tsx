@@ -205,11 +205,11 @@ export function UsagePriceOverrides({
       : gt`${plural(
           { count: selected.length },
           {
-            one: part`${{ count: selected.length }} environments`,
-            other: part`${{ count: selected.length }} environments`,
+            one: part`${{ count: selected.length }} computers`,
+            other: part`${{ count: selected.length }} computers`,
           },
         )}`;
-  const selectionLabel = selectedIds === null ? gt`All environments` : destinationLabel;
+  const selectionLabel = selectedIds === null ? gt`All computers` : destinationLabel;
   const discard = () => {
     setDrafts([]);
     setAttempt(null);
@@ -275,7 +275,7 @@ export function UsagePriceOverrides({
           ...destination,
           prices: null,
           aliases: null,
-          unavailable: gt`Environment removed`,
+          unavailable: gt`Computer removed`,
         },
     );
     const changes = new Map(
@@ -333,7 +333,7 @@ export function UsagePriceOverrides({
           </DialogTitle>
           <DialogDescription>
             <T>
-              Prices and mappings apply to all past and future usage on the environments you select.
+              Prices and mappings apply to all past and future usage on the computers you select.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -360,7 +360,7 @@ export function UsagePriceOverrides({
                     closeOnClick={false}
                     onCheckedChange={(checked) => selectEnvironments(checked ? null : new Set())}
                   >
-                    <T>All environments</T>
+                    <T>All computers</T>
                   </MenuCheckboxItem>
                   <MenuSeparator />
                   {environments.map((environment) => (
@@ -397,8 +397,8 @@ export function UsagePriceOverrides({
           {selected.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               {environments.length === 0
-                ? gt`Connect an environment to set model prices.`
-                : gt`Select an environment to see and change its model prices.`}
+                ? gt`Connect a computer to set model prices.`
+                : gt`Select a computer to see and change its model prices.`}
             </p>
           ) : (
             <>
@@ -446,7 +446,7 @@ export function UsagePriceOverrides({
                         <TableCell colSpan={7} className="text-center whitespace-normal">
                           <p className="py-6 text-muted-foreground">
                             {selected.some((environment) => environment.prices === null)
-                              ? gt`Some environment prices are unavailable.`
+                              ? gt`Some computer prices are unavailable.`
                               : gt`No custom prices or mappings. Add a row to set one.`}
                           </p>
                         </TableCell>
@@ -640,7 +640,7 @@ export function UsagePriceOverrides({
               <p className="text-xs text-muted-foreground">
                 {gt`Blank cache rates use the input price. Enter 0 for free tokens. A mapped model’s usage counts as the model it maps to.`}
                 {selected.length > 1
-                  ? ` ${gt`Mixed cells keep each environment’s rate until you edit them.`}`
+                  ? ` ${gt`Mixed cells keep each computer’s rate until you edit them.`}`
                   : ""}
               </p>
             </>

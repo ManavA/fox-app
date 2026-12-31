@@ -17,7 +17,7 @@ it("counts the waiting requests and opens the first one", async () => {
   const items = [item("a", "Fix the discount"), item("b", "Add a page")];
   await using screen = await render(<AttentionBar items={items} onOpen={open} />);
   const bar = screen.getByRole("button", { name: /2 need you/ });
-  await expect.element(bar).toHaveTextContent("Fix the discount");
+  await expect.element(bar).toHaveTextContent("2 need youFix the discount");
   await bar.click();
   expect(open).toHaveBeenCalledExactlyOnceWith(items[0]);
 

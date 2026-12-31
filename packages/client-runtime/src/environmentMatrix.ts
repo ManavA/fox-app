@@ -255,7 +255,7 @@ export function matrixSignInNote(
     ? matrixStateLabel({ kind: "sign-in" })
     : waiting.length === 1
       ? msg`Needs sign-in on ${{ environment: waiting[0]!.label }}`
-      : msg`Needs sign-in on ${{ count: waiting.length }} environments`;
+      : msg`Needs sign-in on ${{ count: waiting.length }} computers`;
 }
 
 /** What a write to several environments left behind. */
@@ -305,8 +305,7 @@ export async function writeToEnvironments<Environment extends MatrixEnvironment>
         reason: (resolve) =>
           interrupted
             ? resolve(msg("The connection dropped before this finished."))
-            : (errorDisplayMessage(error, resolve) ??
-              resolve(msg("The environment request failed."))),
+            : (errorDisplayMessage(error, resolve) ?? resolve(msg("The computer request failed."))),
       });
     }
   }
@@ -330,8 +329,8 @@ export function environmentWriteFailure(
       msg`${plural(
         { count: failed.length },
         {
-          one: part`Not saved on ${{ count: failed.length }} environment`,
-          other: part`Not saved on ${{ count: failed.length }} environments`,
+          one: part`Not saved on ${{ count: failed.length }} computer`,
+          other: part`Not saved on ${{ count: failed.length }} computers`,
         },
       )}`,
     ),

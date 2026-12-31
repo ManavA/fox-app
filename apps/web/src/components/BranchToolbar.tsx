@@ -300,7 +300,7 @@ const RunContextSelector = memo(function RunContextSelector({
       : effectiveEnvMode === "worktree"
         ? newWorktreeLabel(copiedFiles, m)
         : mode === "toolbar" && activeWorktreePath === null
-          ? gt`Checkout`
+          ? gt`Folder`
           : resolveCurrentWorkspaceLabel(activeWorktreePath, m);
   const isPanel = mode !== "toolbar" && !status;
   const showMachineMenu = mode !== "workspace" && (showEnvironmentPicker || addTargets.length > 0);
@@ -331,7 +331,7 @@ const RunContextSelector = memo(function RunContextSelector({
       label={
         isPanel ? (
           forceNewWorktree ? (
-            gt`Each model starts in its own worktree.`
+            gt`Each model starts in its own folder copy.`
           ) : workspacePath ? (
             <bdi dir="ltr">{workspacePath}</bdi>
           ) : (
@@ -460,11 +460,11 @@ const RunContextSelector = memo(function RunContextSelector({
           terminalLook
             ? gt`Folder: ${{ path: terminalFolder }}`
             : status
-              ? (statusLabel ?? gt`Checkout`)
+              ? (statusLabel ?? gt`Folder`)
               : panelLabel
         }
         data-look-folder={terminalLook ? "" : undefined}
-        title={status ? (statusLabel ?? gt`Checkout`) : undefined}
+        title={status ? (statusLabel ?? gt`Folder`) : undefined}
         data-composer-context-control
         data-calm-reveal={status && iconOnly ? "" : undefined}
         data-checkout-menu-trigger={status && iconOnly ? "" : undefined}
@@ -572,7 +572,7 @@ const RunContextSelector = memo(function RunContextSelector({
                     <span className={ADD_TO_MACHINE_LABEL_CLASS}>
                       <PlusIcon className="size-3" />
                       <span className="min-w-0 truncate">
-                        <T>Add to another machine</T>
+                        <T>Add to another computer</T>
                       </span>
                     </span>
                   </MenuSubTrigger>

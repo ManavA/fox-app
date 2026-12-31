@@ -411,7 +411,7 @@ it("replays the measured grid on incremental re-attach when only attachGeneratio
 
 const TERMINAL_TEST_TARGET = new PrimaryConnectionTarget({
   environmentId,
-  label: "Terminal test environment",
+  label: "Terminal test computer",
   httpBaseUrl: "https://terminal.example.test",
   wsBaseUrl: "wss://terminal.example.test",
 });

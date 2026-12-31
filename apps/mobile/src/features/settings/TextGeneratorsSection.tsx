@@ -261,7 +261,7 @@ export function TextGeneratorSheet(props: {
             title={keyLabel}
             setting={{
               label: keyLabel,
-              description: keyNote ?? gt`Stored on the environment and never returned to the app.`,
+              description: keyNote ?? gt`Stored on the computer and never returned to the app.`,
               placeholder: undefined,
               secret: true,
               stored: storedKey,

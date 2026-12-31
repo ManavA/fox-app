@@ -414,7 +414,7 @@ function useDetailEnvironment(environmentId: EnvironmentId) {
 
 function Unavailable() {
   const m = useMessages();
-  return <Note>{m(msg("Connect this environment to change its settings."))}</Note>;
+  return <Note>{m(msg("Connect this computer to change its settings."))}</Note>;
 }
 
 export function SourceControlProviderScreen() {

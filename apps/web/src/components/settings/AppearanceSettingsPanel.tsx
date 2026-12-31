@@ -137,7 +137,7 @@ export function AppearanceSettingsPanel() {
       ? gt`Only built-in themes show artwork, so this theme shows the version pill.`
       : gt`Only built-in themes show artwork.`
     : environmentStageVariant
-      ? gt`Choose how Dev and Nightly environments are identified.`
+      ? gt`Choose how Dev and Nightly computers are identified.`
       : gt`Show Dev or Nightly artwork in the sidebar header.`;
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
@@ -460,7 +460,7 @@ export function AppearanceSettingsPanel() {
             resetAction={
               settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
                 <SettingResetButton
-                  ariaLabel={gt`Reset environment identification to default`}
+                  ariaLabel={gt`Reset computer identification to default`}
                   onClick={() =>
                     updateSettings({
                       environmentIdentificationMode: DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
@@ -482,7 +482,7 @@ export function AppearanceSettingsPanel() {
                 <SelectTrigger
                   size="sm"
                   className="w-full sm:w-40"
-                  aria-label={gt`Environment identification`}
+                  aria-label={gt`Computer identification`}
                 >
                   <SelectValue>{environmentIdentificationLabel}</SelectValue>
                 </SelectTrigger>

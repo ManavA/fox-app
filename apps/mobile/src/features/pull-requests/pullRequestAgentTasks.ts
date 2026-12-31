@@ -38,7 +38,7 @@ export function pullRequestAgentThreadActions(
       : []),
     ...active,
     ...(settled.length
-      ? [{ id: `${task}:settled`, title: resolve(msg("Settled chats")), subactions: settled }]
+      ? [{ id: `${task}:settled`, title: resolve(msg("Done chats")), subactions: settled }]
       : []),
   ];
 }

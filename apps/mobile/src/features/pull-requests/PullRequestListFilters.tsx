@@ -273,7 +273,7 @@ export function usePullRequestListFilters(props: {
   const environmentActions = choices(
     "environment",
     Object.fromEntries([
-      ["", m(msg("All environments"))],
+      ["", m(msg("All computers"))],
       ...props.environments.map((environment) => [environment.id, environment.label]),
     ]),
     props.environmentId ?? "",
@@ -327,7 +327,7 @@ export function usePullRequestListFilters(props: {
           actions: [
             {
               id: "environment",
-              title: m(msg({ context: "filter menu" })`Environment`),
+              title: m(msg({ context: "filter menu" })`Computer`),
               subactions: environmentActions,
             },
             {
@@ -366,7 +366,7 @@ export function usePullRequestListFilters(props: {
     environmentLabel:
       props.environments.length > 1
         ? (props.environments.find((environment) => environment.id === props.environmentId)
-            ?.label ?? m(msg("All environments")))
+            ?.label ?? m(msg("All computers")))
         : null,
     environmentActions,
     state: value.state,
@@ -426,7 +426,7 @@ export function PullRequestListFilters(props: {
       {props.filters.environmentLabel !== null ? (
         <ListFilterMenu
           label={props.filters.environmentLabel}
-          accessibilityLabel={gt`Choose pull request environment`}
+          accessibilityLabel={gt`Choose pull request computer`}
           actions={props.filters.environmentActions}
           onSelect={select}
         />

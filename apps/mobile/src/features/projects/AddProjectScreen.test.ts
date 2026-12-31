@@ -383,8 +383,8 @@ describe("add project source environment", () => {
       state.connectionStates = { environment: "offline" };
       await act(() => root.render(createElement(SourceObserver)));
       expect(findAction(screen, "Local folder")).toBeNull();
-      const select = findAction(screen, "Another environment");
-      if (!select) throw new Error("Connected environment selection missing");
+      const select = findAction(screen, "Another computer");
+      if (!select) throw new Error("Connected computer selection missing");
       await act(() => select());
       const local = findAction(screen, "Local folder");
       if (!local) throw new Error("Manually selected local folder action missing");
@@ -420,8 +420,8 @@ describe("add project source environment", () => {
       await act(() => root.render(createElement(SourceObserver)));
       expect(findAction(screen, "Local folder")).toBeNull();
       expect(navigation.getState().routes.at(-1)?.name).toBe("AddProject");
-      const select = findAction(screen, "Another environment");
-      if (!select) throw new Error("Connected environment selection missing");
+      const select = findAction(screen, "Another computer");
+      if (!select) throw new Error("Connected computer selection missing");
       await act(() => select());
       state.connectionStates = {};
       await act(() => root.render(createElement(SourceObserver)));

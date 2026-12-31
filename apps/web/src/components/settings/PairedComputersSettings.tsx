@@ -474,7 +474,7 @@ function PairingStepContent({
       return (
         <StepLayout
           title={gt`Enter this code on the other computer`}
-          description={gt`There, open Settings, Environments, Pair a computer. The code works once, for five minutes.`}
+          description={gt`There, open Settings, Computers, Add a computer. The code works once, for five minutes.`}
           problem={problem}
         >
           <p className="text-center font-mono text-2xl font-semibold tracking-wider select-all">

@@ -327,7 +327,7 @@ function GeneratorForm({ id, form }: { readonly id: number; readonly form: TextG
               setting: {
                 label: keyLabel,
                 description:
-                  keyNote ?? m(msg("Stored on the environment and never returned to the app.")),
+                  keyNote ?? m(msg("Stored on the computer and never returned to the app.")),
                 placeholder: undefined,
                 secret: true,
                 stored: storedKey,
@@ -403,7 +403,7 @@ export function TextGeneratorScreen() {
         {row === undefined ? (
           <Note key="none">
             {online.length === 0
-              ? m(msg("Connect an environment to change its settings."))
+              ? m(msg("Connect a computer to change its settings."))
               : m(msg("This text generator no longer exists."))}
           </Note>
         ) : (
@@ -470,7 +470,7 @@ export function TextGeneratorScreen() {
               </GroupedSection>
             ),
             single ? null : (
-              <GroupedSection key="environments" separated title={m(msg("Environments"))}>
+              <GroupedSection key="environments" separated title={m(msg("Computers"))}>
                 {sortMatrixEnvironments(row, environments).map((environment) => {
                   const lock = lockOf(environment);
                   return (
@@ -553,7 +553,7 @@ export function TextGeneratorModelsScreen() {
   const empty = loading
     ? m(msg("Loading…"))
     : cells.length === 0
-      ? m(msg("Connect an environment that has this text generator turned on."))
+      ? m(msg("Connect a computer that has this text generator turned on."))
       : query.trim() !== ""
         ? m(msg("No models match"))
         : problem === null

@@ -357,8 +357,8 @@ export function DeviceSourcesSettings(props: {
         ? gt`${plural(
             { count: failed.length },
             {
-              one: part`${{ host: host.label }}: ${{ count: failed.length }} of ${{ total: targets.length }} environments failed`,
-              other: part`${{ host: host.label }}: ${{ count: failed.length }} of ${{ total: targets.length }} environments failed`,
+              one: part`${{ host: host.label }}: ${{ count: failed.length }} of ${{ total: targets.length }} computers failed`,
+              other: part`${{ host: host.label }}: ${{ count: failed.length }} of ${{ total: targets.length }} computers failed`,
             },
           )}`
         : gt`${{ host: host.label }}: connection checks passed`,
@@ -369,7 +369,7 @@ export function DeviceSourcesSettings(props: {
               return `${target.label}: ${result?.status === "failed" ? result.error : gt({ context: "connection check result" })`failed`}`;
             })
             .join("\n")
-        : gt`Connected or already available locally on each selected environment.`,
+        : gt`Connected or already available locally on each selected computer.`,
     });
   };
 
@@ -412,8 +412,8 @@ export function DeviceSourcesSettings(props: {
     title: gt`Local simulators`,
     description:
       members.length > 1
-        ? gt`Simulators and emulators installed on each environment's own machine.`
-        : gt`Simulators and emulators installed on this environment's machine.`,
+        ? gt`Simulators and emulators installed on each computer.`
+        : gt`Simulators and emulators installed on this computer.`,
     environments: active.map((member) => {
       const local = member.state?.hosts.find((host) => host.kind === "local");
       const status = local
@@ -600,7 +600,7 @@ export function DeviceSourcesSettings(props: {
             })
           }
         >
-          <T>Machine over SSH</T>
+          <T>Computer over SSH</T>
         </MenuItem>
         {props.supportsEas ? (
           <MenuItem
@@ -861,7 +861,7 @@ function PlatformIcon(props: {
           </dl>
         ) : !available ? (
           <p className="mt-1 text-xs text-muted-foreground">
-            {availability(props.known[0]!)?.reason ?? gt`Not set up on this machine.`}
+            {availability(props.known[0]!)?.reason ?? gt`Not set up on this computer.`}
           </p>
         ) : null}
       </PopoverPopup>

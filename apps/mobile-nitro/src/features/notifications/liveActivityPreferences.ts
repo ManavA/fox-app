@@ -157,15 +157,14 @@ const updateLinkedEnvironmentLiveActivityPreference = Effect.fn(
           return result.ok ? ("updated" as const) : ("unlinked" as const);
         }
         return yield* new CloudEnvironmentLinkError({
-          message: m(msg`Environment returned HTTP ${{ status: response.status }}.`),
+          message: m(msg`Computer returned HTTP ${{ status: response.status }}.`),
         });
       }),
     ),
     Effect.mapError(
       cloudEnvironmentLinkError(
-        m(msg("Could not update the environment's Live Activity preference.")),
-        (detail) =>
-          m(msg`Could not update the environment's Live Activity preference: ${{ detail }}`),
+        m(msg("Could not update the computer's Live Activity preference.")),
+        (detail) => m(msg`Could not update the computer's Live Activity preference: ${{ detail }}`),
       ),
     ),
   );
@@ -178,7 +177,7 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
   const prepared = yield* SubscriptionRef.get(supervisor.prepared);
   if (Option.isNone(prepared)) {
     return yield* new CloudEnvironmentLinkError({
-      message: m(msg("The environment is not connected.")),
+      message: m(msg("The computer is not connected.")),
     });
   }
   const { environmentId, httpBaseUrl, target } = prepared.value;
@@ -237,8 +236,8 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
       }),
   }).pipe(
     Effect.mapError(
-      cloudEnvironmentLinkError(m(msg("Could not obtain environment link proof.")), (detail) =>
-        m(msg`Could not obtain environment link proof: ${{ detail }}`),
+      cloudEnvironmentLinkError(m(msg("Could not obtain computer link proof.")), (detail) =>
+        m(msg`Could not obtain computer link proof: ${{ detail }}`),
       ),
     ),
   );
@@ -258,7 +257,7 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
     );
   if (link.environmentId !== environmentId) {
     return yield* new CloudEnvironmentLinkError({
-      message: m(msg("Relay returned credentials for a different environment.")),
+      message: m(msg("Relay returned credentials for a different computer.")),
     });
   }
   if (link.endpoint.providerKind !== PUBLISH_ONLY_PROVIDER_KIND) {
@@ -287,8 +286,8 @@ const linkEnvironmentToCloudWithPreference = Effect.fn(
   }).pipe(
     Effect.mapError(
       cloudEnvironmentLinkError(
-        m(msg("Could not configure environment relay access.")),
-        (detail) => m(msg`Could not configure environment relay access: ${{ detail }}`),
+        m(msg("Could not configure computer relay access.")),
+        (detail) => m(msg`Could not configure computer relay access: ${{ detail }}`),
         { relayLinkCommitted: true },
       ),
     ),
@@ -355,7 +354,7 @@ export async function applyLiveActivityUpdatesPreference(input: {
               if (Exit.isFailure(exit)) {
                 throw toCloudEnvironmentLinkError(
                   Cause.squash(exit.cause),
-                  m(msg("Could not update the environment's Live Activity preference.")),
+                  m(msg("Could not update the computer's Live Activity preference.")),
                 );
               }
               status = exit.value;
@@ -380,7 +379,7 @@ export async function applyLiveActivityUpdatesPreference(input: {
             if (Exit.isFailure(linkExit)) {
               throw toCloudEnvironmentLinkError(
                 Cause.squash(linkExit.cause),
-                m(msg("Could not configure environment relay access.")),
+                m(msg("Could not configure computer relay access.")),
               );
             }
             return "updated";

@@ -154,9 +154,9 @@ describe("secretRequestReasonParts", () => {
       secretRequestReasonParts({ url: "https://a.dev", reason: "Open https://a.dev to sign in" }),
     ).toMatchObject({ before: "Open ", after: " to sign in" });
     expect(
-      secretRequestReasonParts({ url: "https://a.dev/keys", reason: "to create checkouts " }),
+      secretRequestReasonParts({ url: "https://a.dev/keys", reason: "to create folders " }),
     ).toMatchObject({
-      before: "to create checkouts ",
+      before: "to create folders ",
       link: { href: "https://a.dev/keys" },
       after: "",
     });

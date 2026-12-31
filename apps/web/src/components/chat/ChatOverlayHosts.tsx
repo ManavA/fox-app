@@ -286,7 +286,7 @@ export function RevertConfirmHost(props: {
               <T>
                 Rewind chat to before this message. Your prompt and attachments return to the
                 composer. “Revert repositories too” also undoes your own edits in this chat’s
-                repository worktrees. Files in the project folder itself stay as they are.
+                repository folder copies. Files in the project folder itself stay as they are.
               </T>
             ) : fileRestore === "files" ? (
               <T>
@@ -305,7 +305,7 @@ export function RevertConfirmHost(props: {
               {props.worktreePath === null ? (
                 <T>
                   This chat works directly in the project folder, so Fox can only rewind the
-                  conversation. To undo files too, start chats in a new worktree.
+                  conversation. To undo files too, start chats in a new folder copy.
                 </T>
               ) : shared ? (
                 <T>

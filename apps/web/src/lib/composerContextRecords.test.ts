@@ -25,7 +25,7 @@ const decodeMessageContext = Schema.decodeUnknownSync(OrchestrationMessageContex
 const annotation: PreviewAnnotationPayload = {
   id: "ann_1",
   pageUrl: "http://localhost:3000/checkout",
-  pageTitle: "Checkout",
+  pageTitle: "Folder",
   comment: "  Make this   bigger ",
   elements: [
     {
@@ -33,7 +33,7 @@ const annotation: PreviewAnnotationPayload = {
       rect: { x: 0, y: 0, width: 10, height: 10 },
       element: {
         pageUrl: "http://localhost:3000/checkout",
-        pageTitle: "Checkout",
+        pageTitle: "Folder",
         tagName: "BUTTON",
         selector: "#pay",
         htmlPreview: '<button id="pay">Pay</button>',

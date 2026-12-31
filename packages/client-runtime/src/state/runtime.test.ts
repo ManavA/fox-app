@@ -59,7 +59,7 @@ import {
 
 const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
   environmentId: EnvironmentId.make("query-environment"),
-  label: "Query environment",
+  label: "Query computer",
   httpBaseUrl: "https://query.example.test",
   wsBaseUrl: "wss://query.example.test",
 });
@@ -2085,7 +2085,7 @@ describe("environment query lifecycle", () => {
         const firstSettled = Latch.makeUnsafe();
         const unavailable = new EnvironmentRpcUnavailableError({
           environmentId: QUERY_ENVIRONMENT.environmentId,
-          message: "Query environment is not connected.",
+          message: "Query computer is not connected.",
         });
         let executions = 0;
         const execute = Effect.suspend(() => {
@@ -2173,7 +2173,7 @@ describe("environment query lifecycle", () => {
     Effect.gen(function* () {
       const unavailable = new EnvironmentRpcUnavailableError({
         environmentId: QUERY_ENVIRONMENT.environmentId,
-        message: "The environment did not respond to the request.",
+        message: "The computer did not respond to the request.",
       });
       const harness = yield* makeEnvironmentQueryHarness(Effect.fail(unavailable));
       const registry = yield* mountEnvironmentQuery(harness.atom);
@@ -2197,11 +2197,11 @@ describe("environment query lifecycle", () => {
       }),
       expected: new EnvironmentRpcUnavailableError({
         environmentId: QUERY_ENVIRONMENT.environmentId,
-        message: "Environment Query environment is not connected.",
+        message: "Computer Query computer is not connected.",
       }),
     },
     {
-      condition: "while the environment is offline",
+      condition: "while the computer is offline",
       state: queryConnectionState({
         network: "offline",
         phase: "offline",

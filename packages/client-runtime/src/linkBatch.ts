@@ -76,7 +76,7 @@ export const linkBatchBlockLabel = (blocked: LinkBatchBlock, resolve: M = mSourc
     case "no_access":
       return resolve(msg("Your session there cannot create pairing codes"));
     case "no_address":
-      return resolve(msg("No address another machine can reach"));
+      return resolve(msg("No address another computer can reach"));
   }
 };
 
@@ -147,7 +147,7 @@ export const linkBackBlockLabel = (
   switch (blocked) {
     case "target_links_off":
       return resolve(
-        msg`${{ target: names.target }} cannot link back: Linked environments is off there.`,
+        msg`${{ target: names.target }} cannot link back: Linked computers is off there.`,
       );
     case "target_no_access":
       return resolve(
@@ -182,7 +182,7 @@ export const linkBatchFailureLabel = (failure: LinkBatchFailure, resolve: M = mS
     case "code_refused":
       return resolve(msg("Pairing code refused"));
     case "wrong_environment":
-      return resolve(msg("Another environment answered"));
+      return resolve(msg("Another computer answered"));
     case "no_code":
       return resolve(msg("Could not get a pairing code there"));
     case "other":

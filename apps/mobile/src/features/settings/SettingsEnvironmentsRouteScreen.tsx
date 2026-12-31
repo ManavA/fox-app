@@ -107,11 +107,11 @@ export function SettingsEnvironmentsRouteScreen() {
 
   return (
     <SettingsScreen
-      title={gt`Environments`}
+      title={gt`Computers`}
       refresh={
         relaySession
           ? {
-              accessibilityLabel: gt`Refresh cloud environments`,
+              accessibilityLabel: gt`Refresh cloud computers`,
               disabled: isRefreshingCloud,
               onPress: () => void refreshCloudEnvironments(),
             }
@@ -119,7 +119,7 @@ export function SettingsEnvironmentsRouteScreen() {
       }
       actions={[
         {
-          accessibilityLabel: gt`Add environment`,
+          accessibilityLabel: gt`Add computer`,
           icon: "plus",
           tintColor: headerIconColor,
           onPress: () => navigation.navigate("SettingsEnvironmentNew"),
@@ -174,7 +174,7 @@ export function SettingsEnvironmentsRouteScreen() {
                 <Text className="text-sm font-t3-bold text-foreground-muted">
                   {gt({
                     context: "section heading for unpinned environments",
-                  })`Other environments`.toUpperCase()}
+                  })`Other computers`.toUpperCase()}
                 </Text>
               </View>
             ) : null}

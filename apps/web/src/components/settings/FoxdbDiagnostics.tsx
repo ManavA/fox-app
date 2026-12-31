@@ -71,12 +71,12 @@ export function FoxdbDiagnosticRows({ diagnostics }: { diagnostics: FoxdbDiagnos
           : null,
     ],
     [
-      gt`Current worktree index`,
-      worktreeIndex === null ? gt`No worktree selected` : indexLabel[worktreeIndex],
+      gt`Current folder copy index`,
+      worktreeIndex === null ? gt`No folder copy selected` : indexLabel[worktreeIndex],
       worktreeIndex === null
-        ? gt`Open Settings from a chat in a worktree.`
+        ? gt`Open Settings from a chat in a folder copy.`
         : worktreeIndex === "unindexed"
-          ? gt`Use a FoxDB MCP tool from this worktree to index it.`
+          ? gt`Use a FoxDB MCP tool from this folder copy to index it.`
           : worktreeIndex === "unavailable"
             ? worktreeIndexHint === undefined
               ? retry

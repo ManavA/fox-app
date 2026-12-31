@@ -195,7 +195,7 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
     void window.desktopBridge?.revealWindow?.().catch(() => undefined);
     close();
   };
-  const labels = { "needs-you": gt`Needs you`, done: gt`Done`, working: gt`Working` };
+  const labels = { "needs-you": gt`Needs you`, done: gt`New results`, working: gt`Working` };
 
   return (
     <div

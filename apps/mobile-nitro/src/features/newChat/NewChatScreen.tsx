@@ -403,7 +403,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
       </Text>
     );
   const contextProjectLabel = isScratchDraft ? m(msg("No project")) : (projectLabel ?? "");
-  const environmentLabel = target?.label ?? m(msg("Environment"));
+  const environmentLabel = target?.label ?? m(msg("Computer"));
   const machineIcon = MACHINE_SYMBOLS[resolveEnvironmentMachineKind(context.config)];
   const offlineDot =
     target !== null && shownPhase !== "connected" ? (
@@ -488,7 +488,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
     <View layout={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 2 }}>
       <InlineControl
         icon={<WorkspaceIcon worktree={worktree} />}
-        label={worktree ? m(msg("New worktree")) : m(msg("Current checkout"))}
+        label={worktree ? m(msg("New folder copy")) : m(msg("Project folder"))}
         {...(context.canWorktree
           ? {
               onPress: () => updateNewChat({ workspaceMode: worktree ? "local" : "worktree" }),
@@ -571,7 +571,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
         <View layout={{ flexGrow: 1 }} />
         {target === null ? (
           <Text fontSize={17} color={theme.secondary} numberOfLines={0}>
-            {m(msg("Connect an environment in Settings to start a chat."))}
+            {m(msg("Connect a computer in Settings to start a chat."))}
           </Text>
         ) : project === null ? (
           projects.length > 0 ? (

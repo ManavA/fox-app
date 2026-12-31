@@ -499,7 +499,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
             inline: false,
             downloading: false,
             error: m(
-              msg("The model downloaded, but this environment could not select it. Try again."),
+              msg("The model downloaded, but this computer could not select it. Try again."),
             ),
           }));
           return;
@@ -541,9 +541,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         downloading: false,
         error:
           speechModelDownloadErrorDetail(error) ??
-          m(
-            msg("Could not download the model. Check this environment's connection and try again."),
-          ),
+          m(msg("Could not download the model. Check this computer's connection and try again.")),
       }));
     }
   });

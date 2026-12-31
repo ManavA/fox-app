@@ -127,7 +127,7 @@ export function FoxMapTiles({
                   {shown.length < marks.length ? (
                     <span className="max-w-full truncate rounded-sm border border-border bg-background px-1 text-xs">
                       {shown.length === 0
-                        ? gt`${{ count: marks.length }} checkouts`
+                        ? gt`${{ count: marks.length }} folders`
                         : gt`+${{ count: marks.length - shown.length }} more`}
                     </span>
                   ) : null}

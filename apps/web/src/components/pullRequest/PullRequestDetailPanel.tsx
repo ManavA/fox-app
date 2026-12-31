@@ -1295,7 +1295,7 @@ export function PullRequestDetailPanel({
       setHandoff(null);
       toastManager.update(toastId, {
         type: "error",
-        title: resolve(msg("Could not open a chat for the checkout")),
+        title: resolve(msg("Could not open a chat for the branch")),
         description: resolve(msg("Try again from the project, or open a chat first.")),
       });
       return;
@@ -1370,7 +1370,7 @@ export function PullRequestDetailPanel({
                           cr: "change request",
                           other: "pull request",
                         },
-                      )} is in its own worktree, with a chat open on it.`,
+                      )} is in its own folder copy, with a chat open on it.`,
                     ),
             }
           : offHeadPullRequestCheckoutToast(terminology, resolve),
@@ -1383,7 +1383,7 @@ export function PullRequestDetailPanel({
       prepared.value.isOnPullRequestHead
         ? {
             type: "success",
-            title: resolve(msg("Checkout ready")),
+            title: resolve(msg("Branch ready")),
             description: resolve(msg("The task is in the composer. Read it over, then send.")),
           }
         : offHeadPullRequestCheckoutToast(terminology, resolve),
@@ -1697,7 +1697,7 @@ export function PullRequestDetailPanel({
       [
         resolve(msg`Delete branch ${{ branch: detail.headBranch }}?`),
         resolve(
-          msg`This deletes ${{ branch: detail.headBranch }} from ${{ repository: detail.headRepositoryNameWithOwner ?? detail.repository }}. Local branches and worktrees are not changed.`,
+          msg`This deletes ${{ branch: detail.headBranch }} from ${{ repository: detail.headRepositoryNameWithOwner ?? detail.repository }}. Local branches and folder copies are not changed.`,
         ),
       ].join("\n"),
       { variant: "destructive" },

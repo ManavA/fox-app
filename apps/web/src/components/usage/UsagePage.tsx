@@ -634,11 +634,11 @@ export function UsagePage() {
               <p className="text-sm text-muted-foreground">
                 {environments.length === 0
                   ? showingLimits
-                    ? gt`Connect an environment to see limits.`
-                    : gt`Connect an environment to see usage.`
+                    ? gt`Connect a computer to see limits.`
+                    : gt`Connect a computer to see usage.`
                   : showingLimits
-                    ? gt`Select an environment to see limits.`
-                    : gt`Select an environment to see usage.`}
+                    ? gt`Select a computer to see limits.`
+                    : gt`Select a computer to see usage.`}
               </p>
             ) : showingLimits ? (
               <UsageLimitsSection
@@ -1282,7 +1282,7 @@ function UsageCoverageNotice({
       ))}
       {duplicateSources.length > 0 ? (
         <span>
-          {gt`Counted once across environments sharing a transcript directory: ${{ sources: duplicateSources.join(", ") }}`}
+          {gt`Counted once across computers sharing a transcript directory: ${{ sources: duplicateSources.join(", ") }}`}
         </span>
       ) : null}
     </div>
@@ -1325,14 +1325,14 @@ function UsageEnvironmentFilter({
   );
   const allSelected = selectedEnvironmentIds === null;
   const label = allSelected
-    ? gt`All environments`
+    ? gt`All computers`
     : selectedEnvironments.length === 1
       ? selectedEnvironments[0]!.label
       : gt`${plural(
           { count: selectedEnvironments.length },
           {
-            one: part`${{ count: selectedEnvironments.length }} environments`,
-            other: part`${{ count: selectedEnvironments.length }} environments`,
+            one: part`${{ count: selectedEnvironments.length }} computers`,
+            other: part`${{ count: selectedEnvironments.length }} computers`,
           },
         )}`;
   const hasIssue =
@@ -1347,7 +1347,7 @@ function UsageEnvironmentFilter({
           {showUsageStatus && hasIssue ? (
             <CircleAlertIcon
               className="size-3.5 text-warning-foreground"
-              aria-label={gt`Some environments could not report usage`}
+              aria-label={gt`Some computers could not report usage`}
             />
           ) : (
             <ChevronDownIcon
@@ -1374,7 +1374,7 @@ function UsageEnvironmentFilter({
           closeOnClick={false}
           onCheckedChange={(checked) => onSelectionChange(checked ? null : new Set())}
         >
-          <T>All environments</T>
+          <T>All computers</T>
         </MenuCheckboxItem>
         <MenuSeparator />
         {orderedEnvironments.map((environment, index) => {
@@ -1448,12 +1448,12 @@ function UsageEnvironmentFilter({
         })}
         {environments.length === 0 ? (
           <p className="px-2 py-2 text-xs text-muted-foreground">
-            <T>No environments connected.</T>
+            <T>No computers connected.</T>
           </p>
         ) : null}
         {showUsageStatus && isPartial ? (
           <p className="px-2 py-2 text-xs text-muted-foreground">
-            <T>Totals are partial while selected environments scan.</T>
+            <T>Totals are partial while selected computers scan.</T>
           </p>
         ) : null}
         {showUsageStatus ? (

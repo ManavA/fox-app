@@ -115,7 +115,7 @@ export function SettingsProviderRouteScreen({
       <ProviderPage title={gt`Provider`} guarded={guarded}>
         <Notice
           title={gt`Device unavailable`}
-          description={gt`This environment is no longer saved on this device.`}
+          description={gt`This computer is no longer saved on this device.`}
         />
       </ProviderPage>
     );
@@ -350,7 +350,7 @@ function ProviderDetail(props: {
           ? gt`Changes apply only to ${{ project: project.label }}.`
           : undefined)),
     projectScoped
-      ? gt`The settings below apply to the whole environment. Select All projects to change them.`
+      ? gt`The settings below apply to the whole computer. Select All projects to change them.`
       : undefined,
   ]
     .filter(Boolean)

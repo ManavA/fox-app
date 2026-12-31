@@ -4,7 +4,7 @@ Run the [Kiro CLI](https://kiro.dev/docs/cli/) (V3 engine) in Fox with your Kiro
 
 ## Set up Kiro
 
-1. Install the Kiro CLI on the server machine:
+1. Install the Kiro CLI on the server computer:
    - macOS / Linux: `curl -fsSL https://cli.kiro.dev/install | bash`
    - Windows 11 (PowerShell): `irm 'https://cli.kiro.dev/install.ps1' | iex`
 2. Run `kiro-cli login` (or choose **Use API key** in Kiro's settings on Kiro Pro+).

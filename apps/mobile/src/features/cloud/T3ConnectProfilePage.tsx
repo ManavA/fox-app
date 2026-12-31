@@ -184,7 +184,7 @@ Trace ID: ${{ traceId }}`
       {environmentsState.error ? (
         <>
           <ClerkRow
-            title={gt`Could not load ${{ product: "Fox Connect" }} environments`}
+            title={gt`Could not load ${{ product: "Fox Connect" }} computers`}
             subtitle={environmentsState.error}
           />
           {errorTraceId ? (
@@ -200,7 +200,7 @@ Trace ID: ${{ traceId }}`
         <View className="flex-row items-center gap-3 px-6 py-4">
           <AppActivityIndicator colorClassName={"accent-clerk-foreground-muted"} size="small" />
           <Text className="text-base text-clerk-foreground-muted">
-            <T>Loading environments</T>
+            <T>Loading computers</T>
           </Text>
         </View>
       ) : environments.length > 0 ? (

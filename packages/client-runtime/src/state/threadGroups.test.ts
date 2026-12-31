@@ -18,7 +18,7 @@ describe("threadGroupDestinations", () => {
         // The offline machine and the archived project take no new thread.
         projectLabel: ({ environmentId, projectId }) =>
           environmentId === offline || projectId === "archived" ? null : `Project ${projectId}`,
-        environmentLabel: (environmentId) => `Machine ${environmentId}`,
+        environmentLabel: (environmentId) => `Computer ${environmentId}`,
       });
 
     // One place to start: the menu item opens its draft with no submenu.

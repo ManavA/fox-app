@@ -77,7 +77,7 @@ const readTimeout = (environmentId: EnvironmentId, onTimeout?: () => void) =>
       return Effect.fail(
         new EnvironmentRpcUnavailableError({
           environmentId,
-          ...translatableMessage(msg("The environment did not respond to the PR request.")),
+          ...translatableMessage(msg("The computer did not respond to the PR request.")),
         }),
       );
     },
@@ -484,7 +484,7 @@ export function createPullRequestRouter(options?: PullRequestRouterOptions) {
           isUnregistered(error)
             ? new EnvironmentRpcUnavailableError({
                 environmentId: id,
-                ...translatableMessage(msg("The environment was removed.")),
+                ...translatableMessage(msg("The computer was removed.")),
               })
             : error,
         ),

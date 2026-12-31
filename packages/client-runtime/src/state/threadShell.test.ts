@@ -64,7 +64,7 @@ function makeHarness(environmentIds: ReadonlyArray<EnvironmentId> = [environment
         {
           target: new PrimaryConnectionTarget({
             environmentId: id,
-            label: "Environment",
+            label: "Computer",
             httpBaseUrl: "https://example.test",
             wsBaseUrl: "wss://example.test",
           }),

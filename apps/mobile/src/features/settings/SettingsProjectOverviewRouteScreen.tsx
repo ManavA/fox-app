@@ -104,12 +104,12 @@ export function SettingsProjectOverviewRouteScreen() {
       >
         {selectedProjectKey === null ? (
           <Text className="px-2 text-base text-foreground-muted">
-            <T>Choose a project with the filter above to manage its name, checkouts and removal.</T>
+            <T>Choose a project with the filter above to manage its name, folders and removal.</T>
           </Text>
         ) : !group || members.length === 0 ? (
           <Text className="px-2 text-base text-foreground-muted">
             <T>
-              This project has no checkout on the selected connected environments. Change the filter
+              This project has no folder on the selected connected computers. Change the filter
               above.
             </T>
           </Text>
@@ -232,7 +232,7 @@ function ProjectOverviewContent(props: {
       gt`Failed to remove project`,
       environment
         ? gt`This connection cannot change projects in ${{ environment: environment.label }}.`
-        : gt`This connection cannot change projects in this environment.`,
+        : gt`This connection cannot change projects on this computer.`,
     );
     return false;
   };
@@ -263,9 +263,9 @@ function ProjectOverviewContent(props: {
       m,
     );
     Dialog.confirm({
-      title: plan.targetKind === "checkout" ? gt`Remove checkout` : gt`Remove project`,
+      title: plan.targetKind === "checkout" ? gt`Remove folder` : gt`Remove project`,
       message: plan.confirmationMessage,
-      confirmText: plan.targetKind === "checkout" ? gt`Remove checkout` : gt`Remove project`,
+      confirmText: plan.targetKind === "checkout" ? gt`Remove folder` : gt`Remove project`,
       destructive: true,
       onCancel: finishRemoval,
       onConfirm: () => {
@@ -370,7 +370,7 @@ function ProjectOverviewContent(props: {
               { count: props.members.length },
               {
                 one: part`${{ count: props.members.length }} checkout`,
-                other: part`${{ count: props.members.length }} checkouts`,
+                other: part`${{ count: props.members.length }} folders`,
               },
             )}`}
           </Text>
@@ -411,7 +411,7 @@ function ProjectOverviewContent(props: {
             label={gt({ context: "verb, keep the project at the top" })`Pin`}
             subtitle={
               offline
-                ? gt`Connect every machine with this project to change this.`
+                ? gt`Connect every computer with this project to change this.`
                 : gt`Pinned projects come first in project pickers.`
             }
             value={props.group.pinned}
@@ -432,7 +432,7 @@ function ProjectOverviewContent(props: {
         </SettingsSection>
       ) : null}
 
-      <SettingsSection title={gt`Checkouts`}>
+      <SettingsSection title={gt`Folders`}>
         {props.members.map((member, index) => {
           const environment = props.environments.find(
             (entry) => entry.environmentId === member.environmentId,
@@ -449,7 +449,7 @@ function ProjectOverviewContent(props: {
                     : "text-lg text-foreground"
                 }
               >
-                {environment?.label ?? gt`Environment`}
+                {environment?.label ?? gt`Computer`}
               </Text>
               {environment?.displayUrl ? (
                 <Text className="text-sm leading-normal text-foreground-muted">
@@ -491,19 +491,19 @@ function ProjectOverviewContent(props: {
           icon="trash"
           label={
             props.hasOtherMembers
-              ? gt`Remove checkout`
+              ? gt`Remove folder`
               : props.members.length > 1
                 ? gt`Remove this project everywhere`
                 : gt`Remove project`
           }
           description={
             props.hasOtherMembers
-              ? gt`Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched.`
+              ? gt`Deletes the selected computer's folders and their chats. Other computers and files on disk are not touched.`
               : props.members.length > 1
                 ? gt`${plural(
                     { count: props.members.length },
                     {
-                      other: part`Deletes all ${{ count: props.members.length }} checkout entries and their chats on every machine. Files on disk are not touched.`,
+                      other: part`Deletes all ${{ count: props.members.length }} folders and their chats on every computer. Files on disk are not touched.`,
                     },
                   )}`
                 : gt`Deletes the project entry and its chats. Files on disk are not touched.`
@@ -528,13 +528,13 @@ function RemoveCheckoutAction(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt`Remove checkout ${{ path: props.member.workspaceRoot }}`}
+      accessibilityLabel={gt`Remove folder ${{ path: props.member.workspaceRoot }}`}
       disabled={props.disabled || !canRemove}
       onPress={props.onPress}
       className="self-start rounded-full border border-border bg-card px-3 py-1.5 disabled:opacity-40"
     >
       <Text className="font-t3-medium text-xs text-danger-foreground">
-        <T>Remove checkout</T>
+        <T>Remove folder</T>
       </Text>
     </Pressable>
   );

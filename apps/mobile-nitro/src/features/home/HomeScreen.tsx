@@ -763,9 +763,9 @@ function ChatsContent() {
   const { chipGroups, chipsKey } = useMemo(() => {
     const chipGroups = [
       filterGroup(
-        m(msg({ context: "filter menu heading" })`Environment`),
+        m(msg({ context: "filter menu heading" })`Computer`),
         [
-          { value: "all" as const, label: m(msg("All environments")) },
+          { value: "all" as const, label: m(msg("All computers")) },
           ...filterEnvironments.map((environment) => ({
             value: environment.environmentId,
             label: environment.environmentLabel,
@@ -1432,9 +1432,9 @@ function ChatsContent() {
               ? {
                   title:
                     selectedEnvironmentLabel === null
-                      ? m(msg("No chats in this environment"))
+                      ? m(msg("No chats on this computer"))
                       : m(msg`No chats in ${{ name: selectedEnvironmentLabel }}`),
-                  detail: m(msg("Choose another environment or create a new task.")),
+                  detail: m(msg("Choose another computer or create a new task.")),
                 }
               : {
                   title: m(msg("No chats yet")),
@@ -1912,7 +1912,7 @@ function ChatsContent() {
           loading={emptyState.loading}
           sidebarPane={inSidebar}
           {...(emptyState.showsAddEnvironment
-            ? { action: { label: m(msg("Add environment")), onPress: openAddEnvironment } }
+            ? { action: { label: m(msg("Add computer")), onPress: openAddEnvironment } }
             : {})}
         />
       )}

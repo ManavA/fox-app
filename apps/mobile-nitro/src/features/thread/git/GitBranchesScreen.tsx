@@ -112,7 +112,7 @@ export function GitBranchesScreen() {
 
   return (
     <View layout={{ flex: 1 }} style={{ background: theme.screen }}>
-      <NavigationBar title={{ text: m(msg("Branches & worktrees")) }} />
+      <NavigationBar title={{ text: m(msg("Branches & folder copies")) }} />
       <ScrollPage lazy gap={24} paddingTop={16} paddingBottom={24} paddingHorizontal={16}>
         <View key="branch" layout={{ gap: 12 }}>
           <GroupedSection title={m(msg("New branch"))}>
@@ -138,7 +138,7 @@ export function GitBranchesScreen() {
           />
         </View>
         <View key="worktree" layout={{ gap: 12 }}>
-          <GroupedSection title={m(msg("New worktree"))}>
+          <GroupedSection title={m(msg("New folder copy"))}>
             <FieldRow
               key={defaultBaseBranch}
               placeholder="main"
@@ -153,7 +153,7 @@ export function GitBranchesScreen() {
             />
           </GroupedSection>
           <Button
-            label={m(msg("Create worktree"))}
+            label={m(msg("Create folder copy"))}
             icon="square.split.2x1"
             tone="primary"
             fullWidth
@@ -188,7 +188,7 @@ export function GitBranchesScreen() {
                 description={
                   branch.worktreePath
                     ? elsewhere
-                      ? m(msg("Checked out in another worktree"))
+                      ? m(msg("Checked out in another folder copy"))
                       : m(msg("Checked out in this chat"))
                     : branch.isDefault
                       ? m(msg("Default branch"))

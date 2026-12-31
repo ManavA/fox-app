@@ -42,9 +42,9 @@ If an earlier installation runs a background service, stop that service from its
 
 ## Updates wait for your agents
 
-When you choose to install a downloaded update, Fox waits for work that a restart would interrupt. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [keeps running or opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Environments** show what it waits for, with **Update now** to restart at once. Work that Fox cannot keep running may stop. The sidebar shows the countdown and the work Fox is waiting for.
+When you choose to install a downloaded update, Fox waits for work that a restart would interrupt. A terminal that has been idle at an empty prompt for 5 minutes does not hold it up; it [keeps running or opens again](./terminal.md#after-a-restart) in the same folder with its text. **Settings → About** and **Settings → Computers** show what it waits for, with **Update now** to restart at once. Work that Fox cannot keep running may stop. The sidebar shows the countdown and the work Fox is waiting for.
 
-A machine that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
+A computer that still runs an older version of Fox cannot wait: updating it stops its agents. A background service from an older version switches only when you choose **Update now**.
 
 Provider updates are separate. Open **Settings → Providers**, select a provider, and use **Update** when available.
 

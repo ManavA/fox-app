@@ -59,7 +59,7 @@ export function workflowQueryError(cause: Cause.Cause<unknown>, resolve: Message
   const error = Cause.squash(cause);
   return error instanceof Error && error.message.trim().length > 0
     ? error.message
-    : resolve(msg("The environment request failed."));
+    : resolve(msg("The computer request failed."));
 }
 
 /** Markdown's emphasis marks, which plain text would show as asterisks and backticks. */

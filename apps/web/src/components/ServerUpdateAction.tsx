@@ -275,7 +275,7 @@ export function ServerUpdatesAction({
       if (desktopTargets.length > 0) {
         const confirmed =
           (await requestConfirmDialog(
-            gt`Update the Fox desktop apps on ${{ servers: desktopTargets.map((target) => target.serverLabel).join(", ") }}? They will close and relaunch on those machines.`,
+            gt`Update the Fox desktop apps on ${{ servers: desktopTargets.map((target) => target.serverLabel).join(", ") }}? They will close and relaunch on those computers.`,
             { initialFocus: "confirm" },
           )) ?? true;
         if (!confirmed) return;
@@ -378,7 +378,7 @@ export function ServerUpdateAction({
     if (isDesktopAppUpdate) {
       const confirmed =
         (await requestConfirmDialog(
-          gt`Update the Fox desktop app that runs the ${{ serverLabel }}? It will close and relaunch on that machine.`,
+          gt`Update the Fox desktop app that runs the ${{ serverLabel }}? It will close and relaunch on that computer.`,
           { initialFocus: "confirm" },
         )) ?? true;
       if (!confirmed) {
@@ -440,7 +440,7 @@ export function ServerUpdateAction({
   if (selfUpdate === null) {
     return (
       <span className="text-muted-foreground text-xs">
-        <T>Fox cannot update this server. Update it on that machine.</T>
+        <T>Fox cannot update this server. Update it on that computer.</T>
       </span>
     );
   }
@@ -448,7 +448,7 @@ export function ServerUpdateAction({
   if (selfUpdate === "desktop-managed" && !desktopAppUpdate) {
     return (
       <span className="text-muted-foreground text-xs">
-        <T>Update the desktop app on that machine to update this server.</T>
+        <T>Update the desktop app on that computer to update this server.</T>
       </span>
     );
   }

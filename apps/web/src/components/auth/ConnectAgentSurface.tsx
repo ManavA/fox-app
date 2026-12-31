@@ -48,7 +48,7 @@ export const accessConfig: Record<
 };
 
 const ARM_DELAY_MS = 700;
-const UNSAFE_REDIRECT = msg("The environment returned an address this page will not open.");
+const UNSAFE_REDIRECT = msg("The computer returned an address this page will not open.");
 
 function followRedirect(url: string): boolean {
   const safe = agentRedirectUrl(url);
@@ -69,7 +69,7 @@ type Loaded =
     }
   | { readonly status: "ready"; readonly details: AuthMcpApprovalDetails };
 
-const UNREACHABLE = msg("Could not reach this environment. Try again.");
+const UNREACHABLE = msg("Could not reach this computer. Try again.");
 const isApprovalError = Schema.is(AuthMcpApprovalError);
 
 export type McpApprovalAnswer<A> =
@@ -243,7 +243,7 @@ export function McpConsent({
       <StandalonePage>
         <ConnectAgentHeading
           title={gt`Checking the sign-in request`}
-          description={gt`One moment while this environment verifies the agent's request.`}
+          description={gt`One moment while this computer verifies the agent's request.`}
         />
         <Spinner className="mt-6" size="lg" tone="muted" />
       </StandalonePage>
@@ -266,12 +266,12 @@ export function McpConsent({
             <T>Close this page and start the sign-in again from your agent.</T>
           ) : (
             <T>
-              On a device already connected to this environment, open Settings → Sharing & access
-              and approve the code. Or run{" "}
+              On a device already connected to this computer, open Settings → Sharing & access and
+              approve the code. Or run{" "}
               <code>
                 fox-app auth connect-device approve <Var>{loaded.deviceCode}</Var>
               </code>{" "}
-              on the environment's machine. Then reload this page.
+              on that computer. Then reload this page.
             </T>
           )}
         </p>
@@ -379,7 +379,7 @@ export function McpConsent({
             <p className="text-xs text-muted-foreground">
               <T>
                 Get one from Use Fox in another app (MCP), Settings → Sharing & access, or{" "}
-                <code>fox-app auth pairing create</code> on this machine.
+                <code>fox-app auth pairing create</code> on this computer.
               </T>
             </p>
           </div>

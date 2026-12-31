@@ -145,7 +145,7 @@ export function LinkedThreadScreen(props?: { readonly inspector?: LinkedThreadIn
     useAtomValue(
       environmentPresentations.presentationAtom(target.viaEnvironmentId),
       (presentation) => presentation?.entry.target.label,
-    ) ?? m(msg("this environment"));
+    ) ?? m(msg("this computer"));
   // The stream runs while this screen is mounted; what it last showed stays for a return visit.
   const live = useAtomValue(peerLinkEnvironment.threadView(viewTarget));
   const retry = useAtomRefresh(peerLinkEnvironment.threadView(viewTarget));

@@ -27,7 +27,7 @@ describe("confirm dialog coordinator", () => {
     const first = requireConfirmation(
       requestConfirmDialog("Delete the project?", { initialFocus: "confirm" }),
     );
-    const second = requireConfirmation(requestConfirmDialog("Delete the worktree too?"));
+    const second = requireConfirmation(requestConfirmDialog("Delete the folder copy too?"));
 
     const firstQuestion = main.read();
     main.respond(firstQuestion, false);
@@ -43,7 +43,7 @@ describe("confirm dialog coordinator", () => {
     main.respond(firstQuestion, true);
     expect(main.read()).toEqual({
       status: "confirming",
-      message: "Delete the worktree too?",
+      message: "Delete the folder copy too?",
       variant: "default",
     });
 

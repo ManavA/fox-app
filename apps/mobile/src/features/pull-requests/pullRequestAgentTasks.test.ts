@@ -20,7 +20,7 @@ describe("PR agent tasks", () => {
     expect(actions.map((action) => action.title)).toEqual([
       "Start a new chat",
       "Existing work",
-      "Settled chats",
+      "Done chats",
     ]);
     expect(actions[2]?.subactions).toMatchObject([
       { id: `ask:${settled.id}`, subtitle: "Chat is done" },

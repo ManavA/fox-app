@@ -217,9 +217,9 @@ const WEEKDAY_SHORT = [
 ] as const;
 
 const WORKSPACE_MODE_LABELS: Record<WorkspaceMode, string> = {
-  worktree: msg("Create a new worktree"),
-  root: msg("Use the project checkout"),
-  existing_worktree: msg("Use a specific checkout"),
+  worktree: msg("Create a new folder copy"),
+  root: msg("Use the project folder"),
+  existing_worktree: msg("Use another folder"),
 };
 
 const SCOPE_SUMMARY_TEMPLATES: Record<string, (values: { environments: string }) => string | Msg> =
@@ -578,10 +578,10 @@ function ScheduledTasksList(target: {
                 <Clock3Icon />
               </EmptyMedia>
               <EmptyTitle>
-                <T>No environments available</T>
+                <T>No computers available</T>
               </EmptyTitle>
               <EmptyDescription>
-                <T>Connect an environment to manage scheduled tasks.</T>
+                <T>Connect a computer to manage scheduled tasks.</T>
               </EmptyDescription>
             </EmptyHeader>
           </Empty>
@@ -751,7 +751,7 @@ function ScheduledTaskEnvironmentList({
         {empty ? (
           <SettingsRow
             title={gt`No scheduled tasks`}
-            description={gt`No tasks match this environment and project selection.`}
+            description={gt`No tasks match this computer and project selection.`}
           />
         ) : null}
         {Object.entries(summaries).map(([label, entries]) => {
@@ -846,7 +846,7 @@ function ScheduledTaskEnvironmentSection({
           <ScheduledTaskRowsSkeleton />
         ) : !connected ? (
           <SettingsRow
-            title={gt`Environment disconnected`}
+            title={gt`Computer disconnected`}
             description={gt`Reconnect ${{ label: environment.label }} to view its scheduled tasks.`}
           />
         ) : tasksQuery.error ? (
@@ -865,14 +865,14 @@ function ScheduledTaskEnvironmentSection({
             {tasks.length === 0 && hasAnyTask ? (
               <SettingsRow
                 title={gt`No scheduled tasks`}
-                description={gt`No tasks match this environment and project selection.`}
+                description={gt`No tasks match this computer and project selection.`}
               />
             ) : tasks.length === 0 ? (
               <PageEmptyState
                 className="py-8"
                 icon={<CalendarClockIcon />}
                 title={gt`No scheduled tasks yet`}
-                description={gt`A task runs a prompt on a schedule, in a project checkout or a new worktree, and shows up in the sidebar as a chat when it runs.`}
+                description={gt`A task runs a prompt on a schedule, in the project folder or a new folder copy, and shows up in the sidebar as a chat when it runs.`}
               />
             ) : (
               currentProjectFirst(tasks, environment.environmentId, shownProject).map((task) => (
@@ -1479,8 +1479,8 @@ function WebhookDeliveryMode({ environmentId }: { readonly environmentId: Enviro
   return (
     <p className="text-xs text-muted-foreground">
       {cloudLink.data.holdWebhooksWhileOffline
-        ? gt`Held for up to 24 hours while this environment is offline. `
-        : gt`Forwarded live. Requests fail while this environment is offline. `}
+        ? gt`Held for up to 24 hours while this computer is offline. `
+        : gt`Forwarded live. Requests fail while this computer is offline. `}
       <Link to="/settings/access" className="underline underline-offset-2">
         <T>Change in Sharing & access</T>
       </Link>
@@ -1910,12 +1910,12 @@ function ScheduledTaskEditorForm({
     if (schedule.type === "once" && !offersOnce) {
       reportFailure(
         gt`Once is not available here`,
-        gt`This environment runs an older Fox. Update it to schedule a one-time task, or pick another schedule.`,
+        gt`This computer runs an older Fox. Update it to schedule a one-time task, or pick another schedule.`,
       );
       return;
     }
     if (draft.workspaceMode === "existing_worktree" && !draft.existingWorktreePath.trim()) {
-      reportFailure(gt`Checkout path is required`, gt`Enter the path of the checkout to run in.`);
+      reportFailure(gt`A folder path is required`, gt`Enter the path of the folder to run in.`);
       return;
     }
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
@@ -1983,7 +1983,7 @@ function ScheduledTaskEditorForm({
         <fieldset disabled={saving} className="min-w-0 space-y-5">
           {!connected ? (
             <p className="text-sm text-destructive">
-              <T>Reconnect this environment before saving.</T>
+              <T>Reconnect this computer before saving.</T>
             </p>
           ) : null}
           {tasksQuery.error ? (

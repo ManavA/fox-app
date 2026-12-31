@@ -13,7 +13,7 @@ describe("settings selection across disconnected environments", () => {
 
   it.each([
     {
-      name: "keeps offline environments selected from All",
+      name: "keeps offline computers selected from All",
       selected: null,
       toggles: [c],
       expected: [a, b, d],

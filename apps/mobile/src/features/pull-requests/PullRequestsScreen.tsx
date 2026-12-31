@@ -395,7 +395,7 @@ export function PullRequestsScreen(
                 {result.data.errors.map((error) => (
                   <PullRequestListError
                     key={`${error.environmentId} ${error.projectTitle} ${error.message}`}
-                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Environment`}: ${error.message}`}
+                    message={`${error.projectTitle || environments.find((environment) => environment.environmentId === error.environmentId)?.environmentLabel || gt({ context: "fallback name for a server" })`Computer`}: ${error.message}`}
                   />
                 ))}
               </View>
@@ -442,20 +442,20 @@ export function PullRequestsScreen(
                   result.error
                     ? gt`Couldn't load pull requests`
                     : targets.length && connectedTargets.length === 0
-                      ? gt`Environment offline`
+                      ? gt`Computer offline`
                       : targets.length
                         ? query
                           ? gt`No results`
                           : gt`No matching pull requests`
-                        : gt`Connect an environment`
+                        : gt`Connect a computer`
                 }
                 detail={
                   result.error ??
                   (targets.length && connectedTargets.length === 0
                     ? gt`Reconnect to load pull requests that aren't saved on this device.`
                     : targets.length
-                      ? gt`Pull requests from the selected environments' projects appear here.`
-                      : gt`Add an environment in Settings to browse its pull requests.`)
+                      ? gt`Pull requests from the selected computers' projects appear here.`
+                      : gt`Add a computer in Settings to browse its pull requests.`)
                 }
                 variant="plain"
               />

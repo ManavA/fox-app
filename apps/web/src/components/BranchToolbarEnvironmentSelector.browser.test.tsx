@@ -68,7 +68,7 @@ function SelectorHarness({
     {
       environmentId: PRIMARY,
       projectId: ProjectId.make("project-primary"),
-      label: "This machine",
+      label: "This computer",
       machine: "laptop",
       isPrimary: true,
     },
@@ -125,7 +125,7 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
       .elements()
       .map((element) => element.textContent?.trim());
 
-  await expect.poll(optionLabels).toEqual(["VPS", "This machine", "Studio"]);
+  await expect.poll(optionLabels).toEqual(["VPS", "This computer", "Studio"]);
   expect(document.querySelectorAll('[data-slot="select-separator"]')).toHaveLength(1);
 
   const pinStudio = document.querySelector<HTMLButtonElement>('button[title^="Pin Studio"]');
@@ -134,19 +134,19 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
 
   // Pinning must not select the row, close the popup, or jump rows while the menu stays open.
   expect(onEnvironmentChange).not.toHaveBeenCalled();
-  expect(optionLabels()).toEqual(["VPS", "This machine", "Studio"]);
+  expect(optionLabels()).toEqual(["VPS", "This computer", "Studio"]);
 
   await userEvent.keyboard("{Escape}");
   await trigger.click();
 
-  await expect.poll(optionLabels).toEqual(["Studio", "VPS", "This machine"]);
+  await expect.poll(optionLabels).toEqual(["Studio", "VPS", "This computer"]);
   expect(document.querySelectorAll('[data-slot="select-separator"]')).toHaveLength(1);
 
   // Keyboard users can toggle pin on the highlighted row using the thread.pin shortcut.
   // Base UI focuses the highlighted row a moment after opening; keys sent before that only move focus.
-  await expect.element(page.getByRole("option", { name: "This machine" })).toHaveFocus();
+  await expect.element(page.getByRole("option", { name: "This computer" })).toHaveFocus();
   await expect
-    .element(page.getByRole("option", { name: "This machine" }))
+    .element(page.getByRole("option", { name: "This computer" }))
     .toHaveAttribute("data-highlighted", "");
   await userEvent.keyboard("{ArrowUp}");
   await expect
@@ -157,5 +157,5 @@ it("pins from an open selector without selecting or jumping rows, then reorders 
   expect(onEnvironmentChange).not.toHaveBeenCalled();
   await userEvent.keyboard("{Escape}");
   await trigger.click();
-  await expect.poll(optionLabels).toEqual(["Studio", "This machine", "VPS"]);
+  await expect.poll(optionLabels).toEqual(["Studio", "This computer", "VPS"]);
 });

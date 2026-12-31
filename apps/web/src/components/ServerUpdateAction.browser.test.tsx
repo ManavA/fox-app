@@ -256,7 +256,7 @@ describe("ServerUpdatesAction", () => {
       />,
     );
     await expect
-      .element(screen.getByText("Fox cannot update this server. Update it on that machine."))
+      .element(screen.getByText("Fox cannot update this server. Update it on that computer."))
       .toBeVisible();
     expect(screen.container.querySelector("button")).toBeNull();
   });

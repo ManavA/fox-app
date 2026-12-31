@@ -229,7 +229,7 @@ export function NewTaskDraftRouteScreen({ route }: StaticScreenProps<NewTaskDraf
         <ThreadScreenFallback header={<AppBar title={gt`New chat`} onBack={goBack} />}>
           <View className="flex-1 items-center justify-center bg-screen">
             <Text className="text-foreground">
-              {waitingForShareProject ? gt`Connecting to environment` : <T>Switching branch...</T>}
+              {waitingForShareProject ? gt`Connecting to computer` : <T>Switching branch...</T>}
             </Text>
           </View>
         </ThreadScreenFallback>

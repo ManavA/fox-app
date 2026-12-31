@@ -241,7 +241,7 @@ export class VoiceInputSession {
         return null;
       if (!preferences.cleanupPrepared)
         return Promise.reject(
-          translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
+          translatableError(msg("The draft's computer is unavailable for transcript cleanup.")),
         );
       return runEnvironmentSpeech(
         postProcessEnvironmentTranscript(

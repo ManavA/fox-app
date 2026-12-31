@@ -1,10 +1,10 @@
 # Terminal
 
-Fox includes integrated terminals running on the environment's host machine, with persistent scrollback across reconnects.
+Fox includes integrated terminals running on the computer of the chat, with persistent scrollback across reconnects.
 
 ## Choose a shell
 
-Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup/settle scripts.
+Set `T3CODE_TERMINAL_SHELL` in the T3 server's environment to an executable name or full path (no quotes or arguments) to override the platform default shell for new terminals. This does not affect agent commands or project setup and done scripts.
 
 Example for Git Bash on Windows (PowerShell, then fully quit and reopen Fox):
 
@@ -19,11 +19,11 @@ Example for Git Bash on Windows (PowerShell, then fully quit and reopen Fox):
 When a command in a terminal on a Linux host opens a web page, such as `gh auth login --web` or a dev server's `--open`:
 
 - **Desktop app on that host**: the page follows **Open links in** (**Settings → Browser & devices**), which picks your default browser (the default) or a new tab in the chat's built-in browser.
-- **Other hosts**, such as a server started with `fox-app` on a headless or remote machine: the page opens as a new tab in the chat's built-in browser, so you see it on web and mobile.
+- **Other hosts**, such as a server started with `fox-app` on a headless or remote computer: the page opens as a new tab in the chat's built-in browser, so you see it on web and mobile.
 
 Pages that aren't `http` or `https`, such as local files, open in the host's default browser. Fox also prints the URL in the terminal, unless the command hides that output, so you can open it yourself if no page appears.
 
-A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, in the environment that launches Fox, or in a provider instance's environment. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the Fox data folder path has spaces or quotes. There, commands open pages as before.
+A `BROWSER` you set is kept, even an empty one. You can set it in your shell profile, on the computer that launches Fox, or in a provider instance's computer. If a provider instance removes `BROWSER`, it stays removed. Not available on Windows or macOS, or when the Fox data folder path has spaces or quotes. There, commands open pages as before.
 
 ## Find terminals and manage tabs
 
@@ -176,7 +176,7 @@ On macOS, Option types characters such as å. To use it for Alt shortcuts in ter
 
 An agent in a chat with [Full access](./permission-modes.md) can use the terminals of its own chat: list them, open one, read the output, type, and wait for a command to finish or for some text to appear. You see the same terminal and can type in it too. Ask, for example, "start the dev server in a terminal and watch it for errors".
 
-Agents cannot use the terminals of other chats. Chats with less than Full access, and work that a linked environment started, get no terminals.
+Agents cannot use the terminals of other chats. Chats with less than Full access, and work that a linked computer started, get no terminals.
 
 ## Control terminals from scripts
 
@@ -203,4 +203,4 @@ Works on macOS, Windows and Linux with X11. Wayland does not let an app place it
 
 ## fish shell
 
-Fox launches `fish` with `no-query-term` to avoid startup delays, which overrides universal `fish_features`. To keep custom flags or re-enable `query-term`, export `fish_features` in the environment that launches Fox.
+Fox launches `fish` with `no-query-term` to avoid startup delays, which overrides universal `fish_features`. To keep custom flags or re-enable `query-term`, export `fish_features` on the computer that launches Fox.

@@ -51,7 +51,7 @@ type Navigation = StackNavigationProp<SettingsRoutes & AddProjectRoutes>;
 
 const checkoutCount = (count: number, m: MessageResolver) =>
   m(
-    msg`${plural({ count }, { one: part`${{ count }} checkout`, other: part`${{ count }} checkouts` })}`,
+    msg`${plural({ count }, { one: part`${{ count }} checkout`, other: part`${{ count }} folders` })}`,
   );
 
 type Presentations = Atom.Type<typeof environmentPresentations.presentationsAtom>;
@@ -158,7 +158,7 @@ async function confirmRemoveProject(group: ProjectGroup<EnvironmentProject>): Pr
       void showAlert(
         mNow(msg`Failed to remove "${{ project: offline.title }}"`),
         host === undefined
-          ? mNow(msg("This environment is not connected."))
+          ? mNow(msg("This computer is not connected."))
           : mNow(msg`${{ host }} is not connected.`),
       );
       return false;
@@ -237,7 +237,7 @@ export function ProjectsScreen() {
         />
       </GroupedSection>
       {groups.length === 0 ? (
-        <Note>{m(msg("Connect an environment with projects to manage them."))}</Note>
+        <Note>{m(msg("Connect a computer with projects to manage them."))}</Note>
       ) : null}
       {open.length > 0 ? (
         <GroupedSection footer={m(msg("Grouped as Settings → General says."))}>
@@ -270,7 +270,7 @@ export function ProjectScreen() {
   if (group === undefined) {
     return (
       <SettingsPage lazy>
-        <Note>{m(msg("This project is no longer on a connected environment."))}</Note>
+        <Note>{m(msg("This project is no longer on a connected computer."))}</Note>
       </SettingsPage>
     );
   }
@@ -376,7 +376,7 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
         title={m(msg("Organize"))}
         {...(canOrganize
           ? {}
-          : { footer: m(msg("Connect every machine with this project to change this.")) })}
+          : { footer: m(msg("Connect every computer with this project to change this.")) })}
       >
         <ToggleRow
           title={m(msg({ context: "verb, keep the project at the top" })`Pin`)}
@@ -393,11 +393,11 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
           onChange={(archived) => void update({ archived })}
         />
       </GroupedSection>
-      <GroupedSection title={m(msg("Checkouts"))}>
+      <GroupedSection title={m(msg("Folders"))}>
         {members.flatMap((member) => [
           <TextBlock
             key={`${member.environmentId}:${member.id}`}
-            title={labelOf(member) ?? m(msg("Environment"))}
+            title={labelOf(member) ?? m(msg("Computer"))}
             lines={[member.workspaceRoot]}
           />,
           ...(members.length > 1
@@ -405,7 +405,7 @@ function ProjectOverview(props: { readonly group: ProjectGroup<EnvironmentProjec
                 <ConfirmRow
                   key={`${member.environmentId}:${member.id}:remove`}
                   icon="minus.circle"
-                  title={m(msg("Remove checkout"))}
+                  title={m(msg("Remove folder"))}
                   destructive
                   disabled={pending || !connected(member)}
                   {...removalRow(`${member.environmentId}:${member.id}`, [member])}

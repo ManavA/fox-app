@@ -426,7 +426,7 @@ export function SettingInheritance({
                         layer.effective ? "font-medium text-foreground" : "text-muted-foreground",
                       )}
                     >
-                      {layer.key === "environment" ? gt`Environment` : layer.label}
+                      {layer.key === "environment" ? gt`Computer` : layer.label}
                     </span>
                     <span
                       className={cn(
@@ -486,7 +486,7 @@ export function SettingInheritance({
                           </span>
                           <span className="text-xs text-muted-foreground">
                             {winningLayer?.key === "environment"
-                              ? gt`Environment`
+                              ? gt`Computer`
                               : winningLayer?.label}
                           </span>
                           <ChevronRightIcon
@@ -522,7 +522,7 @@ export function SettingInheritance({
                     {chain}
                     {hasMultipleEnvironments ? (
                       <p className="px-2 pt-1.5 text-xs text-muted-foreground">
-                        <T>Same on all machines</T>
+                        <T>Same on all computers</T>
                       </p>
                     ) : null}
                   </>

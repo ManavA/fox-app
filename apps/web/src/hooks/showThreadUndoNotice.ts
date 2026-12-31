@@ -80,7 +80,7 @@ const SUMMARY = {
 
 const UNDONE = {
   Settled: ({ count }: { count: number }) =>
-    msg`Undid settle of ${plural(
+    msg`Brought back ${plural(
       { count },
       {
         one: part`${{ count }} chat`,

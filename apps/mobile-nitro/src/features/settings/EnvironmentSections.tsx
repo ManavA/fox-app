@@ -142,7 +142,7 @@ export function RoutesSection(props: { readonly environmentId: EnvironmentId }) 
         pairFailure ??
         m(
           msg(
-            "Tried in this order. Add a route by pairing this environment again with a link from another network.",
+            "Tried in this order. Add a route by pairing this computer again with a link from another network.",
           ),
         )
       }
@@ -318,7 +318,7 @@ export function ServerUpdateSection(props: {
     : waiting !== undefined
       ? waitingUpdateText(waiting, locale, m)
       : props.outdated && release === null
-        ? m(msg`This app needs a newer version of ${{ product: "T3 Code" }} on this machine.`)
+        ? m(msg`This app needs a newer version of ${{ product: "T3 Code" }} on this computer.`)
         : release === null
           ? null
           : release.targetVersion === null
@@ -349,7 +349,7 @@ export function ServerUpdateSection(props: {
           updatesDenial === undefined ? status : undefined,
           notice,
           capabilities?.serverSelfUpdate === "desktop-managed"
-            ? m(msg("The desktop app on this machine closes and relaunches to update."))
+            ? m(msg("The desktop app on this computer closes and relaunches to update."))
             : undefined,
         ]}
       />
@@ -528,7 +528,7 @@ export function ProvidersSection(props: { readonly environmentId: EnvironmentId 
                   provider.unavailableReason ?? provider.message,
                   provider.versionAdvisory?.status === "behind_latest" &&
                   !provider.versionAdvisory.canUpdate
-                    ? m(msg("Update this provider on the environment's machine."))
+                    ? m(msg("Update this provider on that computer."))
                     : undefined,
                 ]}
               />

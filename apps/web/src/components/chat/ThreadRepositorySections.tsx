@@ -357,7 +357,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
         <p className="px-2.5 py-2 text-xs/5 text-muted-foreground">
           {taskFolder === null
             ? gt`Repositories appear here once this chat changes them.`
-            : gt`This chat has no repository worktrees yet.`}
+            : gt`This chat has no repository folder copies yet.`}
         </p>
       ) : null}
       {sections.visible.map(renderSection)}
@@ -388,7 +388,7 @@ export function ThreadRepositorySections(props: ThreadRepositorySectionsProps) {
             <span className={THREAD_DETAILS_PANEL_LABEL_CLASS}>
               {addingName === null
                 ? gt`Other repositories...`
-                : gt`Adding a worktree of ${{ name: addingName }}...`}
+                : gt`Adding a folder copy of ${{ name: addingName }}...`}
             </span>
           </MenuTrigger>
           <MenuPopup align="start">

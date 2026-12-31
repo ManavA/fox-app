@@ -40,25 +40,27 @@ export function AttentionBar({
   const first = items[0];
   if (first === undefined) return null;
   return (
-    <button
-      type="button"
-      data-phone-attention-bar
-      className="flex h-11 w-full shrink-0 items-center gap-2 border-b border-border bg-warning/10 px-4 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      onClick={() => onOpen(first)}
-    >
-      <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
-      <span className="shrink-0 font-medium">
-        {gt`${plural(
-          { count: items.length },
-          {
-            one: part`${{ count: items.length }} needs you`,
-            other: part`${{ count: items.length }} need you`,
-          },
-        )}`}
-      </span>
-      <span className="min-w-0 truncate text-muted-foreground" dir="auto">
-        {first.name}
-      </span>
-    </button>
+    <div className="shrink-0 bg-background">
+      <button
+        type="button"
+        data-phone-attention-bar
+        className="flex h-11 w-full items-center gap-2 border-b border-border bg-warning/10 px-4 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        onClick={() => onOpen(first)}
+      >
+        <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
+        <span className="shrink-0 font-medium">
+          {gt`${plural(
+            { count: items.length },
+            {
+              one: part`${{ count: items.length }} needs you`,
+              other: part`${{ count: items.length }} need you`,
+            },
+          )}`}
+        </span>
+        <span className="min-w-0 truncate text-muted-foreground" dir="auto">
+          {first.name}
+        </span>
+      </button>
+    </div>
   );
 }

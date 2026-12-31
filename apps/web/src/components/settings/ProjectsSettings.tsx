@@ -38,7 +38,7 @@ export function ProjectsSettings() {
               onClick={() => selectScope(selectEnvironmentAxis(value, ALL_ENVIRONMENTS_VALUE))}
             >
               <LayersIcon />
-              <T>Show all environments</T>
+              <T>Show all computers</T>
             </Button>
           ) : null}
         </div>
@@ -68,7 +68,7 @@ export function ProjectsSettings() {
             <PageEmptyState
               icon={<FolderOpenIcon />}
               title={gt`Choose a project`}
-              description={gt`Choose a project to manage its name, icon, checkouts and actions.`}
+              description={gt`Choose a project to manage its name, icon, folders and actions.`}
             >
               <Button
                 size="sm"
@@ -124,9 +124,7 @@ function ProjectList() {
               />
             }
             label={
-              members.length < group.memberProjects.length
-                ? gt`Remove checkout`
-                : gt`Remove project`
+              members.length < group.memberProjects.length ? gt`Remove folder` : gt`Remove project`
             }
           >
             <Trash2Icon />

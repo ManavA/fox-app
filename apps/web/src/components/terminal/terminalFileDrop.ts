@@ -54,7 +54,7 @@ export async function resolveTerminalFile(input: {
   }
   if (directory) throw translatableError(msg("Folders cannot be uploaded."));
   const connection = readPreparedConnection(environmentId);
-  if (!connection) throw translatableError(msg("The environment is not connected."));
+  if (!connection) throw translatableError(msg("The computer is not connected."));
   const limit = indirectUploadRoute(connection)
     ? PROVIDER_SEND_TURN_MAX_FILE_BYTES
     : PROVIDER_SEND_TURN_MAX_DIRECT_FILE_BYTES;

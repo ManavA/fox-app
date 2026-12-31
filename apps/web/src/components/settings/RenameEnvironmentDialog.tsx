@@ -41,11 +41,11 @@ function RenameEnvironmentForm({
   const canWriteSettings = useEnvironmentScope(environmentId, AuthSettingsWriteScope);
   const blocked =
     serverConfig === null
-      ? gt`Connect to this environment to rename it.`
+      ? gt`Connect to this computer to rename it.`
       : serverConfig.environment.capabilities.environmentName !== true
-        ? gt`Update Fox on this environment to rename it.`
+        ? gt`Update Fox on this computer to rename it.`
         : !canWriteSettings
-          ? gt`Your session on this environment cannot change its settings.`
+          ? gt`Your session on this computer cannot change its settings.`
           : null;
   // Follows the live name until edited, so a rename from another device is not undone here.
   const [draft, setDraft] = useState<string | null>(null);
@@ -84,7 +84,7 @@ function RenameEnvironmentForm({
     >
       <DialogHeader>
         <DialogTitle>
-          <T>Rename environment</T>
+          <T>Rename computer</T>
         </DialogTitle>
       </DialogHeader>
       <DialogPanel>
@@ -98,7 +98,7 @@ function RenameEnvironmentForm({
             onChange={(event) =>
               setDraft(event.target.value === target.label ? null : event.target.value)
             }
-            placeholder={gt`Machine name`}
+            placeholder={gt`Computer name`}
             maxLength={ENVIRONMENT_NAME_MAX_LENGTH}
             disabled={saving || blocked !== null}
             autoFocus

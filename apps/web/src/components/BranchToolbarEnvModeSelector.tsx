@@ -104,7 +104,7 @@ export const BranchToolbarEnvModeSelector = memo(function BranchToolbarEnvModeSe
         render={lockedRow}
         label={
           forceNewWorktree ? (
-            gt`Each model starts in its own worktree.`
+            gt`Each model starts in its own folder copy.`
           ) : activeWorktreePath ? (
             <bdi dir="ltr">{activeWorktreePath}</bdi>
           ) : (

@@ -107,7 +107,7 @@ export function AwayThreadsList({
     answer: gt`Needs an answer`,
     ready: gt`Ready to merge`,
     failed: gt`Failed`,
-    done: gt`Done`,
+    done: gt`New result`,
   } satisfies Record<AwayStatus, string>;
   return (
     <section

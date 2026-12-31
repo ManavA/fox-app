@@ -230,10 +230,10 @@ export function SwarmLimitSettings() {
         {...setting("remote-swarm-workers")}
         settingKeys={["acceptRemoteSwarmWorkers"]}
         mixed={mixed}
-        description={gt`Let every linked machine start group workers here. Paired computers need only their own access.`}
+        description={gt`Let every linked computer start group workers here. Paired computers need only their own access.`}
         control={
           <Switch
-            aria-label={gt`Accept workers from paired machines`}
+            aria-label={gt`Accept workers from paired computers`}
             mixed={mixed}
             checked={!mixed && settings.acceptRemoteSwarmWorkers}
             onCheckedChange={(enabled) => updateSettings({ acceptRemoteSwarmWorkers: enabled })}
@@ -246,7 +246,7 @@ export function SwarmLimitSettings() {
         setting="swarmWorkerLimit"
         max={MAX_SWARM_WORKERS}
         label={gt`Agents working at once`}
-        description={gt`How many workers of agent groups run at the same time on this machine. More tasks wait for a free place.`}
+        description={gt`How many workers of agent groups run at the same time on this computer. More tasks wait for a free place.`}
         resetLabel={gt`Reset agents working at once to default`}
       />
       <LimitRow
