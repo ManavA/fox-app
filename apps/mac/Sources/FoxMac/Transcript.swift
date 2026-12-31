@@ -1,6 +1,10 @@
 import AppKit
 import FoxKit
 
+enum TranscriptKey: UInt16 {
+  case pageUp = 116, pageDown = 121, home = 115, end = 119
+}
+
 final class Transcript: OverlayScroll {
   var thread: String?
   var openLink: ((ChatLink, Bool) -> Void)?
@@ -906,6 +910,21 @@ final class Transcript: OverlayScroll {
   func scrollToEnd() {
     openingAnchor = nil
     refresh(follow: true)
+  }
+  func scroll(_ key: TranscriptKey) {
+    flush()
+    switch key {
+    case .home: scrollToStart()
+    case .end: scrollToEnd()
+    case .pageUp, .pageDown:
+      let distance = max(0, contentSize.height - 36)
+      let bottom = max(0, sheet.frame.height - contentSize.height)
+      let top = contentView.bounds.minY + (key == .pageUp ? -distance : distance)
+      if key == .pageDown, top >= bottom { scrollToEnd(); return }
+      contentView.scroll(to: NSPoint(x: 0, y: max(0, top)))
+      reflectScrolledClipView(contentView)
+      refresh(follow: false)
+    }
   }
   func scrollToStart() {
     contentView.scroll(to: .zero)

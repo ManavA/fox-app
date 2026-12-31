@@ -177,6 +177,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var deliveryState: RowState?
   package var sending: Bool?
   package var responseCapability: String?
+  package var supportsFeedback = false
   package var failureClass: String?
   package var retryAt: Date?
   package var verificationURL: String?

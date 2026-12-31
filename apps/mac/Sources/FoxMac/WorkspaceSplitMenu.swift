@@ -405,30 +405,39 @@ extension Workspace {
     return item
   }
 
-  var workspaceSplitSurfaces: [WorkspaceSplitSurface] {
+  var workspaceSplitSurfaces: [WorkspaceSplitSurface] { splitSurfaces() }
+
+  func splitSurfaces(offered: Bool = false) -> [WorkspaceSplitSurface] {
+    let reachable = connected || offered
+    let capabilities = offered && !connected ? offeredCapabilities : workspaceCapabilities
+    func allows(_ scope: String) -> Bool {
+      offered ? offersWorkspaceOperation(scope) : allowsWorkspaceOperation(scope)
+    }
     guard tabs.active != nil else { return [] }
     let standalone = leaves.first?.terminalRef != nil
-    let canRead = contextChat != nil && allowsWorkspaceOperation("filesystem:read")
+    let canRead = contextChat != nil && allows("filesystem:read")
     return WorkspaceSplitSurface.allCases.filter { surface in
       if isWorkspaceSplitOpen(surface) { return surface != .terminal || !standalone }
       switch surface {
       case .terminal:
-        return !standalone && (primary != nil || contextChat != nil) && allowsWorkspaceOperation("terminal:operate")
+        return !standalone && (primary != nil || contextChat != nil) && allows("terminal:operate")
       case .changes, .ready: return canRead && server is any ProjectReader
       case .files: return canRead && server is any ProjectFilesReader
       case .preview:
-        return selected != nil && allowsWorkspaceOperation("preview:operate")
-          && (owner?.root.destination?.local != false || workspaceCapabilities?.serverBrowser == true)
+        return selected != nil && allows("preview:operate")
+          && (owner?.root.destination?.local != false || capabilities?.serverBrowser == true)
       case .output:
-        return connected && workspaceCommandOutput != nil
-          && (workspaceCapabilities?.commandOutputStreaming == true || !live)
-      case .plan: return connected && workspacePlan != nil
+        return reachable && workspaceCommandOutput != nil
+          && (capabilities?.commandOutputStreaming == true || !live)
+      case .plan: return reachable && workspacePlan != nil
       }
     }
   }
 
-  var workspaceQuickActions: [WorkspaceSplitSurface] {
-    let available = workspaceSplitSurfaces
+  var workspaceQuickActions: [WorkspaceSplitSurface] { quickActions() }
+
+  func quickActions(offered: Bool = false) -> [WorkspaceSplitSurface] {
+    let available = splitSurfaces(offered: offered)
     let hasPlan = available.contains(.plan) && workspacePlan != nil
     let browser = tabs.active.flatMap { browserPreviews[$0] } ?? leaves.first(where: \.isBrowser)
     let host = browser.flatMap { panes[$0] ?? parked[$0] }

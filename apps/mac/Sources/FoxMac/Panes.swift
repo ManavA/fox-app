@@ -586,7 +586,7 @@ extension Workspace {
     sidebar.providers = Dictionary(providers.map { ($0.instanceId, $0) }, uniquingKeysWith: { first, _ in first })
     sidebar.visibleChats = chats
     sidebar.projectOrder = orderedSettingsProjects.map(\.id)
-    sidebar.update(shell, current?.id)
+    sidebar.update(shell, sidebar.activeTerminalTab?() == nil ? current?.id : nil)
   }
 
   func focus(_ pane: Pane?, takingResponder: Bool = true, markRead: Bool = true) {
@@ -1012,7 +1012,7 @@ extension Workspace {
       }
       configureTerminalBehavior(view)
       if live {
-        view.connect(server.terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
+        view.connectWhenPlaced { [server] size in server.terminal(ref, size: size) }
       }
     }
     bindPane(host, to: key)

@@ -394,7 +394,7 @@ extension Workspace {
         self?.newChat(project.id)
       }
     } : []
-    let results = local + titleResults + projects + settings
+    let results = Palette.ranked(local + titleResults + projects + settings, for: phrase)
     guard connected, let remote = server as? RemoteServer, phrase.count >= 2 else {
       view.showResults(results, empty: "No matching results.")
       return
@@ -431,7 +431,8 @@ extension Workspace {
             self?.openPaletteChat(hit.threadId, archivedTitle: archivedTitle, message: hit.messageId)
           }
         }
-        view?.showResults(local + titleResults + messages + archivedResults + projects + settings,
+        view?.showResults(
+          Palette.ranked(local + titleResults + messages + archivedResults + projects + settings, for: phrase),
           empty: "No matching results.")
       } catch {
         guard !Task.isCancelled else { return }
@@ -456,7 +457,7 @@ extension Workspace {
           }
           if !shell.projects.contains(where: { $0.id == id }) { shell.projects.append(project) }
         }
-        newChat(id)
+        openAddedProject(id)
       } catch { report(error.localizedDescription) }
     }
   }

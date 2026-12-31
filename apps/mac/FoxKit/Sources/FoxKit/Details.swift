@@ -347,7 +347,19 @@ public enum NativeAgent: String, Sendable, CaseIterable {
 }
 public struct TerminalInfo: Decodable, Sendable, Equatable {
   public let threadId, terminalId, cwd, status: String
-  public private(set) var label: String
+  private var givenLabel: String
+  public var label: String {
+    guard givenLabel == terminalId else { return givenLabel }
+    if let agent { return agent.rawValue.capitalized }
+    if let shellNumber = ref.shellNumber { return "Terminal \(shellNumber)" }
+    return paneDetail.isEmpty ? "Shell" : paneDetail
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case threadId, terminalId, cwd, status, givenLabel = "label", hasRunningSubprocess, interruptedCommand
+    case worktreePath, pid, foregroundPid, programName, programStatus, notice
+  }
+
   package var paneDetail: String {
     if hasRunningSubprocess == true, let programName { return programName }
     return cwd.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? cwd
@@ -377,7 +389,7 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
     self.threadId = threadId
     self.terminalId = terminalId
     self.cwd = cwd
-    self.label = label
+    self.givenLabel = label
     self.status = status
     self.hasRunningSubprocess = hasRunningSubprocess
     self.interruptedCommand = interruptedCommand
@@ -388,7 +400,7 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
 
   package func withLabel(_ label: String) -> Self {
     var copy = self
-    copy.label = label
+    copy.givenLabel = label
     return copy
   }
 }

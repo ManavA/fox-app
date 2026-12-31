@@ -983,6 +983,10 @@ extension Workspace {
     connected && (!live || permissions.contains(scope))
   }
 
+  func offersWorkspaceOperation(_ scope: String) -> Bool {
+    !live || (connected ? permissions : offeredPermissions).contains(scope)
+  }
+
   func isTabMuted(_ pane: Pane) -> Bool {
     switch pane {
     case .chat(let chat):

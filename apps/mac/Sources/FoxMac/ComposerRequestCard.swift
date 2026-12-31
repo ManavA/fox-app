@@ -1,6 +1,18 @@
 import AppKit
 import FoxKit
 
+extension ChatMessage {
+  var offersDecline: Bool {
+    guard case .approval(_, _, let choices, nil) = detail else { return false }
+    return choices.contains { $0.decision == .decline }
+  }
+
+  var declineLabel: String {
+    guard case .approval(_, _, let choices, _) = detail else { return "Declined" }
+    return choices.first { $0.decision == .decline }?.label ?? "Declined"
+  }
+}
+
 final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   let style: Style
   private(set) var message: ChatMessage?
@@ -38,8 +50,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   }
   var questionActive: Bool { question != nil }
   var canDecline: Bool {
-    guard case .approval(_, _, let choices, nil) = message?.detail else { return false }
-    return choices.contains { $0.decision == .decline }
+    message?.offersDecline == true
   }
   var showsAnswerField: Bool { question?.allowsText == true }
   var canDismiss = true { didSet { if canDismiss != oldValue { updateButtons() } } }
@@ -333,6 +344,42 @@ extension Conversation {
     return true
   }
 
+  func declineWithDraft() {
+    guard composerRequest.enabled, let shown = composerRequest.message, let request = shown.requestID else { return }
+    let text = draft.text
+    let feedback = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if shown.supportsFeedback {
+      respond(shown, shown.declineLabel) { [weak self, server, id] in
+        try await server.send(.approve(id, requestID: request, decision: .decline, feedback: feedback))
+        if let self, draft.text == text { replaceComposerPrompt("") }
+      }
+      return
+    }
+    let rows = pendingComposerRequests.filter { draft.answers[$0.id] == nil && $0.offersDecline }
+    for row in rows {
+      draft.answers[row.id] = row.declineLabel
+      transcript.answered(row.id, row.declineLabel)
+    }
+    refresh()
+    Task {
+      do {
+        for row in rows {
+          guard let request = row.requestID else { continue }
+          try await server.send(.approve(id, requestID: request, decision: .decline))
+        }
+        guard draft.text == text else { return }
+        submit(delivery: working ? FollowUpBehavior.steer.delivery(runID: activeRunID) : nil)
+      } catch {
+        for row in rows {
+          draft.answers[row.id] = nil
+          transcript.answered(row.id, nil)
+        }
+        refresh()
+        report?(error.localizedDescription)
+      }
+    }
+  }
+
   func makeComposerRequestCard() -> ComposerRequestCard {
     let card = ComposerRequestCard(s)
     card.changed = { [weak self] in self?.needsLayout = true }
@@ -349,12 +396,7 @@ extension Conversation {
         let choice = choices.first(where: { $0.decision == decision }) else { return }
       confirmApproval(choice, in: window) { [weak self] in
         guard let self else { return }
-        let feedback = decision == .decline && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-          ? draft.text : nil
-        respond(row, choice.label) { [weak self, server, id] in
-          try await server.send(.approve(id, requestID: request, decision: decision, feedback: feedback))
-          if let self, let feedback, draft.text == feedback { replaceComposerPrompt("") }
-        }
+        respond(row, choice.label, .approve(id, requestID: request, decision: decision))
       }
     }
     card.onImplement = { [weak self] row in self?.implementComposerPlan(row) }

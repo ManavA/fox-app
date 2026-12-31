@@ -152,6 +152,33 @@ struct ModelPickerCatalog {
   }
 }
 
+struct ModelPickerSection: Identifiable {
+  let id: String
+  let title: String
+  var entries: [ModelPickerEntry]
+  var open = true
+  var disclosure = false
+  var status: String? = nil
+
+  static func keeping(_ shown: [Self], updatedBy next: [Self]) -> [Self] {
+    var known = Set(shown.flatMap(\.entries).map(\.id))
+    guard !known.isEmpty else { return next }
+    let updates = Dictionary(next.flatMap(\.entries).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    var result = shown.map { section in
+      var section = section
+      section.entries = section.entries.map { updates[$0.id] ?? $0 }
+      if let update = next.first(where: { $0.id == section.id }) {
+        section.open = update.open
+        section.status = update.status
+      }
+      return section
+    }
+    let found = next.flatMap(\.entries).filter { known.insert($0.id).inserted }
+    if !found.isEmpty { result.append(Self(id: "found", title: "More models", entries: found)) }
+    return result
+  }
+}
+
 @MainActor final class ModelPickerMultiple: ObservableObject {
   @Published var models: [FoxModel]
   let limit: Int
@@ -223,14 +250,9 @@ struct ModelPickerCatalog {
   @Environment(\.displayScale) private var displayScale
 
   private enum Trait: Hashable { case thinking, speed, more, saveDefault }
-  private struct Section: Identifiable {
-    let id: String
-    let title: String
-    let entries: [ModelPickerEntry]
-    var open = true
-    var disclosure = false
-    var status: String? = nil
-  }
+  private typealias Section = ModelPickerSection
+  @State private var held: (view: String, sections: [ModelPickerSection])?
+  private var viewKey: String { searching ? "search:" + query : "list:" + (provider?.instanceId ?? "") }
 
   private var catalog: [Provider] {
     baseCatalog.map { available in
@@ -281,6 +303,11 @@ struct ModelPickerCatalog {
   }
 
   private var sections: [Section] {
+    guard let held, held.view == viewKey else { return currentSections }
+    return Section.keeping(held.sections, updatedBy: currentSections)
+  }
+
+  private var currentSections: [Section] {
     if searching {
       let matches = data.matching(query)
       return catalog.compactMap { agent in
@@ -369,6 +396,8 @@ struct ModelPickerCatalog {
     .shadow(color: .black.opacity(style.dark ? 0.3 : 0.18), radius: 10, y: 4)
     .onExitCommand(perform: close)
     .onAppear {
+      providerID = provider?.instanceId
+      held = (viewKey, currentSections)
       if initiallyFocusThinking { traitFocus = traitOrder.first }
     }
     .task {
@@ -393,6 +422,7 @@ struct ModelPickerCatalog {
       scanning = false
     }
     .onChange(of: query) { _, _ in cursor = nil }
+    .onChange(of: viewKey) { _, _ in held = (viewKey, currentSections) }
   }
 
   private var header: some View {
@@ -401,6 +431,10 @@ struct ModelPickerCatalog {
         Image(systemName: "magnifyingglass").foregroundStyle(muted).accessibilityHidden(true)
         ModelPickerSearch(text: $query, focus: initiallyFocusThinking && searchFocus == 0 && !traitOrder.isEmpty ? nil : searchFocus,
           font: style.font(0), command: searchCommand, shortcut: searchShortcut)
+        if scanning {
+          ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+            .help("Checking for workspace models").accessibilityLabel("Checking for workspace models")
+        }
         if !query.isEmpty {
           Button {
             query = ""
@@ -472,7 +506,6 @@ struct ModelPickerCatalog {
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           if !online { statusRow("Offline. Showing the last available catalog.") }
-          else if scanning { statusRow("Checking for workspace models…") }
           if sections.isEmpty {
             statusRow(searching ? "No matching models" : "No models available")
           }

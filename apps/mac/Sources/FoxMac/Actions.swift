@@ -27,12 +27,13 @@ extension NSView {
 extension Workspace {
   func dispatch(_ command: FoxCommand, then: (() -> Void)? = nil) {
     guard connected else { return }
-    report("")
+    let chat = noticeChat
+    report("", in: chat)
     Task {
       do {
         try await server.send(command)
         then?()
-      } catch { report(error.localizedDescription) }
+      } catch { report(error.localizedDescription, in: chat) }
     }
   }
   func addProject() {
@@ -85,7 +86,7 @@ extension Workspace {
           }
           let id = UUID().uuidString
           dispatch(.newProject(id: id, title: folder.name, path: folder.fullPath)) {
-            self.newChat(id)
+            self.openAddedProject(id)
           }
         } catch { report(error.localizedDescription) }
       }
@@ -148,7 +149,7 @@ extension Workspace {
               }
               let id = UUID().uuidString
               dispatch(.newProject(id: id, title: target.name, path: target.path, createRoot: target.creates)) {
-                [weak self] in self?.newChat(id)
+                [weak self] in self?.openAddedProject(id)
               }
             })
           }

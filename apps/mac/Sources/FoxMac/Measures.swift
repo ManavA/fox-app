@@ -23,8 +23,6 @@ import AppKit
   static let sidebarBrandHeight: CGFloat = 40
   static let sidebarBrandMinimumWidth: CGFloat = 180
   static let sidebarCountWidth: CGFloat = 24
-  static let toolbarWarningInset: CGFloat = 10
-  static let toolbarWarningHeight: CGFloat = 22
   static let toolbarProjectMaximum: CGFloat = 180
   static let toolbarProjectInset: CGFloat = 14
   static let toolbarChangesInset: CGFloat = 22

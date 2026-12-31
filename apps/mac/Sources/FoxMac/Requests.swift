@@ -304,7 +304,10 @@ extension Conversation {
     transcript.answered(key, label)
     refresh()
     Task {
-      do { try await operation() } catch {
+      do {
+        try await operation()
+        report?("")
+      } catch {
         draft.answers[key] = nil
         transcript.answered(key, nil)
         refresh()

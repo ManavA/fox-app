@@ -683,17 +683,10 @@ extension Conversation {
     }
     #if !FOX_STORE
       guard let remote = server as? RemoteServer else { return }
-      let apply = {
-        self.changeChat {
-          try await remote.configureChat(self.id, permissions: mode)
-          self.existingCheckout = try await remote.composerCheckout(self.id)
-          self.refresh()
-        }
-      }
-      if index == 0 { apply() }
-      else {
-        confirmChat("Change permissions to \(NewChatChoices.permissionNames[index].lowercased())?",
-          "This sets permissions for agent work in this chat.", action: "Change Permissions", apply)
+      changeChat {
+        try await remote.configureChat(self.id, permissions: mode)
+        self.existingCheckout = try await remote.composerCheckout(self.id)
+        self.refresh()
       }
     #endif
   }
