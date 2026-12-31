@@ -961,7 +961,8 @@ export class GhosttyTerminalSurface {
     input.wrap = "off";
     input.style.cssText =
       "position:absolute;left:4px;top:4px;width:1px;height:1px;opacity:0;padding:0;border:0;resize:none;pointer-events:none;" +
-      "field-sizing:content;overflow:hidden;outline:none;";
+      // The canvas draws the cursor; the unseen caret here would still redraw the page as it blinks.
+      "field-sizing:content;overflow:hidden;outline:none;caret-animation:manual;";
 
     const scrollbar = document.createElement("div");
     scrollbar.className =
