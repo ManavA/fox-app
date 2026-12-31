@@ -2,7 +2,7 @@
   "95ef14a49eac3b5d": "¿Quieres que la actividad continúe después de salir?",
   "6a6826623eeda0bb": "Ver actividad en ejecución",
   "786bd779a6a629ec": "Fox no pudo iniciarse",
-  "eb7a98801da6a8d7": "Este directorio de T3 no está disponible",
+  "aa40c247d1de3359": "Esta carpeta de datos de Fox no está disponible",
   "a296e790f9a214aa": ["¿Cambiar a ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Al cambiar, se cerrará ", ["runningApp"], ". Los comandos de los terminales locales se detendrán y los agentes en ejecución podrían interrumpirse."],
   "ca6445ddae9080f7": ["Cambiar a ", ["requestedApp"]],
@@ -67,16 +67,16 @@
   "ac2e2fa60718fa13": "Abre Fox de nuevo para continuar con ellos.",
   "f9c428d926118b34": "Fox no pudo detener su servicio en segundo plano",
   "6493dde8cb0d4bd3": "Es posible que los agentes y las terminales sigan en ejecución. Abre Fox y vuelve a salir para reintentarlo.",
-  "4eed6ca63b2b66c2": "Otro servidor de Fox, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o elimina el servicio: ejecuta `fox-app service uninstall` y pasa `--base-dir` con el directorio T3 del servicio. Después vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución.",
+  "2e040e883d65855a": "Otro servidor de Fox, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o elimina el servicio: ejecuta `fox-app service uninstall` y pasa `--base-dir` con la carpeta de datos del servicio. Después vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución.",
   "458aa3c915e83ec0": [
     "Otro servidor de Fox, como el servicio en segundo plano, está usando este directorio de datos, o hay configurado un servicio en segundo plano antiguo para él. Detén ese servidor o elimina el servicio con `fox-app service uninstall ",
     ["flag"],
     "`. Después vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
   ],
-  "6a64649936565fad": ["El servicio en segundo plano de Fox está usando este directorio de T3 (PID ", ["pid"], ", puerto ", ["port"], ", versión ", ["version"], "). Detenlo con `", ["command"], "` y vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
-  "c597c4e9191d57bb": ["El servicio en segundo plano de Fox está usando este directorio de T3 (PID ", ["pid"], ", puerto ", ["port"], "). Detenlo con `", ["command"], "` y vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
-  "cd55cb4ce226d310": [
-    "Otro servidor de Fox (por ejemplo, `fox-app serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
+  "9673fa4973b3a3fe": ["El servicio en segundo plano de Fox está usando esta carpeta de datos de Fox (PID ", ["pid"], ", puerto ", ["port"], ", versión ", ["version"], "). Detenlo con `", ["command"], "` y vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
+  "0c311a922052fd61": ["El servicio en segundo plano de Fox está usando esta carpeta de datos de Fox (PID ", ["pid"], ", puerto ", ["port"], "). Detenlo con `", ["command"], "` y vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."],
+  "d2e9e8aa3038d6bc": [
+    "Otro servidor de Fox (por ejemplo, `fox-app serve` o uno iniciado por SSH) está usando esta carpeta de datos de Fox (PID ",
     ["pid"],
     ", puerto ",
     ["port"],
@@ -84,8 +84,8 @@
     ["version"],
     "). Si lo inició por SSH una app de Fox en otra máquina, esa app lo reinicia: quita o desconecta allí ese entorno SSH, o cierra esa app. Después detén el servidor y vuelve a abrir Fox. También puedes definir otro T3CODE_HOME y emparejarte con el servidor en ejecución."
   ],
-  "d595fd069aaf760d": [
-    "Otro servidor de Fox (por ejemplo, `fox-app serve` o uno iniciado por SSH) está usando este directorio de T3 (PID ",
+  "95a0228ae6171091": [
+    "Otro servidor de Fox (por ejemplo, `fox-app serve` o uno iniciado por SSH) está usando esta carpeta de datos de Fox (PID ",
     ["pid"],
     ", puerto ",
     ["port"],

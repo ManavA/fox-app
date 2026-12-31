@@ -2,7 +2,7 @@
   "95ef14a49eac3b5d": "Vill du låta uppgifterna fortsätta när du avslutar?",
   "6a6826623eeda0bb": "Visa pågående uppgifter",
   "786bd779a6a629ec": "Fox kunde inte starta",
-  "eb7a98801da6a8d7": "Den här T3-hemkatalogen är inte tillgänglig",
+  "aa40c247d1de3359": "Den här Fox-datamappen är inte tillgänglig",
   "a296e790f9a214aa": ["Byt till ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Vid bytet stängs ", ["runningApp"], ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas."],
   "ca6445ddae9080f7": ["Byt till ", ["requestedApp"]],
@@ -67,16 +67,16 @@
   "ac2e2fa60718fa13": "Öppna Fox igen för att fortsätta med dem.",
   "f9c428d926118b34": "Fox kunde inte stoppa sin bakgrundstjänst",
   "6493dde8cb0d4bd3": "Agenter och terminaler kan fortfarande köras. Öppna Fox och avsluta igen för att försöka på nytt.",
-  "4eed6ca63b2b66c2": "En annan Fox-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller ta bort tjänsten: kör `fox-app service uninstall` och ange `--base-dir` med tjänstens T3-hem. Öppna sedan Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
+  "2e040e883d65855a": "En annan Fox-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller ta bort tjänsten: kör `fox-app service uninstall` och ange `--base-dir` med tjänstens datamapp. Öppna sedan Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
   "458aa3c915e83ec0": [
     "En annan Fox-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller ta bort tjänsten med `fox-app service uninstall ",
     ["flag"],
     "`. Öppna sedan Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "6a64649936565fad": ["Foxs bakgrundstjänst använder den här T3-hemkatalogen (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stoppa den med `", ["command"], "` och öppna Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
-  "c597c4e9191d57bb": ["Foxs bakgrundstjänst använder den här T3-hemkatalogen (PID ", ["pid"], ", port ", ["port"], "). Stoppa den med `", ["command"], "` och öppna Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
-  "cd55cb4ce226d310": [
-    "En annan Fox-server (till exempel `fox-app serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
+  "9673fa4973b3a3fe": ["Foxs bakgrundstjänst använder den här Fox-datamappen (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stoppa den med `", ["command"], "` och öppna Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
+  "0c311a922052fd61": ["Foxs bakgrundstjänst använder den här Fox-datamappen (PID ", ["pid"], ", port ", ["port"], "). Stoppa den med `", ["command"], "` och öppna Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
+  "d2e9e8aa3038d6bc": [
+    "En annan Fox-server (till exempel `fox-app serve` eller en som startats över SSH) använder den här Fox-datamappen (PID ",
     ["pid"],
     ", port ",
     ["port"],
@@ -84,8 +84,8 @@
     ["version"],
     "). Om en Fox-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna Fox igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "d595fd069aaf760d": [
-    "En annan Fox-server (till exempel `fox-app serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
+  "95a0228ae6171091": [
+    "En annan Fox-server (till exempel `fox-app serve` eller en som startats över SSH) använder den här Fox-datamappen (PID ",
     ["pid"],
     ", port ",
     ["port"],

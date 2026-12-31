@@ -2,7 +2,7 @@
   "95ef14a49eac3b5d": "Manter as tarefas em execução depois de sair?",
   "6a6826623eeda0bb": "Ver tarefas em execução",
   "786bd779a6a629ec": "O Fox não conseguiu iniciar",
-  "eb7a98801da6a8d7": "Este T3 home não está disponível",
+  "aa40c247d1de3359": "Esta pasta de dados do Fox não está disponível",
   "a296e790f9a214aa": ["Mudar para ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Ao mudar, ", ["runningApp"], " será fechado. Os comandos nos terminais locais vão parar, e os agentes em execução podem ser interrompidos."],
   "ca6445ddae9080f7": ["Mudar para ", ["requestedApp"]],
@@ -67,16 +67,16 @@
   "ac2e2fa60718fa13": "Abra o Fox novamente para continuar com eles.",
   "f9c428d926118b34": "O Fox não conseguiu parar o serviço em segundo plano",
   "6493dde8cb0d4bd3": "Os agentes e terminais ainda podem estar em execução. Abra o Fox e saia de novo para tentar outra vez.",
-  "4eed6ca63b2b66c2": "Outro servidor do Fox, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou remova o serviço: execute `fox-app service uninstall` e passe `--base-dir` com o diretório T3 do serviço. Depois, reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
+  "2e040e883d65855a": "Outro servidor do Fox, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou remova o serviço: execute `fox-app service uninstall` e passe `--base-dir` com a pasta de dados do serviço. Depois, reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução.",
   "458aa3c915e83ec0": [
     "Outro servidor do Fox, como o serviço em segundo plano, está usando este diretório de dados, ou um serviço em segundo plano mais antigo está configurado para ele. Pare esse servidor ou remova o serviço com `fox-app service uninstall ",
     ["flag"],
     "`. Depois, reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "6a64649936565fad": ["O serviço em segundo plano do Fox está usando este T3 home (PID ", ["pid"], ", porta ", ["port"], ", versão ", ["version"], "). Pare-o com `", ["command"], "` e reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."],
-  "c597c4e9191d57bb": ["O serviço em segundo plano do Fox está usando este T3 home (PID ", ["pid"], ", porta ", ["port"], "). Pare-o com `", ["command"], "` e reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."],
-  "cd55cb4ce226d310": [
-    "Outro servidor do Fox (por exemplo, `fox-app serve` ou um iniciado por SSH) está usando este T3 home (PID ",
+  "9673fa4973b3a3fe": ["O serviço em segundo plano do Fox está usando esta pasta de dados do Fox (PID ", ["pid"], ", porta ", ["port"], ", versão ", ["version"], "). Pare-o com `", ["command"], "` e reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."],
+  "0c311a922052fd61": ["O serviço em segundo plano do Fox está usando esta pasta de dados do Fox (PID ", ["pid"], ", porta ", ["port"], "). Pare-o com `", ["command"], "` e reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."],
+  "d2e9e8aa3038d6bc": [
+    "Outro servidor do Fox (por exemplo, `fox-app serve` ou um iniciado por SSH) está usando esta pasta de dados do Fox (PID ",
     ["pid"],
     ", porta ",
     ["port"],
@@ -84,8 +84,8 @@
     ["version"],
     "). Se um app do Fox em outra máquina o iniciou por SSH, esse app o reinicia: remova ou desconecte esse ambiente SSH lá ou feche esse app. Depois, pare o servidor e reabra o Fox. Você também pode definir um T3CODE_HOME separado e parear com o servidor em execução."
   ],
-  "d595fd069aaf760d": [
-    "Outro servidor do Fox (por exemplo, `fox-app serve` ou um iniciado por SSH) está usando este T3 home (PID ",
+  "95a0228ae6171091": [
+    "Outro servidor do Fox (por exemplo, `fox-app serve` ou um iniciado por SSH) está usando esta pasta de dados do Fox (PID ",
     ["pid"],
     ", porta ",
     ["port"],
