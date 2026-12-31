@@ -57,6 +57,8 @@ final class ChangesInlineDiff: Surface {
   var patchErrors = [String: String]()
   var rawPatch = ""
   var showTests: (() -> Void)?
+  var discard: ((String) -> Void)?
+  var canDiscard: (() -> Bool)?
 
   var context = [String: [Int: String]]()
   var contextErrors = [String: String]()
@@ -689,7 +691,7 @@ final class ChangesInlineDiff: Surface {
       ? "plus.square" : head.contains("deleted file mode") ? "minus.square"
       : head.contains("rename from ") ? "arrow.right.square" : "dot.square"
     let look = DiffFileHeader.Look(open: !collapsed.contains(file.path), picking: picking && pickable.contains(file.path),
-      taken: !excluded.contains(file.path), added: file.added, removed: file.removed, marker: marker)
+      taken: !excluded.contains(file.path), discards: canDiscard?() ?? false, added: file.added, removed: file.removed, marker: marker)
     let known = headers[file.path]
     let view = known?.look == look ? known! : DiffFileHeader(file, look, style: style, owner: self)
     if view !== known { known?.removeFromSuperview() }

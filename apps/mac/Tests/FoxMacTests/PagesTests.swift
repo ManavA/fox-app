@@ -32,6 +32,7 @@ actor SamplePages: PagesHost {
     case "pullRequests.activity": Self.activity()
     case "pullRequests.diff": ["patch": Self.patch(lines), "truncated": false, "nextCursor": NSNull()]
     case "pullRequests.filesViewed": ["files": [["path": "docs/old.md", "state": "viewed"]], "truncated": false]
+    case "pullRequests.checkLog": ["log": (1...60).map { "line \($0)" }.joined(separator: "\n"), "detail": NSNull()]
     case "pullRequests.linkedThreads", "issues.linkedThreads": ["threads": [Any]()]
     case "pullRequests.reviewGuide": ["guide": guide ? Self.guide() as Any : NSNull(), "run": NSNull(), "currentHeadSha": "aaaaaaaa1111"]
     case "issues.list": Self.issues(issues)
@@ -422,6 +423,20 @@ actor SamplePages: PagesHost {
     #expect(!view.reviewCard.isHidden && view.reviewCard.frame.width == 320 && view.reviewCard.frame.maxX <= view.bounds.width)
     view.cancelOperation(nil)
     #expect(view.reviewCard.isHidden)
+  }
+
+  @Test func aFailedCheckOpensTheEndOfItsLog() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    let view = try await open(stage)
+    let check = try JSONDecoder().decode(PullRequestCheck.self, from: Data(#"{"name":"unit","status":"failure"}"#.utf8))
+    view.toggleLog(check)
+    #expect(view.state.logs.keys.contains("unit"))
+    try await settle { view.state.logs["unit"].flatMap { $0 } != nil }
+    let log = try #require(view.state.logs["unit"].flatMap { $0 })
+    #expect(log.hasPrefix("line 21") && log.hasSuffix("line 60"))
+    #expect(await stage.host.calls("pullRequests.checkLog").first?["check"] == .string("unit"))
+    view.toggleLog(check)
+    #expect(view.state.logs.isEmpty)
   }
 
   @Test func aReviewCarriesItsLineComments() async throws {

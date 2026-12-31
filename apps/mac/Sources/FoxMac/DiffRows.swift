@@ -345,7 +345,7 @@ final class DiffCommentButton: ActionButton {
 /// The line with the name of a file, its counts and, while a commit is written, the box that takes it in.
 final class DiffFileHeader: Surface {
   struct Look: Equatable {
-    let open, picking, taken: Bool
+    let open, picking, taken, discards: Bool
     let added, removed: Int
     let marker: String
   }
@@ -414,8 +414,15 @@ final class DiffFileHeader: Surface {
         copy?.contentTintColor = style.muted
       }
     }
-    name.menu = NSMenu()
-    name.menu?.chatAction("Copy file path") { [weak copy] in copy?.run?() }
+    let actions = NSMenu()
+    actions.chatAction("Copy file path") { [weak copy] in copy?.run?() }
+    if look.discards {
+      actions.addItem(.separator())
+      actions.chatAction(NativeStrings.text("Discard changes to %@")
+        .replacingOccurrences(of: "%@", with: (path as NSString).lastPathComponent)) { [weak owner] in owner?.discard?(path) }
+    }
+    menu = actions
+    name.menu = actions
   }
 
   required init?(coder: NSCoder) { fatalError() }

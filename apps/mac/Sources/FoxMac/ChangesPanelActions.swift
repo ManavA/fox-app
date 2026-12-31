@@ -38,6 +38,11 @@ extension Inspector {
       else { return }
       workspace.inspectFiles(path: path)
     }
+    inlineDiff.discard = { [weak self] in self?.discard($0) }
+    inlineDiff.canDiscard = { [weak self] in
+      guard let self else { return false }
+      return changesScope == .uncommitted && canLand && remote is any GitLander
+    }
     inlineDiff.loadContext = { [weak self] in self?.loadChangesContext($0) }
     inlineDiff.showTests = { [weak self] in
       self?.workspace?.tabs.changesDiffOptions.hideTests = false

@@ -177,6 +177,20 @@ import Testing
       print("LIVE pull:", try await press(lead))
       #expect(try read(project, "map.txt") == "two\n")
 
+      try write(project, "map.txt", "unwanted\n")
+      await again(lead)
+      lead.discard("map.txt")
+      try await until("discard ends") { self.done(lead) != nil || lead.bar.failure != nil }
+      print("LIVE discard:", done(lead) ?? lead.bar.failure?.full ?? "")
+      #expect(try read(project, "map.txt") == "two\n")
+      guard case .done(_, _, let bringBack?) = lead.bar.show else { throw Failed(description: "No undo") }
+      bringBack()
+      try await until("the undo starts") { lead.landingState.task != nil }
+      try await until("the undo ends") { lead.landingState.task == nil }
+      print("LIVE discard undo:", done(lead) ?? lead.bar.failure?.full ?? "")
+      #expect(try read(project, "map.txt") == "unwanted\n")
+      try git(project, "checkout", "--", "map.txt")
+
       let side = try await open("copy")
       try write(copy, "color.txt", "green\n")
       await again(side)

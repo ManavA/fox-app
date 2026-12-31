@@ -32,6 +32,8 @@ struct ReviewDraftComment: Equatable {
   var verdict = "comment"
   var bots = true, resolved = false, newest = true, shown = 10
   var checksOpen: Bool?
+  /// Opened logs by the name of the check. Nil while one loads.
+  var logs = [String: String?]()
   var editing: String?
   var method: String?
   var reviewHead: String?
@@ -646,13 +648,43 @@ final class PullRequestView: PageDetail {
         let tint = check.failed ? s.red : check.status == "success" ? s.green : ["pending", "action-required"].contains(check.status) ? s.amber : s.muted
         let mark = NSImageView(image: s.symbol(check.failed ? "xmark.circle.fill" : check.status == "success" ? "checkmark.circle.fill" : "circle.dashed", size: 12) ?? NSImage())
         mark.contentTintColor = tint
-        var row: [NSView] = [mark, s.label(check.name, -1, s.text), s.label(check.description ?? check.word, -2, s.muted)]
+        var row: [NSView] = [mark, check.failed
+          ? PageControl(s, check.name, look: .quiet) { [weak self] in self?.toggleLog(check) } : s.label(check.name, -1, s.text),
+          s.label(check.description ?? check.word, -2, s.muted)]
         if let url = check.url { row.append(PageControl.icon(s, "Open \(check.name)", "arrow.up.right") { openWeb(url) }) }
         if check.failed { row.append(PageControl(s, "Fix", look: .quiet) { [weak self] in self?.work(PullRequestHandoff.fix(detail, check: check), worktree: true) }) }
         column.add(PageFlow(row, gap: 8), gap: 4)
+        if let log = state.logs[check.name] {
+          if let log {
+            let card = PageColumn()
+            card.inset = 12
+            card.padding = 8
+            card.paint(s.panel, s.corner(Measures.controlRadius))
+            card.add(PageNote.make(log, s.font(-3, mono: true), s.text, selectable: true))
+            column.add(card, gap: 4)
+          } else { column.add(text("Loading log…", -2, s.muted), gap: 4) }
+        }
       }
     }
     buildComments(detail)
+  }
+
+  func toggleLog(_ check: PullRequestCheck) {
+    let name = check.name
+    if state.logs.removeValue(forKey: name) != nil { return rebuild() }
+    state.logs.updateValue(nil, forKey: name)
+    rebuild()
+    Task { [weak self, host, ref] in
+      let words: String
+      do {
+        let answer: PullRequestCheckLog = try await host.page("pullRequests.checkLog", ref.merging(["check": .string(name)]) { $1 })
+        let lines = (answer.log ?? "").trimmingCharacters(in: .newlines).components(separatedBy: "\n").suffix(40).joined(separator: "\n")
+        words = lines.isEmpty ? answer.detail ?? NativeStrings.text("This check has no log.") : lines
+      } catch { words = error.localizedDescription }
+      guard let self, state.logs.keys.contains(name) else { return }
+      state.logs.updateValue(words, forKey: name)
+      rebuild()
+    }
   }
 
   private func buildComments(_ detail: PullRequestDetail) {
@@ -1030,7 +1062,7 @@ final class PullRequestView: PageDetail {
     guard !state.patches.isEmpty else { return }
     let view = diff ?? ChangesInlineDiff(s)
     if diff == nil {
-      addSubview(view)
+      addSubview(view, positioned: .below, relativeTo: codeBar)
       diff = view
     }
     view.setPatch(state.patches.joined(separator: "\n"))

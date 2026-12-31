@@ -1465,6 +1465,78 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Inget ändrades. Båda sidor redigerade:"}},
       "zh": {"stringUnit": {"state": "translated", "value": "未做任何更改。双方都编辑了："}}
     } },
+    "Discard changes to %@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Änderungen an %@ verwerfen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Descartar cambios en %@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Abandonner les modifications de %@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ の変更を破棄"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 변경 사항 취소"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Odrzuć zmiany w %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Descartar alterações em %@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Отменить изменения в %@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kasta ändringar i %@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "放弃对 %@ 的更改"}}
+    } },
+    "Discarding %@…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%@ wird verworfen…"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Descartando %@…"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Abandon de %@…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ を破棄中…"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 취소 중…"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Odrzucanie %@…"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Descartando %@…"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Отмена %@…"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kastar %@…"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在放弃 %@…"}}
+    } },
+    "Discarded %@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%@ verworfen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "%@ descartado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "%@ abandonné"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ を破棄しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 취소됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Odrzucono %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "%@ descartado"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Изменения отменены: %@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "%@ kastades"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "已放弃 %@"}}
+    } },
+    "%@ is back": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%@ ist wieder da"}},
+      "es": {"stringUnit": {"state": "translated", "value": "%@ se ha recuperado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "%@ est de retour"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ を戻しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 복원됨"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Przywrócono %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "%@ foi restaurado"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "%@ восстановлен"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "%@ är tillbaka"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "已恢复 %@"}}
+    } },
+    "Loading log…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Protokoll wird geladen…"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Cargando registro…"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Chargement du journal…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ログを読み込み中…"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "로그를 불러오는 중…"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Wczytywanie dziennika…"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Carregando log…"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Загрузка журнала…"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Läser in logg…"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在加载日志…"}}
+    } },
+    "This check has no log.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diese Prüfung hat kein Protokoll."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Esta comprobación no tiene registro."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Cette vérification n'a pas de journal."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このチェックにはログがありません。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 검사에는 로그가 없습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ten test nie ma dziennika."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Esta verificação não tem log."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "У этой проверки нет журнала."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kontrollen har ingen logg."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "此检查没有日志。"}}
+    } },
     "Also include skills in the / command menu. Skills always appear when you type $.": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "在 / 命令菜单中也显示技能。输入 $ 时始终会显示技能。"}},
       "ja": {"stringUnit": {"state": "translated", "value": "/ コマンドメニューにもスキルを表示します。$ を入力したときは常にスキルが表示されます。"}},

@@ -140,7 +140,18 @@ extension Inspector {
           let checkpoints = try await remote.reviewCheckpoints(chat: chat)
           guard revision == token, !Task.isCancelled else { return }
           reviewTurns = checkpoints
-          guard let turn = checkpoints.first(where: { $0.appRunOrdinal == selectedTurn })?.appRunOrdinal ?? checkpoints.first?.appRunOrdinal else {
+          if scope == .turn, let run = wantedRun {
+            wantedRun = nil
+            guard let ordinal = checkpoints.first(where: { $0.runId == run })?.appRunOrdinal else {
+              let path = selectedPath
+              setScope(.uncommitted)
+              selectedPath = path
+              return
+            }
+            self.selectedTurn = ordinal
+            saveChangesSelection()
+          }
+          guard let turn = checkpoints.first(where: { $0.appRunOrdinal == self.selectedTurn })?.appRunOrdinal ?? checkpoints.first?.appRunOrdinal else {
             status.stringValue = "No completed turns yet."
             return
           }

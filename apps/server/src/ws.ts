@@ -355,6 +355,7 @@ import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as GitCopyBack from "./git/GitCopyBack.ts";
+import * as GitDiscard from "./git/GitDiscard.ts";
 import * as GitIndex from "./git/GitIndex.ts";
 import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
@@ -5034,6 +5035,16 @@ const layerWsRpc = (
             withPullRequestViewer(input, pullRequests.diffFileContents(input)),
           [WS_METHODS.pullRequestsFilesViewed]: (input) =>
             withPullRequestViewer(input, pullRequests.filesViewed(input)),
+          [WS_METHODS.pullRequestsCheckLog]: (input) =>
+            withPullRequestViewer(
+              input,
+              pullRequests.checkLogs({ ...input, tailLines: 40 }).pipe(
+                Effect.map(([first]) => ({
+                  log: first?.log ?? null,
+                  detail: first?.detail ?? null,
+                })),
+              ),
+            ),
           [WS_METHODS.pullRequestsChangeBreakdown]: (input) =>
             withPullRequestViewer(input, pullRequests.changeBreakdown(input)),
           [WS_METHODS.pullRequestsSetFilesViewed]: (input) =>
@@ -5546,6 +5557,16 @@ const layerWsRpc = (
           [WS_METHODS.gitUndoAddToProject]: (input) =>
             captureBeforeCheckout(currentSession, "GitCopyBack.undo", input).pipe(
               Effect.flatMap((beforeCheckout) => GitCopyBack.undo(input, beforeCheckout)),
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
+          [WS_METHODS.gitDiscard]: (input) =>
+            captureBeforeCheckout(currentSession, "GitDiscard.discard", input).pipe(
+              Effect.flatMap((beforeCheckout) => GitDiscard.discard(input, beforeCheckout)),
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
+          [WS_METHODS.gitUndoDiscard]: (input) =>
+            captureBeforeCheckout(currentSession, "GitDiscard.undo", input).pipe(
+              Effect.flatMap((beforeCheckout) => GitDiscard.undo(input, beforeCheckout)),
               Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
             ),
           [WS_METHODS.gitRunStackedAction]: (input) =>

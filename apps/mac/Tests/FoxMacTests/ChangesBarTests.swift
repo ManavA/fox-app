@@ -17,6 +17,10 @@ import Testing
   var copyFolder: String?
   var added: Result<GitAdded, Error>?
   var taken = 0
+  var thrown = [[String]]()
+  var broughtBack = 0
+  var turns = [ReviewCheckpoint]()
+  var turnPatches = [Int: ReviewTurnPatch]()
 
   init(_ patches: [String: String]) { self.patches = patches }
 
@@ -70,9 +74,15 @@ import Testing
     return patches[file.path] ?? ""
   }
   func reviewFileContents(cwd: String, source: ReviewPatchSource, oldPath: String, newPath: String, changeType: String) async throws -> String { "" }
-  func reviewCheckpoints(chat: String) async throws -> [ReviewCheckpoint] { [] }
+  func discard(_ paths: [String], cwd: String, branch: String) async throws -> GitDiscarded {
+    thrown.append(paths)
+    return GitDiscarded(files: paths.map { .init(path: $0, index: nil, work: nil) })
+  }
+  func undoDiscard(_ discarded: GitDiscarded, cwd: String, branch: String) async throws { broughtBack += discarded.files.count }
+  func reviewCheckpoints(chat: String) async throws -> [ReviewCheckpoint] { turns }
   func reviewTurnPatch(chat: String, turn: Int, wholeChat: Bool, ignoreWhitespace: Bool) async throws -> ReviewTurnPatch {
-    throw FoxClientError.disconnected
+    guard let patch = turnPatches[turn] else { throw FoxClientError.disconnected }
+    return patch
   }
 
   nonisolated func land(_ action: SourceGitAction) -> AsyncThrowingStream<GitEvent, Error> {
@@ -294,6 +304,43 @@ import Testing
     try await Self.settle { panel.landingState.task == nil }
     undo?()
     try await Self.settle { server.taken == 1 }
+  }
+
+  @Test func oneFileIsDiscardedAndComesBack() async throws {
+    let server = LandingServer(Self.samples)
+    let (app, panel) = try await Self.open(server)
+    defer { app.main.close() }
+    #expect(panel.inlineDiff.canDiscard?() == true)
+    panel.bar.message = "Name the legend"
+    panel.inlineDiff.excluded = ["src/map.ts"]
+    panel.inlineDiff.discard?("src/map.ts")
+    await panel.landingState.task?.value
+    #expect(server.thrown == [["src/map.ts"]])
+    guard case .done(let words, _, let undo?) = panel.bar.show else { Issue.record("no undo"); return }
+    #expect(words == "Discarded map.ts" && panel.bar.message == "Name the legend" && panel.inlineDiff.excluded == ["src/map.ts"])
+    undo()
+    await panel.landingState.task?.value
+    #expect(server.broughtBack == 1)
+    panel.setScope(.branch)
+    #expect(panel.inlineDiff.canDiscard?() == false)
+  }
+
+  @Test func aStepOpensItsOwnTurn() async throws {
+    let server = LandingServer(Self.samples)
+    let (app, panel) = try await Self.open(server)
+    defer { app.main.close() }
+    func turn(_ n: Int) -> ReviewCheckpoint { .init(appRunOrdinal: n, status: "completed", runId: "run-\(n)") }
+    server.turns = [turn(5), turn(4)]
+    server.turnPatches = [4: .init(diff: "diff --git a/src/map.ts b/src/map.ts\n--- a/src/map.ts\n+++ b/src/map.ts\n@@ -1 +1 @@\n-one\n+four\n", repositories: nil)]
+    app.workspace.inspectChanges(run: "run-4", path: "src/map.ts")
+    await panel.forceLoadScope?.value
+    await panel.previewTask?.value
+    #expect(panel.changesScope == .turn && panel.selectedTurn == 4 && panel.scopeTitle == "Turn 4")
+    #expect(panel.inlineDiff.files.map(\.path) == ["src/map.ts"])
+    app.workspace.inspectChanges(run: "run-9", path: "src/map.ts")
+    await panel.forceLoadScope?.value
+    await panel.previewTask?.value
+    #expect(panel.changesScope == .uncommitted && panel.selectedPath == "src/map.ts")
   }
 
   @Test func theFieldIsNeverCrushed() {

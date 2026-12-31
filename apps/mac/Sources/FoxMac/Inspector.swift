@@ -63,6 +63,17 @@ extension Workspace {
     settings.change { $0.diffLayout = layout }
   }
 
+  /// Opens the changes of the turn that made them, with the file at the top.
+  func inspectChanges(run: String, path: String) {
+    guard let panel = inspector("Changes") else { return }
+    panel.showingChanges = true
+    panel.wantedRun = run
+    panel.selectedTurn = nil
+    panel.turnRepository = nil
+    panel.setScope(.turn)
+    panel.selectedPath = path
+  }
+
   func inspectChanges(repository: String? = nil) {
     guard let panel = inspector("Changes") else { return }
     panel.showingChanges = true
@@ -156,6 +167,8 @@ final class Inspector: Surface {
   var selectedCommit: String?
   var selectedCommitTitle: String?
   var selectedTurn: Int?
+  /// The turn to show once the server has named it.
+  var wantedRun: String?
   var turnRepository: String?
   var reviewRepository: String?
   var reviewTurns = [ReviewCheckpoint]()

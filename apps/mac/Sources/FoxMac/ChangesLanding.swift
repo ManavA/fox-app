@@ -203,6 +203,24 @@ extension Inspector {
     }
   }
 
+  /// Puts one file back to the last commit, at once. The bar offers to bring it back.
+  func discard(_ path: String) {
+    guard changesScope == .uncommitted, let checkout = checkoutStatus, let lander = remote as? any GitLander else { return }
+    let old = inlineDiff.patches[path]?.components(separatedBy: "\n").first { $0.hasPrefix("rename from ") }
+      .map { String($0.dropFirst("rename from ".count)) }
+    let root = cwd, branch = checkout.refName ?? ""
+    let name = (path as NSString).lastPathComponent
+    start(text("Discarding %@…", name), stops: false, keeps: true) { panel in
+      let gone = try await lander.discard([path] + (old.map { [$0] } ?? []), cwd: root, branch: branch)
+      return .init(text: panel.text("Discarded %@", name), undo: { [weak panel] in
+        panel?.start(NativeStrings.text("Undoing…"), stops: false, keeps: true) { panel in
+          try await lander.undoDiscard(gone, cwd: root, branch: branch)
+          return .init(text: panel.text("%@ is back", name))
+        }
+      })
+    }
+  }
+
   private func ask(_ git: GitStep, _ checkout: Checkout) {
     let branch = checkout.refName ?? ""
     let back = { [weak self] in
@@ -265,7 +283,7 @@ extension Inspector {
     return .init(text: NativeStrings.text("Nothing had to change"))
   }
 
-  private func start(_ title: String, stops: Bool = true, _ work: @escaping (Inspector) async throws -> Landed) {
+  private func start(_ title: String, stops: Bool = true, keeps: Bool = false, _ work: @escaping (Inspector) async throws -> Landed) {
     guard landingState.task == nil else { return }
     landingState.fade?.cancel()
     landingState.fade = nil
@@ -287,8 +305,8 @@ extension Inspector {
       }
       landingState.task = nil
       if let landed {
-        bar.message = nil
-        inlineDiff.excluded = []
+        bar.message = keeps ? message : nil
+        if !keeps { inlineDiff.excluded = [] }
         celebrate(landed)
       } else {
         bar.message = message

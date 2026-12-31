@@ -117,6 +117,10 @@ package struct PullRequestDetail: Codable, Equatable, Sendable {
   }
 }
 
+package struct PullRequestCheckLog: Decodable, Equatable, Sendable {
+  package let log, detail: String?
+}
+
 package struct PullRequestActivity: Codable, Equatable, Sendable {
   package struct Comment: Codable, Equatable, Sendable {
     package let id: String
