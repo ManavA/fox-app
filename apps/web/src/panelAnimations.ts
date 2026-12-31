@@ -1,8 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { type PanelAnimationDurationMs } from "@t3tools/contracts/settings";
 
-import { useMediaQuery } from "./hooks/useMediaQuery";
-import { useClientSettings } from "./hooks/useSettings";
+import { useMotionTiming } from "./hooks/useMotionTiming";
 
 const PanelAnimationSuppressionContext = createContext(false);
 
@@ -32,14 +30,10 @@ export function usePanelNavigationSuppression(navigationKey: string, animated: b
   return suppressed;
 }
 
-export function usePanelAnimationSettings(): {
-  active: boolean;
-  durationMs: PanelAnimationDurationMs;
-} {
-  const durationMs = useClientSettings((settings) => settings.panelAnimationDurationMs);
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+export function usePanelAnimationSettings(): { active: boolean; durationMs: number } {
+  const { duration } = useMotionTiming("move");
   const suppressed = useContext(PanelAnimationSuppressionContext);
-  return { active: durationMs > 0 && !prefersReducedMotion && !suppressed, durationMs };
+  return { active: duration > 0 && !suppressed, durationMs: duration };
 }
 
 export function usePanelPresence<T>(
@@ -47,7 +41,7 @@ export function usePanelPresence<T>(
   value: T | null,
   animated: boolean,
   scopeKey: string | null,
-  durationMs: PanelAnimationDurationMs,
+  durationMs: number,
 ): { present: boolean; value: T | null } {
   const [present, setPresent] = useState(open);
   const [retained, setRetained] = useState<{ scopeKey: string | null; value: T | null } | null>(
@@ -60,7 +54,7 @@ export function usePanelPresence<T>(
   if (open && !present) setPresent(true);
   if (!open && !animated && present) setPresent(false);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the closing panel mounted for its CSS exit transition, then unmount it; the timer is cleared on reopen or unmount.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keep the closing panel mounted while it glides out, then unmount it; the timer is cleared on reopen or unmount.
   useEffect(() => {
     if (open || !animated) return;
     const timeout = window.setTimeout(() => setPresent(false), durationMs);

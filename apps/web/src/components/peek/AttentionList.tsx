@@ -1,3 +1,5 @@
+import { useStore } from "zustand";
+import { needsYouInView } from "../../state/needsYouInView";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { useAtomValue } from "@effect/atom-react";
 import { useRouter } from "@tanstack/react-router";
@@ -50,6 +52,7 @@ export function SidebarAttention() {
   const router = useRouter();
   const items = useAtomValue(attentionItemsAtom);
   const [open, setOpen] = useState(false);
+  const sectionInView = useStore(needsYouInView);
   const show = useStableCallback(() => {
     if (window.desktopBridge) return;
     if (items.length === 1 && items[0]) void openAttentionItem(router, items[0]);
@@ -60,7 +63,7 @@ export function SidebarAttention() {
     window.addEventListener(SHOW_ATTENTION_LIST, show);
     return () => window.removeEventListener(SHOW_ATTENTION_LIST, show);
   }, [show]);
-  if (items.length === 0) return null;
+  if (items.length === 0 || sectionInView) return null;
   const label = gt`${plural(
     { count: items.length },
     {

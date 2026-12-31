@@ -44,7 +44,21 @@ Turn on **Settings → Appearance → Render math** (per device) to render LaTeX
 
 ## Motion
 
-Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
+**Settings → Appearance → Movement** sets how panels, panes, tabs, rows and menus move:
+
+- **Snappy** (the default) is short and stops without a bounce.
+- **Natural** takes twice as long and ends with a slight bounce.
+- **Off** shows every change at once. Reduce Motion of your system does the same.
+
+You can click and type while something moves. The next change starts from where things are.
+
+**Settings → Appearance → Terminal movement** has three choices for terminals: **Cursor trail** and **Smooth scrolling** (both off by default), and **Light over copied text** (on by default).
+
+## Controls that wait for the pointer
+
+With a mouse or trackpad, some controls show only while you point at their area or reach them with the keyboard: the list and filter buttons next to **Search**, the buttons of a code block, the buttons under an answer, **Chat details**, **Split**, the buttons in a pane header, the attach, more and microphone buttons of the message field, and the close button of the open tab. On a touch screen they are always there.
+
+"2 need you" shows at the top of the sidebar while the **Needs you** section is out of view, and in the tab bar while the sidebar is closed. A long description in Settings shows its first line; point at it to read the rest.
 
 ## Custom themes
 

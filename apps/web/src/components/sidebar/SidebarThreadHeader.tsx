@@ -68,7 +68,7 @@ export function SidebarThreadHeader({
 
   return (
     <div data-sidebar-thread-header="" className="flex flex-col gap-1">
-      <div className="isolate flex items-center gap-1">
+      <div data-calm="" className="isolate flex items-center gap-1">
         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
           <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
           <SidebarSearchInput
@@ -98,7 +98,7 @@ export function SidebarThreadHeader({
           ) : null}
         </div>
         {hasProjects ? (
-          <div className="flex shrink-0 items-center">
+          <div data-calm-reveal="" className="flex shrink-0 items-center">
             {listSwitch}
             {projectScope}
           </div>

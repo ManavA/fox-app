@@ -1,3 +1,5 @@
+import { isMotionReduced } from "../motion";
+
 interface ObservedAnimation {
   element: HTMLElement | SVGElement;
   document: Document;
@@ -13,7 +15,7 @@ function updateAnimation(animation: ObservedAnimation) {
   const running =
     animation.intersecting &&
     animation.document.visibilityState === "visible" &&
-    !reducedMotion?.matches;
+    !isMotionReduced();
   animation.element.style.setProperty("--visible-animation-state", running ? "running" : "paused");
   animation.element.style.setProperty(
     "--visible-animation-will-change",

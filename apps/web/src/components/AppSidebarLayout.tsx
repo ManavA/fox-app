@@ -6,10 +6,12 @@ import { useGT } from "gt-react";
 import * as Schema from "effect/Schema";
 import {
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useLocation, useMatches, useRouter, type AnyRouter } from "@tanstack/react-router";
 
@@ -21,6 +23,7 @@ import {
   threadUndoClaimsShortcut,
   undoLatestThreadAction,
 } from "../hooks/showThreadUndoNotice";
+import { GlideScope } from "../motion";
 import { getLocalStorageItem, removeLocalStorageItem } from "../hooks/useLocalStorage";
 import {
   isRichTextBoldShortcut,
@@ -351,6 +354,16 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
   };
 }
 
+const SIDEBAR_GLIDES = ["sidebar", "page", "content", "tabs", "conversation", "composer"]
+  .map((key) => `[data-glide="${key}"]`)
+  .concat('[data-glide^="pane:"]', '[data-glide^="divider:"]', '[data-glide="focus"]')
+  .join(",");
+
+function SidebarGlide({ shell }: { readonly shell: RefObject<HTMLDivElement | null> }) {
+  const { state, isMobile } = useSidebar();
+  return <GlideScope root={shell} select={SIDEBAR_GLIDES} layout={isMobile ? "sheet" : state} />;
+}
+
 function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const gt = useGT();
   const router = useRouter();
@@ -467,8 +480,8 @@ export function AppSidebarLayout({
     observedKey: null,
     pendingKey: null,
   }));
-  const { active: panelAnimationsActive, durationMs: panelAnimationDurationMs } =
-    usePanelAnimationSettings();
+  const shell = useRef<HTMLDivElement>(null);
+  const { active: panelAnimationsActive } = usePanelAnimationSettings();
   // The rendered route, not the location: a navigation moves the location one commit before
   // its route renders, and suppressing from there rendered the outgoing thread once more.
   const renderedPathname = useMatches({ select: (matches) => matches.at(-1)?.pathname ?? "" });
@@ -476,7 +489,6 @@ export function AppSidebarLayout({
     renderedPathname,
     panelAnimationsActive,
   );
-  const routePanelAnimationsActive = panelAnimationsActive && !panelAnimationsSuppressed;
   const isMacosDesktop = macosDesktopBridge() !== null;
   const [sidebarWidth, setSidebarWidth] = useState(readInitialThreadSidebarWidth);
   // A clamped drag may not change width, so viewport changes need a separate subscription.
@@ -509,7 +521,6 @@ export function AppSidebarLayout({
   ) as CSSProperties;
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
-    "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
     ...windowControlsInsetStyle,
   } as CSSProperties;
   const threadsLabel = gt`Chats`;
@@ -526,13 +537,14 @@ export function AppSidebarLayout({
       <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
         <SidebarProvider
           className="h-dvh! min-h-0!"
-          data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+          ref={shell}
           data-window-fullscreen={isWindowFullscreen ? "" : undefined}
           storageKey="chat_thread_sidebar_open"
           alternateStorageKey="terminal_chat_list_open"
           useAlternate={terminalLook && terminalChatRoute}
           style={sidebarProviderStyle}
         >
+          <SidebarGlide shell={shell} />
           {showSidebar ? (
             <>
               <SidebarBrandWidthProbe isElectron={isElectron} onWidthChange={setBrandWidth} />

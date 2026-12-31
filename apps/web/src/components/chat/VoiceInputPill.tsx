@@ -1,5 +1,5 @@
+import { useReducedMotion } from "../../hooks/useReducedMotion";
 import { memo, useEffect, useRef, type ReactNode } from "react";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 
 const WAVEFORM_BAR_COUNT = 24;
@@ -7,7 +7,7 @@ const WAVEFORM_BAR_IDS = Array.from({ length: WAVEFORM_BAR_COUNT }, (_, index) =
 const WAVEFORM_REST_SCALE = 0.2;
 
 export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number }) {
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const prefersReducedMotion = useReducedMotion();
   const barsRef = useRef<Array<HTMLSpanElement | null>>([]);
   const levelsRef = useRef(Array<number>(WAVEFORM_BAR_COUNT).fill(0));
 
@@ -35,7 +35,7 @@ export const VoiceWaveform = memo(function VoiceWaveform(props: { level: number 
           ref={(bar) => {
             barsRef.current[index] = bar;
           }}
-          className="h-full w-0.5 shrink-0 origin-center rounded-full bg-foreground opacity-35 transition-[transform,opacity] duration-100 ease-out motion-reduce:transition-none"
+          className="h-full w-0.5 shrink-0 origin-center rounded-full bg-foreground opacity-35 transition-[transform,opacity] motion-move motion-reduce:transition-none"
           style={{ transform: `scaleY(${prefersReducedMotion ? 0.4 : WAVEFORM_REST_SCALE})` }}
         />
       ))}

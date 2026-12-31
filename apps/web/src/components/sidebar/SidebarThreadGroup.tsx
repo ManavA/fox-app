@@ -1,3 +1,4 @@
+import { useMotionSortable } from "../../hooks/useMotionSortable";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -17,7 +18,6 @@ import {
   type ThreadListStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
 import { useLayoutEffect, useState } from "react";
@@ -324,7 +324,7 @@ export function SidebarThreadGroup(props: {
     : null;
   const pullRequestCount = threadGroupPullRequestCount(members);
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
-  const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { listeners, node, setNodeRef, transform, transition, isDragging } = useMotionSortable({
     id,
     disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,

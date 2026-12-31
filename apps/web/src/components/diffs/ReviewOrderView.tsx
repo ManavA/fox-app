@@ -455,7 +455,7 @@ function Progress({ looked, total }: { readonly looked: number; readonly total: 
         className="hidden h-1 w-24 overflow-hidden rounded-full bg-muted @lg/review:block"
       >
         <div
-          className="h-full origin-left bg-primary transition-transform duration-200 ease-out motion-reduce:transition-none rtl:origin-right"
+          className="h-full origin-left bg-primary transition-transform motion-move motion-reduce:transition-none rtl:origin-right"
           style={{ transform: `scaleX(${looked / total})` }}
         />
       </div>

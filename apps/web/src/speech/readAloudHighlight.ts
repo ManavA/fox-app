@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../motion";
 import type { ReadAloudHighlight } from "@t3tools/client-runtime/read-aloud";
 import { fileLinkLabelParts } from "@t3tools/shared/fileLinks";
 import {
@@ -564,7 +565,7 @@ function follow(target: Range | null, force = false) {
     return;
   scroller.scrollBy({
     top: rect.top - (view.top + view.height * FOLLOW_BAND.target),
-    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    behavior: isMotionReduced() ? "auto" : "smooth",
   });
 }
 

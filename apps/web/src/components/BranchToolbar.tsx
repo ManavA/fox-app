@@ -1,3 +1,4 @@
+import { isMotionReduced, motionTiming } from "../motion";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import {
@@ -460,6 +461,7 @@ const RunContextSelector = memo(function RunContextSelector({
         data-look-folder={terminalLook ? "" : undefined}
         title={status ? (statusLabel ?? gt`Checkout`) : undefined}
         data-composer-context-control
+        data-calm-reveal={status && iconOnly ? "" : undefined}
         data-checkout-menu-trigger={status && iconOnly ? "" : undefined}
         data-composer-shortcut={[
           canShowMachineMenu && showEnvironmentPicker ? "composer.host" : "",
@@ -639,8 +641,6 @@ const RunContextSelector = memo(function RunContextSelector({
   );
 });
 
-const COMPOSER_CONTEXT_MOTION_DURATION_MS = 180;
-const COMPOSER_CONTEXT_MOTION_EASING = "cubic-bezier(0.32, 0.72, 0, 1)";
 const COMPOSER_CONTEXT_LABEL_SELECTOR = "[data-composer-label]";
 
 /** A hidden or squeezed label's scrollWidth loses its tail, causing label/icon flapping. */
@@ -662,7 +662,7 @@ function animateLabelWidths(
 ) {
   for (const animation of animations.values()) animation.cancel();
   animations.clear();
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (isMotionReduced()) return;
 
   for (const [label, previousRect] of previousRects) {
     if (!label.isConnected) continue;
@@ -675,8 +675,7 @@ function animateLabelWidths(
         { width: `${nextWidth}px`, maxWidth: `${nextWidth}px` },
       ],
       {
-        duration: COMPOSER_CONTEXT_MOTION_DURATION_MS,
-        easing: COMPOSER_CONTEXT_MOTION_EASING,
+        ...motionTiming("move"),
         fill: "backwards",
       },
     );

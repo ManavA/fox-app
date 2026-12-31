@@ -195,8 +195,8 @@ export const AppearanceContrast = Schema.Int.check(
 );
 export type AppearanceContrast = typeof AppearanceContrast.Type;
 const DEFAULT_APPEARANCE_CONTRAST: AppearanceContrast = 100;
-export const MIN_PANEL_ANIMATION_DURATION_MS = 0;
-export const MAX_PANEL_ANIMATION_DURATION_MS = 400;
+const MIN_PANEL_ANIMATION_DURATION_MS = 0;
+const MAX_PANEL_ANIMATION_DURATION_MS = 400;
 export const PanelAnimationDurationMs = Schema.Int.check(
   Schema.isBetween({
     minimum: MIN_PANEL_ANIMATION_DURATION_MS,
@@ -503,6 +503,9 @@ export const chosenTelemetryTier = (saved: {
 export const TerminalOptionAsAlt = Schema.Literals(["off", "left", "right", "both"]);
 export type TerminalOptionAsAlt = typeof TerminalOptionAsAlt.Type;
 
+export const MotionStyle = Schema.Literals(["snappy", "natural", "off"]);
+export type MotionStyle = typeof MotionStyle.Type;
+
 const WindowLayout = Schema.Literals(["classic", "tabs"]);
 export const PinnedWorkspacePane = Schema.Literals([
   "none",
@@ -581,7 +584,8 @@ export const ClientSettingsFields = Schema.Struct({
   appearanceContrast: AppearanceContrast.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_APPEARANCE_CONTRAST)),
   ),
-  // Zero avoids per-frame layout work from width/height transitions.
+  motion: MotionStyle.pipe(Schema.withDecodingDefault(Effect.succeed("snappy" as const))),
+  // Older clients read this one; `motion` replaces it.
   panelAnimationDurationMs: PanelAnimationDurationMs.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_PANEL_ANIMATION_DURATION_MS)),
   ),
@@ -666,6 +670,10 @@ export const ClientSettingsFields = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   terminalCursorBlink: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  terminalCursorTrail: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  terminalSmoothScrolling: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** One band of light over text copied from a terminal. */
+  terminalCopyLight: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   fontFamilyCode: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   fontFamilyComposer: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   fontFamilySans: FontFamilyPreference.pipe(Schema.withDecodingDefault(Effect.succeed(""))),

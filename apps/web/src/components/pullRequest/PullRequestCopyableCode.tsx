@@ -45,7 +45,7 @@ export function PullRequestCopyableCode({
       >
         <code
           className={cn(
-            "col-start-1 row-start-1 min-w-0 truncate transition-opacity duration-150 motion-reduce:transition-none",
+            "col-start-1 row-start-1 min-w-0 truncate transition-opacity motion-reduce:transition-none",
             isCopied ? "opacity-0" : "opacity-100",
           )}
         >
@@ -54,7 +54,7 @@ export function PullRequestCopyableCode({
         <span
           aria-hidden="true"
           className={cn(
-            "col-start-1 row-start-1 truncate text-center transition-opacity duration-150 motion-reduce:transition-none",
+            "col-start-1 row-start-1 truncate text-center transition-opacity motion-reduce:transition-none",
             isCopied ? "opacity-100" : "opacity-0",
           )}
         >

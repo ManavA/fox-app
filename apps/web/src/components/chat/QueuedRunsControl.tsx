@@ -360,7 +360,7 @@ export function QueuedRunsControl({
                 item.serverIndex !== null &&
                 queued.length > 1 &&
                 !isEditing ? (
-                  <span className="flex opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+                  <span className="flex opacity-0 transition-opacity pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
                     {queuedRunMoves(queued, item.serverIndex, messages).map(
                       ({ id, title, beforeRunId }) => (
                         <SharedTooltipTrigger
@@ -547,7 +547,7 @@ export function QueuedRunsControl({
             <ChevronDownIcon
               aria-hidden
               className={cn(
-                "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                "size-3.5 transition-transform motion-move motion-reduce:transition-none",
                 showAll && "rotate-180",
               )}
             />
@@ -728,7 +728,7 @@ function QueuedMessage(props: {
       </div>
       <div className="flex items-center gap-0.5 pe-1 text-xs text-muted-foreground">
         {props.message ? (
-          <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity duration-200 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
+          <span className="me-1 flex items-center gap-2 px-1 opacity-0 transition-opacity pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/queued:opacity-100">
             {scheduledTaskId ? (
               <InlineButton
                 tone="muted"

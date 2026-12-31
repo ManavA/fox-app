@@ -7,7 +7,7 @@ import { Sheet, SheetHeader, SheetPopup, SheetTitle } from "./ui/sheet";
 import { useCloseMobileSidebarOnOpen } from "./ui/sidebar";
 
 export function RightPanelSheet(props: {
-  animationDurationMs: number;
+  instant?: boolean;
   children: ReactNode;
   open: boolean;
   dock?: { container: HTMLElement; inline: boolean } | undefined;
@@ -29,7 +29,7 @@ export function RightPanelSheet(props: {
       }}
     >
       <SheetPopup
-        transitionDurationMs={props.animationDurationMs}
+        instant={props.instant ?? false}
         side="right"
         showCloseButton={false}
         keepMounted

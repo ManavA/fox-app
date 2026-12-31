@@ -11,9 +11,8 @@ import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { SidebarInset } from "../../ui/sidebar";
 import { WorkspacePageHeader } from "../../WorkspacePageHeader";
 
-const FADE = "transition-opacity duration-300 starting:opacity-0 motion-reduce:transition-none";
-const STEP_FADE =
-  "*:transition-opacity *:duration-300 *:starting:opacity-0 motion-reduce:*:transition-none";
+const FADE = "transition-opacity starting:opacity-0 motion-reduce:transition-none";
+const STEP_FADE = "*:transition-opacity *:starting:opacity-0 motion-reduce:*:transition-none";
 
 /** One narrow column, wider where a step has tiles or a list. */
 const COLUMN = {
@@ -158,7 +157,7 @@ export function SetupFrame({
                       >
                         <span
                           className={cn(
-                            "h-1.5 rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none",
+                            "h-1.5 rounded-full transition-[width,background-color] motion-move motion-reduce:transition-none",
                             at === index
                               ? "w-7 bg-primary"
                               : at < index

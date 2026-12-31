@@ -246,7 +246,7 @@ function SwipeIndicator({ direction, progress, y, bounds, tracking }: SwipeIndic
         className={cn(
           "absolute flex size-14 items-center rounded-full bg-muted text-foreground dark:bg-black dark:text-white",
           direction === "back" ? "left-0 justify-end pr-2" : "right-0 justify-start pl-2",
-          !tracking && "transition-[opacity,transform] duration-200 ease-out",
+          !tracking && "transition-[opacity,transform] motion-move",
         )}
         style={{
           top: `clamp(0px, calc(${y - bounds.top}px - 1.75rem), calc(100% - 3.5rem))`,
@@ -254,12 +254,7 @@ function SwipeIndicator({ direction, progress, y, bounds, tracking }: SwipeIndic
           transform: `translateX(${direction === "back" ? -hidden : hidden}%)`,
         }}
       >
-        <Icon
-          className={cn(
-            "size-4 transition-opacity duration-100",
-            armed ? "opacity-100" : "opacity-40",
-          )}
-        />
+        <Icon className={cn("size-4 transition-opacity", armed ? "opacity-100" : "opacity-40")} />
       </div>
     </div>
   );

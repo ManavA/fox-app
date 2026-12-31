@@ -1,6 +1,6 @@
+import { useReducedMotion } from "../../hooks/useReducedMotion";
 import { useEffect, useRef } from "react";
 
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 
 const BAR_WIDTH = 2;
@@ -34,7 +34,7 @@ export function VoiceLevelLine(props: {
 }) {
   const { subscribe, history, fadeEdges = false } = props;
   const symmetric = fadeEdges === "symmetric";
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const prefersReducedMotion = useReducedMotion();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- draws each microphone level on the canvas as it arrives, without a React render

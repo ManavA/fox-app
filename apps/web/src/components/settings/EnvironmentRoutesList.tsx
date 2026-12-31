@@ -1,3 +1,4 @@
+import { useMotionSortable } from "../../hooks/useMotionSortable";
 import {
   DndContext,
   type DragEndEvent,
@@ -12,7 +13,6 @@ import {
   SortableContext,
   arrayMove,
   sortableKeyboardCoordinates,
-  useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -206,7 +206,7 @@ function SortableRouteRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id });
+  } = useMotionSortable({ id });
 
   return (
     <li

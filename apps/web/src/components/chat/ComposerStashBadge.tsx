@@ -22,7 +22,7 @@ export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
       className={cn(
         "text-muted-foreground",
         pulsed &&
-          "animate-stash-pulse-count transition-[opacity,translate] duration-180 ease-out starting:translate-y-0.5 starting:opacity-0 motion-reduce:transition-none",
+          "animate-stash-pulse-count transition-[opacity,translate] starting:translate-y-0.5 starting:opacity-0 motion-reduce:transition-none",
       )}
     >
       {props.count}
@@ -42,7 +42,7 @@ export const ComposerStashBadge = memo(function ComposerStashBadge(props: {
         aria-label={gt`Stashed prompts: ${{ count: props.count }}. Open stash.`}
         aria-expanded={props.menuOpen}
         className={cn(
-          "transition-colors duration-200",
+          "transition-colors",
           props.menuOpen && "pointer-events-none",
           props.menuOpen ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           // The button keeps its identity (focus, hover) across stashes. Swapping between two

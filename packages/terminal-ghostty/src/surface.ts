@@ -693,6 +693,14 @@ export type TerminalInputHighlighter = (
   missingPrograms?: ReadonlySet<string>,
 ) => readonly TerminalInputStyle[];
 
+/** A part of the grid in pixels from the top left of the mount. */
+export interface TerminalCellRect {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export interface GhosttyTerminalSurfaceOptions {
   readonly theme: GhosttyTheme;
   readonly font?: GhosttyTerminalFont;
@@ -709,6 +717,12 @@ export interface GhosttyTerminalSurfaceOptions {
   /** Whether the shared grid stays different from the one that would fill this surface. */
   readonly onSharedSizeChange?: (differs: boolean) => void;
   readonly onSelectionChange: () => void;
+  /** The cursor of a focused terminal was drawn at another cell. */
+  readonly onCursorMove?: (from: TerminalCellRect, to: TerminalCellRect) => void;
+  /** The view moves by this many pixels in the next frame; the canvas still shows the old text. */
+  readonly onScroll?: (canvas: HTMLCanvasElement, pixels: number) => void;
+  /** Text was copied; one rectangle per visible row of it. */
+  readonly onCopy?: (rows: readonly TerminalCellRect[]) => void;
   readonly beforeKey: (event: KeyboardEvent) => boolean;
   /**
    * Asked before a paste with line breaks or control characters, unless the program takes pastes as
@@ -1516,6 +1530,29 @@ export class GhosttyTerminalSurface {
     return before ? { start, end } : { start: end, end: start };
   }
 
+  /** Reports the copied rows to the host, which may point them out. */
+  showCopied(): void {
+    const range = this.options.onCopy ? this.getSelectionPosition() : null;
+    const view = this.readScrollbarState();
+    if (range === null) return;
+    const { width, height } = this.metrics;
+    const offset = view?.offset ?? 0;
+    const rows: TerminalCellRect[] = [];
+    const first = Math.max(range.start.y, offset);
+    const last = Math.min(range.end.y, offset + this.rows - 1);
+    for (let y = first; y <= last; y += 1) {
+      const start = y === range.start.y ? range.start.x : 0;
+      const end = y === range.end.y ? range.end.x + 1 : this.cols;
+      rows.push({
+        left: SIDE_PADDING + start * width,
+        top: this.originY + (y - offset) * height,
+        width: (end - start) * width,
+        height,
+      });
+    }
+    this.options.onCopy?.(rows);
+  }
+
   clearSelection({ source = "user" }: { source?: "user" | "output" } = {}): void {
     if (source === "user") this.linkActivationRequestId += 1;
     this.clearPrimedCopy();
@@ -2203,6 +2240,7 @@ export class GhosttyTerminalSurface {
   }
 
   private primeCopy(selection: string): void {
+    if (selection.length > 0) this.showCopied();
     this.primedCopySelection = selection;
     this.inputMirrored = false;
     primeTerminalCopyInput(this.input, selection);
@@ -3038,6 +3076,7 @@ export class GhosttyTerminalSurface {
       this.scrollbarState = { ...state, offset };
     }
     if (delta === 0) return;
+    this.options.onScroll?.(this.canvas, delta * this.metrics.height);
     this.core.scroll(delta);
     this.forceFullRender = true;
     this.scrollbarDirty = true;
@@ -3267,6 +3306,13 @@ export class GhosttyTerminalSurface {
       style.transform = `translateX(min(0px, calc(${remaining}px - 100%)))`;
     }
     if (left === this.inputLeft && top === this.inputTop) return;
+    if (this.focused && this.inputLeft >= 0) {
+      const { width, height } = this.metrics;
+      this.options.onCursorMove?.(
+        { left: this.inputLeft, top: this.inputTop, width, height },
+        { left, top, width, height },
+      );
+    }
     this.inputLeft = left;
     this.inputTop = top;
     this.input.style.left = `${left}px`;

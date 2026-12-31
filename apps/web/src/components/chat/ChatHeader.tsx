@@ -493,6 +493,7 @@ export const ChatHeader = memo(function ChatHeader({
                   type="button"
                   aria-label={gt`Chat actions for ${{ title: activeThreadTitle }}`}
                   aria-haspopup="menu"
+                  data-calm-reveal={inTitleRow ? "" : undefined}
                   onClick={openMenuFromTitle}
                   onDoubleClick={canOperateThread ? handleTitleDoubleClick : undefined}
                   className="group/thread-title inline-flex min-w-0 max-w-full cursor-pointer items-center gap-1 rounded-sm text-left focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -558,38 +559,42 @@ export const ChatHeader = memo(function ChatHeader({
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
       {activeProject && !activeProject.isScratch && canReadFiles ? (
-        <SharedTooltipTrigger
-          render={
-            <Toggle
-              type="button"
-              variant="ghost"
-              size="sm"
-              data-quiet-chat-header
-              aria-label={gt`Check & search`}
-              pressed={foxOpen}
-              onPressedChange={(pressed) => {
-                const panel = useRightPanelStore.getState();
-                if (pressed) panel.open(activeThreadRef, "fox");
-                else panel.close(activeThreadRef);
-              }}
-            />
-          }
-          label={gt`Check & search`}
-        >
-          <RadarIcon />
-          {inTitleRow ? null : (
-            <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
-              {gt`Check & search`}
-            </span>
-          )}
-        </SharedTooltipTrigger>
+        <span {...(inTitleRow ? { "data-calm-reveal": "" } : { className: "contents" })}>
+          <SharedTooltipTrigger
+            render={
+              <Toggle
+                type="button"
+                variant="ghost"
+                size="sm"
+                data-quiet-chat-header
+                aria-label={gt`Check & search`}
+                pressed={foxOpen}
+                onPressedChange={(pressed) => {
+                  const panel = useRightPanelStore.getState();
+                  if (pressed) panel.open(activeThreadRef, "fox");
+                  else panel.close(activeThreadRef);
+                }}
+              />
+            }
+            label={gt`Check & search`}
+          >
+            <RadarIcon />
+            {inTitleRow ? null : (
+              <span aria-hidden className="max-[1200px]:hidden @max-lg/chat-header:hidden">
+                {gt`Check & search`}
+              </span>
+            )}
+          </SharedTooltipTrigger>
+        </span>
       ) : null}
       {isServerThread ? (
-        <ChatDetailMenu
-          threadRef={activeThreadRef}
-          shortcut={shortcutLabelForCommand(keybindings, "chat.cycleDetail")}
-          iconOnly={inTitleRow}
-        />
+        <span {...(inTitleRow ? { "data-calm-reveal": "" } : { className: "contents" })}>
+          <ChatDetailMenu
+            threadRef={activeThreadRef}
+            shortcut={shortcutLabelForCommand(keybindings, "chat.cycleDetail")}
+            iconOnly={inTitleRow}
+          />
+        </span>
       ) : null}
       {isServerThread ? <OpenSessionOnDevice key={activeThreadId} chat={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}

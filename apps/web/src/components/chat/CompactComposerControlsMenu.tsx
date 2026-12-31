@@ -39,6 +39,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
             size={size}
             className="shrink-0"
             aria-label={gt`More composer controls`}
+            data-calm-reveal=""
             data-composer-shortcut={props.showPermissions ? "composer.mode" : undefined}
           />
         }

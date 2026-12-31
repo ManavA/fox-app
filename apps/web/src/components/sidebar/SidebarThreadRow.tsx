@@ -1,3 +1,5 @@
+import { WorkingMark } from "../ui/working-mark";
+import { useMotionSortable } from "../../hooks/useMotionSortable";
 import { useAttentionItem } from "../../state/attention";
 import { attentionReasonLabel } from "../../state/attention.logic";
 import { CollisionRows } from "../fox/CollisionRows";
@@ -19,7 +21,6 @@ import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePull
 import { useDeadlinePassed } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { useDraggable } from "@dnd-kit/core";
-import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   canSnooze,
@@ -53,7 +54,6 @@ import {
   CheckIcon,
   CircleAlertIcon,
   CircleCheckIcon,
-  CircleDashedIcon,
   CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
@@ -606,7 +606,7 @@ function SnoozeMenuButton(props: {
 }
 
 type SortableThreadRowBag = Pick<
-  ReturnType<typeof useSortable>,
+  ReturnType<typeof useMotionSortable>,
   "listeners" | "setNodeRef" | "transform" | "transition" | "isDragging"
 >;
 
@@ -658,7 +658,7 @@ export function SortableThreadRow(
     rowProps.thread.environmentId,
     AuthOrchestrationOperateScope,
   );
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+  const { listeners, setNodeRef, transform, transition, isDragging } = useMotionSortable({
     id: sortableId,
     disabled:
       sortableDisabled || !canOperateThread
@@ -674,7 +674,7 @@ export function SortableThreadRow(
     // A drag gives every row a zero offset when it finds its first target. Null keeps the rows
     // that stay in place from rendering again.
     transform: contextDrag || (transform?.y === 0 && transform.scaleY === 1) ? null : transform,
-    transition: contextDrag && isDragging ? "transform 150ms ease-out" : transition,
+    transition: contextDrag && isDragging ? "transform var(--motion-move)" : transition,
     isDragging: isDragging && !contextDrag,
   };
   // Quiet shells skip opens increments and running streaming-tick count/preview churn.
@@ -727,7 +727,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 
 const TOP_STATUS_ICONS = {
   connection: UnplugIcon,
-  working: CircleDashedIcon,
+  working: WorkingMark,
   waiting: CircleDotDashedIcon,
   input: CircleHelpFilledIcon,
   action: UserAlertFilledIcon,

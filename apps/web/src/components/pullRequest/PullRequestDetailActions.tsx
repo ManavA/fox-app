@@ -17,8 +17,6 @@ import {
 import { useMessages, msg, Select, T, useGT } from "gt-react";
 import { useId, useState, type ReactNode } from "react";
 
-import { AnimatedWidth } from "~/components/AnimatedWidth";
-
 import { cn } from "~/lib/utils";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -318,7 +316,7 @@ export function PullRequestPrimaryAction({
                 ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
                 )}
-                <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
+                <span className="whitespace-nowrap @max-[30rem]/pr-header:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
                       {autoMergeButtonLabel}
@@ -331,7 +329,7 @@ export function PullRequestPrimaryAction({
                           : autoMergeButtonLabel}
                     </span>
                   </span>
-                </AnimatedWidth>
+                </span>
               </Button>
             </span>
           }
@@ -380,7 +378,7 @@ export function PullRequestPrimaryAction({
                 ) : (
                   <PullRequestGlyph.merged aria-hidden className="size-3.5" />
                 )}
-                <AnimatedWidth className="@max-[30rem]/pr-header:hidden">
+                <span className="whitespace-nowrap @max-[30rem]/pr-header:hidden">
                   <span className="grid">
                     <span aria-hidden className="invisible col-start-1 row-start-1">
                       {selectedMergeMethodLabel}
@@ -393,7 +391,7 @@ export function PullRequestPrimaryAction({
                           : selectedMergeMethodLabel}
                     </span>
                   </span>
-                </AnimatedWidth>
+                </span>
               </Button>
             </span>
           }
@@ -636,14 +634,19 @@ export function PullRequestApproveAction({
             aria-describedby={approvalAdvisory ? approvalNoteId : undefined}
           >
             <CheckIcon aria-hidden className="size-3.5" />
-            <AnimatedWidth className={cn(!armed && !pending && "@max-[30rem]/pr-header:hidden")}>
+            <span
+              className={cn(
+                "whitespace-nowrap",
+                !armed && !pending && "@max-[30rem]/pr-header:hidden",
+              )}
+            >
               <span className="grid">
                 <span aria-hidden className="invisible col-start-1 row-start-1">
                   {approveLabel}
                 </span>
                 <span className="col-start-1 row-start-1">{label}</span>
               </span>
-            </AnimatedWidth>
+            </span>
           </Button>
           {/* The tooltip anchors to the wrapper for disabled hover, so the button needs its own. */}
           {approvalAdvisory ? (

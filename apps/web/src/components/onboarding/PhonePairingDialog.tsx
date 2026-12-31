@@ -155,7 +155,7 @@ function Link({ progress }: { readonly progress: "none" | "reachable" | "joined"
   const device = (Icon: LucideIcon, isOn: boolean) => (
     <span
       className={cn(
-        "flex size-14 items-center justify-center rounded-2xl border transition-colors duration-300",
+        "flex size-14 items-center justify-center rounded-2xl border transition-colors",
         isOn ? "border-primary/40 bg-primary/12 text-primary" : "text-muted-foreground",
         done && "border-success/40 bg-success/12 text-success",
       )}
@@ -169,7 +169,7 @@ function Link({ progress }: { readonly progress: "none" | "reachable" | "joined"
       <span className="relative flex w-20 items-center">
         <span
           className={cn(
-            "w-full border-t-2 transition-colors duration-300",
+            "w-full border-t-2 transition-colors",
             progress === "none" ? "border-dashed" : "border-primary/50",
             done && "border-success",
           )}

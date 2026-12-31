@@ -494,7 +494,7 @@ export function SettingsSidebarNav({
                             >
                               <ChevronRightIcon
                                 className={cn(
-                                  "transition-transform duration-150 motion-reduce:transition-none",
+                                  "transition-transform motion-move motion-reduce:transition-none",
                                   advancedOpen && "rotate-90",
                                 )}
                               />
