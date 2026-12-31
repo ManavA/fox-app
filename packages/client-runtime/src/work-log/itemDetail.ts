@@ -1,4 +1,4 @@
-import { typedTextsOf, withoutTypedInput, withoutTypedOutput } from "./computerSteps.ts";
+import { typedTextsOf, withoutTypedInput, withoutTypedOutput } from "@t3tools/shared/computerSteps";
 import type { AssetResource } from "@t3tools/contracts/assets";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {

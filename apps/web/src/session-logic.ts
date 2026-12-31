@@ -64,10 +64,7 @@ import {
   type TurnDiffSummary,
 } from "./types";
 import type { MessageResolver } from "./i18n/messages";
-import {
-  computerStepsOf,
-  type ComputerStep,
-} from "@t3tools/client-runtime/work-log/computer-steps";
+import { computerStepsOf, type ComputerStep } from "@t3tools/shared/computerSteps";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";

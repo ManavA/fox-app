@@ -3,14 +3,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   computerStepOf,
-  computerStepWords,
   computerStepsOf,
   typedTextsOf,
   withoutTypedInput,
   withoutTypedOutput,
-  type ComputerStepStatus,
   type ComputerToolCall,
-} from "./computerSteps.ts";
+} from "@t3tools/shared/computerSteps";
+import { computerStepWords, type ComputerStepStatus } from "@t3tools/shared/computerStepsCopy";
 import { summarizeToolGroup, type WorkLogPresentationEntry } from "./presentation.ts";
 
 const script = (code: string, more: Partial<ComputerToolCall> = {}, title?: string) =>

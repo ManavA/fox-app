@@ -1,3 +1,4 @@
+import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import type { NodeId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -155,7 +156,26 @@ export function isMonitorWake(item: OrchestrationV2TurnItem | undefined): boolea
   return item?.type === "notification" && item.source.kind === "monitor";
 }
 
-export function waitingOnSubagentsLabel(count: number, resolve: M = mSource): string {
+/** How many of the agents still work, and the name of the first one that has one. */
+export function waitingSubagents(items: ReadonlyArray<OrchestrationV2TurnItem>) {
+  const title = items
+    .filter(isLiveSubagentTurnItem)
+    .map((item) => (item.title ? formatSubagentDisplayTitle(item.title).trim() : ""))
+    .find((name) => name !== "");
+  return { count: countLiveSubagentTurnItems(items), title };
+}
+
+export function waitingOnSubagentsLabel(
+  count: number,
+  resolve: M = mSource,
+  title?: string,
+): string {
+  if (title) {
+    const name = title.length > 60 ? `${title.slice(0, 59).trimEnd()}…` : title;
+    return count > 1
+      ? resolve(msg`Waiting for ${{ name }} and ${{ count: count - 1 }} more`)
+      : resolve(msg`Waiting for ${{ name }}`);
+  }
   return resolve(
     msg`${plural(
       { count },

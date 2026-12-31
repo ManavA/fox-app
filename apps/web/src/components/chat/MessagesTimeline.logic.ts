@@ -18,6 +18,7 @@ import {
   createSubagentWakeMatcher,
   isMonitorWake,
   waitingOnSubagentsLabel,
+  waitingSubagents,
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
@@ -31,6 +32,7 @@ import type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";
 import {
   commandDisplayText,
+  commandPreview,
   commandProgramName,
 } from "@t3tools/client-runtime/work-log/command-label";
 import {
@@ -298,10 +300,10 @@ export function liveWorkEntryLabel(
   if (description) return description;
   const command = entry.command?.trim();
   if (command) {
-    const program = commandProgramName(command, windowsHost);
-    if (program == null) {
+    if (commandProgramName(command, windowsHost) == null) {
       return genericCommandStatusLabel(status, resolve);
     }
+    const program = commandPreview(command);
     return resolve(
       status === "inProgress"
         ? msg`Running ${{ program }}`
@@ -1932,7 +1934,7 @@ export function liveAnswerPreview(entries: ReadonlyArray<TimelineEntry>): string
 }
 
 /** Reads entries before tool visibility filters them, so hidden newer parent work still counts. */
-function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId): number {
+function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId: RunId) {
   const items: Array<OrchestrationV2ProjectedTurnItem["item"]> = [];
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]!;
@@ -1950,7 +1952,7 @@ function runningSubagentsAtRunTail(entries: ReadonlyArray<TimelineEntry>, runId:
     if (item.type !== "subagent" || item.runId !== runId) break;
     items.push(item);
   }
-  return countLiveSubagentTurnItems(items);
+  return waitingSubagents(items);
 }
 
 function timelineRowEntries(
@@ -3153,9 +3155,9 @@ export function deriveMessagesTimelineRows(
       }
       nextRows.push(...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
     } else {
-      const waitingOn =
+      const waiting =
         unsettledRunId === null
-          ? 0
+          ? null
           : runningSubagentsAtRunTail(
               withoutSubagentDelegationRows(input.timelineEntries),
               unsettledRunId,
@@ -3164,7 +3166,9 @@ export function deriveMessagesTimelineRows(
         kind: "thinking",
         id: LIVE_ACTIVITY_ROW_ID,
         createdAt: waitingSince,
-        ...(waitingOn > 0 ? { label: waitingOnSubagentsLabel(waitingOn, resolve) } : {}),
+        ...(waiting && waiting.count > 0
+          ? { label: waitingOnSubagentsLabel(waiting.count, resolve, waiting.title) }
+          : {}),
       });
     }
   }

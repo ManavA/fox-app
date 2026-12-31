@@ -41,15 +41,17 @@ import {
   type T3ToolSummaryCall,
 } from "@t3tools/client-runtime/t3ToolSummary";
 import { mSource, msg, plural, part } from "gt-i18n";
+import { foxToolSubject, plainToolName } from "@t3tools/shared/stepSubjects";
+import { itemWords } from "./stepWords.ts";
 import { t3ToolSentence } from "./t3ToolSentences.ts";
 import type { M } from "gt-i18n";
 import {
   computerStepActs,
   computerStepOf,
-  computerStepWords,
   withoutTypedInput,
   type ComputerStep,
-} from "./computerSteps.ts";
+} from "@t3tools/shared/computerSteps";
+import { computerStepWords } from "@t3tools/shared/computerStepsCopy";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
@@ -285,7 +287,7 @@ function resolveT3McpToolPresentation(
   definition: T3McpToolDefinition | null,
   status: string | undefined,
   data: unknown,
-  call: T3ToolSummaryCall,
+  call: T3ToolSummaryCall & { readonly toolName: string | undefined },
   resolve: M,
 ) {
   if (!definition) return null;
@@ -340,7 +342,11 @@ function resolveT3McpToolPresentation(
           pullRequestNumber === null ? undefined : { label: shortLabel, number: pullRequestNumber },
         )
       : undefined;
-  const displayName =
+  const subject =
+    outcomeLabel === undefined && pullRequestNumber === null
+      ? foxToolSubject(call.toolName, call.input)
+      : undefined;
+  const sentenceText =
     outcomeLabel ??
     (sentence === undefined
       ? `${fallbackVerb} ${pullRequestNumber === null ? detail : `${shortLabel} #${pullRequestNumber}`}`
@@ -354,7 +360,7 @@ function resolveT3McpToolPresentation(
           )
         : resolve(sentence.detail({ status: statusKey })));
   return {
-    displayName,
+    displayName: subject === undefined ? sentenceText : `${sentenceText} · ${subject}`,
     icon: definition.icon,
     ...(actionKind === undefined ? {} : { action: actionKind }),
   };
@@ -446,7 +452,12 @@ export function resolveWorkEntryToolPresentation(
     definition,
     failed ? "failed" : status,
     entry.toolData,
-    { input: workEntryToolInput(entry), output, outcome: "completed" },
+    {
+      toolName: workEntryToolName(entry),
+      input: workEntryToolInput(entry),
+      output,
+      outcome: "completed",
+    },
     resolve,
   );
   const step = workEntryComputerStep(entry);
@@ -459,7 +470,11 @@ export function resolveWorkEntryToolPresentation(
     step === undefined || unplaced
       ? undefined
       : computerStepWords(step, failed ? "failed" : (status ?? "other"), resolve);
-  if (displayName === undefined) return presentation;
+  if (displayName === undefined) {
+    if (presentation !== null || entry.structuredPayload === undefined) return presentation;
+    const words = itemWords(entry.structuredPayload, status, resolve);
+    return words === undefined ? null : { displayName: words, icon: undefined, action: undefined };
+  }
   return presentation === null
     ? { displayName, icon: undefined, action: undefined }
     : { ...presentation, displayName };
@@ -894,15 +909,36 @@ function toolGroupStepDidNotHappen(
   return action === "edit" || entry.structuredPayload?.toolNonExecutionKind !== undefined;
 }
 
+function onlyFile(action: "edit" | "read", entries: ReadonlyArray<WorkLogPresentationEntry>) {
+  const [path] = entries.flatMap((entry) => toolGroupEntryFiles(action, entry));
+  return path?.split(/[\\/]/u).findLast((name) => name !== "");
+}
+
 function summarizeToolGroupAction(
   action: ToolGroupAction,
   entries: ReadonlyArray<WorkLogPresentationEntry>,
   resolve: M,
 ): string {
+  if (action === "read" && toolGroupActionCount(action, entries) === 1) {
+    const file = onlyFile(action, entries);
+    if (file !== undefined) return resolve(msg`Read ${{ path: file }}`);
+  }
+  if (action === "other" && entries.length === 1) {
+    const item = entries[0]!.structuredPayload;
+    if (item?.type === "dynamic_tool" && item.toolName) {
+      return resolve(msg`Used ${{ names: plainToolName(item.toolName) }}`);
+    }
+  }
   if (action !== "edit" && action !== "command") {
     return toolGroupActionLabel(action, toolGroupActionCount(action, entries), resolve);
   }
   const happened = entries.filter((entry) => !toolGroupStepDidNotHappen(action, entry));
+  if (action === "edit" && toolGroupActionCount(action, happened) === 1) {
+    const file = onlyFile(action, happened);
+    // "Changed" would be wrong for a deleted or moved file.
+    if (file !== undefined && happened.every((entry) => workEntryFileAction(entry) !== undefined))
+      return resolve(msg`Changed ${{ fileName: file }}`);
+  }
   if (happened.length > 0) {
     return toolGroupActionLabel(action, toolGroupActionCount(action, happened), resolve);
   }
@@ -1168,6 +1204,20 @@ function summarizedSteps(
   return steps.length > 0 ? steps : entries;
 }
 
+/** "foxdb ×2 (fox find)": how often a connected server was used, and for what. */
+function callsOf(source: ToolActivitySource, entries: ReadonlyArray<WorkLogPresentationEntry>) {
+  const calls = entries.filter((entry) => entry.toolSource?.key === source.key);
+  const tools = [
+    ...new Set(
+      calls.flatMap(({ structuredPayload: item }) =>
+        item?.type === "dynamic_tool" && item.toolName ? [plainToolName(item.toolName)] : [],
+      ),
+    ),
+  ];
+  const name = calls.length > 1 ? `${source.name} ×${calls.length}` : source.name;
+  return tools.length === 0 || tools.length > 2 ? name : `${name} (${tools.join(", ")})`;
+}
+
 const MAX_NAMED_PLACES = 3;
 
 /** "Used Notes and Safari, 12 steps", what failed, and the last step that changed something. */
@@ -1237,6 +1287,13 @@ export function summarizeToolGroup(
     };
   }
   entries = summarizedSteps(toolEntries);
+  const [only] = entries;
+  if (entries.length === 1 && only?.itemType === "file_change") {
+    const words = resolveWorkEntryToolPresentation(only, "completed", resolve)?.displayName;
+    if (words !== undefined) {
+      return { summary: words, hasFailure: workEntryDisplayIndicatesToolFailure(only) };
+    }
+  }
   const groups = new Map<
     ToolGroupAction | T3McpToolSummaryAction,
     {
@@ -1279,7 +1336,10 @@ export function summarizeToolGroup(
     .slice(0, 2)
     .sort((a, b) => a.index - b.index);
   const labels = selected.map(({ label }) => label);
-  if (sources.size > 0) {
+  const [source] = sources.values();
+  if (sources.size === 1 && source?.kind === "integration") {
+    labels.unshift(resolve(msg`Used ${{ names: callsOf(source, entries) }}`));
+  } else if (sources.size > 0) {
     const sourceValues = [...sources.values()];
     const sourceNames = [...new Set(sourceValues.map((source) => source.name))];
     const names = joinClauses(sourceNames, resolve, locale);
@@ -1334,13 +1394,13 @@ export function summarizeToolGroup(
       : label.charAt(0).toLowerCase() + label.slice(1),
   );
   const mixed = joinClauses(sentenceLabels, resolve, locale);
-  const only = computer.entries.size === entries.length;
+  const onlyComputer = computer.entries.size === entries.length;
   return {
-    summary: [only ? computer.usedWithSteps : mixed, computer.failed, computer.last]
+    summary: [onlyComputer ? computer.usedWithSteps : mixed, computer.failed, computer.last]
       .filter((text) => text !== undefined)
       .join(" · "),
     hasFailure: computer.hasFailure === true || summaries.some((group) => group.failedCount > 0),
-    ...(only && computer.usedWithSteps !== undefined ? { countsSteps: true } : {}),
+    ...(onlyComputer && computer.usedWithSteps !== undefined ? { countsSteps: true } : {}),
   };
 }
 

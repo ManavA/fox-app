@@ -28,6 +28,14 @@ If the [background service](./background-service.md#keep-agents-working-after-yo
 - On macOS, Fox gives way when you move the pointer. A step that needs the real pointer waits until you have let it rest for a second, and the window with **Stop** says that Fox is paused. A click or drag that has already begun is finished first. If you go on for 20 seconds, the step fails and the agent is told that you are using the pointer. Fox puts the pointer back after such a step only if you have not moved it since. On Linux, Fox cannot tell when you move it.
 - Agents can draw: a drag can follow a path of points with the button held down. **Stop** ends it in the middle and releases the button.
 
+## What each step says
+
+Every step on the computer or in a browser says what was done and where, for example **Clicked Save in Notes**, **Pressed Command-S in Notes** or **Opened foxapp.us**. This works for every agent, and for older chats too.
+
+- A closed group names the apps, the number of steps and the last step that changed something.
+- Open a step to see the picture taken after it. The script an agent ran is under **Details**.
+- Fox shows how many characters were typed, never the text itself. Steps in a password field do not show a number either.
+
 ## Teach a task
 
 Show Fox a task once on a Mac, and Fox can repeat it.

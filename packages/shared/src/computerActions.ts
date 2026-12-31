@@ -3,20 +3,24 @@ export interface ComputerPlace {
   readonly name: string;
 }
 
-export type ComputerActionKind =
-  | "open"
-  | "click"
-  | "type"
-  | "key"
-  | "scroll"
-  | "drag"
-  | "choose"
-  | "look"
-  | "read"
-  | "hover"
-  | "wait"
-  | "list"
-  | "upload";
+const ACTION_KINDS = [
+  "open",
+  "click",
+  "type",
+  "key",
+  "scroll",
+  "drag",
+  "choose",
+  "look",
+  "read",
+  "hover",
+  "wait",
+  "list",
+  "upload",
+] as const;
+export type ComputerActionKind = (typeof ACTION_KINDS)[number];
+export const isActionKind = (kind: string): kind is ComputerActionKind =>
+  (ACTION_KINDS as ReadonlyArray<string>).includes(kind);
 
 export interface ComputerAction {
   readonly kind: ComputerActionKind;
