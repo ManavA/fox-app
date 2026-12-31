@@ -113,7 +113,9 @@ The palette also offers **Swap with next pane**, **Move pane to new tab**, and *
 
 ## One terminal on several devices
 
-Use **Open on another device** in the terminal toolbar to open that terminal in another browser. **Watch only** lets the device see the screen and scrollback. Choose **Control terminals** for a device you trust to open, type in and close terminals on the host. If the terminal has closed, open the chat to find its other terminals.
+Use **Open on another device** in the terminal toolbar to open that terminal in another browser. **Watch only** lets the device read chats and see terminal screens and scrollback on the host. Choose **Allow terminal control** for a device you trust to open, type in, and close those terminals. If the terminal has closed, open the chat to find its other terminals.
+
+On a shared terminal you can operate, Fox shows which device last typed and when the terminal follows another device’s size.
 
 A terminal has one size, even when several devices show it. The first computer that opened it decides. Every other device shows that size, and you scroll to see the rest. To fit the terminal to your own window, select **Use my size** in its corner. When the device that decides closes the terminal, another one takes over: a computer before a phone or tablet, and the one that has been open longest first. The phone apps cannot scroll sideways in a terminal yet. While one shows the terminal, the size stays small enough for it.
 

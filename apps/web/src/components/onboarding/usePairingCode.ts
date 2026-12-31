@@ -30,9 +30,11 @@ export function usePairingCode(
   environmentId: EnvironmentId,
   access: AuthAccessSnapshot,
   requestedScopes: ReadonlyArray<AuthGrantScope> | null = null,
+  showCountdown = false,
 ): {
   readonly credential: string | null;
   readonly pairing: PairingState | { readonly state: "opening" | "failed" };
+  readonly secondsLeft: number | null;
 } {
   const session = useEnvironmentSessionState(environmentId).data;
   const create = useAtomCommand(authEnvironment.createPairingCredential, { reportFailure: false });
@@ -58,7 +60,10 @@ export function usePairingCode(
     let gone = false;
     const opened = open();
     void opened.then((next) => {
-      if (!gone) setCode(next);
+      if (!gone) {
+        setNowMs(Date.now());
+        setCode(next);
+      }
     });
     return () => {
       gone = true;
@@ -69,14 +74,30 @@ export function usePairingCode(
   }, []);
 
   const expiresAtMs = code === null || code === "failed" ? null : code.expiresAtMs;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- timer for the moment the code stops working
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the lifetime of the server credential on screen
   useEffect(() => {
     if (expiresAtMs === null) return;
     const timer = setTimeout(() => setNowMs(expiresAtMs), Math.max(0, expiresAtMs - Date.now()));
-    return () => clearTimeout(timer);
-  }, [expiresAtMs]);
+    const countdown = showCountdown
+      ? setInterval(() => {
+          const now = Date.now();
+          setNowMs(now);
+          if (now >= expiresAtMs) clearInterval(countdown);
+        }, 1_000)
+      : undefined;
+    return () => {
+      clearTimeout(timer);
+      clearInterval(countdown);
+    };
+  }, [expiresAtMs, showCountdown]);
 
-  if (code === null) return { credential: null, pairing: { state: "opening" } };
-  if (code === "failed") return { credential: null, pairing: { state: "failed" } };
-  return { credential: code.credential, pairing: pairingState(code, access, nowMs) };
+  if (code === null) return { credential: null, pairing: { state: "opening" }, secondsLeft: null };
+  if (code === "failed") {
+    return { credential: null, pairing: { state: "failed" }, secondsLeft: null };
+  }
+  return {
+    credential: code.credential,
+    pairing: pairingState(code, access, nowMs),
+    secondsLeft: Math.max(0, Math.ceil((code.expiresAtMs - nowMs) / 1_000)),
+  };
 }

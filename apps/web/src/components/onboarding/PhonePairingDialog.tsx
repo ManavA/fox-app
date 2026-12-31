@@ -651,25 +651,39 @@ function ScanStep(props: ScanStepProps) {
             <T>Open on another device</T>
           </DialogTitle>
           <DialogDescription>
-            {terminal ? (
-              <T>
-                The device opens this terminal. Its access applies to terminals on this computer.
-              </T>
-            ) : (
-              <T>The device opens this chat. Its access applies to chats on this computer.</T>
-            )}
+            <T>What can this device do on this computer?</T>
           </DialogDescription>
         </DialogHeader>
-        <DialogFooter>
-          <Button variant={canControl ? "outline" : "default"} onClick={() => setMode("watch")}>
-            <T>Watch only</T>
-          </Button>
-          {canControl ? (
-            <Button onClick={() => setMode("control")}>
-              {terminal ? <T>Control terminals</T> : <T>Allow replies and approvals</T>}
-            </Button>
-          ) : null}
-        </DialogFooter>
+        <DialogPanel>
+          <div className="grid gap-4 py-1">
+            <div className="flex flex-col items-start gap-1.5">
+              <Button variant="outline" onClick={() => setMode("watch")}>
+                <T>Watch only</T>
+              </Button>
+              <p className="text-sm text-muted-foreground">
+                {terminal ? (
+                  <T>Read chats and watch terminals on this computer.</T>
+                ) : (
+                  <T>Read chats on this computer.</T>
+                )}
+              </p>
+            </div>
+            {canControl ? (
+              <div className="flex flex-col items-start gap-1.5">
+                <Button variant="outline" onClick={() => setMode("control")}>
+                  {terminal ? <T>Allow terminal control</T> : <T>Allow replies</T>}
+                </Button>
+                <p className="text-sm text-muted-foreground">
+                  {terminal ? (
+                    <T>Read chats and open, type in, or close terminals on this computer.</T>
+                  ) : (
+                    <T>Read chats, send messages, and answer approval requests on this computer.</T>
+                  )}
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </DialogPanel>
       </>
     );
   }
@@ -679,6 +693,7 @@ function ScanStep(props: ScanStepProps) {
     <LiveCode
       key={attempt}
       {...props}
+      onBack={props.chat === undefined ? props.onBack : () => setMode(null)}
       access={access}
       scopes={scopes}
       onRenew={() => setAttempt((current) => current + 1)}
@@ -702,8 +717,18 @@ function LiveCode({
   readonly onRenew: () => void;
 }) {
   const gt = useGT();
-  const { credential, pairing } = usePairingCode(environmentId, access, scopes);
+  const { credential, pairing, secondsLeft } = usePairingCode(
+    environmentId,
+    access,
+    scopes,
+    chat !== undefined,
+  );
   const joined = pairing.state === "joined";
+  const waiting = pairing.state === "waiting";
+  const countdown =
+    secondsLeft === null
+      ? null
+      : `${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, "0")}`;
   return (
     <>
       <DialogHeader>
@@ -714,7 +739,9 @@ function LiveCode({
           {joined
             ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
             : chat
-              ? gt`Scan this code on the other device.`
+              ? needsTailscale
+                ? gt`Connect the other device to your private network, then scan this code.`
+                : gt`Scan this code on the other device.`
               : needsTailscale
                 ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
                 : gt`Scan this with the camera. Fox opens in the browser.`}
@@ -722,12 +749,14 @@ function LiveCode({
       </DialogHeader>
       <DialogPanel>
         <div className="flex flex-col items-center gap-5">
-          <Link progress={joined ? "joined" : "reachable"} />
+          {chat === undefined || joined ? (
+            <Link progress={joined ? "joined" : "reachable"} />
+          ) : null}
           {joined ? (
             <p role="status" className="text-center text-sm text-muted-foreground">
               <T>You can remove it at any time in Settings, under Sharing & access.</T>
             </p>
-          ) : pairing.state === "waiting" && credential !== null ? (
+          ) : waiting && credential !== null ? (
             <>
               <div data-broadcast-private className="rounded-2xl bg-white p-3">
                 <QRCodeSvg
@@ -738,9 +767,20 @@ function LiveCode({
                   title={gt`Pairing link for the phone`}
                 />
               </div>
-              <p role="status" className="text-center text-xs text-muted-foreground">
-                <T>Waiting for the phone. The code works once, for five minutes.</T>
-              </p>
+              {chat === undefined ? (
+                <p role="status" className="text-center text-xs text-muted-foreground">
+                  <T>Waiting for the phone. The code works once, for five minutes.</T>
+                </p>
+              ) : (
+                <div className="min-w-0 text-center text-sm">
+                  <p dir="ltr" className="break-all">
+                    {new URL(url).host}
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {gt`Expires in ${{ countdown }}`}
+                  </p>
+                </div>
+              )}
             </>
           ) : (
             <div className="flex h-52 flex-col items-center justify-center gap-3 text-sm">
@@ -774,11 +814,20 @@ function LiveCode({
               <T>Done</T>
             </Button>
           </>
-        ) : onBack ? (
-          <Button variant="outline" onClick={onBack}>
-            <T context="button, goes to the previous step">Back</T>
-          </Button>
-        ) : null}
+        ) : (
+          <>
+            {onBack ? (
+              <Button variant="outline" onClick={onBack}>
+                <T context="button, goes to the previous step">Back</T>
+              </Button>
+            ) : null}
+            {chat !== undefined && waiting ? (
+              <Button variant="outline" onClick={onRenew}>
+                <T>New code</T>
+              </Button>
+            ) : null}
+          </>
+        )}
       </DialogFooter>
     </>
   );
