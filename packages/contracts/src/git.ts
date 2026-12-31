@@ -198,8 +198,40 @@ export const VcsRemoveWorktreeInput = Schema.Struct({
   cwd: NonBlankString,
   path: NonBlankString,
   force: Schema.optional(Schema.Boolean),
+  /**
+   * `VcsWorktreeLoss.seen` as the person saw it, null when nothing would be lost. The server looks
+   * again and refuses when the loss is another one by now. It then decides about `force` itself.
+   */
+  seen: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type VcsRemoveWorktreeInput = typeof VcsRemoveWorktreeInput.Type;
+
+export const VcsCheckWorktreeRemovalInput = Schema.Struct({
+  cwd: NonBlankString,
+  path: NonBlankString,
+});
+export type VcsCheckWorktreeRemovalInput = typeof VcsCheckWorktreeRemovalInput.Type;
+
+/** What would be gone for good if the folder copy were deleted now. */
+export const VcsWorktreeLoss = Schema.Struct({
+  uncommittedFiles: Schema.Int,
+  /** Edits to files Git was told to leave out of its status. */
+  hiddenEdits: Schema.Int,
+  /** Ignored files and folders that no tool is known to make again, such as `.env`. */
+  ignoredFiles: Schema.Int,
+  /** The first few of `ignoredFiles`; a folder ends in a slash. */
+  ignoredNames: Schema.Array(Schema.String),
+  /** Commits on no branch, tag or remote. */
+  lostCommits: Schema.Int,
+  submoduleWork: Schema.Boolean,
+  /** The branch that stays, or null when none is checked out. */
+  branch: Schema.NullOr(Schema.String),
+  /** Commits that stay on the branch but are on no remote. Not a loss. */
+  unpushedCommits: Schema.Int,
+  /** Names exactly this loss in `VcsRemoveWorktreeInput`. Null when nothing would be lost. */
+  seen: Schema.NullOr(Schema.String),
+});
+export type VcsWorktreeLoss = typeof VcsWorktreeLoss.Type;
 
 export const VcsCreateRefInput = Schema.Struct({
   cwd: NonBlankString,

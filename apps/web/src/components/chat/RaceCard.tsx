@@ -119,6 +119,9 @@ export function RaceCard({
             worker.threadId !== null &&
             (canSelect || selected) &&
             (evidence?.files ?? worker.changedFiles?.count ?? 0) > 0;
+          const keptFiles = race.keptFolders?.find(
+            ({ workerId }) => workerId === worker.workerId,
+          )?.files;
           const showCleanup = selected && race.cleanupPending && canKeep;
           const showKeep =
             canKeep &&
@@ -224,6 +227,11 @@ export function RaceCard({
               ) : worker.state === "done" ? (
                 <p className="text-muted-foreground">
                   {evidence === null ? gt`Comparison unavailable` : gt`Waiting for checks`}
+                </p>
+              ) : null}
+              {keptFiles ? (
+                <p className="text-muted-foreground">
+                  {gt`Folder kept. Only it has: ${{ files: keptFiles.join(", ") }}`}
                 </p>
               ) : null}
               {showChanges || showCleanup || showKeep ? (

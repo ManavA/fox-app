@@ -3783,6 +3783,7 @@
   "3d8d39f959fa89d0": "Aktywowanie instalacji",
   "3d8f1885a3a44cc6": "Foldery można przywoływać tylko na serwerze działającym na tym komputerze",
   "3d972ff4e82a7a4a": "Bezpieczny magazyn desktopa jest niedostępny w tym kontekście systemowym.",
+  "0655c4d13151a6ab": "Worktree się zmienił:",
   "77865cff56c7c8d0": [["count", "plural", { "one": ["Dokończono ", ["count"], " czat"], "few": ["Dokończono ", ["count"], " czaty"], "many": ["Dokończono ", ["count"], " czatów"], "other": ["Dokończono ", ["count"], " czaty"] }]],
   "893edd7b52bb3f1f": [["count", "plural", { "one": ["Uśpiono ", ["count"], " czat"], "few": ["Uśpiono ", ["count"], " czaty"], "many": ["Uśpiono ", ["count"], " czatów"], "other": ["Uśpiono ", ["count"], " czaty"] }]],
   "f2dabfe1dce81bc0": [["count", "plural", { "one": ["Odpięto ", ["count"], " czat"], "few": ["Odpięto ", ["count"], " czaty"], "many": ["Odpięto ", ["count"], " czatów"], "other": ["Odpięto ", ["count"], " czaty"] }]],
@@ -7774,8 +7775,8 @@
   "c135e53f81d78f73": "Usuwaj niezmienione worktree",
   "0cac8664114c6294": "Usuwaj worktree bez commitów poza domyślną gałęzią.",
   "e9be8d406a48c8bd": "Uwzględnia pliki ignorowane, poza node_modules. Zachowane worktree tracą tylko node_modules.",
-  "890c85845008c827": "Usuwa pliki nieśledzone i ignorowane, w tym .env. Zachowane worktree tracą tylko zainstalowane pakiety i pamięć podręczną kompilacji.",
-  "60c2c88b681aeb4b": "Zachowuje edycje i pliki nieśledzone. Usuwa pliki ignorowane, w tym .env. Zachowane worktree tracą tylko zainstalowane pakiety i pamięć podręczną kompilacji.",
+  "033f6cc752cadaa6": "Usuwa pliki nieśledzone. Zachowuje pliki ignorowane, których żadne narzędzie nie odtworzy, takie jak .env. Zachowane worktree tracą tylko zainstalowane pakiety i pamięć podręczną kompilacji.",
+  "e8b394053d90159c": "Zachowuje edycje, pliki nieśledzone i pliki ignorowane, których żadne narzędzie nie odtworzy, takie jak .env. Zachowane worktree tracą tylko zainstalowane pakiety i pamięć podręczną kompilacji.",
   "c6dbdd3798a608fa": "Zachowuj worktree z lokalnymi zmianami",
   "7d90f8c7db46c3e9": "Najpierw wybierz projekt",
   "7d9712b024d5fb0a": "Ten plik .zip ma hasło. Najpierw go rozpakuj, a potem wybierz conversations.json.",
@@ -11501,6 +11502,7 @@
   "be5dcef1ec279e2a": ["Nie udało się zrobić zrzutu ekranu (", ["status"], "). Spróbuj ponownie."],
   "be65e234ab3f7cfd": "Wprowadź polecenie uruchamiające agenta.",
   "be739968c6a72e81": "Oczekiwanie na sprawdzenia",
+  "35f791fca53ab17b": ["Folder zachowany. Tylko w nim jest: ", ["files"]],
   "be76cdbc306079a9": ["Brama MCP jest wyłączona w: ", ["environments"], ". Logowania nie są tam używane."],
   "be7772d0ebb06b2d": "Przejdź na Tailscale albo zdobądź więcej tuneli, powiązując swoją subskrypcję T3 Chat (przepraszamy!)",
   "be77eeb30301c795": "Kopiuj kod",
@@ -14000,7 +14002,39 @@
   "8d53e1c28fd02720": [{ "i": 1, "v": "v" }, " przygotowuje czaty w worktree własnymi poleceniami z ", { "t": "code", "i": 2, "c": "t3.json" }, ". Działają one na maszynie tego środowiska z Twoimi uprawnieniami, poza piaskownicą agenta. Gdy zmieni się ich treść, zapytamy Cię ponownie."],
   "e79128045796685d": "Panel boczny",
   "e7948a6f2bea1555": "Nie udało się cofnąć archiwizacji",
+  "0ae6c420f076f0a0": "Usuń folder",
+  "4f4ec3e4968bd1e8": "Zachowaj folder",
+  "efe52e418aa97778": "Worktree zachowany",
+  "d8368a94dca2c483": ["Fox nie mógł sprawdzić, co zostałoby utracone w ", ["path"], ". ", ["message"]],
   "25b2aeef4167c91b": "Ten czat jest jedynym powiązanym z tym worktree:",
+  "b4101014bb8ee3de": "Zostanie utracone:",
+  "f90ab3275e5ea0c5": [["count", "plural", { "one": [["count"], " niezatwierdzony plik"], "few": [["count"], " niezatwierdzone pliki"], "many": [["count"], " niezatwierdzonych plików"], "other": [["count"], " niezatwierdzonego pliku"] }]],
+  "317a77bb788ff86e": [
+    ["count", "plural", { "one": [["count"], " commit poza gałęziami i zdalnymi repozytoriami"], "few": [["count"], " commity poza gałęziami i zdalnymi repozytoriami"], "many": [["count"], " commitów poza gałęziami i zdalnymi repozytoriami"], "other": [["count"], " commita poza gałęziami i zdalnymi repozytoriami"] }]
+  ],
+  "d785857d5ba28ca6": [
+    [
+      "count",
+      "plural",
+      { "one": [["count"], " zmieniony plik, którego nie pokazuje status Git"], "few": [["count"], " zmienione pliki, których nie pokazuje status Git"], "many": [["count"], " zmienionych plików, których nie pokazuje status Git"], "other": [["count"], " zmienionego pliku, którego nie pokazuje status Git"] }
+    ]
+  ],
+  "ceec80c0a0135ff3": ["Ignorowane przez Git: ", ["names"], " i jeszcze ", ["count"]],
+  "f94bd94bab8cbbfe": ["Ignorowane przez Git: ", ["names"]],
+  "453fbc1aefbe9f5c": "Praca w podmodułach",
+  "970a9ff9d7864a7f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Gałąź ", ["branch"], " zostaje, z ", ["count"], " commitem, którego nie ma w żadnym zdalnym repozytorium."],
+        "few": ["Gałąź ", ["branch"], " zostaje, z ", ["count"], " commitami, których nie ma w żadnym zdalnym repozytorium."],
+        "many": ["Gałąź ", ["branch"], " zostaje, z ", ["count"], " commitami, których nie ma w żadnym zdalnym repozytorium."],
+        "other": ["Gałąź ", ["branch"], " zostaje, z ", ["count"], " commita, którego nie ma w żadnym zdalnym repozytorium."]
+      }
+    ]
+  ],
+  "ec81642072e67cee": ["Gałąź ", ["branch"], " zostaje."],
   "a56e766b1c71dc76": "Usunąć również worktree?",
   "25eba25e4bab388c": "To połączenie nie może już usuwać worktree.",
   "c63769af35681651": "Nie udało się usunąć worktree",
