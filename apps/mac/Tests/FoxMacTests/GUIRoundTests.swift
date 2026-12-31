@@ -468,8 +468,8 @@ private struct LayoutTerminal: TerminalSession {
     agents.showAgentPreview([], more: true)
     app.main.contentView = agents
     agents.layoutSubtreeIfNeeded()
-    let columns = try #require(descendants(agents).first { String(describing: type(of: $0)) == "OnboardingAgentColumns" })
-    #expect((columns.layer?.borderWidth ?? 0) > 0)
+    let card = try #require(descendants(agents).compactMap { $0 as? SoftCard }.first)
+    #expect(card.frame.width > 300 && card.layer?.borderWidth == 0)
   #endif
 }
 

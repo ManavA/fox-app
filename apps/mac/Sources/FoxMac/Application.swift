@@ -54,7 +54,8 @@ import FoxKit
     let progress = FirstRunProgress(.standard)
     if upgraded && !progress.hasRecord { progress.finish() }
     guard !progress.isComplete else { return }
-    if progress.hasRecord { showFirstRun(progress: progress) }
+    if progress.isPaused { offerPausedSetup() }
+    else if progress.hasRecord { showFirstRun(progress: progress) }
     else if workspace.hasShell && !workspace.shell.stale {
       openFirstRunIfFresh(progress, shell: workspace.shell)
     } else {
@@ -64,17 +65,26 @@ import FoxKit
   private func openFirstRunIfFresh(_ progress: FirstRunProgress, shell: ShellState) {
     pendingFirstRun = nil
     if progress.shouldOpen(for: shell) {
-      progress.move(to: .look)
+      progress.move(to: .welcome)
       showFirstRun(progress: progress)
     } else {
       progress.finish()
     }
   }
+  private func offerPausedSetup() {
+    workspace.reportConnection("Setup is not finished.", actions: [
+      ("Continue setup", { [weak self] in
+        self?.workspace.reportConnection("")
+        self?.showFirstRun()
+      }),
+    ])
+  }
   func showFirstRun(progress: FirstRunProgress? = nil) {
     pendingFirstRun = nil
     if firstRun != nil { main.makeKeyAndOrderFront(nil); return }
     let state = progress ?? FirstRunProgress(.standard)
-    if progress == nil { state.project = nil; state.move(to: .look) }
+    if progress == nil, !state.isPaused { state.project = nil; state.move(to: .welcome) }
+    state.move(to: state.step)
     preferences?.close()
     let page = FirstRunPage(self, progress: state)
     firstRun = page
