@@ -10,6 +10,10 @@ struct ModelPickerPlacement {
   static let recentCount = 3
   static let segments = 4
 
+  static func nameStart(width: CGFloat, center: CGFloat, area: CGFloat) -> CGFloat {
+    max(0, min(center - width / 2, area - width))
+  }
+
   static func frame(in bounds: CGRect, anchor: CGRect, flipped: Bool, desiredHeight: CGFloat = height) -> CGRect {
     let inset: CGFloat = 8
     let width = max(0, min(Self.width, bounds.width - inset * 2))
@@ -893,7 +897,9 @@ struct ModelPickerSection: Identifiable {
   }
 
   private func slider(_ labels: [String], _ current: Int, _ pick: @escaping (Int) -> Void) -> some View {
-    GeometryReader { area in
+    let name = NativeStrings.text(labels[current]), font = style.font(-2, .semibold)
+    let width = ceil(name.size(withAttributes: [.font: font]).width)
+    return GeometryReader { area in
       let cell = area.size.width / CGFloat(labels.count)
       let dot = style.terminal ? AnyShape(Rectangle()) : AnyShape(Circle())
       ZStack(alignment: .topLeading) {
@@ -903,16 +909,15 @@ struct ModelPickerSection: Identifiable {
           .clipShape(RoundedRectangle(cornerRadius: style.corner(2))).offset(x: cell / 2, y: 11)
         ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
           let side: CGFloat = index == current ? 14 : 6
-          VStack(spacing: 0) {
-            dot.fill(index <= current ? chosenFill : Color(nsColor: style.overlayMuted))
-              .frame(width: side, height: side).frame(height: 26)
-            Text(label).font(Font(style.font(-3, index == current ? .semibold : .regular)))
-              .foregroundStyle(index == current ? Color(nsColor: style.text) : muted)
-              .lineLimit(1).minimumScaleFactor(0.75).frame(height: 14)
-          }
-          .frame(width: cell)
-          .offset(x: cell * CGFloat(index))
+          dot.fill(index <= current ? chosenFill : Color(nsColor: style.overlayMuted))
+            .frame(width: side, height: side).frame(width: cell, height: 26)
+            .contentShape(Rectangle())
+            .help(NativeStrings.text(label))
+            .offset(x: cell * CGFloat(index))
         }
+        Text(name).font(Font(font)).foregroundStyle(Color(nsColor: style.text))
+          .fixedSize().frame(height: 16)
+          .offset(x: ModelPickerPlacement.nameStart(width: width, center: cell * (CGFloat(current) + 0.5), area: area.size.width), y: 25)
       }
       .contentShape(Rectangle())
       .gesture(DragGesture(minimumDistance: 0).onChanged { press in
