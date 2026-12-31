@@ -105,7 +105,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
         Task { [weak self] in
           let result = await check(value)
           guard let self, self.value == value else { return }
-          feedback.stringValue = result
+          feedback.stringValue = NativeStrings.text(result)
         }
       }
       button.isBordered = false
