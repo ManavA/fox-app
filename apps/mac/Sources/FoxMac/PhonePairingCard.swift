@@ -25,7 +25,7 @@
     private let note: NSTextField
     private let instructions: NSTextField
     private let title: NSTextField
-    private lazy var connectionTitle = style.label("Connection", -1, nil, .semibold)
+    private lazy var connectionTitle = style.label(NativeStrings.text("Connection"), -1, nil, .semibold)
     private let style: Style
 
     init(style: Style, tailscaleReady: Bool, localReady: Bool = false, canEnableLocal: Bool = true,
@@ -34,20 +34,20 @@
       route = localReady || !tailscaleReady ? .local : .tailscale
       code = nil
       copyLink = nil
-      title = style.label("Pair a phone or tablet", 4, nil, .semibold)
-      instructions = NSTextField(wrappingLabelWithString: "Choose how it reaches this computer. You need no account with Fox.")
+      title = style.label(NativeStrings.text("Pair a phone or tablet"), 4, nil, .semibold)
+      instructions = NSTextField(wrappingLabelWithString: NativeStrings.text("Choose how it reaches this computer. You need no account with Fox."))
       note = NSTextField(wrappingLabelWithString: "")
       self.style = style
       self.localReady = localReady
       self.tailscaleReady = tailscaleReady
       self.canEnableLocal = canEnableLocal
       self.accept = accept
-      super.init(frame: NSRect(x: 0, y: 0, width: 444, height: 526))
+      super.init(frame: NSRect(x: 0, y: 0, width: 444, height: 480))
       for route in Route.allCases {
         let button = PhoneRouteButton(route, style: style) { [weak self] in self?.select(route) }
         routeButtons[route] = button
       }
-      confirm = style.button("Continue") { [weak self] in
+      confirm = SoftButton(NativeStrings.text("Continue"), .primary, style: style) { [weak self] in
         guard let self, let route else { return }
         self.accept?(route)
       }
@@ -62,29 +62,27 @@
       self.route = route
       let ready = route == .local ? localReady : tailscaleReady
       for (kind, button) in routeButtons {
-        button.paint(style.canvas, style.corner(10), kind == route ? style.accent : style.line)
-        button.layer?.borderWidth = kind == route ? 2 : 1
+        button.paint(kind == route ? style.accent.withAlphaComponent(style.dark ? 0.2 : 0.1) : style.text.withAlphaComponent(0.05),
+          style.corner(12), kind == route ? style.accent : nil)
         button.setAccessibilityValue(kind == route ? 1 : 0)
       }
       let action: String
       if route == .local && !localReady {
-        note.stringValue = canEnableLocal
+        note.stringValue = NativeStrings.text(canEnableLocal
           ? "Only this computer can open Fox now. If you allow it, devices on your network can reach Fox too, and only those you pair get in. Fox restarts and then comes back here."
-          : "The server owner needs to allow access from the local network first."
+          : "The server owner needs to allow access from the local network first.")
         action = "Allow and restart Fox"
       } else if route == .tailscale && !tailscaleReady {
-        note.stringValue = "Sign in to Tailscale and share this computer before pairing a phone from anywhere."
+        note.stringValue = NativeStrings.text("Sign in to Tailscale and share this computer before pairing a phone from anywhere.")
         action = "Continue"
       } else {
-        note.stringValue = route == .local ? "Connect your phone to the same network as this Mac."
-          : "Connect your phone to the same Tailscale network as this Mac."
+        note.stringValue = NativeStrings.text(route == .local ? "Connect your phone to the same network as this Mac."
+          : "Connect your phone to the same Tailscale network as this Mac.")
         action = "Continue"
       }
-      confirm?.title = action
-      confirm?.setAccessibilityLabel(action)
+      confirm?.title = NativeStrings.text(action)
+      confirm?.setAccessibilityLabel(NativeStrings.text(action))
       confirm?.isEnabled = ready || (route == .local && canEnableLocal)
-      confirm?.paint(style.accent, style.corner(8))
-      confirm?.contentTintColor = style.onAccent
       needsLayout = true
     }
 
@@ -103,15 +101,15 @@
       image.imageScaling = .scaleProportionallyUpOrDown
       code = image
       if image.image == nil {
-        copyLink = style.button("Copy pairing link") {
+        copyLink = SoftButton(NativeStrings.text("Copy pairing link"), .second, style: style) {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(url.absoluteString, forType: .string)
         }
       } else { copyLink = nil }
-      title = style.label("Open Fox on the phone", 4, nil, .semibold)
-      instructions = NSTextField(wrappingLabelWithString: "Scan this with the camera. Fox opens in the browser.")
-      note = NSTextField(wrappingLabelWithString: copyLink == nil ? "Waiting for the phone…"
-        : "The QR code is unavailable. Open the pairing link on your phone.")
+      title = style.label(NativeStrings.text("Open Fox on the phone"), 4, nil, .semibold)
+      instructions = NSTextField(wrappingLabelWithString: NativeStrings.text("Scan this with the camera. Fox opens in the browser."))
+      note = NSTextField(wrappingLabelWithString: NativeStrings.text(copyLink == nil ? "Waiting for the phone…"
+        : "The QR code is unavailable. Open the pairing link on your phone."))
       self.style = style
       super.init(frame: NSRect(x: 0, y: 0, width: 444, height: 475))
       buildDevices(reachable: true)
@@ -123,13 +121,13 @@
       computer.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
       phone.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
       for image in [computer, phone] {
-        image.paint(style.panel, style.corner(12), style.line)
-        image.contentTintColor = reachable ? style.accent : style.muted
+        image.paint(style.text.withAlphaComponent(0.06), style.corner(12))
+        image.contentTintColor = reachable ? style.accent : style.overlayMuted
       }
       line.paint(reachable ? style.accent : style.line, style.corner(1))
       for label in [instructions, note] {
         label.font = style.font(-1)
-        label.textColor = style.muted
+        label.textColor = style.overlayMuted
       }
       note.alignment = route == nil ? .center : .left
     }
@@ -150,8 +148,8 @@
         }
         if let cancel { put(cancel, w - 47, 15, 26, 26) }
         if let confirm {
-          let width = confirm.intrinsicContentSize.width + 20
-          put(confirm, w - width - 24, bounds.height - 59, width, 32)
+          let width = confirm.intrinsicContentSize.width
+          put(confirm, w - width - 24, bounds.height - 54, width, SoftButton.height)
         }
         put(note, 24, 335, w - 48, 105)
       } else {
@@ -170,7 +168,7 @@
     private let label: NSTextField
 
     init(_ route: PhonePairingCard.Route, style: Style, choose: @escaping () -> Void) {
-      label = style.label(route.rawValue, -2, nil, .medium)
+      label = style.label(NativeStrings.text(route.rawValue), -2, nil, .medium)
       mark = NSImageView(image: NSImage(systemSymbolName: route.icon, accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 21, weight: .medium)) ?? NSImage())
       super.init(frame: .zero)
@@ -180,9 +178,9 @@
       action = #selector(invoke)
       run = choose
       label.alignment = .center
-      mark.contentTintColor = style.muted
+      mark.contentTintColor = style.overlayMuted
       setAccessibilityRole(.radioButton)
-      setAccessibilityLabel(route.rawValue)
+      setAccessibilityLabel(NativeStrings.text(route.rawValue))
       mark.setAccessibilityElement(false)
       label.setAccessibilityElement(false)
     }

@@ -3,11 +3,12 @@ import FoxKit
 
 final class ComposerSuggestions: Surface {
   private let rows = NSStackView()
-  private var buttons = [ActionButton]()
+  private var buttons = [OverlayAction]()
+  static let row: CGFloat = 28
   private(set) var values = [String]()
   private(set) var index = 0
   private lazy var note: NSTextField = {
-    let label = style.label("", -2, style.muted)
+    let label = style.label("", -1, style.overlayMuted)
     label.lineBreakMode = .byTruncatingMiddle
     label.isHidden = true
     return label
@@ -18,7 +19,7 @@ final class ComposerSuggestions: Surface {
   init(_ style: Style) {
     self.style = style
     super.init(frame: .zero)
-    paintChrome(style.panel, radius: style.corner(Measures.controlRadius), edge: style.windowLine)
+    Overlay.paint(self, style)
     rows.orientation = .vertical
     rows.alignment = .leading
     rows.spacing = 0
@@ -38,23 +39,20 @@ final class ComposerSuggestions: Surface {
       rows.removeArrangedSubview(button)
       button.removeFromSuperview()
     }
-    buttons = self.values.map { value in
+    buttons = self.values.enumerated().map { place, value in
       let path = value.hasPrefix("@") ? String(value.dropFirst()) : nil
       let name = path.map { ($0 as NSString).lastPathComponent } ?? labels[value] ?? value
       let detail = path ?? descriptions[value] ?? ""
-      let button = style.button(name) { [weak self] in self?.choose?(value) }
-      let title = NSMutableAttributedString(string: (path == nil ? "›  " : "◇  ") + name,
-        attributes: [.font: style.font(-2, .medium), .foregroundColor: style.text])
-      if !detail.isEmpty && detail != name {
-        title.append(NSAttributedString(string: "   " + detail,
-          attributes: [.font: style.font(-3), .foregroundColor: style.muted]))
+      let row = OverlayRow(name, detail: detail == name ? "" : detail, symbol: path == nil ? "chevron.right" : "doc", style: style,
+        path: path != nil)
+      let button = OverlayAction(row) { [weak self] in self?.choose?(value) }
+      button.pointed = { [weak self] in
+        self?.index = place
+        self?.paintSelection()
       }
-      button.attributedTitle = title
       button.setAccessibilityLabel(detail.isEmpty || detail == name ? name : name + ", " + detail)
-      button.alignment = .left
-      button.lineBreakMode = .byTruncatingMiddle
       rows.addArrangedSubview(button)
-      button.heightAnchor.constraint(equalToConstant: 25).isActive = true
+      button.heightAnchor.constraint(equalToConstant: Self.row).isActive = true
       button.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
       return button
     }
@@ -88,15 +86,13 @@ final class ComposerSuggestions: Surface {
   }
 
   private func paintSelection() {
-    for (i, button) in buttons.enumerated() {
-      button.paint(i == index ? style.hover : .clear, style.corner(6))
-    }
+    for (i, button) in buttons.enumerated() { button.row.chosen = i == index }
   }
 
   override func layout() {
     super.layout()
     put(rows, 5, 5, bounds.width - 10, bounds.height - 10)
-    if !note.isHidden { put(note, 13, 9, bounds.width - 26, 18) }
+    if !note.isHidden { put(note, 14, 10, bounds.width - 28, 18) }
   }
 }
 

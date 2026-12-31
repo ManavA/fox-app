@@ -48,7 +48,7 @@ final class ProjectIconChooser: Surface {
     letters = saved["text"]?.string ?? String(project.name.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
       .prefix(2).compactMap(\.first)).uppercased()
     color = saved["color"]?.string ?? "gray"
-    help = style.label("", -2, style.muted)
+    help = style.label("", -2, style.overlayMuted)
     super.init(frame: .zero)
     heightAnchor.constraint(equalToConstant: 450).isActive = true
     search.placeholderString = "Search all Lucide icons"
@@ -58,7 +58,7 @@ final class ProjectIconChooser: Surface {
       field.font = style.font(-1)
       field.isBezeled = false
       field.drawsBackground = false
-      field.paint(style.panel, style.corner(8), style.line)
+      field.paint(style.text.withAlphaComponent(0.08), style.corner(9))
     }
     search.pickerChange = { [weak self] _ in self?.renderGrid() }
     input.pickerChange = { [weak self] value in
@@ -68,7 +68,7 @@ final class ProjectIconChooser: Surface {
       updatePreview()
     }
     subviews = [preview, tabs, swatches, search, grid, input, help]
-    preview.paint(style.panel, style.corner(12), style.line)
+    preview.paint(style.text.withAlphaComponent(0.05), style.corner(12))
     render()
   }
 
@@ -98,13 +98,15 @@ final class ProjectIconChooser: Surface {
 
   private func button(_ title: String, selected: Bool = false, action: @escaping () -> Void) -> ActionButton {
     let button = style.button(title, nil, action)
-    button.paint(selected ? style.text.withAlphaComponent(0.10) : style.panel, style.corner(8),
-      selected ? style.muted : style.line)
+    button.paint(selected ? style.overlayChosen : .clear, style.corner(7))
+    button.contentTintColor = selected ? style.overlayChosenInk : style.text
+    if !selected { button.setInteraction(hover: style.hover, pressed: style.pressed) }
     return button
   }
 
   private func render() {
     tabs.subviews = []
+    tabs.paint(style.text.withAlphaComponent(0.08), style.corner(9))
     swatches.subviews = []
     for (index, mode) in Self.modes.enumerated() {
       let control = button(mode.0, selected: mode.1 == kind) { [weak self] in
@@ -112,15 +114,15 @@ final class ProjectIconChooser: Surface {
         kind = mode.1
         render()
       }
-      tabs.put(control, CGFloat(index) * 155, 0, 152, 28)
+      tabs.put(control, 2 + CGFloat(index) * 153, 2, 152, 24)
     }
     swatches.isHidden = kind == "emoji"
     if !swatches.isHidden {
       let palette = ProjectSettingsMark.palette(style)
-      swatches.put(style.label("Color", -2, style.muted), 0, 0, 100, 17)
+      swatches.put(style.label("Color", -2, style.overlayMuted), 0, 0, 100, 17)
       for (index, name) in Self.colors.enumerated() {
         let control = button("", selected: name == color) { [weak self] in self?.color = name; self?.render() }
-        control.paint(palette[name] ?? style.muted, style.corner(8), name == color ? style.text : nil)
+        control.paint(palette[name] ?? style.overlayMuted, style.corner(8), name == color ? style.text : nil)
         control.setAccessibilityLabel(name.capitalized)
         control.toolTip = name.capitalized
         swatches.put(control, 4 + CGFloat(index) * 25, 21, 16, 16)
@@ -158,7 +160,7 @@ final class ProjectIconChooser: Surface {
     }
     var rows: [NSView] = []
     for (title, items) in groups {
-      rows.append(style.label(title, -2, style.muted, .medium))
+      rows.append(style.label(title, -2, style.overlayMuted, .medium))
       for offset in stride(from: 0, to: items.count, by: 12) {
         let row = Surface()
         for (index, item) in items.dropFirst(offset).prefix(12).enumerated() {
@@ -172,7 +174,7 @@ final class ProjectIconChooser: Surface {
           }
           if !isEmoji {
             control.image = ProjectLucideArtwork.image(item.glyph)
-            control.contentTintColor = ProjectSettingsMark.palette(style)[color]
+            if item.glyph != icon { control.contentTintColor = ProjectSettingsMark.palette(style)[color] }
           }
           control.toolTip = item.label
           control.setAccessibilityLabel(item.label)
@@ -191,7 +193,7 @@ final class ProjectIconChooser: Surface {
     preview.put(ProjectSettingsMark(shown, scratch: false, style: style, size: 34), 12, 12, 34, 34)
     preview.put(style.label(project.name, -1, style.text, .medium), 58, 9, 392, 20)
     let caption = kind == "emoji" ? "Emoji" : kind == "monogram" ? "Monogram" : icon.replacingOccurrences(of: "-", with: " ").capitalized
-    preview.put(style.label(caption, -2, style.muted), 58, 30, 392, 18)
+    preview.put(style.label(caption, -2, style.overlayMuted), 58, 30, 392, 18)
   }
 
   override func layout() {

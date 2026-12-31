@@ -105,7 +105,8 @@ private struct DraftRacePicker: View {
                 else { selected.append(option.agent) }
               } label: {
                 HStack {
-                  Image(systemName: index == nil ? "square" : "checkmark.square")
+                  Image(systemName: index == nil ? "circle" : "checkmark.circle.fill")
+                    .foregroundStyle(Color(nsColor: index == nil ? style.overlayMuted : style.accent))
                   Image(nsImage: option.provider.icon(style, model: option.model.slug))
                     .resizable().scaledToFit().frame(width: 14, height: 14)
                   Text(option.provider.title + " · " + option.model.name)
@@ -128,7 +129,10 @@ private struct DraftRacePicker: View {
                 .accessibilityLabel("Effort for " + option.model.name)
               }
             }
+            .padding(.horizontal, 8)
             .frame(minHeight: 30)
+            .background(Color(nsColor: index == nil ? .clear : style.text.withAlphaComponent(0.07)),
+              in: RoundedRectangle(cornerRadius: style.corner(7)))
           }
           ForEach(unavailable, id: \.instanceId) { provider in
             HStack {
@@ -137,7 +141,7 @@ private struct DraftRacePicker: View {
                 Text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable")
                   .font(.caption)
               }
-              .foregroundStyle(Color(nsColor: style.muted))
+              .foregroundStyle(Color(nsColor: style.overlayMuted))
               Spacer()
               Button("Provider settings", action: openSettings).buttonStyle(.plain)
             }
@@ -147,7 +151,7 @@ private struct DraftRacePicker: View {
       }
       Divider()
       HStack {
-        Text("\(selected.count) selected").foregroundStyle(Color(nsColor: style.muted))
+        Text("\(selected.count) selected").foregroundStyle(Color(nsColor: style.overlayMuted))
         Spacer()
         if task == nil { control("Clear race") { save(nil, []) } }
         control(task == nil ? "Done" : NativeStrings.text("Start race"), primary: true) { save(task, selected) }
@@ -159,8 +163,8 @@ private struct DraftRacePicker: View {
     .frame(width: width, height: height)
     .font(Font(style.soft(14)))
     .foregroundStyle(Color(nsColor: style.text))
-    .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: style.corner(12)))
-    .overlay { RoundedRectangle(cornerRadius: style.corner(12)).strokeBorder(Color(nsColor: style.windowLine), lineWidth: 0.5) }
+    .background(Color(nsColor: style.overlaySurface), in: RoundedRectangle(cornerRadius: style.corner(Overlay.corner)))
+    .overlay { RoundedRectangle(cornerRadius: style.corner(Overlay.corner)).strokeBorder(Color(nsColor: style.overlayEdge), lineWidth: 0.5) }
   }
 
   private var ready: Bool {
@@ -170,9 +174,9 @@ private struct DraftRacePicker: View {
   private func control(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
     Button(action: action) {
       Text(title)
-        .foregroundStyle(Color(nsColor: primary ? style.messageActionForeground : style.text))
-        .padding(.horizontal, 12).frame(height: 28)
-        .background(Color(nsColor: primary ? style.messageAction : style.hover), in: RoundedRectangle(cornerRadius: style.corner(6)))
+        .foregroundStyle(Color(nsColor: primary ? style.onAccent : style.softAccentInk))
+        .font(Font(style.soft(14, .semibold))).padding(.horizontal, 15).frame(height: SoftButton.height)
+        .background(Color(nsColor: primary ? style.accent : style.accent.withAlphaComponent(style.dark ? 0.22 : 0.12)), in: RoundedRectangle(cornerRadius: style.corner(SoftButton.height / 2)))
     }
     .buttonStyle(.plain)
   }
