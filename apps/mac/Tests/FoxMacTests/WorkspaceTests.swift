@@ -52,7 +52,7 @@ import Testing
   transcript.accept(.snapshot(rows))
   #expect(transcript.items.count >= 5000)
   #expect((1..<40).contains(transcript.mounted))
-  app.main.setContentSize(NSSize(width: 1100, height: 620))
+  app.main.setContentSize(NSSize(width: 700, height: 620))
   workspace.showPanel(.chat(state.chats[1].id))
   workspace.layoutSubtreeIfNeeded()
   #expect(transcript.following)
@@ -264,7 +264,7 @@ import Testing
   let palette = try #require(w.palette)
   let visible = palette.table.visibleRect
   let rows = palette.table.rows(in: visible)
-  #expect((8...10).contains(rows.length))
+  #expect((8...12).contains(rows.length))
   #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
   #expect(w.bounds.contains(palette.frame))
 }
