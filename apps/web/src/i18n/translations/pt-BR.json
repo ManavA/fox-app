@@ -11,7 +11,7 @@
   "93f94a444ccd14d7": "Agora só este computador pode abrir o Fox. Primeiro permita o acesso à rede em Compartilhamento e acesso.",
   "4ff9eb797bd7bc02": "Este computador não está em nenhuma rede. Conecte-o à rede do outro dispositivo e tente de novo.",
   "07399bf8c878399d": "Outros dispositivos não alcançam este Fox. Inicie o servidor de modo que sua rede o alcance ou compartilhe-o pelo Tailscale.",
-  "808cc5db349dd236": "Ou ative ali “Acessar meus computadores de qualquer lugar”, que também funciona de outras redes.",
+  "050a37cb3c70179e": "Ou ative “Acessar meus computadores de qualquer lugar” em Compartilhamento e acesso, que também funciona de outras redes.",
   "9f6dfc978561cf26": "O que este dispositivo pode fazer neste computador?",
   "10e3e522f954ce79": "Conecte o outro dispositivo à sua rede privada e escaneie este código.",
   "4725db909ca36520": "Escaneie este código no outro dispositivo.",

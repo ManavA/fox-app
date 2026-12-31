@@ -11,7 +11,7 @@
   "93f94a444ccd14d7": "Fox lässt sich gerade nur auf diesem Computer öffnen. Erlaube zuerst den Netzwerkzugriff unter Freigabe und Zugriff.",
   "4ff9eb797bd7bc02": "Dieser Computer ist in keinem Netzwerk. Verbinde ihn mit dem Netzwerk des anderen Geräts und versuche es dann erneut.",
   "07399bf8c878399d": "Andere Geräte können dieses Fox nicht erreichen. Starte den Server so, dass dein Netzwerk ihn erreicht, oder gib ihn über Tailscale frei.",
-  "808cc5db349dd236": "Oder schalte dort „Meine Computer von überall erreichen“ ein. Das geht auch aus anderen Netzwerken.",
+  "050a37cb3c70179e": "Oder schalte unter Freigabe und Zugriff „Meine Computer von überall erreichen“ ein. Das geht auch aus anderen Netzwerken.",
   "9f6dfc978561cf26": "Was darf dieses Gerät auf diesem Computer tun?",
   "10e3e522f954ce79": "Verbinde das andere Gerät mit deinem privaten Netzwerk und scanne dann diesen Code.",
   "4725db909ca36520": "Scanne diesen Code auf dem anderen Gerät.",

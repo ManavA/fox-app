@@ -130,8 +130,8 @@ export function PhonePairingDialog({
                   <>
                     {" "}
                     <T>
-                      Or switch on "Reach my computers from anywhere" there, which also works from
-                      other networks.
+                      Or switch on "Reach my computers from anywhere" in Sharing & access, which
+                      also works from other networks.
                     </T>
                   </>
                 ) : null}
@@ -825,6 +825,7 @@ function LiveCode({
   const joined = pairing.state === "joined";
   const waiting = pairing.state === "waiting";
   const noWay = waiting && link === null;
+  const settingsHelp = noWay && (why === "off" || why === "word" || why === "full");
   const countdown =
     secondsLeft === null
       ? null
@@ -838,13 +839,15 @@ function LiveCode({
         <DialogDescription>
           {joined
             ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
-            : chat
-              ? needsTailscale && way === null
-                ? gt`Connect the other device to your private network, then scan this code.`
-                : gt`Scan this code on the other device.`
-              : needsTailscale
-                ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
-                : gt`Scan this with the camera. Fox opens in the browser.`}
+            : !waiting || noWay
+              ? null
+              : chat
+                ? needsTailscale && way === null
+                  ? gt`Connect the other device to your private network, then scan this code.`
+                  : gt`Scan this code on the other device.`
+                : needsTailscale
+                  ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
+                  : gt`Scan this with the camera. Fox opens in the browser.`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -911,7 +914,7 @@ function LiveCode({
                 </>
               ) : (
                 <>
-                  <p role="alert">
+                  <p role="alert" className="text-center">
                     {pairing.state === "expired" ? (
                       <T>This code has expired.</T>
                     ) : pairing.state === "used" ? (
@@ -922,10 +925,14 @@ function LiveCode({
                       <T>Fox could not make a code.</T>
                     )}
                   </p>
-                  <Button size="sm" onClick={onRenew}>
+                  <Button
+                    size="sm"
+                    variant={settingsHelp ? "outline" : "default"}
+                    onClick={onRenew}
+                  >
                     <T>New code</T>
                   </Button>
-                  {noWay && (why === "off" || why === "word" || why === "full") ? (
+                  {settingsHelp ? (
                     <AccessSettingsButton environmentId={environmentId} onClose={onClose} />
                   ) : null}
                 </>

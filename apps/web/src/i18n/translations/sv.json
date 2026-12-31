@@ -11,7 +11,7 @@
   "93f94a444ccd14d7": "Bara den här datorn kan öppna Fox nu. Tillåt först nätverksåtkomst i Delning och åtkomst.",
   "4ff9eb797bd7bc02": "Den här datorn är inte på något nätverk. Anslut den till den andra enhetens nätverk och försök igen.",
   "07399bf8c878399d": "Andra enheter når inte det här Fox. Starta servern så att ditt nätverk når den, eller dela den via Tailscale.",
-  "808cc5db349dd236": "Eller slå på ”Nå mina datorer varifrån som helst” där, som också fungerar från andra nätverk.",
+  "050a37cb3c70179e": "Eller slå på ”Nå mina datorer varifrån som helst” i Delning och åtkomst, som också fungerar från andra nätverk.",
   "9f6dfc978561cf26": "Vad får den här enheten göra på den här datorn?",
   "10e3e522f954ce79": "Anslut den andra enheten till ditt privata nätverk och skanna sedan koden.",
   "4725db909ca36520": "Skanna koden på den andra enheten.",

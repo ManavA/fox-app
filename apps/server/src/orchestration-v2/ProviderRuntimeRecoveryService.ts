@@ -1583,7 +1583,7 @@ export const make = Effect.gen(function* () {
   const recoverAfterReboot = Effect.fn("ProviderRuntimeRecoveryService.recoverAfterReboot")(
     function* (chats: ReadonlyArray<ThreadId>) {
       const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
-      const continues = yield* Effect.filter(chats, (threadId) =>
+      const allowed = yield* Effect.filter(chats, (threadId) =>
         projections.getThreadShell(threadId).pipe(
           Effect.map(
             (thread) =>
@@ -1595,8 +1595,13 @@ export const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => false),
         ),
       );
-      const held = chats.filter((threadId) => !continues.includes(threadId));
-      return { ...(yield* reconcile("startup", held)), continues };
+      const held = chats.filter((threadId) => !allowed.includes(threadId));
+      const summary = yield* reconcile("startup", held);
+      // Not every agent can go on, so the person is asked about the others.
+      const continues = yield* Effect.filter(allowed, (threadId) =>
+        outbox.hasPendingRestartContinuation(threadId).pipe(Effect.orElseSucceed(() => false)),
+      );
+      return { ...summary, continues };
     },
   );
   return ProviderRuntimeRecoveryService.of({

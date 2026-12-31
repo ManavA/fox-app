@@ -11,7 +11,7 @@
   "93f94a444ccd14d7": "Seul cet ordinateur peut ouvrir Fox pour le moment. Autorisez d'abord l'accès réseau dans Partage et accès.",
   "4ff9eb797bd7bc02": "Cet ordinateur n'est sur aucun réseau. Connectez-le au réseau de l'autre appareil, puis réessayez.",
   "07399bf8c878399d": "Les autres appareils ne peuvent pas joindre ce Fox. Démarrez son serveur de façon que votre réseau puisse le joindre, ou partagez-le via Tailscale.",
-  "808cc5db349dd236": "Ou activez-y « Joindre mes ordinateurs de partout », qui fonctionne aussi depuis d'autres réseaux.",
+  "050a37cb3c70179e": "Ou activez « Joindre mes ordinateurs de partout » dans Partage et accès, qui fonctionne aussi depuis d'autres réseaux.",
   "9f6dfc978561cf26": "Que peut faire cet appareil sur cet ordinateur ?",
   "10e3e522f954ce79": "Connectez l’autre appareil à votre réseau privé, puis scannez ce code.",
   "4725db909ca36520": "Scannez ce code sur l’autre appareil.",

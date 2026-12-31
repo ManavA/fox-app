@@ -4956,8 +4956,10 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       const outbox = yield* EffectOutbox.EffectOutboxV2;
       const manual = ThreadId.make("reboot-offered");
       const automatic = ThreadId.make("restart-automatic");
+      const lost = ThreadId.make("reboot-cannot-go-on");
       yield* queueTestThread(manual);
       yield* queueTestThread(automatic);
+      yield* queueTestThread(lost);
       yield* outbox.enqueue(
         [manual, automatic].map((threadId) => ({
           id: `effect:restart-continuation:${threadId}`,
@@ -4969,7 +4971,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           },
         })),
       );
-      const { continues } = yield* recovery.recoverAfterReboot([manual]);
+      const { continues } = yield* recovery.recoverAfterReboot([manual, lost]);
       assert.deepEqual(continues, on ? [manual] : []);
       assert.equal(yield* outbox.hasPendingRestartContinuation(manual), on);
       assert.isTrue(yield* outbox.hasPendingRestartContinuation(automatic));

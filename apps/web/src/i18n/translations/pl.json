@@ -11,7 +11,7 @@
   "93f94a444ccd14d7": "Teraz tylko ten komputer może otworzyć Fox. Najpierw zezwól na dostęp z sieci w sekcji Udostępnianie i dostęp.",
   "4ff9eb797bd7bc02": "Ten komputer nie jest w żadnej sieci. Połącz go z siecią drugiego urządzenia i spróbuj ponownie.",
   "07399bf8c878399d": "Inne urządzenia nie mogą połączyć się z tym Fox. Uruchom jego serwer tak, aby był dostępny w sieci, albo udostępnij go przez Tailscale.",
-  "808cc5db349dd236": "Albo włącz tam „Dostęp do moich komputerów z każdego miejsca”, co działa też z innych sieci.",
+  "050a37cb3c70179e": "Albo włącz „Dostęp do moich komputerów z każdego miejsca” w sekcji Udostępnianie i dostęp, co działa też z innych sieci.",
   "9f6dfc978561cf26": "Co to urządzenie może robić na tym komputerze?",
   "10e3e522f954ce79": "Połącz drugie urządzenie z siecią prywatną i zeskanuj ten kod.",
   "4725db909ca36520": "Zeskanuj ten kod na drugim urządzeniu.",
