@@ -486,13 +486,13 @@ export function StepResult({ entry }: { entry: TimelineWorkEntry }) {
           aria-label={gt`${{ additions: changes.additions ?? 0 }} additions, ${{ deletions: changes.deletions ?? 0 }} deletions`}
         >
           {changes.additions ? (
-            <span aria-hidden className="text-diff-addition">
+            <span aria-hidden className="text-diff-addition-foreground">
               +{changes.additions}
             </span>
           ) : null}
           {changes.additions && changes.deletions ? " " : null}
           {changes.deletions ? (
-            <span aria-hidden className="text-diff-deletion">
+            <span aria-hidden className="text-diff-deletion-foreground">
               -{changes.deletions}
             </span>
           ) : null}
