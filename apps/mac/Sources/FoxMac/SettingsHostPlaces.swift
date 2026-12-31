@@ -356,7 +356,7 @@ extension Settings {
           if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
           else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
         },
-        host.button("Unarchive", for: title, enabled: editable) { send(.unarchive(id)) },
+        host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) },
       ])
     }
     if hostState.archivedLimit < found.count {
