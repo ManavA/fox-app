@@ -20,7 +20,7 @@ export function SettingsGroup({
       {...props}
       className={cn(
         "relative overflow-visible text-foreground",
-        variant === "grouped" ? "rounded-lg border border-border bg-card" : "space-y-1",
+        variant === "grouped" ? "border-t border-border/70" : "space-y-1",
         variant === "grouped" && divided && SETTINGS_ROW_DIVIDERS,
         className,
       )}

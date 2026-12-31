@@ -248,7 +248,7 @@ export function SettingsSection({
       {...sectionProps}
       ref={targetRef}
       tabIndex={sectionProps.id ? -1 : sectionProps.tabIndex}
-      className={cn(!hideTitle && "space-y-2.5", className)}
+      className={cn(!hideTitle && "space-y-2", className)}
     >
       {hideTitle ? (
         <h2 className="sr-only">{title}</h2>
@@ -258,9 +258,12 @@ export function SettingsSection({
           className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4"
         >
           <div className="flex min-w-0 items-center gap-1">
-            <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
+            <h2 className="flex min-h-7 min-w-0 items-center gap-2 text-base font-semibold text-foreground">
               {icon}
-              <span dir={typeof title === "string" ? textDirection(title) : undefined}>
+              <span
+                className="min-w-0 wrap-anywhere"
+                dir={typeof title === "string" ? textDirection(title) : undefined}
+              >
                 {title}
               </span>
             </h2>
@@ -270,7 +273,9 @@ export function SettingsSection({
             <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
           ) : null}
           {description ? (
-            <div className="w-full text-xs text-muted-foreground empty:hidden">{description}</div>
+            <div className="w-full wrap-anywhere text-xs text-muted-foreground empty:hidden">
+              {description}
+            </div>
           ) : null}
         </div>
       )}
@@ -513,15 +518,15 @@ export function SettingsRow({
       tabIndex={rowProps.tabIndex ?? -1}
       data-slot="settings-row"
       className={cn(
-        "group/settings-row @container/settings-row rounded-xl px-3 sm:px-4 aria-disabled:opacity-64 aria-disabled:[&_*]:text-muted-foreground",
+        "group/settings-row @container/settings-row min-w-0 px-3 sm:px-4 aria-disabled:opacity-64 aria-disabled:[&_*]:text-muted-foreground",
         children ? "pt-3 pb-1" : "py-3",
         className,
       )}
     >
-      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
+      <div className="flex flex-col gap-2 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_fit-content(50%)] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-6">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
-            <h3 id={titleId} className="min-w-0 text-sm font-medium text-foreground">
+            <h3 id={titleId} className="min-w-0 wrap-anywhere text-sm font-medium text-foreground">
               {title}
             </h3>
             {renderedReset ? (
@@ -544,16 +549,18 @@ export function SettingsRow({
             ) : null}
           </div>
           {description ? (
-            <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">
+            <p className="max-w-2xl wrap-anywhere text-pretty text-xs leading-normal text-muted-foreground">
               {description}
             </p>
           ) : null}
           {renderedStatus ? (
-            <div className="pt-0.5 text-xs text-muted-foreground">{renderedStatus}</div>
+            <div className="pt-0.5 wrap-anywhere text-xs text-muted-foreground">
+              {renderedStatus}
+            </div>
           ) : null}
         </div>
         {renderedControl ? (
-          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 [&>*]:max-w-full @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">
             {renderedControl}
           </div>
         ) : null}
@@ -794,7 +801,7 @@ export function SettingsPageContainer({
         className="topbar-scroll-fade scrollbar-gutter-both flex-1 overflow-y-auto"
         data-settings-page-scroll
       >
-        <WorkspacePageContainer width={width} className={cn("gap-8", className)}>
+        <WorkspacePageContainer width={width} className={cn("gap-6", className)}>
           {banner}
           <SettingsScopeSentence />
           {children}

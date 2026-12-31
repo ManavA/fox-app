@@ -4696,6 +4696,7 @@ export default function ChatView(props: ChatViewProps) {
   const chatHeader = (inTitleRow: boolean) => (
     <ChatHeader
       inTitleRow={inTitleRow}
+      titleInCompactTabs={inWorkspaceTabs}
       activeThreadEnvironmentId={activeThread.environmentId}
       activeThreadId={activeThread.id}
       isServerThread={isServerThread}
