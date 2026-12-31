@@ -266,9 +266,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         ].slice(0, 4),
       );
     }
-    if (instanceId !== activeInstanceId || model !== selectedModel?.slug || props.selectedModels) {
-      props.onInstanceModelChange(instanceId, model, accept || !docked);
-    }
+    // The shown model chosen again is saved again, in case its last save failed.
+    props.onInstanceModelChange(instanceId, model, accept || !docked);
     if (accept || !docked) setIsMenuOpen(false);
   };
 
@@ -546,7 +545,6 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
       <PopoverPopup
         {...(props.isComposerOwned ? composerFloatingLayerProps : {})}
         aria-label={gt`Choose model`}
-        finalFocus={triggerRef}
         ref={(popup) => {
           popupRef.current = popup;
           const unlock = lockBackgroundScroll(popup);

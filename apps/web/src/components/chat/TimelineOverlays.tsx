@@ -42,7 +42,7 @@ export function ScrollToEndButton(props: {
               aria-label={label}
               onPointerDown={(event) => event.preventDefault()}
               onClick={props.onScrollToEnd}
-              className="pointer-events-auto absolute start-full bottom-0 ms-1"
+              className="pointer-events-auto absolute start-[min(100%+0.25rem,100%+var(--chat-pane-padding,12px)-2.25rem)] bottom-0"
               size="icon-sm-pill"
               variant="outline"
             >
