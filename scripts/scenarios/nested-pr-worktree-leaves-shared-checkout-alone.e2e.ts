@@ -86,7 +86,7 @@ test(
       .first()
       .click();
     await screen.getByPlaceholder("Search refs...").fill("#42");
-    const checkout = /Checkout (?:merge|pull|change) request/i;
+    const checkout = /Check ?out (?:merge|pull|change) request/i;
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes in the package", { exact: true }).waitFor();

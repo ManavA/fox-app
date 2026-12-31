@@ -13502,7 +13502,7 @@
   "ea8581ebb8f9741b": "Este nome já está em uso acima.",
   "ea8745cfdf25286d": "Limpar cookies",
   "ea8f9e590847b239": "Falha ao criar e trocar de ref.",
-  "daef135aea9bb9b9": ["Fazer checkout ", ["term", "select", { "cr": "da solicitação de alteração", "mr": "do merge request", "other": "do pull request" }]],
+  "e5fd85caebd84eee": ["Fazer checkout ", ["term", "select", { "cr": "da solicitação de alteração", "mr": "do merge request", "other": "do pull request" }]],
   "ea920c951eb5d3d8": "Resolver conflitos",
   "ea95b748abde863c": ["Ver pilha #", { "i": 1, "v": "v" }, ", camada ", { "i": 2, "v": "v" }, " de", " ", { "i": 3, "v": "v" }],
   "ea9f59d3a7aa3392": [["device"], ". Aprove apenas se ele mostrar o código ", ["code"], "."],

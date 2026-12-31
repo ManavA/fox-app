@@ -43,6 +43,8 @@ import {
   type FakeThread,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
+import { EMPTY_WORKSPACE_LAYOUT } from "../workspace/workspaceLayout";
+import { workspaceLayoutStore } from "../workspaceLayoutStore";
 
 // The socket is the only fake layer.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -144,6 +146,8 @@ const AGENTS = [
 const openAgents = (id: string) => {
   // Folded sections are kept there.
   localStorage.removeItem("t3code:sidebar:agent-sections-collapsed");
+  // A tab that an earlier test left open says the same words as its row.
+  workspaceLayoutStore.setState({ layout: EMPTY_WORKSPACE_LAYOUT });
   return openApp(`/${ENVIRONMENT_ID}/${id}`, () =>
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,

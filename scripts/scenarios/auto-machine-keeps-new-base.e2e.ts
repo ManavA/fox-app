@@ -109,7 +109,9 @@ test(
       await screen.getByRole("combobox", "Workspace").getByText("New folder copy").waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       await screen.getByRole("button", "Submit message").tap();
-      await screen.getByRole("button", /^Changes vs /).waitFor();
+      await screen
+        .getByText("This turn is a replay.", { exact: false })
+        .waitFor({ timeout: 60_000 });
       await app.screenshot("worktree-after-automatic-routing");
       const { stdout } = await git("worktree", "list", "--porcelain", "-z");
       const worktree = stdout

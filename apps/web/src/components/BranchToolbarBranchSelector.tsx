@@ -872,7 +872,7 @@ export function BranchToolbarBranchSelector({
             icon={<SourceControlIcon className="size-3.5 shrink-0 text-muted-foreground" />}
             title={
               <span className="truncate font-medium">
-                {gt`Folder ${select(
+                {gt`Check out ${select(
                   { term: changeRequestTermKind(sourceControlPresentation.terminology) },
                   {
                     mr: "merge request",

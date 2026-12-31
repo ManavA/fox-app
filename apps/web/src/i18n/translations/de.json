@@ -13662,7 +13662,7 @@
   "ea8581ebb8f9741b": "Dieser Name wird oben bereits verwendet.",
   "ea8745cfdf25286d": "Cookies löschen",
   "ea8f9e590847b239": "Ref konnte nicht erstellt und gewechselt werden.",
-  "daef135aea9bb9b9": [["term", "select", { "cr": "Änderungsanfrage auschecken", "mr": "Merge Request auschecken", "other": "Pull Request auschecken" }]],
+  "e5fd85caebd84eee": [["term", "select", { "cr": "Änderungsanfrage auschecken", "mr": "Merge Request auschecken", "other": "Pull Request auschecken" }]],
   "ea920c951eb5d3d8": "Konflikte auflösen",
   "ea95b748abde863c": ["Stack #", { "i": 1, "v": "v" }, " anzeigen, Ebene ", { "i": 2, "v": "v" }, " von", " ", { "i": 3, "v": "v" }],
   "ea9f59d3a7aa3392": [["device"], ". Genehmige nur, wenn der Code ", ["code"], " angezeigt wird."],

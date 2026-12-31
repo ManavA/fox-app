@@ -14379,7 +14379,7 @@
   "ea8581ebb8f9741b": "Ta nazwa jest już używana powyżej.",
   "ea8745cfdf25286d": "Wyczyść pliki cookie",
   "ea8f9e590847b239": "Nie udało się utworzyć i przełączyć referencji.",
-  "daef135aea9bb9b9": ["Checkout ", ["term", "select", { "cr": "zgłoszenie zmian", "mr": "merge request", "other": "pull request" }]],
+  "e5fd85caebd84eee": ["Checkout ", ["term", "select", { "cr": "zgłoszenie zmian", "mr": "merge request", "other": "pull request" }]],
   "ea920c951eb5d3d8": "Rozwiąż konflikty",
   "ea95b748abde863c": ["Pokaż stack #", { "i": 1, "v": "v" }, ", warstwa ", { "i": 2, "v": "v" }, " z", " ", { "i": 3, "v": "v" }],
   "ea9f59d3a7aa3392": [["device"], ". Zatwierdź tylko wtedy, gdy wyświetla kod ", ["code"], "."],

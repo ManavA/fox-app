@@ -2,7 +2,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { useAtomValue } from "@effect/atom-react";
-import { use } from "react";
+import { use, useRef } from "react";
 import { T, useGT, useMessages } from "gt-react";
 
 import { shortcutLabelForCommand } from "../keybindings";
@@ -17,7 +17,7 @@ import { SuperAgentEnvironmentContext, useSuperAgentOn } from "../state/superAge
 import { HiddenThreadContext } from "./chat/backgroundThread";
 import { ComposerControl } from "./chat/ComposerControl";
 import { ComposerPermissionsSection } from "./chat/ComposerFooterControls";
-import { useComposerMenuProps } from "./chat/composerEventScope";
+import { focusRequestedPermission, useComposerMenuProps } from "./chat/composerEventScope";
 import { useComposerMenuState } from "./chat/useComposerMenuState";
 import {
   resolveCompatibleRuntimeMode,
@@ -55,18 +55,25 @@ export function ComposerContextPermissions(props: {
     messages,
     useProviderRuntimeModeLimits(limitsFor),
   );
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const composerMenuProps = useComposerMenuProps();
   const [open, setOpen] = useComposerMenuState(use(HiddenThreadContext));
   const { icon: Icon, label } = useSuperAgentOn(props.environmentId)
     ? resolveSuperAgentOption(messages)
     : resolveRuntimeModeOption(mode, messages);
   return (
-    <Menu open={open} onOpenChange={setOpen}>
+    <Menu
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={(isOpen) => focusRequestedPermission(isOpen, triggerRef.current)}
+    >
       <SharedTooltipTrigger
         render={
           <MenuTrigger
             render={
               <ComposerControl
+                ref={triggerRef}
+                data-composer-shortcut="composer.mode"
                 size="xs"
                 className="ms-auto min-w-0 shrink-0"
                 aria-label={gt`Permissions: ${{ label }}`}

@@ -70,7 +70,8 @@ test(
     await screen.getByRole("button", "Computer disconnected", { exact: true }).waitFor();
     await row.hover();
     await row.getByRole("button", "Mark chat as done", { exact: true }).tap();
-    const pending = row.getByText("Pending", { exact: true });
+    // The pointer on the row covers the label, so read the row's name.
+    const pending = row.getByRole("button", /, Pending,/);
     await pending.waitFor();
 
     await withClient((client) =>
