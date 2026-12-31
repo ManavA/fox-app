@@ -42671,6 +42671,62 @@
         "sv": { "stringUnit": { "state": "translated", "value": "macOS blockerar Fox notiser." } },
         "zh": { "stringUnit": { "state": "translated", "value": "macOS 阻止了 Fox 的通知。" } }
       }
+    },
+    "All colors": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Alle Farben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Todos los colores" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Toutes les couleurs" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべての色" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모든 색상" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wszystkie kolory" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Todas as cores" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Все цвета" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Alla färger" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "所有颜色" } }
+      }
+    },
+    "Filter colors": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Farben filtern" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Filtrar colores" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Filtrer les couleurs" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "色を絞り込む" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "색상 필터" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Filtruj kolory" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Filtrar cores" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Фильтр цветов" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Filtrera färger" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "筛选颜色" } }
+      }
+    },
+    "Background": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Hintergrund" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Fondo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Arrière-plan" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "背景" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "배경" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tło" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Fundo" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Фон" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bakgrund" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "背景" } }
+      }
+    },
+    "Accent": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Akzent" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Acento" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Accent" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アクセント" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "강조" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Akcent" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Destaque" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Акцент" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Accent" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "强调色" } }
+      }
     }
   },
   "version": "1.0"

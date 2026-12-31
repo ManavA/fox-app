@@ -34,6 +34,11 @@ final class SettingsForm {
 
   func block(_ control: NSView, height: CGFloat) { dialog.add(control, height: height) }
 
+  func resize(_ control: NSView, to height: CGFloat) {
+    control.constraints.first { $0.firstAttribute == .height && $0.secondItem == nil }?.constant = height
+    dialog.layout()
+  }
+
   @discardableResult
   func field(_ label: String, value: String = "", secure: Bool = false) -> NSTextField {
     let input = secure ? NSSecureTextField(string: value) : LiteralTextField(string: value)

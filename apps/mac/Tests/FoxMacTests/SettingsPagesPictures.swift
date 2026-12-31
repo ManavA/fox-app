@@ -56,6 +56,15 @@ struct SettingsPagesPictures {
         form.finish { "Add a title, prompt, project, and model." }
         form.submit()
         try shoot(form.dialog, "form")
+        for open in [false, true] {
+          let theme = SettingsForm(fixture.workspace.s, title: "Create theme", verb: "Create theme", language: preferences.language)
+          theme.field("Theme name", value: "Harbor")
+          let colors = ThemeColorEditor(.derived(background: 0x10212b, accent: 0xffa94d), derives: true, style: fixture.workspace.s)
+          if open { colors.toggle() }
+          theme.block(colors, height: colors.height)
+          theme.finish { nil }
+          try shoot(theme.dialog, open ? "theme-open" : "theme")
+        }
         let pairing = PairingForm(fixture.workspace.s, language: nil) { _, _ in }
         pairing.render()
         try shoot(pairing.dialog, "pair-start")
@@ -67,6 +76,8 @@ struct SettingsPagesPictures {
           try shoot(pairing.dialog, name)
         }
       }
+      if environment["FOX_SETTINGS_BLOCKED"] == "1" { settings.acceptAlertPermission(.denied) }
+      defer { settings.acceptAlertPermission(.authorized) }
       for width in widths {
         window.setContentSize(NSSize(width: width, height: 760))
         for page in Settings.pages where wanted?.contains(page.route) != false {

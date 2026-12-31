@@ -14,6 +14,7 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
   let count = LiteralTextField()
   let unit: Choice, days: Choice
   let next: NSTextField
+  private let well = Surface()
   private let style: Style
   private let sets: [[Int]]
   private let now: () -> Date
@@ -33,6 +34,8 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
     days = Choice("Days to run", names, names[sets.firstIndex(of: chosen) ?? 0]) { _ in }
     next = style.label("", -2, style.muted)
     super.init(frame: .zero)
+    well.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
+    addSubview(well)
     count.stringValue = String(minutes / step.1)
     let clock = (schedule["timeOfDay"]?.string ?? "09:00").split(separator: ":").compactMap { Int($0) }
     let calendar = Calendar.current
@@ -120,13 +123,15 @@ final class ScheduleTime: Surface, NSTextFieldDelegate {
       put(view, x, 0, min(width, bounds.width - x), 28)
       x += width + 8
     }
+    well.isHidden = type == "interval"
     place(kind, kind.titleWidth)
     for (picker, name) in [(time, "fixed_time"), (moment, "once")] {
       let size = picker.intrinsicContentSize
       picker.isHidden = name != type
       guard !picker.isHidden else { continue }
-      put(picker, x + 6, floor((28 - size.height) / 2), size.width, size.height)
-      x += size.width + 20
+      put(well, x, 0, size.width + 16, 28)
+      put(picker, x + 8, floor((28 - size.height) / 2), size.width, size.height)
+      x += size.width + 24
     }
     place(days, days.titleWidth, "fixed_time")
     place(count, 56, "interval")

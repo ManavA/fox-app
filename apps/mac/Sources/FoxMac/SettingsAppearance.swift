@@ -591,30 +591,28 @@ extension Settings {
   func editNativeTheme(_ existing: CustomTheme? = nil, creating: Bool = false) {
     guard let window else { return }
     let isNew = creating || existing == nil
-    let form = SettingsForm(workspace.s, title: isNew ? "Create theme" : "Edit theme", verb: isNew ? "Create theme" : "Save changes")
+    let form = SettingsForm(workspace.s, title: isNew ? "Create theme" : "Edit theme", verb: isNew ? "Create theme" : "Save changes",
+      language: workspace.p.language)
     let name = form.field("Theme name", value: existing?.name ?? "")
     let light = existing?.light ?? workspace.p.theme(for: .light).light ?? Look.fox.light!
     let dark = existing?.dark ?? workspace.p.theme(for: .dark).dark ?? Look.fox.dark!
-    let lightWells = ThemeColorEditor("Light", colors: light)
-    let darkWells = ThemeColorEditor("Dark", colors: dark)
-    let editor = AppearanceThemeEditorTabs()
-    for (label, view) in [("Light", lightWells), ("Dark", darkWells)] {
-      let item = NSTabViewItem(identifier: label)
-      item.label = label
-      item.view = view
-      editor.addTabViewItem(item)
-    }
-    editor.selectTabViewItem(at: existing?.light == nil && (existing?.dark != nil || workspace.s.dark) ? 1 : 0)
-    form.add("Appearance", editor, height: 342)
+    let lightWells = ThemeColorEditor(light, derives: existing == nil, style: workspace.s)
+    let darkWells = ThemeColorEditor(dark, derives: existing == nil, style: workspace.s)
+    let startsDark = existing?.light == nil && (existing?.dark != nil || workspace.s.dark)
+    let side = Choice("Appearance", ["Light", "Dark"], startsDark ? "Dark" : "Light") { _ in }
+    form.add("Appearance", side, height: 28)
+    let editors = Surface()
+    editors.addSubview(lightWells)
+    editors.addSubview(darkWells)
     let samples = Surface()
     let background = NSTextField(labelWithString: "Background")
     let accent = NSTextField(labelWithString: "Accent")
     background.alignment = .center
     accent.alignment = .center
-    let updateSample = { [weak editor, weak lightWells, weak darkWells, weak background, weak accent] in
+    let updateSample = { [weak side, weak lightWells, weak darkWells, weak background, weak accent] in
       guard let background, let accent else { return }
-      let selected = editor?.selectedTabViewItem?.identifier as? String == "Dark" ? darkWells : lightWells
-      guard let colors = selected?.updatedColors() else { return }
+      let selected = side?.indexOfSelectedItem == 1 ? darkWells : lightWells
+      guard let colors = selected?.colors else { return }
       let surface = NSColor(rgb: colors.canvas)
       let color = NSColor(rgb: colors.accent)
       background.textColor = NSColor(rgb: colors.text).readable(on: [surface])
@@ -625,23 +623,37 @@ extension Settings {
     samples.put(background, 0, 0, 189, 31)
     samples.put(accent, 200, 0, 189, 31)
     let id = existing?.id ?? "native-" + UUID().uuidString.lowercased()
-    let preview = { [weak self, weak editor, weak lightWells, weak darkWells] in
+    let preview = { [weak self, weak side, weak lightWells, weak darkWells] in
       updateSample()
-      guard let self, let editor, let lightWells, let darkWells else { return }
+      guard let self, let side, let lightWells, let darkWells else { return }
       var candidate = workspace.p
       let theme = CustomTheme(id: id, name: existing?.name ?? "Theme",
-        light: lightWells.updatedColors(), dark: darkWells.updatedColors())
+        light: lightWells.colors, dark: darkWells.colors)
       candidate.customThemes = (candidate.customThemes ?? []).filter { $0.id != id } + [theme]
-      candidate.mode = editor.selectedTabViewItem?.identifier as? String == "Dark" ? .dark : .light
+      candidate.mode = side.indexOfSelectedItem == 1 ? .dark : .light
       candidate.chooseTheme(theme.look, for: candidate.mode)
       showAppearancePreview(candidate)
     }
     lightWells.changed = preview
     darkWells.changed = preview
-    editor.changed = preview
-    form.add("Colors", samples, height: 32)
     let css = AppearanceThemeCSS(style: workspace.s, source: existing?.css ?? "")
-    form.block(css, height: 28)
+    css.isHidden = true
+    form.block(samples, height: 32)
+    form.block(editors, height: lightWells.height)
+    form.block(css, height: 0)
+    let fit = { [weak form, weak side, weak editors, weak css, weak lightWells, weak darkWells] in
+      guard let form, let side, let editors, let css, let lightWells, let darkWells else { return }
+      let dark = side.indexOfSelectedItem == 1, shown = dark ? darkWells : lightWells
+      lightWells.isHidden = dark
+      darkWells.isHidden = !dark
+      css.isHidden = !shown.open
+      for wells in [lightWells, darkWells] { editors.put(wells, 0, 0, form.dialog.contentWidth, wells.height) }
+      form.resize(editors, to: shown.height)
+      form.resize(css, to: shown.open ? 28 : 0)
+    }
+    for wells in [lightWells, darkWells] { wells.resized = { _ in fit() } }
+    side.choose = { _ in fit(); preview() }
+    fit()
     updateSample()
     form.present(on: window, onClose: { [weak self] in self?.endAppearancePreview() }) { [weak self] in
       let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -649,10 +661,10 @@ extension Settings {
       let customCSS = css.source.trimmingCharacters(in: .whitespacesAndNewlines)
       guard customCSS.utf16.count <= 100_000 else { return "Theme CSS must be text of 100,000 characters or fewer." }
       let both = existing?.light != nil && existing?.dark != nil
-      let lightSelected = editor.selectedTabViewItem?.identifier as? String != "Dark"
+      let lightSelected = side.indexOfSelectedItem != 1
       self?.installNativeTheme(CustomTheme(id: id, name: title,
-        light: lightSelected || both ? lightWells.updatedColors() : existing?.light,
-        dark: !lightSelected || both ? darkWells.updatedColors() : existing?.dark,
+        light: lightSelected || both ? lightWells.colors : existing?.light,
+        dark: !lightSelected || both ? darkWells.colors : existing?.dark,
         css: customCSS.isEmpty ? nil : customCSS, collectionName: existing?.collectionName), activate: existing == nil || creating)
       return nil
     }
@@ -678,7 +690,7 @@ extension Settings {
 
   private func importNativeTheme() {
     guard let window else { return }
-    let form = SettingsForm(workspace.s, title: "Add theme", verb: "Add theme")
+    let form = SettingsForm(workspace.s, title: "Add theme", verb: "Add theme", language: workspace.p.language)
     let catalog = AppearanceThemeSearch(style: workspace.s)
     catalog.isInstalled = { [weak self] entry in
       self?.workspace.p.customThemes?.contains { $0.id.hasPrefix(entry.prefix) } == true
@@ -896,19 +908,6 @@ private final class AppearanceThemeDropZone: Surface {
   }
 }
 
-private final class AppearanceThemeEditorTabs: NSTabView, NSTabViewDelegate {
-  var changed: (() -> Void)?
-
-  override init(frame: NSRect) {
-    super.init(frame: frame)
-    delegate = self
-  }
-
-  required init?(coder: NSCoder) { fatalError() }
-
-  func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) { changed?() }
-}
-
 private final class AppearanceThemeCSS: Surface {
   private let editor: NSTextView
   private let popover = NSPopover()
@@ -942,71 +941,6 @@ private final class AppearanceThemeCSS: Surface {
   }
 
   required init?(coder: NSCoder) { fatalError() }
-}
-
-private final class ThemeColorEditor: OverlayScroll {
-  var changed: (() -> Void)?
-  private let base: ThemeColors
-  private var fields: [(NSColorWell, (inout ThemeColors, Int) -> Void)] = []
-
-  init(_ appearance: String, colors: ThemeColors) {
-    base = colors
-    super.init(frame: .zero)
-    hasVerticalScroller = true
-    autohidesScrollers = true
-    let document = Surface()
-    var y: CGFloat = 8
-    func heading(_ title: String) {
-      let label = NSTextField(labelWithString: title)
-      label.font = .systemFont(ofSize: 13, weight: .semibold)
-      document.put(label, 10, y, 275, 22)
-      y += 27
-    }
-    func add(_ name: String, value: Int, set: @escaping (inout ThemeColors, Int) -> Void) {
-      let label = name.replacingOccurrences(
-        of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).capitalized
-      let well = NSColorWell()
-      well.color = NSColor(rgb: value)
-      well.target = self
-      well.action = #selector(refreshSample)
-      well.setAccessibilityLabel(appearance + " " + label)
-      document.put(NSTextField(labelWithString: label), 10, y + 4, 274, 20)
-      document.put(well, 292, y, 38, 24)
-      fields.append((well, set))
-      y += 28
-    }
-    for (title, roles) in [("Interface", CustomTheme.roles), ("States", CustomTheme.states)] {
-      heading(title)
-      for (name, key) in roles.sorted(by: { $0.key < $1.key }) {
-        add(name, value: colors[keyPath: key]) { $0[keyPath: key] = $1 }
-      }
-    }
-    heading("Code")
-    for (name, value) in colors.code.sorted(by: { $0.key < $1.key }) {
-      add(name, value: value) { $0.code[name] = $1 }
-    }
-    heading("Terminal palette")
-    for (index, value) in colors.ansi.enumerated() {
-      add("ANSI \(index)", value: value) { $0.ansi[index] = $1 }
-    }
-    document.setFrameSize(NSSize(width: 342, height: y + 8))
-    documentView = document
-  }
-
-  required init?(coder: NSCoder) { fatalError() }
-
-  @objc private func refreshSample() { changed?() }
-
-  func updatedColors() -> ThemeColors {
-    var colors = base
-    for (well, set) in fields {
-      guard let rgb = well.color.usingColorSpace(.sRGB) else { continue }
-      let value = Int(round(rgb.redComponent * 255)) << 16
-        | Int(round(rgb.greenComponent * 255)) << 8 | Int(round(rgb.blueComponent * 255))
-      set(&colors, value)
-    }
-    return colors
-  }
 }
 
 final class AppearanceThemeToolbar: Surface, Fitted {
@@ -1053,10 +987,6 @@ final class AppearanceThemeToolbar: Surface, Fitted {
   }
 
   required init?(coder: NSCoder) { fatalError() }
-}
-
-extension NSColor {
-  fileprivate var relativeDark: Bool { contrast(with: NSColor(rgb: 0xffffff)) > contrast(with: NSColor(rgb: 0)) }
 }
 
 extension CustomTheme {
