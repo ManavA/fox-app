@@ -377,6 +377,8 @@ describe("DesktopUpdates", () => {
             assert.equal(harness.quitAndInstalls(), 0);
             busy = false;
             yield* TestClock.adjust("5 seconds");
+            assert.equal(harness.quitAndInstalls(), 0);
+            yield* TestClock.adjust("5 minutes");
             yield* Deferred.await(installed);
             assert.equal(harness.quitAndInstalls(), 1);
           }),
