@@ -1,5 +1,17 @@
 import Foundation
 
+package protocol DraftWorktreeSettingsReader: FoxServer {
+  func draftWorktreesStartFromOrigin(project: String?) async throws -> Bool
+}
+
+extension RemoteServer: DraftWorktreeSettingsReader {
+  package func draftWorktreesStartFromOrigin(project: String?) async throws -> Bool {
+    let preferences = try await hostPreferences()
+    return project.flatMap { preferences.overrideValue(.newWorktreesStartFromOrigin, project: $0) }
+      ?? preferences.newWorktreesStartFromOrigin ?? true
+  }
+}
+
 extension RemoteServer {
   package func pinProject(_ project: String, pinned: Bool) async throws {
     struct Update: Encodable {

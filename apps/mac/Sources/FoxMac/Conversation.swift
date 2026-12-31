@@ -127,7 +127,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var isHero: Bool {
     draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
   }
-  lazy var heroHeading = s.label("", 15)
+  lazy var heroHeading = s.label("", 15, s.text, .regular)
   lazy var heroProject: ActionButton = {
     let button = s.button("Choose a project") { [weak self] in
       guard let self else { return }
@@ -188,6 +188,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   var draftContextPopover: NSPopover?
   var switchingDraftBranch = false
   var draftPermissionIndex = 0
+  let modelPickerPermissions = ComposerPickerPermissions()
+  var draftWorktreeDefaultTask: Task<Bool, Error>?
   var draftPermissionPolicy: DraftPermissionPolicy?
   var draftPermissionLimits: [DraftPermissionLimit] = []
   var draftPermissionTarget: DraftPermissionTarget?
@@ -215,6 +217,36 @@ final class Conversation: Surface, NSTextViewDelegate {
   let hint: NSTextField
   let attach, send, stop: ActionButton
   lazy var draftSendArrow = NSImageView()
+  lazy var draftSendSpinner: NSProgressIndicator = {
+    let spinner = NSProgressIndicator()
+    spinner.style = .spinning
+    spinner.controlSize = .small
+    spinner.isDisplayedWhenStopped = false
+    spinner.setAccessibilityElement(false)
+    return spinner
+  }()
+  private var showingDraftSendSpinner = false
+  private var draftSendBusy: Bool {
+    draft.newChat != nil && (draft.sending || draft.sendHeld || draft.heldAttachmentSend != nil)
+  }
+  private lazy var draftSendImage: NSImage = {
+    let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { _ in
+      let path = NSBezierPath()
+      path.lineWidth = 1.8
+      path.lineCapStyle = .round
+      path.lineJoinStyle = .round
+      path.move(to: NSPoint(x: 7, y: 2.5))
+      path.line(to: NSPoint(x: 7, y: 11.5))
+      path.move(to: NSPoint(x: 3, y: 7.5))
+      path.line(to: NSPoint(x: 7, y: 11.5))
+      path.line(to: NSPoint(x: 11, y: 7.5))
+      NSColor.black.setStroke()
+      path.stroke()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }()
   lazy var composerOverflow = s.button("Composer actions", "ellipsis") { [weak self] in
     self?.showComposerTools()
   }
@@ -605,7 +637,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     let status = composerAvailability?.title ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
     sendingStatus.stringValue = status ?? ""
     sendingStatus.isHidden = status == nil
-    send.setAccessibilityLabel(status ?? (draft.queueEdit != nil ? "Update queued message" : working ? "Queue message" : draft.newChat != nil ? "Send message" : "Submit message"))
+    let draftSendStatus = draftSendBusy
+      ? (draft.sendHeld || draft.heldAttachmentSend != nil ? "Sending when ready" : "Submitting message") : nil
+    send.setAccessibilityLabel(draftSendStatus ?? status ?? (draft.queueEdit != nil ? "Update queued message" : working ? "Queue message" : draft.newChat != nil ? "Send message" : "Submit message"))
     send.toolTip = send.accessibilityLabel()
     #if !FOX_STORE
       chatActions.isHidden = true
@@ -619,16 +653,23 @@ final class Conversation: Surface, NSTextViewDelegate {
   private func paintSend(hovering: Bool, pressing: Bool) {
     let arrow = s.symbol("arrow.up", size: 15)?
       .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
-    draftSendArrow.isHidden = draft.newChat == nil || send.isEnabled || send.isHidden
+    let busy = draftSendBusy && !send.isHidden
+    draftSendSpinner.isHidden = !busy
+    if busy != showingDraftSendSpinner {
+      showingDraftSendSpinner = busy
+      if busy { draftSendSpinner.startAnimation(nil) }
+      else { draftSendSpinner.stopAnimation(nil) }
+    }
+    draftSendArrow.isHidden = draft.newChat == nil || send.isEnabled || send.isHidden || busy
     if draft.newChat != nil {
       let fill = send.isEnabled ? (hovering && !pressing ? s.messageActionHover : s.messageAction)
-        : s.composerSurface.mixed(toward: s.text, amount: 0.12)
+        : s.composerSurface.mixed(toward: s.text, amount: s.dark ? 0.105 : 0.12)
       let highlight = send.isEnabled && !pressing ? NSColor.white.withAlphaComponent(0.18) : nil
       send.paintHairline(fill, radius: Measures.sendSize / 2, edge: highlight)
       send.contentTintColor = s.messageActionForeground
-      send.image = send.isEnabled ? arrow : nil
-      draftSendArrow.image = arrow
-      draftSendArrow.contentTintColor = s.muted.readable(on: [fill], minimum: 4.5)
+      send.image = send.isEnabled ? draftSendImage : nil
+      draftSendArrow.image = draftSendImage
+      draftSendArrow.contentTintColor = s.muted.readable(on: [fill], minimum: s.dark ? 4.8 : 4.5)
       return
     }
     if !working, send.image == nil { send.image = arrow }
@@ -799,13 +840,16 @@ final class Conversation: Surface, NSTextViewDelegate {
       let inline = !triage && hasDraftProject && (workspace?.bounds.width ?? bounds.width) >= 1024
         && bounds.width >= 650
       let chooseProject = !triage && draft.newChat != nil && !hasDraftProject && !isScratchChat
-      heroHeading.stringValue = triage ? "What went wrong?" : inline ? "What should we build in "
+      heroHeading.stringValue = triage ? "What went wrong?" : inline ? "What should we build in"
         : hasDraftProject ? "What should we build?" : chooseProject ? "to start" : "What should we work on?"
       let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
       heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project"
         : chooseProject ? (hasPickableDraftProject ? "Choose a project" : "Add a project") : name ?? "Choose a project"
       heroProject.setAccessibilityLabel(heroProject.title)
-      let projectFont = s.font(inline || chooseProject ? 15 : -1, .medium)
+      let titleFont = s.font(15, .regular)
+      heroHeading.font = titleFont
+      heroHeading.textColor = s.text.mixed(toward: s.canvas, amount: 0.06)
+      let projectFont = s.font(inline || chooseProject ? 15 : -1, isScratchChat ? .regular : .medium)
       heroProject.font = projectFont
       let projectText = NSMutableAttributedString(string: heroProject.title,
         attributes: [.font: projectFont, .foregroundColor: s.text])
@@ -822,15 +866,15 @@ final class Conversation: Surface, NSTextViewDelegate {
       if inline || chooseProject {
         let headingWidth = ceil((heroHeading.stringValue as NSString)
           .size(withAttributes: [.font: heroHeading.font ?? s.font(15)]).width)
-        let start = floor(bounds.midX - (headingWidth + projectWidth + 4) / 2)
+        let start = floor(bounds.midX - (headingWidth + projectWidth + 8) / 2)
         heroHeading.alignment = .left
         heroProject.alignment = .left
         if chooseProject {
           put(heroProject, start, base - 84, projectWidth + 4, 38)
-          put(heroHeading, start + projectWidth + 4, base - 84, headingWidth + 2, 38)
+          put(heroHeading, start + projectWidth + 8, base - 84, headingWidth + 8, 38)
         } else {
-          put(heroHeading, start, base - 84, headingWidth + 2, 38)
-          put(heroProject, start + headingWidth + 4, base - 84, projectWidth + 4, 38)
+          put(heroHeading, start, base - 84, headingWidth + 8, 38)
+          put(heroProject, start + headingWidth + 8, base - 84, projectWidth + 4, 38)
         }
       } else {
         heroHeading.alignment = .center
@@ -876,8 +920,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       let rowY = base + h + Measures.composerContextGap + (isHero ? 2 : 0)
       let choiceWidth = min(160, max(100, checkout.intrinsicContentSize.width + 14))
       let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 26
-      let permissionWidth = min(136, ceil(permission.intrinsicContentSize.width) + (isHero ? 10 : 16))
-      let branchWidth = min(125, ceil(branch.intrinsicContentSize.width) + (isHero ? 10 : 14))
+      let permissionWidth = min(136, ceil(permission.intrinsicContentSize.width) + (isHero ? 13 : 16))
+      let branchWidth = min(125, ceil(branch.intrinsicContentSize.width) + (isHero ? 13 : 14))
       branch.alignment = .left
       put(checkout, x + 7, rowY, choiceWidth, Measures.composerContextHeight)
       put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, Measures.composerContextHeight)
@@ -968,13 +1012,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     let choice = catalog.isEmpty ? chooseAgent : modelControl
     let choiceWidth = max(0, min(trailing - Measures.composerModelLeadingClearance, choice.intrinsicContentSize.width + Measures.composerModelPadding))
     composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, actionHeight)
-    composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, actionHeight)
+    composer.put(modelControl, trailing - choiceWidth - (draft.newChat == nil ? 0 : 4), y, choiceWidth, actionHeight)
     composer.put(stop, w - (activeSend ? 72 + extra : 39), y, 28, actionHeight)
     composer.put(send, w - Measures.sendSize - Measures.composerActionInset - (activeSend ? extra : 0),
       y - 2, Measures.sendSize, Measures.sendSize)
     if draft.newChat != nil {
-      let arrowSize: CGFloat = 15
-      composer.put(draftSendArrow, send.frame.midX - arrowSize / 2, send.frame.midY - arrowSize / 2, arrowSize, arrowSize)
+      composer.put(draftSendArrow, send.frame.midX - 7, send.frame.midY - 7, 14, 14)
+      composer.put(draftSendSpinner, send.frame.midX - 8, send.frame.midY - 8, 16, 16)
     }
     composer.put(sendOptions, w - 34, y, 25, actionHeight)
     composer.put(resumeButton, w - 87, y, 78, actionHeight)

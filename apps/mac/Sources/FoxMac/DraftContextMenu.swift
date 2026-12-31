@@ -9,8 +9,50 @@ struct DraftPermissionTarget: Equatable {
 func draftMenuSurface(_ style: Style, width: CGFloat, height: CGFloat) -> Surface {
   let surface = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
   surface.appearance = style.appearance
-  surface.paintChrome(style.panel, radius: 12, edge: style.windowLine)
+  surface.paintChrome(style.panel, radius: 9, edge: style.windowLine.withAlphaComponent(0.65))
   return surface
+}
+
+@MainActor
+private final class DraftMenuSwitch: ActionButton {
+  private let track = Surface()
+  private let thumb = Surface()
+  private let style: Style
+  var value: Bool? { didSet { update() } }
+  override var isEnabled: Bool { didSet { update() } }
+
+  init(_ label: String, style: Style, action: @escaping () -> Void) {
+    self.style = style
+    super.init(frame: .zero)
+    isBordered = false
+    setAccessibilityLabel(label)
+    setAccessibilityRole(.checkBox)
+    run = action
+    target = self
+    self.action = #selector(invoke)
+    addSubview(track)
+    track.addSubview(thumb)
+    update()
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+  override func layout() {
+    super.layout()
+    put(track, bounds.midX - 11, bounds.midY - 7, 22, 14)
+    track.put(thumb, value == true ? 9 : value == false ? 2 : 5.5, 2, 10, 10)
+  }
+
+  private func update() {
+    let on = value == true
+    let fill = on ? style.messageAction : style.panel.mixed(toward: style.text, amount: 0.20)
+    track.paint(fill, 7)
+    thumb.paint(on ? style.messageActionForeground : style.panel, 5)
+    setAccessibilityValue(value.map { $0 ? 1 : 0 } ?? -1)
+    alphaValue = isEnabled ? 1 : 0.6
+    needsLayout = true
+  }
 }
 
 final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
@@ -24,7 +66,10 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
   private let query = NSSearchField()
   private let scroll = OverlayScroll()
   private let rows = Surface()
-  private let startFromRemote: (Bool, (Bool) -> Void)?
+  private let startFromRemote: ((Bool) -> Void)?
+  private var startsFromRemote: Bool?
+  private var remoteToggle: DraftMenuSwitch?
+  private let remoteFooter = Surface()
   private let create: ((String) -> Void)?
   private let checkout: ((String) -> Void)?
   var resize: ((NSSize) -> Void)?
@@ -33,7 +78,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
 
   init(_ style: Style, current: String?, selected: String?, state: DraftBranches,
     choose: @escaping (Branch?) -> Void, retry: @escaping () -> Void,
-    startFromRemote: (Bool, (Bool) -> Void)? = nil,
+    startFromRemote: (Bool?, (Bool) -> Void)? = nil,
     create: ((String) -> Void)? = nil, checkout: ((String) -> Void)? = nil
   ) {
     self.style = style
@@ -43,7 +88,8 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
     refs = Self.visibleRefs(state, current: current)
     self.choose = choose
     self.retry = retry
-    self.startFromRemote = startFromRemote
+    self.startsFromRemote = startFromRemote?.0
+    self.startFromRemote = startFromRemote?.1
     self.create = create
     self.checkout = checkout
     super.init(nibName: nil, bundle: nil)
@@ -98,26 +144,35 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
     scroll.hasVerticalScroller = true
     scroll.documentView = rows
     surface.put(scroll, 8, 50, 304, listHeight)
-    if let (enabled, change) = startFromRemote {
+    if let change = startFromRemote {
       let y = 50 + listHeight
       let rule = Surface()
       rule.paint(style.windowLine)
-      surface.put(rule, 9, y, 302, 1)
-      let label = style.label("Start from remote", -2, style.muted)
-      surface.put(label, 12, y + 7, 245, 22)
-      let toggle = style.button("Start worktree from remote", enabled ? "checkmark.circle.fill" : "circle") {}
-      var checked = enabled
-      toggle.setAccessibilityValue(checked ? 1 : 0)
-      toggle.toolTip = "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing."
-      toggle.run = { [weak toggle, style] in
-        checked.toggle()
-        change(checked)
-        toggle?.image = style.symbol(checked ? "checkmark.circle.fill" : "circle", size: 16)
-        toggle?.setAccessibilityValue(checked ? 1 : 0)
+      remoteFooter.put(rule, 9, 0, 302, 0.5)
+      let icon = NSImageView()
+      icon.image = style.symbol("arrow.clockwise", size: 12)
+      icon.contentTintColor = style.muted
+      remoteFooter.put(icon, 12, 10, 14, 14)
+      let label = style.label("Start from remote", -2, style.muted, .medium)
+      remoteFooter.put(label, 31, 7, 234, 22)
+      let toggle = DraftMenuSwitch("Start worktree from remote", style: style) { [weak self] in
+        guard let self else { return }
+        let next = startsFromRemote != true
+        updateStartFromRemote(next)
+        change(next)
       }
-      surface.put(toggle, 275, y + 4, 32, 27)
+      remoteToggle = toggle
+      toggle.toolTip = "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing."
+      updateStartFromRemote(startsFromRemote)
+      remoteFooter.put(toggle, 275, 4, 32, 27)
+      surface.put(remoteFooter, 0, y, 320, 35)
     }
     render("", sizing: false)
+  }
+
+  func updateStartFromRemote(_ value: Bool?) {
+    startsFromRemote = value
+    remoteToggle?.value = value
   }
 
   func focusSearch() { view.window?.makeFirstResponder(query) }
@@ -236,10 +291,12 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
       else if actions.isEmpty { status("No refs found.") }
     }
     rows.frame.size = NSSize(width: 304, height: y)
-    if sizing && startFromRemote == nil {
-      let height = min(264, max(78, 65 + y))
-      view.setFrameSize(NSSize(width: 320, height: height))
-      view.put(scroll, 8, 50, 304, height - 50)
+    if sizing {
+      let listHeight = min(214, max(28, 15 + y))
+      let footerHeight: CGFloat = startFromRemote == nil ? 0 : 35
+      view.setFrameSize(NSSize(width: 320, height: 50 + listHeight + footerHeight))
+      view.put(scroll, 8, 50, 304, listHeight)
+      if footerHeight > 0 { view.put(remoteFooter, 0, 50 + listHeight, 320, footerHeight) }
       resize?(view.frame.size)
     }
     highlight()
@@ -295,9 +352,9 @@ extension Conversation {
   }
 
   func makeDraftBranchPicker() -> DraftBranchPicker {
-    let startFromRemote: (Bool, (Bool) -> Void)?
-    if let choices = draft.newChat, choices.selectedModels != nil || (choices.worktree && choices.worktreePath == nil) {
-      startFromRemote = (choices.startFromOrigin == true, { [weak self] in self?.setDraftStartFromRemote($0) })
+    let startFromRemote: (Bool?, (Bool) -> Void)?
+    if let choices = draft.newChat, choices.preparesNewWorktree {
+      startFromRemote = (choices.startFromOrigin, { [weak self] in self?.setDraftStartFromRemote($0) })
     } else {
       startFromRemote = nil
     }
@@ -488,7 +545,7 @@ extension Conversation {
     showDraftContext(controller, anchor: permission, edge: .minY)
   }
 
-  func makeDraftPermissions() -> Surface {
+  func makeDraftPermissions(dismiss: (() -> Void)? = nil) -> Surface {
     let surface = draftMenuSurface(s, width: 298, height: 202)
     surface.put(s.label("Permissions", -3, s.muted), 12, 7, 274, 22)
     let bar = Surface()
@@ -509,13 +566,18 @@ extension Conversation {
     for (position, index) in modes.enumerated() {
       let label = NewChatChoices.permissionNames[index]
       let button = s.button(label, NewChatChoices.permissionSymbols[index]) { [weak self] in
-        self?.closeDraftFloatingMenu()
-        self?.draftContextPopover?.close()
-        self?.selectDraftPermission(index)
+        guard let self else { return }
+        if let dismiss { dismiss() }
+        else {
+          closeDraftFloatingMenu()
+          draftContextPopover?.close()
+        }
+        selectDraftPermission(index)
       }
       let selected = index == draftPermissionIndex
       button.setAccessibilityValue(selected ? 1 : 0)
       let denial = draftPermissionDenial(index)
+      button.contentTintColor = selected ? s.text : s.muted
       button.isEnabled = denial == nil
       button.toolTip = denial ?? (label + " · " + NewChatChoices.permissionDescriptions[index])
       button.interaction = { [weak self, weak button, s] hover, pressed in
@@ -535,22 +597,24 @@ extension Conversation {
     help.font = s.font(-3)
     help.textColor = s.muted
     surface.put(help, 12, 160, 238, 36)
-    let toggle = SettingsSwitch("Super agent mode", on: false, enabled: false) { [weak self] _ in
+    let toggle = DraftMenuSwitch("Super agent mode", style: s) { [weak self] in
       #if !FOX_STORE
-        self?.closeDraftFloatingMenu()
-        self?.draftContextPopover?.close()
-        self?.toggleComposerSuperAgent()
+        guard let self else { return }
+        dismiss?()
+        closeDraftFloatingMenu()
+        draftContextPopover?.close()
+        toggleComposerSuperAgent()
       #endif
     }
-    toggle.controlSize = .mini
-    surface.put(toggle, 261, 152, 25, 20)
+    toggle.value = false
+    toggle.isEnabled = false
+    surface.put(toggle, 261, 156, 25, 20)
     #if !FOX_STORE
       if workspace?.owner?.root.localSetup != nil, online, let remote = server as? RemoteServer {
         Task { [weak toggle] in
           guard let status = try? await remote.macControlStatus(), let toggle else { return }
-          toggle.state = status.superAgentOn ? .on : .off
+          toggle.value = status.superAgentOn
           toggle.isEnabled = status.superAgentAvailable
-          toggle.alphaValue = toggle.isEnabled ? 1 : 0.6
         }
       }
     #endif
@@ -682,6 +746,10 @@ final class DraftFloatingMenu: Surface {
     }
   }
 
+  func updateStartFromRemote(_ value: Bool) {
+    (controller as? DraftBranchPicker)?.updateStartFromRemote(value)
+  }
+
   func updateBranchPicker(current: String?, state: DraftBranches) {
     (controller as? DraftBranchPicker)?.update(current: current, state: state)
   }
@@ -698,7 +766,7 @@ final class DraftFloatingMenu: Surface {
       x = frame.midX - 145
       y = frame.maxY + 2
     case .workspace:
-      x = frame.minX
+      x = frame.minX + 2
       y = frame.maxY + 6
     case .trailing:
       x = frame.maxX - view.frame.width - (view.frame.width > 500 ? 10 : 2)
@@ -717,8 +785,8 @@ final class DraftFloatingMenu: Surface {
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
     shadow.shadowOffset = NSSize(width: 0, height: 15)
-    shadow.shadowBlurRadius = 28
-    shadow.shadowColor = .black.withAlphaComponent(style.dark ? 0.55 : 0.31)
+    shadow.shadowBlurRadius = 32
+    shadow.shadowColor = .black.withAlphaComponent(style.dark ? 0.50 : 0.23)
     shadow.set()
     style.panel.setFill()
     NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11).fill()

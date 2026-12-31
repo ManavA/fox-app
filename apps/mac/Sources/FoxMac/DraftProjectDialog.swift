@@ -51,7 +51,6 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   private let machines: [Machine]
   private(set) var selectedMachine = 0
   private var machineButton: ActionButton!
-  private var browseButton: ActionButton!
   private var cloneProjectID: String?
   private var cloneProgress: String?
   private var cancellingClone = false
@@ -65,6 +64,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   private var root: String?
   private var name = ""
   private var repository = ""
+  private var foundRepository: DraftForgeRepository?
+  private let repositoryHeading = NSTextField(labelWithString: "Repository")
   private var error: String?
   private var busy = false
   private var loadRoot: Task<Void, Never>?
@@ -117,7 +118,6 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     back = style.button("Back", "arrow.left") { [weak self] in self?.goBack() }
     back.setChromeFocus(style.accent)
     machineButton = style.button("Environments", "desktopcomputer") { [weak self] in self?.showMachines() }
-    browseButton = style.button("Select where to clone", "folder") { [weak self] in self?.browseDestination() }
     open(.newProject)
     loadEnvironment()
   }
@@ -187,7 +187,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     case .existing: CGFloat(94 + choices.count * 37)
     case .repository, .forge: 190
     case .newProject: choices.count > 2 ? 234 : 194
-    default: 194
+    case .destination: busy ? 194 : actions.browse == nil ? 246 : 279
     }
     let height = contentHeight + (error == nil ? 0 : 26)
     put(cardShadow, 0, 0, bounds.width, bounds.height)
@@ -195,23 +195,20 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     cardShadow.cardRect = card.frame
     card.put(back, 8, 10, 32, 28)
     machineButton.isHidden = machines.count < 2
-    if case .destination = step { browseButton.isHidden = actions.browse == nil || busy }
-    else { browseButton.isHidden = true }
-    let extraButtons = [machineButton, browseButton].compactMap { $0 }.filter { !$0.isHidden }
-    card.put(field, 41, 14, width - 170 - CGFloat(extraButtons.count * 30), 24)
-    for (index, button) in extraButtons.enumerated() {
-      card.put(button, width - CGFloat(155 + index * 30), 10, 30, 28)
-    }
+    card.put(field, 41, 14, width - 170 - (machineButton.isHidden ? 0 : 30), 24)
+    if !machineButton.isHidden { card.put(machineButton, width - 155, 10, 30, 28) }
     let submitWidth: CGFloat = step == .newProject ? 96 : 110
     card.put(submit, width - submitWidth - 12, 12, submitWidth, 25)
     card.put(rows, 8, 49, width - 16, height - 90)
     card.put(footer, 1, height - 41, width - 2, 40)
+    if repositoryHeading.superview === rows { rows.put(repositoryHeading, 8, 5, width - 32, 18) }
     if status.superview === rows {
-      rows.put(status, 8, choices.isEmpty ? 38 : CGFloat(choices.count * 37), width - 32, 24)
+      let y: CGFloat = repositoryHeading.superview === rows ? (actions.browse == nil ? 79 : 113) : choices.isEmpty ? 38 : CGFloat(choices.count * 37)
+      rows.put(status, 8, y, width - 32, 24)
     }
     for (index, choice) in choices.enumerated() {
       let inline = step == .newProject && index == choices.count - 1
-      let y = step == .newProject ? (index == 0 ? 12 : CGFloat(22 + index * 40)) : CGFloat(index * 37)
+      let y = step == .newProject ? (index == 0 ? 12 : CGFloat(22 + index * 40)) : (repositoryHeading.superview === rows ? 25 : 0) + CGFloat(index * 37)
       rows.put(choice, 0, y, width - 16, 36)
       if let subtitle = choice.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0 !== choice.label }) {
         let x: CGFloat = inline ? 172 : 33
@@ -235,7 +232,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     field.setAccessibilityLabel(step.placeholder)
     field.stringValue = input ?? (step == .newProject ? name : step == .repository ? repository : "")
     if case .forge(let forge) = step { selectedForge = forge }
-    if step == .repository { selectedForge = nil }
+    if step == .repository { selectedForge = nil; foundRepository = nil }
     field.isEditable = true
     rebuildRows()
     window?.makeFirstResponder(field)
@@ -264,8 +261,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     if !busy {
       switch step {
       case .newProject:
-        let target = root ?? "…"
-        addRow("New project", detail: "Goes in \(target)", icon: "folder.badge.gearshape") { [weak self] in self?.runPrimary() }
+        let summary = newProjectSummary
+        addRow(summary.title, detail: summary.detail, icon: "folder.badge.gearshape") { [weak self] in self?.runPrimary() }
         let targets = forges.filter(\.canPublish)
         if actions.publish != nil, let target = publishForge ?? targets.first {
           let title = "Create private repository on " + target.label
@@ -294,7 +291,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
             self?.open(.newProject)
           }
         }
-        addRow("Local folder", detail: "Open a folder that already exists", icon: "folder.badge.plus") { [weak self] in
+        addRow("Local folder", detail: "Add a folder on this computer", icon: "folder.badge.plus") { [weak self] in
           guard let self else { return }
           dismiss?()
           actions.folder()
@@ -313,7 +310,19 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
           addRow(forge.label + " repository", detail: forge.canRead ? "Clone a repository" : "Sign in to " + forge.label,
             icon: "folder", enabled: forge.canRead && actions.lookup != nil) { [weak self] in self?.open(.forge(forge)) }
         }
-      case .repository, .forge, .destination:
+      case .destination(let url):
+        repositoryHeading.font = style.font(-3, .medium)
+        repositoryHeading.textColor = style.muted
+        rows.addSubview(repositoryHeading)
+        let title = foundRepository?.nameWithOwner ?? (repository.isEmpty ? url : repository)
+        let description = foundRepository?.url ?? url
+        addRow(title, detail: description, icon: "link", enabled: false) {}
+        if actions.browse != nil {
+          addRow("Select where to clone", detail: "Choose a destination folder", icon: "folder") {
+            [weak self] in self?.browseDestination()
+          }
+        }
+      case .repository, .forge:
         break
       }
     }
@@ -343,7 +352,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       }
     }
     status.stringValue = message
-    status.alignment = choices.isEmpty ? .center : .left
+    status.alignment = choices.isEmpty || repositoryHeading.superview === rows ? .center : .left
     if !message.isEmpty { rows.addSubview(status) }
     let rule = Surface()
     rule.paint(style.windowLine)
@@ -366,6 +375,31 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
 
   private var input: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+  private var newProjectSummary: (title: String, detail: String) {
+    let target = root ?? "…"
+    let machine = machines.count > 1 ? " on " + machines[selectedMachine].label : ""
+    guard !input.isEmpty, root != nil else { return ("New project", "Goes in " + target + machine) }
+    return (input, "Creates " + Self.projectPath(in: target, named: input) + machine)
+  }
+
+  static func projectPath(in root: String, named name: String) -> String {
+    let source = "ĿŀŉĐđÐðßẞŁłØøÆæŒœÞþĦħıĸŊŋŦŧ"
+    let replacements = ["L", "l", "n", "D", "d", "D", "d", "ss", "SS", "L", "l", "O", "o",
+      "AE", "ae", "OE", "oe", "TH", "th", "H", "h", "i", "q", "N", "n", "T", "t"]
+    let folds = Dictionary(uniqueKeysWithValues: zip(source, replacements))
+    let ascii = name.map { folds[$0] ?? String($0) }.joined().decomposedStringWithCompatibilityMapping
+      .replacingOccurrences(of: #"[\u0300-\u036f]"#, with: "", options: .regularExpression)
+      .lowercased().replacingOccurrences(of: "['‘’]", with: "", options: .regularExpression)
+      .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+    let hyphen = CharacterSet(charactersIn: "-")
+    let slug = String(ascii.trimmingCharacters(in: hyphen).prefix(64)).trimmingCharacters(in: hyphen)
+    let reserved = slug.range(of: "^(con|prn|aux|nul|com[1-9]|lpt[1-9])$", options: .regularExpression) != nil
+    let folder = slug.isEmpty ? "project" : reserved ? slug + "-project" : slug
+    let separator = root.hasPrefix("/") || root.contains("/") ? "/" : "\\"
+    let parent = root.replacingOccurrences(of: #"[\\/]+$"#, with: "", options: .regularExpression)
+    return parent + separator + folder
+  }
+
   private func updateSubmit() {
     let canCancel = busy && cloneProjectID != nil && actions.cancelClone != nil
     submit.title = canCancel ? "Cancel" : step.submit + "  Enter"
@@ -383,6 +417,13 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     if step == .existing {
       selected = nil
       rebuildRows()
+    } else if step == .newProject, let summary = choices.first {
+      let content = newProjectSummary
+      summary.label.stringValue = content.title
+      summary.setAccessibilityLabel(content.title)
+      summary.setAccessibilityHelp(content.detail)
+      summary.subviews.compactMap { $0 as? NSTextField }.first { $0 !== summary.label }?.stringValue = content.detail
+      updateSubmit()
     } else {
       updateSubmit()
     }
@@ -395,10 +436,11 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     case #selector(NSResponder.insertNewline(_:)):
       if let selected, choices.indices.contains(selected), choices[selected].isEnabled { choices[selected].invoke() } else { runPrimary() }
     case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
-      guard !choices.isEmpty else { return false }
+      let enabled = choices.indices.filter { choices[$0].isEnabled }
+      guard !enabled.isEmpty else { return false }
       let forward = command == #selector(NSResponder.moveDown(_:))
-      let index = ((selected ?? (forward ? -1 : 0)) + choices.count + (forward ? 1 : -1)) % choices.count
-      selected = index
+      let position = selected.flatMap { enabled.firstIndex(of: $0) } ?? (forward ? -1 : 0)
+      selected = enabled[(position + enabled.count + (forward ? 1 : -1)) % enabled.count]
       for (index, row) in choices.enumerated() { row.paint(index == selected ? style.hover : .clear, 5) }
     default: return false
     }
@@ -556,6 +598,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
         do {
           let result = try await lookup(forge.kind, value)
           busy = false
+          foundRepository = result
           open(.destination(result.cloneURL), input: cloneDestination(result.cloneURL, repository: result.nameWithOwner))
         } catch {
           busy = false

@@ -69,11 +69,12 @@ extension Workspace {
     }
   }
   func browseServerFolders(_ remote: any ServerFolderReader, initial: String = "~/",
-    register: ((String) -> Void)? = nil, choiceTitle: String = "Add"
+    register: ((String) -> Void)? = nil, choiceTitle: String = "Add",
+    allowCreation: Bool = false, relativeTo: String? = nil
   ) {
     overlay = false
     palette?.removeFromSuperview()
-    let view = Palette(s, [], "Browse Server Folders")
+    let view = Palette(s, [], allowCreation ? "Local folder" : "Browse Server Folders")
     view.field.stringValue = initial
     view.dismiss = { [weak self] in self?.hidePalette() }
     view.search = { [weak self, weak view] input in
@@ -84,43 +85,64 @@ extension Workspace {
         do {
           try await Task.sleep(for: .milliseconds(120))
           let path = input.trimmingCharacters(in: .whitespacesAndNewlines)
-          let query = path.isEmpty ? "~/" : path
-          let result = try await remote.browseFolders(query)
+          var query = path.isEmpty ? "~/" : path
+          if allowCreation && !query.hasPrefix("~") && !query.hasPrefix("/") && !query.hasPrefix("\\")
+            && query.range(of: #"^[A-Za-z]:[/\\]"#, options: .regularExpression) == nil {
+            guard let relativeTo else {
+              view?.showResults([], empty: "Relative paths require an active project.")
+              return
+            }
+            let separator = relativeTo.hasPrefix("/") ? "/" : "\\"
+            query = relativeTo + separator + query
+          }
+          let directoryQuery = query == "~" || query.hasSuffix("/") || query.hasSuffix("\\")
+          let result: ServerFolders
+          let targetQuery: String
+          do {
+            result = try await remote.browseFolders(query)
+            targetQuery = query
+          } catch where allowCreation && directoryQuery && query != "~" {
+            guard !Task.isCancelled else { return }
+            let withoutTrailingSeparator = query.replacingOccurrences(of: #"[\\/]+$"#, with: "", options: .regularExpression)
+            guard !withoutTrailingSeparator.isEmpty, withoutTrailingSeparator != "~" else { throw error }
+            result = try await remote.browseFolders(withoutTrailingSeparator)
+            targetQuery = withoutTrailingSeparator
+          }
           guard !Task.isCancelled else { return }
           let parent = result.parentPath
           let separator = parent.hasPrefix("/") ? "/" : "\\"
-          let directoryQuery = query == "~" || query.hasSuffix("/") || query.hasSuffix("\\")
-          let typedName = query.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last
-          let exact = result.entries.first {
-            $0.fullPath == query || (query.hasPrefix("~/") && $0.name == (typedName ?? ""))
-          }?.fullPath
-          let folder = directoryQuery ? parent : exact
+          let insideDirectory = targetQuery == "~" || targetQuery.hasSuffix("/") || targetQuery.hasSuffix("\\")
           var actions = [Command]()
-          if let folder {
-            let name = folder.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? folder
-            actions.append(Command("Project", choiceTitle + " “" + name + "”") { [weak self] in
+          if let target = result.projectFolder(for: targetQuery, allowCreation: allowCreation) {
+            let mode = target.creates ? "Create & Add" : choiceTitle
+            let subtitle = allowCreation ? target.path : ""
+            actions.append(Command("Project", mode + " “" + target.name + "”", subtitle: subtitle) { [weak self] in
               guard let self else { return }
               if let register {
                 hidePalette()
-                register(folder)
+                register(target.path)
                 return
               }
               let id = UUID().uuidString
-              dispatch(.newProject(id: id, title: name, path: folder)) { [weak self] in self?.newChat(id) }
+              dispatch(.newProject(id: id, title: target.name, path: target.path, createRoot: target.creates)) {
+                [weak self] in self?.newChat(id)
+              }
             })
           }
-          if directoryQuery {
+          if insideDirectory {
             let parts = parent.split(separator: Character(separator))
             if let last = parts.last, parts.count > 1 || separator == "/" {
               let up = String(parent.dropLast(last.count))
               actions.append(Command("Folder", "Enclosing Folder") { [weak self] in
-                self?.browseServerFolders(remote, initial: up, register: register, choiceTitle: choiceTitle)
+                self?.browseServerFolders(remote, initial: up, register: register, choiceTitle: choiceTitle,
+                  allowCreation: allowCreation, relativeTo: relativeTo)
               })
             }
           }
           actions += result.entries.map { folder in
             Command("Folder", folder.name + separator) { [weak self] in
-              self?.browseServerFolders(remote, initial: folder.fullPath + separator, register: register, choiceTitle: choiceTitle)
+              self?.browseServerFolders(remote, initial: folder.fullPath + separator, register: register, choiceTitle: choiceTitle,
+                  allowCreation: allowCreation, relativeTo: relativeTo)
             }
           }
           view?.showResults(actions, empty: "No folders match this path.")
@@ -162,6 +184,24 @@ extension Workspace {
   }
   override func cancelOperation(_ sender: Any?) {
     if !handleEscape() { super.cancelOperation(sender) }
+  }
+}
+
+extension ServerFolders {
+  func projectFolder(for query: String, allowCreation: Bool) -> (path: String, name: String, creates: Bool)? {
+    let separator = parentPath.hasPrefix("/") ? "/" : "\\"
+    let separators = separator == "/" ? "/" : "/\\"
+    let split: (String) -> [Substring] = { path in path.split { separators.contains($0) } }
+    if query == "~" || query.hasSuffix("/") || (separator == "\\" && query.hasSuffix("\\")) {
+      return (path: parentPath, name: split(parentPath).last.map(String.init) ?? parentPath, creates: false)
+    }
+    guard let name = split(query).last.map(String.init) else { return nil }
+    if let match = entries.first(where: { $0.name == name }) {
+      return (path: match.fullPath, name: match.name, creates: false)
+    }
+    guard allowCreation, name != ".", name != ".." else { return nil }
+    let base = parentPath.hasSuffix(separator) ? parentPath : parentPath + separator
+    return (path: base + name, name: name, creates: true)
   }
 }
 

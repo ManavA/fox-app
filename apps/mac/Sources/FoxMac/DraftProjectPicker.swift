@@ -64,7 +64,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
 
   override func loadView() {
     let surface = draftMenuSurface(style, width: 288, height: preferredHeight)
-    surface.paintChrome(style.panel, radius: 12, edge: style.windowLine)
+    surface.paintChrome(style.panel, radius: 9, edge: style.windowLine.withAlphaComponent(0.58))
     view = surface
     query.placeholderString = "Search projects..."
     query.setAccessibilityLabel("Search projects")
@@ -174,7 +174,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
       pinButton.keyEquivalent = row.id == visibleRows.first?.id ? "p" : ""
       pinButton.keyEquivalentModifierMask = [.option]
       button.trailingInset = showComputers ? 106 : 29
-      pinButton.alphaValue = row.pinned || row.id == selected ? 1 : 0.55
+      pinButton.alphaValue = row.pinned || row.id == selected ? 1 : 0.35
       content.put(pinButton, width - 32, y + 2, 25, 26)
       buttons.append(pinButton)
       if showComputers {

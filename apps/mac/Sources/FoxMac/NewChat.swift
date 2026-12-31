@@ -27,6 +27,8 @@ struct NewChatChoices: Codable, Equatable {
     if !worktree || worktreePath != nil { startFromOrigin = nil }
   }
 
+  var preparesNewWorktree: Bool { selectedModels != nil || (worktree && worktreePath == nil) }
+
   func launchWorkspace(defaultBranch: String? = nil) -> FirstMessage.Workspace {
     .init(worktree: worktree, branch: branch ?? (worktree ? defaultBranch : nil),
       worktreePath: worktreePath, startFromOrigin: startFromOrigin, repositories: repositories)
@@ -118,28 +120,16 @@ extension Workspace {
 
   func chooseDraftFolder(_ chat: Conversation) {
     let presenter = chat.workspace ?? self
-    guard let window = presenter.window else { return }
+    guard presenter.window != nil else { return }
     let add: (String) -> Void = { [weak self, weak chat] path in
       guard let self, let chat else { return }
       Task { await self.registerDraftFolder(path, for: chat) }
     }
-    #if !FOX_STORE
-      if owner?.root.localSetup != nil {
-        let panel = NSOpenPanel()
-        panel.title = "Open Folder"
-        panel.prompt = "Open"
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.beginSheetModal(for: window) { result in
-          if result == .OK, let path = panel.url?.path { add(path) }
-        }
-        return
-      }
-    #endif
     if let reader = server as? any ServerFolderReader {
-      presenter.browseServerFolders(reader, register: add)
+      let relativeTo = presenter === self ? chat.draftProject?.path : nil
+      presenter.browseServerFolders(reader, register: add, allowCreation: true, relativeTo: relativeTo)
     } else {
-      presenter.prompt("Open Folder", "Enter an existing folder on the connected computer.", submit: "Open", done: add)
+      presenter.prompt("Local folder", "Enter a full folder path on the connected computer.", submit: "Add", done: add)
     }
   }
 
@@ -317,6 +307,7 @@ extension Conversation {
   }
 
   func refreshDraftControls() {
+    prepareDraftWorktreeDefault()
     updateDraftBranch()
     updateDraftPermissionLimits()
     if workspace?.live == true && draft.newChat != nil && window != nil { loadProjectTools() }
@@ -382,6 +373,14 @@ extension Conversation {
       checkout.isHidden = !hasRepositories
     }
     updateDraftRepositoryControls()
+    if new {
+      checkout.image = s.symbol(checkout.title == "New worktree" ? "folder.badge.plus" : "folder", size: 12)
+      draftFolder.image = s.symbol("folder", size: 12)
+    }
+    let modes = availableDraftPermissions.map { ComposerPickerPermissions.Mode(id: $0, denial: draftPermissionDenial($0)) }
+    if modelPickerPermissions.modes != modes { modelPickerPermissions.modes = modes }
+    if modelPickerPermissions.selected != draftPermissionIndex { modelPickerPermissions.selected = draftPermissionIndex }
+    if modelPickerPermissions.enabled != permission.isEnabled { modelPickerPermissions.enabled = permission.isEnabled }
     permission.title = NewChatChoices.permissionNames[draftPermissionIndex]
     permission.image = s.symbol(NewChatChoices.permissionSymbols[draftPermissionIndex], size: new ? 11 : 12)
     permission.toolTip = permission.title + " · " + NewChatChoices.permissionDescriptions[draftPermissionIndex]
@@ -497,12 +496,7 @@ extension Conversation {
     menu.autoenablesItems = false
     menu.chatAction("Current checkout") { [weak self] in self?.selectCurrentDraftCheckout() }
     menu.items.last?.state = draft.newChat?.worktree == true ? .off : .on
-    menu.chatAction("New worktree") { [weak self] in
-      self?.draft.newChat?.worktree = true
-      self?.draft.newChat?.worktreePath = nil
-      self?.updateDraftBranch(force: true)
-      self?.refresh()
-    }
+    menu.chatAction("New worktree") { [weak self] in self?.selectNewDraftWorktree() }
     menu.items.last?.state = draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil ? .on : .off
     for ref in draftBranches.loaded where !ref.current && ref.worktreePath != nil {
       menu.chatAction("Previous worktree · \(ref.name)") { [weak self] in self?.selectDraftBranch(ref) }
@@ -511,6 +505,50 @@ extension Conversation {
     }
     addRunOn(to: menu, workspace: workspace)
     return menu
+  }
+
+  func selectNewDraftWorktree() {
+    draft.newChat?.worktree = true
+    draft.newChat?.worktreePath = nil
+    draft.newChat?.startFromOrigin = nil
+    draftWorktreeDefaultTask?.cancel()
+    draftWorktreeDefaultTask = nil
+    updateDraftBranch(force: true)
+    refresh()
+  }
+
+  private func prepareDraftWorktreeDefault() {
+    guard let choices = draft.newChat, choices.preparesNewWorktree, choices.startFromOrigin == nil, online else {
+      draftWorktreeDefaultTask?.cancel()
+      draftWorktreeDefaultTask = nil
+      return
+    }
+    guard draftWorktreeDefaultTask == nil else { return }
+    let reader = server as? any DraftWorktreeSettingsReader
+    let task = Task { try await reader?.draftWorktreesStartFromOrigin(project: choices.projectID) ?? true }
+    draftWorktreeDefaultTask = task
+    Task { [weak self] in
+      guard let value = try? await task.value, !task.isCancelled, let self,
+        draft.newChat?.projectID == choices.projectID, draft.newChat?.preparesNewWorktree == true,
+        draft.newChat?.startFromOrigin == nil else { return }
+      draft.newChat?.startFromOrigin = value
+      draftFloatingMenu?.updateStartFromRemote(value)
+      (draftContextPopover?.contentViewController as? DraftBranchPicker)?.updateStartFromRemote(value)
+      refresh()
+    }
+  }
+
+  private func draftWorktreeStartFromOrigin(_ choices: NewChatChoices) async throws -> Bool? {
+    guard choices.preparesNewWorktree else { return nil }
+    if let saved = choices.startFromOrigin { return saved }
+    do {
+      if let task = draftWorktreeDefaultTask { return try await task.value }
+      return try await (server as? any DraftWorktreeSettingsReader)?
+        .draftWorktreesStartFromOrigin(project: choices.projectID) ?? true
+    } catch {
+      draftWorktreeDefaultTask = nil
+      throw error
+    }
   }
 
   func sendFirstMessage(
@@ -546,6 +584,7 @@ extension Conversation {
           branch = choices.branch
         }
         var launchChoices = choices
+        launchChoices.startFromOrigin = try await draftWorktreeStartFromOrigin(choices)
         if choices.repositories != nil || rememberedDraftRepositories != nil {
           launchChoices.repositories = selectedDraftRepositories
         }
@@ -563,7 +602,7 @@ extension Conversation {
       draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace
-      defaults.p.lastDraftPermission = choices.permission
+      defaults.p.lastDraftPermission = message.runtimeMode
       defaults.p.agent = model.instanceId
       defaults.p.model = model.model
       defaults.changed?()
@@ -598,7 +637,8 @@ extension Conversation {
       }) else {
         throw FoxClientError.rejected("One of the selected models is unavailable on this computer.")
       }
-      let strategy = FirstMessage.Workspace(worktree: true, branch: branch, startFromOrigin: choices.startFromOrigin,
+      let startFromOrigin = try await draftWorktreeStartFromOrigin(choices)
+      let strategy = FirstMessage.Workspace(worktree: true, branch: branch, startFromOrigin: startFromOrigin,
         repositories: choices.repositories == nil && rememberedDraftRepositories == nil ? nil : selectedDraftRepositories)
       draft.newChat?.pendingModelLaunches = models.map { model in
         FirstMessage(commandID: UUID().uuidString, chat: UUID().uuidString, project: project, model: model,

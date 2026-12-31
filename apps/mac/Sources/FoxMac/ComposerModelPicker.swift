@@ -1,6 +1,22 @@
 import AppKit
 import FoxKit
+import Observation
 import SwiftUI
+
+@MainActor @Observable final class ComposerPickerPermissions {
+  struct Mode: Identifiable, Equatable {
+    let id: Int
+    let denial: String?
+    var name: String { NewChatChoices.permissionNames[id] }
+    var symbol: String { NewChatChoices.permissionSymbols[id] }
+  }
+
+  var modes: [Mode] = []
+  var selected: Int = 0
+  var enabled = false
+
+  var current: Mode? { modes.first { $0.id == selected } }
+}
 
 @MainActor struct ComposerModelPicker: View {
   let catalog: [Provider]
@@ -8,17 +24,17 @@ import SwiftUI
   let choose: (FoxModel) -> Void
   let setUp: () -> Void
   let saveFavorites: (Set<String>) -> Void
-  let permissionNames: [String]
-  let changePermission: (String) -> Void
+  let permissions: ComposerPickerPermissions
+  let permissionSection: (@escaping () -> Void) -> NSView
   let remember: (FoxModel) -> FoxModel
   let toggleMultiple: (([FoxModel]) -> Void)?
   @State var multiple: [FoxModel]?
   @State var favorites: Set<String>
-  @State var permission: String
   @State var selection: FoxModel?
   @State private var providerID: String?
   @State private var query = ""
   @State private var showingFavorites = false
+  @State private var showingPermissions = false
   @State private var hoveredEffort: String?
   @State private var hoveredModel: String?
   var initialHoveredEffort: String? = nil
@@ -60,27 +76,38 @@ import SwiftUI
       Divider()
       HStack {
         if let model = selectedModel, let selection {
-          ForEach(model.options.filter(isFooterOption), id: \.id) { option in
-            footerOption(option, selection)
+          let speed = model.options.first { $0.id == "serviceTier" && $0.type == "select" }
+            ?? model.options.first { $0.id == "fastMode" && $0.type == "boolean" }
+          if let speed { speedControl(speed, selection) }
+          if let ultracode = model.options.first(where: { $0.id == "ultracode" && $0.type == "boolean" }) {
+            ultracodeControl(ultracode, selection)
           }
         }
         Spacer()
-        Menu {
-          ForEach(permissionNames, id: \.self) { name in
-            Button {
-              permission = name
-              changePermission(name)
-            } label: {
-              if permission == name { Label(name, systemImage: "checkmark") }
-              else { Text(name) }
+        if let current = permissions.current {
+          Button { showingPermissions.toggle() } label: {
+            HStack(spacing: 6) {
+              Image(systemName: current.symbol)
+              Text(current.name)
+              Image(systemName: "chevron.up").font(.system(size: 9))
             }
+            .font(.system(size: 12))
+            .foregroundStyle(Color(nsColor: style.muted))
+            .padding(.horizontal, 7)
+            .frame(height: 28)
+            .background(showingPermissions ? Color(nsColor: style.hover) : .clear,
+              in: RoundedRectangle(cornerRadius: 5))
           }
-        } label: {
-          Label(permission, systemImage: "lock.slash")
-            .font(.callout).foregroundStyle(Color(nsColor: style.muted))
+          .buttonStyle(.plain)
+          .disabled(!permissions.enabled)
+          .accessibilityLabel("Permissions: " + current.name)
+          .fixedSize()
+          .popover(isPresented: $showingPermissions, arrowEdge: .bottom) {
+            ComposerPermissionSection(makeSection: { permissionSection { showingPermissions = false } })
+              .id(permissions.selected)
+              .frame(width: 298, height: 202)
+          }
         }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
       }
       .padding(.horizontal, 12)
       .frame(height: 44)
@@ -88,7 +115,7 @@ import SwiftUI
     .frame(width: 554, height: 392)
     .font(.system(size: 14, weight: .regular))
     .foregroundStyle(Color(nsColor: style.text))
-    .background(Color(nsColor: style.panel), in: shape)
+    .background(Color(nsColor: style.dark ? style.panel : style.canvas), in: shape)
     .clipShape(shape)
     .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
     .onAppear { searchFocused = true; hoveredEffort = initialHoveredEffort }
@@ -150,7 +177,7 @@ import SwiftUI
         }
           .focused($searchFocused)
           .accessibilityLabel("Search models")
-          .padding(.bottom, 3)
+          .padding(.bottom, 5)
         Rectangle().fill(Color(nsColor: style.accent).opacity(0.65)).frame(height: 1)
           .padding(.bottom, 5)
         ScrollView {
@@ -208,13 +235,13 @@ import SwiftUI
                 Spacer()
                 Text(model.name).lineLimit(1)
               }
-              .font(.callout).foregroundStyle(.secondary)
-              Divider().padding(.bottom, 14)
+              .font(.system(size: 13)).foregroundStyle(Color(nsColor: style.muted))
+              Divider().padding(.bottom, 19)
               if option.type == "boolean" {
                 choice("On", value: .toggle(true), option: option, selection: selection)
                 choice("Off", value: .toggle(false), option: option, selection: selection)
               } else {
-                ForEach(option.options ?? [], id: \.id) {
+                ForEach(option.selectableChoices, id: \.id) {
                   choice($0.label, value: .choice($0.id), option: option, selection: selection)
                 }
               }
@@ -272,32 +299,71 @@ import SwiftUI
     ["serviceTier", "fastMode", "ultracode"].contains(option.id)
   }
 
-  @ViewBuilder private func footerOption(_ option: Provider.Option, _ selection: FoxModel) -> some View {
-    let current = selection.options?.first { $0.id == option.id }?.value ?? option.currentValue
+  struct SpeedChoice: Equatable {
+    let label: String
+    let id: ModelValue
+    let fast: Bool
+    let help: String?
+  }
+
+  static func speedChoices(_ option: Provider.Option) -> [SpeedChoice] {
     if option.type == "boolean" {
-      let enabled = current == .toggle(true)
-      Button {
-        change(option, to: .toggle(!enabled), in: selection)
-      } label: {
-        Label(option.label, systemImage: option.id == "ultracode" ? "point.3.connected.trianglepath.dotted" : "bolt")
-          .padding(.horizontal, 7)
-          .padding(.vertical, 4)
-          .background(Color(nsColor: enabled ? style.pressed : style.panel.mixed(toward: style.text, amount: 0.18)), in: RoundedRectangle(cornerRadius: 6))
-      }
-      .font(.callout)
-      .buttonStyle(.plain)
-      .accessibilityAddTraits(enabled ? .isSelected : [])
-    } else {
-      Menu {
-        ForEach(option.options ?? [], id: \.id) { value in
-          Button(value.label) { change(option, to: .choice(value.id), in: selection) }
-        }
-      } label: {
-        Text(option.options?.first { .choice($0.id) == current }?.label ?? option.label)
-      }
-      .menuStyle(.borderlessButton)
-      .fixedSize()
+      return [.init(label: "Standard", id: .toggle(false), fast: false, help: nil),
+        .init(label: "Fast", id: .toggle(true), fast: true, help: nil)]
     }
+    return option.selectableChoices.map {
+      let fast = $0.id != "default" && (["fast", "ultrafast", "priority"].contains($0.id)
+        || ["Fast", "Ultrafast"].contains($0.label))
+      return .init(label: $0.label, id: .choice($0.id), fast: fast, help: $0.description)
+    }
+  }
+
+  private func speedControl(_ option: Provider.Option, _ selection: FoxModel) -> some View {
+    let saved = selection.options?.first { $0.id == option.id }?.value
+    let choices = Self.speedChoices(option)
+    let current = saved ?? (option.type == "boolean" ? .toggle(false) : option.currentValue ?? choices.first?.id)
+    return HStack(spacing: 0) {
+      ForEach(Array(choices.enumerated()), id: \.offset) { _, speed in
+        Button {
+          change(option, to: speed.id, in: selection)
+        } label: {
+          HStack(spacing: 4) {
+            if speed.fast { Image(systemName: "bolt").accessibilityHidden(true) }
+            Text(speed.label)
+          }
+          .padding(.horizontal, 7)
+          .frame(height: 26)
+          .background(current == speed.id ? Color(nsColor: style.pressed) : .clear,
+            in: RoundedRectangle(cornerRadius: 5))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(current == speed.id ? .isSelected : [])
+        .help(speed.help ?? speed.label)
+      }
+    }
+    .font(.system(size: 12))
+    .padding(2)
+    .background(Color(nsColor: style.panel.mixed(toward: style.text, amount: 0.12)),
+      in: RoundedRectangle(cornerRadius: 7))
+    .accessibilityElement(children: .contain)
+    .accessibilityLabel(option.label)
+  }
+
+  private func ultracodeControl(_ option: Provider.Option, _ selection: FoxModel) -> some View {
+    let current = selection.options?.first { $0.id == option.id }?.value ?? option.currentValue
+    let enabled = current == .toggle(true)
+    return Button {
+      change(option, to: .toggle(!enabled), in: selection)
+    } label: {
+      Label(option.label, systemImage: "point.3.connected.trianglepath.dotted")
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(Color(nsColor: enabled ? style.pressed : style.panel.mixed(toward: style.text, amount: 0.18)),
+          in: RoundedRectangle(cornerRadius: 6))
+    }
+    .font(.system(size: 12))
+    .buttonStyle(.plain)
+    .accessibilityAddTraits(enabled ? .isSelected : [])
   }
 
   private func change(_ option: Provider.Option, to value: ModelValue, in selection: FoxModel) {
@@ -339,4 +405,11 @@ import SwiftUI
       else if hoveredEffort == title { hoveredEffort = nil }
     }
   }
+}
+
+private struct ComposerPermissionSection: NSViewRepresentable {
+  let makeSection: () -> NSView
+
+  func makeNSView(context: Context) -> NSView { makeSection() }
+  func updateNSView(_ view: NSView, context: Context) {}
 }

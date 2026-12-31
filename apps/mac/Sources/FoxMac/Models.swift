@@ -135,17 +135,13 @@ extension Conversation {
       let root = workspace.owner?.root.workspace ?? workspace
       root.p.favoriteModels = favorites.sorted()
       root.changed?()
-    }, permissionNames: permission.isEnabled ? availableDraftPermissions.filter { draftPermissionDenial($0) == nil }
-      .map { NewChatChoices.permissionNames[$0] } : [],
-      changePermission: { [weak self] name in
-        if let index = NewChatChoices.permissionNames.firstIndex(of: name) {
-          self?.selectDraftPermission(index)
-        }
-      }, remember: { [weak self] model in self?.rememberedModel(model) ?? model },
+    }, permissions: modelPickerPermissions,
+      permissionSection: { [weak self] dismiss in self?.makeDraftPermissions(dismiss: dismiss) ?? NSView() },
+      remember: { [weak self] model in self?.rememberedModel(model) ?? model },
       toggleMultiple: allowsMultipleDraftModels ? { [weak self] in self?.selectDraftModels($0) } : nil,
       multiple: draft.newChat?.selectedModels,
       favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
-      permission: permission.title, selection: draft.selection)
+      selection: draft.selection)
   }
 
   func changeModel(_ value: FoxModel) {

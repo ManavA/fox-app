@@ -217,6 +217,7 @@ extension Conversation {
     choices.scratch = nil
     choices.branch = nil
     choices.worktreePath = nil
+    choices.startFromOrigin = nil
     choices.repositories = nil
     if !target.providers.isEmpty {
       func isAvailable(_ model: FoxModel) -> Bool {
