@@ -1,63 +1,65 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { nextStep, placeAfter, placeCard, tourSteps, type TourFact } from "./tour.logic";
+import {
+  isStepDone,
+  nextStep,
+  placeAfter,
+  placeCard,
+  tourSteps,
+  type TourFact,
+} from "./tour.logic";
 
-const all = tourSteps({ hasGit: true, hasPanes: true, hasRoom: true });
+const everything = {
+  hasGit: true,
+  hasPanes: true,
+  hasRoom: true,
+  hasTwoAgents: true,
+  hasNotes: true,
+};
+const all = tourSteps(everything);
 
 describe("the walk", () => {
-  it("goes on only for what the present step waits for", () => {
-    const done: ReadonlyArray<TourFact> = [
-      "undone",
-      "sent",
-      "detail-changed",
-      "restored",
-      "changes-shown",
-      "undone",
-      "restored",
-      "terminal-shown",
-      "sent",
-      "sent",
-      "note-saved",
-      "sent",
-      "search-opened",
-    ];
+  it("counts only what the present step waits for, and lets the person look before Next", () => {
     let place = { step: "ask", part: 0 } as Parameters<typeof placeAfter>[0];
-    const seen = done.map((fact) => {
+    const see = (fact: TourFact) => {
       place = placeAfter(place, fact, all);
-      return `${place.step} ${place.part}`;
-    });
-    expect(seen).toEqual([
-      "ask 0",
-      "detail 0",
-      "changes 0",
-      "changes 0",
-      "changes 1",
-      "changes 2",
-      "beside 0",
-      "two 0",
-      "memory 0",
+      return `${place.step} ${place.part}${isStepDone(place) ? " done" : ""}`;
+    };
+    const next = () => {
+      place = nextStep(place.step, all);
+    };
+    expect(
+      ["undone", "sent", "detail-changed", "sent"].map((fact) => see(fact as TourFact)),
+    ).toEqual(["ask 0", "detail 0", "detail 1 done", "detail 1 done"]);
+    next();
+    expect(
+      ["restored", "changes-shown", "undone", "restored"].map((fact) => see(fact as TourFact)),
+    ).toEqual(["changes 0", "changes 1", "changes 2", "changes 3 done"]);
+    next();
+    expect(see("terminal-shown")).toBe("beside 1 done");
+    next();
+    expect(see("sent")).toBe("two 1 done");
+    next();
+    expect([see("sent"), see("note-saved"), see("sent")]).toEqual([
       "memory 0",
       "memory 1",
-      "find 0",
-      "more 0",
+      "memory 2 done",
     ]);
+    next();
+    expect(see("search-opened")).toBe("more 0");
   });
 
-  it("leaves out the changes without Git", () => {
-    const steps = tourSteps({ hasGit: false, hasPanes: true, hasRoom: true });
-    expect(nextStep("detail", steps).step).toBe("beside");
-    expect(steps).toHaveLength(6);
+  it.each([
+    ["hasGit", ["changes"]],
+    ["hasPanes", ["changes", "beside"]],
+    ["hasRoom", ["beside"]],
+    ["hasTwoAgents", ["two"]],
+    ["hasNotes", ["memory"]],
+  ] as const)("leaves out and does not count what cannot work without %s", (missing, left) => {
+    const steps = tourSteps({ ...everything, [missing]: false });
+    expect(all.filter((step) => !steps.includes(step))).toEqual(left);
+    expect(steps).toHaveLength(all.length - left.length);
   });
-
-  it("goes from the steps of a chat to two agents in the Classic layout", () => {
-    expect(
-      nextStep("detail", tourSteps({ hasGit: true, hasPanes: false, hasRoom: true })).step,
-    ).toBe("two");
-  });
-});
-
-it("puts nothing beside the chat in a narrow window", () => {
-  expect(tourSteps({ hasGit: true, hasPanes: true, hasRoom: false })).not.toContain("beside");
 });
 
 describe("the card", () => {
@@ -110,6 +112,14 @@ describe("the card", () => {
         expect(isBeside, JSON.stringify({ place, box })).toBe(true);
       }
     }
+  });
+
+  it("stays where it lies while nothing comes under it", () => {
+    const view = { width: 1280, height: 800 };
+    const present = { left: 500, top: 300 };
+    expect(placeCard(card, view, right(1280), [], present)).toEqual(present);
+    const row = { left: 480, top: 400, width: 200, height: 20 };
+    expect(placeCard(card, view, right(1280), [row], present)).not.toEqual(present);
   });
 
   it("finds no place where the message box leaves no room", () => {

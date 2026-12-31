@@ -3,12 +3,14 @@ import type { ServerConfig } from "@t3tools/contracts/server";
 import { useRouter } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   EXAMPLE_AGENT_INSTANCE_ID,
   type ExampleRun,
   type SampleProject,
 } from "@t3tools/contracts/sampleProject";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -17,12 +19,15 @@ import { getClientSettings } from "../../hooks/useSettings";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { waitForProject } from "../../state/entities";
+import { memoryList } from "../../state/memory";
+import { readEnvironmentScope } from "../../state/session";
 import { sampleCreate, sampleProblem, sampleRemove } from "../../state/sample";
 import { resolveDefaultProviderModelSelection } from "../../providerInstances";
 import { providersIgnoringCheckedAtAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForAtomValue } from "../../state/waitForAtomValue";
 import { groupWelcomeAgents } from "../../onboarding/welcomePage.logic";
+import { useExampleWords } from "./useExampleWords";
 import { tourSteps } from "./tour.logic";
 import { askForNewProject } from "../newProject/newProjectStore";
 import { toastManager } from "../ui/toast";
@@ -68,10 +73,28 @@ const waitForExample = (environmentId: EnvironmentId) =>
     timeoutMs: 20_000,
   });
 
+/** Notes need FoxDB on that computer, and a person who may change them. */
+const canSaveNotes = async (environmentId: EnvironmentId) => {
+  const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+  if (
+    config?.environment.capabilities.memoryNotes !== true ||
+    !readEnvironmentScope(environmentId, AuthAccessWriteScope)
+  ) {
+    return false;
+  }
+  return waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: memoryList({ environmentId, input: {} }),
+    predicate: AsyncResult.isSuccess,
+    timeoutMs: 5_000,
+  });
+};
+
 export function useSampleTour() {
   const gt = useGT();
   const m = useMessages();
   const router = useRouter();
+  const words = useExampleWords();
   const openThread = useNewThreadHandler();
   const create = useAtomCommand(sampleCreate, { reportFailure: false });
   const remove = useAtomCommand(sampleRemove, { reportFailure: false });
@@ -96,7 +119,7 @@ export function useSampleTour() {
     });
     return opened?.draftId ?? null;
   };
-  const askAgent = (tour: Tour) => openMessage(tour, FIX, gt`Find and fix the failing test`);
+  const askAgent = (tour: Tour) => openMessage(tour, FIX, words.fix);
 
   /** Opens a new chat with the field for a new project, and with an agent that is not the example. */
   const openOwnProject = async (tour: Tour) => {
@@ -123,7 +146,7 @@ export function useSampleTour() {
       environmentId,
       input: {
         ...(options.parentPath === undefined ? {} : { parentPath: options.parentPath }),
-        ...(example ? { withExample: true } : {}),
+        ...(example ? { withExample: true, exampleWords: words } : {}),
         ...(options.putErrorBack ? { putErrorBack: true } : {}),
       },
     });
@@ -137,6 +160,8 @@ export function useSampleTour() {
   /** Opens the first step with the message ready to send. */
   const begin = async (environmentId: EnvironmentId, sample: SampleProject, example?: boolean) => {
     const { projectId, hasGit } = sample;
+    const readyAgents = readReadyAgents(environmentId);
+    const playsExample = example ?? readyAgents === 0;
     const tour: Tour = {
       environmentId,
       projectId,
@@ -144,8 +169,10 @@ export function useSampleTour() {
         hasGit,
         hasPanes: getClientSettings().windowLayout === "tabs",
         hasRoom: window.innerWidth >= 1024,
+        hasTwoAgents: !playsExample && readyAgents >= 2,
+        hasNotes: await canSaveNotes(environmentId),
       }),
-      example: example ?? readReadyAgents(environmentId) === 0,
+      example: playsExample,
       step: "ask",
       part: 0,
       chats: chatsOf({ environmentId, projectId }).map(({ id }) => id),

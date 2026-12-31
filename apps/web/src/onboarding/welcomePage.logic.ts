@@ -51,13 +51,19 @@ const FIRST_CLASS_AGENT_DRIVERS = ["claudeAgent", "codex", "antigravity", "curso
 /** Grok Build ships with the server, so setting it up is only a sign-in. */
 export const isBundledAgent = (driver: string) => driver === "cursor";
 
+const NOTES: Readonly<Record<string, string>> = {
+  claudeAgent: msg("Needs a Claude subscription or an Anthropic Console account."),
+  codex: msg("Needs a ChatGPT account or an OpenAI API key."),
+  antigravity: msg("Runs Gemini models. Needs a Google account."),
+  cursor: msg("Needs a Cursor account with a paid Grok Build plan."),
+  githubCopilot: msg("Needs a GitHub account with a Copilot plan."),
+  opencode: msg("Free models with a limit. Install it first."),
+  kiro: msg("Needs a Kiro account."),
+  pi: msg("Uses the models that you set up in Pi."),
+};
+
 /** What a user has to know before setting the agent up: the models it runs, or the plan it needs. */
-export function welcomeAgentNote(driver: string): string | null {
-  if (driver === "antigravity") return msg("Use Gemini models with your Google account.");
-  if (driver === "cursor")
-    return msg("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.");
-  return null;
-}
+export const welcomeAgentNote = (driver: string): string | null => NOTES[driver] ?? null;
 
 const firstClassAgents = (allowed: ReadonlyArray<ServerProvider>) =>
   FIRST_CLASS_AGENT_DRIVERS.flatMap((driver) => {

@@ -7,6 +7,7 @@ import {
   FlagIcon,
   FootprintsIcon,
   GitCompareIcon,
+  Trash2Icon,
   ZapIcon,
 } from "lucide-react";
 
@@ -17,6 +18,7 @@ import { usePrimaryEnvironmentId } from "../state/environments";
 import { useMemoryOffered } from "../state/memory";
 import { readRaceChooser } from "./chat/raceChooser";
 import { useSampleOffered } from "../state/sample";
+import { useTour } from "./tour/tourStore";
 import { useSampleTour } from "./tour/useSampleTour";
 import { useOpenHelp } from "./help/useHelpItems";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
@@ -33,7 +35,8 @@ export function useCommandPaletteEverydayItems(
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const memoryOffered = useMemoryOffered(primaryEnvironmentId);
   const sampleOffered = useSampleOffered(primaryEnvironmentId);
-  const { start } = useSampleTour();
+  const { start, removeSample } = useSampleTour();
+  const sampleEnvironmentId = useTour()?.environmentId;
   const chooseRace = readRaceChooser();
   const items: CommandPaletteActionItem[] = [
     {
@@ -66,6 +69,16 @@ export function useCommandPaletteEverydayItems(
       description: gt`A tour of Fox, about four minutes`,
       icon: <FootprintsIcon className={ITEM_ICON_CLASS} />,
       run: async () => afterClose(() => void start(primaryEnvironmentId)),
+    });
+  }
+  if (sampleEnvironmentId !== undefined) {
+    items.push({
+      kind: "action",
+      value: "action:remove-sample",
+      searchTerms: ["remove sample", "delete sample", "remove example", "sample project"],
+      title: gt`Remove the sample`,
+      icon: <Trash2Icon className={ITEM_ICON_CLASS} />,
+      run: async () => afterClose(() => void removeSample(sampleEnvironmentId)),
     });
   }
   if (memoryOffered) {

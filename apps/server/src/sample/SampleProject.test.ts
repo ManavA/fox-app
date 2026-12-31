@@ -121,8 +121,17 @@ it.effect("removes the project, its agent and only the files that Fox made", () 
       const sample = yield* SampleProject.SampleProject;
       const projects = yield* ProjectService.ProjectService;
       const settings = yield* ServerSettings.ServerSettingsService;
-      const { projectId, workspaceRoot } = yield* sample.create({ withExample: true });
+      const exampleWords = { fix: "fix it", note: "when?", other: "only this" };
+      const { projectId, workspaceRoot } = yield* sample.create({
+        withExample: true,
+        exampleWords,
+      });
+      yield* sample.status;
       const before = yield* settings.getSettings;
+      assert.include(
+        JSON.stringify(before.providerInstances[EXAMPLE_AGENT_INSTANCE_ID]?.config),
+        JSON.stringify(JSON.stringify(exampleWords)).slice(1, -1),
+      );
       assert.isFalse(before.providerInstances[EXAMPLE_AGENT_INSTANCE_ID]?.enabled);
       assert.isTrue(
         before.projectSettingsOverrides[projectId]?.providerInstances?.[EXAMPLE_AGENT_INSTANCE_ID]

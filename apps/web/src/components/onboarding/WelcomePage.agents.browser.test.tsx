@@ -421,7 +421,9 @@ it("starts with three closed rows, then installs every agent at once and opens t
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("This is the one step you need for chatting.");
+  expect(pageText()).toContain(
+    "An agent is a program that reads and changes your code when you ask.",
+  );
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   expect(state.startProviderInstall).not.toHaveBeenCalled();
@@ -925,9 +927,7 @@ it("signs in to Grok Build in one step, with its plan said first and nothing to 
   });
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain(
-    "Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.",
-  );
+  expect(pageText()).toContain("Needs a Cursor account with a paid Grok Build plan.");
   await click("Sign in to Grok Build");
   await vi.waitFor(() =>
     expect(
@@ -969,7 +969,7 @@ it("says Antigravity is how to use Gemini, and replaces a CLI that is too old", 
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("Use Gemini models with your Google account");
+  expect(pageText()).toContain("Runs Gemini models. Needs a Google account");
   await click("Set up Antigravity");
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalled());
   expect(pageText()).toContain("Version 1.3.4 on this computer is too old");

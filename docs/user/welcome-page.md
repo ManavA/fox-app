@@ -3,11 +3,11 @@
 The Welcome page sets up Fox in four short screens on a fresh local installation. You can skip every one of them. Only a ready agent matters for chatting.
 
 1. **Look**: Choose light, dark, or system mode and a color theme. Point at a theme to see all of Fox in it, and click to keep it. If this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor, and **Undo** puts your own back. [Appearance and themes](./appearance.md)
-2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. **Skip this step** goes on without an agent.
+2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. Each agent has a line that says which account or plan it needs. **Try a sample first, no account needed** goes to the sample project, and **Skip this step** goes on without an agent.
 3. **Sample project**: Try Fox on a small made-up project, open your own, or choose **Not now**. [Sample project](#sample-project)
 4. **Open a folder**: Choose a recent folder, look for another one, type its path, or clone a repository. **Start without a folder** gives the chat an empty folder of its own. You can also import projects and chats from Codex and Claude Code.
 
-**Skip setup** on the first screen goes straight to the app. The round arrow goes back, and a click on the progress bar at the top jumps to a screen. On the keyboard, **Enter** presses the main button, **Escape** goes to the next screen, and the left and right arrows move between screens, or between choices inside a group. If you close or restart Fox, setup opens at the same screen.
+**Skip setup** on the first screen goes straight to the app. The line below it says what agents may do then. The round arrow goes back, and a click on the progress bar at the top jumps to a screen. On the keyboard, **Enter** presses the main button, **Escape** goes to the next screen, and the left and right arrows move between screens, or between choices inside a group. If you close or restart Fox, setup opens at the same screen.
 
 - Reopen it anytime: open the command palette and choose **Open setup** (searching for "tour" or "import" finds it too), or use **Settings → About → Welcome page → Open**.
 - Everything in it is also in Settings: **Appearance**, **Providers**, **Computer control**, **Projects** for imports, and **Sharing & access** for a phone. [Connect to T3 Connect](./remote-access.md) from the bottom of the Settings sidebar.
@@ -16,12 +16,12 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 ## Sample project
 
-**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then stands beside the real buttons and goes on when you did a step: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. It takes about four minutes. The last card leads on to a new project of your own.
+**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then shows you the real buttons: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. In a chat the card is a bar at the bottom edge, so it covers nothing. When there is something to look at, it waits until you press **Next**. The last card offers **New project** and **Open a folder**.
 
-- **Your agent account**: The tour sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing.
+- **Your agent account**: The tour sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing. It cannot answer your own questions. If you ask one, the chat says so and offers **Connect an agent**.
 - **Stop and go on**: **Skip this** leaves out a step and **End** closes the card. Go on later from **Help** or the command palette with **Try the sample project**. On the keyboard, **F6** moves to the card.
-- **Without Git**: The step about changes is left out. In the Classic layout, that step and the terminal beside the chat are left out, and a narrow window leaves out the terminal.
-- **Remove it**: **Remove the sample**, on the last card or in **Help**, deletes the project, its chats and the files that Fox made. Files that you added stay. Notes that you saved stay in **Memory**.
+- **Steps that cannot work here**: The step with two agents needs two ready agents, and the note needs FoxDB. Without Git, the step about changes is left out. In the Classic layout, that step and the terminal beside the chat are left out, and a narrow window leaves out the terminal.
+- **Remove it**: **Remove the sample**, on the last card, in **Help**, in the menu of the sample project or in the command palette, deletes the project, its chats and the files that Fox made. Files that you added stay. Notes that you saved stay in **Memory**.
 
 ## Agents
 
@@ -38,7 +38,7 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 - **Older servers**: When the computer cannot install or sign in for you, the step opens a terminal with the command typed in.
 - **Outdated or other agents**: **Update** or selecting the agent opens its page in **Settings → Providers**. **Browse** opens the ACP Registry.
 - **Desktop CLI**: Click **Add to PATH** if the `fox-app` command isn't yet on your shell `PATH`.
-- **From a chat**: When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
+- **From a chat**: Without a ready agent, the message box says **Connect an agent first**, and **Connect an agent** opens this page. When an agent is not installed or not signed in, its banner offers **Set up**, which opens this page with that agent's setup started.
 
 Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
 

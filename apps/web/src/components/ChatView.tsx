@@ -178,6 +178,7 @@ import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
 import { canMoveThreadWorkspaceAtom } from "../state/threadWorkspace";
 import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
+import { ExampleOnly } from "./tour/ExampleOnly";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
@@ -4928,6 +4929,13 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
+            />
+            <ExampleOnly
+              environmentId={activeThread.environmentId}
+              instanceId={isServerThread ? activeThread.modelSelection.instanceId : undefined}
+              message={
+                latestServerUserItem?.type === "user_message" ? latestServerUserItem.text : null
+              }
             />
             <div
               {...conversationArea}

@@ -25,6 +25,7 @@ export function OpenSessionOnDevice({ chat }: { readonly chat: SessionHandoffTar
         label={gt`Open on another device`}
         render={
           <Button
+            data-quiet-chat-header
             variant="ghost"
             size="icon-sm"
             aria-label={gt`Open on another device`}

@@ -186,6 +186,8 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { revealInFileExplorerLabelForOs } from "./preview/fileExplorerLabel";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
+import { readTour } from "./tour/tourStore";
+import { useSampleTour } from "./tour/useSampleTour";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
 import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAndAdvance";
 import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib/chatThreadActions";
@@ -2071,6 +2073,7 @@ export default function Sidebar({
       },
     });
   };
+  const { removeSample } = useSampleTour();
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -2081,6 +2084,10 @@ export default function Sidebar({
       if (!api) return;
       const members = group.memberProjects.filter(({ archivedAt }) => archivedAt == null);
       const canOpenTerminal = readEnvironmentScope(group.environmentId, AuthTerminalOperateScope);
+      const tour = readTour();
+      const sample = members.find(
+        ({ id, environmentId }) => id === tour?.projectId && environmentId === tour.environmentId,
+      );
       const localFolder = members.find(
         ({ environmentId }) => environmentId === primaryEnvironmentId,
       );
@@ -2120,6 +2127,7 @@ export default function Sidebar({
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(sample ? [{ id: "remove-sample", label: gt`Remove the sample` }] : []),
               ...(emptyProjects.some(({ projectKey }) => projectKey === group.projectKey) &&
               canPinProject(group)
                 ? [{ id: "remove", label: gt`Remove from the list` }]
@@ -2155,6 +2163,9 @@ export default function Sidebar({
               environmentId: localFolder.environmentId,
               input: { cwd: localFolder.workspaceRoot, editor: "file-manager" },
             });
+            return;
+          case "remove-sample":
+            if (sample) void removeSample(sample.environmentId);
             return;
           case "remove":
             void removeProjectFromList(group);
