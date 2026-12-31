@@ -363,7 +363,7 @@ Open **Settings → Local models** to see the models Fox can download, with each
 
 We ran the recommended model on a Mac with an M4 Max and on Linux with an NVIDIA card, which needs driver 580 or newer. It gave the same number of correct answers on both: 184 of 198. Linux with AMD graphics is built in but not tested yet.
 
-Perplexity’s PPLX Decider Flash is the first choice for small decisions. It has 4 billion parameters and uses the Apache 2.0 licence. The download is 3.8 GB. It needs about 4.5 GB of free graphics memory or Mac memory.
+Perplexity’s PPLX Decider Flash is the first choice for small decisions. It has 4 billion parameters and uses the Apache 2.0 licence. The download is 3.8 GB. It uses about 4.5 GB of graphics memory or Mac memory. Fox starts it only when about 6.3 GB are free.
 
 | Model                            | Job                             | Download | Memory, estimated |
 | -------------------------------- | ------------------------------- | -------: | ----------------: |

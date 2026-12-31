@@ -10,6 +10,9 @@ import * as NodeUtil from "node:util";
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const GB = 1_000_000_000;
 
+// macOS keeps most spare memory as cache, so os.freemem() is near zero on a busy Mac.
+const availableMemory = () => process.availableMemory?.() ?? NodeOS.freemem();
+
 export function assessLocalModelFit(
   model: LocalModel,
   hardware: LocalModelHardware,
@@ -233,7 +236,7 @@ export async function resolveLocalModelExecution(
         memoryBytes: NodeOS.totalmem(),
         diskBytes: await disk,
       },
-      freeMemory: async () => NodeOS.freemem(),
+      freeMemory: async () => availableMemory(),
       deviceArgs,
     };
   }
@@ -283,6 +286,6 @@ export async function detectLocalModelHardware(
 }
 
 export async function freeLocalModelMemory(os: NodeJS.Platform) {
-  if (os !== "linux") return NodeOS.freemem();
+  if (os !== "linux") return availableMemory();
   return (await linuxGraphics()).adapter?.freeMemory() ?? 0;
 }

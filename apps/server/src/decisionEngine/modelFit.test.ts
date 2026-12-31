@@ -184,3 +184,13 @@ test("missing GPU tools leave Linux graphics without usable model memory", async
   NodeAssert.equal(execution.runnerBackend, undefined);
   NodeAssert.equal(await execution.freeMemory(), 0);
 });
+
+test("a Mac counts memory that macOS can take back from its cache", async (context) => {
+  const original = process.availableMemory;
+  context.onTestFinished(() => {
+    process.availableMemory = original;
+  });
+  process.availableMemory = () => 30_000_000_000;
+  const execution = await resolveLocalModelExecution("/tmp", "darwin", "arm64");
+  NodeAssert.equal(await execution.freeMemory(), 30_000_000_000);
+});
