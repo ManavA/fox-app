@@ -362,18 +362,18 @@ export const usageLimitText = (thread: EnvironmentThreadShell, m: MessageResolve
 
 /** What this item wants, for a line under its name. The name is not repeated when more is known. */
 export function describeChatAttention(
-  item: Pick<AttentionItem, "reason" | "name" | "computer">,
+  item: Pick<AttentionItem, "reason" | "name" | "computer" | "stopReason">,
   thread: EnvironmentThreadShell,
   m: MessageResolver,
 ): string {
-  const general = attentionReasonLabel(item.reason, item.name, m, item.computer);
+  const general = attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
   if (item.computer !== undefined || item.reason === "goal") return general;
   return describeAgentRow(thread, m) ?? general;
 }
 
 export function describeAttention(item: AttentionItem, m: MessageResolver): string {
   if (item.kind === "chat") return describeChatAttention(item, item.thread, m);
-  const general = attentionReasonLabel(item.reason, item.name, m, item.computer);
+  const general = attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
   if (item.computer !== undefined || item.reason === "goal") return general;
   const { programStatus, finishedCommand } = item.terminal;
   if (programStatus?.state === "blocked") return firstTextLine(programStatus.message) ?? general;

@@ -4,6 +4,7 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { type TerminalSummary } from "@t3tools/contracts/terminal";
 import { msg, type M } from "gt-react";
+import { goalStopReasons, type GoalStopReason } from "../components/goal/goalStopReasons";
 
 export type AttentionReason = "permission" | "question" | "auth" | "goal" | "failed";
 
@@ -80,6 +81,7 @@ export function attentionReasonLabel(
   name: string,
   m: M,
   computer?: string,
+  stopReason?: GoalStopReason | null,
 ): string {
   if (computer !== undefined) return m(needsApprovalOn(computer));
   switch (reason) {
@@ -90,7 +92,10 @@ export function attentionReasonLabel(
     case "auth":
       return m(msg`${{ name }} needs you to sign in`);
     case "goal":
-      return m(msg("Goal not reached"));
+      if (!stopReason) return m(msg("Goal not reached"));
+      return stopReason === "changed"
+        ? m(msg("Goal changed since it was reached"))
+        : m(msg`Goal not reached: ${{ reason: m(goalStopReasons[stopReason]) }}`);
     case "failed":
       return m(msg`${{ name }} failed`);
   }

@@ -1,4 +1,5 @@
 import { showCommandFailure } from "../../lib/commandFailure";
+import { useRequestText } from "../../state/requestText";
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -458,6 +459,11 @@ function SubagentRowItem(props: {
   const trigger = useSideThreadTrigger();
   const { row } = props;
   const { subagent, rawSubagent, childShell, childThreadId, workflowGroup, status, active } = row;
+  const requestText = useRequestText(
+    childShell !== null && subagentRequest(childShell) !== null
+      ? { environmentId: ctx.threadRef.environmentId, threadId: childShell.id }
+      : null,
+  );
   const depth = props.depthOverride ?? row.depth;
   const workflowExpanded =
     ctx.expandedWorkflows.get(row.key) ?? (workflowGroup !== null && row.subtreeActive);
@@ -513,7 +519,8 @@ function SubagentRowItem(props: {
         ? gt`Needs input`
         : null;
   const preview = formatCompactPreview(
-    (subagent ? subagentDetailPreview(subagent) : null) ??
+    requestText ??
+      (subagent ? subagentDetailPreview(subagent) : null) ??
       (childShell?.latestVisibleMessage?.role === "assistant"
         ? childShell.latestVisibleMessage.text
         : null),

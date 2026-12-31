@@ -4801,12 +4801,39 @@ export const OrchestrationV2CommandOutputFrame = Schema.Struct({
 });
 export type OrchestrationV2CommandOutputFrame = typeof OrchestrationV2CommandOutputFrame.Type;
 
+/**
+ * What a running step is about, for the client to put into words. `kind` is open, so an older
+ * client shows the plain line for a kind it does not know.
+ */
+export const OrchestrationV2ActivityStep = Schema.Struct({
+  kind: Schema.String,
+  /** The file, the words looked for, the skill or a title. Never typed text or a full address. */
+  text: Schema.optional(Schema.String),
+  /** The folder or the website. */
+  place: Schema.optional(Schema.String),
+  /** What a step does on the computer or in the browser. */
+  actions: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        kind: Schema.String,
+        app: Schema.optional(Schema.String),
+        site: Schema.optional(Schema.String),
+        target: Schema.optional(Schema.String),
+        keys: Schema.optional(Schema.String),
+        count: Schema.optional(Schema.Number),
+      }),
+    ),
+  ),
+});
+export type OrchestrationV2ActivityStep = typeof OrchestrationV2ActivityStep.Type;
+
 /** The newest line of what an agent does, as plain text for one row. Never persisted. */
 export const OrchestrationV2ActivityLine = Schema.Struct({
   threadId: ThreadId,
   kind: Schema.Literals(["output", "command", "thinking", "edit", "tool"]),
   text: Schema.String,
   output: Schema.optional(Schema.String),
+  step: Schema.optional(OrchestrationV2ActivityStep),
   /** A line from before the thread's present turn is out of date. */
   at: IsoDateTime,
 });

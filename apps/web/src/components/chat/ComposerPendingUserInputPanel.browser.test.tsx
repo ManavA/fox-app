@@ -1,7 +1,7 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 
@@ -76,6 +76,8 @@ it.each<{ focus: string; control: ReactNode; toggles: boolean }>([
 );
 
 it("picks an option with Alt+1 from the answer box while keeping bare digits typing", async () => {
+  // A phone width shows no key hints.
+  await page.viewport(1280, 800);
   const onToggleOption = vi.fn(() => true);
   await using screen = await render(
     <>

@@ -17,6 +17,7 @@ import {
   providerGoalControls,
   type RunStopPresentation,
 } from "@t3tools/client-runtime/state/thread-execution";
+import { shortLine } from "@t3tools/shared/stepSubjects";
 import { childThreadInputsTitle } from "@t3tools/client-runtime/state/threads";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import * as DateTime from "effect/DateTime";
@@ -82,9 +83,7 @@ export function childInputNowItem(
       <MessageCircleIcon className="text-info-foreground" />
     ),
     title: childThreadInputsTitle(childThreadInputs, resolve),
-    waitingLabel: childThreadInputs.every((child) => child.lineage.sideChat === true)
-      ? resolve(msg("Side chat waiting"))
-      : resolve(msg("Subagent waiting")),
+    waitingLabel: childThreadInputsTitle(childThreadInputs, resolve, true),
     description: childThreadInputs.map((child, index) => (
       <Fragment key={child.id}>
         {index > 0 ? " " : null}
@@ -103,6 +102,9 @@ export function childInputNowItem(
           </InlineButton>
           {index < childThreadInputs.length - 1 ? "," : null}
         </span>
+        {childThreadInputs.length === 1 && child.source.pendingRuntimeRequest?.summary
+          ? ` · ${shortLine(child.source.pendingRuntimeRequest.summary, 120) ?? ""}`
+          : null}
       </Fragment>
     )),
     actions: (

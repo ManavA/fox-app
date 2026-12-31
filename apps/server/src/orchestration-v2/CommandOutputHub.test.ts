@@ -105,6 +105,51 @@ const seedThread = Effect.gen(function* () {
   return threadId;
 });
 
+const writeStep = (
+  threadId: ThreadId,
+  id: string,
+  fields:
+    | Pick<
+        Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>,
+        "type" | "toolName" | "input" | "toolSurface"
+      >
+    | Pick<Extract<OrchestrationV2TurnItem, { type: "web_search" }>, "type" | "patterns">,
+) =>
+  Effect.gen(function* () {
+    const idAllocator = yield* IdAllocator.IdAllocatorV2;
+    const eventSink = yield* EventSink.EventSinkV2;
+    const now = yield* DateTime.now;
+    yield* eventSink.write({
+      events: [
+        {
+          id: yield* idAllocator.allocate.event({ threadId }),
+          type: "turn-item.updated",
+          threadId,
+          driver: CODEX_DRIVER,
+          providerInstanceId: modelSelection.instanceId,
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(id),
+            threadId,
+            runId: null,
+            nodeId: null,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: { driver: CODEX_DRIVER, nativeId: id, strength: "strong" },
+            parentItemId: null,
+            ordinal: 1,
+            status: "running",
+            title: null,
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+            ...fields,
+          },
+        },
+      ],
+    });
+  });
+
 const writeCommandItem = (
   threadId: ThreadId,
   fields: Pick<
@@ -270,6 +315,49 @@ layer("CommandOutputHub", (it) => {
       yield* TestClock.adjust("5 seconds");
       assert.equal(yield* Queue.size(frames), 0);
     }),
+  );
+
+  it.effect(
+    "activity lines say what a tool is used for, without typed text or full addresses",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* CommandOutputHub.CommandOutputHub;
+        const threadId = yield* seedThread;
+        const frames = yield* Queue.unbounded<OrchestrationV2ActivityLinesFrame>();
+        yield* hub.activityLines.pipe(
+          Stream.runForEach((frame) => Queue.offer(frames, frame)),
+          Effect.forkScoped,
+        );
+        yield* TestClock.adjust("1 second");
+        const next = Effect.gen(function* () {
+          yield* TestClock.adjust("1 second");
+          const frame = yield* Queue.take(frames);
+          return frame.find((line) => line.threadId === threadId)?.step;
+        }).pipe(Effect.repeat({ until: (step) => step !== undefined }));
+        const code = (text: string) => ({
+          type: "dynamic_tool" as const,
+          toolName: "cua_repl.js",
+          toolSurface: "computer" as const,
+          input: { code: text },
+        });
+        yield* writeStep(threadId, "open", code("const app = await cua.getApp('Notes');"));
+        yield* next;
+        yield* writeStep(
+          threadId,
+          "type",
+          code("await sky.type_text({ app, text: 'private words' });"),
+        );
+        assert.deepEqual(yield* next, {
+          kind: "computer",
+          actions: [{ kind: "type", app: "Notes", count: 13 }],
+          place: "Notes",
+        });
+        yield* writeStep(threadId, "web", {
+          type: "web_search",
+          patterns: ["https://docs.rs/sqlx?token=abc"],
+        });
+        assert.deepEqual(yield* next, { kind: "web", place: "docs.rs" });
+      }),
   );
 
   it.effect("a finished command sends only its bounded final output", () =>

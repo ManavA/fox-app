@@ -826,6 +826,9 @@ describe("v2 thread shell lists", () => {
     const asking = registry.get(inputs);
     expect(asking.map((thread) => thread.id)).toEqual([grandchild.id]);
     expect(childThreadInputsTitle(asking)).toBe("Subagent needs approval");
+    expect(childThreadInputsTitle(asking, undefined, true)).toBe(
+      `${grandchild.title} needs approval`,
+    );
 
     // Its own background agent can ask after the helper's run ended.
     const ended = {

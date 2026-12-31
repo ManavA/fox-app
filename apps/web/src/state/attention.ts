@@ -1,4 +1,5 @@
 import { goalNeedsPerson } from "@t3tools/client-runtime/state/goals";
+import type { GoalStopReason } from "../components/goal/goalStopReasons";
 import { allGoalsAtom } from "../components/goal/threadGoals";
 import { closingTerminalsAtom } from "../components/terminal/closingTerminals";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
@@ -57,6 +58,8 @@ interface AttentionBase {
   readonly project: string | undefined;
   /** The other computer where a worker of the chat waits for an approval. */
   readonly computer?: string | undefined;
+  /** Why the goal stopped, when the goal is the reason. */
+  readonly stopReason?: GoalStopReason | null | undefined;
 }
 export type AttentionItem = AttentionBase &
   (
@@ -230,6 +233,7 @@ function readChatItem(
     ref,
     reason,
     computer,
+    ...(reason === "goal" ? { stopReason: goal?.stopReason } : {}),
     name: thread.title,
     project: project?.title,
     thread,
@@ -345,6 +349,7 @@ interface AttentionBadge {
   readonly reason: AttentionReason;
   readonly name: string;
   readonly computer?: string | undefined;
+  readonly stopReason?: GoalStopReason | null | undefined;
   readonly failedAt?: number;
 }
 
@@ -352,6 +357,7 @@ const sameBadge = (left: AttentionBadge | undefined, right: AttentionBadge | und
   left?.reason === right?.reason &&
   left?.name === right?.name &&
   left?.computer === right?.computer &&
+  left?.stopReason === right?.stopReason &&
   left?.failedAt === right?.failedAt;
 
 const chatBadgeAtoms = Atom.family((key: string) => {
@@ -359,7 +365,14 @@ const chatBadgeAtoms = Atom.family((key: string) => {
   return Atom.make((get): AttentionBadge | undefined => {
     const raw = get(attentionThread(key));
     const item = raw === undefined ? undefined : readChatItem(get, ref, raw);
-    return item && { reason: item.reason, name: item.name, computer: item.computer };
+    return (
+      item && {
+        reason: item.reason,
+        name: item.name,
+        computer: item.computer,
+        stopReason: item.stopReason,
+      }
+    );
   }).pipe(Atom.withEquality(sameBadge));
 });
 

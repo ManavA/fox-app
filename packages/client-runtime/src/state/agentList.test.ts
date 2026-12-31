@@ -113,6 +113,15 @@ describe("resolveAgentListState", () => {
 });
 
 describe("describeAgentRequest", () => {
+  it("quotes the first line of an error", () => {
+    const failed = (lastError: string | null) => ({
+      runtime: runtime("failed", { lastError }),
+      latestRun: run("failed", "2026-01-01T10:00:00Z"),
+    });
+    expect(says(failed("Model not found.\n  at step 3"))).toBe("Stopped: Model not found.");
+    expect(says(failed(null))).toBe("Stopped with an error");
+  });
+
   it("quotes the command or question, and stays general when the server sent no text", () => {
     const approval = { hasPendingApprovals: true };
     expect(says({ ...approval, ...asking("command", "pnpm db:migrate") })).toBe(
