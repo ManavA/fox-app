@@ -79,11 +79,11 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer {
     row { $0.status = .idle }
   }
 
-  func agents(codex: String = "authenticated", more: String = "") throws {
+  func agents(codex: String = "authenticated") throws {
     workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
       [{"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex","auth":{"status":"\(codex)"},
         "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[{"id":"reasoningEffort","label":"Thinking","type":"select","currentValue":"medium","options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"}]},
-            {"id":"serviceTier","label":"Speed","type":"select","currentValue":"default","options":[{"id":"default","label":"Standard"},{"id":"fast","label":"Fast"}]}]}}\(more)]},
+            {"id":"serviceTier","label":"Speed","type":"select","currentValue":"default","options":[{"id":"default","label":"Standard"},{"id":"fast","label":"Fast"}]}]}}]},
        {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","auth":{"status":"authenticated"},
         "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]},
        {"status":"ready","instanceId":"cursor","driver":"cursor","displayName":"Cursor","auth":{"status":"authenticated"},

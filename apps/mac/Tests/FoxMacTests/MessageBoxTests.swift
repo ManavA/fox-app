@@ -418,9 +418,6 @@ import Testing
     box.settle()
     #expect(box.chat.modelControl.title == "GPT-5.4 High \u{FFFC}")
     #expect((box.chat.modelControl.accessibilityValue() as? String)?.hasSuffix("High · Fast") == true)
-    #expect(!box.chat.modelPicker().showsSearch)
-    try box.agents(more: (1...7).map { ",{\"slug\":\"m\($0)\",\"name\":\"Model \($0)\"}" }.joined())
-    #expect(box.chat.modelPicker().showsSearch)
   }
 
   @Test func theTeamPanelsAreAsTallAsTheirRows() throws {

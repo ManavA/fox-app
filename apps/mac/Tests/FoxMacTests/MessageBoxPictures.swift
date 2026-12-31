@@ -93,11 +93,7 @@ import Testing
         let choice = box.chat.draft.selection
         box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4").setting("serviceTier", to: .choice("fast"))
         box.show()
-        box.chat.showModelMenu()
-        await pause()
-        await pause()
-        try shot("models")
-        box.chat.modelPopover?.close()
+        try shot("fast")
         box.chat.draft.selection = choice
         await pause()
         var plan = ChatMessage(id: "plan", role: .assistant, text: "1. Rename the legend\n2. Test the labels", createdAt: .now, state: .completed)

@@ -4,10 +4,7 @@ import SwiftUI
 
 struct ModelPickerPlacement {
   static let width: CGFloat = 380
-  static let height: CGFloat = 540
-  static let rail: CGFloat = 44
-  static let searchFrom = 10
-  static let recentCount = 3
+  static let height: CGFloat = 480
 
   static func frame(in bounds: CGRect, anchor: CGRect, flipped: Bool, desiredHeight: CGFloat = height) -> CGRect {
     let inset: CGFloat = 8
@@ -153,7 +150,7 @@ struct ModelPickerCatalog {
     var seen = Set<String>()
     return Array(keys.filter { seen.insert($0).inserted }.compactMap { key in
       available.first { $0.id == key }
-    }.prefix(ModelPickerPlacement.recentCount))
+    }.prefix(4))
   }
 }
 
@@ -288,10 +285,9 @@ struct ModelPickerSection: Identifiable {
   }
   private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   private var accent: Color { Color(nsColor: style.accent) }
-  private var muted: Color { Color(nsColor: style.overlayMuted) }
-  private var litInk: Color { Color(nsColor: style.overlayChosenInk) }
+  private var muted: Color { Color(nsColor: style.muted) }
   private var hover: Color { Color(nsColor: style.hover) }
-  private var rowHeight: CGFloat { max(28, ceil(style.size + 14)) }
+  private var rowHeight: CGFloat { max(28, ceil(style.size + 12)) }
   private var checkedModels: [FoxModel]? { raceSelection ?? multiple?.models ?? several }
   private var availableSelection: Bool {
     guard let selection, let agent = catalog.first(where: { $0.instanceId == selection.instanceId }),
@@ -299,25 +295,13 @@ struct ModelPickerSection: Identifiable {
     return ModelPickerEntry(provider: agent, model: model).available
   }
 
-  var shownAgents: [Provider] {
-    catalog.filter { $0.pickerStatus == nil || $0.instanceId == selection?.instanceId || $0.instanceId == providerID }
-  }
-  private var showsRail: Bool { shownAgents.count > 1 }
-  var showsSearch: Bool {
-    searching || shownAgents.reduce(0) { $0 + $1.models.count } >= ModelPickerPlacement.searchFrom
-  }
-
   var initialHeight: CGFloat {
     let agent = catalog.first { $0.instanceId == selection?.instanceId } ?? catalog.first
     let model = agent?.pickerModel(selection?.model ?? "")
-    let most = shownAgents.map { agent in agent.models.count { $0.isLegacy != true } }.max() ?? 0
-    let promoted = data.entries.count { $0.available && favorites.contains($0.id) } + data.recent(recent).count
-    let headings = CGFloat(1 + (favorites.isEmpty ? 0 : 1) + (recent.isEmpty ? 0 : 1)) * 32
-    let controls = [model?.thinkingOption, multiple == nil ? model?.speedOption : nil].compactMap { $0 }.count
-    let footer: CGFloat = multiple != nil || model != nil ? CGFloat(46 + controls * 33) : 0
-    let rows = CGFloat(most + promoted + 1) * rowHeight
-    let rail = CGFloat(showsRail ? shownAgents.count : 0) * 34
-    return min(ModelPickerPlacement.height, max(200, (showsSearch ? 44 : 6) + max(rows + headings + 12, rail) + footer))
+    let rows = (agent?.pickerStatus == nil ? agent?.models.filter { $0.isLegacy != true }.count ?? 0 : 0)
+      + favorites.count + recent.count
+    let footer: CGFloat = model?.thinkingOption != nil ? 126 : (model?.speedOption != nil ? 76 : 40)
+    return min(ModelPickerPlacement.height, max(248, 168 + CGFloat(rows) * max(28, style.size + 12) + footer))
   }
 
   private var sections: [Section] {
@@ -335,13 +319,11 @@ struct ModelPickerSection: Identifiable {
         return Section(id: "search:" + agent.instanceId, title: agent.title, entries: entries, status: status)
       }
     }
-    let recent = data.recent(recent)
-    let favorites = data.entries.filter { item in
-      favorites.contains(item.id) && item.available && !recent.contains { $0.id == item.id }
-    }
+    let favorites = data.entries.filter { favorites.contains($0.id) && $0.available }
+    let recent = data.recent(recent).filter { item in !favorites.contains { $0.id == item.id } }
     var result = [Section]()
-    if !recent.isEmpty { result.append(.init(id: "recent", title: "Recent", entries: recent)) }
     if !favorites.isEmpty { result.append(.init(id: "favorites", title: "Favourites", entries: favorites)) }
+    if !recent.isEmpty { result.append(.init(id: "recent", title: "Recent", entries: recent)) }
     guard let provider else { return result }
     let promoted = Set((favorites + recent).map(\.id))
     let models = provider.models.map { ModelPickerEntry(provider: provider, model: $0) }
@@ -359,7 +341,7 @@ struct ModelPickerSection: Identifiable {
     let grouped = Set(subProviders.map(\.name))
     let ungrouped = current.filter { !grouped.contains($0.model.subProvider ?? "") }
     if !ungrouped.isEmpty {
-      result.append(.init(id: "current", title: provider.title, entries: ungrouped))
+      result.append(.init(id: "current", title: "Current models", entries: ungrouped))
     }
     for backend in subProviders {
       let id = provider.instanceId + ":" + backend.name
@@ -394,27 +376,25 @@ struct ModelPickerSection: Identifiable {
   }
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: style.corner(Overlay.corner))
+    let shape = RoundedRectangle(cornerRadius: style.corner(Measures.cardRadius))
     VStack(spacing: 0) {
       header
-      HStack(spacing: 0) {
-        if showsRail { rail }
-        list
-      }
+      Divider()
+      list
       if (selectedModel != nil && availableSelection) || multiple != nil {
         Divider()
         footer.layoutPriority(1)
       }
     }
-    .font(Font(style.font(-1)))
+    .font(Font(style.font(0)))
     .foregroundStyle(Color(nsColor: style.text))
     .tint(accent)
     .background {
-      shape.fill(Color(nsColor: style.overlaySurface))
+      shape.fill(Color(nsColor: style.menuSurface))
     }
     .clipShape(shape)
-    .overlay { shape.strokeBorder(Color(nsColor: style.overlayEdge), lineWidth: 1 / max(1, displayScale)) }
-    .shadow(color: .black.opacity(style.dark ? 0.3 : 0.18), radius: 18, y: 6)
+    .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
+    .shadow(color: .black.opacity(style.dark ? 0.3 : 0.18), radius: 10, y: 4)
     .onExitCommand(perform: close)
     .onAppear {
       providerID = provider?.instanceId
@@ -447,62 +427,79 @@ struct ModelPickerSection: Identifiable {
   }
 
   private var header: some View {
-    HStack(spacing: 6) {
-      Image(systemName: "magnifyingglass").font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
-        .accessibilityHidden(true)
-      ModelPickerSearch(text: $query, focus: initiallyFocusThinking && searchFocus == 0 && !traitOrder.isEmpty ? nil : searchFocus,
-        font: style.font(-1), command: searchCommand, shortcut: searchShortcut)
-      if scanning {
-        ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
-          .help("Checking for workspace models").accessibilityLabel("Checking for workspace models")
-      }
-      if !query.isEmpty {
-        Button {
-          query = ""
-          searchFocus += 1
-        } label: {
-          Image(systemName: "xmark.circle.fill").foregroundStyle(muted)
+    VStack(spacing: 8) {
+      HStack(spacing: 8) {
+        Image(systemName: "magnifyingglass").foregroundStyle(muted).accessibilityHidden(true)
+        ModelPickerSearch(text: $query, focus: initiallyFocusThinking && searchFocus == 0 && !traitOrder.isEmpty ? nil : searchFocus,
+          font: style.font(0), command: searchCommand, shortcut: searchShortcut)
+        if scanning {
+          ProgressView().controlSize(.small).scaleEffect(0.7).frame(width: 14, height: 14)
+            .help("Checking for workspace models").accessibilityLabel("Checking for workspace models")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(NativeStrings.text("Clear search"))
-      }
-    }
-    .padding(.horizontal, 9)
-    .frame(height: showsSearch ? Overlay.field : 1)
-    .background(Color(nsColor: style.text).opacity(0.08), in: RoundedRectangle(cornerRadius: style.corner(9)))
-    .opacity(showsSearch ? 1 : 0)
-    .padding(.horizontal, Overlay.inset)
-    .padding(.top, showsSearch ? Overlay.inset : 0)
-    .padding(.bottom, showsSearch ? Overlay.inset : 5)
-  }
-
-  private var rail: some View {
-    ScrollView {
-      VStack(spacing: 2) {
-        ForEach(shownAgents, id: \.instanceId) { agent in
-          let chosen = agent.instanceId == provider?.instanceId && !searching
+        if !query.isEmpty {
           Button {
-            browse(agent)
+            query = ""
+            searchFocus += 1
           } label: {
-            Image(nsImage: agent.icon(style)).resizable().scaledToFit().frame(width: 18, height: 18)
-              .opacity(agent.pickerStatus == nil ? 1 : 0.5)
-              .frame(width: 32, height: 32)
-              .background(chosen ? Color(nsColor: style.text).opacity(0.1) : .clear,
-                in: RoundedRectangle(cornerRadius: style.corner(8)))
-              .contentShape(Rectangle())
+            Image(systemName: "xmark.circle.fill").foregroundStyle(muted)
           }
           .buttonStyle(.plain)
-          .accessibilityLabel(agent.title)
-          .accessibilityValue(agent.pickerStatus ?? "")
-          .accessibilityAddTraits(chosen ? .isSelected : [])
-          .help([agent.title, agent.pickerStatus].compactMap { $0 }.joined(separator: ", "))
+          .accessibilityLabel("Clear search")
         }
       }
-      .padding(.bottom, 6)
-      .frame(width: ModelPickerPlacement.rail)
+      .padding(.horizontal, 8)
+      .frame(height: max(32, rowHeight))
+      .overlay(RoundedRectangle(cornerRadius: style.corner(6)).strokeBorder(Color(nsColor: style.line)))
+      ScrollView(.horizontal) {
+        HStack(spacing: 4) {
+          ForEach(catalog, id: \.instanceId) { agent in
+            Button {
+              browse(agent)
+            } label: {
+              Image(nsImage: agent.icon(style)).resizable().scaledToFit().frame(width: 16, height: 16)
+                .frame(width: 32, height: 28)
+                .background(agent.instanceId == provider?.instanceId && !searching ? hover : .clear,
+                  in: RoundedRectangle(cornerRadius: style.corner(5)))
+                .overlay(alignment: .topTrailing) {
+                  if agent.pickerStatus != nil {
+                    Image(systemName: "exclamationmark.circle.fill")
+                      .font(.system(size: 9)).foregroundStyle(muted)
+                  }
+                }
+                .overlay(alignment: .bottom) {
+                  if agent.instanceId == provider?.instanceId && !searching {
+                    Capsule().fill(accent).frame(width: 10, height: 2).offset(y: 1)
+                  }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(agent.title)
+            .accessibilityValue(agent.pickerStatus ?? "")
+            .accessibilityAddTraits(agent.instanceId == provider?.instanceId && !searching ? .isSelected : [])
+            .help([agent.title, agent.pickerStatus].compactMap { $0 }.joined(separator: ", "))
+          }
+        }
+        .padding(.trailing, online && !catalog.isEmpty && provider?.pickerStatus == nil ? 32 : 0)
+      }
+      .scrollIndicators(.hidden)
+      .overlay(alignment: .trailing) {
+        if catalog.isEmpty { Text("No providers").font(Font(style.font(-1))).foregroundStyle(muted) }
+      }
+      .overlay(alignment: .trailing) {
+        if online && !catalog.isEmpty && provider?.pickerStatus == nil {
+          Button(action: setUp) {
+            Image(systemName: "plus").font(.system(size: 12, weight: .medium))
+              .foregroundStyle(muted)
+              .frame(width: 28, height: 28)
+              .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: style.corner(4)))
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Set up another agent")
+          .help("Set up another agent")
+        }
+      }
     }
-    .scrollIndicators(.never)
-    .frame(width: ModelPickerPlacement.rail)
+    .padding(8)
   }
 
   private var list: some View {
@@ -532,38 +529,23 @@ struct ModelPickerSection: Identifiable {
           }
           if online && (catalog.isEmpty || sections.contains(where: { $0.status != nil })
             || provider?.models.isEmpty == true || provider?.updateRequiredModels?.isEmpty == false) {
-            linkRow("Open agent settings", "arrow.up.right")
+            Button(action: setUp) {
+              Label("Open agent settings", systemImage: "arrow.up.right")
+                .font(Font(style.font(-1, .medium))).foregroundStyle(accent)
+            }
+            .buttonStyle(.plain)
+            .padding(8)
           }
-          else if online && !searching { linkRow("Set up another agent", "plus") }
         }
-        .padding(.leading, showsRail ? 0 : Overlay.inset)
-        .padding(.trailing, Overlay.inset)
-        .padding(.bottom, Overlay.inset)
+        .padding(.horizontal, 8)
+        .padding(.top, Measures.pickerHeaderGap)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(ThinScrollers())
       }
+      .background(ModelPickerScrollStyle())
       .onChange(of: cursor) { _, value in
         if let value { proxy.scrollTo(value) }
       }
-    }
-  }
-
-  private func linkRow(_ title: String, _ symbol: String) -> some View {
-    Button(action: setUp) {
-      HStack(spacing: 8) {
-        Image(systemName: symbol).font(.system(size: 11, weight: .medium)).frame(width: 14)
-        Text(NativeStrings.text(title))
-        Spacer(minLength: 0)
-      }
-      .foregroundStyle(hovered == title ? litInk : muted)
-      .padding(.horizontal, 8)
-      .frame(height: rowHeight)
-      .background(hovered == title ? accent : .clear, in: RoundedRectangle(cornerRadius: style.corner(7)))
-      .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .onHover { inside in
-      if inside { hovered = title } else if hovered == title { hovered = nil }
     }
   }
 
@@ -591,10 +573,10 @@ struct ModelPickerSection: Identifiable {
       .accessibilityValue(section.open ? "Expanded" : "Collapsed")
     } else {
       HStack(spacing: 8) {
-        Text(NativeStrings.text(section.title)).fontWeight(.medium).accessibilityAddTraits(.isHeader)
+        Text(section.title).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
         if let status = section.status { Text(status).fontWeight(.regular) }
       }
-      .font(Font(style.font(-3, .medium)))
+      .font(Font(style.font(-2, .medium)))
       .foregroundStyle(muted)
       .padding(.horizontal, 8)
       .frame(minHeight: max(24, style.size + 5), alignment: .leading)
@@ -611,8 +593,6 @@ struct ModelPickerSection: Identifiable {
     let showSymbol = ["favorites", "recent"].contains(section.id)
       && Set(section.entries.map { $0.provider.instanceId }).count > 1
     let detail = entry.model.description ?? entry.model.notice
-    let lit = cursor == key || (hovered == key && entry.available && online && mayChoose)
-    let ink = lit ? litInk : Color(nsColor: style.text), quiet = lit ? litInk : muted, tint = lit ? litInk : accent
     return HStack(spacing: 0) {
       Button {
         let time = ProcessInfo.processInfo.systemUptime
@@ -623,7 +603,7 @@ struct ModelPickerSection: Identifiable {
         HStack(spacing: 8) {
           if checkedModels != nil {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
-              .foregroundStyle(checked ? tint : quiet).accessibilityHidden(true)
+              .foregroundStyle(checked ? accent : muted).accessibilityHidden(true)
           }
           if showSymbol {
             Image(nsImage: entry.provider.icon(style)).resizable().scaledToFit().frame(width: 14, height: 14)
@@ -631,19 +611,19 @@ struct ModelPickerSection: Identifiable {
           }
           Text(entry.model.name).lineLimit(1).layoutPriority(1)
           if entry.model.badge == "new" {
-            Circle().fill(tint).frame(width: 4, height: 4).accessibilityLabel("New")
+            Circle().fill(accent).frame(width: 4, height: 4).accessibilityLabel("New")
           }
           if let detail {
-            Text(detail).font(Font(style.font(-2))).foregroundStyle(quiet).lineLimit(1)
+            Text(detail).font(Font(style.font(-2))).foregroundStyle(muted).lineLimit(1)
           }
           Spacer(minLength: 0)
           if let context = entry.context {
-            Text(context).font(Font(style.font(-2))).monospacedDigit().foregroundStyle(quiet)
+            Text(context).font(Font(style.font(-2))).monospacedDigit().foregroundStyle(muted)
               .accessibilityHidden(true)
           }
           if checkedModels == nil {
             Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-              .foregroundStyle(tint).opacity(checked ? 1 : 0).frame(width: 12).accessibilityHidden(true)
+              .foregroundStyle(accent).opacity(checked ? 1 : 0).frame(width: 12).accessibilityHidden(true)
           }
         }
         .padding(.leading, 8)
@@ -666,7 +646,7 @@ struct ModelPickerSection: Identifiable {
         saveFavorites(favorites, entry.id)
       } label: {
         Image(systemName: favorite ? "star.fill" : "star")
-          .font(.system(size: 11)).foregroundStyle(favorite ? tint : quiet)
+          .font(.system(size: 11)).foregroundStyle(favorite ? accent : muted)
           .opacity(favorite || hovered == key || cursor == key ? 1 : 0)
           .frame(width: 24, height: rowHeight)
           .contentShape(Rectangle())
@@ -675,8 +655,7 @@ struct ModelPickerSection: Identifiable {
       .disabled(!online || !canWriteFavorites)
       .accessibilityLabel(favorite ? "Remove \(entry.model.name) from favourites" : "Add \(entry.model.name) to favourites")
     }
-    .foregroundStyle(ink)
-    .background(lit ? accent : selected ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: style.corner(7)))
+    .background(cursor == key || selected || hovered == key ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: style.corner(5)))
     .onHover { inside in
       if inside { hovered = key } else if hovered == key { hovered = nil }
     }
@@ -691,9 +670,31 @@ struct ModelPickerSection: Identifiable {
   }
 
   private var footerControls: some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 8) {
       if let model = selectedModel, let selection {
-        stepControls(model, selection)
+        if let option = model.thinkingOption, !option.pickerValues.isEmpty,
+          multiple == nil || option.type == "select" {
+          segments("Thinking", option, selection, focus: .thinking)
+            .help(thinkingHelp)
+          if let value = option.pickerValues.first(where: { $0.value == option.value(in: selection) }) {
+            let detail = promptThinking.map { "\($0.label) is set by your prompt. It can take longer and use more of your limit." }
+              ?? value.thinkingDetail
+            Text([adjustment, detail].compactMap { $0 }.joined(separator: " "))
+              .font(Font(style.font(-2))).foregroundStyle(muted)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        }
+        if multiple == nil, let option = model.speedOption {
+          HStack(spacing: 8) {
+            segments("Speed", option, selection, focus: .speed)
+              .help(fastHelp)
+            if let text = option.pickerValues.first(where: { $0.value == option.value(in: selection) })?.speedDetail {
+              Text(text).font(Font(style.font(-2))).foregroundStyle(muted)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+          }
+        }
         HStack(spacing: 8) {
           if multiple == nil && !model.moreOptions.isEmpty {
             Menu("More options") {
@@ -718,21 +719,17 @@ struct ModelPickerSection: Identifiable {
             .onKeyPress(keys: [.tab]) { moveTraitFocus(from: .more, back: $0.modifiers.contains(.shift)) }
             .disabled(!online || !availableSelection)
           }
-          if let words = traitDetail(model, selection) {
-            Text(words).font(Font(style.font(-3))).foregroundStyle(muted).lineLimit(2).help(words)
-          }
-          Spacer(minLength: 0)
+          Spacer()
           if let several {
             Text("\(several.count) models, each in its own folder copy")
               .font(Font(style.font(-1))).foregroundStyle(muted)
           } else if multiple == nil && availableSelection {
-            Button(NativeStrings.text(savedDefault == selection ? "Saved for new chats" : "Use for new chats")) {
+            Button(savedDefault == selection ? "Saved for new chats" : "Use for new chats") {
               saveDefault(selection, model)
               savedDefault = selection
             }
             .buttonStyle(.plain)
-            .fixedSize()
-            .font(Font(style.font(-3, .medium)))
+            .font(Font(style.font(-2, .medium)))
             .foregroundStyle(accent)
             .focusable()
             .focused($traitFocus, equals: .saveDefault)
@@ -746,27 +743,9 @@ struct ModelPickerSection: Identifiable {
         raceCount(multiple)
       }
     }
-    .padding(.horizontal, 12)
-    .padding(.vertical, 9)
+    .padding(.horizontal, Measures.pickerContentInset)
+    .padding(.vertical, Measures.pickerGroupTop)
     .frame(maxWidth: .infinity, alignment: .leading)
-  }
-
-  @ViewBuilder private func stepControls(_ model: Provider.Model, _ selection: FoxModel) -> some View {
-    if let option = model.thinkingOption, !option.pickerValues.isEmpty, multiple == nil || option.type == "select" {
-      steps("Thinking", option, selection, focus: .thinking).help(thinkingHelp)
-    }
-    if multiple == nil, let option = model.speedOption {
-      steps("Speed", option, selection, focus: .speed).help(fastHelp)
-    }
-  }
-
-  private func traitDetail(_ model: Provider.Model, _ selection: FoxModel) -> String? {
-    let thinking = model.thinkingOption.flatMap { option in option.pickerValues.first { $0.value == option.value(in: selection) } }
-    let speed = model.speedOption.flatMap { option in option.pickerValues.first { $0.value == option.value(in: selection) } }
-    let words = [adjustment,
-      promptThinking.map { "\($0.label) is set by your prompt. It can take longer and use more of your limit." } ?? thinking?.thinkingDetail,
-      multiple == nil ? speed?.speedDetail : nil].compactMap { $0 }
-    return words.isEmpty ? nil : words.joined(separator: " ")
   }
 
   private func raceCount(_ multiple: ModelPickerMultiple) -> some View {
@@ -775,67 +754,57 @@ struct ModelPickerSection: Identifiable {
       .frame(maxWidth: .infinity, alignment: .trailing)
   }
 
-  private func steps(_ title: String, _ option: Provider.Option, _ selection: FoxModel, focus: Trait) -> some View {
+  private func segments(_ title: String, _ option: Provider.Option, _ selection: FoxModel, focus: Trait) -> some View {
     let values = option.pickerValues
-    let current = values.firstIndex { $0.value == option.value(in: selection) } ?? 0
-    func move(_ by: Int) {
-      let next = min(max(0, current + by), values.count - 1)
-      change(option, to: values[next].value, selection: selection)
-    }
-    func arrow(_ symbol: String, _ by: Int) -> some View {
-      Button { move(by) } label: {
-        Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 20, height: 24).contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .opacity(values.indices.contains(current + by) ? 1 : 0.3)
-    }
-    let caption = Text(NativeStrings.text(title)).font(Font(style.font(-2))).foregroundStyle(muted)
-      .frame(width: 58, alignment: .leading)
-    let shape = RoundedRectangle(cornerRadius: style.corner(13))
-    let track = Color(nsColor: style.text).opacity(0.08)
+    let binding = SwiftUI.Binding(get: { values.firstIndex { $0.value == option.value(in: selection) } ?? 0 },
+      set: { index in
+        if values.indices.contains(index) { change(option, to: values[index].value, selection: selection) }
+      })
     return ViewThatFits(in: .horizontal) {
-      HStack(spacing: 7) {
-        caption
-        HStack(spacing: 0) {
+      HStack(spacing: 8) {
+        Text(title).font(Font(style.font(-1, .medium)))
+        HStack(spacing: 2) {
           ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-            let chosen = index == current
-            Button { change(option, to: value.value, selection: selection) } label: {
-              Text(value.label).font(Font(style.font(-3, .medium))).lineLimit(1).fixedSize()
-                .foregroundStyle(chosen ? litInk : Color(nsColor: style.text))
-                .padding(.horizontal, 8).frame(height: 22)
-                .background(chosen ? accent : .clear, in: RoundedRectangle(cornerRadius: style.corner(11)))
-                .contentShape(Rectangle())
+            Button {
+              binding.wrappedValue = index
+            } label: {
+              Text(value.label)
+                .font(Font(style.font(-2, .medium)))
+                .padding(.horizontal, 5)
+                .frame(minHeight: max(24, style.size + 6))
+                .foregroundStyle(binding.wrappedValue == index ? accent : Color(nsColor: style.text))
+                .background(binding.wrappedValue == index ? accent.opacity(0.12) : .clear,
+                  in: RoundedRectangle(cornerRadius: style.corner(4)))
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(binding.wrappedValue == index ? .isSelected : [])
             .help(value.detail ?? "")
           }
         }
         .padding(2)
-        .background(track, in: shape)
+        .overlay(RoundedRectangle(cornerRadius: style.corner(6)).strokeBorder(Color(nsColor: style.line)))
+        .fixedSize()
       }
-      HStack(spacing: 7) {
-        caption
-        HStack(spacing: 0) {
-          arrow("chevron.left", -1)
-          ZStack {
-            ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-              Text(value.label).opacity(index == current ? 1 : 0)
-            }
-          }
-          .font(Font(style.font(-2, .medium)))
-          arrow("chevron.right", 1)
+      VStack(alignment: .leading, spacing: 4) {
+        HStack {
+          Text(title).font(Font(style.font(-1, .medium)))
+          Spacer()
+          Text(values[binding.wrappedValue].label).font(Font(style.font(-1, .medium)))
         }
-        .background(track, in: shape)
+        if values.count > 1 {
+          Slider(value: .init(get: { Double(binding.wrappedValue) }, set: { binding.wrappedValue = Int($0) }),
+            in: 0...Double(values.count - 1), step: 1)
+            .accessibilityLabel(title)
+            .accessibilityValue(values[binding.wrappedValue].label)
+        }
       }
     }
-    .accessibilityElement(children: .ignore)
-    .accessibilityValue(values[current].label)
-    .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
     .disabled(!online || !availableSelection || values.count < 2 || (focus == .thinking && promptThinking?.isInBody == true))
     .focusable()
     .focused($traitFocus, equals: focus)
     .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-      move(press.key == .leftArrow ? -1 : 1)
+      let next = min(max(0, binding.wrappedValue + (press.key == .leftArrow ? -1 : 1)), values.count - 1)
+      binding.wrappedValue = next
       return .handled
     }
     .onKeyPress(keys: [.tab]) { moveTraitFocus(from: focus, back: $0.modifiers.contains(.shift)) }
@@ -1018,10 +987,9 @@ struct ModelPickerSection: Identifiable {
       guard vertical || (flags == .command && [123, 124].contains(event.keyCode)) else { return false }
       direction = [124, 125].contains(event.keyCode) ? 1 : -1
     }
-    let agents = shownAgents
-    guard !agents.isEmpty else { return false }
-    let index = agents.firstIndex { $0.instanceId == provider?.instanceId } ?? 0
-    browse(agents[(index + direction + agents.count) % agents.count])
+    guard !catalog.isEmpty else { return false }
+    let index = catalog.firstIndex { $0.instanceId == provider?.instanceId } ?? 0
+    browse(catalog[(index + direction + catalog.count) % catalog.count])
     return true
   }
 
@@ -1057,7 +1025,7 @@ private struct ModelPickerSearch: NSViewRepresentable {
   func makeCoordinator() -> Coordinator { Coordinator(self) }
   func makeNSView(context: Context) -> Field {
     let field = Field()
-    field.placeholderString = NativeStrings.text("Search models")
+    field.placeholderString = "Search models"
     field.setAccessibilityLabel("Search models")
     field.isBezeled = false
     field.drawsBackground = false
@@ -1076,6 +1044,25 @@ private struct ModelPickerSearch: NSViewRepresentable {
       context.coordinator.lastFocus = focus
       DispatchQueue.main.async { [weak field] in
         if let field { field.window?.makeFirstResponder(field) }
+      }
+    }
+  }
+}
+
+private struct ModelPickerScrollStyle: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSView { NSView() }
+  func updateNSView(_ view: NSView, context: Context) {
+    DispatchQueue.main.async { [weak view] in
+      guard let view else { return }
+      var parent = view.superview
+      while let node = parent {
+        if let scroll = node.subviews.compactMap({ $0 as? NSScrollView }).first {
+          scroll.scrollerStyle = .overlay
+          scroll.autohidesScrollers = true
+          scroll.verticalScroller?.controlSize = .small
+          return
+        }
+        parent = node.superview
       }
     }
   }
