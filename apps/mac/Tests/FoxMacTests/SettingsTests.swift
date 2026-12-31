@@ -9,6 +9,51 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct NativeSettingsTests {
+  @Test func settingsSidebarShowsEveryRowOrFades() {
+    let frame = SettingsWindow(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    defer { frame.close() }
+    let settings = frame.settings
+    for page in [Settings.Page.general, .chat, .about] {
+      settings.select(page)
+      frame.setContentSize(SettingsWindow.initialSize)
+      settings.layoutSubtreeIfNeeded()
+      #expect(settings.navigationFade.isHidden, "\(page)")
+      frame.setContentSize(SettingsWindow.minimumSize)
+      settings.layoutSubtreeIfNeeded()
+      settings.navigation.contentView.scroll(to: .zero)
+      #expect(!settings.navigationFade.isHidden, "\(page)")
+      #expect(frame.title == page.rawValue)
+    }
+  }
+
+  @Test func narrowSettingsKeepTheirControlsApart() throws {
+    let frame = SettingsWindow(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    defer { frame.close() }
+    let settings = frame.settings
+    frame.setContentSize(SettingsWindow.minimumSize)
+    settings.select(.agents)
+    settings.layoutSubtreeIfNeeded()
+    let bar = try #require(settings.scopeBar)
+    bar.layoutSubtreeIfNeeded()
+    let choices = bar.subviews.filter { $0 is Choice }
+    #expect(choices.count == 2)
+    for choice in choices { #expect(settings.convert(choice.bounds, from: choice).maxX <= settings.bounds.width) }
+    settings.select(.sourceControl)
+    settings.layoutSubtreeIfNeeded()
+    let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+    #expect(rows.contentView.bounds.minY == 0)
+    #expect(settings.navigation.frame.minY >= settings.search.frame.maxY)
+    settings.select(.appearance)
+    settings.layoutSubtreeIfNeeded()
+    let toolbar = try #require(settings.themeSearch.superview)
+    toolbar.layoutSubtreeIfNeeded()
+    for (index, first) in toolbar.subviews.enumerated() {
+      for second in toolbar.subviews.dropFirst(index + 1) {
+        #expect(!first.frame.intersects(second.frame))
+      }
+    }
+  }
+
   @Test func settingsNavigation() {
     let settings = makeSettings()
     #if FOX_STORE
@@ -58,6 +103,39 @@ struct NativeSettingsTests {
       #expect(TerminalColors.dark.theme(style).background == 0x15181d)
       #expect(TerminalColors.matchTheme.theme(style).background == style.terminalTheme.background)
       #expect(TerminalColors.light.theme(style).foreground == 0x22262b)
+    }
+
+    @Test func missingAgentOffersOnlySetup() throws {
+      let settings = makeSettings()
+      settings.select(.agents)
+      let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+      let agent = try JSONDecoder().decode(SetupAgent.self, from: Data(
+        #"{"instanceId":"codex","driver":"codex","displayName":"Codex","installed":false,"enabled":false,"auth":{"status":"unknown"}}"#.utf8))
+      settings.agentCards(rows, setupRows: [SetupRow(agent)], statuses: [agent])
+      func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+      let all = views(rows)
+      #expect(!all.contains { $0 is SettingsSwitch })
+      let labels = all.compactMap { ($0 as? NSTextField)?.stringValue }
+      let titles = all.compactMap { ($0 as? NSButton)?.title }
+      #expect(labels.contains("Not installed"))
+      #expect(titles.contains("Set up…"))
+      #expect(SetupRow(agent).status == "Not installed")
+    }
+
+    @Test func refusedPermissionHasItsOwnAction() throws {
+      let app = Application(server: FixtureServer(), live: false)
+      let settings = Settings(app.workspace)
+      settings.select(.permissions)
+      let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+      let remote = try RemoteServer(
+        base: URL(string: "https://example.invalid")!, credential: .stored,
+        model: .init(instanceId: "test", model: "test"))
+      settings.permissionCards(rows, setup: EngineSetup(app, server: remote, local: true),
+        notifications: .denied, controls: .init(enabled: true))
+      func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
+      let labels = views(rows).compactMap { ($0 as? NSButton)?.accessibilityLabel() }
+      #expect(labels.contains { $0.contains("Allow") && $0.contains("Notifications") })
+      #expect(!labels.contains { $0.contains("Stop") })
     }
 
     @Test func hostPagesHaveOfflineStates() {

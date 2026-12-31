@@ -91,19 +91,20 @@
       }
       guard setup != nil else { return }
       rows.section("Permissions")
-      let grants: [(String, String, String, Bool?)] = [
-        ("Accessibility", "Let agents click and type.", "accessibility", answers?.accessibility),
-        ("Screen Recording", "Let agents see the apps they work with.",
+      let grants: [(String, String, String, String, Bool?)] = [
+        ("accessibility", "Accessibility", "Let agents click and type.", "accessibility", answers?.accessibility),
+        ("screen-recording", "Screen Recording", "Let agents see the apps they work with.",
           "rectangle.dashed.badge.record", answers?.screen),
-        ("Full Disk Access", "Allow Fox to open protected folders.", "internaldrive", answers?.disk),
-        ("Notifications", "Show alerts when an agent needs you.", "bell",
+        ("full-disk-access", "Full Disk Access", "Allow Fox to open protected folders.", "internaldrive", answers?.disk),
+        ("notifications", "Notifications", "Show alerts when an agent needs you.", "bell",
           notifications.map { $0 == .authorized || $0 == .provisional }),
-        ("Microphone", "Enable dictation.", "microphone",
+        ("microphone", "Microphone", "Enable dictation.", "microphone",
           setup == nil ? nil : AVCaptureDevice.authorizationStatus(for: .audio) == .authorized),
       ]
-      for (title, detail, symbol, granted) in grants {
+      for (id, title, detail, symbol, granted) in grants {
         let status = granted.map { $0 ? "Granted" : "Off" }
-        rows.item(title, status.map { $0 + ". " + detail } ?? detail, icon: symbol)
+        let allow = granted == false ? [rows.action("Allow", for: title) { setup?.permissionCard(start: id) }] : []
+        rows.item(title, status.map { $0 + ". " + detail } ?? detail, icon: symbol, controls: allow)
       }
       if let setup {
         rows.item("Manage macOS permissions", "Follow the steps for each macOS grant.",

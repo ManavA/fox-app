@@ -52,7 +52,7 @@ extension Settings {
   }
 
   private func installScopeBar(_ views: [NSView]) {
-    let controls = NSStackView(views: views + [NSView()])
+    let controls = SettingsScopeStack(views: views + [NSView()])
     controls.orientation = .horizontal
     controls.alignment = .centerY
     controls.spacing = 6
@@ -102,6 +102,24 @@ extension Settings {
       installScopeBar(controls)
     }
   #endif
+}
+
+final class SettingsScopeStack: NSStackView {
+  private lazy var limits = arrangedSubviews.compactMap { view -> NSLayoutConstraint? in
+    guard let choice = view as? Choice else { return nil }
+    choice.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    return choice.widthAnchor.constraint(lessThanOrEqualToConstant: 0)
+  }
+
+  func fit(_ width: CGFloat) {
+    let narrow = width < 420
+    arrangedSubviews.first?.isHidden = narrow
+    let share = (width - 24 - CGFloat(limits.count + 1) * spacing) / CGFloat(max(1, limits.count))
+    for limit in limits {
+      limit.constant = max(44, share)
+      limit.isActive = narrow
+    }
+  }
 }
 
 func distinctDisplayNames(_ names: [String]) -> [String] {

@@ -121,14 +121,14 @@
           }
         }
         rows.item(setup.title, [setup.rosterStatus, setup.version].compactMap { $0 }.joined(separator: " · "),
-          image: icon, controls: [toggle])
+          image: icon, controls: setup.found ? [toggle] : [])
         rows.section("Account")
         let account = rows.action(setup.actionTitle, for: setup.title) { [weak self] in
           self?.manageSetup(setup)
         }
         account.isEnabled = server != nil
         rows.item("Account", setup.rosterStatus, controls: [account])
-        if let detail = setup.usageDescription {
+        if setup.found, let detail = setup.usageDescription {
           let allowed = instanceSettings?.providerInstances[setup.id]?.usageAccess == "allowed"
           rows.toggle(
             "Show in Usage", state: detail, on: allowed,
@@ -150,7 +150,7 @@
             rows.item("Version", setup.version ?? "", controls: [update])
           }
           let fields = launchFields(for: setup.driver)
-          if !fields.isEmpty {
+          if setup.found, !fields.isEmpty {
             rows.section("Launch settings")
             let edit = rows.action("Edit", for: "launch settings") { [weak self, weak rows] in
               guard let self, let rows else { return }
@@ -308,8 +308,8 @@
     }
 
     var rosterStatus: String {
-      if !enabled { return "Off" }
       if !found { return "Not installed" }
+      if !enabled { return "Off" }
       return switch auth {
       case "authenticated": "Signed in"
       case "unauthenticated": "Signed out"

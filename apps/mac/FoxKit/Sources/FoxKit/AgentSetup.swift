@@ -401,6 +401,21 @@ extension RemoteServer {
     package let ownComputerControl: [String]
     package let superAgentOn: Bool
     package let superAgentAvailable: Bool
+
+    package init(
+      enabled: Bool, computerApproved: Bool = true, availability: String? = "ready", platform: String? = "darwin",
+      controller: Controller? = nil, ownComputerControl: [String] = [], superAgentOn: Bool = false,
+      superAgentAvailable: Bool = false
+    ) {
+      self.enabled = enabled
+      self.computerApproved = computerApproved
+      self.availability = availability
+      self.platform = platform
+      self.controller = controller
+      self.ownComputerControl = ownComputerControl
+      self.superAgentOn = superAgentOn
+      self.superAgentAvailable = superAgentAvailable
+    }
   }
 
   package func macControlStatus() async throws -> MacControlStatus {

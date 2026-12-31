@@ -371,7 +371,7 @@ extension Settings {
     themeSearch.paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.panel,
       8, style.muted.withAlphaComponent(0.6))
     rows.block(AppearanceThemeToolbar(style: style, search: themeSearch, segment: slot,
-      actions: [create, add]), height: 64, target: "Search themes")
+      actions: [create, add]), target: "Search themes")
     var gallery = preferences
     if themeGallerySlot != .system {
       gallery.look = preferences.theme(for: themeGallerySlot)
@@ -990,12 +990,16 @@ private final class ThemeColorEditor: OverlayScroll {
   }
 }
 
-private final class AppearanceThemeToolbar: Surface {
+final class AppearanceThemeToolbar: Surface {
   private let heading: NSTextField
   private let useFor: NSTextField
   private let search: NSSearchField
   private let segment: SettingsThemeSlot
   private let actions: [ActionButton]
+
+  static let narrowWidth: CGFloat = 420
+
+  func height(for width: CGFloat) -> CGFloat { width - 16 < Self.narrowWidth ? 130 : 64 }
 
   init(style: Style, search: NSSearchField, segment: SettingsThemeSlot, actions: [ActionButton]) {
     heading = style.label("Themes", 1, style.text, .semibold)
@@ -1010,19 +1014,23 @@ private final class AppearanceThemeToolbar: Surface {
   override func layout() {
     super.layout()
     let right = bounds.width - 8
-    put(heading, 8, 0, max(0, right - 224), 24)
+    let narrow = bounds.width < Self.narrowWidth
+    let actionY: CGFloat = narrow ? 30 : 0
+    let searchY: CGFloat = narrow ? 66 : 36
+    let slotY: CGFloat = narrow ? 102 : 36
+    put(heading, 8, 0, max(0, right - (narrow ? 8 : 224)), 24)
     var trailing = right
     for button in actions.reversed() {
       let width = max(87, (button as? SidebarAction).map { ceil($0.label.fittingSize.width) + 34 }
         ?? button.intrinsicContentSize.width + 10)
       trailing -= width
-      put(button, trailing, 0, width, 24)
+      put(button, trailing, actionY, width, 24)
       trailing -= 8
     }
-    put(segment, right - 126, 36, 126, 28)
+    put(segment, right - 126, slotY, 126, 28)
     let labelSize = useFor.fittingSize
-    put(useFor, right - 132 - labelSize.width, 50 - labelSize.height / 2, labelSize.width, labelSize.height)
-    put(search, 8, 36, min(192, max(100, right - 195)), 28)
+    put(useFor, right - 132 - labelSize.width, slotY + 14 - labelSize.height / 2, labelSize.width, labelSize.height)
+    put(search, 8, searchY, narrow ? right - 8 : 192, 28)
   }
 
   required init?(coder: NSCoder) { fatalError() }

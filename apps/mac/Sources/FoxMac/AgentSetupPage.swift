@@ -78,7 +78,8 @@
         case "unauthenticated": "Signed out"
         default: "Sign-in status unknown"
         }
-      return [found ? "Found" : "Missing", version, login, enabled ? nil : "Off"]
+      guard found else { return "Not installed" }
+      return ["Found", version, login, enabled ? nil : "Off"]
         .compactMap { $0 }.joined(separator: ", ")
     }
 

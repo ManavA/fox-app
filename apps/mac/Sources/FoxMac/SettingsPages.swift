@@ -1,8 +1,18 @@
 import AppKit
 import FoxKit
 
-  private final class SettingsScrollFade: NSView {
+  final class SettingsScrollFade: NSView {
+    enum Edge { case top, bottom }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    func show(_ color: NSColor, solid edge: Edge) {
+      wantsLayer = true
+      let gradient = CAGradientLayer()
+      gradient.colors = [color.cgColor, color.withAlphaComponent(0).cgColor]
+      gradient.startPoint = CGPoint(x: 0.5, y: edge == .top ? 1 : 0)
+      gradient.endPoint = CGPoint(x: 0.5, y: edge == .top ? 0 : 1)
+      layer = gradient
+    }
   }
 
   @MainActor
@@ -48,14 +58,10 @@ import FoxKit
       drawsBackground = false
       hasVerticalScroller = true
       autohidesScrollers = true
+      automaticallyAdjustsContentInsets = false
       documentView = body
       if general && !embedded {
-        fade.wantsLayer = true
-        let gradient = CAGradientLayer()
-        gradient.colors = [style.canvas.cgColor, style.canvas.withAlphaComponent(0).cgColor]
-        gradient.startPoint = CGPoint(x: 0.5, y: 1)
-        gradient.endPoint = CGPoint(x: 0.5, y: 0)
-        fade.layer = gradient
+        fade.show(style.canvas, solid: .top)
         fade.isHidden = true
         addSubview(fade, positioned: .above, relativeTo: contentView)
       }
@@ -410,6 +416,7 @@ import FoxKit
         let contentHeight = (block.view as? AppearanceThemeCards)?.height(for: contentWidth)
           ?? (block.view as? AppearanceTerminalScopeBar)?.height(for: contentWidth)
           ?? (block.view as? ProjectScopeBar)?.height(for: contentWidth)
+          ?? (block.view as? AppearanceThemeToolbar)?.height(for: contentWidth)
           ?? (block.view as? ProjectDiagnosticEntry)?.height(for: contentWidth)
           ?? (block.view as? ProjectNotice)?.height(for: contentWidth)
           ?? block.view.intrinsicContentSize.height
@@ -650,10 +657,7 @@ import FoxKit
           }
           rows.picker("Update channel", choice, icon: "point.3.connected.trianglepath.dotted")
         } else {
-          rows.item("Updates", "Download updates from foxapp.us", icon: "arrow.down.circle",
-            controls: [rows.action("Visit", for: "Fox website") {
-              NSWorkspace.shared.open(URL(string: "https://foxapp.us")!)
-            }])
+          rows.item("Software update", "Automatic updates are not available in this build.", icon: "arrow.down.circle")
         }
         rows.item("What’s new", icon: "sparkles", controls: [
           rows.action("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) }
