@@ -9,6 +9,8 @@ publish = false
 # Skips the check that the Fox app started the helper. Never set in a released build.
 any-parent = []
 c-entry = []
+# Lets a test on Linux play a person's clicks into the recorder. Never set in a released build.
+rehearse = []
 
 [dependencies]
 base64 = "0.22"

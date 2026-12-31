@@ -4,6 +4,7 @@ mod capture;
 mod card;
 mod keyboard;
 pub mod text;
+mod watch;
 
 use crate::backend::{
     Backend, Button, ElementAction, MenuBarItem, PermissionState, Pointer, moves,
@@ -14,6 +15,7 @@ use crate::model::{
     Ability, App, Permission, Point, RawNode, Rect, Result, States, Via, Window, fail, missing,
 };
 use crate::protocol::{self, Cancel, Request};
+use crate::recorder::Recorder;
 use crate::roles;
 use crate::session::Session;
 use crate::timing;
@@ -44,6 +46,8 @@ use std::ptr::NonNull;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
+/// Seconds between two looks at a field that the person types into while Fox records.
+const TICK: f64 = 0.25;
 const FOCUS_LIMIT: Duration = Duration::from_millis(150);
 const MAX_NODES: usize = 4_000;
 const TREE_LIMIT: Duration = Duration::from_secs(3);
@@ -1027,6 +1031,13 @@ impl Backend for Mac {
             })
     }
 
+    fn row_count(&mut self, table: &Ax) -> Option<usize> {
+        match table.get("AXRows")? {
+            Attribute::Elements(rows) => Some(rows.len()),
+            _ => None,
+        }
+    }
+
     fn capture_window(&mut self, window: &Window, full: bool) -> Result<Frame> {
         let _span = timing::span("capture");
         need_screen()?;
@@ -1588,17 +1599,29 @@ pub fn run() {
     });
 
     let mut session = Session::new(Mac::new(), protocol::own_from_args(), cancel.flag.clone());
+    let mut recorder = Recorder::new(watch::Watch::new(), protocol::own_from_args());
     protocol::ready();
     loop {
+        while let Some(raw) = recorder.source.next() {
+            recorder.on(raw);
+        }
+        recorder.tick();
+        protocol::recorded(recorder.take());
         match receive.try_recv() {
-            Ok(request) => protocol::answer(&mut session, &cancel, request),
+            Ok(request) => {
+                if !protocol::answer_recorder(&mut recorder, &request) {
+                    protocol::answer(&mut session, &cancel, request);
+                }
+            }
             Err(mpsc::TryRecvError::Disconnected) => break,
             Err(mpsc::TryRecvError::Empty) => {
                 // Also keeps NSWorkspace's list of running apps current.
                 // SAFETY: the mode is a system constant.
-                CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, 3_600.0, true);
+                let limit = if recorder.is_on() { TICK } else { 3_600.0 };
+                CFRunLoop::run_in_mode(unsafe { kCFRunLoopDefaultMode }, limit, true);
             }
         }
     }
+    recorder.finish();
     session.release();
 }

@@ -124,6 +124,7 @@ const setup = (change: Partial<World> = {}, options = { enabled: true, desktop: 
       return ComputerHelper.ComputerHelper.of({
         stopPresses,
         pauses,
+        recorded: yield* PubSub.unbounded<unknown>(),
         path: Effect.succeed("/helper"),
         stop: Effect.sync(() => {
           world.helperCalls.push("stop");

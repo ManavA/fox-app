@@ -378,6 +378,7 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "computer",
     "device",
   ),
+  computer_task: tool(["Run", "Running", "Ran", "a taught task"], "computer", "device"),
   device_list: tool(["List", "Listing", "Listed", "simulators and emulators"], "device", "device"),
   device_open: tool(
     ["Open", "Opening", "Opened", "a device in the Device panel"],

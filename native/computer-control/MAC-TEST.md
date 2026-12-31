@@ -116,7 +116,25 @@ Needs two signed test builds, an older and a newer one, with a data folder of th
 10. With **Keep working** and computer control on, quit while a chat works, then open Fox. **Settings → Computer control** must say that it waits, and be ready once the chat has ended.
 11. After each step, look in Activity Monitor for `codex`, `claude` and `node` processes that stayed behind.
 
-## 10. Remove it
+## 10. Teach a task
+
+Tests on Linux cover the analysis and the runs. Only a person at the Mac can test the listener, because it needs the **Accessibility** permission. Use a Fox with its own data folder and apps without private data.
+
+1. In **Settings → Providers**, choose **Teach a task**. The sign is on the screen and in the menu bar before the first click counts. It must also show over a full screen app and on another space.
+2. In TextEdit, make a file, type a text with a date and save it with **Command+S** under a name with today's date. Press **Stop** in the menu bar. The steps name the menu or key, the text and the file name, and the date stands under **Changes each time**.
+3. Record again and pause. What you do while paused is not in the steps. Stop with **Ctrl+Shift+Esc**.
+4. Record a sign-in on a page with a made-up password, then copy a text from a password manager. The steps say only that you fill the field in. Look in the saved `task.json` for the password: it must not be there.
+5. Use a terminal and a password manager while recording. Both stand after **Not recorded**.
+6. Record three rows of a table with a button in each row. The steps show one loop. Sort the table the other way and run it. Then try a table with more than 200 rows and scroll in it: Fox reads the rows that the app shows and asks before it goes on.
+7. Record a menu choice, a double-click, a drag in Finder, a pop-up button and a sheet. Note each step that is missing or named wrongly.
+8. Press **Try it**, go through all steps, save, then **Run** with another value. Change the window's size, close the app's window and run again: it stops and says which window is not open.
+9. Record a step that presses **Send** or **Delete**. The run waits there. Answer it once at the Mac and once from the browser of a phone.
+10. While you record, ask an agent to use the computer. It is told that someone is showing Fox a task.
+11. Ask Claude, Codex and OpenCode in one chat each to run the task. Then make a scheduled task that runs it, once with the Mac unlocked and once locked.
+12. Record for 15 minutes. Typing and scrolling must stay smooth. Note the processor use of the helper in Activity Monitor.
+13. End the helper in Activity Monitor while you record. The sign goes away, and the steps so far are there.
+
+## 11. Remove it
 
 Take `Fox Computer Test.app` out of both permission lists, then delete the folder.
 
