@@ -46,7 +46,7 @@ xcodebuild archive -project "$scripts/Store.xcodeproj" -scheme FoxApp -configura
   ARCHS="arm64 x86_64" "${signing[@]}"
 plutil -lint "$scratch/Fox.xcarchive/Info.plist"
 # Keep each archive intact, including its matching signature and symbols.
-if [[ -e "$archive" ]]; then archive="$out/FoxApp-$1-$2-$(date +%s).xcarchive"; fi
+if [[ -e "$archive" ]]; then mv "$archive" "$out/FoxApp-$1-$2-before-$(date +%s).xcarchive"; fi
 ditto "$scratch/Fox.xcarchive" "$archive"
 contents="$archive/Products/Applications/FoxApp.app/Contents"
 dsymutil "$contents/MacOS/FoxApp" -o "$archive/dSYMs/FoxApp.app.dSYM"
