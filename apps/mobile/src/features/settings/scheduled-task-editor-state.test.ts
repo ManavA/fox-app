@@ -16,7 +16,7 @@ afterEach(() => appAtomRegistry.set(scheduledTaskEditorSessionAtom, null));
 describe("scheduled task voice draft", () => {
   const editor = {
     environmentId: EnvironmentId.make("environment"),
-    environmentLabel: "Environment",
+    environmentLabel: "Computer",
     draft: createDraft(null, null),
   };
 
@@ -41,7 +41,7 @@ describe("scheduled task voice draft", () => {
 describe("new scheduled task link", () => {
   const editing = {
     environmentId: EnvironmentId.make("environment"),
-    environmentLabel: "Environment",
+    environmentLabel: "Computer",
     draft: createDraft(null, null),
   };
   const newTaskLink = {

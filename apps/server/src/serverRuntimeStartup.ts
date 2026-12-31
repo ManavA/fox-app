@@ -1,3 +1,4 @@
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -356,12 +357,15 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
   const threadLaunch = yield* ThreadLaunch.ThreadLaunchService;
   const path = yield* Path.Path;
 
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+
   let bootstrapProjectId: ProjectId | undefined;
   let bootstrapThreadId: ThreadId | undefined;
   let bootstrapProjectCreated = false;
   let bootstrapThreadCreated = false;
 
-  if (serverConfig.autoBootstrapProjectFromCwd) {
+  // Started in the home folder, nobody chose a project, and agents would get everything in it.
+  if (serverConfig.autoBootstrapProjectFromCwd && serverConfig.cwd !== homeDirectory) {
     const threadModelSelection = getAutoBootstrapThreadModelSelection();
     const bootstrapped = yield* projects
       .bootstrap({

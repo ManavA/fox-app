@@ -85,7 +85,7 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   await expect.element(screen.getByText("Finished checking the fix.").first()).toBeVisible();
   await expect.element(screen.getByText("Usage limit reached.")).toBeVisible();
   const recommendation = screen.getByText("Passed checks", { exact: true }).element();
-  const workerState = screen.getByText("Done", { exact: true }).first().element();
+  const workerState = screen.getByText("Finished", { exact: true }).first().element();
   const recommendationText = document.createRange();
   recommendationText.selectNode(recommendation.lastChild!);
   // Both share one baseline; their tops differ by a few pixels with other fonts.

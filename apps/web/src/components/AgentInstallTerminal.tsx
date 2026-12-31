@@ -25,6 +25,8 @@ export interface AgentTerminalSession {
   readonly agent: string;
   readonly cwd: string;
   readonly command: string;
+  /** The button that opened this already said run it. */
+  readonly runAtOnce?: boolean;
   readonly keybindings: ServerConfig["keybindings"];
 }
 
@@ -38,7 +40,8 @@ export function AgentInstallTerminal({
   readonly onCommandFinished: () => void;
   readonly onClose: () => void;
 }) {
-  const { agent, command, cwd, environmentId, keybindings, providerInstanceId } = session;
+  const { agent, command, cwd, environmentId, keybindings, providerInstanceId, runAtOnce } =
+    session;
   const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
   const gt = useGT();
   const [advancedTypography] = useLocalStorage(
@@ -114,7 +117,11 @@ export function AgentInstallTerminal({
 
       const wrote = await writeTerminal({
         environmentId,
-        input: { threadId: AGENT_ONBOARDING_THREAD_ID, terminalId, data: command },
+        input: {
+          threadId: AGENT_ONBOARDING_THREAD_ID,
+          terminalId,
+          data: runAtOnce ? `${command}\r` : command,
+        },
       });
       if (activeSetupGenerationRef.current !== generation) return;
       setSetupState(wrote._tag === "Success" ? "ready" : "writeFailed");
@@ -140,6 +147,7 @@ export function AgentInstallTerminal({
     environmentId,
     openTerminal,
     providerInstanceId,
+    runAtOnce,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Retry bumps setupAttempt to open the terminal again.
     setupAttempt,
     terminalId,
@@ -163,6 +171,8 @@ export function AgentInstallTerminal({
               </code>{" "}
               in this terminal.
             </T>
+          ) : setupState === "ready" && runAtOnce ? (
+            gt`Installing ${{ agent }}. You can close this when it is done.`
           ) : setupState === "ready" ? (
             gt`Review the command, then press Enter to run it.`
           ) : setupState === "openFailed" ? (

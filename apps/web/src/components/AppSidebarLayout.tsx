@@ -47,6 +47,8 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { helpPageFor } from "./help/helpSearch";
+import { PhoneAttentionBar } from "./peek/PhoneAttentionBar";
 import { AgentPeek } from "./peek/AgentPeek";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
@@ -347,6 +349,14 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
     registerWorkspaceFocusCommands(router),
     registerPullRequestsEscapeCommand(router),
     registerMenuAction("open-settings", toggleSettings),
+    registerMenuAction(
+      "open-help",
+      () =>
+        void router.navigate({
+          to: "/help",
+          search: { page: helpPageFor(router.state.location.pathname) },
+        }),
+    ),
     () => view?.removeEventListener("keydown", onSettingsKey),
   ];
   return () => {
@@ -573,6 +583,7 @@ export function AppSidebarLayout({
             </>
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            {showSidebar ? <PhoneAttentionBar /> : null}
             {children}
             <RebootWorkNotice />
             <SuperAgentBanners />

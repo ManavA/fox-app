@@ -180,6 +180,7 @@ import * as Foxdb from "./project/Foxdb.ts";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxFind from "./fox/FoxFind.ts";
+import * as FoxMemory from "./fox/FoxMemory.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -312,6 +313,7 @@ import * as MuseUsageHome from "@t3tools/provider-muse/server/MuseUsageHome";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ChatUsageService from "./usage/ChatUsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as CodexUsageHistory from "./usage/CodexUsageHistory.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
@@ -1015,6 +1017,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
       ThreadSearch.layer,
       PendingSettleScripts.layer,
       WrappedService.layer,
+      ChatUsageService.layer,
     ),
   ),
   Layer.provideMerge(SecretCheck.layer),
@@ -1116,6 +1119,7 @@ const layerFoxProjectQueries = Layer.mergeAll(
   Fox.layer,
   FoxFind.layer,
   FoxRead.layer,
+  FoxMemory.layer,
   FoxCodeGraph.layer,
   FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),
 ).pipe(

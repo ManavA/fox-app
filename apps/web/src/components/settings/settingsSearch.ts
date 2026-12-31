@@ -19,6 +19,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
+import { withEverydayWords } from "../everydayWords";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
@@ -88,6 +89,7 @@ export interface SettingsSearchItem {
   readonly agentFeedbackOnly?: boolean;
   readonly textGeneratorsOnly?: boolean;
   readonly secondary?: boolean;
+  readonly everydayWords?: ReadonlyArray<string>;
   readonly requiresThreadAutoSettlement?: boolean;
 }
 
@@ -153,18 +155,16 @@ const FORMER_PAGE_LABELS: Partial<Record<SettingsPath, string | Msg>> = {
 };
 
 type SettingsNavGroup = {
-  readonly heading: string;
-  readonly headingHidden?: true;
+  readonly heading: string | Msg;
   /** Pages few people need: the sidebar folds them under the heading. */
   readonly advanced?: true;
   readonly paths: ReadonlyArray<SettingsPath>;
 };
 
-/** Sidebar order. A group with a hidden heading is set apart on screen by space alone. */
+/** Sidebar order. */
 const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   {
-    heading: msg("Preferences"),
-    headingHidden: true,
+    heading: msg({ context: "settings group about the person" })`You`,
     paths: [
       "/settings/general",
       "/settings/appearance",
@@ -175,36 +175,29 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
   },
   {
     heading: msg("Agents"),
-    paths: [
-      "/settings/providers",
-      "/settings/threads",
-      "/settings/tools",
-      "/settings/learning",
-      "/settings/local-models",
-      "/settings/decision-engine",
-      "/settings/computer-control",
-    ],
+    paths: ["/settings/providers", "/settings/threads", "/settings/tools"],
   },
   {
-    heading: msg("Projects & environments"),
+    heading: "Fox",
     paths: [
       "/settings/projects",
       "/settings/source-control",
-      "/settings/connections",
-      "/settings/access",
+      "/settings/archived",
+      "/settings/about",
     ],
   },
   {
-    heading: msg("More"),
-    headingHidden: true,
-    paths: ["/settings/archived", "/settings/about"],
+    heading: msg("This computer"),
+    paths: ["/settings/connections", "/settings/access", "/settings/browser"],
   },
   {
     heading: msg("Advanced"),
     advanced: true,
     paths: [
-      "/settings/browser",
-      "/settings/scheduled-tasks",
+      "/settings/learning",
+      "/settings/local-models",
+      "/settings/decision-engine",
+      "/settings/computer-control",
       "/settings/snap-shot",
       "/settings/worktrees",
       "/settings/secrets",
@@ -1881,7 +1874,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "worktree-branch-naming",
-    title: msg("Worktree branch naming"),
+    title: msg("Branch names"),
     to: "/settings/worktrees",
     searchTerms: [
       msg("Branch prefix"),
@@ -2432,7 +2425,10 @@ const headingByRow = new Map<string, string | Msg>(
 
 const SETTINGS_SEARCH_ITEMS = SETTINGS_ROWS.map((item: SettingsSearchItem) => {
   const heading = headingByRow.get(item.id);
-  return heading ? { ...item, searchTerms: [heading, ...(item.searchTerms ?? [])] } : item;
+  return withEverydayWords(
+    heading ? { ...item, searchTerms: [heading, ...(item.searchTerms ?? [])] } : item,
+    item.id,
+  );
 });
 
 const SEARCH_ITEMS_BY_ID = new Map(SETTINGS_SEARCH_ITEMS.map((item) => [item.id, item] as const));

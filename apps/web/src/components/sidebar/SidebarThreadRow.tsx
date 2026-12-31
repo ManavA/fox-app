@@ -824,7 +824,7 @@ export function resolveThreadStatusPresentation(
                       }
                     : input.unread
                       ? {
-                          label: gt({ context: "thread status" })`Done`,
+                          label: gt({ context: "thread status" })`New result`,
                           icon: "done" as const,
                           className: "text-success-foreground",
                         }

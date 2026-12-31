@@ -113,6 +113,11 @@ export function useEnvironmentThreadRefs(
   );
 }
 
+/** Pull requests and issues live at a remote. An older server does not say whether there is one. */
+export function useSomeProjectHasRemote(): boolean {
+  return useProjects().some((project) => project.repositoryIdentity !== null);
+}
+
 export function useProjects(): ReadonlyArray<EnvironmentProject> {
   return useAtomValue(environmentProjects.projectsAtom);
 }

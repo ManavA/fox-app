@@ -41,7 +41,16 @@ export function historyDestinations(
   return destinations;
 }
 
-const UTILITY_PATHS = ["/issues", "/pull-requests", "/usage", "/workflows", "/wrapped"];
+const UTILITY_PATHS = [
+  "/issues",
+  "/pull-requests",
+  "/usage",
+  "/scheduled-tasks",
+  "/memory",
+  "/help",
+  "/workflows",
+  "/wrapped",
+];
 
 function resolveHistoryPlace(
   href: string,

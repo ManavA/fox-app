@@ -275,7 +275,7 @@ const WOKE_ICON_SIZE = Platform.OS === "android" ? (13 * 24) / 18 : 13;
 const SYNC_DIMMED_STYLE = { opacity: 0.76 } as const;
 const FADED_CARD_STYLE = { opacity: 0.55 } as const;
 const DONE_STATUS_LABEL: StatusLabel = {
-  label: msg({ context: "thread status, turn finished" })`Done`,
+  label: msg({ context: "thread status, turn finished" })`New result`,
   icon: "checkmark.circle.fill",
   className: "text-adaptive-emerald-700-300",
   iconTintClassName: "accent-adaptive-emerald-700-300",

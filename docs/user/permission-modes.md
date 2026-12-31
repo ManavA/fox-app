@@ -4,12 +4,12 @@ Permission modes control when an agent must ask for your approval before running
 
 Configure the default for new chats in **Settings → Agent defaults → New chats → Permissions** (default: **Full access**; projects can override). Administrators can cap available modes with a [managed policy](./managed-policy.md#permission-modes).
 
-| Mode                  | Behavior                                                                                  |
-| --------------------- | ----------------------------------------------------------------------------------------- |
-| **Supervised**        | Requests approval for commands and file changes.                                          |
-| **Auto-accept edits** | Approves file edits automatically; commands and other actions may still ask.              |
-| **Auto**              | Uses the provider's automatic review to approve routine actions and ask about risky ones. |
-| **Full access**       | Runs commands and edits without approval prompts.                                         |
+| Mode                  | Behavior                                 |
+| --------------------- | ---------------------------------------- |
+| **Supervised**        | Asks before each command and change.     |
+| **Auto-accept edits** | Changes files, asks before the rest.     |
+| **Auto**              | The agent approves routine steps itself. |
+| **Full access**       | Never asks.                              |
 
 To give every agent all permissions in every chat with one switch, see [Super agent mode](./super-agent-mode.md).
 
@@ -31,7 +31,7 @@ When an agent below **Full access** opens a PR using Fox's built-in pull request
 
 ## Commits below Full access
 
-A sandboxed agent cannot write Git's own files, so Fox makes the commit for it in the chat's worktree. Below **Full access**:
+A sandboxed agent cannot write Git's own files, so Fox makes the commit for it in the chat's folder copy. Below **Full access**:
 
 - The repository's commit hooks do not run, because the agent can edit what they start.
 - Commits are not signed, even when you have set Git to sign them.
@@ -45,10 +45,10 @@ In every mode, the Git filters you have set up yourself (`filter.<name>.clean`, 
 Providers enforce permissions differently, and some read-only actions proceed even in **Supervised**:
 
 - **Auto mode**: Supported by Codex, Claude, Grok Build, Antigravity (account-dependent; falls back to Supervised if unavailable), Muse Code, fx, and GitHub Copilot. Providers without an equivalent (including OpenCode and DeepSeek Harness) fall back to asking. Agents from the ACP Registry and local ACP agents don't: Fox approves everything they ask about.
-- **Claude**: In **Auto**, asks about actions its review leaves open (unavailable if disabled in Claude settings or by the model). If its review or a command rule blocks an action without asking, the chat shows what was blocked and why. When Claude stops there instead of finding another way, the chat is marked **Needs you** and does not settle automatically until you open it (a delegated chat still settles; its parent gets the reason). An action refused by your own hook or a file path rule shows only as a failed tool call. In **Full access**, Claude's own settings can still require approval, and dangerous removals are blocked, as are PowerShell commands Claude can't check because they contain `using module`, `using assembly`, `#requires`, or `Import-DscResource`, which can load code. While an approval is pending, typing a reply declines it with feedback directly to that agent or subagent.
+- **Claude**: In **Auto**, asks about actions its review leaves open (unavailable if disabled in Claude settings or by the model). If its review or a command rule blocks an action without asking, the chat shows what was blocked and why. When Claude stops there instead of finding another way, the chat is marked **Needs you** and does not become done by itself until you open it (a delegated chat still settles; its parent gets the reason). An action refused by your own hook or a file path rule shows only as a failed tool call. In **Full access**, Claude's own settings can still require approval, and dangerous removals are blocked, as are PowerShell commands Claude can't check because they contain `using module`, `using assembly`, `#requires`, or `Import-DscResource`, which can load code. While an approval is pending, typing a reply declines it with feedback directly to that agent or subagent.
 - **Codex**: In **Full access**, skips dangerous-command prompts, though managed network restrictions can still prompt unless commands were allowed for the session.
   Codex offers only the modes your organization's `requirements.toml` or device management allows. If it rules out `danger-full-access`, **Full access** is unavailable and a chat already set to it runs in **Supervised**; if it also rules out `read-only`, pick a mode Codex offers. This covers sandbox requirements only, not approval-policy requirements, and when Codex can't report its requirements every mode stays offered.
-  Below **Full access**, Codex cannot change Fox's own files (`~/.fox`), except its own worktree. With Codex 0.180 or later you can still work in your home folder. With an older Codex, or in a folder further up, the agent can only read there, and the chat says so. From Codex 0.165 on, the agent also cannot read Fox's database and secrets. Windows and organization-managed Codex do not hide them.
+  Below **Full access**, Codex cannot change Fox's own files (`~/.fox`), except its own folder copy. With Codex 0.180 or later you can still work in your home folder. With an older Codex, or in a folder further up, the agent can only read there, and the chat says so. From Codex 0.165 on, the agent also cannot read Fox's database and secrets. Windows and organization-managed Codex do not hide them.
 - **Grok Build, DeepSeek Harness and Muse Code**: Below **Full access**, a chat whose project contains Fox's own files (`~/.fox`), such as your home folder, can only read there, and the chat says so. DeepSeek Harness can ask you to allow a single change. In every project, these agents can still read Fox's files.
 - **Grok Build**: Restricted modes enable the SDK sandbox where supported. See the [Windows permission limits](./providers-grok.md#capabilities-and-limits).
 - **fx**: No **Auto-accept edits**; **Full access** requires fx 0.0.14+ (otherwise falls back to Supervised).

@@ -159,20 +159,25 @@ export function NewProjectSummary(props: {
   );
 }
 
-/** What the submit button adds: the browser lists folders inside this one, not the choice itself. */
-export function LocalFolderSummary(props: { readonly path: string; readonly creates: boolean }) {
+/** Adds the folder that the browser stands in, or makes the one whose name was typed. */
+export function LocalFolderSummary(props: {
+  readonly path: string;
+  readonly creates: boolean;
+  readonly onAdd: () => void;
+}) {
   const gt = useGT();
   return (
     <div className="p-2 pb-0">
-      <div className="flex min-h-8 items-center rounded-sm px-2 py-1.5">
+      <button
+        type="button"
+        className="flex min-h-8 w-full cursor-pointer items-center rounded-sm px-2 py-1.5 text-start outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={props.onAdd}
+      >
         <PickerRowContent
           variant="palette"
           icon={<FolderPlusIcon className={ITEM_ICON_CLASS} />}
-          title={
-            props.creates
-              ? gt`Create this new folder and add it as a project`
-              : gt`Add this folder as a project`
-          }
+          title={props.creates ? gt`Make this new folder and add it` : gt`Add this folder`}
           description={
             // Clips the start: the end of the path names the folder.
             <span className="truncate text-left text-muted-foreground text-xs" dir="rtl">
@@ -180,7 +185,7 @@ export function LocalFolderSummary(props: { readonly path: string; readonly crea
             </span>
           }
         />
-      </div>
+      </button>
     </div>
   );
 }

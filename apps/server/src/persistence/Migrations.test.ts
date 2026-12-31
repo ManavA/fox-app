@@ -199,6 +199,7 @@ describe("runMigrations", () => {
           "HomeCopies",
           "PageChanges",
           "PageStartPermissions",
+          "FoxShownNotes",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

@@ -13,6 +13,7 @@ export type AskKind =
   | "note"
   | "terminal"
   | "page"
+  | "help"
   | "skill"
   | "project"
   | "task";

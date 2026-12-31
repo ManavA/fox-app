@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect } from "react";
 
 import { useImportDialogRequest } from "../importDialogStore";
 import { finishCustomSnooze, useCustomSnoozeRequest } from "./customSnoozeDialogStore";
+import { finishRemembering, useRememberRequest } from "./memory/rememberStore";
 import { DialogWindow } from "./DialogWindow";
 import { mcpAppDialogRequestAtom } from "./mcp/useInAnotherAppDialogStore";
 
@@ -13,6 +14,10 @@ const LazyUseInAnotherAppDialog = lazy(() =>
   import("./mcp/UseInAnotherAppDialog").then((module) => ({
     default: module.UseInAnotherAppDialog,
   })),
+);
+
+const LazyRememberDialog = lazy(() =>
+  import("./memory/RememberDialog").then((module) => ({ default: module.RememberDialog })),
 );
 
 const LazyImportDialog = lazy(() =>
@@ -41,6 +46,18 @@ export function UseInAnotherAppDialogHost() {
     <Suspense fallback={null}>
       <LazyUseInAnotherAppDialog requested={request.environmentId} />
     </Suspense>
+  );
+}
+
+export function RememberDialogHost() {
+  const open = useRememberRequest((state) => state.request !== null);
+  if (!open) return null;
+  return (
+    <DialogWindow onWindowClosed={finishRemembering}>
+      <Suspense fallback={null}>
+        <LazyRememberDialog />
+      </Suspense>
+    </DialogWindow>
   );
 }
 

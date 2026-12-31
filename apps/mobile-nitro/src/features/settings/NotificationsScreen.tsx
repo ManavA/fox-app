@@ -299,7 +299,7 @@ export function NotificationsScreen() {
   ] as const;
   const alertRows = [
     { key: "needsYouAlert", label: m(msg("Needs you")) },
-    { key: "doneAlert", label: m(msg("Done")) },
+    { key: "doneAlert", label: m(msg("New result")) },
     { key: "failedAlert", label: m(msg("Failed")) },
   ] as const;
   return (

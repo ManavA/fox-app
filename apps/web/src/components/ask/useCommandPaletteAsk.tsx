@@ -70,7 +70,7 @@ const READ_AHEAD = 50;
 const SURE = 0.6;
 /** Rows that only open something, or ask by themselves. Any other row asks first when it is not sure. */
 const OPENS =
-  /^(?:thread:|terminal:|page:|note:|code:|file:|skill:|task:|project|setting:|find-|chat-steps$|action:(?:new-|add-project|change-|copy-|goal$|issues|link-pull|next-agent|open-|page-changes$|project-settings|pull-requests|review-by-importance|search-|settings|setup|share-|stop-|theme-editor|usage|use-in-another|workflows|wrapped)|thread-action:(?:popout|copy))/u;
+  /^(?:thread:|terminal:|page:|help:|note:|code:|file:|skill:|task:|project|setting:|find-|chat-steps$|action:(?:new-|add-project|change-|copy-|goal$|issues|link-pull|next-agent|open-|page-changes$|help$|memory$|scheduled-tasks$|show-changes$|race$|project-settings|pull-requests|review-by-importance|search-|settings|setup|share-|stop-|theme-editor|usage|use-in-another|workflows|wrapped)|thread-action:(?:popout|copy))/u;
 /** The word of the message that answers the request, so the chat opens with it in view. */
 function wordInMessage(snippet: string, query: string): string {
   const asked = new Set(
@@ -95,6 +95,7 @@ interface AskInput {
   readonly exactMessageItems: ReadonlyArray<CommandPaletteActionItem>;
   readonly terminalItems: ReadonlyArray<CommandPaletteActionItem>;
   readonly projectItems: ReadonlyArray<Item>;
+  readonly helpItems: ReadonlyArray<CommandPaletteActionItem>;
   readonly environmentIds: ReadonlyArray<EnvironmentId>;
   readonly projectRef: ScopedProjectRef | null;
   readonly projectKey: string | null;
@@ -219,6 +220,10 @@ function useAskList(
   addAll(input.actionItems, "action");
   addAll(input.projectItems, "project");
   addAll(input.terminalItems, "terminal");
+  for (const item of input.helpItems) {
+    // The typed words stand in the page, so they are no name of it.
+    add(item, "help", { ...askDocOf(item, "help"), names: [] });
+  }
   input.settingItems.forEach((item, at) => add(item, "setting", settingDocs[at]!));
   threadItems.forEach((item, at) => add(item, "chat", threadDocs[at]!));
 

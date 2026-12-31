@@ -31,7 +31,7 @@ function useSetupStepNames(): Record<SetupStep, string> {
   return {
     look: gt({ context: "setup step, how the app looks" })`Look`,
     agents: gt`Agents and permissions`,
-    work: gt`Your work`,
+    work: gt`Folder`,
   };
 }
 

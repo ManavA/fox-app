@@ -200,6 +200,8 @@ import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxFind from "./fox/FoxFind.ts";
+import { MemoryError } from "@t3tools/contracts/memory";
+import * as FoxMemory from "./fox/FoxMemory.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -402,6 +404,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ChatUsageService from "./usage/ChatUsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -1521,7 +1524,7 @@ type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
 // the group, so its type cost grows with handlers × RPCs. Register remaining
-// handlers in two disjoint groups to stay below TypeScript's instantiation limit.
+// handlers in three disjoint groups to stay below TypeScript's instantiation limit.
 const SPLIT_WS_RPC_PREFIXES = [
   "server",
   "pullRequests",
@@ -1534,14 +1537,31 @@ type SplitWsRpc = Extract<
   RemainingWsRpc,
   { readonly _tag: `${(typeof SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
 >;
+const SECOND_SPLIT_WS_RPC_PREFIXES = [
+  "preview",
+  "device",
+  "pairing",
+  "peerLinks",
+  "fox",
+  "memory",
+  "projects",
+] as const;
+type SecondSplitWsRpc = Extract<
+  RemainingWsRpc,
+  { readonly _tag: `${(typeof SECOND_SPLIT_WS_RPC_PREFIXES)[number]}.${string}` }
+>;
+type OtherWsRpc = Exclude<RemainingWsRpc, SplitWsRpc | SecondSplitWsRpc>;
 const isRemainingWsRpc = (rpc: ServerWsRpc): rpc is RemainingWsRpc =>
   !EXTRACTED_WS_RPC_TAGS.has(rpc._tag);
 const isSplitWsRpc = (rpc: RemainingWsRpc): rpc is SplitWsRpc =>
   SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
-const isOtherWsRpc = (rpc: RemainingWsRpc): rpc is Exclude<RemainingWsRpc, SplitWsRpc> =>
-  !isSplitWsRpc(rpc);
+const isSecondSplitWsRpc = (rpc: RemainingWsRpc): rpc is SecondSplitWsRpc =>
+  SECOND_SPLIT_WS_RPC_PREFIXES.some((prefix) => rpc._tag.startsWith(`${prefix}.`));
+const isOtherWsRpc = (rpc: RemainingWsRpc): rpc is OtherWsRpc =>
+  !isSplitWsRpc(rpc) && !isSecondSplitWsRpc(rpc);
 const remainingWsRpcs = serverWsRpcs.filter(isRemainingWsRpc);
 const SplitWsRpcGroup = RpcGroup.make(...remainingWsRpcs.filter(isSplitWsRpc));
+const SecondSplitWsRpcGroup = RpcGroup.make(...remainingWsRpcs.filter(isSecondSplitWsRpc));
 const OtherWsRpcGroup = RpcGroup.make(...remainingWsRpcs.filter(isOtherWsRpc));
 const RemainingWsRpcGroup = RpcGroup.make(...remainingWsRpcs);
 function toAuthAccessStreamEvent(
@@ -3922,6 +3942,11 @@ const layerWsRpc = (
         const foxFind = yield* FoxFind.FoxFind;
         const decisionEngine = yield* DecisionEngine.DecisionEngine;
         const foxRead = yield* FoxRead.FoxRead;
+        const foxMemory = yield* FoxMemory.FoxMemory;
+        const asPerson = <A, E>(memory: Effect.Effect<A, E>) =>
+          EnvironmentAuth.isPersonsClient(currentSession)
+            ? memory
+            : Effect.fail(new MemoryError({ reason: "not-a-person" }));
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
         const reviewOrder = yield* ReviewOrder.ReviewOrder;
@@ -3983,6 +4008,7 @@ const layerWsRpc = (
               );
         const usage = yield* UsageService.UsageService;
         const wrapped = yield* WrappedService.WrappedService;
+        const chatUsage = yield* ChatUsageService.ChatUsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4222,6 +4248,8 @@ const layerWsRpc = (
           [WS_METHODS.foxChoose]: decisionEngine.chooseName,
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
+          [WS_METHODS.memoryList]: () => asPerson(foxMemory.list),
+          [WS_METHODS.memoryChange]: (input) => asPerson(foxMemory.change(input)),
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,
@@ -5027,6 +5055,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.serverGetChatUsage]: (input) => chatUsage.read(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),
@@ -5871,10 +5900,11 @@ const layerWsRpc = (
             ),
         });
         const splitHandlers: Pick<typeof handlers, SplitWsRpc["_tag"]> = handlers;
-        const otherHandlers: Pick<typeof handlers, Exclude<RemainingWsRpc, SplitWsRpc>["_tag"]> =
-          handlers;
-        return Context.merge(
+        const secondSplitHandlers: Pick<typeof handlers, SecondSplitWsRpc["_tag"]> = handlers;
+        const otherHandlers: Pick<typeof handlers, OtherWsRpc["_tag"]> = handlers;
+        return Context.mergeAll(
           yield* SplitWsRpcGroup.toHandlers(splitHandlers),
+          yield* SecondSplitWsRpcGroup.toHandlers(secondSplitHandlers),
           yield* OtherWsRpcGroup.toHandlers(otherHandlers),
         );
       }),

@@ -1,6 +1,7 @@
 import { WORKSPACE_PREPARATION_INPUT } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { WorkingMark } from "../ui/working-mark";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
@@ -166,6 +167,7 @@ export function LiveChatActivity(
   const gt = useGT();
   const messages = useMessages();
   const label = useLiveChatActivity(props, false);
+  const touch = useMediaQuery("(pointer: coarse), (max-width: 639px)");
   const { startedAt } = props;
   if (props.terminal) {
     return (
@@ -194,7 +196,7 @@ export function LiveChatActivity(
                   className="hover:underline"
                   onClick={props.onStop}
                 >
-                  {props.stopShortcut
+                  {props.stopShortcut && !touch
                     ? gt`${{ shortcut: props.stopShortcut.toLowerCase() }} to stop`
                     : gt`Stop`}
                 </button>
@@ -227,7 +229,7 @@ export function LiveChatActivity(
           />
         </>
       )}
-      {props.stopShortcut ? (
+      {props.stopShortcut && !touch ? (
         <span className="shrink-0">· {gt`${{ shortcut: props.stopShortcut }} to stop`}</span>
       ) : null}
     </div>

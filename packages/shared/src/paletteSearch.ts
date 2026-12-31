@@ -2342,7 +2342,7 @@ const WORKTREE_BRANCH_PREFIX_PATTERN = new RegExp(
 );
 
 // The flat prefix anywhere in a query, while its hex is still being typed, so
-// "t3-abcd" and "connect t3-abcd1234" still reach the stripped branch field.
+// "fox-abcd" and "connect fox-abcd1234" still reach the stripped branch field.
 const FLAT_BRANCH_QUERY_PREFIX_PATTERN = new RegExp(
   `(^| )${OWN_BRANCH_PREFIXES}-(?=[0-9a-f]{1,8}(?: |$))`,
   "g",

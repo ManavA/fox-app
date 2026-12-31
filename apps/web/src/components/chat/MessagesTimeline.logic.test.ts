@@ -94,6 +94,29 @@ it.each([
   },
 );
 
+it("marks the last message of a run that was stopped as stopped, not as its answer", () => {
+  const source = makeStreamingTimelineFixture();
+  const stopped = (status: "interrupted" | "completed") =>
+    deriveMessagesTimelineRows({
+      timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+        visibleTurnItems: source.visibleTurnItems,
+        optimisticMessages: [],
+      }),
+      latestRun: {
+        runId: source.runId,
+        status,
+        startedAt: source.time(5),
+        completedAt: source.time(40),
+      },
+      runningRunId: null,
+      isWorking: false,
+      turnDiffSummaries: [],
+      supportsConversationRollback: false,
+    }).some((row) => "stopped" in row && row.stopped === true);
+  expect(stopped("interrupted")).toBe(true);
+  expect(stopped("completed")).toBe(false);
+});
+
 describe("chat detail", () => {
   const rowsAt = (
     chatDetail: "brief" | "normal" | "everything",

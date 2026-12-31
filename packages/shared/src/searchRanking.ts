@@ -39,14 +39,19 @@ const FORMER_CHAT_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/チャット/gu, "スレッド"],
   [/채팅/gu, "스레드"],
   [/聊天/gu, "线程 会话"],
+  [/folder cop(?:y|ies)/giu, "worktree"],
+  [/computer/giu, "environment"],
+  [/computer/giu, "machine"],
+  [/folder(?! cop)/giu, "checkout"],
+  [/\bdone\b/giu, "settled"],
 ];
 
 // The palette asks for every row on every key, and few of its terms have such a word.
-const HAS_CHAT_WORD = /chat|conversa|czat|чат|チャット|채팅|聊天/iu;
+const HAS_RENAMED_WORD = /chat|folder|computer|done|conversa|czat|чат|チャット|채팅|聊天/iu;
 
-/** `terms`, then their copies with the word each language had for a chat before it was called one. */
+/** `terms`, then their copies with the words Fox used before for the same things. */
 export function withFormerChatWords(terms: ReadonlyArray<string>): ReadonlyArray<string> {
-  const named = terms.filter((term) => HAS_CHAT_WORD.test(term));
+  const named = terms.filter((term) => HAS_RENAMED_WORD.test(term));
   if (named.length === 0) return terms;
   return [
     ...terms,

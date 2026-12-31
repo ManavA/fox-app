@@ -107,11 +107,7 @@ export class ThreadSettlementUnsupportedError extends Schema.TaggedError<ThreadS
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg(
-        "This environment's server does not support settling yet. Update the server to use Settle.",
-      ),
-    ];
+    return [msg("Update Fox on this computer to mark chats as done.")];
   }
 }
 
@@ -128,9 +124,7 @@ export class ThreadSnoozeUnsupportedError extends Schema.TaggedError<ThreadSnooz
 
   get i18nMessage(): MarkedText {
     return [
-      msg(
-        "This environment's server does not support snoozing yet. Update the server to use Snooze.",
-      ),
+      msg("This computer's server does not support snoozing yet. Update the server to use Snooze."),
     ];
   }
 }
@@ -172,11 +166,7 @@ export class ThreadAutoSettleOptOutUnsupportedError extends Schema.TaggedError<T
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg(
-        "This environment's server does not support turning auto-settle off per chat yet. Update the server to use it.",
-      ),
-    ];
+    return [msg("Update Fox on this computer to change this for one chat.")];
   }
 }
 

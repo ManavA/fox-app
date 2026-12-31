@@ -22,24 +22,22 @@ export const runtimeModeConfig: Record<
 > = {
   "approval-required": {
     label: msg({ context: "permission mode, agent asks before acting" })`Supervised`,
-    description: msg("Ask before commands and file changes."),
+    description: msg("Asks before each command and change."),
     icon: LockIcon,
   },
   "auto-accept-edits": {
     label: msg("Auto-accept edits"),
-    description: msg("Auto-approve edits, ask before other actions."),
+    description: msg("Changes files, asks before the rest."),
     icon: PenLineIcon,
   },
   auto: {
     label: msg({ context: "permission mode, provider approves routine actions" })`Auto`,
-    description: msg(
-      "Supported providers approve routine actions. ACP agents run without asking; others still ask.",
-    ),
+    description: msg("The agent approves routine steps itself."),
     icon: ShieldCheckIcon,
   },
   "full-access": {
     label: msg("Full access"),
-    description: msg("Allow commands and edits without prompts."),
+    description: msg("Never asks."),
     // An open lock reads like a closed one at small sizes; a crossed shield does not.
     icon: ShieldOffIcon,
   },

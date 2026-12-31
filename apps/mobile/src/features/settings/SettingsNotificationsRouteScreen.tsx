@@ -259,7 +259,7 @@ function ConfiguredSettingsNotificationsRouteScreen() {
   >;
   const alertRows = [
     { key: "needsYouAlert", label: gt`Needs you` },
-    { key: "doneAlert", label: gt`Done` },
+    { key: "doneAlert", label: gt`New result` },
     { key: "failedAlert", label: gt`Failed` },
   ] as const;
   const canClearLiveActivitiesPreference =

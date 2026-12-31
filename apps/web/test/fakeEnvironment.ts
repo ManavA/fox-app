@@ -740,6 +740,7 @@ export function installFakeEnvironment(
     /** Lets a chat go through the steps of a turn. */
     readonly runSteps?: boolean;
     readonly cloudVoiceTranscription?: boolean;
+    readonly memoryNotes?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
     /** What this connection may do; a normal client's rights by default. */
@@ -762,6 +763,7 @@ export function installFakeEnvironment(
       ...config.environment,
       capabilities: {
         ...config.environment.capabilities,
+        ...(options?.memoryNotes ? { memoryNotes: true } : {}),
         cloudVoiceTranscription: options?.cloudVoiceTranscription === true,
         dshInstalled: options?.dshInstalled === true,
         ...(options?.goals === true ? { goals: true } : {}),

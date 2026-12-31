@@ -80,7 +80,10 @@ export function AddEnvironmentDialog({
   savedEnvironments,
   onOpenChange,
   onErrorChange,
+  withTrigger = true,
 }: {
+  /** False where the page has its own button for it. */
+  readonly withTrigger?: boolean;
   readonly open: boolean;
   /** A machine the user chose elsewhere to pair with; they supply only the pairing code. */
   readonly prefill?: AddEnvironmentPrefill | null;
@@ -665,25 +668,27 @@ export function AddEnvironmentDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <SharedTooltipTrigger
-        render={
-          <DialogTrigger
-            render={
-              <Button size="xs" variant="ghost-muted" aria-label={gt`Add environment`}>
-                <PlusIcon className="size-3" />
-                <span>
-                  <T>Add environment</T>
-                </span>
-              </Button>
-            }
-          />
-        }
-        label={
-          <>
-            <T>Add environment</T>
-          </>
-        }
-      />
+      {withTrigger ? (
+        <SharedTooltipTrigger
+          render={
+            <DialogTrigger
+              render={
+                <Button size="xs" variant="ghost-muted" aria-label={gt`Add computer`}>
+                  <PlusIcon className="size-3" />
+                  <span>
+                    <T>Add computer</T>
+                  </span>
+                </Button>
+              }
+            />
+          }
+          label={
+            <>
+              <T>Add computer</T>
+            </>
+          }
+        />
+      ) : null}
       <DialogPopup className="max-h-[80dvh] sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>

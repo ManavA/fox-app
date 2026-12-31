@@ -32,6 +32,9 @@ import {
 } from "~/lib/selectionActions";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { useThreadShell } from "~/state/entities";
+import { useMemoryOffered } from "~/state/memory";
+import { askToRemember } from "../memory/rememberStore";
 import { AssistantSelectionMenu } from "./AssistantSelectionMenu";
 import { usePortalContainer } from "../ui/portal-container";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
@@ -71,6 +74,8 @@ export function AssistantSelectionToolbar({
   const actionsRef = useRef<ReturnType<typeof observeSelectionActions> | null>(null);
   const backgroundThread = use(BackgroundThreadContext);
   const hiddenThread = use(HiddenThreadContext);
+  const canRemember = useMemoryOffered(threadRef.environmentId);
+  const projectId = useThreadShell(threadRef)?.projectId;
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const view = useOwnerWindow();
   const portalContainer = usePortalContainer();
@@ -244,7 +249,14 @@ export function AssistantSelectionToolbar({
     view.getSelection()?.removeAllRanges();
     dismiss();
   };
-  if (!onCite && !onAskInSideChat && !readable) return null;
+  const remember = () => {
+    if (!projectId) return;
+    askToRemember({ environmentId: threadRef.environmentId, projectId }, selection.citation.text);
+    view.getSelection()?.removeAllRanges();
+    dismiss();
+  };
+  const rememberable = canRemember && projectId !== undefined;
+  if (!onCite && !onAskInSideChat && !readable && !rememberable) return null;
   return createPortal(
     <AssistantSelectionMenu
       ref={toolbarRef}
@@ -252,6 +264,7 @@ export function AssistantSelectionToolbar({
       tooLong={tooLong}
       onCite={onCite && cite}
       onAskInSideChat={onAskInSideChat && askInSideChat}
+      onRemember={rememberable ? remember : undefined}
       onRead={readable ? read : undefined}
       dismiss={dismiss}
     />,

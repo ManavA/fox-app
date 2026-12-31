@@ -1,4 +1,5 @@
 import { TerminalMotionRow } from "./TerminalMotionRow";
+import { keepInView } from "./keepInView";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import { TerminalBehaviorSettings } from "./TerminalBehaviorSettings";
 import { CodeTheme } from "@t3tools/contracts/settings";
@@ -104,7 +105,8 @@ function InterfaceFontRow({ preview }: { preview?: ReactNode }) {
         max: MAX_INTERFACE_FONT_SIZE,
         value: settings.fontSizeInterface,
         defaultValue: DEFAULT_UNIFIED_SETTINGS.fontSizeInterface,
-        onChange: (fontSizeInterface) => updateSettings({ fontSizeInterface }),
+        onChange: (fontSizeInterface) =>
+          keepInView(document.activeElement, () => updateSettings({ fontSizeInterface })),
       }}
       {...(preview !== undefined ? { preview } : {})}
     />

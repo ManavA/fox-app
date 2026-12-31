@@ -20,6 +20,7 @@ import { useWorkspaceRightPanel } from "./ChatRightPanelContext";
 import { ThreadAutomationsPanel } from "./ThreadAutomationsPanel";
 import { ThreadDetailsMachineLoad } from "./ThreadDetailsMachineLoad";
 import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
+import { ThreadDetailsCost } from "./ThreadDetailsCost";
 import {
   ThreadDetailsContext,
   ThreadDetailsUsage,
@@ -101,6 +102,7 @@ function ThreadDetailsRows(props: ThreadDetailsPanelProps) {
         showSideChats
       />
       {props.taskList ? <ThreadDetailsTasks plan={props.taskList} compact={false} /> : null}
+      <ThreadDetailsCost threadRef={scopeThreadRef(environmentId, threadId)} />
       <ThreadDetailsUsage {...props.usage} environmentId={environmentId} cwd={gitCwd} />
       {props.usage.contextWindow ? (
         <ThreadDetailsContext usage={props.usage.contextWindow} />

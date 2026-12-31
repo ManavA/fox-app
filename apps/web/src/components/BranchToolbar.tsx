@@ -1086,9 +1086,9 @@ export const BranchToolbar = memo(function BranchToolbar({
                 )}
           </span>
         ) : null
-      ) : (
+      ) : effectiveEnvMode === "worktree" || activeWorktreePath !== null ? (
         branchSelector
-      )}
+      ) : null}
       {trailing}
       {checkoutMenu ? (
         <RunContextSelector

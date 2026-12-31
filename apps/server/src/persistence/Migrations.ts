@@ -578,6 +578,7 @@ const migrationEntries = [
   [212, "HomeCopies", () => import("./Migrations/212_HomeCopies.ts")],
   [213, "PageChanges", () => import("./Migrations/213_PageChanges.ts")],
   [214, "PageStartPermissions", () => import("./Migrations/214_PageStartPermissions.ts")],
+  [215, "FoxShownNotes", () => import("./Migrations/215_FoxShownNotes.ts")],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);

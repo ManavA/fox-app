@@ -14,12 +14,16 @@ import {
 } from "../../environments/primary";
 import { lostHostedPairingRequest, takeHostedPairingRequest } from "../../hostedPairing";
 import { JoinRefused, type JoinRefusal } from "@t3tools/shared/foxLink/browserLink";
-import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { getPairingTokenFromUrl, resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { MessageResolver } from "../../i18n/messages";
+
+/** The token itself, also when the whole link was pasted into the field. */
+const pairingTokenIn = (value: string) =>
+  (URL.canParse(value) ? getPairingTokenFromUrl(new URL(value)) : null) ?? value;
 
 export function PairingPendingSurface() {
   const gt = useGT();
@@ -73,7 +77,7 @@ export function PairingRouteSurface({
 
   const handleSubmit = async (event?: React.SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
-    await submitCredential(credential);
+    await submitCredential(pairingTokenIn(credential));
   };
 
   const autoSubmit = useEffectEvent((token: string) => {
@@ -90,6 +94,20 @@ export function PairingRouteSurface({
     stripPairingTokenFromUrl();
     autoSubmit(autoPairToken);
   }, [autoPairToken]);
+
+  // A link pasted into the address bar of this page changes only its hash, which reloads nothing.
+  const followLink = useEffectEvent(() => {
+    const token = peekPairingTokenFromUrl();
+    if (token === null || isSubmitting) return;
+    stripPairingTokenFromUrl();
+    setCredential(token);
+    void submitCredential(token);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for a pairing link opened in this same page
+  useEffect(() => {
+    window.addEventListener("hashchange", followLink);
+    return () => window.removeEventListener("hashchange", followLink);
+  }, []);
 
   return (
     <StandalonePage>

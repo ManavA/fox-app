@@ -74,6 +74,7 @@ import * as ProviderInstallationGate from "./provider/ProviderInstallationGate.t
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "./relay/AgentAwarenessRelay.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { ServerActivation } from "./serverActivation.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
@@ -559,6 +560,33 @@ it.effect.each([
         ServerRuntimeStartup.layerWithOptions().pipe(Layer.provideMerge(dependencies)),
       ),
       Effect.provideService(ServerActivation, Effect.never),
+    );
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("adds no project when Fox starts in the home folder", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "t3code-startup-home-" });
+    const dependencies = layerStartupDependencies({
+      cwd,
+      config: { autoBootstrapProjectFromCwd: true },
+    });
+    yield* Effect.gen(function* () {
+      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+      const lifecycleEvents = yield* ServerLifecycleEvents.ServerLifecycleEvents;
+      yield* startup.markHttpListening;
+      yield* startup.awaitCommandReady;
+      const { events } = yield* lifecycleEvents.snapshot;
+      const welcome = events.find((event) => event.type === "welcome");
+      assert.isDefined(welcome);
+      if (welcome?.type === "welcome") assert.isUndefined(welcome.payload.bootstrapProjectId);
+    }).pipe(
+      Effect.provide(
+        ServerRuntimeStartup.layerWithOptions().pipe(Layer.provideMerge(dependencies)),
+      ),
+      Effect.provideService(ServerActivation, Effect.never),
+      Effect.provideService(HostProcess.HomeDirectory, cwd),
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );

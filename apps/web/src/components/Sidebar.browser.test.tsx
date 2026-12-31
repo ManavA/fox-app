@@ -276,10 +276,8 @@ it("offers a way back when the environment filter hides every thread", async () 
       <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
     </SidebarProvider>,
   );
-  await expect
-    .element(screen.getByText("No chats in the selected environments"))
-    .toBeInTheDocument();
-  await screen.getByRole("button", { name: "Show all environments" }).click();
+  await expect.element(screen.getByText("No chats in the selected computers")).toBeInTheDocument();
+  await screen.getByRole("button", { name: "Show all computers" }).click();
   await expect.element(screen.getByText("Thread 0").first()).toBeInTheDocument();
   expect(useUiStateStore.getState().sidebarExcludedEnvironmentIds).toEqual([]);
 });

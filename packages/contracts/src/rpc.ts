@@ -24,6 +24,8 @@ import {
   FoxWhyInput,
   FoxWhyResult,
 } from "./fox.ts";
+import { ChatUsageError, ChatUsageInput, ChatUsageResult } from "./chatUsage.ts";
+import { MemoryChangeInput, MemoryChangeResult, MemoryError, MemoryListResult } from "./memory.ts";
 import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
@@ -718,6 +720,8 @@ export const WS_METHODS = {
   foxChoose: "fox.choose",
   foxRead: "fox.read",
   foxReady: "fox.ready",
+  memoryList: "memory.list",
+  memoryChange: "memory.change",
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
@@ -989,6 +993,7 @@ export const WS_METHODS = {
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
+  serverGetChatUsage: "server.getChatUsage",
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetWrappedHistory: "server.getWrappedHistory",
 
@@ -1789,6 +1794,12 @@ const WsServerPrepareTriageRpc = Rpc.make(WS_METHODS.serverPrepareTriage, {
   payload: ServerPrepareTriageInput,
   success: ServerPrepareTriageResult,
   error: Schema.Union([ServerPrepareTriageError, EnvironmentAuthorizationError]),
+});
+
+const WsServerGetChatUsageRpc = Rpc.make(WS_METHODS.serverGetChatUsage, {
+  payload: ChatUsageInput,
+  success: ChatUsageResult,
+  error: Schema.Union([ChatUsageError, EnvironmentAuthorizationError]),
 });
 
 const WsServerGetUsageSummaryRpc = Rpc.make(WS_METHODS.serverGetUsageSummary, {
@@ -3801,6 +3812,18 @@ const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
   error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
 });
 
+const WsMemoryListRpc = Rpc.make(WS_METHODS.memoryList, {
+  payload: Schema.Struct({}),
+  success: MemoryListResult,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
+const WsMemoryChangeRpc = Rpc.make(WS_METHODS.memoryChange, {
+  payload: MemoryChangeInput,
+  success: MemoryChangeResult,
+  error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
+});
+
 const WsFoxReadyRpc = Rpc.make(WS_METHODS.foxReady, {
   payload: FoxReadyInput,
   success: FoxReadyResult,
@@ -3836,6 +3859,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsFoxChooseRpc,
   WsFoxReadRpc,
   WsFoxReadyRpc,
+  WsMemoryListRpc,
+  WsMemoryChangeRpc,
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,
@@ -3956,6 +3981,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerResolveRebootWorkRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
+  WsServerGetChatUsageRpc,
   WsServerRefreshUsageRatesRpc,
   WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,

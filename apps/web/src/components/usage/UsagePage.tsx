@@ -90,7 +90,8 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
-import { UsageAccessQuestion } from "./UsageAccessDialog";
+import { FoxChatsUsage } from "./FoxChatsUsage";
+import { UsageAccessDialog, UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -254,6 +255,30 @@ export function UsagePage() {
     })),
   );
 
+  const deniedPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap(
+    ({ environmentId, label }) => {
+      const config = presentationsWithProviders.get(environmentId)?.serverConfig;
+      return (config?.providers ?? [])
+        .filter(
+          ({ enabled, instanceId }) =>
+            enabled && config?.settings.providerInstances[instanceId]?.usageAccess === "denied",
+        )
+        .map(({ driver, instanceId }) => ({
+          environmentId,
+          environmentLabel: label,
+          instanceId,
+          driver,
+        }));
+    },
+  );
+  const [asksAgain, setAsksAgain] = useState(false);
+  const foxChatsOf =
+    selectedEnvironments.find(
+      ({ environmentId }) =>
+        presentations.get(environmentId)?.serverConfig?.environment.capabilities.chatUsage === true,
+    )?.environmentId ?? null;
+  const onlyFox = preferences.onlyFox === true;
+
   const canReadDiagnostics = selectedEnvironments.some(
     (environment) => environment.canReadDiagnostics,
   );
@@ -396,6 +421,9 @@ export function UsagePage() {
       : gt`${{ start: formatDayShort(shownWindow.sinceDay, locale) }} to ${{ end: formatDayShort(shownWindow.untilDay, locale) }}`;
   const windowOptionLabel = WINDOW_OPTIONS.find((option) => option.days === windowDays)?.label;
   const metricOptionLabel = METRIC_OPTIONS.find((option) => option.value === metric)?.label;
+  // The chats of Fox come from one computer, always with tokens and cost side by side.
+  const foxView = onlyFox && foxChatsOf !== null;
+  const hasPeriod = foxView || !showingLimits;
   const topbarContent = (
     <div className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2 @4xl/usage-header:flex">
       <WorkspaceBreadcrumb ariaLabel={gt`Usage breadcrumb`} className="min-w-0">
@@ -404,30 +432,34 @@ export function UsagePage() {
             <T>Usage</T>
           </h1>
         </WorkspaceBreadcrumbItem>
-        <WorkspaceBreadcrumbSeparator />
-        <WorkspaceBreadcrumbItem className="min-w-10 shrink">
-          <UsageEnvironmentFilter
-            environments={environments}
-            selectedEnvironments={selectedEnvironments}
-            selectedEnvironmentIds={selectedEnvironmentIds}
-            onSelectionChange={setSelectedEnvironmentIds}
-            showUsageStatus={!showingLimits}
-            refreshing={refreshingUsage}
-            isPartial={isPartial}
-            duplicateSources={merged.duplicateSources}
-            contractMismatches={merged.contractMismatches}
-            onOpenModelPrices={() => setPriceDialog({})}
-          />
-        </WorkspaceBreadcrumbItem>
-        <WorkspaceBreadcrumbSeparator />
-        <WorkspaceBreadcrumbItem current className="min-w-10">
-          <UsageProviderFilter
-            hiddenProviders={hiddenProviders}
-            onChange={(next) => updatePreferences({ hiddenProviders: next })}
-          />
-        </WorkspaceBreadcrumbItem>
+        {foxView ? null : (
+          <>
+            <WorkspaceBreadcrumbSeparator />
+            <WorkspaceBreadcrumbItem className="min-w-10 shrink">
+              <UsageEnvironmentFilter
+                environments={environments}
+                selectedEnvironments={selectedEnvironments}
+                selectedEnvironmentIds={selectedEnvironmentIds}
+                onSelectionChange={setSelectedEnvironmentIds}
+                showUsageStatus={!showingLimits}
+                refreshing={refreshingUsage}
+                isPartial={isPartial}
+                duplicateSources={merged.duplicateSources}
+                contractMismatches={merged.contractMismatches}
+                onOpenModelPrices={() => setPriceDialog({})}
+              />
+            </WorkspaceBreadcrumbItem>
+            <WorkspaceBreadcrumbSeparator />
+            <WorkspaceBreadcrumbItem current className="min-w-10">
+              <UsageProviderFilter
+                hiddenProviders={hiddenProviders}
+                onChange={(next) => updatePreferences({ hiddenProviders: next })}
+              />
+            </WorkspaceBreadcrumbItem>
+          </>
+        )}
       </WorkspaceBreadcrumb>
-      {!showingLimits ? (
+      {hasPeriod ? (
         <span className="hidden min-w-0 truncate text-xs text-muted-foreground @7xl/usage-header:block">
           {windowLabel}
         </span>
@@ -435,7 +467,7 @@ export function UsagePage() {
       <div className="ms-auto hidden shrink-0 items-center justify-end gap-2 @4xl/usage-header:flex">
         {/* Limits are always current, so they have no period. The period sits before the metric
             tabs so dropping it never moves them. */}
-        {showingLimits ? null : (
+        {hasPeriod ? (
           <ToggleGroup
             aria-label={gt`Usage period`}
             variant="segmented"
@@ -451,35 +483,39 @@ export function UsagePage() {
               </Toggle>
             ))}
           </ToggleGroup>
+        ) : null}
+        {foxView ? null : (
+          <>
+            <ToggleGroup
+              aria-label={gt`Usage metric`}
+              variant="segmented"
+              value={[metric]}
+              onValueChange={(next) => {
+                const value = next[0];
+                if (isUsageMetric(value)) selectMetric(value);
+              }}
+            >
+              {METRIC_OPTIONS.map((option) => (
+                <Toggle key={option.value} value={option.value} title={shortcutTitle(option)}>
+                  {m(option.label)}
+                </Toggle>
+              ))}
+            </ToggleGroup>
+            <Button
+              onClick={refreshWindow}
+              aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
+              aria-busy={isRefreshing}
+              disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <RefreshIcon size="sm" refreshing={isRefreshing} />
+            </Button>
+          </>
         )}
-        <ToggleGroup
-          aria-label={gt`Usage metric`}
-          variant="segmented"
-          value={[metric]}
-          onValueChange={(next) => {
-            const value = next[0];
-            if (isUsageMetric(value)) selectMetric(value);
-          }}
-        >
-          {METRIC_OPTIONS.map((option) => (
-            <Toggle key={option.value} value={option.value} title={shortcutTitle(option)}>
-              {m(option.label)}
-            </Toggle>
-          ))}
-        </ToggleGroup>
-        <Button
-          onClick={refreshWindow}
-          aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
-          aria-busy={isRefreshing}
-          disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <RefreshIcon size="sm" refreshing={isRefreshing} />
-        </Button>
       </div>
       <div className="ms-auto flex shrink-0 items-center justify-end gap-1 @4xl/usage-header:hidden">
-        {showingLimits ? null : (
+        {hasPeriod ? (
           <Select value={String(windowDays)} onValueChange={(value) => selectWindow(Number(value))}>
             <SelectTrigger
               aria-label={gt`Usage period`}
@@ -501,39 +537,43 @@ export function UsagePage() {
               ))}
             </SelectPopup>
           </Select>
+        ) : null}
+        {foxView ? null : (
+          <>
+            <Select
+              value={metric}
+              onValueChange={(value) => {
+                if (isUsageMetric(value)) selectMetric(value);
+              }}
+            >
+              <SelectTrigger
+                aria-label={gt`Usage metric`}
+                size="compact"
+                variant="ghost"
+                className="w-auto min-w-0"
+              >
+                <SelectValue>{metricOptionLabel && m(metricOptionLabel)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {METRIC_OPTIONS.map((option) => (
+                  <SelectItem key={option.value} value={option.value} title={shortcutTitle(option)}>
+                    {m(option.label)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <Button
+              onClick={refreshWindow}
+              aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
+              aria-busy={isRefreshing}
+              disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
+              size="icon-sm"
+              variant="ghost"
+            >
+              <RefreshIcon size="sm" refreshing={isRefreshing} />
+            </Button>
+          </>
         )}
-        <Select
-          value={metric}
-          onValueChange={(value) => {
-            if (isUsageMetric(value)) selectMetric(value);
-          }}
-        >
-          <SelectTrigger
-            aria-label={gt`Usage metric`}
-            size="compact"
-            variant="ghost"
-            className="w-auto min-w-0"
-          >
-            <SelectValue>{metricOptionLabel && m(metricOptionLabel)}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {METRIC_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={option.value} title={shortcutTitle(option)}>
-                {m(option.label)}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-        <Button
-          onClick={refreshWindow}
-          aria-label={showingLimits ? gt`Refresh limits` : gt`Refresh usage`}
-          aria-busy={isRefreshing}
-          disabled={isRefreshing || (!showingLimits && !canReadDiagnostics)}
-          size="icon-sm"
-          variant="ghost"
-        >
-          <RefreshIcon size="sm" refreshing={isRefreshing} />
-        </Button>
       </div>
     </div>
   );
@@ -549,10 +589,47 @@ export function UsagePage() {
           <AppRouteModalClose />
         </header>
 
+        {asksAgain ? (
+          <UsageAccessDialog prompts={deniedPrompts} onOpenChange={setAsksAgain} />
+        ) : null}
         <ScrollArea className="min-h-0 flex-1" observeContent>
           <WorkspacePageContainer width="wide">
-            {accessPrompts.length > 0 ? (
-              <UsageAccessQuestion prompts={accessPrompts} />
+            {foxChatsOf === null ? null : (
+              <div className="flex flex-wrap items-center gap-2 pb-4">
+                <ToggleGroup
+                  aria-label={gt`Whose usage`}
+                  variant="segmented"
+                  value={[onlyFox ? "fox" : "agents"]}
+                  onValueChange={([value]) => {
+                    if (value) updatePreferences({ onlyFox: value === "fox" });
+                  }}
+                >
+                  <Toggle value="agents">
+                    <T>All my agents</T>
+                  </Toggle>
+                  <Toggle value="fox">
+                    <T>Only chats in Fox</T>
+                  </Toggle>
+                </ToggleGroup>
+                {onlyFox || deniedPrompts.length === 0 ? null : (
+                  <Button size="sm" variant="outline" onClick={() => setAsksAgain(true)}>
+                    <T>Allow more agents</T>
+                  </Button>
+                )}
+              </div>
+            )}
+            {foxView ? (
+              <FoxChatsUsage
+                environmentId={foxChatsOf}
+                since={window.sinceTime ?? `${window.sinceDay}T00:00:00.000Z`}
+              />
+            ) : accessPrompts.length > 0 ? (
+              <UsageAccessQuestion
+                prompts={accessPrompts}
+                onOnlyFox={
+                  foxChatsOf === null ? undefined : () => updatePreferences({ onlyFox: true })
+                }
+              />
             ) : selectedEnvironments.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 {environments.length === 0

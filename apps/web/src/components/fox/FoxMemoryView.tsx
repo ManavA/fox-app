@@ -31,6 +31,8 @@ export interface FoxMemoryPlace {
 }
 
 interface FoxMemoryViewProps {
+  /** Notes have a page of their own; beside a chat only the handoffs show. */
+  readonly onlyHandoffs?: boolean;
   readonly project: ScopedProjectRef;
   readonly place: FoxMemoryPlace;
   readonly onOpen: (place: FoxMemoryPlace) => void;
@@ -44,22 +46,24 @@ export function FoxMemoryView(props: FoxMemoryViewProps) {
   const { view, reference } = props.place;
   return (
     <div className="flex flex-col gap-4">
-      <ToggleGroup
-        aria-label={gt`Fox project views`}
-        value={[view]}
-        onValueChange={([value]) => {
-          if (value === "memory" || value === "board") {
-            props.onOpen({ view: value, reference: null });
-          }
-        }}
-      >
-        <Toggle value="memory">
-          <T>Memories</T>
-        </Toggle>
-        <Toggle value="board">
-          <T>Handoff board</T>
-        </Toggle>
-      </ToggleGroup>
+      {props.onlyHandoffs ? null : (
+        <ToggleGroup
+          aria-label={gt`Fox project views`}
+          value={[view]}
+          onValueChange={([value]) => {
+            if (value === "memory" || value === "board") {
+              props.onOpen({ view: value, reference: null });
+            }
+          }}
+        >
+          <Toggle value="memory">
+            <T>Memories</T>
+          </Toggle>
+          <Toggle value="board">
+            <T>Handoff board</T>
+          </Toggle>
+        </ToggleGroup>
+      )}
       <FoxFeed key={reference ?? view} {...props} />
     </div>
   );

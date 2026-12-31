@@ -34,9 +34,7 @@ export class PreferredEditorEnvironmentRequiredError extends Schema.TaggedError<
   }
 
   get i18nMessage(): MarkedText {
-    return [
-      msg`Cannot open ${{ targetPath: this.targetPath }} because no environment is selected.`,
-    ];
+    return [msg`Cannot open ${{ targetPath: this.targetPath }} because no computer is selected.`];
   }
 }
 

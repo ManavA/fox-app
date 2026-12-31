@@ -1,3 +1,4 @@
+import { AuthAccessWriteScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
 import {
   NodeId,
   RunId,
@@ -400,6 +401,16 @@ const openStepBar = async () => {
   await userEvent.keyboard("{Home}".concat("{ArrowRight}".repeat(16)));
   await expect.element(page.getByText("Step 17 of 24")).toBeVisible();
 };
+const note = (handle: string, text: string, byPerson: boolean) => ({
+  handle,
+  text,
+  kind: "fact",
+  projectId: null,
+  byPerson,
+  savedAt: "2026-01-01T00:00:00Z",
+  archived: false,
+  chats: [{ threadId: chat.id, title: chat.title }],
+});
 const SCENES: Record<string, Scene> = {
   chat: {
     path: chatPath,
@@ -473,6 +484,8 @@ const SCENES: Record<string, Scene> = {
       await expect.element(page.getByRole("switch").first()).toBeVisible();
     },
   },
+  memory: { front: "[data-app-modal]", path: "/memory", ready: "Loaves cost 4 dollars." },
+  help: { front: "[data-app-modal]", path: "/help?page=memory", ready: "Save a note" },
   dialog: {
     front: '[role="dialog"]',
     path: chatPath,
@@ -695,7 +708,17 @@ it.each(Object.entries(SCENES))(
         Stream.never,
       ),
     );
+    using _notes = answerRpc(WS_METHODS.memoryList, () =>
+      Effect.succeed({
+        notes: [
+          note("g:1", "Loaves cost 4 dollars.", true),
+          note("g:2", "The bakery opens at seven.", false),
+        ],
+      }),
+    );
     using _environment = installFakeEnvironment(THREADS, {
+      memoryNotes: true,
+      scopes: [...AuthStandardClientScopes, AuthAccessWriteScope],
       providers: PROVIDERS,
       acceptCommands: true,
       goals: true,

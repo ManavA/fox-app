@@ -3,8 +3,8 @@
 The Welcome page sets up Fox in three short screens on a fresh local installation. You can skip every one of them. Only a ready agent matters for chatting.
 
 1. **Look**: Choose light, dark, or system mode and a color theme. Point at a theme to see all of Fox in it, and click to keep it. If this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor, and **Undo** puts your own back. [Appearance and themes](./appearance.md)
-2. **Agents and permissions**: Install and sign in to an agent. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. **Skip this step** goes on without an agent.
-3. **Your work**: Import projects and chats from Codex and Claude Code with one button, or start without them. Pairing a phone is optional here.
+2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. **Skip this step** goes on without an agent.
+3. **Open a folder**: Choose a recent folder, look for another one, type its path, or clone a repository. **Start without a folder** gives the chat an empty folder of its own. You can also import projects and chats from Codex and Claude Code.
 
 **Skip setup** on the first screen goes straight to the app. The round arrow goes back, and a click on the progress bar at the top jumps to a screen. On the keyboard, **Enter** presses the main button, **Escape** goes to the next screen, and the left and right arrows move between screens, or between choices inside a group. If you close or restart Fox, setup opens at the same screen.
 
@@ -25,7 +25,6 @@ Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigra
 
 Codex on another device shows a code instead: copy it, then enter it on the page that **Open** shows. **Other ways to sign in** lists other methods, such as an API key, and a terminal. **Cancel** stops the agent's install or sign-in.
 
-- **Set up all**: Installs every agent that is not ready at the same time, then opens them one by one. When one is ready, the next one opens.
 - **Older servers**: When the computer cannot install or sign in for you, the step opens a terminal with the command typed in.
 - **Outdated or other agents**: **Update** or selecting the agent opens its page in **Settings → Providers**. **Browse** opens the ACP Registry.
 - **Desktop CLI**: Click **Add to PATH** if the `fox-app` command isn't yet on your shell `PATH`.
@@ -33,7 +32,7 @@ Codex on another device shows a code instead: copy it, then enter it on the page
 
 Installs and sign-ins go on while you look at other steps. **Continue** works once one agent is ready. **Skip this step** goes on without one.
 
-Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB does not run on this computer, or Fox could not save its skills, this step and **Settings → Providers** say so and tell you what to do. Turn either off in **Settings → Providers**.
+Every supported agent gets FoxDB and the Fox skills by itself, with no question and no change to the agent's own configuration files. This also holds after **Skip setup**. If FoxDB is not on this computer, **Install FoxDB** installs it. If Fox could not save its skills, **Settings → Providers** says so and tells you what to do. Turn either off in **Settings → Providers**.
 
 ## Permissions of this Mac
 
@@ -41,7 +40,7 @@ In the desktop app on a Mac, a tile beside the agents counts the permissions Fox
 
 ## Phone and tablet
 
-Press **Pair a phone or tablet** on the last screen, or later in **Settings → Sharing & access → Phone or tablet**. Fox opens in the phone's browser, so there is nothing to install and no account to make.
+Press **Pair a phone or tablet** in **Settings → Sharing & access → Phone or tablet**. Fox opens in the phone's browser, so there is nothing to install and no account to make.
 
 1. **Connection**: Choose how the phone reaches this computer. Fox starts with a way that already works.
    - **Same network**: The phone is on the same Wi-Fi. Until you allow it, only this computer can open Fox. **Allow and restart Fox** changes that, then brings you back to this page. Supported active chats can resume after the restart if [Continue chats after restarts](./updating.md#continue-chats-after-restarts) is on.
@@ -52,7 +51,7 @@ The code works once, for five minutes, and stops working when you go back or clo
 
 Signing in never changes Tailscale settings you made. If Tailscale refuses because of them, sign in with Tailscale itself.
 
-## Your work
+## Import your work
 
 Press **Import projects and chats**. Fox reads your agent history, imports the recent projects with their chats of the last 30 days, and tells you what came over: the number of chats for each project, what could not be imported, and how many other projects it found. Nothing is read before you press a button.
 

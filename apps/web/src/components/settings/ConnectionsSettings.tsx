@@ -12,7 +12,14 @@ import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { SessionPermissions } from "./SessionPermissions";
 import { Navigate, useLocation, useNavigate } from "@tanstack/react-router";
-import { ChevronRightIcon, EllipsisIcon, PencilIcon, PinIcon, PinOffIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  EllipsisIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+} from "lucide-react";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Fragment, type ReactNode, useState } from "react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -426,7 +433,8 @@ function ConnectionsSettingsContent({
     setAddPrefill(target);
   };
   // The map is the page's main view where there is room; the list is its equivalent everywhere.
-  const roomForMap = useMediaQuery("md");
+  const roomForMap = useMediaQuery("md") && environments.length > 1;
+  const [pairingFor, setPairingFor] = useState<EnvironmentId | null>(null);
   const [pickedEnvironmentsView, setPickedEnvironmentsView] = useState<"map" | "list" | null>(null);
   const environmentsView = roomForMap ? (pickedEnvironmentsView ?? "map") : "list";
   const [removingSavedEnvironmentId, setRemovingSavedEnvironmentId] =
@@ -1192,8 +1200,7 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
           <SettingsSection
             {...searchableSetting("connections-environment")}
             title={
-              accessEnvironment?.label ??
-              (desktopBridge ? gt`This machine` : gt`Primary environment`)
+              accessEnvironment?.label ?? (desktopBridge ? gt`This computer` : gt`Primary computer`)
             }
             icon={
               <EnvironmentMachineIcon
@@ -1699,7 +1706,28 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
               <ServerUpdatesAction targets={savedServerUpdateTargets} variant="ghost-muted" />
             ) : null}
             {/* Actions on several machines at once, such as linking several, go here. */}
+            <Menu>
+              <MenuTrigger
+                render={
+                  <Button size="xs">
+                    <PlusIcon className="size-3" />
+                    <T>Add a computer</T>
+                  </Button>
+                }
+              />
+              <MenuPopup align="end">
+                {pairingHosts[0] === undefined ? null : (
+                  <MenuItem onClick={() => setPairingFor(pairingHosts[0]!.environmentId)}>
+                    <T>With a code from the other Fox</T>
+                  </MenuItem>
+                )}
+                <MenuItem onClick={() => handleAddBackendDialogOpenChange(true)}>
+                  <T>With an address or SSH</T>
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
             <AddEnvironmentDialog
+              withTrigger={false}
               key={addPrefill?.environmentId ?? "any"}
               open={addBackendDialogOpen || addPrefill !== null}
               prefill={addPrefill}
@@ -1795,9 +1823,11 @@ This forgets its pairing, credentials, and cached chats here. Switch it off inst
           environmentId={environment.environmentId}
           environmentLabel={pairingHosts.length > 1 ? environment.label : null}
           isSearchTarget={index === 0}
+          pairing={pairingFor === environment.environmentId}
+          onPairingChange={(open) => setPairingFor(open ? environment.environmentId : null)}
         />
       ))}
-      {environmentsView === "list"
+      {environmentsView === "list" && environments.length > 1
         ? peerLinkHosts.map((environment, index) => (
             <LinkedEnvironmentsSettings
               key={environment.environmentId}

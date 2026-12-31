@@ -127,7 +127,7 @@ it("lists startup failures for enabled servers", () => {
     mcpFailureNotice([
       {
         environmentId: EnvironmentId.make("machine"),
-        label: "Machine",
+        label: "Computer",
         failures,
       },
     ]),
@@ -136,7 +136,7 @@ it("lists startup failures for enabled servers", () => {
     mcpFailureNotice([
       {
         environmentId: EnvironmentId.make("machine"),
-        label: "Machine",
+        label: "Computer",
         failures: failures.filter(({ name }) => name === "sign-in"),
       },
     ]),

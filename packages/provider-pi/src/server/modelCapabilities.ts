@@ -92,7 +92,7 @@ function serviceTierDescriptor(model: unknown): ProviderOptionDescriptor | undef
   if (options.length === 0) return undefined;
   return {
     id: "serviceTier",
-    label: "Service Tier",
+    label: "Speed",
     type: "select",
     options: [{ id: PI_STANDARD_SERVICE_TIER, label: "Standard", isDefault: true }, ...options],
     currentValue: PI_STANDARD_SERVICE_TIER,

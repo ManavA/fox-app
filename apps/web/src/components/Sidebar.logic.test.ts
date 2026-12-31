@@ -206,7 +206,7 @@ describe("resolveThreadStatusPill", () => {
           },
         },
       }),
-    ).toMatchObject({ label: "Completed", pulse: false });
+    ).toMatchObject({ label: "New result", pulse: false });
   });
 
   it("shows failed, not completed, when the unseen run failed", () => {
@@ -487,7 +487,7 @@ describe("unseen completion with background work", () => {
       task: { kind: "command" },
       status: "ready",
       receded: false,
-      pill: "Completed",
+      pill: "New result",
     },
     {
       roster: "awaited command",

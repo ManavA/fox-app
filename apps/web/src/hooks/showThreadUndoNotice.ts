@@ -37,11 +37,11 @@ export const useThreadUndoNotice = create<{ notice: UndoNotice | null }>(() => (
 
 const SUMMARY = {
   Settled: ({ count }: { count: number }) =>
-    msg`Settled ${plural(
+    msg`${plural(
       { count },
       {
-        one: part`${{ count }} chat`,
-        other: part`${{ count }} chats`,
+        one: part`${{ count }} chat is done`,
+        other: part`${{ count }} chats are done`,
       },
     )}`,
   Snoozed: ({ count }: { count: number }) =>

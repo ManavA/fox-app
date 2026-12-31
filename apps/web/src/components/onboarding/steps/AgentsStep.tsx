@@ -79,7 +79,7 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServe
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
-/** The agents, with Set up all: one guided agent open at a time. */
+/** The agents: one guided agent open at a time. */
 export function AgentsStep({
   environmentId,
   label,
@@ -391,19 +391,6 @@ export function AgentsStep({
               {showMore ? null : <AgentLogoStack providers={available} acp={acpAllowed} />}
               <ChevronDownIcon className="ml-auto size-4 text-muted-foreground group-data-panel-open:rotate-180" />
             </CollapsibleTrigger>
-            {toSetUp.length > 1 ? (
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={
-                  !canSetUp ||
-                  toSetUp.every((provider) => setup.queue.includes(provider.instanceId))
-                }
-                onClick={() => setup.start(toSetUp.map((provider) => provider.instanceId))}
-              >
-                <T>Set up all</T>
-              </Button>
-            ) : null}
           </div>
           <CollapsiblePanel>
             <div className="grid grid-cols-1 gap-x-8 sm:grid-cols-2">

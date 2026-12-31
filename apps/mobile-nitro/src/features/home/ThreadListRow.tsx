@@ -532,7 +532,7 @@ const GOAL_STATUS: StatusEntry = {
   color: (theme) => theme.working,
 };
 const DONE_STATUS: StatusEntry = {
-  label: msg({ context: "thread status, turn finished" })`Done`,
+  label: msg({ context: "thread status, turn finished" })`New result`,
   icon: "checkmark.circle.fill",
   color: (theme) => theme.done,
 };

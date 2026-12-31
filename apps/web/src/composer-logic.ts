@@ -39,6 +39,7 @@ export type ComposerSlashCommand =
   | "attach-folder"
   | "race"
   | "goal"
+  | "remember"
   | "voice"
   | "send"
   | "check"

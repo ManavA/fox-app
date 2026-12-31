@@ -35,6 +35,7 @@ import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { HtmlRenderFrame } from "./HtmlRenderFrame";
 import { McpAppFrame } from "./McpAppFrame";
 import { readResponseSubagents, useAssistantMessageText } from "../../state/entities";
+import { RememberButton } from "../memory/RememberButton";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { AssistantCitationSource } from "./AssistantCitationSource";
 import { resolveAssistantMessageCopyState } from "./MessagesTimeline.logic";
@@ -70,7 +71,7 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
         <MessageAuthorHeading>Fox</MessageAuthorHeading>
         {finalAnswer ? (
           <div className="mb-2 flex items-center gap-2 border-t border-border pt-2 text-xs font-medium app-terminal-look:hidden">
-            <T>Answer</T>
+            {row.stopped ? <T>Stopped here</T> : <T>Answer</T>}
           </div>
         ) : null}
         <div
@@ -362,6 +363,9 @@ function AssistantMessageMeta({
       {!message.streaming && projectedItem ? (
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
+      {copyStreaming ? null : (
+        <RememberButton threadRef={ctx.threadRef} text={message.text ?? ""} />
+      )}
       {!copyStreaming && message.text?.trim() && (
         <ReadAloudButton
           id={`${ctx.routeThreadKey}:${message.id}`}

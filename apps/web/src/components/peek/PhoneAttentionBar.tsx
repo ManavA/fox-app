@@ -1,0 +1,64 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useParams, useRouter } from "@tanstack/react-router";
+import { part, plural, useGT } from "gt-react";
+import { CircleAlertIcon } from "lucide-react";
+
+import { openAttentionItem } from "../../lib/openAttention";
+import { attentionItemsAtom, type AttentionItem } from "../../state/attention";
+import { useSidebarMobile } from "../ui/sidebar";
+
+/** On a phone the chat list is closed, so a waiting request in another chat shows above the page. */
+export function PhoneAttentionBar() {
+  const router = useRouter();
+  const { isMobile, setOpenMobile } = useSidebarMobile();
+  const { environmentId, threadId } = useParams({ strict: false }) as {
+    readonly environmentId?: string;
+    readonly threadId?: string;
+  };
+  const items = useAtomValue(attentionItemsAtom).filter(
+    ({ ref }) => ref.environmentId !== environmentId || ref.threadId !== threadId,
+  );
+  return isMobile ? (
+    <AttentionBar
+      items={items}
+      onOpen={(item) => {
+        setOpenMobile(false);
+        void openAttentionItem(router, item);
+      }}
+    />
+  ) : null;
+}
+
+export function AttentionBar({
+  items,
+  onOpen,
+}: {
+  readonly items: ReadonlyArray<AttentionItem>;
+  readonly onOpen: (item: AttentionItem) => void;
+}) {
+  const gt = useGT();
+  const first = items[0];
+  if (first === undefined) return null;
+  return (
+    <button
+      type="button"
+      data-phone-attention-bar
+      className="flex h-11 w-full shrink-0 items-center gap-2 border-b border-border bg-warning/10 px-4 text-start text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      onClick={() => onOpen(first)}
+    >
+      <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
+      <span className="shrink-0 font-medium">
+        {gt`${plural(
+          { count: items.length },
+          {
+            one: part`${{ count: items.length }} needs you`,
+            other: part`${{ count: items.length }} need you`,
+          },
+        )}`}
+      </span>
+      <span className="min-w-0 truncate text-muted-foreground" dir="auto">
+        {first.name}
+      </span>
+    </button>
+  );
+}

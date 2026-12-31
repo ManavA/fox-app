@@ -18,6 +18,7 @@ const SOURCES: Readonly<Record<AskKind, string | Msg>> = {
   note: msg("Note"),
   terminal: msg("Terminal"),
   page: msg("Page"),
+  help: msg("Help"),
   skill: msg("Skill"),
   project: msg("Project"),
   task: msg("Task"),

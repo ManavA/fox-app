@@ -1618,7 +1618,7 @@ export function WorkspaceView({
             </Menu>
           ) : null}
           {terminalHeaderHidden || mainTerminalId ? nativeControls : null}
-          {!agentInTab && available.length > 0 ? (
+          {!agentInTab && draftId === undefined && available.length > 0 ? (
             <span data-calm-reveal="">
               <SplitMenu
                 available={
