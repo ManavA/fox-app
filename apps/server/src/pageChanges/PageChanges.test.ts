@@ -4,7 +4,9 @@ import { assert, it } from "@effect/vitest";
 import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import * as Net from "@t3tools/shared/Net";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -28,6 +30,7 @@ import * as PageChanges from "./PageChanges.ts";
 
 const projectId = ProjectId.make("project");
 const chat = ThreadId.make("chat");
+const other = ThreadId.make("other");
 
 /** A page that never opens: which files the earlier version had is what the start command notes. */
 const closedPage = {
@@ -181,5 +184,24 @@ it.live("says when only the last commit was left to compare with", () =>
     const run = yield* compare.pipe(Effect.provide(layer));
     assert.equal(yield* noted, "committed\n");
     assert.isTrue(run.fromLastCommit);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a slow folder of one chat does not delay another chat, and its own comparison waits", () =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const { layer, write, start, begun, noted, compare } = yield* setUp({
+      pages: (threadId) => (threadId === chat ? Deferred.await(ready) : Effect.void),
+    });
+    yield* Effect.gen(function* () {
+      yield* write("from the turn before");
+      yield* start(chat);
+      yield* start(other);
+      assert.isTrue(Option.isSome(yield* begun.pipe(Effect.timeoutOption("10 seconds"))));
+      const comparing = yield* Effect.forkChild(compare, { startImmediately: true });
+      yield* Deferred.succeed(ready, undefined);
+      assert.isUndefined((yield* Fiber.join(comparing)).fromLastCommit);
+      assert.equal(yield* noted, "from the turn before\n");
+    }).pipe(Effect.provide(layer));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

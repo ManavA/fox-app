@@ -127,6 +127,10 @@ const make = Effect.gen(function* () {
   const serviceScope = yield* Effect.scope;
   const cameras = yield* Semaphore.make(2);
   const baselines = new Map<ThreadId, Baseline>();
+  const beginning = new Map<
+    ThreadId,
+    { readonly runId: RunId; readonly fiber: Fiber.Fiber<void> }
+  >();
   const comparing = new Map<ThreadId, number>();
   const comparingOne = new Map<ThreadId, Semaphore.Semaphore>();
   const services = yield* Effect.context<
@@ -365,6 +369,28 @@ const make = Effect.gen(function* () {
       Effect.forkIn(serviceScope),
     );
   });
+
+  /** Beside the other chats, so that a slow folder does not delay their first look. */
+  const beginSoon = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
+    const current = beginning.get(threadId);
+    if (current?.runId === runId) return;
+    if (current !== undefined) yield* Fiber.interrupt(current.fiber);
+    const fiber = yield* begin(threadId, runId).pipe(
+      Effect.ignore({ log: true }),
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (beginning.get(threadId)?.runId === runId) beginning.delete(threadId);
+        }),
+      ),
+      Effect.forkIn(serviceScope),
+    );
+    if (fiber.pollUnsafe() === undefined) beginning.set(threadId, { runId, fiber });
+  });
+  const begun = (threadId: ThreadId) =>
+    Effect.suspend(() => {
+      const current = beginning.get(threadId);
+      return current === undefined ? Effect.void : Fiber.await(current.fiber);
+    });
 
   const settle = (baseline: Baseline) =>
     baseline.taking === null ? Effect.void : Fiber.await(baseline.taking).pipe(Effect.asVoid);
@@ -627,6 +653,7 @@ const make = Effect.gen(function* () {
   });
 
   const finish = Effect.fn("PageChanges.finish")(function* (threadId: ThreadId, runId: RunId) {
+    yield* begun(threadId);
     const baseline = baselines.get(threadId);
     if (baseline?.runId !== runId) return;
     const workspace = yield* workspaceOf(threadId);
@@ -645,6 +672,7 @@ const make = Effect.gen(function* () {
   });
 
   const baselineFor = Effect.fn("PageChanges.baselineFor")(function* (threadId: ThreadId) {
+    yield* begun(threadId);
     const baseline = baselines.get(threadId);
     if (baseline !== undefined) return baseline;
     const thread = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
@@ -780,14 +808,22 @@ const make = Effect.gen(function* () {
     threads.streamReactorEvents("withTurnItems").pipe(
       Stream.runForEach((event) => {
         if (event.type === "thread.deleted") {
-          baselines.delete(event.threadId);
-          comparingOne.delete(event.threadId);
-          return store.removeThread(event.threadId).pipe(Effect.ignore({ log: true }));
+          const current = beginning.get(event.threadId);
+          return (current === undefined ? Effect.void : Fiber.interrupt(current.fiber)).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                baselines.delete(event.threadId);
+                comparingOne.delete(event.threadId);
+              }),
+            ),
+            Effect.andThen(store.removeThread(event.threadId)),
+            Effect.ignore({ log: true }),
+          );
         }
         if (event.type !== "run.updated" && event.type !== "run.created") return Effect.void;
         const { id, threadId, status } = event.payload;
         if (status === "preparing" || status === "starting" || status === "running") {
-          return begin(threadId, id).pipe(Effect.ignore({ log: true }));
+          return beginSoon(threadId, id);
         }
         if (status === "completed" || status === "interrupted" || status === "failed") {
           return finish(threadId, id).pipe(
