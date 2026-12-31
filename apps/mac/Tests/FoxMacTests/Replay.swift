@@ -589,7 +589,7 @@ import Testing
       backing: .buffered, defer: false)
     panel.contentView = settings
     try snap(settings, "settings")
-    settings.page = .keys
+    settings.page = .keyboard
     settings.render()
     panel.setContentSize(settings.idealSize)
     try snap(settings, "shortcuts")

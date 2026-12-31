@@ -106,7 +106,7 @@ final class ProjectSettingsSheet: NSObject {
 
   func toggle(_ label: String, _ enabled: Bool) -> SettingsSwitch {
     let control = SettingsSwitch(label, on: enabled) { _ in }
-    control.useTheme(style, general: true)
+    control.useTheme(style)
     let title = style.label(label, -1, style.text)
     let row = NSStackView(views: [title, NSView(), control])
     row.alignment = .centerY

@@ -549,7 +549,7 @@ extension Settings {
       let style = workspace.s
       for (index, toggle) in choices.enumerated() {
         let y = CGFloat(index) * 31
-        toggle.useTheme(style, general: true)
+        toggle.useTheme(style)
         toggle.change = { [weak content, weak remove] in
           remove?.isEnabled = content?.subviews.contains { ($0 as? SettingsSwitch)?.state == .on } == true
         }
@@ -572,7 +572,7 @@ extension Settings {
   func editNativeTheme(_ existing: CustomTheme? = nil, creating: Bool = false) {
     guard let window else { return }
     let isNew = creating || existing == nil
-    let form = SettingsForm(title: isNew ? "Create theme" : "Edit theme", verb: isNew ? "Create theme" : "Save changes")
+    let form = SettingsForm(workspace.s, title: isNew ? "Create theme" : "Edit theme", verb: isNew ? "Create theme" : "Save changes")
     let name = form.field("Theme name", value: existing?.name ?? "")
     let light = existing?.light ?? workspace.p.theme(for: .light).light ?? Look.fox.light!
     let dark = existing?.dark ?? workspace.p.theme(for: .dark).dark ?? Look.fox.dark!
@@ -659,7 +659,7 @@ extension Settings {
 
   private func importNativeTheme() {
     guard let window else { return }
-    let form = SettingsForm(title: "Add theme", verb: "Add theme")
+    let form = SettingsForm(workspace.s, title: "Add theme", verb: "Add theme")
     let catalog = AppearanceThemeSearch(style: workspace.s)
     catalog.isInstalled = { [weak self] entry in
       self?.workspace.p.customThemes?.contains { $0.id.hasPrefix(entry.prefix) } == true

@@ -99,9 +99,9 @@ extension Settings {
     return button
   }
 
-  private func sourceInstructions(
+  func sourceInstructions(
     _ scope: SourceControlScope, key: String, field: String? = nil, title: String, description: String,
-    applyCustomToAll: Bool = false
+    applyCustomToAll: Bool = false, example: String? = nil
   ) {
     let rows = scope.rows
     let reason = scope.reason(key)
@@ -123,7 +123,7 @@ extension Settings {
     let placeholder = applyCustomToAll ? "Write the instructions each selected environment should use."
       : field != nil ? description
       : mixed ? "Mixed. Enter instructions to apply to all selected targets."
-      : "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences."
+      : example ?? "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences."
     if field == nil {
       let reset = scope.reset(key, title, to: .string(""))
       rows.item(title, description, icon: "", controls: [reset].compactMap { $0 }, status: reason,
@@ -144,9 +144,12 @@ extension Settings {
     rows.block(editor, height: applyCustomToAll ? 144 : 106, target: applyCustomToAll ? "Write custom instructions for all" : title)
   }
 
-  private func sourceModel(_ scope: SourceControlScope, key: String, title: String, description: String, agentsOnly: Bool) {
+  func sourceModel(
+    _ scope: SourceControlScope, key: String, title: String, description: String, agentsOnly: Bool,
+    empty: String? = nil, fallback: JSONValue = .null
+  ) {
     let rows = scope.rows
-    let values = scope.values(key, default: .null)
+    let values = scope.values(key, default: fallback)
     let selected = values.first ?? .null
     let mixed = values.contains { $0 != selected }
     let choices = scope.targets.flatMap { target -> [(String, String?, [(provider: Provider, model: Provider.Model)])] in
@@ -220,32 +223,37 @@ extension Settings {
         }
       }
     var controls: [NSView] = []
-    if selected != .null || mixed {
-      let labels = distinctDisplayNames(models.map { $0.provider.title + " · " + $0.model.name })
+    if selected != .null || mixed || empty != nil {
+      let labels = (empty.map { [$0] } ?? []) + distinctDisplayNames(models.map { $0.provider.title + " · " + $0.model.name })
       let current = models.firstIndex {
         $0.provider.instanceId == selected.fields["instanceId"]?.string && $0.model.slug == selected.fields["model"]?.string
       }
-      let value = mixed ? "Mixed" : current.map { labels[$0] } ?? selected.fields["model"]?.string ?? "Choose a model"
+      let shift = empty == nil ? 0 : 1
+      let value = mixed ? "Mixed" : selected == .null ? empty ?? "Choose a model" : current.map { labels[$0 + shift] } ?? selected.fields["model"]?.string ?? "Choose a model"
       let items = labels.contains(value) ? labels : [value] + labels
       let picker = SourceSettingsChoice(title, items, value, width: 224) { label in
         guard let index = labels.firstIndex(of: label) else { return }
-        let choice = models[index]
+        if empty != nil, index == 0 {
+          scope.save(key, .null)
+          return
+        }
+        let choice = models[index - shift]
         saveModel(.object(["instanceId": .string(choice.provider.instanceId), "model": .string(choice.model.slug)]),
           origin: choice.environment, driver: choice.provider.driver)
       }
-      for (index, label) in labels.enumerated() {
+      for (index, label) in labels.dropFirst(shift).enumerated() {
         picker.item(withTitle: label)?.image = models[index].provider.icon(workspace.s)
       }
       picker.isEnabled = scope.reason(key) == nil && !models.isEmpty
-      if let reset = scope.reset(key, title, to: .null) { controls.append(reset) }
+      if let reset = scope.reset(key, title, to: fallback) { controls.append(reset) }
       controls.append(picker)
     }
-    controls.append(toggle)
+    if empty == nil { controls.append(toggle) }
     let unavailable = scope.targets.isEmpty ? "Connect an environment to choose its \(title.lowercased())."
-      : models.isEmpty ? "No text generation providers available." : nil
+      : models.isEmpty ? (empty == nil ? "No text generation providers available." : "No providers available") : nil
     rows.item(title, description, icon: "", controls: controls, status: scope.reason(key) ?? unavailable,
-      reset: scope.inheritance(key, title: title, fallback: .null, apply: { saveModel($0, origin: $1) }) { value in
-        value.fields["model"]?.string ?? "Off"
+      reset: scope.inheritance(key, title: title, fallback: fallback, apply: { saveModel($0, origin: $1) }) { value in
+        value.fields["model"]?.string ?? empty ?? "Off"
       })
     if !mixed, let model = models.first(where: {
       $0.provider.instanceId == selected.fields["instanceId"]?.string && $0.model.slug == selected.fields["model"]?.string

@@ -588,37 +588,3 @@ extension Workspace {
     return menu
   }
 }
-
-extension Settings {
-  func windowComputers(_ rows: SettingsRows) {
-    guard let app = workspace.owner?.root, app.pairedSessionStore != nil || !app.computers.isEmpty else { return }
-    rows.section("Computers in this window")
-    let home = (id: app.homeID, name: app.homeName, state: workspace.connectionLabel, peer: Computer?.none)
-    for (id, name, state, peer) in [home] + app.computers.map({ ($0.id, $0.name, $0.label, Optional($0)) }) {
-      var controls: [NSView] = [rows.action("Rename", for: name) { [weak self, weak app] in
-        guard let window = self?.window else { return }
-        let form = SettingsForm(title: "Rename computer", verb: "Save")
-        let field = form.field("Name", value: name)
-        form.present(on: window) {
-          app?.renameComputer(id, field.stringValue)
-          return nil
-        }
-      }]
-      let online = peer.map { !$0.paused && $0.facts.connected } ?? workspace.connected
-      if !online {
-        controls.append(rows.action("Connect", for: name) { [weak app] in app?.connectAgain(id) })
-      } else if peer != nil || app.destination?.local == false && !app.computers.isEmpty {
-        controls.append(rows.action("Disconnect", for: name) { [weak app] in app?.pauseComputer(id) })
-      }
-      if peer != nil || app.destination?.local == false && !app.computers.isEmpty {
-        controls.append(rows.action("Forget", for: name, destructive: true) { [weak self] in
-          self?.workspace.confirmForget(id, name: name, over: self?.window)
-        })
-      }
-      rows.item(name, state, icon: "desktopcomputer", controls: controls)
-    }
-    rows.item("Add a computer", "Its chats join this window.", icon: "plus", controls: [
-      rows.action("Add…", for: "computer") { [weak self] in self?.workspace.addComputer(over: self?.window) },
-    ])
-  }
-}

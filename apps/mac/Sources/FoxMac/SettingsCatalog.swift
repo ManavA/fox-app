@@ -8,8 +8,7 @@ extension Settings.Page {
     case .appearance: "paintpalette"
     case .chat: "text.bubble"
     case .agents: "person.crop.rectangle"
-    case .terminal: "terminal"
-    case .keys, .keyboard: "keyboard"
+    case .keyboard: "keyboard"
     case .permissions: "cursorarrow.click.2"
     case .voice: "mic"
     case .about: "info.circle"
@@ -19,17 +18,19 @@ extension Settings.Page {
     case .secrets: "key"
     case .labs: "flask"
     case .threads: "bubble.left.and.bubble.right"
-      case .tools: "powerplug"
-      case .learning: "graduationcap"
-      case .projects: "rectangle.split.2x1"
-      case .sourceControl: "arrow.triangle.branch"
-      case .computers: "server.rack"
+    case .tools: "powerplug"
+    case .learning: "graduationcap"
+    case .projects: "rectangle.split.2x1"
+    case .sourceControl: "arrow.triangle.branch"
+    case .computers: "server.rack"
+    case .localModels: "cpu"
+    case .decisionEngine: "point.3.connected.trianglepath.dotted"
+    case .scheduling: "calendar.badge.clock"
+    case .worktrees: "folder"
+    case .maintenance, .diagnostics: "wrench.and.screwdriver"
+    case .licenses: "doc.text"
     #if !FOX_STORE
-      case .scheduling: "calendar.badge.clock"
       case .snapshots: "camera.viewfinder"
-      case .worktrees: "folder"
-      case .maintenance, .diagnostics: "wrench.and.screwdriver"
-      case .licenses: "doc.text"
     #endif
     }
   }
@@ -39,10 +40,10 @@ extension Settings.Page {
   var route: String {
     switch self {
     case .general: "general"
-    case .appearance, .terminal: "appearance"
+    case .appearance: "appearance"
     case .chat: "chat"
     case .agents: "providers"
-    case .keys, .keyboard: "keybindings"
+    case .keyboard: "keybindings"
     case .voice: "voice"
     case .access: "access"
     case .archived: "archived"
@@ -51,44 +52,33 @@ extension Settings.Page {
     case .secrets: "secrets"
     case .labs: "labs"
     case .threads: "threads"
-      case .tools: "tools"
-      case .learning: "learning"
-      case .permissions: "computer-control"
-      case .projects: "projects"
-      case .sourceControl: "source-control"
-      case .computers: "connections"
+    case .tools: "tools"
+    case .learning: "learning"
+    case .permissions: "computer-control"
+    case .projects: "projects"
+    case .sourceControl: "source-control"
+    case .computers: "connections"
+    case .localModels: "local-models"
+    case .decisionEngine: "decision-engine"
+    case .scheduling: "scheduled-tasks"
+    case .worktrees: "worktrees"
+    case .maintenance: "maintenance"
+    case .diagnostics: "diagnostics"
+    case .licenses: "open-source-licenses"
     #if !FOX_STORE
-      case .scheduling: "scheduled-tasks"
       case .snapshots: "snap-shot"
-      case .worktrees: "worktrees"
-      case .maintenance: "maintenance"
-      case .diagnostics: "diagnostics"
-      case .licenses: "open-source-licenses"
     #endif
     }
   }
 
   var sidebarPage: Self {
     switch self {
-    #if !FOX_STORE
-      case .licenses: .about
-      case .diagnostics: .maintenance
-    #endif
-    case .keys: .keyboard
-    case .terminal: .appearance
+    case .licenses: .about
+    case .diagnostics: .maintenance
     default: self
     }
   }
 
-  #if !FOX_STORE
-    var offersWebSettings: Bool {
-      switch self {
-      case .general, .appearance, .chat, .keys, .terminal, .keyboard, .secrets, .snapshots, .projects, .sourceControl,
-        .licenses: false
-      default: true
-      }
-    }
-  #endif
 }
 
 extension Settings {
@@ -100,26 +90,17 @@ extension Settings {
 
   static let sidebarWidth: CGFloat = 240
   #if FOX_STORE
-    static let navGroups = [
-      NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
-      NavGroup(heading: "Agents", pages: [.agents, .threads, .tools, .learning, .permissions]),
-      NavGroup(heading: "Projects & environments", pages: [.projects, .sourceControl, .computers, .access]),
-      NavGroup(pages: [.archived, .about]),
-      NavGroup(advanced: true, pages: [.browser, .secrets, .labs]),
-    ]
+    private static let snapshotPages: [Page] = []
   #else
-    static let navGroups = [
-      NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
-      NavGroup(heading: "Agents", pages: [.agents, .threads, .tools, .learning, .permissions]),
-      NavGroup(
-        heading: "Projects & environments", pages: [.projects, .sourceControl, .computers, .access]),
-      NavGroup(pages: [.archived, .about]),
-      NavGroup(
-        advanced: true,
-        pages: [.browser, .scheduling, .snapshots, .worktrees, .secrets, .maintenance, .labs]),
-    ]
-
+    private static let snapshotPages: [Page] = [.snapshots]
   #endif
+  static let navGroups = [
+    NavGroup(pages: [.general, .appearance, .chat, .keyboard, .voice]),
+    NavGroup(heading: "Agents", pages: [.agents, .threads, .tools, .learning, .localModels, .decisionEngine, .permissions]),
+    NavGroup(heading: "Projects & environments", pages: [.projects, .sourceControl, .computers, .access]),
+    NavGroup(pages: [.archived, .about]),
+    NavGroup(advanced: true, pages: [.browser, .scheduling] + snapshotPages + [.worktrees, .secrets, .maintenance, .labs]),
+  ]
 
   func pageIsAvailable(_ page: Page) -> Bool {
     return Self.pages.contains(page)
@@ -237,47 +218,69 @@ extension Settings {
       .row(.sourceControl, "Follow pull request templates", "advanced commits pull requests"),
       .row(.sourceControl, "Source control writer model", "advanced commit messages branch name"),
     ]
+    let host: [SearchResult] = [
+      .row(.browser, "Agent browser access", "shared browser agents"),
+      .row(.browser, "Use devices", "simulator emulator device panel"),
+      .row(.browser, "Agents can use devices", "simulator emulator"),
+      .row(.threads, "Add project starts in", "base directory folder browse"),
+      .row(.threads, "Clone into host folders", "ghq clone layout"),
+      SearchResult(.threads, "Default model", "agent provider model new chats", row: "Model"),
+      .row(.threads, "Fallback model", "usage limit provider"),
+      SearchResult(.threads, "Default permissions", "approvals access new chats", row: "Permissions"),
+      SearchResult(.threads, "Default workspace", "worktree checkout new chats", row: "Workspace"),
+      .row(.threads, "At a limit", "usage limits resume wait continue"),
+      .row(.threads, "Swarm workers", "agent groups model"),
+      .row(.threads, "Agents working at once", "agent groups limit"),
+      .row(.agents, "Automatically update provider CLIs", "install version"),
+      .row(.agents, "Health check interval", "refresh provider status"),
+      .row(.agents, "Compact idle chats", "cache tokens"),
+      .row(.agents, "Show in Usage", "provider session history limits"),
+      SearchResult(.agents, "Launch settings", "provider command config account folder arguments", row: "Command"),
+      .row(.agents, "Environment variables", "API key base URL"),
+      .row(.agents, "Account", "provider sign in manage"),
+      .row(.agents, "fox-db for every agent", "code index memory"),
+      .row(.agents, "Fox skills", "planning building checking"),
+      .row(.agents, "Saved skills", "save as skill"),
+      .row(.maintenance, "Continue chats after restarts", "updates resume interrupted"),
+      .row(.maintenance, "Keep awake while agents work", "caffeinate sleep prevent stay awake power laptop lid inhibit"),
+      .row(.maintenance, "Keep terminals running when Fox restarts", "restart terminal"),
+      .row(.maintenance, "Provider update checks", "versions updates"),
+      .row(.maintenance, "Background activity", "battery performance"),
+      .row(.maintenance, "Delete old browser artifacts", "cleanup storage"),
+      .row(.maintenance, "Delete old rotated logs", "cleanup storage"),
+      .row(.maintenance, "Agent feedback", "reports"),
+      .row(.permissions, "Computer control", "screen apps access enable"),
+      SearchResult(.permissions, "Computer control for Codex", "own computer use", row: "Codex"),
+      .row(.computers, "Paired computers", "pair link machine workers memory"),
+      .row(.computers, "Shared memory", "notes foxdb projects"),
+      .row(.access, "MCP URL", "another app"),
+      .row(.access, "Preview tunnel", "local servers devices"),
+      .row(.worktrees, "Worktree location", "worktrees folder directory path"),
+      .row(.worktrees, "Start from remote", "origin branch"),
+      .row(.worktrees, "Worktree branch naming", "branch prefix semantic"),
+      .row(.worktrees, "Delete merged worktrees", "cleanup"),
+      .row(.worktrees, "Delete inactive worktrees", "cleanup days"),
+      .row(.voice, "Unload model", "memory idle"),
+      .row(.voice, "Hardware", "gpu cpu acceleration"),
+      .row(.voice, "Shared dictionary", "custom words"),
+      .row(.labs, "Agents by state", "sidebar"),
+      .row(.labs, "Chat groups", "sidebar"),
+      .row(.labs, "Guest links", "share chat"),
+      .row(.labs, "Workflows", "steps"),
+      .row(.about, "Open source licenses", "licences acknowledgements"),
+      .row(.about, "Usage data guide", "telemetry privacy"),
+    ]
     #if FOX_STORE
-      return common
+      return common + host
     #else
-      return common + [
+      return common + host + [
         .row(.browser, "Search engine", "browser address search terms"),
         .row(.browser, "Default browser zoom", "browser percent zoom"),
         .row(.browser, "Default browser appearance", "browser theme dark light"),
-        .row(.snapshots, "Enable snapshots", "screen capture attach window shortcut both shift"),
         .row(.snapshots, "Include app text in snapshots", "captured accessibility text controls"),
-        .row(.threads, "Default agent", "provider model"),
-        .row(.threads, "Add project starts in", "base directory folder browse"),
-        .row(.threads, "Clone into host folders", "ghq clone layout"),
-        .row(.threads, "Default model", "agent provider model"),
-        .row(.threads, "Default permissions", "approvals"),
-        .row(.threads, "Suggest next prompt", "suggestions"),
-        .row(.threads, "Auto-settle merged chats", "pull request merge"),
-        .row(.threads, "Auto-settle inactive chats", "sidebar inactivity automatically"),
-        .row(.threads, "Days of inactivity before auto-settle", "chat timeout activity sidebar"),
-        .row(.threads, "Keep chats with a PR", "pull request inactivity"),
-        .row(.threads, "Response streaming", "paragraph full turn"),
-        .row(.agents, "Automatically update provider CLIs", "install version"),
-        .row(.agents, "Refresh provider status", "provider health"),
-        .row(.agents, "Show in Usage", "provider session history limits"),
-        .row(.agents, "Launch settings", "provider command config account folder arguments"),
-        .row(.agents, "Account", "provider sign in manage"),
-        .row(.agents, "Model", "provider models capability"),
-        .row(.maintenance, "Continue chats after restarts", "updates resume interrupted"),
-        .row(
-          .maintenance, "Keep awake while agents work",
-          "caffeinate sleep prevent stay awake power laptop lid inhibit"),
-        .row(.maintenance, "Keep terminals running when Fox restarts", "restart terminal"),
-        .row(.maintenance, "Check provider versions", "updates"),
         .row(.permissions, "Full Disk Access", "macOS permission protected folders"),
-        .row(.permissions, "Computer control", "screen apps access enable"),
-        SearchResult(.permissions, "Computer control for Codex", "own computer use", row: "Codex"),
-        .row(.tools, "Show servers from", "MCP discovered agent configurations"),
-        .row(.tools, "Shared with the FoxDB on this computer", "index tools foxdb"),
-        .row(.learning, "Recursive learning and self-improvement", "skill rules tests"),
-        .row(.worktrees, "Worktrees folder", "worktree location directory path"),
-        .row(.about, "Open-source licenses", "licences acknowledgements"),
-        .row(.about, "Privacy policy", "telemetry guide"),
+        .row(.about, "Software update", "version download"),
+        .row(.about, "Update channel", "beta stable"),
       ]
     #endif
   }
@@ -300,34 +303,6 @@ extension Settings {
       return terms.allSatisfy { index.localizedStandardContains(String($0)) }
     }
   }
-
-  #if !FOX_STORE
-    func configureFallback() {
-      fallback = nil
-      guard page.offersWebSettings else { return }
-      let open = workspace.s.button("Open this page in Web Settings", "arrow.up.right.square") {
-        [weak self] in
-        guard let self else { return }
-        let saved = webAddress(workspace.p.origin) ?? workspace.owner?.destination?.base
-        if let saved, saved.query == nil, saved.fragment == nil {
-          NSWorkspace.shared.open(saved.appending(path: "settings/" + page.route))
-        }
-      }
-      open.imagePosition = .imageLeading
-      open.isBordered = true
-      open.isEnabled = webAddress(workspace.p.origin) != nil || workspace.owner?.destination != nil
-      open.toolTip = open.isEnabled ? nil : "Connect to your Fox environment first."
-      fallback = open
-      addSubview(open)
-    }
-
-    func layoutFallback(sidebar: CGFloat) -> CGFloat {
-      guard let fallback else { return bounds.height }
-      put(fallback, sidebar + 22, bounds.height - 38, 235, 28)
-      return bounds.height - 40
-    }
-
-  #endif
 
   struct DeviceSetting {
     let key: String

@@ -1,0 +1,647 @@
+import AppKit
+import FoxKit
+
+struct ProviderSummary {
+  let id, driver, name, headline: String
+  let detail, version: String?
+  let installed, enabled, signedIn, ready, canInstall: Bool
+  let docs: URL?
+
+  init(_ value: JSONValue) {
+    id = value["instanceId"]?.string ?? ""
+    driver = value["driver"]?.string ?? id
+    name = value["displayName"]?.string ?? Self.names[driver] ?? driver
+    installed = value["installed"]?.bool == true
+    enabled = value["enabled"]?.bool != false
+    let auth = value["auth"], login = auth?["status"]?.string
+    signedIn = login == "authenticated"
+    let status = value["status"]?.string
+    ready = enabled && installed && status == "ready"
+    canInstall = value["setup"]?["canInstall"]?.bool == true
+    docs = value["setup"]?["documentationUrl"]?.string.flatMap(URL.init)
+    version = (value["installedVersion"]?.string ?? value["version"]?.string).map { $0.hasPrefix("v") ? $0 : "v" + $0 }
+    let message = value["message"]?.string
+    let method = auth?["label"]?.string.map { " · " + $0 } ?? ""
+    if !enabled { (headline, detail) = ("Off", message ?? "Turn this provider on to use it in new chats.") }
+    else if value["availability"]?.string == "unavailable" {
+      (headline, detail) = ("Unavailable", value["unavailableReason"]?.string ?? message ?? "The provider failed its startup checks.")
+    } else if status == "disabled" { (headline, detail) = ("Not checked yet", nil) }
+    else if !installed { (headline, detail) = ("Not installed", message ?? "This provider's command-line tool wasn't found.") }
+    else if login == "unauthenticated" { (headline, detail) = ("Not signed in" + method, message) }
+    else if status == "warning" {
+      (headline, detail) = ("Needs attention", message ?? "The provider is installed, but the server could not fully verify it.")
+    } else if status == "error" {
+      (headline, detail) = ("Unavailable", message ?? "The provider failed its startup checks.")
+    } else if signedIn { (headline, detail) = ("Signed in" + method, message) }
+    else { (headline, detail) = ("Available", message) }
+  }
+
+  static let names = [
+    "codex": "Codex", "claudeAgent": "Claude", "grok": "Grok Build", "antigravity": "Antigravity", "opencode": "OpenCode",
+    "cursor": "Cursor", "githubCopilot": "GitHub Copilot", "kiro": "Kiro", "pi": "Pi", "muse": "Muse",
+  ]
+}
+
+extension Settings {
+  private struct LaunchField {
+    let key, title, detail: String
+  }
+
+  private func launchFields(_ provider: ProviderSummary) -> [LaunchField] {
+    let command = LaunchField(key: "binaryPath", title: "Command", detail: "Program to run, as a name or a full path.")
+    let arguments = LaunchField(key: "launchArgs", title: "Launch arguments",
+      detail: provider.driver == "codex" ? "Extra arguments for codex app-server." : "Extra arguments for the command.")
+    let folder = LaunchField(key: "homePath", title: "Config folder",
+      detail: "Where \(provider.name) keeps its settings, sign-in and sessions."
+        + (provider.driver == "codex" ? " Sets CODEX_HOME." : ""))
+    switch provider.driver {
+    case "codex": return [command, folder,
+      LaunchField(key: "shadowHomePath", title: "Account folder", detail: "Separate sign-in for a second account."), arguments]
+    case "claudeAgent": return [command, folder, arguments]
+    case "pi": return [command, arguments]
+    case "opencode", "muse": return [command]
+    default: return []
+    }
+  }
+
+  private func usageDetail(_ driver: String) -> String? {
+    switch driver {
+    case "claudeAgent", "grok", "antigravity": "Counts its session history, and uses its sign-in to check limits."
+    case "opencode": "Counts its usage history, and uses its Go key to check limits."
+    case "cursor": "Gets your usage and limits from Grok Build."
+    case "codex", "pi", "muse", "githubCopilot": "Counts its session history on your Usage page."
+    default: nil
+    }
+  }
+
+  private func change(
+    _ host: HostPage, _ id: String, driver: String, operation: String = "upsert",
+    _ update: @escaping @Sendable (inout [String: JSONValue]) -> Void
+  ) {
+    guard let server = host.target?.host else { return }
+    hostMutation(host.rows) {
+      let settings = try await server.projectSettingsRequest("server.getSettings", [:])
+      var instance = settings["providerInstances"]?[id]?.fields ?? ["driver": .string(driver)]
+      update(&instance)
+      _ = try await server.projectSettingsRequest("server.updateSettings", ["patch": .object([:]),
+        "providerInstanceMutation": .object(["operation": .string(operation), "instanceId": .string(id),
+          "instance": .object(instance)])])
+    }
+  }
+
+  func providersPage(_ host: HostPage) {
+    let rows = host.rows
+    let editable = host.can("providers:manage")
+    let raw = host.config["providers"]?.elements ?? []
+    let providers = raw.map(ProviderSummary.init)
+    let selected = providers.first { $0.id == hostState.provider } ?? providers.first
+    let checked = raw.compactMap { settingsDate($0["checkedAt"]?.string) }.max()
+      .flatMap { settingsRelativeDate($0.ISO8601Format()) }
+    let bar = SettingsActions([
+      host.button("Refresh", for: "provider status", enabled: host.target?.host != nil) {
+        host.call("server.refreshProviders")
+      },
+      host.button("Add provider", for: "this environment", enabled: editable && !providers.isEmpty) { [weak self] in
+        self?.addProvider(host, drivers: providers)
+      },
+    ])
+    rows.section("Providers", subtitle: checked.map { "Checked " + $0 }, headerAction: bar)
+    if providers.isEmpty {
+      rows.item(host.waiting ? "Reading providers…" : "No providers reported")
+    } else {
+      let tabs = ProviderTabs(workspace.s, providers: providers, selected: selected?.id) { [weak self] id in
+        self?.hostState.provider = id
+        self?.redrawHostPage()
+      }
+      rows.block(tabs, target: "Providers")
+    }
+    if let provider = selected, let value = raw.first(where: { $0["instanceId"]?.string == provider.id }) {
+      providerDetail(host, provider, value, editable: editable)
+    }
+    serviceRows(host, Self.usageSources, editable: editable)
+    serviceRows(host, Self.textGenerators, editable: editable)
+    let scope = host.scope
+    rows.section("")
+    host.fold("Advanced", targets: ["Automatically update provider CLIs", "Compact idle chats", "Health check interval"]) {
+      let updates = host.settings["autoUpdateProviders"]?.bool == true
+      host.toggle("Automatically update provider CLIs",
+        "Install newer provider CLIs when no agent is working. Pinned or manually installed CLIs are left alone.",
+        on: updates, enabled: editable) { host.patch(["autoUpdateProviders": .bool($0)]) }
+      let activity = host.settings["backgroundActivity"]?.fields ?? [:]
+      let override = activity["overrides"]?["providerHealthRefreshInterval"]?.number
+      let profile = activity["profile"]?.string == "custom" ? activity["baseProfile"]?.string : activity["profile"]?.string
+      let usual: Double = switch profile { case "performance": 60_000; case "battery-saver": 900_000; default: 300_000 }
+      rows.item("Health check interval",
+        "Refresh provider status, versions, and models in the background, in seconds. Set to 0 to disable.",
+        controls: [host.number("Health check interval in seconds", value: Int((override ?? usual) / 1000), range: 0...86_400,
+          enabled: scope.reason("backgroundActivity") == nil) { seconds in
+          var overrides = activity["overrides"]?.fields ?? [:]
+          overrides["providerHealthRefreshInterval"] = .number(Double(seconds) * 1000)
+          host.patch(["backgroundActivity": .object(["schemaVersion": .number(1), "profile": .string("custom"),
+            "baseProfile": .string(profile ?? "balanced"), "overrides": .object(overrides)])])
+        }])
+      scope.choice("idleCompaction", "Compact idle chats",
+        "When to compact an idle Claude chat over 200,000 tokens.",
+        choices: [("When you return", .string("onReturn")),
+          ("Before the cache expires (beta)", .string("beforeCacheExpires")), ("Never", .string("off"))],
+        default: .string("onReturn"), width: 240)
+    }
+    foxAgentRows(host)
+  }
+
+  private func providerDetail(_ host: HostPage, _ provider: ProviderSummary, _ value: JSONValue, editable: Bool) {
+    let rows = host.rows
+    let instance = host.settings["providerInstances"]?[provider.id]?.fields ?? [:]
+    let config = instance["config"]?.fields ?? [:]
+    let (id, driver) = (provider.id, provider.driver)
+    rows.section(provider.name)
+    rows.item(provider.headline, [provider.version, provider.detail].compactMap { $0 }.joined(separator: " · "),
+      image: workspace.s.providerIcon(driver: driver, name: provider.name),
+      controls: [SettingsSwitch("Enable " + provider.name, on: provider.enabled, enabled: editable) { [weak self] on in
+        self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
+      }])
+    var next: [NSView] = []
+    if let docs = provider.docs {
+      next.append(host.button("Open guide", for: provider.name) { NSWorkspace.shared.open(docs) })
+    }
+    #if !FOX_STORE
+      if let agent = value.decode(SetupAgent.self), let server = host.target?.server as? RemoteServer {
+        let row = SetupRow(agent)
+        next.append(host.button(provider.installed ? row.actionTitle : "Set up", for: provider.name, enabled: editable) { [weak self] in
+          self?.manageSetup(row, server: server)
+        })
+      }
+    #endif
+    if provider.enabled {
+      if !provider.installed, provider.canInstall, next.count < 2 {
+        next.append(host.button("Install", for: provider.name, enabled: editable) {
+          host.call("provider.install.start", ["instanceId": .string(id)])
+        })
+      }
+      rows.item(provider.installed ? "Account" : "Set up " + provider.name,
+        !provider.installed ? "Install the command on this computer, then sign in."
+          : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key.",
+        controls: next)
+    }
+    if value["versionAdvisory"]?["canUpdate"]?.bool == true {
+      let latest = value["versionAdvisory"]?["latestVersion"]?.string
+      rows.item("Update available", latest ?? "", controls: [host.button("Update", for: provider.name, enabled: editable) {
+        host.call("server.updateProvider", ["provider": .string(driver), "instanceId": .string(id)]
+          .merging(latest.map { ["targetVersion": .string($0)] } ?? [:]) { $1 })
+      }])
+    }
+    if let detail = usageDetail(driver) {
+      host.toggle("Show in Usage", detail, on: instance["usageAccess"]?.string == "allowed", enabled: editable) { [weak self] on in
+        self?.change(host, id, driver: driver) { $0["usageAccess"] = .string(on ? "allowed" : "denied") }
+      }
+    }
+    let fields = launchFields(provider)
+    rows.section("Launch settings")
+    for field in fields {
+      rows.item(field.title, field.detail, controls: [
+        host.field(field.title, value: config[field.key]?.string ?? "", placeholder: "Default", enabled: editable) { [weak self] text in
+          self?.change(host, id, driver: driver) { instance in
+            var config = instance["config"]?.fields ?? [:]
+            config[field.key] = text.isEmpty ? nil : .string(text)
+            instance["config"] = .object(config)
+          }
+        },
+      ])
+    }
+    let variables = instance["environment"]?.elements ?? []
+    rows.item("Environment variables",
+      "Set each time this provider starts, for example an API key or a base URL.",
+      controls: [host.button("Add variable", for: provider.name, enabled: editable) { [weak self] in
+        self?.addVariable(host, provider)
+      }])
+    for variable in variables {
+      let name = variable["name"]?.string ?? ""
+      let hidden = variable["sensitive"]?.bool == true || variable["secret"] != nil
+      rows.item(name, hidden ? "Hidden" : variable["value"]?.string ?? "", controls: [
+        host.button("Remove", for: name, enabled: editable, destructive: true) { [weak self] in
+          self?.change(host, id, driver: driver) { instance in
+            instance["environment"] = .array((instance["environment"]?.elements ?? []).filter { $0["name"]?.string != name })
+          }
+        },
+      ])
+    }
+    rows.section("Appearance")
+    rows.item("Display name", "Shown in the model picker and in chats.", controls: [
+      host.field("Display name", value: instance["displayName"]?.string ?? "",
+        placeholder: ProviderSummary.names[driver] ?? "Provider name", enabled: editable) { [weak self] text in
+        self?.change(host, id, driver: driver) { $0["displayName"] = text.isEmpty ? nil : .string(text) }
+      },
+    ])
+    modelRows(host, provider, value, editable: editable)
+    if !instance.isEmpty {
+      let own = id == driver
+      let label = own ? "Reset provider" : "Remove provider"
+      rows.section("")
+      rows.item(label, own ? "Go back to the settings this provider starts with." : "Chats keep their history.", controls: [
+        host.button(own ? "Reset" : "Remove", for: provider.name, enabled: editable, destructive: true) {
+          host.confirm(label + "?", provider.name, own ? "Reset" : "Remove") {
+            host.call("server.updateSettings", ["patch": .object([:]),
+              "providerInstanceMutation": .object(["operation": .string("remove"), "instanceId": .string(id)])])
+          }
+        },
+      ])
+    }
+  }
+
+  private func modelRows(_ host: HostPage, _ provider: ProviderSummary, _ value: JSONValue, editable: Bool) {
+    let rows = host.rows
+    let models = value["models"]?.elements ?? []
+    let preferences = host.settings["providerModelPreferences"]?[provider.id]?.fields ?? [:]
+    let hidden = preferences["hiddenModels"]?.elements.compactMap(\.string) ?? []
+    rows.section("Models")
+    if models.isEmpty { rows.item("No models yet. They appear here once this provider is set up.") }
+    let shown = hostState.open.contains("models|" + provider.id) ? models : Array(models.prefix(8))
+    for model in shown {
+      let slug = model["slug"]?.string ?? "", name = model["name"]?.string ?? slug
+      host.toggle(name, name == slug ? "" : slug, on: !hidden.contains(slug), enabled: editable) { on in
+        var next = preferences
+        next["hiddenModels"] = .array((hidden.filter { $0 != slug } + (on ? [] : [slug])).map(JSONValue.string))
+        if next["modelOrder"] == nil { next["modelOrder"] = .array([]) }
+        host.patch(["providerModelPreferences": .object([provider.id: .object(next)])])
+      }
+    }
+    let config = host.settings["providerInstances"]?[provider.id]?["config"]?.fields ?? [:]
+    let custom = config["customModels"]?.elements ?? []
+    func save(_ models: [JSONValue]) {
+      change(host, provider.id, driver: provider.driver) { instance in
+        var config = instance["config"]?.fields ?? [:]
+        config["customModels"] = .array(models)
+        instance["config"] = .object(config)
+      }
+    }
+    for model in custom {
+      let slug = model.string ?? model["slug"]?.string ?? ""
+      rows.item(slug, "Custom model", controls: [
+        host.button("Remove", for: slug, enabled: editable, destructive: true) { save(custom.filter { $0 != model }) },
+      ])
+    }
+    if ["codex", "claudeAgent", "opencode"].contains(provider.driver) {
+      let field = host.field("Add custom model", value: "", placeholder: "Model ID", enabled: editable) { slug in
+        save(custom + [.string(slug)])
+      }
+      field.accepts = { slug in
+        !slug.isEmpty && !models.contains { $0["slug"]?.string == slug } && !custom.contains { ($0.string ?? $0["slug"]?.string) == slug }
+      }
+      rows.item("Add custom model", "The ID that the provider uses for the model.", controls: [field])
+    }
+    #if !FOX_STORE
+      modelOptions(host, provider)
+    #endif
+    if shown.count < models.count {
+      rows.item("Showing \(shown.count) of \(models.count)", controls: [host.button("Show all", for: "models") { [weak self] in
+        self?.hostState.open.insert("models|" + provider.id)
+        self?.redrawHostPage()
+      }])
+    }
+  }
+
+  #if !FOX_STORE
+    private func modelOptions(_ host: HostPage, _ provider: ProviderSummary) {
+      guard let agent = workspace.providers.first(where: { $0.instanceId == provider.id }) else { return }
+      let models = agent.models.filter { !$0.options.isEmpty }
+      let wanted = hostState.optionModel ?? workspace.p.agentModels?[agent.instanceId]
+      guard let model = models.first(where: { $0.slug == wanted }) ?? models.first else { return }
+      host.fold("Model options") {
+        host.rows.item("Model", "Options that new chats with this model start with.", controls: [
+          host.choice("Model to configure", models.map { ($0.name, $0.slug) }, selected: model.slug, width: 224) { [weak self] in
+            self?.hostState.optionModel = $0
+            self?.redrawHostPage()
+          },
+        ])
+        let saved = workspace.p.settingOptions(agent: agent.instanceId, model: model.slug) ?? []
+        for option in model.options {
+          let values: [(String, ModelValue)] = option.type == "boolean" ? [("On", .toggle(true)), ("Off", .toggle(false))]
+            : (option.options ?? []).map { ($0.label, .choice($0.id)) }
+          guard !values.isEmpty else { continue }
+          let current = saved.first { $0.id == option.id }?.value
+          host.rows.item(option.label, controls: [
+            host.choice(option.label, [("Default", "")] + values.enumerated().map { ($0.element.0, String($0.offset)) },
+              selected: current.flatMap { value in values.firstIndex { $0.1 == value } }.map(String.init) ?? "") { [weak self] choice in
+              self?.change { preferences in
+                var next = saved.filter { $0.id != option.id }
+                if let index = Int(choice) { next.append(ModelSetting(option.id, values[index].1)) }
+                var agents = preferences.agentOptions ?? [:]
+                agents[agent.instanceId, default: [:]][model.slug] = next.isEmpty ? nil : next
+                preferences.agentOptions = agents
+              }
+            },
+          ])
+        }
+      }
+    }
+  #endif
+
+  struct Service {
+    let key, secret, title, detail, empty, add, removal: String
+    let kinds: [(title: String, kind: String, url: String)]
+  }
+
+  static let usageSources = Service(key: "usageLimitSources", secret: "managementKey", title: "Usage sources",
+    detail: "Other places to read subscription limits from. They show in Usage → Limits.", empty: "No usage sources yet",
+    add: "Add source", removal: "Its limits no longer show in Usage. Its stored key is deleted.",
+    kinds: [("CLIProxyAPI hub", "cliproxy", ""), ("HTTP quota source", "http", "")])
+  static let textGenerators = Service(key: "textGenerators", secret: "apiKey", title: "Text generators",
+    detail: "Model APIs that write chat titles, commit messages, and other short text without starting a coding agent.",
+    empty: "No text generators yet", add: "Add generator", removal: "Its stored key is deleted.",
+    kinds: [("OpenAI", "openaiCompatible", "https://api.openai.com/v1"), ("OpenRouter", "openaiCompatible", "https://openrouter.ai/api/v1"),
+      ("Anthropic", "anthropic", "https://api.anthropic.com/v1"), ("Ollama", "openaiCompatible", "http://localhost:11434/v1"),
+      ("LM Studio", "openaiCompatible", "http://localhost:1234/v1"), ("On this computer", "local", ""),
+      ("Custom (OpenAI-compatible)", "openaiCompatible", "")])
+
+  static func serviceProblem(kind: String, address: String, secret: String, keepsKey: Bool, taken: Bool) -> String? {
+    if kind == "local" { return nil }
+    guard let parts = URLComponents(string: address), ["http", "https"].contains(parts.scheme?.lowercased()),
+      parts.host?.isEmpty == false, parts.user == nil, parts.password == nil
+    else { return "Enter an http:// or https:// URL without a user name or password." }
+    if taken { return "Another entry already uses this URL." }
+    return kind == "cliproxy" && secret.isEmpty && !keepsKey ? "Enter the management key." : nil
+  }
+
+  private func serviceRows(_ host: HostPage, _ service: Service, editable: Bool) {
+    let entries = host.settings[service.key]?.fields ?? [:]
+    host.rows.section(service.title, subtitle: service.detail,
+      headerAction: host.button(service.add, for: service.title, enabled: editable && !host.settings.isEmpty) { [weak self] in
+        self?.editService(host, service, id: nil, entry: nil)
+      })
+    if entries.isEmpty { host.rows.item(service.empty) }
+    for (id, entry) in entries.sorted(by: { $0.key < $1.key }) {
+      let url = entry["url"]?.string ?? entry["baseUrl"]?.string ?? "", kind = entry["kind"]?.string ?? ""
+      let known = service.kinds.first { $0.kind == kind && ($0.url == url || service.key == "usageLimitSources") }
+      let name = entry["label"]?.string ?? (service.key == "textGenerators" ? known?.title : nil) ?? URL(string: url)?.host ?? id
+      host.rows.item(name, [service.key == "usageLimitSources" ? known?.title : nil, url].compactMap { $0 }
+        .filter { !$0.isEmpty }.joined(separator: " · "), controls: [
+        host.button("Remove", for: name, enabled: editable, destructive: true) {
+          host.confirm("Remove \(name)?", service.removal, "Remove") { host.patch([service.key: .object([id: .null])]) }
+        },
+        host.button("Edit", for: name, enabled: editable) { [weak self] in self?.editService(host, service, id: id, entry: entry) },
+        SettingsSwitch("Enable " + name, on: entry["enabled"]?.bool != false, enabled: editable) { on in
+          var next = entry.fields
+          next["enabled"] = .bool(on)
+          host.patch([service.key: .object([id: service.key == "textGenerators" ? .object(["update": .object(next)]) : .object(next)])])
+        },
+      ])
+    }
+  }
+
+  private func editService(_ host: HostPage, _ service: Service, id: String?, entry: JSONValue?) {
+    guard let window else { return }
+    let field = service.key == "textGenerators" ? "baseUrl" : "url"
+    let old = entry?[field]?.string ?? ""
+    let form = SettingsForm(workspace.s, title: entry == nil ? service.add : "Edit " + (entry?["label"]?.string ?? service.title.lowercased()),
+      language: workspace.p.language)
+    var picker: Choice?
+    let address: NSTextField
+    if entry == nil {
+      weak var target: NSTextField?
+      let choice = Choice("Service", service.kinds.map(\.title), service.kinds[0].title) { title in
+        target?.stringValue = service.kinds.first { $0.title == title }?.url ?? ""
+      }
+      form.add("Service", choice, height: 28)
+      picker = choice
+      address = form.field("Address", value: service.kinds[0].url)
+      target = address
+    } else { address = form.field("Address", value: old) }
+    let secret = form.field("Key", secure: true)
+    let label = form.field("Name (optional)", value: entry?["label"]?.string ?? "")
+    form.note(entry == nil ? "The key is stored on the environment." : "Leave the key empty to keep the saved one. A new address needs its key again.")
+    form.present(on: window) {
+      let kind = entry?["kind"]?.string ?? service.kinds[max(0, picker?.indexOfSelectedItem ?? 0)].kind
+      let url = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      let key = secret.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      let entries = host.settings[service.key]?.fields ?? [:]
+      let keeps = entry != nil && url == old
+      let taken = service.key == "usageLimitSources"
+        && entries.contains { $0.key != id && $0.value["url"]?.string == url && $0.value["kind"]?.string == kind }
+      if let problem = Self.serviceProblem(kind: kind, address: url, secret: key, keepsKey: keeps, taken: taken) { return problem }
+      var next = entry?.fields ?? ["enabled": .bool(true)]
+      next["kind"] = .string(kind)
+      next[field] = .string(kind == "local" ? "" : url)
+      if kind == "local" { next[service.secret] = .string("") }
+      else if !key.isEmpty || !keeps { next[service.secret] = .string(key) }
+      let name = label.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      next["label"] = name.isEmpty ? nil : .string(name)
+      let value = JSONValue.object(next)
+      let place = id ?? (service.key == "textGenerators" ? "text-" : kind + "-") + UUID().uuidString.prefix(8).lowercased()
+      host.patch([service.key: .object([place: entry != nil && service.key == "textGenerators" ? .object(["update": value]) : value])])
+      return nil
+    }
+  }
+
+  private func foxAgentRows(_ host: HostPage) {
+    let rows = host.rows
+    let editable = host.can()
+    rows.section("Fox in your agents")
+    for (key, title, detail) in [
+      ("foxdbForAgents", "fox-db for every agent", "The code index and shared notes, in each new session."),
+      ("claudeFoxDevEnabled", "Fox skills", "Ways of working for planning, building and checking."),
+      ("nativeTerminalFoxTools", "Fox tools in native tabs", "Agents that you start in a terminal tab get them too."),
+    ] {
+      host.toggle(title, detail, on: host.settings[key]?.bool ?? true, enabled: editable && !host.settings.isEmpty) {
+        host.patch([key: .bool($0)])
+      }
+    }
+    let answer = host.answer("fox.agents")
+    let providers = (host.config["providers"]?.elements ?? []).map(ProviderSummary.init)
+    let foxdb = ["fox": "FoxDB on", "hints": "FoxDB context only", "settings": "FoxDB from Fox settings", "own": "Own FoxDB",
+      "off": "FoxDB off", "missing": "FoxDB missing", "broken": "FoxDB unavailable", "away": "FoxDB folder missing",
+      "external": "Own OpenCode server"]
+    let skills = ["fox": "Fox skills on", "own": "Own Fox skills", "off": "Fox skills off", "other-pack": "Fox skills off",
+      "unsupported": "Fox skills unavailable"]
+    if answer == nil, host.failure("fox.agents") != nil { host.unavailable("Could not check agents.") }
+    let order = host.settings["foxSkillsByAgent"]?.fields ?? [:]
+    let canChoose = editable && host.settings["claudeFoxDevEnabled"]?.bool != false
+    func choose(_ id: String, _ value: JSONValue) {
+      var next = order
+      next[id] = value
+      host.patch(["foxSkillsByAgent": .object(next)])
+    }
+    for agent in answer?.elements ?? answer?["agents"]?.elements ?? [] {
+      let id = agent["instanceId"]?.string ?? ""
+      let name = providers.first { $0.id == id }?.name ?? ProviderSummary.names[id] ?? id
+      let state = agent["skills"]?.string ?? ""
+      let text = [foxdb[agent["foxdb"]?.string ?? ""], skills[state]].compactMap { $0 }.joined(separator: " · ")
+      var controls: [NSView] = []
+      if let pack = agent["skillPack"]?.string, ["fox", "off", "other-pack"].contains(state) {
+        controls.append(host.choice("Fox skills for \(name)",
+          [("Fox first", "fox-first"), ("Only \(pack)", "only-pack"), ("Both, no order", "both")],
+          selected: agent["skillOrder"]?.string ?? (state == "other-pack" ? "only-pack" : nil), enabled: canChoose) {
+          choose(id, .string($0))
+        })
+      } else if ["fox", "off"].contains(state) {
+        controls.append(SettingsSwitch("Fox skills for \(name)", on: state == "fox", enabled: canChoose) { choose(id, .bool($0)) })
+      }
+      rows.item(name, text, controls: controls)
+    }
+    if let saved = host.answer("savedSkills.list")?.elements {
+      rows.item("Saved skills", "Ways of working you saved from a chat with Save as skill.")
+      let operates = host.can("orchestration:operate")
+      for skill in saved {
+        let name = skill["name"]?.string ?? ""
+        let project = skill["projectId"]?.string
+        let place = project.map { id in host.target?.shell.projects.first { $0.id == id }?.name ?? "A removed project" }
+          ?? "All projects"
+        rows.item(name, skill["description"]?.string ?? "", details: [place], controls: [
+          host.button("Remove", for: name, enabled: operates, destructive: true) {
+            host.confirm("Remove the skill \(name)?", "It goes to the trash of the computer that runs Fox.", "Remove") {
+              host.call("savedSkills.remove", ["projectId": skill["projectId"] ?? .null, "name": .string(name)])
+            }
+          },
+          host.button("Edit", for: name, enabled: operates) { [weak self] in self?.editSkill(host, skill) },
+        ])
+      }
+    }
+    rows.item("Learning", controls: [host.button("Open", for: "Learning") { [weak self] in self?.select(.learning) }])
+  }
+
+  private func editSkill(_ host: HostPage, _ skill: JSONValue) {
+    guard let window else { return }
+    let form = SettingsForm(workspace.s, title: "Edit skill", language: workspace.p.language)
+    let detail = form.field("When to use it", value: skill["description"]?.string ?? "")
+    let steps = form.multiline("Instructions", value: skill["instructions"]?.string ?? "")
+    form.present(on: window) {
+      let what = detail.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      let how = steps.string.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard (1...1024).contains(what.count), (1...50_000).contains(how.count) else {
+        return "Enter a description and instructions within the allowed lengths."
+      }
+      let old = ["name", "description", "instructions"].reduce(into: [String: JSONValue]()) { $0[$1] = skill[$1] }
+      host.call("savedSkills.save", ["projectId": skill["projectId"] ?? .null,
+        "skill": .object(["name": skill["name"] ?? .string(""), "description": .string(what), "instructions": .string(how)]),
+        "replaces": .object(old)])
+      return nil
+    }
+  }
+
+  private func addProvider(_ host: HostPage, drivers: [ProviderSummary]) {
+    guard let window else { return }
+    var seen = Set<String>()
+    let kinds = drivers.filter { seen.insert($0.driver).inserted }.map { ($0.driver, ProviderSummary.names[$0.driver] ?? $0.name) }
+    guard let first = kinds.first else { return }
+    let form = SettingsForm(workspace.s, title: "Add provider", verb: "Add", language: workspace.p.language)
+    let choice = Choice("Provider", distinctDisplayNames(kinds.map(\.1)), first.1) { _ in }
+    form.add("Provider", choice, height: 28)
+    let name = form.field("Name")
+    form.present(on: window) { [weak self] in
+      let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard (1...100).contains(title.count) else { return "Enter a name of up to 100 characters." }
+      let id = "provider-" + UUID().uuidString.lowercased()
+      self?.hostState.provider = id
+      self?.change(host, id, driver: kinds[max(0, choice.indexOfSelectedItem)].0, operation: "create") {
+        $0["displayName"] = .string(title)
+      }
+      return nil
+    }
+  }
+
+  private func addVariable(_ host: HostPage, _ provider: ProviderSummary) {
+    guard let window else { return }
+    let form = SettingsForm(workspace.s, title: "Add variable", verb: "Add", language: workspace.p.language)
+    let name = form.field("Name")
+    let value = form.field("Value", secure: true)
+    form.note("Fox keeps the value on the environment and does not show it again.")
+    form.present(on: window) { [weak self] in
+      let key = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard key.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else {
+        return "Use letters, numbers and underscores for the name."
+      }
+      let entry = JSONValue.object(["name": .string(key), "value": .string(value.stringValue), "sensitive": .bool(true)])
+      self?.change(host, provider.id, driver: provider.driver) { instance in
+        instance["environment"] = .array((instance["environment"]?.elements ?? []).filter { $0["name"]?.string != key } + [entry])
+      }
+      return nil
+    }
+  }
+
+  #if !FOX_STORE
+    func manageSetup(_ row: SetupRow, github: GitHubSetup? = nil, server chosen: RemoteServer? = nil) {
+      guard workspace.live, let owner = workspace.owner?.root,
+        let server = chosen ?? workspace.server as? RemoteServer else { return }
+      if let setup = owner.localSetup, server === owner.workspace.server as? RemoteServer {
+        setup.manage(row, github: github)
+      } else {
+        if remoteSetup == nil || remoteSetupServer !== server {
+          remoteSetup = EngineSetup(owner, server: server, local: false)
+          remoteSetupServer = server
+        }
+        remoteSetup?.manage(row, github: github)
+      }
+    }
+  #endif
+}
+
+final class ProviderTabs: Surface {
+  private var buttons: [ActionButton] = []
+
+  init(_ style: Style, providers: [ProviderSummary], selected: String?, choose: @escaping (String) -> Void) {
+    super.init(frame: .zero)
+    for provider in providers {
+      let on = provider.id == selected
+      let button = SettingsTabButton()
+      button.run = { choose(provider.id) }
+      button.target = button
+      button.action = #selector(ActionButton.invoke)
+      button.title = ""
+      button.isBordered = false
+      button.paint(on ? style.sidebarSelected : .clear, 8, on ? style.line : nil)
+      button.setAccessibilityRole(.radioButton)
+      button.setAccessibilityLabel([provider.name, provider.version, provider.headline].compactMap { $0 }.joined(separator: ", "))
+      button.setAccessibilityValue(on ? 1 : 0)
+      button.setAccessibilitySelected(on)
+      let logo = NSImageView(image: style.providerIcon(driver: provider.driver, name: provider.name))
+      logo.imageScaling = .scaleProportionallyDown
+      button.put(logo, 10, 14, 18, 18)
+      button.name = style.label(provider.name, -1, style.text, .medium)
+      button.status = style.label(provider.headline, -2.5, provider.ready || !provider.enabled ? style.muted : style.text.withAlphaComponent(0.85))
+      for label in [button.name, button.status].compactMap({ $0 }) {
+        label.lineBreakMode = .byTruncatingTail
+        button.addSubview(label)
+      }
+      buttons.append(button)
+      addSubview(button)
+    }
+    setAccessibilityElement(true)
+    setAccessibilityRole(.radioGroup)
+    setAccessibilityLabel("Providers")
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  private func columns(_ width: CGFloat) -> Int { max(1, min(4, Int((width - 12) / 150))) }
+
+  func height(for width: CGFloat) -> CGFloat {
+    CGFloat((buttons.count + columns(width) - 1) / columns(width)) * 50 + 12
+  }
+
+  override func layout() {
+    super.layout()
+    let count = columns(bounds.width)
+    let width = floor((bounds.width - 12) / CGFloat(count))
+    for (index, button) in buttons.enumerated() {
+      put(button, 6 + CGFloat(index % count) * width, 6 + CGFloat(index / count) * 50, width - 4, 46)
+    }
+  }
+}
+
+private final class SettingsTabButton: ActionButton {
+  var name, status: NSTextField?
+  override var canBecomeKeyView: Bool { !isHiddenOrHasHiddenAncestor }
+
+  override func layout() {
+    super.layout()
+    if let name { put(name, 36, 5, bounds.width - 42, 19) }
+    if let status { put(status, 36, 23, bounds.width - 42, 17) }
+  }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+}
+
+extension Provider {
+  var settingsName: String {
+    instanceId == "devReplay" && (displayName == nil || displayName == instanceId) ? "Replay" : title
+  }
+}

@@ -1469,8 +1469,8 @@ final class Workspace: Surface {
     let id = ComputerID.join(computer, UUID().uuidString)
     let draft = Draft(p)
     let project = shell.projects.first { $0.id == selected }
-    let defaults = newProjectChatDefaults(project)
-    draft.newChat = NewChatChoices(projectID: selected, permission: lastDraftPermission, worktree: defaults.worktree, group: group)
+    let defaults = newProjectChatDefaults(project, on: computer)
+    draft.newChat = NewChatChoices(projectID: selected, permission: newChatPermission(project), worktree: defaults.worktree, group: group)
     draft.selection = defaults.model ?? facts(for: id).defaultModel(root.p)
     drafts[id] = draft
     owner?.root.workspace.drafts[id] = draft

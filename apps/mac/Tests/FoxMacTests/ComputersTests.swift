@@ -273,6 +273,48 @@ extension ComputersTests {
     #expect(w.focused?.composerRequest.enabled == true && w.focused?.composerRequest.reason == nil)
   }
 
+  @MainActor @Test(.timeLimit(.minutes(1))) func settingsManageEveryComputerAndNewChatsUseItsDefaults() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let app = window.app, w = app.workspace
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("chats of both") { w.shell.chats.count == 6 && laptop.current && w.connected }
+
+    let settings = Settings(w)
+    settings.frame.size = SettingsWindow.initialSize
+    settings.select(.computers)
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    func texts() -> [String] { all(settings).compactMap { ($0 as? NSTextField)?.stringValue } }
+    func button(_ label: String) -> NSButton? {
+      all(settings).compactMap { $0 as? NSButton }.first { $0.accessibilityLabel() == label }
+    }
+    try await eventually("computers page") { texts().contains("Laptop") && button("Disconnect Laptop") != nil }
+    #expect(texts().filter { $0 == "Computers in this window" }.count == 1)
+    #expect(!texts().contains("Paired computers"))
+    #expect(button("Forget Laptop") != nil)
+    let fresh = Settings(w)
+    fresh.select(.projects)
+    #expect(fresh.projectTargets.last?.label == "Laptop")
+    app.renameComputer("computer-b", "Desk")
+    settings.render()
+    #expect(texts().contains("Desk") && button("Disconnect Desk") != nil)
+    #expect(settings.windowID("chat-1", on: settings.projectTargets.first { $0.id == "computer-b" })
+      == ComputerID.join("computer-b", "chat-1"))
+    #expect(settings.windowID("chat-1", on: settings.projectTargets.first) == "chat-1")
+    try #require(button("Disconnect Desk")).performClick(nil)
+    settings.render()
+    #expect(laptop.paused && button("Connect Desk") != nil && button("Disconnect Desk") == nil)
+
+    w.projectDefaults = ["defaultRuntimeMode": .string("full-access"), "defaultThreadEnvMode": .string("local")]
+    laptop.facts.projectDefaults = ["defaultRuntimeMode": .string("approval-required"), "defaultThreadEnvMode": .string("worktree")]
+    let far = try #require(w.shell.projects.first { ComputerID.computer($0.id) == "computer-b" })
+    let near = try #require(w.shell.projects.first { ComputerID.computer($0.id) == nil })
+    #expect(w.newChatPermission(far) == "approval-required" && w.newProjectChatDefaults(far).worktree)
+    #expect(w.newChatPermission(near) == "full-access" && !w.newProjectChatDefaults(near).worktree)
+  }
+
   @Test func marksStayDifferent() {
     #expect(SidebarComputerMark.letters(["Studio", "Laptop"]) == ["S", "L"])
     #expect(SidebarComputerMark.letters(["Studio", "Server", "Laptop"]) == ["ST", "SE", "L"])

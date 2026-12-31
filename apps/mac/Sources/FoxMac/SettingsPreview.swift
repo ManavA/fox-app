@@ -32,40 +32,4 @@
       }
     }
   }
-
-  final class SettingsPreview: Surface {
-    private let card = Surface(), terminal = Surface()
-    private let agent: NSTextField, code: NSTextField
-    private let prompt: NSTextField, output: NSTextField
-
-    init(style: Style, colors: TerminalColors) {
-      let theme = colors.theme(style)
-      let text = NSColor(rgb: Int(theme.foreground))
-      agent = style.label("The build passed.", -1)
-      code = style.label("swift build", -2, style.keyword)
-      code.font = style.font(-2, mono: true)
-      prompt = style.label("$ swift build ▋", -2, text)
-      prompt.font = style.font(-2, mono: true)
-      output = style.label(
-        "Build complete.", -2, theme.ansi.map { NSColor(rgb: Int($0[2])) } ?? text)
-      output.font = style.font(-2, mono: true)
-      super.init(frame: .zero)
-      card.paint(style.panel)
-      code.paint(style.codeBackground, 3)
-      terminal.paint(NSColor(rgb: Int(theme.background)), 6)
-      setAccessibilityLabel("Appearance and terminal preview")
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func layout() {
-      super.layout()
-      let width = bounds.width
-      put(card, 0, 0, width, bounds.height)
-      card.put(agent, 13, 8, width - 26, 23)
-      card.put(code, 13, 32, width - 26, 19)
-      card.put(terminal, 10, 59, width - 20, 65)
-      terminal.put(prompt, 10, 7, width - 40, 20)
-      terminal.put(output, 10, 29, width - 40, 20)
-    }
-  }
 #endif

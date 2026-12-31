@@ -8,16 +8,14 @@ import Testing
 @MainActor
 struct SettingsPaletteParityTests {
   @Test func settingsSidebarUsesShippedOrder() {
-    #if FOX_STORE
-      let accessPage = "Session access"
-    #else
-      let accessPage = "Computer control"
-    #endif
     #expect(Settings.mainPages.map(\.rawValue) == [
       "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
-      "Providers", "Agent defaults", "Tools", "Learning", accessPage,
+      "Providers", "Agent defaults", "Tools", "Learning", "Local models", "Decision engine", "Computer control",
       "Projects", "Source control & issues", "Environments", "Sharing & access",
       "Archived chats", "About",
+    ])
+    #expect(Settings.advancedPages.filter { $0.route != "snap-shot" }.map(\.rawValue) == [
+      "Browser & devices", "Scheduled tasks", "Worktrees", "Secrets", "Maintenance", "Labs",
     ])
   }
 

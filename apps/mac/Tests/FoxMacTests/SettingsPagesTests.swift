@@ -1,0 +1,223 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+@Suite(.serialized)
+@MainActor
+struct SettingsPagesTests {
+  private func value(_ json: String) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) }
+
+  @Test func providerStatusGivesAReasonAndANextStep() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.agents)
+    fixture.settings.hostState.provider = "claude"
+    fixture.settings.redrawHostPage()
+    #expect(fixture.texts.contains("Unavailable"))
+    #expect(fixture.texts.contains { $0.contains("exit code 1") })
+    fixture.settings.hostState.provider = "opencode"
+    fixture.settings.redrawHostPage()
+    #expect(fixture.texts.contains { $0.contains("command-line tool wasn't found") })
+    #expect(fixture.views(NSButton.self).contains { ["Install OpenCode", "Set up OpenCode"].contains($0.accessibilityLabel()) })
+    let summary = ProviderSummary(try value(#"{"instanceId":"x","driver":"codex","installed":true,"status":"error"}"#))
+    #expect(summary.headline == "Unavailable")
+    #expect(summary.detail == "The provider failed its startup checks.")
+    #expect(ProviderSummary(try value(#"{"instanceId":"x","installed":true,"status":"ready","auth":{"status":"unauthenticated"}}"#)).headline == "Not signed in")
+  }
+
+  @Test func providerChangesReadTheStoredInstanceFirst() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.agents)
+    try fixture.press("Enable Codex")
+    await fixture.settings.hostState.write?.value
+    let sent = try #require(await fixture.host.requests("server.updateSettings").last?["providerInstanceMutation"])
+    #expect(sent["instanceId"]?.string == "codex")
+    #expect(sent["instance"]?["enabled"] == .bool(false))
+    #expect(sent["instance"]?["config"]?["binaryPath"] == .string("codex"))
+    #expect(sent["instance"]?["usageAccess"] == .string("allowed"))
+  }
+
+  @Test func servicesNeedAnAddressAndSendTheirWholeEntry() async throws {
+    func problem(_ kind: String, _ address: String, _ secret: String = "", keeps: Bool = false) -> String? {
+      Settings.serviceProblem(kind: kind, address: address, secret: secret, keepsKey: keeps, taken: false)
+    }
+    #expect(problem("cliproxy", "hub.example") != nil)
+    #expect(problem("cliproxy", "https://sam:word@hub.example", "k") != nil)
+    #expect(problem("cliproxy", "https://hub.example") == "Enter the management key.")
+    #expect(problem("cliproxy", "https://hub.example", keeps: true) == nil)
+    #expect(problem("http", "https://hub.example") == nil)
+    #expect(problem("local", "") == nil)
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.agents)
+    try fixture.press("Enable Ollama")
+    await fixture.settings.hostState.write?.value
+    let sent = await fixture.host.requests("server.updateSettings").last?["patch"]?["textGenerators"]?["text-1"]?["update"]
+    #expect(sent?["enabled"] == .bool(false))
+    #expect(sent?["baseUrl"]?.string == "http://localhost:11434/v1")
+  }
+
+  @Test func clientsWithOneNameShowComputerAndLastUse() throws {
+    let now = try #require(settingsDate("2026-12-30T10:00:00Z"))
+    let rows = SettingsClientRow.all([
+      try value(#"{"sessionId":"b","client":{"label":"Chrome","os":"macOS","browser":"Chrome","ipAddress":"192.168.1.20"},"lastConnectedAt":"2026-12-29T10:00:00Z","connected":false}"#),
+      try value(#"{"sessionId":"c","client":{"label":"Chrome","os":"Linux","browser":"Chrome"},"lastConnectedAt":null,"connected":false}"#),
+      try value(#"{"sessionId":"a","client":{"label":"Studio Mac"},"connected":true,"current":true}"#),
+    ], now: now)
+    #expect(rows.map(\.id) == ["a", "b", "c"])
+    #expect(rows[1].detail == "macOS · Chrome · 192.168.1.20 · Last used 1d ago")
+    #expect(rows[2].detail == "Linux · Chrome · Never used")
+    #expect(rows[0].detail == "This device · Now")
+  }
+
+  @Test func thisComputerHasItsNameInPlaceOfAnAddress() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.computers)
+    #expect(fixture.settings.projectTargets.first?.label == "Studio Mac")
+    #expect(!Settings.thisComputer.isEmpty)
+    for page in Settings.pages {
+      await fixture.open(page)
+      #expect(!fixture.texts.contains("127.0.0.1"), "\(page)")
+    }
+  }
+
+  @Test func schedulesReadAndWriteEveryNativeKind() throws {
+    let monday = try value(#"{"type":"fixed_time","timeOfDay":"09:30","weekdays":[1,2,3,4,5]}"#)
+    #expect(ScheduleText.timing(monday) == "Weekdays at 09:30")
+    #expect(ScheduleText.schedule("fixed_time", "09:30", day: ScheduleText.dayIndex(monday)) == monday)
+    #expect(ScheduleText.schedule("interval", "360", day: 0) == .object(["type": .string("interval"), "everyMs": .number(21_600_000)]))
+    #expect(ScheduleText.timing(ScheduleText.examples[2].schedule) == "Every 6 hours")
+    #expect(ScheduleText.schedule("interval", "0", day: 0) == nil)
+    #expect(ScheduleText.schedule("fixed_time", "25:00", day: 0) == nil)
+    #expect(ScheduleText.schedule("once", "2020-01-01 09:00", day: 0) == nil)
+    #expect(ScheduleText.schedule("once", "2099-01-01 09:00", day: 0)?["type"]?.string == "once")
+    #expect(ScheduleText.base([try value(#"{"name":"origin/main"}"#), try value(#"{"name":"trunk","isDefault":true}"#)]) == "trunk")
+    #expect(ScheduleText.base([try value(#"{"name":"origin/master"}"#)]) == "origin/master")
+    #expect(ScheduleText.base([]) == "main")
+  }
+
+  @Test func scheduledTasksRunPauseAndDelete() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.scheduling)
+    #expect(fixture.texts.contains("Nightly dependency check"))
+    try fixture.press("Enable Nightly dependency check")
+    await fixture.settings.hostState.write?.value
+    #expect(await fixture.host.requests("scheduledTasks.setEnabled").last == ["id": .string("nightly"), "enabled": .bool(false)])
+    try fixture.press("Run now Watch flaky tests")
+    await fixture.settings.hostState.write?.value
+    #expect(await fixture.host.requests("scheduledTasks.runNow").last == ["id": .string("flaky")])
+    let empty = try SettingsPagesFixture(changes: ["scheduledTasks.subscribe": .object(["tasks": .array([])])])
+    await empty.open(.scheduling)
+    #expect(empty.texts.contains("No scheduled tasks yet"))
+    #expect(empty.texts.contains("Triage new issues"))
+  }
+
+  @Test func cleanupRulesKeepTheOtherRules() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.worktrees)
+    try fixture.press("Delete merged worktrees")
+    await fixture.settings.hostState.write?.value
+    let patch = try #require(await fixture.host.requests("server.updateSettings").last?["patch"])
+    #expect(patch["storageCleanup"]?["worktreeOnMerge"] == .bool(true))
+  }
+
+  @Test func archivedChatsCanBeSearched() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.archived)
+    #expect(fixture.texts.contains("Compare tile servers"))
+    fixture.settings.hostState.archiveQuery = "region"
+    fixture.settings.redrawHostPage()
+    #expect(!fixture.texts.contains("Compare tile servers"))
+    #expect(fixture.texts.contains("Sort notes by region"))
+  }
+
+  @Test func failedWriteSaysSoAndKeepsThePage() async throws {
+    let fixture = try SettingsPagesFixture()
+    await fixture.open(.maintenance)
+    await fixture.host.failNext("server.updateSettings")
+    try fixture.press("Keep awake while agents work")
+    await fixture.settings.hostState.write?.value
+    #expect(fixture.settings.notice.stringValue == "Not saved. Check the connection and try again.")
+    #expect(try fixture.rows.scrollOffset(for: "Keep awake while agents work") != nil)
+  }
+
+  @Test func offlinePagesSayWhichComputerIsMissing() throws {
+    let fixture = try SettingsPagesFixture()
+    fixture.workspace.connected = false
+    for page: Settings.Page in [.maintenance, .learning, .tools, .localModels, .scheduling] {
+      fixture.settings.select(page)
+      #expect(fixture.texts.contains("Environment disconnected"), "\(page)")
+    }
+  }
+
+  @Test func aPageThatWasSeenIsThereAtOnceAndLateDataMovesNothing() async throws {
+    let fixture = try SettingsPagesFixture()
+    for page in Settings.pages where page != .keyboard { await fixture.open(page) }
+    var slow: [String] = []
+    for page in Settings.pages where fixture.settings.isHostPage || page != .projects {
+      let start = ContinuousClock.now
+      fixture.settings.select(page)
+      fixture.settings.layoutSubtreeIfNeeded()
+      let time = ContinuousClock.now - start
+      if time > .milliseconds(50) { slow.append("\(page) \(time)") }
+      guard fixture.settings.isHostPage else { continue }
+      let before = try fixture.rows.placement
+      await fixture.open(page)
+      #expect(try fixture.rows.placement == before, "\(page)")
+    }
+    print("SETTINGS PAGES OVER 50 MS: \(slow)")
+  }
+
+  #if !FOX_STORE
+    @Test func refusedPermissionHasItsOwnAction() async throws {
+      let fixture = try SettingsPagesFixture()
+      let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
+        model: .init(instanceId: "codex", model: "gpt-5.4"))
+      let app = Application(server: FixtureServer(), live: false)
+      fixture.settings.select(.permissions)
+      let rows = try fixture.rows
+      fixture.settings.permissionRows(fixture.settings.hostPage(rows),
+        answers: ["notifications": "Refused", "microphone": "Granted"], setup: EngineSetup(app, server: remote, local: true))
+      let labels = fixture.views(NSButton.self).compactMap { $0.accessibilityLabel() }
+      #expect(labels.contains("Allow Notifications"))
+      #expect(!labels.contains("Allow Microphone"))
+      #expect(fixture.texts.contains { $0.contains("Refused") })
+    }
+  #endif
+
+  @Test func pairingShowsEachStep() async throws {
+    let fixture = try SettingsPagesFixture()
+    let form = PairingForm(fixture.workspace.s, language: nil) { _, _ in }
+    func texts() -> [String] {
+      func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+      return all(form.dialog.panel.contentView!).compactMap { ($0 as? NSTextField)?.stringValue }
+    }
+    form.render()
+    #expect(texts().contains("Pair a computer"))
+    form.update(try value(#"{"step":"code","code":"ABCDEFGH","addresses":["192.168.1.20"]}"#))
+    #expect(texts().contains("ABCD-EFGH"))
+    form.update(try value(#"{"step":"confirm","other":{"label":"Field laptop"},"digits":"482913","showedCode":true,"asked":"workers"}"#))
+    #expect(texts().contains("482913") && texts().contains("Pair with Field laptop?"))
+    #expect(PairingForm.failure(try value(#"{"step":"failed","reason":"wrong_code","triesLeft":2}"#)) == "The code is wrong. 2 tries left.")
+  }
+
+  @Test func localModelRowOffersOneNextStep() throws {
+    let status = try value(#"{"runner":"stopped","hardware":{"platform":"apple-silicon"},"settings":{"kinds":{}},"trials":[],"models":[]}"#)
+    func row(_ state: String, _ fit: String = #"{"compatible":true}"#) throws -> LocalModelRow {
+      LocalModelRow(status: status, model: try value(
+        #"{"entry":{"id":"small","name":"Small","files":[{"bytes":1000000000}],"license":"apache-2.0"},"fit":\#(fit),"download":{"state":"\#(state)"}}"#))
+    }
+    #expect(try row("not-installed").button?.title == "Download")
+    #expect(try row("downloading").button?.title == "Pause")
+    #expect(try row("installed").button?.title == "Try on this Mac")
+    #expect(try row("not-installed", #"{"compatible":false}"#).button?.enabled == false)
+  }
+
+  @Test func learningGroupsRulesByWhatAPersonCanDo() throws {
+    let page = LearningPage(try value(
+      #"{"mode":"ask","entries":[],"lessons":[{"id":"1","text":"A","project":"trail-map","on":false},{"id":"2","text":"B","project":"trail-map","on":true},{"id":"3","text":"C","project":"trail-map","on":false,"disabled":true}]}"#))
+    #expect(page.shown.map(\.title) == ["Suggested rules", "Rules in use"])
+    #expect(page.shown[0].rows[0].acts.map(\.action) == ["use-lesson", "disable-lesson"])
+    #expect(page.advanced.map(\.title) == ["Removed rules"])
+  }
+}

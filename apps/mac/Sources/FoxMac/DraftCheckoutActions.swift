@@ -287,7 +287,7 @@ extension Conversation {
 
   private func editDraftScript(_ entry: ComposerProjectScript?, project: Project, remote: RemoteServer) {
     guard let window else { return }
-    let form = SettingsForm(title: entry == nil ? "Add project script" : "Edit project script", verb: "Save")
+    let form = SettingsForm(s, title: entry == nil ? "Add project script" : "Edit project script", verb: "Save")
     let name = form.field("Name", value: entry?.name ?? "")
     let command = form.multiline("Command", value: entry?.command ?? "")
     form.present(on: window) { [weak self] in

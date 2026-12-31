@@ -17,6 +17,7 @@ final class SourceControlPageState {
   var trackerDrafts: [String: SourceTrackerDraft] = [:]
   var tokenHosts: [String: String] = [:]
   var inlineSaving = false
+  var saving = false
   var inheritancePopover: NSPopover?
   var advanced = false
   var expanded: Set<String> = []
@@ -78,6 +79,8 @@ extension Settings {
     }
   }
 
+  var settingsTargetSignature: [String] { sourceTargetSignature(projectTargets) }
+
   private func sourceTargetSignature(_ targets: [SourceTarget]) -> [String] {
     targets.flatMap { target in
       [target.id, target.label, target.host == nil ? "offline" : "online"] + target.permissions.sorted()
@@ -86,6 +89,10 @@ extension Settings {
   }
 
   func refreshSourceControlEnvironments() {
+    guard page == .sourceControl else {
+      refreshHostEnvironments()
+      return
+    }
     guard !sourceControl.inlineSaving, sourceControl.targetSignature != sourceTargetSignature(projectTargets),
       let rows = subviews.compactMap({ $0 as? SettingsRows }).first, !rows.isHidden else { return }
     reloadSourceControl(rows.contentView.bounds.minY)
@@ -127,7 +134,16 @@ extension Settings {
       rule: (workspace.p.sidebarProjectGroupingOverrides?[key] ?? workspace.p.sidebarProjectGroupingMode)?.rawValue)
   }
 
-  private func sourceScope(_ rows: SettingsRows, _ targets: [SourceTarget], selected: [SourceTarget]) {
+  func settingsScope(_ rows: SettingsRows, single: Bool) {
+    let targets = projectTargets
+    sourceScope(rows, targets, selected: targets.filter {
+      sourceControl.environment == nil || sourceControl.environment == $0.id
+    }, single: single)
+  }
+
+  private func sourceScope(
+    _ rows: SettingsRows, _ targets: [SourceTarget], selected: [SourceTarget], single: Bool = false
+  ) {
     let state = sourceControl
     let members = selected.flatMap { target in target.shell.projects.map { (target, $0) } }
     let groups = Dictionary(grouping: members) { sourceProjectGroup($0.0, $0.1) }
@@ -152,6 +168,21 @@ extension Settings {
         reloadSourceControl()
       }
     let staleEnvironment = state.environment != nil && !targets.contains { $0.id == state.environment }
+    if single {
+      let current = state.environment.flatMap { id in targets.firstIndex { $0.id == id } }
+        ?? targets.firstIndex { $0.host != nil } ?? 0
+      let choice = ProjectScopeChoice("Environment", options: targets.map {
+        .init(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
+      }, selected: current, style: workspace.s) { [weak self] index in
+        guard let self, targets.indices.contains(index) else { return }
+        state.environment = targets[index].id
+        state.checkout = nil
+        render()
+      }
+      rows.section("", framed: false, gapAfter: 36)
+      rows.block(ProjectScopeBar([("Applying settings on", choice)], style: workspace.s), target: "Settings scope")
+      return
+    }
     let environmentOptions: [ProjectScopeChoice.Option] = [.init(title: "All environments")] + targets.map {
         .init(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
       } + (staleEnvironment ? [.init(title: "Unavailable selection", offline: true)] : [])
@@ -279,23 +310,24 @@ extension Settings {
   }
 
   func sourceMutation(_ rows: SettingsRows, _ run: @escaping () async throws -> Void) {
-    guard !sourceControl.inlineSaving, !rows.isHidden else { return }
+    guard page == .sourceControl else {
+      hostMutation(rows, run)
+      return
+    }
+    guard !sourceControl.inlineSaving, !sourceControl.saving else { return }
+    sourceControl.saving = true
     let generation = hostGeneration
-    let position = rows.contentView.bounds.minY
-    rows.isHidden = true
-    let status = workspace.s.label("Saving…", -1, workspace.s.muted)
-    put(status, Self.sidebarWidth + 46, 74, 220, 25)
     sourceControl.mutation = Task { [weak self, weak rows] in
+      defer { self?.sourceControl.saving = false }
       do {
         try await run()
-        guard let self, hostGeneration == generation else { return }
-        reloadSourceControl(position)
+        guard let self, let rows, hostGeneration == generation else { return }
+        reloadSourceControl(rows.contentView.bounds.minY)
       } catch {
-        guard let self, hostGeneration == generation else { return }
+        guard let self, let rows, hostGeneration == generation else { return }
         // A remote credential error can contain the submitted secret.
-        reloadSourceControl(position, error: "Check the connection and the values you entered, then try again.")
+        reloadSourceControl(rows.contentView.bounds.minY, error: "Check the connection and the values you entered, then try again.")
       }
-      rows?.isHidden = false
     }
   }
 
@@ -368,7 +400,10 @@ struct SourceControlScope {
       return "Managed by \(policy.organization)."
     }
     if destinations.isEmpty { return "Reconnect the selected environment to change this setting." }
-    if destinations.contains(where: { configs[$0.id] == nil }) { return "Settings are unavailable on the selected environment." }
+    if destinations.contains(where: { configs[$0.id] == nil }) {
+      if page.isHostPage, destinations.contains(where: { !page.hostState.loaded.contains($0.id) }) { return "" }
+      return "Settings are unavailable on the selected environment."
+    }
     if let target = destinations.first(where: { !$0.permissions.contains("settings:write") }) {
       return "This connection lacks permission to change settings on \(target.label)."
     }

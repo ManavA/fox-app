@@ -532,7 +532,7 @@ final class Inspector: Surface {
       let write = s.button("Write and commit…") { [weak self] in
         guard let self, let window, !busy, !staged.isEmpty else { return }
         let paths = staged.sorted()
-        let form = SettingsForm(title: "Write and commit to " + branch + "?", verb: "Write and commit")
+        let form = SettingsForm(s, title: "Write and commit to " + branch + "?", verb: "Write and commit")
         form.note("Use the source control writer to write a message and commit the selected files.")
         form.present(on: window) { [weak self] in
           self?.performGit(branch, nil, paths)

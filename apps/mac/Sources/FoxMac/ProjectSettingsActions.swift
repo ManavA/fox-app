@@ -611,7 +611,9 @@ final class ProjectInsetLabel: Surface {
 }
 
 extension Workspace {
-  func newProjectChatDefaults(_ project: Project?) -> (model: FoxModel?, worktree: Bool) {
+  func newProjectChatDefaults(_ project: Project?, on computer: String? = nil) -> (model: FoxModel?, worktree: Bool) {
+    let place = facts(for: project?.id ?? ComputerID.any(computer))
+    let projectDefaults = place.projectDefaults
     let entry = project.map { ProjectSettingsValues.overrides($0.id, in: projectDefaults) } ?? [:]
     let legacy = projectDefaults["projectSettingsFolded"] != .bool(true)
     let inheritedModel = projectDefaults["defaultModelSelection"]
@@ -620,8 +622,8 @@ extension Workspace {
     } : nil) ?? inheritedModel
     let mode = ProjectSettingsValues.workspaceMode(for: project, in: projectDefaults,
       file: project.flatMap { projectFiles[$0.id] })
-    let models = ProjectSettingsValues.models(providers: providers, settings: projectDefaults, project: project?.id)
-    let model = [selected?.decode(FoxModel.self), defaultModel].compactMap { $0 }.first { candidate in
+    let models = ProjectSettingsValues.models(providers: place.providers, settings: projectDefaults, project: project?.id)
+    let model = [selected?.decode(FoxModel.self), place.defaultModel(root.p)].compactMap { $0 }.first { candidate in
       models.contains { $0.provider.instanceId == candidate.instanceId && $0.model.slug == candidate.model }
     } ?? models.first.map { FoxModel(instanceId: $0.provider.instanceId, model: $0.model.slug) }
     return (model, mode == "worktree")
@@ -629,7 +631,8 @@ extension Workspace {
 
   func loadWorkspaceDefault(for draft: Draft, project: Project?) {
     guard let project, facts(for: project.id).connected, facts(for: project.id).permissions.contains("filesystem:read"), !isScratch(project),
-      let host = server as? any ProjectSettingsHost else { return }
+      let host = server(for: project.id) as? any ProjectSettingsHost else { return }
+    let projectDefaults = facts(for: project.id).projectDefaults
     let key = "defaultThreadEnvMode"
     let override = ProjectSettingsValues.overrides(project.id, in: projectDefaults)[key]?.string
     let legacy = projectDefaults["projectSettingsFolded"] != .bool(true) ? project.defaultThreadEnvMode : nil

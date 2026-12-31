@@ -145,7 +145,7 @@ import FoxKit
 
     private func showRecoveredDrafts() {
       if let parent { parent.showRecoveredDrafts(); return }
-      let form = SettingsForm(title: "Recovered drafts", verb: "Done")
+      let form = SettingsForm(workspace.s, title: "Recovered drafts", verb: "Done")
       for (index, draft) in workspace.recoveredDrafts.enumerated() {
         let files = draft.files.map(\.name).joined(separator: ", ")
         let label = files.isEmpty ? "Draft \(index + 1)" : "Draft \(index + 1) (\(files))"
