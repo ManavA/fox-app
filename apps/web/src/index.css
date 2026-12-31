@@ -348,6 +348,7 @@ html[data-theme-id="fox-hacker"] body {
   /* Duty-cycled indicator animations: long holds with stepped ramps, so the
      compositor updates discrete frames instead of every vsync. */
   --animate-status-pulse: status-pulse 2s infinite;
+  --animate-working-turn: working-turn 6s linear infinite;
   --animate-status-ping: status-ping 2s infinite;
   /* Stash pulses hold a highlight for 1.2s; the row then eases back over 200ms, the count snaps.
      The row alternates two identical keyframes so each stash restarts it without a remount. */
@@ -457,6 +458,12 @@ html[data-theme-id="fox-hacker"] body {
     from,
     85.7% {
       color: var(--color-primary);
+    }
+  }
+  /* Turns instead of fading, so the mark keeps its contrast. */
+  @keyframes working-turn {
+    to {
+      rotate: 1turn;
     }
   }
   @keyframes status-pulse {
@@ -881,7 +888,7 @@ html[data-theme-id="fox-hacker"] body {
 
 /* The one sign of work: drawn by the compositor, paused while it is out of view. */
 @utility working-mark {
-  animation: var(--animate-status-pulse);
+  animation: var(--animate-working-turn);
   animation-play-state: var(--visible-animation-state, paused);
   @variant motion-reduce {
     animation: none;

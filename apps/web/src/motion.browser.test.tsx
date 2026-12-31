@@ -62,7 +62,7 @@ const left = (element: Element) =>
 
 it("has the final layout at once and moves from the old place", async () => {
   using _motion = motion();
-  const screen = await render(<Panes side={false} />);
+  await using screen = await render(<Panes side={false} />);
   const main = screen.getByTestId("main").element() as HTMLElement;
   await screen.rerender(<Panes side />);
 
@@ -81,7 +81,7 @@ it("has the final layout at once and moves from the old place", async () => {
 
 it("starts a new change from the present place", async () => {
   using _motion = motion();
-  const screen = await render(<Panes side={false} />);
+  await using screen = await render(<Panes side={false} />);
   const main = screen.getByTestId("main").element() as HTMLElement;
   await screen.rerender(<Panes side />);
   const [first] = glides(main);
@@ -101,7 +101,7 @@ it("starts a new change from the present place", async () => {
 
 it("shows a removed pane while it leaves, without taking input", async () => {
   using _motion = motion();
-  const screen = await render(<Panes side />);
+  await using screen = await render(<Panes side />);
   const side = screen.getByTestId("side").element() as HTMLElement;
   await screen.rerender(<Panes side={false} />);
   expect(side.isConnected).toBe(true);
@@ -111,12 +111,13 @@ it("shows a removed pane while it leaves, without taking input", async () => {
 
 it("shows another page at once", async () => {
   using _motion = motion();
-  const screen = await render(<Panes side={false} />);
+  await using screen = await render(<Panes side={false} />);
   await screen.rerender(<Panes side page="b" />);
   expect(glides(screen.getByTestId("main").element())).toEqual([]);
 });
 
 it.each(["off", "reduced"])("moves nothing when motion is %s", async (kind) => {
+  using _motion = motion();
   if (kind === "off") applyMotionStyle(document.documentElement, "off");
   else {
     const real = window.matchMedia.bind(window);
@@ -125,7 +126,7 @@ it.each(["off", "reduced"])("moves nothing when motion is %s", async (kind) => {
     );
   }
   expect(motionTiming("move").duration).toBe(0);
-  const screen = await render(<Panes side />);
+  await using screen = await render(<Panes side />);
   const side = screen.getByTestId("side").element();
   await screen.rerender(<Panes side={false} />);
   expect(side.isConnected).toBe(false);
@@ -140,13 +141,12 @@ it("slides what lies below a box that grows", async () => {
       <p data-testid="below">Below</p>
     </div>
   );
-  const screen = await render(box(20));
+  await using screen = await render(box(20));
   await seenAt(screen.getByTestId("box").element(), 20);
+  const animate = vi.spyOn(screen.getByTestId("below").element(), "animate");
   await screen.rerender(box(60));
-  const below = screen.getByTestId("below").element();
-  await vi.waitFor(() => expect(glides(below)).toHaveLength(1));
-  const [glide] = glides(below);
-  expect((glide!.effect as KeyframeEffect).getKeyframes()[0]!.transform).toContain("-40px");
+  await vi.waitFor(() => expect(animate).toHaveBeenCalledOnce());
+  expect(JSON.stringify(animate.mock.calls[0]![0])).toContain("-40px");
 });
 
 it("raises the message field from its old height, and not for another chat", async () => {
@@ -161,22 +161,21 @@ it("raises the message field from its old height, and not for another chat", asy
       />
     </div>
   );
-  const screen = await render(field("one", 40));
+  await using screen = await render(field("one", 40));
   const element = screen.getByTestId("field").element();
   await seenAt(element, 40);
+  const animate = vi.spyOn(element, "animate");
   await screen.rerender(field("one", 60));
-  await vi.waitFor(() => expect(glides(element)).toHaveLength(1));
-  const [glide] = glides(element);
-  expect((glide!.effect as KeyframeEffect).getKeyframes()[0]!.transform).toContain("20px");
-  glide!.finish();
+  await vi.waitFor(() => expect(animate).toHaveBeenCalledOnce());
+  expect(JSON.stringify(animate.mock.calls[0]![0])).toContain("20px");
   await screen.rerender(field("two", 90));
   await seenAt(element, 90);
-  expect(glides(element)).toHaveLength(0);
+  expect(animate).toHaveBeenCalledOnce();
 });
 
 it("removes what its neighbours glide over at once", async () => {
   using _motion = motion();
-  const screen = await render(<Panes side entry="appear" />);
+  await using screen = await render(<Panes side entry="appear" />);
   const side = screen.getByTestId("side").element();
   await screen.rerender(<Panes side={false} entry="appear" />);
   expect(side.isConnected).toBe(false);
