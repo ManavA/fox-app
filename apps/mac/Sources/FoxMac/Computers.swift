@@ -269,9 +269,11 @@ extension Workspace {
       let projects = orderedSettingsProjects.filter {
         ComputerID.computer($0.id) == place.id && $0.archivedAt == nil && !isScratch($0)
       }
+      let names = Dictionary(projects.map { ($0.name, 1) }, uniquingKeysWith: +)
       let recent = last[place.id ?? ""]
       let rows = (projects.filter { $0.id == recent } + projects.filter { $0.id != recent }).map { project in
-        Command(name, project.name, icon: "folder", subtitle: project.path, searchTerms: name) {
+        Command(name, project.name, icon: "folder", subtitle: names[project.name, default: 0] > 1 ? project.path : "",
+          searchTerms: name + " " + project.path, image: ProjectMark.image(project, style: s)) {
           choose(target, project)
         }
       }

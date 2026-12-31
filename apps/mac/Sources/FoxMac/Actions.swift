@@ -246,7 +246,34 @@ extension ShellState {
     return [tree[start].0] + tree.dropFirst(start + 1).prefix { $0.1 > 0 }.map { $0.0 }
   }
 }
+protocol GroupStopper: FoxServer {
+  func workGroups() async throws -> WorkGroups
+  func stopWorkGroup(_ group: String) async throws
+}
+extension RemoteServer: GroupStopper {}
+
 extension Workspace {
+  func stopTeam(_ team: [Chat], via server: any FoxServer) async {
+    let active = team.filter { $0.status == .working || $0.needsYou }
+    let ids = Set(team.map { ComputerID.local($0.id) }), here = noticeChat
+    report(active.count == 1 ? NativeStrings.text("Stopping 1 agent…") : said("Stopping %1$@ agents…", String(active.count)), in: here)
+    var failed = [String](), covered = Set<String>()
+    if let server = server as? any GroupStopper {
+      do {
+        for group in try await server.workGroups().swarms
+        where group.stoppedAt == nil && ids.contains(ComputerID.local(group.leadThreadId)) {
+          try await server.stopWorkGroup(group.swarmId)
+          covered.formUnion(group.workers.compactMap(\.threadId).map(ComputerID.local))
+        }
+      } catch { failed.append(team.first?.title ?? "") }
+    }
+    for chat in active where !covered.contains(ComputerID.local(chat.id)) {
+      do { try await server.send(.stop(chat.id)) } catch { failed.append(chat.title) }
+    }
+    report(failed.isEmpty ? said("%1$@ stopped", String(active.count))
+      : said("Could not stop %1$@", Set(failed).sorted().joined(separator: ", ")), in: here)
+  }
+
   func stopGroup(_ id: String) {
     let team = shell.team(id)
     guard here.connected, let window, let lead = team.first else {
@@ -254,25 +281,13 @@ extension Workspace {
       return
     }
     let alert = NSAlert()
-    alert.messageText = "Stop " + lead.title + " and its workers?"
+    alert.messageText = said("Stop “%1$@” and its workers?", lead.title)
     alert.informativeText = team.dropFirst().map(\.title).joined(separator: "\n")
     alert.addButton(withTitle: "Cancel")
     alert.addButton(withTitle: "Stop All")
     alert.beginSheetModal(for: window) { [weak self] result in
       guard let self, result == .alertSecondButtonReturn, here.connected else { return }
-      Task {
-        var failed = [String]()
-        for chat in team where chat.status == .working || chat.needsYou {
-          guard
-            shell.chats.contains(where: { $0.id == chat.id && $0.activeRunID == chat.activeRunID })
-          else {
-            failed.append(chat.title)
-            continue
-          }
-          do { try await server.send(.stop(chat.id)) } catch { failed.append(chat.title) }
-        }
-        if !failed.isEmpty { report("Could not stop " + failed.joined(separator: ", ")) }
-      }
+      Task { await self.stopTeam(team, via: self.server(for: lead.id)) }
     }
   }
 }

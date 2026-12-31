@@ -1,6 +1,16 @@
 import AppKit
 import FoxKit
 
+struct BranchSwitch: Codable, Equatable {
+  var ref, local, folder: String
+}
+
+protocol BranchSwitcher: AnyObject, Sendable {
+  func checkout(_ cwd: String) async throws -> Checkout
+  func switchChangeBranch(_ name: String, in directory: String) async throws
+}
+extension RemoteServer: BranchSwitcher {}
+
 struct NewChatChoices: Codable, Equatable {
   var projectID: String?
   var folder: String? = nil
@@ -8,6 +18,7 @@ struct NewChatChoices: Codable, Equatable {
   var branch: String? = nil
   var worktree = false
   var worktreePath: String?
+  var switchTo: BranchSwitch?
   var startFromOrigin: Bool?
   var repositories: [String]?
   var scratch: Bool?
@@ -22,6 +33,7 @@ struct NewChatChoices: Codable, Equatable {
   var messageID = UUID().uuidString
 
   mutating func pick(_ ref: Branch?) {
+    switchTo = nil
     branch = ref?.current == true ? nil : ref?.name
     worktree = branch != nil
     worktreePath = worktree ? ref?.worktreePath : nil
@@ -50,6 +62,10 @@ struct NewChatChoices: Codable, Equatable {
     "Approve routine actions, ask for the rest.",
     "Run commands and edits without asking.",
   ]
+}
+
+extension Checkout {
+  var hasLocalChanges: Bool { hasWorkingTreeChanges ?? !workingTree.files.isEmpty }
 }
 
 enum DraftBranches {
@@ -146,6 +162,10 @@ extension Workspace {
       guard let self, let chat else { return }
       Task { await self.registerDraftFolder(path, for: chat) }
     }
+    if let place = presenter.places.first(where: { $0.id == ComputerID.computer(chat.id) }), presenter.isThisMac(place) {
+      presenter.chooseMacFolder(done: add)
+      return
+    }
     if let reader = chat.server as? any ServerFolderReader {
       let relativeTo = presenter === self ? chat.draftProject?.path : nil
       presenter.browseServerFolders(reader, register: add, allowCreation: true, relativeTo: relativeTo)
@@ -206,8 +226,10 @@ extension Conversation {
     needsLayout = true
   }
 
+  var offersScratch: Bool { place.scratchRoot != nil || online && server is RemoteServer }
+
   func startWithoutProject() {
-    guard online, place.scratchRoot != nil, !draft.sending, let original = draft.newChat,
+    guard online, offersScratch, !draft.sending, let original = draft.newChat,
       !draft.pendingLaunch else { return }
     let ensureScratch: () async throws -> String
     if let draftLinkPort { ensureScratch = draftLinkPort.scratch }
@@ -242,6 +264,7 @@ extension Conversation {
     draftBranchName = nil
     draftCheckoutIsRepo = nil
     draftRepositories = []
+    draftFolderChanged = false
     draftBranchTask?.cancel()
     draftBranches = .ready([])
     guard let current, let reader = server as? any ProjectReader else { return }
@@ -268,6 +291,7 @@ extension Conversation {
         let found = (try? await repositories) ?? []
         guard let self, !Task.isCancelled, draftBranchPath == current else { return }
         draftCheckoutIsRepo = checkout.isRepo
+        draftFolderChanged = checkout.hasLocalChanges
         draftRepositories = found
         draftBranchName = checkout.refName
         draftBranches = .ready(branches)
@@ -330,7 +354,7 @@ extension Conversation {
     heroHeading.stringValue = hasDraftProject ? "What should we build?" : "Add a project to start"
     let title = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
     heroProject.title = isScratchChat ? "No project" : title ?? "Open Folder…"
-    scratchLink.isHidden = triage != nil || !empty || isScratchChat || place.scratchRoot == nil
+    scratchLink.isHidden = triage != nil || !empty || isScratchChat || !offersScratch
       || draft.newChat == nil || (!hasDraftProject && !hasPickableDraftProject)
     heroProject.setAccessibilityLabel(heroProject.title)
     let editable = !draft.sending && !draft.pendingLaunch
@@ -365,10 +389,15 @@ extension Conversation {
       checkout.title = if separateWorktrees { "New folder copy" }
         else if choices.worktreePath != nil { "Previous folder copy" }
         else { choices.worktree ? "New folder copy" : "Project folder" }
-      checkoutExplanation.stringValue = separateWorktrees ? "Each model gets its own folder copy."
-        : "Fox creates a folder copy when you send."
-      checkoutExplanation.isHidden = draftFeedback != nil || (!separateWorktrees && (!choices.worktree || choices.worktreePath != nil))
-      branch.title = choices.branch ?? draftBranchName ?? "Current branch"
+      let change = separateWorktrees ? nil : choices.switchTo
+      let switches = change.map { choices.raceAgents == nil && !draftFolderChanged && !worksElsewhere(in: $0.folder) } == true
+      checkoutExplanation.stringValue = if separateWorktrees { NativeStrings.text("Each model gets its own folder copy.") }
+        else if switches, let change {
+          said("Fox switches %1$@ to %2$@ when you send.", draftProject?.name ?? (change.folder as NSString).lastPathComponent, change.local)
+        } else { NativeStrings.text("Fox creates a folder copy when you send.") }
+      checkoutExplanation.isHidden = draftFeedback != nil
+        || (!separateWorktrees && change == nil && (!choices.worktree || choices.worktreePath != nil))
+      branch.title = change?.local ?? choices.branch ?? draftBranchName ?? "Current branch"
       branch.isEnabled = hasDraftProject && editable && online && !switchingDraftBranch
       checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
       permission.isEnabled = editable && online
@@ -465,7 +494,7 @@ extension Conversation {
       }, add: { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.openDraftProjectDialog()
-      }, scratch: place.scratchRoot == nil ? nil : { [weak self] in
+      }, scratch: !offersScratch ? nil : { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.startWithoutProject()
       })
@@ -532,6 +561,7 @@ extension Conversation {
       menu.chatAction(title) { [weak self] in
         guard let self else { return }
         draft.worktreeManuallyChosen = true
+        draft.newChat?.switchTo = nil
         draft.newChat?.branch = previous.branch
         draft.newChat?.worktreePath = path
         draft.newChat?.worktree = true
@@ -545,6 +575,10 @@ extension Conversation {
 
   func selectNewDraftWorktree() {
     draft.worktreeManuallyChosen = true
+    if let change = draft.newChat?.switchTo {
+      draft.newChat?.branch = change.ref
+      draft.newChat?.switchTo = nil
+    }
     draft.newChat?.worktree = true
     draft.newChat?.worktreePath = nil
     draft.newChat?.startFromOrigin = nil
@@ -588,6 +622,31 @@ extension Conversation {
     }
   }
 
+  func worksElsewhere(in folder: String) -> Bool {
+    guard let shell = workspace?.shell else { return false }
+    return shell.chats.contains { chat in
+      chat.id != id && chat.status == .working && ComputerID.computer(chat.id) == ComputerID.computer(id)
+        && (chat.worktreePath ?? shell.projects.first { $0.id == chat.projectID }?.path) == folder
+    }
+  }
+
+  func switchedBranch(_ choices: NewChatChoices, on server: any BranchSwitcher) async throws -> NewChatChoices {
+    guard let change = choices.switchTo else { return choices }
+    var next = choices
+    next.switchTo = nil
+    let changed = try await server.checkout(change.folder).hasLocalChanges
+    if changed || choices.raceAgents != nil || worksElsewhere(in: change.folder) {
+      next.worktree = true
+      next.worktreePath = nil
+      next.branch = change.ref
+      next.startFromOrigin = false
+    } else {
+      try await server.switchChangeBranch(change.ref, in: change.folder)
+      if next.worktreePath != nil { next.branch = change.local }
+    }
+    return next
+  }
+
   func sendFirstMessage(
     _ choices: NewChatChoices, text: String, attachments: [FoxKit.Attachment], context: TerminalMessageContext? = nil,
     sendRace: ((DraftRaceLaunch) async throws -> Void)? = nil
@@ -608,6 +667,11 @@ extension Conversation {
     if choices.selectedModels != nil {
       try await sendDraftToMultipleModels(choices, project: project, text: text, attachments: attachments, context: context)
       return
+    }
+    var choices = choices
+    if draft.pendingFirstMessage == nil, choices.switchTo != nil, let server = server as? any BranchSwitcher {
+      choices = try await switchedBranch(choices, on: server)
+      draft.newChat = choices
     }
     workspace.pendingChats.insert(id)
     do {
@@ -683,7 +747,7 @@ extension Conversation {
       guard allowsMultipleDraftModels else {
         throw FoxClientError.rejected("Update this server before starting multiple models.")
       }
-      guard draftCheckoutIsRepo == true, let branch = choices.branch ?? draftBranchName, !branch.isEmpty else {
+      guard draftCheckoutIsRepo == true, let branch = choices.branch ?? choices.switchTo?.ref ?? draftBranchName, !branch.isEmpty else {
         throw FoxClientError.rejected("Multiple models need a new chat in a Git project. Each gets its own folder copy.")
       }
       guard models.allSatisfy({ model in

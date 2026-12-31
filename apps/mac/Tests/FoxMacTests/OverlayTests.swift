@@ -4,6 +4,31 @@ import Testing
 
 @testable import FoxMac
 
+private actor GroupServer: GroupStopper {
+  let base = FixtureServer()
+  private(set) var calls = [String]()
+
+  func workGroups() throws -> WorkGroups {
+    try JSONDecoder().decode(WorkGroups.self, from: Data(#"""
+      {"running":2,"limit":4,"swarms":[
+        {"swarmId":"g","title":"Labels","leadThreadId":"lead","environmentId":"here","workers":[
+          {"workerId":"w1","title":"One","environmentId":"here","state":"running","threadId":"one"},
+          {"workerId":"w2","title":"Two","environmentId":"here","state":"queued"}]},
+        {"swarmId":"old","title":"Old","leadThreadId":"lead","environmentId":"here","stoppedAt":"2026-01-01T00:00:00Z","workers":[]},
+        {"swarmId":"other","title":"Other","leadThreadId":"else","environmentId":"here","workers":[]}]}
+      """#.utf8))
+  }
+  func stopWorkGroup(_ group: String) { calls.append("group " + group) }
+  func send(_ command: FoxCommand) { if case .stop(let id) = command { calls.append("chat " + id) } }
+  nonisolated func connection() -> AsyncStream<ConnectionState> { base.connection() }
+  nonisolated func shell() -> AsyncThrowingStream<ShellState, Error> { base.shell() }
+  nonisolated func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> { base.chat(id) }
+  func providers() async throws -> [Provider] { try await base.providers() }
+  func folders(_ partialPath: String) async throws -> [ServerFolder] { try await base.folders(partialPath) }
+  nonisolated func terminals() -> AsyncThrowingStream<[TerminalInfo], Error> { base.terminals() }
+  nonisolated func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession { base.terminal(ref, size: size) }
+}
+
 @MainActor @Suite(.serialized) struct OverlayTests {
   private let project = Project(id: "trail", name: "trail-map", path: "/Users/sam/code/trail-map")
 
@@ -131,9 +156,7 @@ import Testing
     let palette = Palette(Style(Preferences()), [
       Command("Actions", "New chat", "n") {}, Command("Actions", "Open settings", ",") {},
     ], "Search")
-    var edited: String?
     palette.canChangeShortcut = { $0.title == "New chat" }
-    palette.changeShortcut = { edited = $0.title }
     stage.addSubview(palette)
     palette.place(in: stage, width: 900, leading: 0)
     palette.layoutSubtreeIfNeeded()
@@ -142,7 +165,8 @@ import Testing
     #expect(words.contains("⌘N"))
     let hint = try #require(pageButton(palette, "Change shortcut"))
     hint.invoke()
-    #expect(edited == "New chat")
+    #expect(palette.recording == 0)
+    #expect(pageViews(palette).contains { ($0 as? NSTextField)?.stringValue == "Press shortcut" })
     let style = Style(Preferences())
     #expect(style.overlayChosenInk.contrast(with: style.overlayChosen) >= 4.5)
     #expect(style.overlayMuted.contrast(with: style.overlaySurface) >= 4.5)
@@ -243,4 +267,167 @@ import Testing
     #expect(levels[0].commands.map(\.checked) == [true, false, false])
     #expect(levels[1].commands.count == 3 && levels[1].commands.map(\.checked) == [false, false, true])
   }
+
+  @Test func theBranchPanelMarksOneRowWithTheSharedColour() throws {
+    let style = Style(Preferences(), offscreen: true)
+    let refs = try JSONDecoder().decode([Branch].self,
+      from: Data(#"[{"name":"main","current":true},{"name":"feature","current":false,"worktreePath":"/sample"}]"#.utf8))
+    let picker = DraftBranchPicker(style, current: "main", selected: nil, state: .ready(refs), choose: { _ in },
+      retry: {}, create: { _ in })
+    picker.view.layoutSubtreeIfNeeded()
+    func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+    let rows = all(picker.view).compactMap { $0 as? SidebarAction }
+    let lit = rows.filter { $0.layer?.backgroundColor == style.overlayChosen.cgColor }
+    #expect(rows.count == 2 && lit.count == 1)
+    #expect(lit.first?.label.textColor == style.overlayChosenInk)
+    let words = all(picker.view).compactMap { ($0 as? NSTextField)?.stringValue }
+    #expect(words.contains("folder copy"))
+  }
+
+  @Test func aShortcutIsRecordedInItsRow() async throws {
+    let stage = Surface(frame: NSRect(x: 0, y: 0, width: 1100, height: 700))
+    let palette = Palette(Style(Preferences()), [Command("Actions", "New chat", "n") {}], "Search")
+    var asked = [String](), answer: (keys: String?, problem: String?) = (nil, "Used by Mute")
+    palette.canChangeShortcut = { _ in true }
+    palette.changeShortcut = { item, key in asked.append(item.title + " " + key); return answer }
+    stage.addSubview(palette)
+    palette.place(in: stage, width: 900, leading: 0)
+    palette.layoutSubtreeIfNeeded()
+    func press(_ letter: String, code: UInt16, _ flags: NSEvent.ModifierFlags) throws {
+      try #require(pageButton(palette, "Change shortcut")).invoke()
+      palette.recorded(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+        windowNumber: 0, context: nil, characters: letter, charactersIgnoringModifiers: letter, isARepeat: false, keyCode: code)))
+    }
+    func shows(_ text: String) -> Bool {
+      palette.layoutSubtreeIfNeeded()
+      return pageViews(palette).contains { ($0 as? NSTextField)?.stringValue == text }
+    }
+    try press("\u{1b}", code: 53, [])
+    #expect(palette.recording == nil && asked.isEmpty && shows("⌘N"))
+    try press("m", code: 46, [.command, .shift])
+    try await settle { shows("Used by Mute") }
+    #expect(asked == ["New chat mod+shift+m"])
+    answer = ("⌘J", nil)
+    try press("j", code: 38, .command)
+    try await settle { shows("⌘J") }
+    #expect(shows("⌘J"))
+  }
+
+  @Test func plainMenusAreRealOnesAndDraggableRowsKeepTheirPanel() throws {
+    let w = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    w.frame.size = NSSize(width: 900, height: 600)
+    let plain = NSMenu()
+    plain.chatAction("Rename") {}
+    plain.addItem(withTitle: "Locked", action: nil, keyEquivalent: "").isEnabled = false
+    w.showWorkspaceMenu(plain, at: w.newTab, trailing: false)
+    #expect(w.shownMenu === plain && w.workspaceMenu == nil && !plain.autoenablesItems)
+    let rich = NSMenu()
+    rich.chatAction("Terminal") {}
+    rich.items[0].dragSource = DragSource(title: "Terminal", symbol: "terminal") { nil }
+    rich.chatAction("Chat") {}
+    w.showWorkspaceMenu(rich, at: w.newTab, trailing: false)
+    let panel = try #require(w.workspaceMenu)
+    let rows = pageViews(panel).compactMap { $0 as? TerminalDockButton }
+    #expect(rows.count == 2 && rows[0].source != nil)
+    rows[0].interaction?(true, false)
+    #expect(rows[0].layer?.backgroundColor == w.s.overlayChosen.cgColor)
+    rows[1].interaction?(true, false)
+    #expect(rows[0].layer?.backgroundColor != w.s.overlayChosen.cgColor)
+    #expect(rows[1].layer?.backgroundColor == w.s.overlayChosen.cgColor)
+  }
+
+  @Test func searchFindsInitialsAndSmallTypos() {
+    #expect(PaletteMatch.rank("Fix the distance function", "fix the distance function") == 0)
+    #expect(PaletteMatch.rank("Fix the distance function", "fix") == 1)
+    #expect(PaletteMatch.rank("Fix the distance function", "dist") == 2)
+    #expect(PaletteMatch.rank("Fix the distance function", "stance") == 3)
+    #expect(PaletteMatch.rank("Fix the distance function", "trail", also: ["trail-map"]) == 4)
+    #expect(PaletteMatch.rank("Fix the distance function", "ftd") == 5)
+    #expect(PaletteMatch.rank("Fix the distance function", "dsitance") == 6)
+    #expect(PaletteMatch.rank("Fix the distance function", "distamce") == 6)
+    #expect(PaletteMatch.rank("Fix the distance function", "invoice") == nil)
+    #expect(PaletteMatch.rank("Fix the distance function", "xe") == nil)
+    let title = "Fix the distance function"
+    #expect(PaletteMatch.ranges(title, "dist").map { String(title[$0]) } == ["dist"])
+    #expect(PaletteMatch.ranges(title, "ftd").map { String(title[$0]) } == ["F", "t", "d"])
+  }
+
+  @Test func resultsKeepEachGroupTogether() {
+    let found = Palette.ranked([
+      Command("Chats", "Round the map"), Command("Actions", "Open map"), Command("Chats", "Map legend"), Command("Actions", "Remap"),
+    ], for: "map")
+    #expect(found.map(\.title) == ["Map legend", "Round the map", "Open map", "Remap"])
+    #expect(found.map(\.group) == ["Chats", "Chats", "Actions", "Actions"])
+  }
+
+  @Test func stoppingAGroupAlsoStopsWaitingWorkers() async {
+    let w = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    func chat(_ id: String, _ status: ChatStatus) -> Chat {
+      Chat(id: id, projectID: project.id, title: id, status: status, updatedAt: .now)
+    }
+    let team = [chat("lead", .working), chat("one", .working), chat("side", .working), chat("done", .idle)]
+    w.update(.init(projects: [project], chats: team))
+    let server = GroupServer()
+    await w.stopTeam(team, via: server)
+    #expect(await server.calls == ["group g", "chat lead", "chat side"])
+    #expect(w.warning == "3 stopped")
+  }
 }
+
+#if !FOX_STORE
+  @MainActor @Suite(.serialized) struct ImportDialogTests {
+    private func candidate(_ name: String, chats: Int, days: Double, imported: Bool = false) throws -> AgentImportCandidate {
+      let date = Date.now.addingTimeInterval(-days * 86_400).ISO8601Format()
+      return try JSONDecoder().decode(AgentImportCandidate.self, from: Data(
+        #"{"path":"/code/\#(name)","title":"\#(name)","sources":["codex"],"lastActiveAt":"\#(date)","threadCount":\#(chats),"alreadyImported":\#(imported)}"#.utf8))
+    }
+
+    private func made(_ found: [AgentImportCandidate], importing: @escaping (AgentImportCandidate) async throws -> Int = { $0.threadCount }) -> ImportDialog {
+      ImportDialog(Style(Preferences(), offscreen: true), actions: .init(scan: { found }, importProject: importing,
+        readExport: { _ in [.object(["id": .string("a"), "title": .string("Trail names")]), .object(["id": .string("b"), "title": .string("Hut list")])] },
+        known: { _ in ["b"] }, importWeb: { _, _ in }))
+    }
+
+    @Test func oneImportBringsAllTickedProjects() async throws {
+      var brought = [String]()
+      let dialog = made([try candidate("atlas", chats: 12, days: 2), try candidate("notes", chats: 3, days: 60),
+        try candidate("old", chats: 9, days: 1, imported: true)]) { brought.append($0.title); return $0.threadCount }
+      dialog.scan()
+      await dialog.work?.value
+      #expect(dialog.rows.count == 3 && dialog.ticked == ["/code/atlas", "/code/notes"])
+      dialog.choose(.month)
+      #expect(dialog.rows.count == 2 && dialog.ticked == ["/code/atlas"])
+      dialog.choose(.all)
+      dialog.toggleAll()
+      #expect(dialog.ticked.isEmpty)
+      dialog.toggleAll()
+      dialog.run()
+      #expect(dialog.status == "Chat 1 of 15")
+      await dialog.work?.value
+      #expect(brought == ["atlas", "notes"] && dialog.status == "15 chats are in the sidebar now.")
+    }
+
+    @Test func stopEndsAfterTheProjectAtHand() async throws {
+      var brought = [String](), dialog: ImportDialog?
+      dialog = made([try candidate("atlas", chats: 2, days: 2), try candidate("notes", chats: 3, days: 3)]) {
+        brought.append($0.title)
+        dialog?.run()
+        return $0.threadCount
+      }
+      dialog?.scan()
+      await dialog?.work?.value
+      dialog?.run()
+      await dialog?.work?.value
+      #expect(brought == ["atlas"] && dialog?.status == "2 chats are in the sidebar now.")
+    }
+
+    @Test func aWebsiteExportListsItsChats() async throws {
+      let dialog = made([])
+      dialog.open(URL(filePath: "/tmp/export.zip"))
+      await dialog.work?.value
+      #expect(dialog.rows.map(\.isEnabled) == [true, false] && dialog.ticked == ["a"])
+      dialog.find("hut")
+      #expect(dialog.rows.count == 1)
+    }
+  }
+#endif

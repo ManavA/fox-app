@@ -8,6 +8,8 @@
       case archive = "Archived"
       case needs = "Needs you"
       case importing = "Import chats"
+
+      static let shown: [Page] = [.search, .archive, .needs]
     }
     weak var workspace: Workspace?
     let s: Style
@@ -23,7 +25,7 @@
       self.page = page
       s = workspace.s
       rows = SettingsRows(s)
-      choice = Choice("Chats", Page.allCases.map(\.rawValue), page.rawValue) { _ in }
+      choice = Choice("Chats", Page.shown.map(\.rawValue), page.rawValue) { _ in }
       super.init(frame: .zero)
       appearance = workspace.appearance
       paint(s.canvas)
@@ -73,15 +75,6 @@
         return
       }
       if page == .search && query.count < 2 { return }
-      if page == .importing {
-        rows.section("Chat history")
-        rows.item(
-          "Claude Code and Codex", "Find chat history on this computer.",
-          icon: "tray.and.arrow.down",
-          controls: [rows.action("Scan", for: "chat history") { [weak self] in self?.scan(remote) }]
-        )
-        return
-      }
       let selected = page
       loading = Task { [weak self] in
         guard let self else { return }
@@ -237,74 +230,6 @@
       ]
     }
 
-    func showCandidates(_ candidates: [AgentImportCandidate], server: RemoteServer) {
-      rows.clear()
-      rows.section("Chat history")
-      let scan = rows.action("Scan", for: "chat history") { [weak self] in self?.scan(server) }
-      rows.item(
-        "Claude Code and Codex",
-        candidates.isEmpty ? "No importable chats found." : "Choose a project to import.",
-        icon: "tray.and.arrow.down", controls: [scan])
-      for candidate in candidates
-      where candidate.sources.contains("codex") || candidate.sources.contains("claudeAgent") {
-        let sources = candidate.sources.filter { $0 == "codex" || $0 == "claudeAgent" }
-          .map { $0 == "codex" ? "Codex" : "Claude Code" }
-        let state =
-          "\(candidate.threadCount) chats from " + sources.joined(separator: ", ")
-          + (candidate.alreadyImported ? " (Previously imported)" : "")
-        let action = rows.action("Import", for: candidate.title) { [weak self] in
-          guard let self, let workspace else { return }
-          confirm(
-            "Import chats for \(candidate.title)?",
-            "Fox copies chat history into this computer.", verb: "Import"
-          ) {
-            self.run {
-              let project =
-                candidate.projectId
-                ?? workspace.shell.projects.first(where: { $0.path == candidate.path })?.id
-              let id = project ?? UUID().uuidString
-              if project == nil {
-                try await server.send(
-                  .newProject(id: id, title: candidate.title, path: candidate.path))
-              }
-              let result = try await server.importAgentChats(project: id, root: candidate.path)
-              return "Imported \(result.importedCount) chats. Skipped \(result.skippedCount)."
-            }
-          }
-        }
-        rows.item(candidate.title, state, icon: "folder", controls: [action])
-      }
-    }
-
-    private func scan(_ server: RemoteServer) {
-      loading?.cancel()
-      rows.clear()
-      rows.text("Scanning…")
-      loading = Task { [weak self] in
-        do {
-          let candidates = try await server.agentImportCandidates()
-          try Task.checkCancellation()
-          self?.showCandidates(candidates, server: server)
-        } catch {
-          if !Task.isCancelled { self?.rows.text("Fox could not scan for chats.") }
-        }
-      }
-    }
-
-    private func confirm(
-      _ title: String, _ info: String, verb: String, action: @escaping () async -> Void
-    ) {
-      guard let window, !busy else { return }
-      let alert = NSAlert()
-      alert.messageText = title
-      alert.informativeText = info
-      alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: verb)
-      alert.beginSheetModal(for: window) {
-        if $0 == .alertSecondButtonReturn { Task { await action() } }
-      }
-    }
-
     private func perform(_ action: @escaping () async throws -> Void) {
       run {
         try await action()
@@ -343,6 +268,10 @@
   extension Workspace {
     func openWorkLibrary(_ page: WorkLibrary.Page) {
       guard live else { return }
+      if page == .importing {
+        showImport()
+        return
+      }
       let panel =
         workLibrary
         ?? NSWindow(

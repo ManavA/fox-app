@@ -217,6 +217,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   var draftContextPopover: NSPopover?
   var switchingDraftBranch = false
+  var draftFolderChanged = false
   var draftPermissionIndex = 0
   var draftWorktreeDefaultTask: Task<Bool, Error>?
   var draftPermissionPolicy: DraftPermissionPolicy?
@@ -1406,7 +1407,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== dropCover { addSubview(dropCover, positioned: .above, relativeTo: nil) }
     }
     if !suggestions.isHidden {
-      let height = CGFloat(suggestions.lineCount * 25 + 10)
+      let height = CGFloat(suggestions.lineCount) * ComposerSuggestions.row + 10
       put(suggestions, composer.frame.minX + 10, max(0, base - height - 3), min(w - 20, 400), height)
       if subviews.last !== suggestions {
         addSubview(suggestions, positioned: .above, relativeTo: composer)

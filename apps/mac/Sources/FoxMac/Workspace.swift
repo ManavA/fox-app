@@ -1624,6 +1624,10 @@ final class Workspace: Surface {
   var lastTabViewport: CGFloat = 0
   var scrollActiveTab = true
   weak var workspaceMenu: WorkspaceMenuView?
+  var shownMenu: NSMenu?
+  #if !FOX_STORE
+    var importDialog: ImportDialog?
+  #endif
   var dragSession: WorkspaceDrag?
   var paneMoves = [PaneMove]()
   var moveUndoArmed = false

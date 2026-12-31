@@ -181,7 +181,7 @@ import Testing
     await box.until { fresh.suggestions.lineCount == 1 && fresh.suggestions.values.isEmpty }
     #expect(!fresh.suggestions.isHidden)
     box.settle()
-    #expect(fresh.suggestions.frame.height == 35)
+    #expect(fresh.suggestions.frame.height == ComposerSuggestions.row + 10)
   }
 
   @Test func aNewChatAlsoWaitsForSignIn() throws {
