@@ -16,14 +16,14 @@ import {
 } from "@t3tools/contracts/ipc";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { watchAttentionThread } from "../../agentPeekStore";
 import { OwnerWindowContext, useOwnerWindow } from "../../lib/ownerWindow";
 import { registerMenuAction } from "../../shortcuts/dispatcher";
-import { agentEntry, describeAgentRow } from "../../state/agentList";
+import { agentEntry } from "../../state/agentList";
 import { environmentThreadShells } from "../../state/threads";
 import { useVisibleThreadShells } from "../../state/entities";
 import { createPopoutContainer, dressDrawnWindow } from "../../threadPopoutStore";
@@ -138,7 +138,6 @@ const sections = ["needs-you", "done", "working"] as const;
 
 function AttentionPanel({ since, close }: { readonly since: number; readonly close: () => void }) {
   const gt = useGT();
-  const m = useMessages();
   const navigate = useNavigate();
   const router = useRouter();
   const items = useAtomValue(attentionItemsAtom);
@@ -280,7 +279,6 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
                             className="block truncate px-2 pb-1 text-xs text-muted-foreground"
                             dir="auto"
                           >
-                            {attention.computer === undefined ? describeAgentRow(item, m) : null}{" "}
                             {item.source?.pendingRuntimeRequest?.commandDirectory}
                           </span>
                         </div>

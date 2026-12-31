@@ -17,7 +17,8 @@ import {
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { stopRequestedRunIds } from "@t3tools/client-runtime/state/thread-workflows";
 import { isCompleteTurnItemRow } from "@t3tools/client-runtime/state/threads";
-import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { activityStepOf, WEB_SEARCH_LINE } from "@t3tools/shared/activityStep";
+import { computerStepsOf } from "@t3tools/shared/computerSteps";
 import { workspacePreparationRetryRunIds } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { hasThreadStartCheckpoint } from "../ChatView.logic";
 
@@ -71,6 +72,7 @@ export function selectLiveActivityFallback(
         item.type === "command_execution" ||
         item.type === "file_change" ||
         item.type === "file_search" ||
+        item.type === "web_search" ||
         (item.type === "subagent" && item.status === "waiting") ||
         item.type === "dynamic_tool"),
   )?.item;
@@ -87,14 +89,14 @@ export function selectLiveActivityFallback(
       return { kind: "helper", text: "" } as const;
     case "file_search":
       return { kind: "tool", text: latest.title ?? "" } as const;
-    case "dynamic_tool": {
-      const data = { toolName: latest.toolName ?? undefined, input: latest.input };
-      if (classifyToolActivity({ itemType: "dynamic_tool_call", data }) === "read") {
-        const [file] = collectToolFilePaths(data);
-        if (file) return { kind: "read", text: file } as const;
-      }
-      return { kind: "tool", text: latest.toolName ?? latest.title ?? "" } as const;
-    }
+    case "web_search":
+      return { kind: "tool", text: WEB_SEARCH_LINE, step: activityStepOf(latest) } as const;
+    case "dynamic_tool":
+      return {
+        kind: "tool",
+        text: latest.toolName ?? latest.title ?? "",
+        step: activityStepOf(latest, computerStepsOf(rows).get(latest)),
+      } as const;
     default:
       return null;
   }

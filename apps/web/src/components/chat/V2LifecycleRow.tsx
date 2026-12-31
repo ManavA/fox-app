@@ -1,3 +1,5 @@
+import { describeAgentRow } from "../../state/agentList";
+import { useQuietThreadShellSelector } from "../../state/entities";
 import { resolveProviderInstanceDisplayName } from "@t3tools/client-runtime/state/provider-instance-display";
 import { T, Var, msg, useGT, useMessages, type Msg } from "gt-react";
 import { textDirection } from "~/textDirection";
@@ -588,7 +590,12 @@ function SubagentTimelineLink(props: {
   const progress = (!settled ? props.liveProgress?.trim() : undefined) || reportedProgress;
   const rawDetail = settled ? result || progress : progress || result;
   const asks = asksThere ? remote?.needsApprovalFor : undefined;
-  const detail = asks ?? subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
+  const requestText = useQuietThreadShellSelector(
+    request && threadId ? { environmentId: props.parentRef.environmentId, threadId } : null,
+    (shell) => (shell?.source.pendingRuntimeRequest?.summary ? describeAgentRow(shell, m) : null),
+  );
+  const detail =
+    asks ?? requestText ?? subagentCardDetail(rawDetail || props.background?.prompt.slice(0, 500));
   const failed = status === "failed";
   const tokens = agent ? projectedSubagentsToRuntime([agent])[0]?.usage?.totalTokens : undefined;
   const timing = {

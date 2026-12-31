@@ -1,3 +1,4 @@
+import { useAwaitedAgentTitle } from "./chat/useAwaitedAgentTitle";
 import { isTunnelUrl } from "../connection/computerTunnel";
 import { downloadMedia } from "./media/mediaContent";
 import { terminalRunSummaries } from "./chat/terminalSession.logic";
@@ -4304,6 +4305,9 @@ export default function ChatView(props: ChatViewProps) {
     ]
       .filter((part) => part !== null)
       .join(" · ") || null;
+  const awaitedAgentTitle = useAwaitedAgentTitle(
+    serverThread?.blockedOnThreadWait ? routeThreadDetailRef : null,
+  );
   const liveActivity =
     isWorking && activeThread
       ? {
@@ -4323,7 +4327,9 @@ export default function ChatView(props: ChatViewProps) {
                 ? gt`Waiting for approval`
                 : (childInputNow?.waitingLabel ??
                   (serverThread?.blockedOnThreadWait
-                    ? gt`Waiting for an agent`
+                    ? awaitedAgentTitle === null
+                      ? gt`Waiting for an agent`
+                      : gt`Waiting for ${{ name: awaitedAgentTitle }}`
                     : awaitedWorkTitle(pendingBackgroundTasks, messages))),
           stopShortcut:
             canInterruptRunningThread && !backgroundThread

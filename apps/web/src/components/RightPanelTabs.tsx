@@ -1205,7 +1205,13 @@ function RightPanelTab(
   const reason =
     attention === undefined
       ? null
-      : attentionReasonLabel(attention.reason, attention.name, messages, attention.computer);
+      : attentionReasonLabel(
+          attention.reason,
+          attention.name,
+          messages,
+          attention.computer,
+          attention.stopReason,
+        );
   const tabActivityState = sideChatState ?? subagentsTabState;
   const content = (
     <>

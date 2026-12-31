@@ -1,6 +1,7 @@
 import type { RaceStatus } from "@t3tools/contracts/swarm";
 import type { TerminalProgramStatus } from "@t3tools/contracts/terminal";
 import { workersAskingThere } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { shortLine } from "@t3tools/shared/stepSubjects";
 import { type Msg, msg } from "gt-i18n";
 
 import type { EnvironmentThreadShell } from "./models.ts";
@@ -64,7 +65,11 @@ export const askedOnComputer = (
     : undefined;
 
 /** What the agent wants from the user, on one line. Null when it wants nothing. */
-export function describeAgentRequest(thread: AgentThreadInput): string | Msg | null {
+export function describeAgentRequest(
+  thread: AgentThreadInput,
+  /** Words for a time in the future, null for one that is past. */
+  timeOf?: (iso: string) => string | null,
+): string | Msg | null {
   const terminal = thread.terminalProgram;
   const terminalRequest =
     terminal?.state === "blocked"
@@ -104,12 +109,23 @@ export function describeAgentRequest(thread: AgentThreadInput): string | Msg | n
     }
     case "request":
       return msg("A guest sent a message");
-    case "failed":
-      return msg("Stopped with an error");
-    case "limited":
-      return thread.limitRecovery?.autoResume === true
-        ? msg("Usage limit reached. Continues by itself")
-        : msg("Usage limit reached");
+    case "failed": {
+      const error = shortLine(thread.runtime?.lastError, 160);
+      return error === undefined ? msg("Stopped with an error") : msg`Stopped: ${{ error }}`;
+    }
+    case "limited": {
+      const recovery = thread.limitRecovery;
+      const continues = recovery?.autoResume === true && recovery.runId === thread.latestRun?.runId;
+      const at = continues ? recovery.resetAt : thread.runtime?.usageLimitResetAt;
+      const time = at == null ? null : (timeOf?.(at) ?? null);
+      if (recovery?.autoResume === true)
+        return time === null
+          ? msg("Usage limit reached. Continues by itself")
+          : msg`Usage limit reached. Continues at ${{ time }}`;
+      return time === null
+        ? msg("Usage limit reached")
+        : msg`Usage limit reached. Resets at ${{ time }}`;
+    }
     default:
       return terminalRequest;
   }

@@ -1,3 +1,9 @@
+import {
+  liveLineText,
+  useActivityLinesSupported,
+  useAgentActivity,
+} from "../components/AgentActivityLine";
+import { agentWorkingSince, describeAttention } from "../state/agentList";
 import { useMotionSortable } from "../hooks/useMotionSortable";
 import { WORKSPACE_TAB_COMMANDS, type WorkspaceTabCommand } from "@t3tools/contracts/keybindings";
 import { TabNameInput } from "../components/TabNameInput";
@@ -5,7 +11,6 @@ import { workspaceTabMenuLabels } from "./workspaceTabCommands";
 import { BellOffIcon, CircleCheckIcon } from "lucide-react";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useAttentionItem } from "../state/attention";
-import { attentionReasonLabel } from "../state/attention.logic";
 import { useClientSettings } from "../hooks/useSettings";
 import { useGT, useMessages } from "gt-react";
 import {
@@ -147,6 +152,25 @@ export function WorkspaceChatPane({
   );
 }
 
+/** Mounted only while the hint is open, so a busy agent does not redraw its tab. */
+function WorkingHint({
+  threadRef,
+  since,
+}: {
+  readonly threadRef: ScopedThreadRef;
+  readonly since: number;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const supported = useActivityLinesSupported(threadRef.environmentId);
+  const line = useAgentActivity(supported ? threadRef : null, since);
+  return (
+    <span className="line-clamp-2 max-w-80 wrap-anywhere" dir="auto">
+      {line === null ? gt`Working` : liveLineText(line, m)}
+    </span>
+  );
+}
+
 function useWorkspaceTabTitle(tab: WorkspaceTab | undefined, selected = false) {
   const gt = useGT();
   const shell = useQuietThreadShell(tab?.draftId === undefined ? (tab?.thread ?? null) : null);
@@ -199,7 +223,7 @@ function WorkspaceTabItem({
   );
   const item = terminal ? terminalAttention : chatAttention;
   const reason =
-    item === undefined ? undefined : attentionReasonLabel(item.reason, item.name, m, item.computer);
+    item === undefined ? undefined : describeAttention(item, terminal ? null : shell, m);
   const status = shell ? resolveThreadListStatus(shell) : "ready";
   const working = status === "working" || status === "preparing";
   const unread =
@@ -207,7 +231,16 @@ function WorkspaceTabItem({
   const { listeners, setNodeRef, transform, transition, isDragging } = useMotionSortable({
     id: tab.id,
   });
-  const hint = reason ?? (!terminal && working ? gt`Working` : undefined);
+  const since = !terminal && working && shell ? agentWorkingSince(shell) : null;
+  const hint =
+    reason ??
+    (!terminal && working ? (
+      since !== null && tab.thread ? (
+        <WorkingHint threadRef={tab.thread} since={since} />
+      ) : (
+        gt`Working`
+      )
+    ) : undefined);
   const showMenu = async (button: HTMLButtonElement, position?: { x: number; y: number }) => {
     const bounds = button.getBoundingClientRect();
     const items = WORKSPACE_TAB_COMMANDS.flatMap((command) => {

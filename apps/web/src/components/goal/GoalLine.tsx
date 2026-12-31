@@ -93,7 +93,16 @@ export function GoalLine({
             {goal.text}
           </span>
           <span role="status" className={cn("shrink-0", TONES[state])}>
-            {labels.states[state]}
+            {state !== "stopped" || !goal.stopReason ? (
+              labels.states[state]
+            ) : goal.stopReason === "changed" ? (
+              labels.reasons.changed
+            ) : (
+              <>
+                {labels.states[state]}
+                <span className="max-sm:sr-only"> · {labels.reasons[goal.stopReason]}</span>
+              </>
+            )}
           </span>
           <span className="shrink-0 tabular-nums max-sm:sr-only">{labels.proof(goal)}</span>
           {time}

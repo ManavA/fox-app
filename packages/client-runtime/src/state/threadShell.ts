@@ -1,3 +1,4 @@
+import { shortLine } from "@t3tools/shared/stepSubjects";
 import { mSource, msg, select, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -303,9 +304,20 @@ const sameRequests = (
 };
 
 export function childThreadInputsTitle(
-  children: ReadonlyArray<Pick<EnvironmentThreadShell, "hasPendingApprovals" | "lineage">>,
+  children: ReadonlyArray<
+    Pick<EnvironmentThreadShell, "hasPendingApprovals" | "lineage" | "title">
+  >,
   resolve: M = mSource,
+  /** Name a lone chat, for a place that does not show its name beside this text. */
+  named = false,
 ): string {
+  const [only] = children;
+  const name = named && children.length === 1 ? shortLine(only?.title, 40) : undefined;
+  if (only !== undefined && name !== undefined) {
+    return only.hasPendingApprovals
+      ? resolve(msg`${{ name }} needs approval`)
+      : resolve(msg`${{ name }} needs you`);
+  }
   const approvals = children.filter((child) => child.hasPendingApprovals).length;
   const need = approvals === 0 ? "input" : approvals === children.length ? "approval" : "you";
   const sideChats = children.filter((child) => child.lineage.sideChat === true).length;
@@ -1089,7 +1101,7 @@ export function createEnvironmentThreadShellAtoms(input: {
           }
         }
       }
-      // Indicators read only ids, titles and the request kind, so other shell
+      // Indicators read only ids, titles and the request, so other shell
       // updates keep the old array.
       if (
         previous.length === next.length &&
@@ -1098,7 +1110,9 @@ export function createEnvironmentThreadShellAtoms(input: {
             thread.environmentId === next[index]?.environmentId &&
             thread.id === next[index]?.id &&
             thread.title === next[index]?.title &&
-            thread.hasPendingApprovals === next[index]?.hasPendingApprovals,
+            thread.hasPendingApprovals === next[index]?.hasPendingApprovals &&
+            thread.source.pendingRuntimeRequest?.summary ===
+              next[index]?.source.pendingRuntimeRequest?.summary,
         )
       ) {
         return previous;

@@ -6,7 +6,6 @@ import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settl
 import { useGT, useLocale, useMessages } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { formatReadToolLabel } from "@t3tools/shared/toolActivityCopy";
 import { useQuietThreadVisibleTurnItemsValue } from "../../state/entities";
 import { selectLiveActivityFallback } from "./threadSelections";
 import { agentActivityText, shortAgentActivityText, useAgentActivity } from "../AgentActivityLine";
@@ -128,9 +127,10 @@ function useLiveChatActivity(props: LiveChatActivityProps, short: boolean) {
   if (props.status !== null) return props.status;
   if (fallback?.kind === "answer") return gt`Writing the answer`;
   if (fallback?.kind === "helper") return gt`Waiting for an agent`;
-  if (fallback?.kind === "read") return formatReadToolLabel(fallback.text, 0, messages);
   const line =
-    fallback?.kind === "thinking" && streamed?.kind !== "thinking"
+    (fallback?.kind === "thinking" && streamed?.kind !== "thinking") ||
+    // The chat knows the steps before this one, so it can name the app better.
+    (fallback?.kind === "tool" && streamed?.kind === "tool" && fallback.text === streamed.text)
       ? fallback
       : (streamed ?? fallback);
   if (line === null) return gt`Working`;

@@ -1,3 +1,4 @@
+import { describeAgentRow } from "../../state/agentList";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   awayThreadCandidate,
@@ -8,7 +9,7 @@ import { deriveRecordedTurnProofs } from "@t3tools/client-runtime/state/turn-pro
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 import { useMarkThreadVisited } from "../../hooks/useThreadActions";
 import {
@@ -28,6 +29,8 @@ import { useGoalLabels } from "../goal/goalLabels";
 interface AwayEntry {
   readonly key: string;
   readonly title: string;
+  /** The request or the error itself. */
+  readonly detail?: string | null | undefined;
   readonly threadRef: ScopedThreadRef;
   readonly status: AwayStatus;
   readonly at: number;
@@ -57,6 +60,7 @@ function UnreadAwayThreads({
   const navigate = useNavigate();
   const markVisited = useMarkThreadVisited();
   const goals = useAwayGoals(window);
+  const m = useMessages();
   const entries = selectAwayThreads(
     threads.flatMap((thread) => {
       if (thread.archivedAt !== null || thread.deletedAt !== null) return [];
@@ -68,6 +72,7 @@ function UnreadAwayThreads({
           goal: goals.get(key),
           threadRef,
           title: thread.title,
+          detail: describeAgentRow(thread, m),
           runId: thread.latestRun?.runId,
         },
       ];
@@ -118,7 +123,7 @@ export function AwayThreadsList({
         <T>While you were away</T>
       </h2>
       <ul>
-        {entries.map(({ key, title, status, threadRef, runId, goal }) => (
+        {entries.map(({ key, title, detail, status, threadRef, runId, goal }) => (
           <li key={key}>
             <button
               type="button"
@@ -129,7 +134,9 @@ export function AwayThreadsList({
                 {title}
               </span>
               {goal === undefined || status === "answer" ? (
-                <span className="shrink-0 text-muted-foreground">{labels[status]}</span>
+                <span className="max-w-[60%] shrink-0 truncate text-muted-foreground" dir="auto">
+                  {(status === "answer" || status === "failed" ? detail : null) ?? labels[status]}
+                </span>
               ) : null}
               {goal !== undefined ? (
                 <span className="min-w-0 shrink truncate text-muted-foreground">

@@ -175,7 +175,13 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
   const reason =
     attention === undefined
       ? null
-      : attentionReasonLabel(attention.reason, attention.name, resolve, attention.computer);
+      : attentionReasonLabel(
+          attention.reason,
+          attention.name,
+          resolve,
+          attention.computer,
+          attention.stopReason,
+        );
   const native = targetTerminalId === undefined ? null : readNativeTerminalId(targetTerminalId);
   const ProgramIcon =
     native?.agent === "codex"

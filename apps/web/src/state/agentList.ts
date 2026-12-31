@@ -1,3 +1,5 @@
+import type { AttentionItem } from "./attention";
+import { attentionReasonLabel } from "./attention.logic";
 import { attentionItemsAtom } from "./attention";
 import { useAtomValue } from "@effect/atom-react";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
@@ -322,8 +324,35 @@ export function describeAgentRow(
   thread: EnvironmentThreadShell,
   m: ReturnType<typeof useMessages>,
 ): string | null {
-  const request = describeAgentRequest({ ...thread, terminalProgram: readBlockedTerminal(thread) });
+  const request = describeAgentRequest(
+    { ...thread, terminalProgram: readBlockedTerminal(thread) },
+    futureTime,
+  );
   return request === null ? null : m(request);
+}
+
+/** The clock time of a moment still to come, with the day when that is not today. */
+function futureTime(iso: string): string | null {
+  const at = new Date(iso);
+  const now = new Date();
+  if (!(at > now)) return null;
+  return new Intl.DateTimeFormat(document.documentElement.lang || undefined, {
+    timeStyle: "short",
+    ...(at.toDateString() === now.toDateString() ? {} : { dateStyle: "medium" }),
+  }).format(at);
+}
+
+/** Why something needs the person: the request or the error itself when the chat has it. */
+export function describeAttention(
+  item: Pick<AttentionItem, "reason" | "name" | "computer" | "stopReason">,
+  thread: EnvironmentThreadShell | null,
+  m: ReturnType<typeof useMessages>,
+): string {
+  const own =
+    thread === null || item.reason === "goal" || item.computer !== undefined
+      ? null
+      : describeAgentRow(thread, m);
+  return own ?? attentionReasonLabel(item.reason, item.name, m, item.computer, item.stopReason);
 }
 
 /** When a working agent's present turn began. Null while it is not at work. */
