@@ -142,7 +142,7 @@ final class Workspace: Surface {
         guard !host.terminalStopped, case .terminal(let chat, let id) = pane,
           let info = terminals.first(where: { $0.threadId == chat && $0.terminalId == id })
         else { continue }
-        host.name(info.label, folder: (info.cwd as NSString).lastPathComponent)
+        host.name(info.label, folder: info.paneDetail)
         (host.content as? TerminalView)?.refreshMessageAvailability()
       }
       rebuildStrip()

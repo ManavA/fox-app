@@ -163,6 +163,8 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   workspace.layout()
   let dock = try #require(workspace.terminalDocks[first])
   #expect(dock.sessionMenu().items.last?.state == .on)
+  #expect(workspace.panes[second]?.label.textColor == workspace.s.text)
+  #expect(workspace.panes[second]?.subviews.first(where: { $0 is DragDecoration })?.isHidden == true)
   let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(workspace.tabs))
   #expect(restored.focusedTerminal(in: [first, second]) == second)
 }
@@ -174,7 +176,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   nonisolated let renameRequests = AsyncStream<(TerminalRef, String?)>.makeStream()
   nonisolated let stopRequests = AsyncStream<(Int, UInt16)>.makeStream()
   private(set) var closed = [TerminalRef]()
-  private(set) var launches: [(TerminalRef, String, String?, String?)] = []
+  private(set) var launches: [(TerminalRef, String, String?, String?, String?)] = []
   private(set) var checkouts = [String]()
   func terminalTaskFolder(path: String, chat: String) async throws -> TerminalTaskFolder? {
     #expect(path == "/sample/field-notes" && chat == "distance")
@@ -233,8 +235,8 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
     base.terminal(ref, size: size)
   }
   func send(_ command: FoxCommand) async throws {
-    if case .openTerminal(let ref, let cwd, _, _, let worktree, let source, _) = command {
-      launches.append((ref, cwd, worktree, source))
+    if case .openTerminal(let ref, let cwd, _, _, let worktree, let source, _, let projectRoot) = command {
+      launches.append((ref, cwd, worktree, source, projectRoot))
       if launches.count == 1 { throw FoxClientError.rejected("Terminal startup") }
     }
     if case .closeTerminal(let ref) = command {
@@ -282,6 +284,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   for attempt in attempts {
     #expect(attempt.0 == failed.terminalRef)
     #expect(attempt.1 == worktree && attempt.2 == worktree && attempt.3 == "term-1")
+    #expect(attempt.4 == project.path)
   }
 }
 
@@ -447,7 +450,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   workspace.terminals = try JSONDecoder().decode([TerminalInfo].self, from: Data("""
     [
       {"threadId":"distance","terminalId":"term-1","cwd":"/sample/trail-map","label":"Terminal 1","status":"running",
-       "programName":"codex","programStatus":{"state":"working","progress":47}},
+       "hasRunningSubprocess":true,"programName":"codex","programStatus":{"state":"working","progress":47}},
       {"threadId":"distance","terminalId":"term-2","cwd":"/sample/trail-map","label":"Terminal 2","status":"running",
        "programName":"claude","programStatus":{"state":"blocked","message":"Permission needed"}}
     ]
@@ -455,6 +458,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   workspace.layout()
   let dock = try #require(workspace.terminalDocks[first])
   #expect(workspace.panes[first]?.label.stringValue == "Terminal 1  47%")
+  #expect(workspace.panes[first]?.folder == "codex")
   #expect(dock.sessionMenu().item(withTitle: "Terminal 1  47%")?.image != nil)
   #expect(dock.sessionMenu().item(withTitle: "Terminal 2 ⚠")?.toolTip == "Permission needed")
 }
@@ -604,4 +608,131 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   workspace.connected = false
   workspace.layout()
   #expect(panel.documentView?.subviews.compactMap { ($0 as? ActionButton)?.title }.contains("localhost:4000") == false)
+}
+
+@Test @MainActor func shortTerminalSplitsKeepChatAndAllShellsVisible() throws {
+  let (workspace, first, second, third) = try terminalDockFixture()
+  workspace.showPanel(second, down: true, beside: first)
+  workspace.showPanel(third, down: true, beside: second)
+  let fourth = Pane.terminal("distance", "term-4")
+  let tree = try #require(workspace.tabs.layout)
+  workspace.arrangePanes(tree.replacing(third, with: .split(UUID(), true, 0.5, .pane(third), .pane(fourth))))
+  workspace.setFrameSize(NSSize(width: 1440, height: 620))
+  workspace.layout()
+  for pane in [Pane.chat("distance"), first, second, third, fourth] {
+    #expect(workspace.panes[pane]?.isHidden == false)
+  }
+}
+
+@Test @MainActor func arrangingAnotherTerminalGroupPreservesItsMaximizedView() throws {
+  let (workspace, first, second, third) = try terminalDockFixture()
+  workspace.showPanel(second, down: true, beside: first)
+  let original = try #require(workspace.tabs.layout)
+  let group = try #require(original.terminalGroup(containing: first))
+  workspace.toggleZoom(first)
+  workspace.arrangePanes(original.replacingGroup(group, with: .pane(third)))
+  workspace.focus(third)
+  workspace.arrangePanes(original.swapping(first, second))
+  workspace.focus(first)
+  workspace.layout()
+  #expect(workspace.panes[first]?.isHidden == false)
+  #expect(workspace.panes[second]?.isHidden == true)
+  #expect(workspace.panes[.chat("distance")]?.isHidden == false)
+  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(workspace.tabs))
+  let groupID = try #require(group.splitID)
+  #expect(restored.maximizedTerminalGroups == [groupID])
+}
+
+@Test @MainActor func clickingOpenTerminalListDismissesIt() throws {
+  let (workspace, first, second, third) = try terminalDockFixture()
+  let window = NSWindow(contentRect: workspace.bounds, styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = workspace
+  defer { window.close() }
+  workspace.showPanel(second, down: true, beside: first)
+  workspace.showPanel(third, down: true, beside: second)
+  workspace.layout()
+  let dock = try #require(workspace.terminalDocks[first])
+  let trigger = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "3 terminals" })
+  trigger.invoke()
+  #expect(workspace.workspaceMenu != nil)
+  let point = trigger.convert(NSPoint(x: trigger.bounds.midX, y: trigger.bounds.midY), to: nil)
+  let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
+    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+  #expect(workspace.route(event) == nil)
+  #expect(workspace.workspaceMenu == nil)
+}
+
+@Test @MainActor func terminalGroupMenuAndMiddleClickUseGroupClose() throws {
+  let (workspace, first, second, third) = try terminalDockFixture()
+  let other = Layout.split(UUID(), true, 0.5, .pane(second), .pane(third))
+  workspace.tabs.inactiveTerminalGroups = [other]
+  workspace.terminals = [first, second, third].compactMap { pane in
+    pane.terminalRef.map { TerminalInfo(threadId: $0.chatID, terminalId: $0.terminalID,
+      cwd: "/sample/trail-map", label: $0.terminalID, status: "running", hasRunningSubprocess: true) }
+  }
+  workspace.layout()
+  let dock = try #require(workspace.terminalDocks[first])
+  func buttons(_ view: NSView) -> [TerminalDockButton] {
+    view.subviews.flatMap { ($0 as? TerminalDockButton).map { [$0] } ?? buttons($0) }
+  }
+  let tab = try #require(buttons(dock).first { $0.accessibilityLabel() == "term-1" })
+  let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
+    timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+  let menu = try #require(tab.menu(for: click))
+  #expect(menu.items.map(\.title) == ["Rename", "Close", "Close others", "Close to the right", "Close all"])
+  let last = try #require(dock.groupMenu(for: second, rename: {}))
+  #expect(last.item(withTitle: "Close to the right")?.isEnabled == false)
+  workspace.terminalCloseConfirmation = { prompt, complete in
+    #expect(prompt.title == "Close 2 terminals?")
+    complete(false)
+  }
+  (menu.item(withTitle: "Close to the right") as? ChatMenuItem)?.invokeChatAction()
+  #expect(workspace.tabs.inactiveTerminalGroups == [other])
+  workspace.terminalCloseConfirmation = { _, complete in complete(true) }
+  let cgClick = try #require(CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
+    mouseCursorPosition: .zero, mouseButton: .center))
+  let middle = try #require(NSEvent(cgEvent: cgClick))
+  tab.otherMouseUp(with: middle)
+  let ref = try #require(first.terminalRef)
+  #expect(workspace.closingTerminals == [ref])
+  #expect(workspace.terminalCloseOffer?.count == 1)
+  workspace.finishTerminalClose(undo: true)
+  #expect(workspace.closingTerminals.isEmpty)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func terminalFindReturnAndShiftReturnFollowNextAndPrevious() async throws {
+  final class SearchTerminal: TerminalSession {
+    let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+    func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
+    func write(_ bytes: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let (workspace, first, _, _) = try terminalDockFixture()
+  let pane = try #require(workspace.panes[first])
+  let terminal = try #require(pane.content as? TerminalView)
+  let session = SearchTerminal()
+  terminal.connect(session)
+  defer { terminal.disconnect() }
+  await withCheckedContinuation { ready in
+    terminal.onTitle = { _ in ready.resume() }
+    session.stream.continuation.yield(.snapshot(Data("trail-map 1\r\ntrail-map 2\r\ntrail-map 3".utf8)))
+    session.stream.continuation.yield(.title("Terminal 1"))
+  }
+  let statuses = AsyncStream<Int>.makeStream()
+  var next = statuses.stream.makeAsyncIterator()
+  terminal.onFindStatus = { index, _ in statuses.continuation.yield(index) }
+  terminal.searchText = "trail-map"
+  let initial = try #require(await next.next())
+  terminal.findNext(older: false)
+  let expectedNext = try #require(await next.next())
+  terminal.findNext(older: true)
+  #expect(await next.next() == initial)
+  #expect(expectedNext != initial)
+  let field = NSSearchField()
+  let editor = NSTextView()
+  #expect(pane.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))))
+  #expect(await next.next() == expectedNext)
+  #expect(pane.control(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:))))
+  #expect(await next.next() == initial)
 }

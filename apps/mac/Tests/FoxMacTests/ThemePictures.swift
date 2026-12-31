@@ -1191,6 +1191,16 @@ struct ThemePictures {
           mask.windingRule = .evenOdd
           mask.addClip()
         }
+        if let scroll = terminal.superview?.subviews.compactMap({ $0 as? TerminalHistoryScroller }).first,
+          !scroll.isHidden, !scroll.thumbFrame.isEmpty
+        {
+          let thumb = scroll.convert(scroll.thumbFrame, to: view)
+          let mask = NSBezierPath(rect: view.bounds)
+          mask.appendRoundedRect(NSRect(x: thumb.minX, y: view.bounds.height - thumb.maxY,
+            width: thumb.width, height: thumb.height), xRadius: 1.5, yRadius: 1.5)
+          mask.windingRule = .evenOdd
+          mask.addClip()
+        }
         NSImage(cgImage: image, size: rect.size).draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
       }
@@ -1615,7 +1625,7 @@ private actor WorkspacePictureTerminal: TerminalSession {
   private let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
   init(_ index: Int, command: Bool = false, rows: Int = 0) {
     let prompt = command || index >= 6 ? "sample-mac:trail-map % " : "fixture:trail-map % "
-    let history = command && rows > 0 ? String(repeating: "\r\n", count: rows + 8) + "\u{1b}[H" : ""
+    let history = command && rows > 0 ? String(repeating: "\r\n", count: rows + 4) + "\u{1b}[H" : ""
     let firstLine = command
       ? "\u{1b}]133;A\u{7}\(prompt)\u{1b}]133;B\u{7}\u{1b}[34mgit \u{1b}[35mstatus \u{1b}[33m--short\u{1b}[0m\u{1b}]133;C\u{7}\r\n" : ""
     stream.continuation.yield(.snapshot(Data(

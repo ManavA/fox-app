@@ -397,12 +397,32 @@ final class TerminalChatDetails: NSScrollView {
   }
 
   private func openServer(_ server: TerminalDiscoveredServer, external: Bool = false, forwardOnly: Bool = false) {
-    guard let workspace, ["http", "https"].contains(server.url.scheme?.lowercased() ?? "") else { return }
-    let open: @MainActor @Sendable (URL) -> Void = { [weak workspace] url in
+    workspace?.openTerminalWebLink(server.url, external: external, forwardOnly: forwardOnly, port: server.port)
+  }
+}
+
+extension Workspace {
+  func openTerminalWebLink(_ url: URL, external: Bool, forwardOnly: Bool = false, port: UInt16? = nil) {
+    guard ["http", "https"].contains(url.scheme?.lowercased() ?? "") else { return }
+    let terminalLink = port == nil
+    let canPreview: Bool
+    #if FOX_STORE
+      canPreview = false
+    #else
+      canPreview = allowsWorkspaceOperation("preview:operate")
+        && (owner?.root.destination?.local != false || workspaceCapabilities?.serverBrowser == true)
+    #endif
+    if terminalLink, !canPreview || external {
+      NSWorkspace.shared.open(url)
+      return
+    }
+    let open: @MainActor @Sendable (URL) -> Void = { [weak workspace = self] url in
       guard let workspace else { return }
       guard !forwardOnly else { return }
       #if !FOX_STORE
-        if !external, let browser = workspace.showBrowser() {
+        if !external, (terminalLink ? canPreview : workspace.allowsWorkspaceOperation("preview:operate")),
+          let browser = workspace.showBrowser()
+        {
           browser.address.stringValue = url.absoluteString
           browser.loadPage()
           return
@@ -410,37 +430,44 @@ final class TerminalChatDetails: NSScrollView {
       #endif
       NSWorkspace.shared.open(url)
     }
-    let host = server.url.host?.lowercased()
+    let host = url.host?.lowercased()
     guard host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]" else {
-      if !forwardOnly { open(server.url) }
+      if !forwardOnly { open(url) }
       return
     }
-    if workspace.owner?.destination?.local == true && !forwardOnly { open(server.url); return }
+    if owner?.root.destination?.local != false && !forwardOnly { open(url); return }
     #if !FOX_STORE
-      if let remote = workspace.server as? RemoteServer, let forwards = workspace.owner?.paletteForwards {
+      if let remote = server as? RemoteServer, let forwards = owner?.paletteForwards,
+        let port = port ?? UInt16(exactly: url.port ?? (url.scheme == "https" ? 443 : 80)), port != 0
+      {
         let useLocal: @MainActor @Sendable (UInt16) -> Void = { local in
-          var parts = URLComponents(url: server.url, resolvingAgainstBaseURL: false)
+          var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
           parts?.host = "127.0.0.1"
           parts?.port = Int(local)
           if let url = parts?.url { open(url) }
         }
-        if let local = forwards.localPort(for: server.port) { useLocal(local); return }
-        Task { [weak workspace] in
+        if let local = forwards.localPort(for: port) { useLocal(local); return }
+        Task { [weak workspace = self] in
           guard let workspace else { return }
           guard (try? await remote.previewTunnelAllowed()) == true else {
-            workspace.report("The preview tunnel is unavailable on this environment.")
+            if terminalLink { NSWorkspace.shared.open(url) }
+            else { workspace.report("The preview tunnel is unavailable on this environment.") }
             return
           }
-          forwards.start(server.port, server: remote, ready: useLocal) { [weak workspace] message in
-            workspace?.report(message)
+          forwards.start(port, server: remote, ready: useLocal) { [weak workspace] message in
+            if terminalLink { NSWorkspace.shared.open(url) }
+            else { workspace?.report(message) }
           }
         }
         return
       }
     #endif
-    workspace.report("This server runs on another machine.")
+    if terminalLink { NSWorkspace.shared.open(url) }
+    else { report("This server runs on another machine.") }
   }
+}
 
+extension TerminalChatDetails {
   private func showGitActions(_ project: Project, chat: Chat, anchor: NSView, directory: String? = nil) {
     guard let workspace, workspace.connected, let server = workspace.server as? any TerminalProjectGit else { return }
     let loading = NSMenu()

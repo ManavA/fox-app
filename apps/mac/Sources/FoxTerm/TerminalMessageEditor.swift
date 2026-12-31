@@ -17,6 +17,7 @@ final class TerminalMessageText: NSTextView {
   var send: (() -> Void)?
   var close: (() -> Void)?
   var files: (([URL]) -> Bool)?
+  var image: ((Data) -> Bool)?
 
   override func keyDown(with event: NSEvent) {
     let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
@@ -31,9 +32,16 @@ final class TerminalMessageText: NSTextView {
   }
 
   override func paste(_ sender: Any?) {
-    if NSPasteboard.general.string(forType: .string)?.isEmpty != false,
-      let urls = fileURLs(in: .general), files?(urls) == true { return }
+    let board = NSPasteboard.general
+    if pasteAttachment(text: board.string(forType: .string),
+      urls: { fileURLs(in: board) }, png: { TerminalView.clipboardPNG(board) }) { return }
     super.paste(sender)
+  }
+
+  func pasteAttachment(text: String?, urls: () -> [URL]?, png: () -> Data?) -> Bool {
+    guard isEditable, text?.isEmpty != false else { return false }
+    if let urls = urls(), files?(urls) == true { return true }
+    return png().map { image?($0) == true } ?? false
   }
 
   override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
@@ -61,6 +69,7 @@ final class TerminalMessageEditor: NSView, NSTextViewDelegate {
   var close: (() -> Void)?
   var submit: ((String, Bool) -> Void)?
   var receiveFiles: (([URL]) -> Bool)?
+  var receiveImage: ((Data) -> Bool)?
   private var ready = false
   private var writing = false
   var text: String { editor.string }
@@ -84,6 +93,7 @@ final class TerminalMessageEditor: NSView, NSTextViewDelegate {
     editor.send = { [weak self] in self?.sendMessage() }
     editor.close = { [weak self] in self?.closeEditor() }
     editor.files = { [weak self] in self?.receiveFiles?($0) == true }
+    editor.image = { [weak self] in self?.receiveImage?($0) == true }
     scroll.documentView = editor
     scroll.hasVerticalScroller = true
     scroll.borderType = .noBorder
@@ -130,6 +140,21 @@ final class TerminalMessageEditor: NSView, NSTextViewDelegate {
     if narrow { right = bounds.width - 8 }
     place(dismiss, width: 44, row: firstRow)
     if !copy.isHidden { place(copy, width: 42, row: firstRow) }
+  }
+
+  func insertPathsAtSelection() -> (String) -> Bool {
+    let range = editor.selectedRange()
+    let selected = (text as NSString).substring(with: range)
+    return { [weak self] paths in
+      guard let self, superview != nil else { return false }
+      let current = text as NSString
+      let from = min(range.location, current.length)
+      let available = NSRange(location: from, length: min(range.length, current.length - from))
+      let replacement = current.substring(with: available) == selected
+        ? available : NSRange(location: from, length: 0)
+      editor.insertText(paths, replacementRange: replacement)
+      return true
+    }
   }
 
   func apply(_ colors: (background: NSColor, foreground: NSColor, line: NSColor, muted: NSColor)) {

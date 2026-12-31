@@ -281,7 +281,7 @@ public enum FoxCommand: Sendable {
   case delete(ChatID)
   case undo(ChatID, scopeID: String, checkpointID: String)
   case markRead(ChatID, Bool)
-  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil, worktree: String? = nil, startIn: String? = nil, retry: Bool = false)
+  case openTerminal(TerminalRef, cwd: String, size: TerminalSize, model: FoxModel? = nil, worktree: String? = nil, startIn: String? = nil, retry: Bool = false, projectRoot: String? = nil)
   case closeTerminal(TerminalRef)
   case interruptedTerminalCommand(TerminalRef, action: InterruptedTerminalAction)
   case renameTerminal(TerminalRef, name: String?)

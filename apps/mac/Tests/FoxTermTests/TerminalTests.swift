@@ -417,3 +417,110 @@ private actor MessageTerminalFixture: TerminalMessageSession {
   for await _ in finished.stream {}
   #expect(!FileManager.default.fileExists(atPath: try #require(uploaded).path))
 }
+
+@Test @MainActor func multilinePastePreviewCanScrollToTheLastLine() throws {
+  let text = (1...34).map { "line \($0): trail-map" }.joined(separator: "\n")
+  let preview = TerminalView.pastePreviewView(text)
+  let content = try #require(preview.documentView as? NSTextView)
+  let container = try #require(content.textContainer)
+  content.layoutManager?.ensureLayout(for: container)
+  let end = NSRange(location: text.utf16.count - 1, length: 1)
+  content.scrollRangeToVisible(end)
+  #expect(content.string == text)
+  #expect(preview.hasVerticalScroller && !content.isEditable)
+  #expect(preview.contentView.bounds.minY > 0)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func sameHostDropInsertsOriginalFileAndFolderPaths() async throws {
+  let session = MessageTerminalFixture()
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  terminal.connect(session)
+  defer { terminal.disconnect() }
+  terminal.usesLocalDropPaths = true
+  terminal.resolveDroppedURL = { _ in
+    Issue.record("A same-host drop must bypass the upload.")
+    return "/sample/upload"
+  }
+  let inserted = AsyncStream<String>.makeStream()
+  let files = [URL(filePath: "/sample/trail-map/file.swift"), URL(filePath: "/sample/field-notes", directoryHint: .isDirectory)]
+  #expect(terminal.insertDroppedFiles(files, insert: {
+    inserted.continuation.yield($0)
+    inserted.continuation.finish()
+    return true
+  }))
+  var results = inserted.stream.makeAsyncIterator()
+  #expect(await results.next() == "'/sample/trail-map/file.swift' '/sample/field-notes' ")
+  #expect(await session.writes.isEmpty)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func clipboardImageInsertsIntoTheDraftWithoutWritingToTheShell() async throws {
+  let session = MessageTerminalFixture()
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let window = NSWindow(contentRect: terminal.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = terminal
+  terminal.connect(session)
+  defer { terminal.disconnect(); window.close() }
+  terminal.usesLocalDropPaths = true
+  let png = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+    bytesPerRow: 8, bitsPerPixel: 32)?.representation(using: .png, properties: [:]))
+  terminal.resolveDroppedURL = { url in
+    let uploaded = try Data(contentsOf: url)
+    #expect(uploaded == png)
+    return "/sample/trail-map/clipboard.png"
+  }
+  let completed = AsyncStream<Void>.makeStream()
+  terminal.onDropStatus = { status, running, _ in
+    if status == nil && !running { completed.continuation.finish() }
+  }
+  await terminal.editMessage("open image")?.value
+  let editor = try #require(terminal.subviews.compactMap { $0 as? TerminalMessageEditor }.first)
+  editor.editor.setSelectedRange(NSRange(location: 5, length: 5))
+  #expect(!editor.editor.pasteAttachment(text: "trail-map", urls: { nil }, png: { png }))
+  try #require(editor.editor.pasteAttachment(text: nil, urls: { nil }, png: { png }))
+  for await _ in completed.stream {}
+  #expect(editor.text == "open '/sample/trail-map/clipboard.png' ")
+  #expect(await session.writes.isEmpty)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func terminalWebLinkClickAndModifierChooseDifferentDestinations() async throws {
+  actor LinkFixture: TerminalSession {
+    let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+    nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
+    func write(_ bytes: Data) async throws {}
+    func resize(_ size: TerminalSize) async throws {}
+  }
+  let session = LinkFixture()
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))
+  let window = NSWindow(contentRect: terminal.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = terminal
+  terminal.connect(session)
+  defer { terminal.disconnect(); window.close() }
+  await withCheckedContinuation { done in
+    terminal.onTitle = { _ in done.resume() }
+    session.stream.continuation.yield(.snapshot(Data("https://trail-map.example/field-notes".utf8)))
+    session.stream.continuation.yield(.title("Terminal 1"))
+  }
+  var openings: [(String, Bool)] = []
+  terminal.onWebLink = { openings.append(($0.absoluteString, $1)) }
+  let point = terminal.convert(NSPoint(x: 24, y: 9), to: nil)
+  for flags: NSEvent.ModifierFlags in [[], .command, .control] {
+    func event(_ kind: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
+      let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: flags, timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+      return try #require(event)
+    }
+    terminal.mouseDown(with: try event(.leftMouseDown, at: point))
+    terminal.mouseUp(with: try event(.leftMouseUp, at: point))
+  }
+  terminal.mouseDown(with: try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+    modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+    clickCount: 1, pressure: 1)))
+  terminal.mouseUp(with: try #require(NSEvent.mouseEvent(with: .leftMouseUp,
+    location: NSPoint(x: point.x + 25, y: point.y), modifierFlags: [], timestamp: 0,
+    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
+  #expect(openings.map(\.0) == Array(repeating: "https://trail-map.example/field-notes", count: 3))
+  #expect(openings.map(\.1) == [false, true, true])
+}

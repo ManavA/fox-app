@@ -171,6 +171,11 @@ public enum NativeAgent: String, Sendable, CaseIterable {
 public struct TerminalInfo: Decodable, Sendable, Equatable {
   public let threadId, terminalId, cwd, status: String
   public private(set) var label: String
+  package var paneDetail: String {
+    if hasRunningSubprocess == true, let programName { return programName }
+    return cwd.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? cwd
+  }
+
   package let hasRunningSubprocess: Bool?
   package var interruptedCommand: String?
   package let worktreePath: String?

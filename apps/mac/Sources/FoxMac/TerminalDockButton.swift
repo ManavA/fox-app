@@ -4,6 +4,17 @@ import FoxKit
 class TerminalDockButton: ActionButton {
   var drop: ((NSPoint) -> Void)?
   var rename: (() -> Void)?
+  var contextMenu: (() -> NSMenu?)?
+  var middleClick: (() -> Void)?
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    contextMenu?() ?? super.menu(for: event)
+  }
+
+  override func otherMouseUp(with event: NSEvent) {
+    if event.buttonNumber == 2, let middleClick { middleClick() }
+    else { super.otherMouseUp(with: event) }
+  }
 
   override func mouseDown(with event: NSEvent) {
     if event.clickCount == 2, let rename { rename(); return }

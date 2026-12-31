@@ -644,8 +644,8 @@ import FoxKit
         w.toggleSidebar()
       } else if w.terminal == nil, let inspector = w.inspector {
         inspector.dismiss()
-      } else if w.zoomed != nil {
-        w.toggleZoom(w.selected)
+      } else if let zoom = w.effectiveZoom {
+        w.toggleZoom(zoom)
       } else if w.terminal != nil, w.leaves.count > 1, let key = w.selected {
         w.closePane(key)
 

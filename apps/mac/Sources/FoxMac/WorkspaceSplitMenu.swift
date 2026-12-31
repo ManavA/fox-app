@@ -8,6 +8,7 @@ struct TerminalLaunchFailure: Codable {
   let model: FoxModel?
   var stopped: Bool? = nil
   var startIn: String? = nil
+  var projectRoot: String? = nil
 }
 
 enum WorkspaceSplitSurface: String, CaseIterable, Codable {
@@ -217,14 +218,14 @@ extension Workspace {
           branch = name
         }
         try await server.send(.openTerminal(ref, cwd: worktree ?? project.path,
-          size: .init(cols: 90, rows: 28), model: model, worktree: worktree))
+          size: .init(cols: 90, rows: 28), model: model, worktree: worktree, projectRoot: project.path))
       } catch {
         if worktree == nil && (agent == nil || worktreeFrom != nil) {
           report(error.localizedDescription)
           return
         }
         tabs.terminalLaunchFailures[.terminal(ref.chatID, ref.terminalID)] = .init(message: error.localizedDescription,
-          directory: worktree ?? project.path, worktree: worktree, model: model)
+          directory: worktree ?? project.path, worktree: worktree, model: model, projectRoot: project.path)
       }
       let draft = Draft(p)
       draft.newChat = NewChatChoices(projectID: project.id, permission: lastDraftPermission,
@@ -273,7 +274,8 @@ extension Workspace {
     return Task {
       do {
         try await server.send(.openTerminal(ref, cwd: failure.directory, size: .init(cols: 90, rows: 28),
-          model: failure.model, worktree: failure.worktree, startIn: failure.startIn, retry: true))
+          model: failure.model, worktree: failure.worktree, startIn: failure.startIn, retry: true,
+          projectRoot: failure.projectRoot ?? terminalProjectRoot(ref.chatID)))
         tabs.terminalLaunchFailures[pane] = nil
         panes.removeValue(forKey: pane)?.removeFromSuperview()
         parked[pane] = nil
@@ -310,14 +312,12 @@ extension Workspace {
     else { return nil }
     let group = target.flatMap { current.terminalGroup(containing: $0) }
     if target != nil && group == nil { return nil }
-    let draft = drafts[chat]?.newChat
+    let draft = drafts[chat]?.newChat ?? owner?.root.workspace.drafts[chat]?.newChat
     let terminal = target?.terminalRef?.terminalID
     let sourceInfo = terminals.first { $0.ref == target?.terminalRef }
-    let worktree = sourceInfo?.worktreePath ?? draft?.worktreePath
+    let knownWorktree = sourceInfo?.worktreePath ?? draft?.worktreePath
     let emptyDirectory = tabs.emptyTerminalDirectories[tab]
-    let projectPath = shell.projects.first { project in
-      project.id == (draft?.projectID ?? shell.chats.first { $0.id == chat }?.projectID)
-    }?.path
+    let projectPath = terminalProjectRoot(chat)
     let grid = (panes[anchor]?.content as? TerminalView)?.terminalSize
     let stack = down ?? (primary != nil && (grid?.cols ?? 160) < 160 && (grid?.rows ?? 0) >= 12)
     let ref = nextShell(in: chat)
@@ -348,6 +348,8 @@ extension Workspace {
     displayTab()
     focus(pane)
     return Task {
+      let remoteWorktree = await (server as? RemoteServer)?.threadWorktree(chat)
+      let worktree = knownWorktree ?? remoteWorktree
       let directory: String?
       if let known = sourceInfo?.cwd ?? worktree ?? emptyDirectory { directory = known }
       else if draft != nil { directory = projectPath ?? workspaceLaunchProject?.path }
@@ -359,10 +361,10 @@ extension Workspace {
           throw FoxClientError.rejected("Checkout unavailable.")
         }
         try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
-          worktree: worktree, startIn: terminal))
+          worktree: worktree, startIn: terminal, projectRoot: projectPath))
       } catch {
         failure = .init(message: error.localizedDescription, directory: directory ?? projectPath ?? "",
-          worktree: worktree, model: nil, startIn: terminal)
+          worktree: worktree, model: nil, startIn: terminal, projectRoot: projectPath)
       }
       openingTerminals.remove(ref)
       guard tabs.presentedTerminal(pane) else {
@@ -373,6 +375,12 @@ extension Workspace {
       discardTerminalView(pane)
       displayTab()
     }
+  }
+
+  private func terminalProjectRoot(_ chat: String) -> String? {
+    let draft = drafts[chat]?.newChat ?? owner?.root.workspace.drafts[chat]?.newChat
+    let project = draft?.projectID ?? shell.chats.first { $0.id == chat }?.projectID
+    return shell.projects.first { $0.id == project }?.path
   }
 
   func nextShell(in chat: String) -> TerminalRef {
@@ -469,7 +477,7 @@ extension Workspace {
         self?.splitWorkspaceTerminal(split: false)
       }
     }
-    if zoomed != nil {
+    if effectiveZoom != nil {
       menu.chatAction("Restore panel size") { [weak self] in self?.toggleZoom(self?.selected) }
     }
     return menu
@@ -675,6 +683,7 @@ struct WorkspaceMenuRowActions {
 
 final class WorkspaceMenuView: Surface {
   weak var workspace: Workspace?
+  weak var dismissalTrigger: NSView?
   private weak var previousResponder: NSResponder?
   private var rows: [(item: NSMenuItem, button: ActionButton)] = []
   private var index: Int?

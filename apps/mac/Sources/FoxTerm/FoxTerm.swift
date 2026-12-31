@@ -51,6 +51,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   package var canWrite: () -> Bool = { true }
   package var shouldConfirmPaste: () -> Bool = { true }
   package var openFileLink: (([String]) -> Void)?
+  package var onWebLink: ((URL, Bool) -> Void)?
+  package var usesLocalDropPaths = false
+  private var pressedWebLink: (url: URL, point: NSPoint, external: Bool)?
   package var resolveDroppedURL: ((URL) async throws -> String)?
   package var onDropStatus: ((String?, Bool, String?) -> Void)?
   package var loadMessageDraft: (() -> TerminalMessageDraft?)?
@@ -749,8 +752,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
   private func paste(from pasteboard: NSPasteboard) {
     paste(text: pasteboard.string(forType: .string)) {
-      pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff)
-        .flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
+      Self.clipboardPNG(pasteboard)
     }
   }
 
@@ -760,18 +762,33 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       pasteText(text)
       return
     }
-    guard resolveDroppedURL != nil, fileDropTask == nil else { return }
-    let png = png()
-    guard let png, png.count <= 50 * 1024 * 1024 else { return }
+    guard resolveDroppedURL != nil, fileDropTask == nil, let png = png() else { return }
+    _ = insertClipboardImage(png)
+  }
+
+  static func clipboardPNG(_ board: NSPasteboard) -> Data? {
+    board.data(forType: .png) ?? board.data(forType: .tiff)
+      .flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
+  }
+
+  private func insertClipboardImage(_ png: Data, insert: ((String) -> Bool)? = nil) -> Bool {
+    guard canWrite(), !exited, resolveDroppedURL != nil, fileDropTask == nil else { return false }
+    guard png.count <= 50 * 1024 * 1024 else {
+      onDropStatus?("The file is too large to upload.", false, nil)
+      return true
+    }
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     let url = directory.appendingPathComponent("clipboard.png")
     do {
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
         attributes: [.posixPermissions: 0o700])
       try png.write(to: url, options: .atomic)
-      if insertDroppedFiles([url], cleanup: { try? FileManager.default.removeItem(at: directory) }) { return }
+      let started = insertDroppedFiles([url], upload: true,
+        cleanup: { try? FileManager.default.removeItem(at: directory) }, insert: insert)
+      if started { return true }
     } catch { onDropStatus?(error.localizedDescription, false, nil) }
     try? FileManager.default.removeItem(at: directory)
+    return true
   }
 
   package static func pastePreview(_ text: String) -> String {
@@ -795,6 +812,52 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     return preview + (text.count > 2_000 ? "…" : "")
   }
 
+  package static func pastePreviewView(_ text: String) -> NSScrollView {
+    let scroll = NSTextView.scrollableTextView()
+    scroll.frame = NSRect(x: 0, y: 0, width: 380, height: 116)
+    scroll.hasVerticalScroller = true
+    scroll.autohidesScrollers = true
+    if let preview = scroll.documentView as? NSTextView {
+      preview.string = pastePreview(text)
+      preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+      preview.isEditable = false
+      preview.isSelectable = true
+      preview.textContainerInset = NSSize(width: 6, height: 6)
+      preview.setAccessibilityLabel("Paste preview")
+    }
+    return scroll
+  }
+
+  private func pasteAlert(_ text: String, canEdit: Bool = false) -> NSAlert {
+    let alert = NSAlert()
+    alert.messageText = "Paste this text into the terminal?"
+    alert.informativeText = "It has line breaks or control characters, and the program may run each line as you paste."
+    alert.accessoryView = Self.pastePreviewView(text)
+    alert.addButton(withTitle: "Paste")
+    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    if canEdit { alert.addButton(withTitle: "Edit first") }
+    if let colors = messageColors {
+      if let preview = (alert.accessoryView as? NSScrollView)?.documentView as? NSTextView {
+        preview.backgroundColor = colors.background
+        preview.textColor = colors.foreground
+      }
+      for (index, button) in alert.buttons.enumerated() {
+        button.isBordered = false
+        button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+          .font: NSFont.systemFont(ofSize: 13, weight: .medium),
+          .foregroundColor: colors.foreground,
+        ])
+        button.wantsLayer = true
+        button.layer?.cornerRadius = 6
+        button.layer?.borderWidth = 1
+        button.layer?.borderColor = colors.line.cgColor
+        button.layer?.backgroundColor = index == 0
+          ? colors.foreground.withAlphaComponent(0.10).cgColor : colors.background.cgColor
+      }
+    }
+    return alert
+  }
+
   private func pasteText(_ text: String) {
     guard !text.isEmpty, canWrite() else { return }
     let dangerous = text.unicodeScalars.contains {
@@ -805,16 +868,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       return
     }
     guard let window, window.attachedSheet == nil else { return }
-    let alert = NSAlert()
-    alert.messageText = "Paste this text into the terminal?"
-    alert.informativeText = "It has line breaks or control characters, and the program may run each line as you paste."
-    let preview = NSTextField(wrappingLabelWithString: Self.pastePreview(text))
-    preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-    preview.frame = NSRect(x: 0, y: 0, width: 380, height: 116)
-    alert.accessoryView = preview
-    alert.addButton(withTitle: "Paste")
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    alert.addButton(withTitle: "Edit first")
+    let alert = pasteAlert(text, canEdit: true)
     alert.beginSheetModal(for: window) { [weak self, weak engine] response in
       guard let self, self.engine === engine, canWrite() else { return }
       if response == .alertFirstButtonReturn {
@@ -882,18 +936,11 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
       editor.receiveFiles = { [weak self, weak editor] urls in
         guard let self, let editor else { return false }
-        let range = editor.editor.selectedRange()
-        let selected = (editor.text as NSString).substring(with: range)
-        return insertDroppedFiles(urls, insert: { [weak editor] paths in
-          guard let editor, editor.superview != nil else { return false }
-          let current = editor.text as NSString
-          let from = min(range.location, current.length)
-          let available = NSRange(location: from, length: min(range.length, current.length - from))
-          let replacement = current.substring(with: available) == selected
-            ? available : NSRange(location: from, length: 0)
-          editor.editor.insertText(paths, replacementRange: replacement)
-          return true
-        })
+        return insertDroppedFiles(urls, insert: editor.insertPathsAtSelection())
+      }
+      editor.receiveImage = { [weak self, weak editor] png in
+        guard let self, let editor else { return false }
+        return insertClipboardImage(png, insert: editor.insertPathsAtSelection())
       }
       refreshMessageEditor = { [weak self, weak editor] in
         guard let self, let editor else { return }
@@ -931,15 +978,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
         }
         if Self.riskyMessage(text) && !engine.access({ $0.acceptsPasteAsBlock }) {
           guard let window, window.attachedSheet == nil else { return }
-          let alert = NSAlert()
-          alert.messageText = "Paste this text into the terminal?"
-          alert.informativeText = "It has line breaks or control characters, and the program may run each line as you paste."
-          let preview = NSTextField(wrappingLabelWithString: Self.pastePreview(text))
-          preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-          preview.frame = NSRect(x: 0, y: 0, width: 380, height: 116)
-          alert.accessoryView = preview
-          alert.addButton(withTitle: "Paste")
-          alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+          let alert = pasteAlert(text)
           alert.beginSheetModal(for: window) { response in
             if response == .alertFirstButtonReturn { send() }
           }
@@ -999,10 +1038,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
 
   @discardableResult
-  package func insertDroppedFiles(_ urls: [URL], cleanup: (() -> Void)? = nil,
+  package func insertDroppedFiles(_ urls: [URL], upload: Bool = false, cleanup: (() -> Void)? = nil,
     insert: ((String) -> Bool)? = nil) -> Bool {
     guard canWrite(), !exited, fileDropTask == nil else { return false }
-    let resolve = resolveDroppedURL
+    let resolve = usesLocalDropPaths && !upload ? nil : resolveDroppedURL
     let origin = engine
     let session = messageSession
     fileDropTask = Task { [weak self] in
@@ -1013,7 +1052,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
         for url in urls {
           try Task.checkCancellation()
           guard let self, engine === origin, canWrite() else { return }
-          onDropStatus?(url.lastPathComponent, true, nil)
+          if resolve != nil { onDropStatus?(url.lastPathComponent, true, nil) }
           let access = url.startAccessingSecurityScopedResource()
           defer { if access { url.stopAccessingSecurityScopedResource() } }
           let path = try await resolve?(url) ?? url.path
@@ -1258,19 +1297,24 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     window?.makeFirstResponder(self)
     let i = cell(at: event)
     let cols = gridSize.cols
-    if event.modifierFlags.contains(.command) {
-      let link = engine.access { $0.link(i - $0.top * cols) }
-      if let link, ["http", "https"].contains(link.scheme?.lowercased() ?? "") {
-        if let onLink { onLink(link) } else { NSWorkspace.shared.open(link) }
-        return
-      }
+    pressedWebLink = nil
+    let link = engine.access { $0.link(i - $0.top * cols) }
+    if event.clickCount == 1, !event.modifierFlags.contains(.option),
+      let link, ["http", "https"].contains(link.scheme?.lowercased() ?? "")
+    {
+      let external = !event.modifierFlags.intersection([.command, .control]).isEmpty
+      pressedWebLink = (link, event.locationInWindow, external)
+    } else if event.modifierFlags.contains(.command) {
       if let openFileLink {
         let candidates = engine.access { $0.fileLinkCandidates(at: i) }
         if !candidates.isEmpty { openFileLink(candidates); return }
       }
     }
     let block = event.modifierFlags.contains(.option)
-    if !block && report(event, 0, 1) { return }
+    if !block && pressedWebLink?.external != true && report(event, 0, 1) {
+      pressedWebLink = nil
+      return
+    }
     anchor = i
     if event.clickCount == 1 && !block && viewport.contains(i, width: 1, cols: cols) {
       draggingText = event.locationInWindow
@@ -1299,6 +1343,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     invalidate()
   }
   public override func mouseDragged(with event: NSEvent) {
+    if let web = pressedWebLink, hypot(web.point.x - event.locationInWindow.x, web.point.y - event.locationInWindow.y) >= 3 {
+      pressedWebLink = nil
+    }
     guard let anchor else {
       _ = report(event, 2, 1)
       return
@@ -1330,6 +1377,19 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     invalidate()
   }
   public override func mouseUp(with event: NSEvent) {
+    let web = pressedWebLink
+    pressedWebLink = nil
+    if let web, hypot(web.point.x - event.locationInWindow.x, web.point.y - event.locationInWindow.y) < 3 {
+      anchor = nil
+      if draggingText != nil {
+        draggingText = nil
+        clearSelection()
+      }
+      if let onWebLink { onWebLink(web.url, web.external) }
+      else if let onLink { onLink(web.url) }
+      else { NSWorkspace.shared.open(web.url) }
+      return
+    }
     if draggingText != nil {
       draggingText = nil
       viewport.selection = nil
