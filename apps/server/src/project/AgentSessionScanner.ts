@@ -646,7 +646,7 @@ const emptyClaudeFields: ClaudeFields = {
 // Claude Code's model name for its own local errors, such as "Invalid API key".
 const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
 
-function claudeContextTokens(record: DecodedTranscriptRecord): number | null {
+function claudeContextTokens(record: DecodedTranscriptRecord): number | null | undefined {
   if (record.compactMetadata !== undefined) return record.compactMetadata.postTokens ?? null;
   const usage = record.message?.usage;
   // After an advisor call, the response totals can count the same context twice.
@@ -2096,22 +2096,24 @@ export const make = Effect.gen(function* () {
         {
           readonly key: string;
           readonly path: string;
-          readonly git: AgentSessionProjectGit | null;
+          readonly git: AgentSessionProjectGit | null | undefined;
           readonly worktreeGitDir: string | null;
         } | null
       >();
       // A quiet scan offers a withheld folder by its recorded name; the import looks at it.
       const withheldProject = Effect.fnUntraced(function* (folder: string | undefined) {
-        return folder !== undefined &&
-          !isExcludedProjectPath(folder, explicitRoots) &&
-          (yield* isWithheld(folder))
-          ? {
-              key: `path:${normalizeProjectPathForComparison(folder)}`,
-              path: folder,
-              git: null,
+        if (folder === undefined || !(yield* isWithheld(folder))) return null;
+        // Claude's own copies lie here, so the name alone tells the project.
+        const main = /^(.+)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(folder)?.[1];
+        const project = main !== undefined && (yield* isWithheld(main)) ? main : folder;
+        return isExcludedProjectPath(project, explicitRoots)
+          ? null
+          : {
+              key: `path:${normalizeProjectPathForComparison(project)}`,
+              path: project,
+              git: undefined,
               worktreeGitDir: null,
-            }
-          : null;
+            };
       });
       for (const [resolved, stats] of directories) {
         const gitIdentity = directoryGitIdentities.get(resolved);
@@ -2224,7 +2226,7 @@ export const make = Effect.gen(function* () {
               selectedBytes = 0;
               return extractCwd(value, source);
             };
-            const scanChunk = (chunk: Uint8Array): string | false | null => {
+            const scanChunk = (chunk: Uint8Array): string | false | null | undefined => {
               let start = 0;
               while (start < chunk.byteLength) {
                 const newline = chunk.indexOf(10, start);
@@ -3210,7 +3212,7 @@ export const make = Effect.gen(function* () {
         threadCount: number;
         estimatedBytes: number;
         lastActiveAtMs: number | null;
-        git: AgentSessionProjectGit | null;
+        git: AgentSessionProjectGit | null | undefined;
       }
     >();
     const directoryProjects = yield* resolveDirectoryProjects(
@@ -3285,7 +3287,7 @@ export const make = Effect.gen(function* () {
             ? null
             : DateTime.formatIso(DateTime.makeUnsafe(entry.lastActiveAtMs)),
         alreadyImported: importedProject !== undefined,
-        git: entry.git,
+        ...(entry.git === undefined ? {} : { git: entry.git }),
         ...(period === undefined ? {} : { estimatedBytes: entry.estimatedBytes }),
       });
     }

@@ -1034,7 +1034,8 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           worktree,
           linkedGit,
         ];
-        for (const [index, cwd] of cwds.entries()) {
+        const agentCopy = path.join(documents, ".claude", "worktrees", "fix");
+        for (const [index, cwd] of [...cwds, agentCopy].entries()) {
           yield* writeTranscript({
             filePath: path.join(
               claudeHomePath,
@@ -1109,6 +1110,10 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         expect(
           result.candidates.find((candidate) => candidate.path === documents)?.alreadyImported,
         ).toBe(true);
+
+        const guardedCandidate = result.candidates.find(({ path }) => path === documents)!;
+        expect(guardedCandidate.threadCount).toBe(2);
+        expect("git" in guardedCandidate).toBe(false);
 
         touched.length = 0;
         const threads = yield* onMac(runRecentThreads({ ...input, workspaceRoot: documents }));
