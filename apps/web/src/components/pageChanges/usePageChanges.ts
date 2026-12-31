@@ -40,7 +40,11 @@ export function usePageChanges(threadRef: ScopedThreadRef | null) {
           input: { threadId: threadRef.threadId },
         }),
   );
-  return { supported, snapshot: query.data, error: query.error };
+  return {
+    supported,
+    snapshot: supported ? query.data : null,
+    error: supported ? query.error : null,
+  };
 }
 
 /** Compares the pages now; null after a failure, which it has shown. */

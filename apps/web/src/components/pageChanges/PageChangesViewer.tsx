@@ -371,7 +371,7 @@ export default function PageChangesViewer({
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3">
         <ToggleGroup
           variant="ghost"
-          size="compact"
+          size="segmented"
           aria-label={gt({ context: "web pages" })`Pages`}
           className="max-w-full overflow-x-auto"
           value={[view.id]}
@@ -396,7 +396,7 @@ export default function PageChangesViewer({
           {both ? (
             <ToggleGroup
               variant="ghost"
-              size="compact"
+              size="segmented"
               aria-label={gt({ context: "how two pictures are shown" })`Layout`}
               value={[mode]}
               onValueChange={([next]) => {
