@@ -73,10 +73,10 @@ struct OverlayPictures {
       try await projects(w, shot: shot)
       try models(w, shot: shot)
       try await menus(w, shot: shot, panel: dialogShot)
-      let dialog = GeneralDialog.confirmation(w.s, title: "Delete “Fix the distance function”?",
-        message: "This permanently removes the selected chats.", action: "Delete", destructive: true) {}
+      let dialog = GeneralDialog.confirmation(w.s, title: said("Delete “%1$@”?", "Fix the distance function"),
+        message: Workspace.deleteWords(1), action: "Delete", destructive: true) {}
       try dialogShot("delete", try #require(dialog.panel.contentView))
-      let archive = GeneralDialog.confirmation(w.s, title: "Archive 3 chats?", message: "", action: "Archive") {}
+      let archive = GeneralDialog.confirmation(w.s, title: said("Archive %1$@ chats?", "3"), message: "", action: "Archive") {}
       try dialogShot("archive", try #require(archive.panel.contentView))
       try questions(w, panel: dialogShot)
       try dialogShot("quit", try #require(quitDialog(w.s, work: QuitWork(agents: ["Fix the distance function", "Check the hut list"], terminals: ["Server"])) { _, _ in }.panel.contentView))
