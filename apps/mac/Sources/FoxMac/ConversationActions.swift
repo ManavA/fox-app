@@ -204,7 +204,7 @@ extension NSMenu {
         case .user: heading = item.state == .queued ? "Queued message" : "You"
         case .assistant: heading = "Agent"
         case .tool, .diff:
-          let (verb, subject) = item.activityTitle
+          let (verb, subject) = item.rowTitle
           heading = [verb, subject].compactMap { $0 }.joined(separator: " ")
         case .system: heading = "Fox"
         case .question: heading = "Question"

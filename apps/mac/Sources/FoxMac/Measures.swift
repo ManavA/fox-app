@@ -78,6 +78,7 @@ import AppKit
   static let messageGap: CGFloat = 24
   static let runStepsGap: CGFloat = 8
   static let pictureHeight: CGFloat = 192
+  static let stepPictureHeight: CGFloat = 160
   static let pictureWidth: CGFloat = 320
   static let promptFoldHeight: CGFloat = 352
   static let promptFoldedHeight: CGFloat = 176

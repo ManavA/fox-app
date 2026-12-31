@@ -38,11 +38,13 @@ extension ChatMessage {
 }
 
 extension MessageRow {
-  func saveAttachment(_ file: FoxKit.Attachment, data: Data) {
+  func saveAttachment(_ file: FoxKit.Attachment, data: Data) { savePicture(data, name: file.name) }
+
+  func savePicture(_ data: Data, name: String) {
     guard let window else { return }
     let panel = NSSavePanel()
     panel.appearance = effectiveAppearance
-    panel.nameFieldStringValue = (file.name as NSString).lastPathComponent
+    panel.nameFieldStringValue = (name as NSString).lastPathComponent
     panel.beginSheetModal(for: window) { result in
       guard result == .OK, let url = panel.url else { return }
       do { try data.write(to: url, options: .atomic) } catch { window.presentError(error) }

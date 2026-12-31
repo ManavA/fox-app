@@ -358,6 +358,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
+  var runningStep: String? { didSet { if runningStep != oldValue { needsLayout = true } } }
   var runningCommand: String? { didSet { if runningCommand != oldValue { needsLayout = true } } }
   var queuedComposerItems = [ChatMessage]()
   var pendingComposerRequests = [ChatMessage]()
@@ -663,7 +664,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     if screenReaderAnnouncements == .everything, row.role == .tool || row.role == .diff {
       if row.state == .failed || row.state == .interrupted { return }
-      let (verb, subject) = row.activityTitle
+      let (verb, subject) = row.rowTitle
       let text = [verb, subject].compactMap { $0 }.joined(separator: " ")
       guard !text.isEmpty, lastSpokenStep != row.id else { return }
       lastSpokenStep = row.id
@@ -1138,6 +1139,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       runStatus.stringValue = "Stop requested. Shell commands may still be running."
     } else if let runningCommand {
       runStatus.stringValue = "Running " + runningCommand + " · Esc to stop"
+    } else if let runningStep {
+      runStatus.stringValue = runningStep + " · Esc to stop"
     } else {
       let elapsed = Int(max(0, Date().timeIntervalSince(workingSince ?? .now)))
       runStatus.stringValue = "Working for \(elapsed)s"

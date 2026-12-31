@@ -118,6 +118,7 @@ import FoxKit
   var archivedPaletteChats: [String: String] = [:]
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
+  let liveLines = LiveLines()
   private var keybindingsTask: Task<Void, Never>?
   private var providersTask: Task<Void, Never>?
   private var appearanceThemesTask: Task<Void, Never>?
@@ -579,6 +580,7 @@ import FoxKit
     let wasConnected = w.connected
     if case .ready(let info) = state {
       workspace.serverInfo = info
+      if let remote = w.server as? RemoteServer { followLines(of: remote, info, "") }
       if let remote = w.server as? RemoteServer, info.permissions.contains("orchestration:operate") {
         Task { [weak w] in w?.canStoreComposerSecret = (try? await remote.composerSecretAvailability()) == true }
       } else {
