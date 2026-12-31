@@ -57,8 +57,14 @@ export const HomeStatus = Schema.Struct({
   clashes: Schema.Array(HomeClash),
   /** Repositories inside the copy with work that cannot be brought along. */
   leftOut: Schema.Array(Schema.String),
-  /** Files Git ignores that go away with the copy, without installed packages. */
-  ignored: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Files Git ignores that no tool makes again. They go away with the copy. */
+  ignored: Schema.optionalKey(
+    Schema.Struct({
+      files: Schema.Array(Schema.String),
+      count: Schema.Int,
+      revision: Schema.String,
+    }),
+  ),
   commitBlock: Schema.NullOr(HomeCommitBlock),
   added: Schema.NullOr(HomeAdded),
   /** The chat whose copy it goes to; null is the project folder. */
@@ -68,6 +74,12 @@ export const HomeStatus = Schema.Struct({
 export type HomeStatus = typeof HomeStatus.Type;
 
 export const HomeThreadInput = Schema.Struct({ threadId: ThreadId });
+export const HomeRemoveCopyInput = Schema.Struct({
+  threadId: ThreadId,
+  /** `ignored.revision` as the person saw it when they agreed to lose those files. */
+  seen: Schema.optionalKey(Schema.String),
+});
+export type HomeRemoveCopyInput = typeof HomeRemoveCopyInput.Type;
 export const HomeAddInput = Schema.Struct({
   threadId: ThreadId,
   kind: HomeKind,

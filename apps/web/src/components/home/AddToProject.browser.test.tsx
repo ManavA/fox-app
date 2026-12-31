@@ -85,7 +85,8 @@ it("offers no undo once the copy is gone", async () => {
 });
 
 it("asks before a copy goes away with files that Git ignores", async () => {
-  const { calls, element } = view({ ...ready, state: "added", added, ignored: [".secret"] });
+  const ignored = { files: [".secret"], count: 3, revision: "shown" };
+  const { calls, element } = view({ ...ready, state: "added", added, ignored });
   await using screen = await render(
     <>
       {element}
@@ -94,11 +95,13 @@ it("asks before a copy goes away with files that Git ignores", async () => {
   );
   await screen.getByRole("button", { name: "Remove the copy" }).click();
   await expect.element(page.getByText(/\.secret/)).toBeVisible();
+  await expect.element(page.getByText(/2 more/)).toBeVisible();
   await page.getByRole("button", { name: "Cancel" }).click();
   expect(calls.onRemoveCopy).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Remove the copy" }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect.poll(() => calls.onRemoveCopy.mock.calls.length).toBe(1);
+  expect(calls.onRemoveCopy).toHaveBeenCalledWith("shown");
 });
 
 it("waits while the agent works and stays away without a copy", async () => {

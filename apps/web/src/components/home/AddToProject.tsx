@@ -85,7 +85,7 @@ export function AddToProject({
       onAdd={(kind) => run(() => actions.add(kind))}
       onUndo={(id) => run(() => actions.undo(id))}
       onFit={() => run(actions.fit)}
-      onRemoveCopy={() => run(actions.removeCopy)}
+      onRemoveCopy={(seen) => run(() => actions.removeCopy(seen))}
     />
   );
 }
@@ -107,7 +107,7 @@ export function AddToProjectView({
   readonly onAdd: (kind: "changes" | "commit") => void;
   readonly onUndo: (id: string) => void;
   readonly onFit: () => void;
-  readonly onRemoveCopy: () => void;
+  readonly onRemoveCopy: (seen?: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -124,17 +124,17 @@ export function AddToProjectView({
     status.state === "ready" || status.state === "working" || status.state === "clash";
   const target = status.target?.title;
   const removeCopy = async () => {
-    const ignored = status.ignored ?? [];
-    if (ignored.length > 0) {
+    const { ignored } = status;
+    if (ignored && ignored.count > 0) {
       const question = [
         gt`Remove the copy? Git ignores these files, so they are only there and go away with it:`,
-        ...ignored.slice(0, SHOWN_CLASHES),
+        ...ignored.files.slice(0, SHOWN_CLASHES),
       ];
-      if (ignored.length > SHOWN_CLASHES)
-        question.push(gt`${{ count: ignored.length - SHOWN_CLASHES }} more`);
+      const more = ignored.count - Math.min(ignored.files.length, SHOWN_CLASHES);
+      if (more > 0) question.push(gt`${{ count: more }} more`);
       if (!(await requestConfirmDialog(question.join("\n"), { variant: "destructive" }))) return;
     }
-    onRemoveCopy();
+    onRemoveCopy(ignored?.revision);
   };
   return (
     <div

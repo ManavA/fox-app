@@ -1153,7 +1153,7 @@ export const makeHomeGit = Effect.gen(function* () {
     return output.split("\0").filter(Boolean).length;
   });
 
-  const ignoredIn = (root: string) =>
+  const hasIgnored = (root: string) =>
     run(root, [
       "ls-files",
       "--others",
@@ -1161,7 +1161,7 @@ export const makeHomeGit = Effect.gen(function* () {
       "--exclude-standard",
       "--directory",
       "-z",
-    ]).pipe(Effect.map((output) => output.split("\0").filter(Boolean)));
+    ]).pipe(Effect.map((output) => output !== ""));
 
   /** A commit made from trees starts none of the repository's hooks, so they are named. */
   const commitHooks = Effect.fn("homeGit.commitHooks")(function* (root: string) {
@@ -1211,8 +1211,7 @@ export const makeHomeGit = Effect.gen(function* () {
     patch,
     countChanged,
     commitHooks,
-    ignoredIn,
-    hasIgnored: (root: string) => ignoredIn(root).pipe(Effect.map((files) => files.length > 0)),
+    hasIgnored,
     markedFiles,
     startFrom,
     sameRepository,

@@ -9,6 +9,7 @@ import {
   HomeFailure,
   type HomeFolder,
   type HomeKind,
+  type HomeRemoveCopyInput,
   type HomeStatus,
   type HomeUndoInput,
 } from "@t3tools/contracts/home";
@@ -29,6 +30,7 @@ import {
 } from "../orchestration-v2/CheckpointService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as LocalFiles from "../git/localFiles.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -60,7 +62,7 @@ export class ResultHome extends Context.Service<
     readonly undo: (input: HomeUndoInput) => Effect.Effect<HomeStatus, HomeFailure>;
     /** Puts the project's present files into the copy and asks its agent to settle the rest. */
     readonly fit: (threadId: ThreadId) => Effect.Effect<HomeStatus, HomeFailure>;
-    readonly removeCopy: (threadId: ThreadId) => Effect.Effect<HomeStatus, HomeFailure>;
+    readonly removeCopy: (input: HomeRemoveCopyInput) => Effect.Effect<HomeStatus, HomeFailure>;
     readonly folder: (projectId: ProjectId) => Effect.Effect<HomeFolder, HomeFailure>;
     /** For a new copy that holds the files of an earlier step: its result also has what came before. */
     readonly continueFrom: (input: {
@@ -292,6 +294,22 @@ const make = Effect.gen(function* () {
           ...(row.hooksNotRun.length === 0 ? {} : { hooksNotRun: row.hooksNotRun }),
         };
 
+  const localGit = Effect.provideContext(
+    Context.make(GitVcsDriver.GitVcsDriver, driver).pipe(
+      Context.add(FileSystem.FileSystem, fs),
+      Context.add(Path.Path, path),
+    ),
+  );
+  /** Ignored files that no tool makes again. */
+  const onlyThere = (copy: string) =>
+    git
+      .rootOf(copy)
+      .pipe(
+        Effect.flatMap(LocalFiles.find),
+        localGit,
+        Effect.mapError(failed("Fox could not check the ignored files of this copy.")),
+      );
+
   const status: ResultHome["Service"]["status"] = Effect.fn("ResultHome.status")(
     function* (threadId) {
       const shell = yield* openShell(threadId);
@@ -330,10 +348,7 @@ const make = Effect.gen(function* () {
         };
       const settledBase = Effect.gen(function* () {
         if (added === null) return { ...base, state: "empty" as const };
-        const ignored = (yield* git.ignoredIn(yield* git.rootOf(copy))).filter(
-          (file) => !/(^|\/)node_modules\/?$/.test(file),
-        );
-        return { ...base, state: "added" as const, ignored };
+        return { ...base, state: "added" as const, ignored: yield* onlyThere(copy) };
       });
       if (start.base === result) return yield* settledBase;
       const found = yield* git.preview({ cwd: target.folder, base: start.base, result });
@@ -561,7 +576,7 @@ const make = Effect.gen(function* () {
   });
 
   const removeCopy: ResultHome["Service"]["removeCopy"] = Effect.fn("ResultHome.removeCopy")(
-    function* (threadId) {
+    function* ({ threadId, seen: agreed }) {
       const { copy, shell, target } = yield* ready(threadId);
       const seen = yield* status(threadId);
       if ((seen.state !== "added" && seen.state !== "empty") || seen.leftOut.length > 0)
@@ -576,9 +591,26 @@ const make = Effect.gen(function* () {
         return yield* fail("in-use", "Another chat works in this copy.");
       yield* withWorkspaceLeases(
         [copy],
-        driver
-          .removeWorktree({ cwd: target.folder, path: copy, force: true })
-          .pipe(Effect.mapError((error) => fail("git", error.detail))),
+        Effect.gen(function* () {
+          const { files, count, revision } = yield* onlyThere(copy);
+          if (count > 0 && revision !== agreed)
+            return yield* fail(
+              "has-work",
+              `Git ignores these files, so they are only in the copy:\n${list(files)}`,
+            );
+          const hidden = yield* git
+            .rootOf(copy)
+            .pipe(
+              Effect.flatMap(LocalFiles.hidesEdits),
+              localGit,
+              Effect.mapError(failed("Fox could not check the files of this copy.")),
+            );
+          if (hidden)
+            return yield* fail("has-work", "Git was told to hide edits to some files of the copy.");
+          yield* driver
+            .removeWorktree({ cwd: target.folder, path: copy, force: true })
+            .pipe(Effect.mapError((error) => fail("git", error.detail)));
+        }),
       );
       yield* stored(store.forgetCopy(shell.id));
       return yield* status(threadId);

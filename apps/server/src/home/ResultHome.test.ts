@@ -292,18 +292,41 @@ it.live("brings results of three chats home and takes one back", () =>
       expect(after).toContain("first line one\n");
       expect(yield* fs.readFileString(`${machine.cwd}/mine.txt`)).toBe("not committed\n");
 
-      expect(yield* Effect.flip(home.removeCopy(two.threadId))).toMatchObject({
+      expect(yield* Effect.flip(home.removeCopy({ threadId: two.threadId }))).toMatchObject({
         code: "has-work",
       });
-      yield* fs.writeFileString(`${one.copy}/.gitignore`, ".gitignore\nnode_modules\n.secret\n");
+      yield* fs.writeFileString(`${one.copy}/.gitignore`, ".gitignore\nnode_modules\n.secret*\n");
       yield* fs.makeDirectory(`${one.copy}/node_modules`);
       yield* fs.writeFileString(`${one.copy}/node_modules/a.js`, "a\n");
       yield* fs.writeFileString(`${one.copy}/.secret`, "only here\n");
       expect(yield* home.status(one.threadId)).toMatchObject({
         state: "added",
-        ignored: [".gitignore", ".secret"],
+        ignored: { files: [".gitignore", ".secret"], count: 2 },
       });
-      expect(yield* home.removeCopy(one.threadId)).toMatchObject({
+      const seen = (yield* home.status(one.threadId)).ignored!.revision;
+      expect(yield* Effect.flip(home.removeCopy({ threadId: one.threadId }))).toMatchObject({
+        code: "has-work",
+        message: expect.stringContaining(".secret"),
+      });
+      yield* fs.writeFileString(`${one.copy}/.secret.bak`, "came later\n");
+      expect(yield* Effect.flip(home.removeCopy({ threadId: one.threadId, seen }))).toMatchObject({
+        code: "has-work",
+      });
+      expect(yield* fs.exists(`${one.copy}/.secret`)).toBe(true);
+      yield* fs.remove(`${one.copy}/.secret.bak`);
+      const git = yield* GitVcsDriver.GitVcsDriver;
+      const hide = (flag: string) =>
+        git.execute({
+          operation: "test",
+          cwd: one.copy,
+          args: ["update-index", flag, "list.txt"],
+        });
+      yield* hide("--assume-unchanged");
+      expect(yield* Effect.flip(home.removeCopy({ threadId: one.threadId, seen }))).toMatchObject({
+        code: "has-work",
+      });
+      yield* hide("--no-assume-unchanged");
+      expect(yield* home.removeCopy({ threadId: one.threadId, seen })).toMatchObject({
         state: "added",
         copyExists: false,
       });
@@ -313,7 +336,6 @@ it.live("brings results of three chats home and takes one back", () =>
       ).toMatchObject({ code: "no-copy" });
 
       // The chat goes on: its copy comes back with the project's present files.
-      const git = yield* GitVcsDriver.GitVcsDriver;
       yield* git.execute({
         operation: "test",
         cwd: machine.cwd,
