@@ -183,6 +183,14 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   private var engine = Engine(.init(cols: 80, rows: 24))
   private var remoteGrid = false
   private var metal: CAMetalLayer?
+  var hasSurface: Bool { metal != nil }
+  public var cursorTrail = false
+  public var smoothScrolling = false
+  public var copyFlash = true
+  public var animates: () -> Bool = { false }
+  var scrollLink: CADisplayLink?
+  var scrollRemainder: Float = 0
+  var lastCursor: CGRect?
   private var preparing = false
   private var idle: Task<Void, Never>?
   private var draggingText: NSPoint?
@@ -455,6 +463,8 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     releaseSurface()
   }
   private func releaseSurface() {
+    stopScrolling()
+    lastCursor = nil
     showBlink(false)
     idle?.cancel()
     idle = nil
@@ -591,6 +601,13 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       else {
         invalidate()
         return
+      }
+      if screen.frame.shape >= 0 {
+        let color = Int(screen.frame.cursor)
+        trail(to: CGRect(x: CGFloat(Int(screen.frame.x) - viewport.panX) * cell.width + commandGutterWidth,
+          y: CGFloat(Int(screen.frame.y) - viewport.panY) * cell.height, width: cell.width, height: cell.height),
+          color: NSColor(srgbRed: CGFloat(color >> 16 & 255) / 255, green: CGFloat(color >> 8 & 255) / 255,
+            blue: CGFloat(color & 255) / 255, alpha: 1))
       }
     } else {
       layer.contentsGravity = .topLeft
@@ -1282,7 +1299,25 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       return false
     }
     board.clearContents()
-    return board.setString(text, forType: .string)
+    guard board.setString(text, forType: .string) else { return false }
+    if copyFlash, animates() { flash(selectedRects()) }
+    return true
+  }
+  private func selectedRects() -> [CGRect] {
+    guard let selection = viewport.selection else { return [] }
+    let cols = gridSize.cols
+    let top = engine.access { $0.top } + viewport.panY
+    let first = max(top, selection.lowerBound / cols)
+    let last = min(top + terminalSize.rows - 1, selection.upperBound / cols)
+    guard first <= last else { return [] }
+    let (low, high) = (selection.lowerBound % cols, selection.upperBound % cols)
+    return (first...last).map { row in
+      let start = viewport.block ? min(low, high) : row == selection.lowerBound / cols ? low : 0
+      let end = viewport.block ? max(low, high) : row == selection.upperBound / cols ? high : cols - 1
+      return CGRect(x: CGFloat(start - viewport.panX) * cell.width + commandGutterWidth,
+        y: (CGFloat(row - top) + CGFloat(viewport.offset) / 38) * cell.height,
+        width: CGFloat(end - start + 1) * cell.width, height: cell.height)
+    }
   }
   public func readSelection(from board: NSPasteboard) -> Bool {
     guard let value = board.string(forType: .string) else { return false }
@@ -1527,11 +1562,15 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
     }
     if report(event, 0, dy > 0 ? 4 : 5) { return }
-    var pixels = viewport.offset + Float(dy) * (event.hasPreciseScrollingDeltas ? 2 : 38)
+    if event.hasPreciseScrollingDeltas { scrollPixels(Float(dy) * 2) } else { scrollSmoothly(by: Float(dy) * 38) }
+  }
+
+  func scrollPixels(_ amount: Float) {
+    var pixels = viewport.offset + amount
     let steps = Int(floor(pixels / 38))
     let (old, now) = engine.access { ($0.scroll(0), $0.scroll(-steps)) }
     pixels -= Float(steps * 38)
-    if now.offset == 0 && dy > 0
+    if now.offset == 0 && amount > 0
       || now.offset + now.len >= now.total && steps < 0 && old.offset + old.len >= old.total
     {
       pixels = 0
