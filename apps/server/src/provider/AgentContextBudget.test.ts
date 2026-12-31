@@ -84,6 +84,7 @@ import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
+import * as PageChanges from "../pageChanges/PageChanges.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
@@ -325,6 +326,14 @@ const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provide(Swarms.layer),
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(
+    Layer.succeed(PageChanges.PageChanges, {
+      watch: () => Stream.never,
+      compare: () => Effect.never,
+      compareForAgent: () => Effect.never,
+      picturePath: () => "",
+    }),
+  ),
   Layer.provide(layerPeersAndHandoff),
 );
 
