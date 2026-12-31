@@ -58,15 +58,7 @@ extension Workspace {
           displayTab()
           continue
         }
-        if leaves.filter({ $0.terminalRef != nil }).allSatisfy(members.contains),
-          leaves.contains(where: { $0.terminalRef == nil })
-        {
-          tabs.emptyTerminalDocks.insert(tab)
-        }
         removeTerminalPane(pane)
-        if tabs.layouts[tab]?.leaves.contains(where: { $0.terminalRef != nil }) == true {
-          tabs.emptyTerminalDocks.remove(tab)
-        }
       } else {
         tabs.forgetTerminalGroupMember(pane)
       }
@@ -99,7 +91,7 @@ extension Workspace {
         tabs.hiddenTerminalLayouts = hidden.compactMapValues(living)
       } else {
         let missing = restores.filter { !tabs.presentedTerminal($0) }
-        if let first = missing.first, tabs.emptyTerminalDocks.contains(tab), let layout = tabs.layouts[tab],
+        if let first = missing.first, let layout = tabs.layouts[tab], layout.leaves.allSatisfy({ $0.terminalRef == nil }),
           let chat = first.chatID, layout.leaves.contains(.chat(chat))
         {
           let group = missing.dropFirst().reduce(Layout.pane(first)) {

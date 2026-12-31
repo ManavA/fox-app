@@ -252,7 +252,8 @@ struct Tabs: Codable {
     sidebarIncludesNoProject = try values.decodeIfPresent(Bool.self, forKey: .sidebarIncludesNoProject) ?? false
     hiddenTerminalLayouts = try values.decodeIfPresent([String: Layout].self, forKey: .hiddenTerminalLayouts) ?? [:]
     hiddenStandaloneTerminals = try values.decodeIfPresent(Set<String>.self, forKey: .hiddenStandaloneTerminals) ?? []
-    emptyTerminalDocks = try values.decodeIfPresent(Set<String>.self, forKey: .emptyTerminalDocks) ?? []
+    emptyTerminalDocks = (try values.decodeIfPresent(Set<String>.self, forKey: .emptyTerminalDocks) ?? [])
+      .filter { if case .pane(let pane) = trees[$0] { pane.terminalRef != nil } else { false } }
     emptyTerminalDirectories = try values.decodeIfPresent([String: String].self, forKey: .emptyTerminalDirectories) ?? [:]
     outputItems = try values.decodeIfPresent([Pane: String].self, forKey: .outputItems) ?? [:]
     hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]

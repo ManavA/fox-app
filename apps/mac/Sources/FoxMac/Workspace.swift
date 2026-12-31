@@ -616,6 +616,8 @@ final class Workspace: Surface {
   var restoringInspector: Pane?
   var drawerPanes = [String: Pane]()
   var openingDrawer = false
+  var reopenedShells = Set<TerminalRef>()
+  var roomyLayout: (tab: String, leaves: [Pane])?
   lazy var revealTerminal = s.button("Show Terminal", "terminal") { [weak self] in
     self?.toggleWorkspaceSplit(.terminal)
   }
@@ -2151,7 +2153,7 @@ final class Workspace: Surface {
     updateChromeChanges(for: contextChat?.id)
     let changeCount = chromeChangesCount
     rightPanel.title = changeCount.map { "Changes \($0)" } ?? "Changes"
-    let projectWidth = projectName == nil ? 0 : min(Measures.toolbarProjectMaximum, projectMenu.intrinsicContentSize.width + (focused?.isHero == true ? 0 : Measures.toolbarProjectInset))
+    let projectWidth = projectName == nil ? 0 : min(Measures.toolbarProjectMaximum, projectMenu.intrinsicContentSize.width + Measures.toolbarProjectInset)
     rightPanel.image = s.symbol("arrow.triangle.branch")
     let readsFiles = server is any ProjectReader && offersWorkspaceOperation("filesystem:read")
     let showChanges = readsFiles && (changeCount ?? 0) > 0
@@ -2277,7 +2279,7 @@ final class Workspace: Surface {
     if showProject {
       put(projectMenu, w - Measures.toolbarTrailingInset - projectWidth, Measures.tabInset, projectWidth, Measures.tabHeight)
     }
-    projectChevron.isHidden = projectMenu.isHidden || focused?.isHero == true
+    projectChevron.isHidden = projectMenu.isHidden
     let disclosure = Measures.disclosureSymbol
     put(projectChevron, projectMenu.frame.maxX - Measures.toolbarProjectInset,
       projectMenu.frame.midY - disclosure / 2, disclosure, disclosure)
