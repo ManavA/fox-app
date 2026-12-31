@@ -375,7 +375,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
       self?.showChatActions()
     }
-    var chatActionPending = false
     var completionTask: Task<Void, Never>?
   #endif
   var online = true {
@@ -398,6 +397,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   let s: Style
   let server: any FoxServer
   private var stream: Task<Void, Never>?
+  var raceTask: Task<Void, Never>?
+  var chatActionPending = false
   private let live: Bool
   var edited: (() -> Void)?
   var report: ((String) -> Void)?
@@ -506,9 +507,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
     editor.steer = { [weak self] in self?.steerDraft() ?? false }
-    #if !FOX_STORE
-      transcript.rewind = { [weak self] message in self?.rewind(message) }
-    #endif
+    transcript.rewind = { [weak self] message in self?.rewind(message) }
     attach.run = { [weak self] in self?.showAttachmentMenu() }
     attach.setChromeFocus(s.accent)
     composerOverflow.setChromeFocus(s.accent)
@@ -552,6 +551,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     } else {
       stream?.cancel()
       stream = nil
+      raceTask?.cancel()
+      raceTask = nil
     }
     workerApprovals.observe(waitingWorkers, live: live && window != nil && online)
   }
@@ -565,6 +566,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
 
   private func listen() {
+    watchRaces()
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
@@ -715,7 +717,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  deinit { projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   func textDidChange(_ notification: Notification) {
     draft.text = editor.promptText
     editor.styleMarkdown(s)
