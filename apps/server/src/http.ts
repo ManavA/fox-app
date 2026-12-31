@@ -18,6 +18,7 @@ import {
   ServiceRestartInput,
 } from "@t3tools/contracts/desktopBootstrap";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { PACKED_ASSET_SUFFIX, unpackAsset } from "@t3tools/shared/packedAsset";
 import { isDevProxiedPath } from "@t3tools/shared/devProxy";
 import {
   injectMcpAppCookieBootstrap,
@@ -1180,6 +1181,36 @@ const openStaticFile = Effect.fn("openStaticFile")(function* (filePath: string) 
   return info.type === "File" ? { file, info } : null;
 });
 
+const servePackedStaticFile = Effect.fn("servePackedStaticFile")(function* (
+  packedPath: string,
+  info: FileSystem.File.Info,
+  contentType: string,
+  cacheControl: string,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const modifiedAt = Option.getOrUndefined(info.mtime);
+  const etag = modifiedAt && weakFileEtag(info.size, modifiedAt.getTime());
+  const headers = {
+    "Cache-Control": cacheControl,
+    Vary: "Accept-Encoding",
+    ...(etag === undefined ? {} : { ETag: etag }),
+  };
+  if (matchesConditionalHeaders({ ifNoneMatch: request.headers["if-none-match"], etag })) {
+    return HttpServerResponse.empty({ status: 304, headers });
+  }
+  const packed = yield* fileSystem.readFile(packedPath);
+  const acceptsGzip = /(?:^|,)\s*gzip\s*(?:,|;(?!\s*q=0(?:\.0*)?\s*(?:,|$))|$)/i.test(
+    request.headers["accept-encoding"] ?? "",
+  );
+  return acceptsGzip
+    ? HttpServerResponse.uint8Array(packed, {
+        headers: { ...headers, "Content-Encoding": "gzip" },
+        contentType,
+      })
+    : HttpServerResponse.uint8Array(yield* unpackAsset(packed), { headers, contentType });
+});
+
 const streamStaticFile = (file: FileSystem.File, size: bigint) =>
   Stream.unfold(
     0n,
@@ -1197,6 +1228,12 @@ const SPA_FRAME_HEADERS = {
   "Content-Security-Policy": "frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
 };
+
+// A hash-like name is not enough: custom static files can use the same naming pattern.
+const isImmutableAsset = (relativePath: string, buildAssets: ReadonlySet<string>) =>
+  /^assets\/.+-[\w-]{8}\.[^/]+$/.test(relativePath) && buildAssets.has(relativePath);
+const cacheControlFor = (relativePath: string, buildAssets: ReadonlySet<string>) =>
+  isImmutableAsset(relativePath, buildAssets) ? "public, max-age=31536000, immutable" : "no-cache";
 
 const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   function* (
@@ -1274,6 +1311,17 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     }
 
     let opened = yield* openStaticFile(filePath);
+    const packedPath = `${filePath}${PACKED_ASSET_SUFFIX}`;
+    const packed = opened ? null : yield* openStaticFile(packedPath);
+    if (packed) {
+      const packedName = path.relative(staticRoot, filePath).replaceAll("\\", "/");
+      return yield* servePackedStaticFile(
+        packedPath,
+        packed.info,
+        Option.getOrElse(Mime.getType(filePath), () => "application/octet-stream"),
+        cacheControlFor(packedName, immutableBuildAssets),
+      );
+    }
     if (!opened) {
       filePath = path.resolve(staticRoot, "index.html");
       opened = yield* openStaticFile(filePath);
@@ -1288,13 +1336,9 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
     );
     const isHtml = mimeType === "text/html";
 
-    // A hash-like name is not enough: custom static files can use the same naming pattern.
     const relativePath = path.relative(staticRoot, filePath).replaceAll("\\", "/");
-    const immutable =
-      !isHtml &&
-      /^assets\/.+-[\w-]{8}\.[^/]+$/.test(relativePath) &&
-      immutableBuildAssets.has(relativePath);
-    const cacheControl = immutable ? "public, max-age=31536000, immutable" : "no-cache";
+    const immutable = !isHtml && isImmutableAsset(relativePath, immutableBuildAssets);
+    const cacheControl = cacheControlFor(relativePath, immutableBuildAssets);
     const validators = (info: FileSystem.File.Info) => {
       // Deployments can preserve HTML size and mtime while changing its bundle URLs.
       const modifiedAt = isHtml ? undefined : Option.getOrUndefined(info.mtime);
@@ -1387,6 +1431,8 @@ const handleStaticAndDevRequest = Effect.fn("handleStaticAndDevRequest")(
   },
   Effect.catchTags({
     PlatformError: () =>
+      Effect.succeed(HttpServerResponse.text("Internal Server Error", { status: 500 })),
+    PackedAssetError: () =>
       Effect.succeed(HttpServerResponse.text("Internal Server Error", { status: 500 })),
   }),
 );

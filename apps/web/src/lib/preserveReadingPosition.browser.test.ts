@@ -32,4 +32,27 @@ describe("preserveReadingPosition", () => {
 
     await vi.waitFor(() => expect(Math.abs(markerTop() - before)).toBeLessThan(2));
   });
+
+  it("reads no layout for a key or a selection in text that is not scrolled", async () => {
+    const editor = document.createElement("div");
+    editor.contentEditable = "true";
+    editor.style.cssText = "width: 300px; height: 60px; overflow-y: auto; font: 16px/20px serif;";
+    editor.textContent = "Short";
+    document.body.append(editor);
+    onTestFinished(() => editor.remove());
+    const scrollTop = vi.spyOn(Element.prototype, "scrollTop", "get");
+    onTestFinished(() => scrollTop.mockRestore());
+    onTestFinished(preserveReadingPosition(editor));
+    // The first size report reads it once.
+    await vi.waitFor(() => expect(scrollTop).toHaveBeenCalled());
+    scrollTop.mockClear();
+    editor.focus();
+    document.getSelection()!.selectAllChildren(editor);
+    editor.dispatchEvent(new Event("input"));
+    document.dispatchEvent(new Event("selectionchange"));
+    expect(scrollTop).not.toHaveBeenCalled();
+
+    editor.dispatchEvent(new Event("scroll"));
+    expect(scrollTop).toHaveBeenCalled();
+  });
 });

@@ -2213,7 +2213,8 @@ function OpenCommandPaletteDialog(props: {
     const checkoutTrigger = () => {
       const canvas = document.querySelector(`[data-chat-thread-key="${CSS.escape(threadKey)}"]`);
       const trigger = canvas?.querySelector<HTMLButtonElement>("[data-checkout-menu-trigger]");
-      return trigger && trigger.getClientRects().length > 0 ? trigger : null;
+      // This runs while the palette renders: reading the box instead would lay the whole page out.
+      return trigger?.checkVisibility() ? trigger : null;
     };
     if (checkoutTrigger())
       actionItems.push({

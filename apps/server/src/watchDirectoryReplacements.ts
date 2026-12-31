@@ -150,6 +150,9 @@ export const watchDirectoryEntry = (path: string, ready: Deferred.Deferred<void>
   );
 };
 
+/** The probe only backs up the watches, so it slows down once a folder stayed the same. */
+const STEADY_AFTER_PROBES = 60;
+
 const realPath = (entry: string) =>
   Effect.flatMap(DirectoryWatchBackend, (backend) => backend.realPath(entry));
 
@@ -196,7 +199,7 @@ export const watchDirectoryPath = (
 
         const fileIdentity = (info: FileSystem.File.Info) =>
           `${info.dev}:${info.ino.valueOrUndefined}:${info.birthtime.valueOrUndefined?.getTime()}`;
-        // One probe per second catches replacements the watches cannot see: a link target's
+        // A probe each second, later each five, catches replacements the watches cannot see: a link target's
         // ancestors, or the entry becoming a link before macOS has armed the parent watch.
         // A missing entry probes as null and a link whose target is missing as "".
         const identity = fs.lstat(entry).pipe(
@@ -219,7 +222,14 @@ export const watchDirectoryPath = (
           (ready) => {
             let retryDelay = 1;
             let nextRetry = 0;
-            return Stream.tick("1 second").pipe(
+            let steadyProbes = -1;
+            const pause = Effect.suspend(() => {
+              if (steadyProbes < 0) return Effect.void;
+              return Effect.sleep(
+                steadyProbes < STEADY_AFTER_PROBES || childEnded ? "1 second" : "5 seconds",
+              );
+            });
+            return Stream.fromEffectRepeat(pause).pipe(
               Stream.mapEffect(() => identity),
               Stream.zipWithIndex,
               Stream.mapEffect(([current, tick]) =>
@@ -229,6 +239,7 @@ export const watchDirectoryPath = (
                   const replaced = previous !== undefined && current !== previous;
                   const firstProbe = previous === undefined;
                   previous = current;
+                  steadyProbes = replaced || sawMissing ? 0 : steadyProbes + 1;
 
                   if (replaced || sawMissing || !childEnded) {
                     retryDelay = 1;

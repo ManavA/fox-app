@@ -11,11 +11,11 @@ import {
   type PreviewPanelInlineSize,
   usePreviewPanelInlineSize,
 } from "~/hooks/usePreviewPanelInlineSize";
+import { usePageMark } from "~/hooks/usePageMark";
 import { RESIZABLE_WIDTH_PROPERTY } from "~/hooks/useResizableWidth";
 import { canReturnFocusTo, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { cn } from "~/lib/utils";
 import { glideProps } from "~/motion";
-import { markSidePanel } from "~/state/sidePanelMark";
 
 import { RightPanelResizeHandle } from "./RightPanelResizeHandle";
 
@@ -96,17 +96,6 @@ function PreviewPanelShellFrame(
   const pressedToggle = useRef<HTMLElement | null>(null);
   const { width, handlers, observeRow } = props.inlineSize;
   const closed = collapsible && !open;
-  const panelState =
-    props.workspaceArea && open && props.mode !== "sidebar"
-      ? maximized
-        ? "maximized"
-        : "open"
-      : undefined;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the page about its open panel, a root :has() would restyle everything on every change
-  useLayoutEffect(
-    () => (hostRef.current ? markSidePanel(hostRef.current, panelState) : undefined),
-    [panelState, hostRef],
-  );
   const attachHost = (host: HTMLDivElement) => {
     hostRef.current = host;
     const stopObservingRow = observeRow(host);
@@ -161,6 +150,15 @@ function PreviewPanelShellFrame(
     }
     host.toggleAttribute("inert", collapsed);
   }, [collapsible, open, hostRef]);
+  // Moves the notifications out of the panel's way.
+  usePageMark(
+    hostRef,
+    props.workspaceArea && open && props.mode !== "sidebar"
+      ? maximized
+        ? "panel-maximized"
+        : "panel-open"
+      : undefined,
+  );
   return (
     <div
       ref={attachHost}
@@ -201,7 +199,6 @@ function PreviewPanelShellFrame(
           : undefined
       }
       data-preview-panel-mode={props.mode}
-      data-notification-panel={panelState}
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
       {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}

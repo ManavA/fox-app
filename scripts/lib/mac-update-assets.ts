@@ -1,4 +1,6 @@
 import * as NodeModule from "node:module";
+
+import { PACKED_ASSET_SUFFIX } from "@t3tools/shared/packedAsset";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -52,7 +54,10 @@ export const macOfficeUnpackPatterns = Effect.fn("macOfficeUnpackPatterns")(func
     if (entry.type !== "File" || !officeAsset.test(entry.name)) continue;
     const bytes = yield* fs.readFile(path.join(assets, entry.name));
     if (sources.has(yield* digest.digestHex(Digest.sha256, bytes)))
-      patterns.push(`${clientAssets}/${entry.name}`);
+      // Engines are packed after this, fonts keep their own format.
+      patterns.push(
+        `${clientAssets}/${entry.name}${entry.name.endsWith(".wasm") ? PACKED_ASSET_SUFFIX : ""}`,
+      );
   }
   return patterns.sort();
 }, Effect.provide(Digest.layerWebCrypto));

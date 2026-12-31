@@ -2,6 +2,7 @@
 """Check Fox source and a staged application without running its code."""
 
 import getpass
+import gzip
 import json
 import os
 import plistlib
@@ -21,6 +22,8 @@ PACKAGE_FILES = (
     "packages/contracts/package.json",
 )
 FEED = Path(__file__).with_name("app-update.yml")
+# Raise it only for a part people asked for, and say which in the commit.
+MAX_APP_BYTES = 610 * 1024 * 1024
 PERMISSIONS = Path(__file__).with_name("check-permissions.py")
 
 
@@ -42,7 +45,7 @@ def check_source(root):
             raise ValueError(f"README.md picture missing: {name}")
 
 
-def check_artifact_paths(root, app):
+def check_artifact_paths(root, app, packed_files):
     build_user = os.environ.get("FOX_BUILD_USER") or getpass.getuser()
     build_root = os.environ.get("FOX_BUILD_ROOT")
     paths = (
@@ -54,12 +57,15 @@ def check_artifact_paths(root, app):
     if build_user and build_user != "root":
         paths += (rb"(?<![A-Za-z0-9_-])" + re.escape(os.fsencode(build_user)) + rb"(?![A-Za-z0-9_-])",)
     leaked = re.compile(b"|".join(paths))
+    for name, data in packed_files:
+        if leaked.search(data):
+            raise ValueError(f"app.asar/{name} contains a build path or username")
     for folder, _, files in os.walk(app):
         for name in files:
             file = Path(folder) / name
             if file.is_symlink() or not file.is_file():
                 continue
-            with file.open("rb") as stream:
+            with (gzip.open if file.suffix == ".gz" else open)(file, "rb") as stream:
                 tail = b""
                 while chunk := stream.read(1024 * 1024):
                     data = tail + chunk
@@ -68,7 +74,23 @@ def check_artifact_paths(root, app):
                     tail = data[-4096:]
 
 
+def check_size(app, limit=MAX_APP_BYTES):
+    sizes = {}
+    for folder, _, files in os.walk(app):
+        for name in files:
+            file = Path(folder) / name
+            if not file.is_symlink():
+                sizes[file] = file.stat().st_size
+    total = sum(sizes.values())
+    if total <= limit:
+        return
+    largest = sorted(sizes, key=sizes.get, reverse=True)[:5]
+    named = ", ".join(f"{file.relative_to(app)} {sizes[file] / 2**20:.0f} MB" for file in largest)
+    raise ValueError(f"Fox.app is {total / 2**20:.0f} MB, over its limit of {limit / 2**20:.0f} MB. Largest: {named}")
+
+
 def check_app(root, app):
+    check_size(app)
     # The permission check also reads the archived renderer and its reachable chunks.
     permission_check = runpy.run_path(str(PERMISSIONS))
     resources = app / "Contents/Resources"
@@ -88,7 +110,7 @@ def check_app(root, app):
     stamp = re.search(rb'<meta name="fox-version" content="([^"]+)">', index)
     expect("packaged web version", stamp[1].decode() if stamp else None, VERSION)
     for name in (
-        "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html",
+        "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html.gz",
         "foxdb/LICENSE", "foxdb/skill/SKILL.md",
     ):
         file = resources / name
@@ -103,7 +125,7 @@ def check_app(root, app):
             raise ValueError(f"missing executable Contents/Resources/foxdb/{name}")
     check_payload(resources)
     permission_check["check"](app, PERMISSIONS.with_name("entitlements.plist"))
-    check_artifact_paths(root, app)
+    check_artifact_paths(root, app, permission_check["packed_asar_files"](archive))
 
 
 if __name__ == "__main__":

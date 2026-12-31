@@ -52,6 +52,8 @@ const SIDE_PADDING = 10;
 const SHARED_SIZE_SETTLE_MS = 1_000;
 const MIN_SCROLLBAR_THUMB_HEIGHT = 18;
 const CURSOR_BLINK_INTERVAL_MS = 500;
+/** Then the cursor stays on: each blink redraws and wakes the computer in a terminal nobody uses. */
+const CURSOR_BLINK_DURATION_MS = 10_000;
 const TERMINAL_LINK_HOVER_DELAY_MS = 250;
 /** End an unterminated synchronized update instead of freezing the last frame. */
 const SYNCHRONIZED_OUTPUT_RENDER_TIMEOUT_MS = 500;
@@ -804,6 +806,7 @@ export class GhosttyTerminalSurface {
   private compositionInputToSuppress: string | null = null;
   private compositionSuppressionTimer: number | null = null;
   private cursorOn = true;
+  private cursorBlinkEndsAt = 0;
   private renderedCursorY: number | null = null;
   private renderedCommandsVersion = 0;
   private showsCommandMarks = false;
@@ -1076,7 +1079,7 @@ export class GhosttyTerminalSurface {
   setVisible(visible: boolean): void {
     if (this.disposed || this.visible === visible) return;
     this.visible = visible;
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.forceFullRender = true;
     this.scrollbarDirty = true;
     if (!visible) {
@@ -1102,7 +1105,7 @@ export class GhosttyTerminalSurface {
         : () => this.cancelSynchronizedRenderTimer(),
     );
     this.synchronizeMouseTrackingState();
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.scrollbarDirty = true;
     this.requestRender();
   }
@@ -1116,7 +1119,7 @@ export class GhosttyTerminalSurface {
     this.findCache = null;
     this.core.resetAndWrite(data);
     this.synchronizeMouseTrackingState();
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.forceFullRender = true;
     this.scrollbarDirty = true;
     this.requestRender();
@@ -1155,7 +1158,7 @@ export class GhosttyTerminalSurface {
   setCursor(cursor: GhosttyCursor): void {
     if (this.disposed) return;
     this.core.setCursor(cursor);
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   }
 
@@ -1205,7 +1208,7 @@ export class GhosttyTerminalSurface {
   private readonly onReducedMotionChange = () => {
     if (this.disposed) return;
     // Restart from render; reduced motion left the steady cursor with no blink timer.
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   };
 
@@ -2206,7 +2209,7 @@ export class GhosttyTerminalSurface {
 
   private readonly onFocus = () => {
     this.setFocused(true);
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   };
 
@@ -2215,7 +2218,7 @@ export class GhosttyTerminalSurface {
     this.setFocused(false);
     this.cancelPendingPaste();
     this.refreshHoveredLink();
-    this.cursorOn = true;
+    this.restartCursorBlink();
     this.requestRender();
   };
 
@@ -3264,10 +3267,16 @@ export class GhosttyTerminalSurface {
     this.scheduleCursorBlink();
   }
 
+  private restartCursorBlink(): void {
+    this.cursorOn = true;
+    this.cursorBlinkEndsAt = Date.now() + CURSOR_BLINK_DURATION_MS;
+  }
+
   private scheduleCursorBlink(): void {
     if (this.cursorTimer !== null) window.clearTimeout(this.cursorTimer);
     this.cursorTimer = null;
     if (!this.blinkEnabled()) return;
+    if (this.cursorOn && Date.now() >= this.cursorBlinkEndsAt) return;
     this.cursorTimer = window.setTimeout(() => {
       this.cursorTimer = null;
       this.cursorOn = !this.cursorOn;

@@ -1878,9 +1878,12 @@ const make = Effect.gen(function* () {
   /** Another computer sends no word when its worker starts to wait for an approval. */
   const peerRequests = new Map<string, string>();
   const lookForPeerRequests = Effect.fn("Swarms.lookForPeerRequests")(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const version = yield* store.remoteRunning.version;
     const remote = (yield* store.open).filter(
       (row) => row.environmentId !== hereId && row.state === "running",
     );
+    if (remote.length === 0) yield* store.remoteRunning.record(version, Infinity, nowMs);
     const reads = yield* Effect.forEach(
       remote,
       (row) => Effect.map(readPeer(row), (read) => ({ workerId: row.workerId, read })),
@@ -1900,7 +1903,9 @@ const make = Effect.gen(function* () {
     if (news) yield* announce;
   });
   yield* forkParked(
-    lookForPeerRequests().pipe(
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap(store.remoteRunning.isIdle),
+      Effect.flatMap((idle) => (idle ? Effect.void : lookForPeerRequests())),
       Effect.catchCause((cause) =>
         Effect.logWarning("looking for waiting workers on other computers failed", { cause }),
       ),

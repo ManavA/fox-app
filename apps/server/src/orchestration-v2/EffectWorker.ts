@@ -1202,6 +1202,8 @@ const DEFAULT_EFFECT_LANE_OPTIONS: Record<EffectOutbox.EffectLane, Orchestration
     housekeeping: { concurrency: 4, hardCap: 8, slotWait: Duration.seconds(30) },
   };
 const DEFAULT_EFFECT_WORKER_LIVENESS_POLL_INTERVAL_MS = 30_000;
+/** One worker of a lane looks for work that no notice announced; the others only back it up. */
+const BACKUP_WORKER_POLL_FACTOR = 10;
 
 export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions = {}) =>
   Effect.scoped(
@@ -1230,7 +1232,8 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
         });
         let inFlight = 0;
 
-        const runWorker = Effect.gen(function* () {
+        const runWorker = Effect.fnUntraced(function* (index: number) {
+          const pollMs = livenessPollIntervalMs * (index === 0 ? 1 : BACKUP_WORKER_POLL_FACTOR);
           while (true) {
             // Masked so the permit always passes to the forked attempt, which releases it on exit.
             const outcome = yield* Effect.uninterruptibleMask((restore) =>
@@ -1312,10 +1315,10 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
               );
             const now = DateTime.toEpochMillis(yield* DateTime.now);
             const sleepMs = Option.match(nextClaimableAt, {
-              onNone: () => livenessPollIntervalMs,
+              onNone: () => pollMs,
               onSome: (availableAt) => {
                 const untilAvailable = DateTime.toEpochMillis(availableAt) - now;
-                return Math.min(livenessPollIntervalMs, untilAvailable > 0 ? untilAvailable : 25);
+                return Math.min(pollMs, untilAvailable > 0 ? untilAvailable : 25);
               },
             });
             yield* Effect.raceFirst(
@@ -1326,7 +1329,7 @@ export const runDaemonWithOptions = (options: OrchestrationEffectDaemonOptions =
         });
 
         return yield* Effect.all(
-          Array.from({ length: config.concurrency }, () => runWorker),
+          Array.from({ length: config.concurrency }, (_, index) => runWorker(index)),
           {
             concurrency: "unbounded",
             discard: true,

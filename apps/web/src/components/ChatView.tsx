@@ -59,6 +59,7 @@ import {
 } from "./ChatView.logic";
 import { usePullRequestDraftThread } from "./chat/usePullRequestDraftThread";
 import { usePullRequestLinking } from "../hooks/usePullRequestLinking";
+import { usePageMark } from "../hooks/usePageMark";
 import { environmentFileUploadLimit } from "./chat/composerAttachmentFiles";
 import { useComposerSelection } from "./chat/useComposerSelection";
 import { useComposerFocus } from "./chat/useComposerFocus";
@@ -740,9 +741,12 @@ function TerminalChatTitle({
 function TerminalChatsToggle({ shortcut }: { shortcut: string | null }) {
   const sidebar = useOptionalSidebar();
   const gt = useGT();
+  const ref = useRef<HTMLButtonElement>(null);
+  usePageMark(ref, sidebar ? "terminal-chats-toggle" : undefined);
   if (!sidebar) return null;
   return (
     <button
+      ref={ref}
       type="button"
       aria-label={gt`Chats`}
       aria-expanded={sidebar.isMobile ? sidebar.openMobile : sidebar.open}

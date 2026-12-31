@@ -3981,6 +3981,60 @@ export const layer: Layer.Layer<
               Effect.orElseSucceed(() => alone),
             )
           : alone;
+      const providerTurnOrdinal = nextProviderTurnOrdinal(
+        projection,
+        providerThread.id,
+        attempt.id,
+      );
+      const nativeThreadHasTurns =
+        acceptedAttempts.some(
+          (source) =>
+            source.nativeThreadId !== undefined &&
+            source.nativeThreadId === loadedProviderThread.nativeThreadRef?.nativeId,
+        ) ||
+        (acceptedAttempts.length > 0 &&
+          sameNativeThread &&
+          !acceptedAttempts.some((source) => source.nativeThreadId !== undefined));
+      const turnMessage = {
+        messageId: message.id,
+        text: prompt.promptText,
+        attachments: prompt.attachments,
+        ...(carriedSteerMessageIds.length === 0 ? {} : { carriedSteerMessageIds }),
+        createdBy: message.createdBy,
+        creationSource: message.creationSource,
+        ...(message.scheduledTaskId === undefined
+          ? {}
+          : { scheduledTaskId: message.scheduledTaskId }),
+        ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
+      };
+      const prepareTurn =
+        manualResume || session.prepareTurn === undefined
+          ? Effect.void
+          : session
+              .prepareTurn({
+                appThread: projection.thread,
+                threadId: run.threadId,
+                runId: run.id,
+                runOrdinal: run.ordinal,
+                providerTurnOrdinal,
+                nativeThreadHasTurns,
+                attemptId: attempt.id,
+                rootNodeId: runningRootNode.id,
+                providerThread: runningProviderThread,
+                message: turnMessage,
+                modelSelection: run.modelSelection,
+                runtimePolicy: resolvedRuntimePolicy,
+              })
+              .pipe(
+                Effect.catchCause((cause) =>
+                  Cause.hasInterruptsOnly(cause)
+                    ? Effect.interrupt
+                    : Effect.logWarning("orchestration V2 early provider start failed", {
+                        runId: run.id,
+                        cause,
+                      }),
+                ),
+              );
       const launch = runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,
@@ -3998,7 +4052,7 @@ export const layer: Layer.Layer<
             providerThreadId: runningProviderThread.id,
             runOrdinal: runningRun.ordinal,
           },
-          baseline,
+          Effect.all([baseline, prepareTurn], { concurrency: "unbounded", discard: true }),
         ),
         recoverLostNativeSession,
         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
@@ -4014,17 +4068,9 @@ export const layer: Layer.Layer<
         relatedProviderThreadIds: routableSubagents.flatMap((subagent) =>
           subagent.providerThreadId === null ? [] : [subagent.providerThreadId],
         ),
-        providerTurnOrdinal: nextProviderTurnOrdinal(projection, providerThread.id, attempt.id),
+        providerTurnOrdinal,
         resume: manualResume && unsentResumeMessage === undefined,
-        nativeThreadHasTurns:
-          acceptedAttempts.some(
-            (source) =>
-              source.nativeThreadId !== undefined &&
-              source.nativeThreadId === loadedProviderThread.nativeThreadRef?.nativeId,
-          ) ||
-          (acceptedAttempts.length > 0 &&
-            sameNativeThread &&
-            !acceptedAttempts.some((source) => source.nativeThreadId !== undefined)),
+        nativeThreadHasTurns,
         readLatestProviderTurnOrdinal: runControls.readLatestProviderTurnOrdinal,
         shouldStartProviderTurn: runControls.shouldStartProviderTurn,
         shouldFinalizeRun: runControls.shouldFinalizeRun,
@@ -4043,20 +4089,7 @@ export const layer: Layer.Layer<
         ...(prompt.steers.length === 0
           ? {}
           : { onPromptAccepted: settleJoinedSteers(run, prompt.steers) }),
-        message: {
-          messageId: message.id,
-          text: prompt.promptText,
-          attachments: prompt.attachments,
-          ...(carriedSteerMessageIds.length === 0 ? {} : { carriedSteerMessageIds }),
-          createdBy: message.createdBy,
-          creationSource: message.creationSource,
-          ...(message.scheduledTaskId === undefined
-            ? {}
-            : { scheduledTaskId: message.scheduledTaskId }),
-          ...(message.senderThreadId === undefined
-            ? {}
-            : { senderThreadId: message.senderThreadId }),
-        },
+        message: turnMessage,
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,
       });

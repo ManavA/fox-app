@@ -2747,6 +2747,28 @@ it.effect("copies a checkpoint under another name without making a commit", () =
   }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
 );
 
+it.effect("copies an unchanged checkpoint to a ref of another kind", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const driver = yield* GitVcsDriver.makeVcsDriverShape();
+    const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-checkpoint-kinds-" });
+    const { checkpointRef } = yield* makeCheckpointFixture(driver, cwd);
+    const fromCheckpointRef = CheckpointRef.make(`${checkpointRef}/ordinal/1`);
+    const toCheckpointRef = CheckpointRef.make(`${checkpointRef}/native-handoff/1`);
+    const copy = driver.checkpoints.copyCheckpointRefIfUnchanged({
+      cwd,
+      fromCheckpointRef,
+      toCheckpointRef,
+    });
+    yield* fileSystem.writeFileString(path.join(cwd, "edited.txt"), "by the last turn\n");
+    yield* driver.checkpoints.captureCheckpoint({ cwd, checkpointRef: fromCheckpointRef });
+    assert.isTrue(yield* copy);
+    yield* fileSystem.writeFileString(path.join(cwd, "edited.txt"), "by the person\n");
+    assert.isFalse(yield* copy);
+  }).pipe(Effect.scoped, Effect.provide(layerGitContract)),
+);
+
 // A turn leaves most of a project's repositories alone, uncommitted work included.
 it.effect("copies a checkpoint only while a capture would record the same files", () =>
   Effect.gen(function* () {

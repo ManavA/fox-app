@@ -36,6 +36,7 @@ import { applyWebBrandAssets } from "./apply-web-brand-assets.ts";
 import { resolveWebAssetBrandForChannel, type WebAssetBrand } from "./lib/brand-assets.ts";
 import { getDefaultBuildArch } from "./lib/build-target-arch.ts";
 import { brandFoxDirectory } from "./lib/fox-brand.ts";
+import { packClientAssets } from "./lib/pack-client-assets.ts";
 import {
   findInlinedExternalPackages,
   selectCliRuntimeExternalDependencies,
@@ -1031,7 +1032,19 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   // The installed Claude CLI is supplied explicitly; exclude optional bundled executables, retaining SDK JavaScript.
   "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**/*",
   "!**/*.map",
-  "!**/*.d.cts",
+  "!**/*.d.{ts,mts,cts}",
+  // Inputs of the install and of native builds; the app never reads them.
+  "!patches",
+  "!patches/**/*",
+  "!**/node_modules/zod/src/**/*",
+  "!**/node_modules/undici/docs/**/*",
+  "!**/node_modules/node-addon-api/**/*",
+  "!**/node_modules/koffi/vendor/**/*",
+  // Playwright's own viewers; the server only drives a browser.
+  "!**/node_modules/playwright-core/lib/vite/**/*",
+  // These also ship outside the archive, where they can run.
+  "!apps/desktop/prod-resources/{computer-control,resource-monitor,terminal-host}/**/*",
+  "!apps/desktop/prod-resources/dmg/**/*",
   "!apps/desktop/resources/browser-secret",
   "!apps/desktop/resources/browser-secret/**/*",
   "!apps/desktop/prod-resources/browser-secret",
@@ -1096,7 +1109,7 @@ export const WINDOWS_SERVER_ASAR_IGNORE_GLOBS = [
 
 // Scripts and styles change every release, so keeping them loose would save nothing.
 const HASHED_CLIENT_ASSET =
-  /^apps\/server\/dist\/client\/assets\/[\w.-]+-[\w-]{8}\.(?!(?:js|css|json|node)$)\w+$/;
+  /^apps\/server\/dist\/client\/assets\/[\w.-]+-[\w-]{8}\.(?!(?:js|css|json|node)(?:\.gz)?$)\w+(?:\.gz)?$/;
 const LARGE_ASSET_BYTES = 3_000_000;
 
 export function resolveWindowsServerAsarIgnoreGlobs(arch: typeof BuildArch.Type) {
@@ -3137,7 +3150,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
             "**/node_modules/@transcribe-cpp/**/*.{dylib,so,so.*}",
             // Independent ZIP entries let the Mac updater reuse these assets across ASAR changes.
             ...(platform === "mac"
-              ? ["apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb}", ...officeUnpack]
+              ? [
+                  "apps/server/dist/client/assets/*.{otf,ttf,woff,woff2,glb,glb.gz}",
+                  ...officeUnpack,
+                ]
               : []),
           ],
         }),
@@ -3623,7 +3639,15 @@ export const stageWindowsServerDist = Effect.fn("stageWindowsServerDist")(functi
   });
 });
 
-export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(function* (input: {
+export const packStagedClient = Effect.fn("packStagedClient")(function* (stageDir: string) {
+  const path = yield* Path.Path;
+  const { before, after } = yield* packClientAssets(path.join(stageDir, "apps/server/dist/client"));
+  yield* Effect.log(
+    `[desktop-artifact] Packed the web client from ${String(before)} to ${String(after)} bytes.`,
+  );
+});
+
+const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(function* (input: {
   readonly stageRoot: string;
   readonly repoRoot: string;
   readonly serverDistDir: string;
@@ -3697,6 +3721,7 @@ export const stageWindowsServerSidecar = Effect.fn("stageWindowsServerSidecar")(
     { label: "vp install --prod (server sidecar)", verbose: input.verbose },
   );
 
+  yield* packStagedClient(serverStageDir);
   yield* pruneOnnxBindings(serverStageDir, "win", input.arch);
   yield* pruneCursorSdkBuilds(serverStageDir);
   yield* bundleWindowsUndici(serverStageDir, input.asarPath);
@@ -4658,6 +4683,8 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
 
   const stagePackageJsonString = yield* encodeJsonString(stagePackageJson);
   yield* fs.writeFileString(path.join(stageAppDir, "package.json"), `${stagePackageJsonString}\n`);
+  // After the build configuration, which finds the Office engines by their original bytes.
+  if (options.platform !== "win") yield* packStagedClient(stageAppDir);
   const stageWorkspaceConfig = createStageWorkspaceConfig({
     platform: options.platform,
     arch: options.arch,

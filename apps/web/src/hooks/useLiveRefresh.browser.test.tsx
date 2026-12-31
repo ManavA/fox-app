@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../test/render";
-import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh } from "./useLiveRefresh";
+import { LIVE_REFRESH_MIN_INTERVAL_MS, useLiveRefresh, watchPersonAway } from "./useLiveRefresh";
 
 function Probe(props: {
   readonly refresh: (() => boolean | void) | null;
@@ -18,6 +18,24 @@ function Probe(props: {
   });
   return null;
 }
+
+describe("watchPersonAway", () => {
+  it("says that nobody is there after six quiet minutes, and at once when somebody returns", () => {
+    using _timers = fakeTimers({ now: 1_000_000 });
+    const reports: Array<boolean> = [];
+    const stop = watchPersonAway((away) => reports.push(away));
+    vi.advanceTimersByTime(5 * 60_000);
+    document.dispatchEvent(new KeyboardEvent("keydown"));
+    vi.advanceTimersByTime(5 * 60_000);
+    expect(reports).toEqual([]);
+    vi.advanceTimersByTime(60_000);
+    expect(reports).toEqual([true]);
+    vi.advanceTimersByTime(60 * 60_000);
+    document.dispatchEvent(new KeyboardEvent("keydown"));
+    expect(reports).toEqual([true, false]);
+    stop();
+  });
+});
 
 describe("useLiveRefresh", () => {
   it("with refreshOnShow, reads on every show unless it read within the floor", async () => {

@@ -1831,6 +1831,84 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("starts Claude before the turn once, without a prompt, and the turn uses it", () =>
+    Effect.gen(function* () {
+      const homePath = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath },
+      });
+      const input = yield* h.buildTurnInput("Check");
+      yield* h.harness.session.prepareTurn!(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      assert.lengthOf(h.claude.offers(), 0);
+      yield* h.harness.session.startTurn(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      assert.lengthOf(h.claude.offers(), 1);
+      yield* h.harness.session.prepareTurn!(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      yield* h.finishTurn();
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  const startHook = { hooks: { SessionStart: [{ hooks: [{ type: "command", command: "x" }] }] } };
+  it.effect.each([
+    { from: "the person's settings", file: "home/settings.json", content: startHook },
+    { from: "the project's settings", file: "cwd/.claude/settings.json", content: startHook },
+    { from: "local settings", file: "cwd/.claude/settings.local.json", content: startHook },
+    {
+      from: "an enabled plugin",
+      file: "home/settings.json",
+      content: { enabledPlugins: { "a@b": true } },
+    },
+    { from: "a plugin in the skills folder", file: "home/skills/a/.claude-plugin/plugin.json" },
+    { from: "organization settings", managed: startHook },
+    { from: "a hook event Fox does not know", managed: { hooks: { Later: [{}] } } },
+  ])("leaves Claude closed until the snapshot when $from can run at the start", (source) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped();
+      const cwd = path.join(root, "cwd");
+      yield* fileSystem.makeDirectory(cwd);
+      if (source.file !== undefined) {
+        const file = path.join(root, source.file);
+        yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fileSystem.writeFileString(file, encodeJsonString(source.content ?? { name: "a" }));
+      }
+      const h = yield* makeClaudeHarness({
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath: path.join(root, "home") },
+        resolveSettings: async () => ({
+          effective: (source.managed ?? {}) as ClaudeSdk.Settings,
+          provenance: {},
+          sources: [],
+        }),
+      });
+      const input = yield* h.buildTurnInput("Check", { runtimePolicy: { cwd } });
+      yield* h.harness.session.prepareTurn!(input);
+      assert.lengthOf(h.claude.openedInputs(), 0);
+      yield* h.harness.session.startTurn(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      yield* h.finishTurn();
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("still starts Claude early when every hook needs a prompt", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const homePath = yield* fileSystem.makeTempDirectoryScoped();
+      yield* fileSystem.writeFileString(
+        (yield* Path.Path).join(homePath, "settings.json"),
+        encodeJsonString({
+          hooks: { PreToolUse: [{}], SessionStart: [] },
+          enabledPlugins: { "a@b": false },
+        }),
+      );
+      const h = yield* makeClaudeHarness({ settings: { ...DEFAULT_CLAUDE_SETTINGS, homePath } });
+      yield* h.harness.session.prepareTurn!(yield* h.buildTurnInput("Check"));
+      assert.lengthOf(h.claude.openedInputs(), 1);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("syncs session title only when changed and retries a timed-out rename next turn", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();
