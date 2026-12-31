@@ -1,10 +1,14 @@
 import type { RunningWork } from "@t3tools/contracts/desktopBootstrap";
+import { updateHolderTitle } from "@t3tools/shared/updateHolders";
 import { mSource, msg, type M } from "gt-i18n";
 
 import { formatConjunctionList } from "./listFormat.ts";
 
 const NAMED_WORK = 3;
 const NOTICE_AFTER_MS = 24 * 60 * 60 * 1000;
+
+const titleOf = ({ holder, subject, title }: RunningWork, m: M) =>
+  holder === undefined ? title : updateHolderTitle(holder, subject, title, m);
 
 /** Settings shows a waiting update at once. Everywhere else it stays quiet for a day. */
 export const waitingUpdateNoticeAt = (since: string) => Date.parse(since) + NOTICE_AFTER_MS;
@@ -15,7 +19,7 @@ export function runningWorkText(
   locale: string,
   m: M = mSource,
 ): string {
-  const named = blockers.filter(({ title }) => title !== "").map(({ title }) => title);
+  const named = blockers.filter(({ title }) => title !== "").map((work) => titleOf(work, m));
   if (named.length === 0) return m(msg("running work"));
   const shown = named.slice(0, NAMED_WORK);
   const more = blockers.length - shown.length;
@@ -50,9 +54,9 @@ export function waitingUpdateText(
   const time = workingFor(longest.since, now, m);
   const more = waiting.blockers.length - 1;
   return more === 0
-    ? m(msg`Waits for: ${{ work: longest.title }}, working for ${{ time }}`)
+    ? m(msg`Waits for: ${{ work: titleOf(longest, m) }}, working for ${{ time }}`)
     : m(
-        msg`Waits for: ${{ work: longest.title }}, working for ${{ time }}, and ${{ count: more }} more`,
+        msg`Waits for: ${{ work: titleOf(longest, m) }}, working for ${{ time }}, and ${{ count: more }} more`,
       );
 }
 

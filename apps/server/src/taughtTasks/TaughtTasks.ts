@@ -37,7 +37,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
-import { addMemoryWork } from "../background/memoryWork.ts";
+import { addMemoryWork, type HeldWork } from "../background/memoryWork.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as TaskRecorder from "../computerControl/TaskRecorder.ts";
 import * as ServerConfig from "../config.ts";
@@ -111,18 +111,18 @@ const decodeFailed = Schema.decodeUnknownOption(
 const ENDED: ReadonlySet<TaskRun["status"]> = new Set(["done", "failed", "stopped"]);
 
 interface Recording {
+  readonly since: number;
   readonly items: Array<RecordedItem>;
   paused: boolean;
   keep: boolean;
 }
 
-/** A forgotten draft must not hold back updates for ever. */
-const DRAFT_HOLDS_MS = 24 * 60 * 60_000;
-
 const isStopped = Schema.is(TaskStopped);
 const isSkillError = Schema.is(SavedSkillError);
 
 interface Running {
+  readonly since: number;
+  readonly savedName: string | undefined;
   readonly task: TaughtTask;
   readonly caller: ComputerControl.ComputerCaller;
   state: TaskRun;
@@ -216,7 +216,12 @@ const make = Effect.gen(function* () {
     if (recording !== undefined) return yield* refuse("busy", "Fox is recording already.");
     if (running !== undefined && !ENDED.has(running.state.status))
       return yield* refuse("busy", "A task is running. Stop it first.");
-    const kept: Recording = { items: [], paused: false, keep: true };
+    const kept: Recording = {
+      since: yield* Clock.currentTimeMillis,
+      items: [],
+      paused: false,
+      keep: true,
+    };
     yield* recorder.start({
       item: (raw) =>
         Effect.suspend(() => {
@@ -382,6 +387,8 @@ const make = Effect.gen(function* () {
       latestUserAuthoredMessageAt: yield* DateTime.now,
     };
     const own: Running = {
+      since: yield* Clock.currentTimeMillis,
+      savedName: saved?.name,
       task,
       caller,
       state: { id, name, status: "running", done: 0 },
@@ -501,15 +508,14 @@ const make = Effect.gen(function* () {
     return own.state;
   });
 
-  yield* addMemoryWork(
-    Effect.map(Clock.currentTimeMillis, (now) =>
-      [
-        recording === undefined ? undefined : "Recording of a task",
-        running === undefined || ENDED.has(running.state.status) ? undefined : running.state.name,
-        draft === null || now - draftAt > DRAFT_HOLDS_MS ? undefined : "Unsaved task",
-      ].flatMap((title) => (title === undefined ? [] : [{ kind: "agent" as const, title }])),
-    ),
-  );
+  yield* addMemoryWork(() => {
+    const work: Array<HeldWork> = [];
+    if (recording !== undefined) work.push({ holder: "task-recording", since: recording.since });
+    if (running !== undefined && !ENDED.has(running.state.status))
+      work.push({ holder: "task-run", subject: running.savedName, since: running.since });
+    if (draft !== null) work.push({ holder: "task-draft", since: draftAt });
+    return work;
+  });
   yield* Effect.addFinalizer(() =>
     recording === undefined ? Effect.void : Effect.ignore(recorder.stop),
   );

@@ -1,10 +1,29 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import { ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
-import type * as ProjectionStore from "./ProjectionStore.ts";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
+
+import { listMemoryWork } from "../background/memoryWork.ts";
+import * as GitManager from "../git/GitManager.ts";
+import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import * as Orchestrator from "./Orchestrator.ts";
+import * as PendingSettleScripts from "./PendingSettleScripts.ts";
+import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProjectStore from "./ProjectStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 
 const NOW_MS = Date.parse("2026-06-10T12:00:00.000Z");
@@ -482,3 +501,64 @@ describe("worktreeUsedByOtherThread", () => {
     expect(used([childOf(archivedParent.id)], [archivedParent])).toBe(false);
   });
 });
+
+it.effect(
+  "a finish script holds back an update until it ends, also after it gave up its place",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const ended = yield* Deferred.make<{ readonly exitCode: number }>();
+      const settledAt = at(0);
+      const threadId = ThreadId.make("thread-1");
+      const settled = shell({ worktreePath: "/copy", settledOverride: "settled", settledAt });
+      // oxlint-disable t3code/no-mock-soup-in-tests -- Only the wait for a running script is looked at; the script itself has its own tests.
+      const layer = Layer.mergeAll(
+        Layer.mock(Orchestrator.OrchestratorV2, { streamReactorEvents: () => Stream.never }),
+        Layer.mock(ProjectionStore.ProjectionStoreV2, {
+          getThread: () => Effect.succeed(settled as never),
+          getShellSnapshot: () =>
+            Effect.succeed({ threads: [settled], archivedThreads: [] } as never),
+        }),
+        Layer.mock(ProjectStore.ProjectStoreV2, { getShell: () => Effect.succeedNone }),
+        Layer.mock(GitManager.GitManager, {}),
+        Layer.mock(PullRequestService.PullRequestService, {
+          pollsChecks: () => false,
+          subscribeMerges: Effect.succeed(Stream.never),
+          subscribeRefreshes: Stream.never,
+        }),
+        Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver, {}),
+        Layer.mock(TerminalManager.TerminalManager, {}),
+        Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
+          runForThread: () =>
+            Effect.as(Deferred.succeed(started, undefined), {
+              status: "started",
+              completion: Deferred.await(ended),
+              commandWritten: Effect.succeed(true),
+            } as never),
+        }),
+        Layer.mock(PendingSettleScripts.PendingSettleScripts, {
+          unstarted: [{ threadId, settledAt }],
+          has: () => true,
+          isQueued: () => true,
+          isPersisted: () => Effect.succeed(true),
+          track: () => (effect) => effect,
+          settle: () => Effect.void,
+        }),
+        FileSystem.layerNoop({ exists: () => Effect.succeed(true) }),
+        ServerSettings.layerTest(),
+        NodeCrypto.layerSecureRandom,
+        Path.layer,
+      );
+      // oxlint-enable t3code/no-mock-soup-in-tests
+      yield* Effect.gen(function* () {
+        const service = yield* ThreadSettlementService.make;
+        yield* service.start();
+        yield* Deferred.await(started);
+        yield* TestClock.adjust("6 minutes");
+        expect(yield* listMemoryWork).toMatchObject([{ title: "Script of a settled chat" }]);
+        yield* Deferred.succeed(ended, { exitCode: 0 });
+        yield* TestClock.adjust("1 second");
+        expect(yield* listMemoryWork).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(layer));
+    }),
+);

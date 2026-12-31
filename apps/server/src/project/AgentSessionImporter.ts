@@ -43,6 +43,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -801,7 +802,7 @@ const make = Effect.gen(function* () {
     }
 
     return { importedCount, skippedCount } satisfies AgentSessionImportResult;
-  });
+  }, holdsUpdate("chat-import"));
 
   const importRecentAgentThreads = (input: AgentSessionImportInput) =>
     runImport(input).pipe(
@@ -865,7 +866,7 @@ const make = Effect.gen(function* () {
       result[outcome] += 1;
     }
     return result satisfies WebChatImportResult;
-  });
+  }, holdsUpdate("chat-import"));
 
   const findWebChats = Effect.fn("AgentSessionImporter.findWebChats")(function* (
     input: WebChatFindInput,
@@ -1145,7 +1146,7 @@ const make = Effect.gen(function* () {
           ];
     });
     return yield* commit(messages);
-  });
+  }, holdsUpdate("chat-import"));
 
   const repairNativeExec = Effect.fn("AgentSessionImporter.repairNativeExec")(function* (
     threadId: ThreadId,

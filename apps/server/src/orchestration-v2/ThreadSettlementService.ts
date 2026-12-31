@@ -29,6 +29,7 @@ import * as Semaphore from "effect/Semaphore";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import { makeSweepPause } from "../background/sweepPause.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
@@ -1070,7 +1071,10 @@ export const make = Effect.gen(function* () {
       if (run.completion) {
         // Interrupting the completion closes the script's terminal, so only the wait is bounded:
         // a script that never finishes keeps running but stops holding back later settlements.
-        const completion = yield* run.completion.pipe(Effect.forkDetach);
+        const completion = yield* run.completion.pipe(
+          holdsUpdate("settle-script"),
+          Effect.forkDetach,
+        );
         const finished = yield* Fiber.await(completion).pipe(
           Effect.timeoutOption(SETTLE_SCRIPT_SLOT_TIMEOUT),
         );

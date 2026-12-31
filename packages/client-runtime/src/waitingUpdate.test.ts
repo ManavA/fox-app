@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { waitingUpdateText } from "./waitingUpdate.ts";
+import { runningWorkText, waitingUpdateText } from "./waitingUpdate.ts";
 
 const now = Date.parse("2026-12-31T12:00:00.000Z");
 const text = (...blockers: Parameters<typeof waitingUpdateText>[0]["blockers"]) =>
@@ -18,4 +18,17 @@ it("says what an update waits for and for how long that has worked", () => {
   expect(text({ kind: "unknown", title: "Browser recording" })).toBe(
     "Update ready. Waits for Browser recording.",
   );
+});
+
+it("translates the names that Fox gives, and keeps those it does not know", () => {
+  const seen: Array<string> = [];
+  const m = ((text: string) => {
+    seen.push(text);
+    return "translated";
+  }) as unknown as Parameters<typeof runningWorkText>[2];
+  const install = { kind: "agent", title: "English", holder: "agent-install" } as const;
+  expect(runningWorkText([{ ...install, subject: "Codex" }], "en", m)).toBe("translated");
+  expect(seen).toHaveLength(1);
+  expect(runningWorkText([{ ...install, subject: "Codex" }], "en")).toBe("Installation of Codex");
+  expect(runningWorkText([{ ...install, holder: "later-kind" }], "en", m)).toBe("English");
 });

@@ -1,5 +1,6 @@
 import type { AgentProgramsAnswer } from "@t3tools/contracts/agentPrograms";
 import type { Swarm, SwarmListResult } from "@t3tools/contracts/swarm";
+import { holdsUpdate } from "./background/memoryWork.ts";
 import { diagnoseFoxProviders } from "./provider/FoxdbProviderDiagnostics.ts";
 import {
   AcpRegistryOperationError,
@@ -4753,7 +4754,10 @@ const layerWsRpc = (
                   return blocked === undefined
                     ? acpRegistryCatalog
                         .prepare(input)
-                        .pipe(Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError))
+                        .pipe(
+                          holdsUpdate("agent-install"),
+                          Effect.mapError(AcpRegistrySupport.toAcpRegistryOperationError),
+                        )
                     : Effect.fail(
                         new AcpRegistryOperationError({
                           reason: "install_failed",
@@ -5293,7 +5297,7 @@ const layerWsRpc = (
           [WS_METHODS.sourceControlLookupRepository]: (input) =>
             sourceControlRepositories.lookupRepository(input),
           [WS_METHODS.sourceControlCloneRepository]: (input) =>
-            sourceControlRepositories.cloneRepository(input),
+            sourceControlRepositories.cloneRepository(input).pipe(holdsUpdate("repository-clone")),
           [WS_METHODS.sourceControlPublishHost]: (input) =>
             sourceControlRepositories.publishHost(input),
           [WS_METHODS.sourceControlSignInStart]: (input) => sourceControlSignIn.start(input),

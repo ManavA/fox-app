@@ -535,7 +535,7 @@ it.effect("a recording, its unsaved steps and a run count as work that a restart
     expect(yield* titles).toEqual(["Unsaved task"]);
     const run = yield* tasks.run({ task: { draft }, values: [], stepwise: true });
     yield* until(({ run }) => run?.status === "next");
-    expect(yield* titles).toEqual(["Trial", "Unsaved task"]);
+    expect(yield* titles).toEqual(["Trial of a task", "Unsaved task"]);
     yield* tasks.answer({ run: run.id, answer: "stop" });
     expect(yield* titles).toEqual(["Unsaved task"]);
     yield* TestClock.adjust("25 hours");

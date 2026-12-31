@@ -28,6 +28,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
 import * as ImportedHistory from "./importedHistory.ts";
@@ -299,7 +300,9 @@ const make = Effect.gen(function* () {
       return yield* failed.failure;
     }
     failedUploads.delete(threadId);
-    return yield* Fiber.join(start(threadId, runImport(threadId, input)));
+    return yield* Fiber.join(
+      start(threadId, runImport(threadId, input).pipe(holdsUpdate("chat-import"))),
+    );
   });
 
   /** Sends the continuation prompt once; a retry replays the same command. */

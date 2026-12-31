@@ -212,7 +212,7 @@ export const list = Effect.all([readWork(false, false), listMemoryWork]).pipe(
           kind: kind === "subagent" ? ("agent" as const) : kind,
           title,
         })),
-      ...inMemory,
+      ...inMemory.map(({ since: _since, ...work }) => work),
     ];
   }),
 );
