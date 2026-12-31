@@ -23,7 +23,10 @@
 
   extension Workspace {
     func showTerminalLayouts() {
-      guard let tab = tabs.active, let layout = tabs.layout, selected?.terminalRef != nil else { return }
+      guard let tab = tabs.active, let layout = tabs.layout, selected?.terminalRef != nil else {
+        report(NativeStrings.text("Choose a terminal first."))
+        return
+      }
       let menu = NSMenu()
       menu.chatAction("Save split layout…", enabled: layout.leaves.count > 1) { [weak self] in
         self?.prompt("Save split layout", "Use this layout on tabs with the same number of panes.")

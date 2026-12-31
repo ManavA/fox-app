@@ -270,7 +270,7 @@ extension Workspace {
       icon: "folder", searchTerms: "sidebar group project folders") { [weak self] in
         self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
       })
-    items += conversationLookActions
+    items += conversationLookActions + [speedAction].compactMap { $0 }
     items.append(Command(group,
       p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
       icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
@@ -465,6 +465,25 @@ extension Workspace {
       displayTab()
       focus(pane)
     }
+  }
+
+  var speedAction: Command? {
+    guard let chat = focused, chat.online, let selection = chat.draft.selection,
+      let model = chat.modelProvider(selection.instanceId)?.pickerModel(selection.model) else { return nil }
+    guard let option = model.speedOption else {
+      return Command("Actions", NativeStrings.text("Speed"), icon: "bolt", subtitle: NativeStrings.text("Standard only"),
+        searchTerms: "speed fast") { [weak chat] in chat?.showModelMenu() }
+    }
+    let current = option.value(in: selection)
+    let commands: [Command] = option.pickerValues.map { value in
+      let detail = value.speedDetail.map { NativeStrings.text($0) } ?? ""
+      return Command("Speed", NativeStrings.text(value.label), icon: "bolt", subtitle: detail, checked: current == value.value) { [weak chat] in
+        guard let chat, let chosen = chat.draft.selection, chosen.pickerKey == selection.pickerKey else { return }
+        chat.changeModel(chosen.setting(option.id, to: value.value))
+      }
+    }
+    return Command("Actions", NativeStrings.text("Speed"), icon: "bolt", subtitle: model.speedWords(selection),
+      searchTerms: "speed fast standard service tier", valueName: "Speed", next: { Palette.Level(prompt: "Speed", commands: commands) })
   }
 
   func modelValues(_ phrase: String) -> [Command] {

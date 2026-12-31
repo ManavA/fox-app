@@ -723,6 +723,11 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     return windows && parts.count == 1 ? path + separator : path
   }
 
+  private static func reason(_ error: any Error) -> String {
+    if case .rejected(let words) = error as? FoxClientError, !words.isEmpty { return words }
+    return error.localizedDescription
+  }
+
   func cloneStarted(cancel: @escaping () async throws -> Void) {
     cancelClone = cancel
     rebuildRows()
@@ -821,7 +826,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
           actions.pick(result.0, notice)
           dismiss?()
         } catch {
-          self.error = error.localizedDescription
+          self.error = Self.reason(error)
         }
         busy = false
         cancelClone = nil

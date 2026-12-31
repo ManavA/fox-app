@@ -61,13 +61,17 @@ extension Provider.Model {
   }
 
   var speedOption: Provider.Option? {
-    options.first { ["serviceTier", "fastMode", "fast"].contains($0.id) && $0.pickerValues.count > 1 }
+    options.first { $0.id != thinkingOption?.id && $0.isSpeed && $0.pickerValues.count > 1 }
   }
 
   var moreOptions: [Provider.Option] {
     options.filter {
       $0.id != thinkingOption?.id && $0.id != speedOption?.id && $0.role != "mode" && $0.pickerValues.count > 1
     }
+  }
+
+  @MainActor func speedWords(_ selection: FoxModel) -> String {
+    NativeStrings.text(speed(selection) ?? "Standard")
   }
 
   func speed(_ selection: FoxModel) -> String? {
@@ -134,7 +138,7 @@ struct ModelPickerValue: Equatable {
   }
 
   var isStandardSpeed: Bool {
-    value == .toggle(false) || value == .choice("default") || value == .choice("standard")
+    value == .toggle(false) || ["default", "standard", "false", "off", "normal"].contains { value == .choice($0) }
       || ["standard", "normal", "default"].contains(label.lowercased())
   }
 
@@ -158,15 +162,30 @@ struct ModelPickerValue: Equatable {
 }
 
 extension Provider.Option {
+  var isSpeed: Bool {
+    func plain(_ text: String) -> String { text.lowercased().filter(\.isLetter) }
+    let names = ["servicetier", "fastmode", "fast", "speed", "speedtier", "responsespeed"]
+    return names.contains(plain(id)) || names.contains(plain(label))
+  }
+
   var pickerValues: [ModelPickerValue] {
     if type == "boolean" {
-      let speed = ["fastMode", "fast"].contains(id)
+      let speed = isSpeed
       return [.init(value: .toggle(false), label: speed ? "Standard" : "Off"),
         .init(value: .toggle(true), label: speed ? "Fast" : "On", detail: description)]
     }
     return selectableChoices.map {
       .init(value: .choice($0.id), label: $0.label.localizedCaseInsensitiveCompare("extra high") == .orderedSame
-        ? "Extra high" : $0.label, detail: $0.description)
+        ? "Extra high" : speedLabel($0), detail: $0.description)
+    }
+  }
+
+  private func speedLabel(_ choice: Provider.Choice) -> String {
+    guard isSpeed else { return choice.label }
+    return switch choice.id.lowercased() {
+    case "false", "off": "Standard"
+    case "true", "on": "Fast"
+    default: choice.label
     }
   }
 
@@ -338,11 +357,13 @@ extension Conversation {
     })
     if !catalogChanged, draft.selection == selected, !catalog.isEmpty { return }
     if catalogChanged {
-      modelPopover?.close()
       pickerWorkspaceProviders.removeAll()
     }
     catalog = providers
     draft.selection = selected
+    if catalogChanged, let panel = modelPopover, panel.isShown {
+      if providers.isEmpty { panel.close() } else { panel.update(modelPicker(close: { [weak self] in self?.modelPopover?.close() })) }
+    }
     refresh()
   }
 
@@ -359,7 +380,7 @@ extension Conversation {
     return "chat:" + (existingCheckout?.worktreePath ?? id)
   }
 
-  private func modelProvider(_ id: String) -> Provider? {
+  func modelProvider(_ id: String) -> Provider? {
     if let scoped = pickerWorkspaceProviders[id], scoped.scope == pickerScope { return scoped.provider }
     return catalog.first { $0.instanceId == id }
   }
@@ -393,8 +414,12 @@ extension Conversation {
           : remembered?.traits.first ?? thinking,
       ].compactMap { $0 })
     let fast = several == nil && (remembered.map { $0.traits.count > 1 } ?? (speed != nil))
-    let title = label.display(available: available - (fast ? 16 : 0), font: font, compact: compact)
-    if modelControl.title != (fast && !title.isEmpty ? title + " \u{FFFC}" : title) {
+    let word = fast ? remembered?.traits.last ?? speed.map { NativeStrings.text($0) } ?? "" : ""
+    let wordWidth = ceil((" " + word as NSString).size(withAttributes: [.font: font]).width)
+    let roomy = label.display(available: available - 16 - wordWidth, font: font, compact: compact)
+    let names = fast && !compact && roomy == label.full
+    let title = names ? roomy : label.display(available: available - (fast ? 16 : 0), font: font, compact: compact)
+    if modelControl.title != (fast && !title.isEmpty ? title + " \u{FFFC}" + (names ? " " + word : "") : title) {
       modelControl.title = title
       let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: s.boxInk])
       let quiet = s.muted.readable(on: [s.boxFill])
@@ -403,13 +428,15 @@ extension Conversation {
           range: NSRange(location: label.common.utf16.count, length: title.utf16.count - label.common.utf16.count))
       }
       if fast, !title.isEmpty { attributed.append(ModelPickerButtonLabel.bolt(s, font: font, ink: quiet)) }
+      if names { attributed.append(NSAttributedString(string: " " + word, attributes: [.font: font, .foregroundColor: quiet])) }
       modelControl.attributedTitle = attributed
     }
     modelControl.image = provider?.icon(s)
       ?? remembered.map { s.providerIcon(driver: $0.driver, name: $0.title, vendor: $0.vendor) } ?? NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
     modelControl.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
     let detail = several ?? remembered.map { ([$0.title, $0.common] + $0.traits).joined(separator: " · ") }
-      ?? [provider?.title, model?.name, thinking, speed].compactMap { $0 }.joined(separator: " · ")
+      ?? [provider?.title, model?.name, thinking.map { said("Thinking: %1$@", $0) },
+        value.flatMap { model?.speedWords($0) }.map { said("Speed: %1$@", $0) }].compactMap { $0 }.joined(separator: " · ")
     modelControl.setAccessibilityValue(detail)
     let help = [detail, thinking == nil ? nil : ModelPickerShortcut.thinkingHelp(in: workspace),
       model?.speedOption == nil ? nil : ModelPickerShortcut.fast.help(in: workspace)].compactMap { $0 }
@@ -538,7 +565,9 @@ extension Conversation {
         root.changed?()
       }, savedOptions: { [weak root] instance, model in root?.p.modelOptions(agent: instance, model: model) },
       chooseSeveral: allowsMultipleDraftModels && multiple == nil ? { [weak self] in self?.selectDraftModels($0) } : nil,
-      several: multiple == nil ? draft.newChat?.selectedModels : nil)
+      several: multiple == nil ? draft.newChat?.selectedModels : nil,
+      continueElsewhere: draft.newChat == nil && lastAnswer != nil && server is any ComposerServer
+        ? { [weak self] in self?.continueInCopy(with: $0) } : nil)
   }
 
   func rememberModel(_ value: FoxModel) {

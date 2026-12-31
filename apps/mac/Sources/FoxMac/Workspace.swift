@@ -1605,6 +1605,7 @@ final class Workspace: Surface {
   }
   var tabWidth: CGFloat = 180
   var tabSizes = [String: CGFloat]()
+  private(set) lazy var titleWatch = TitleWatch(self)
   var heldTabWidth: CGFloat?
   var tabCells = [String: WorkspaceTab]()
   private(set) lazy var motion = WorkspaceMotion(self)
@@ -1647,6 +1648,11 @@ final class Workspace: Surface {
   let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
   let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }
+  /// A window of its own for terminals has no use for the side list.
+  var isTerminalWindow: Bool {
+    owner?.parent != nil && !tabs.sidebar && !tabs.ids.isEmpty
+      && tabs.layouts.values.allSatisfy { $0.leaves.allSatisfy { $0.terminalRef != nil } }
+  }
   func toggleSidebar() {
     motion.begin()
     defer { motion.end() }
@@ -1933,6 +1939,8 @@ final class Workspace: Surface {
     divider.isHidden = shownWidth == 0
     put(rail, shownWidth > 0 ? 0 : -rw, 0, rw, h)
     let lights = window?.styleMask.contains(.titled) == true && window?.styleMask.contains(.fullScreen) != true ? Measures.sidebarTitleOffset : Measures.sidebarInset
+    toggle.isHidden = isTerminalWindow
+    let toggleRoom = isTerminalWindow ? 0 : Measures.chromeControl
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     let hasProjects = shell.projects.contains { !isScratch($0) }
     sidebarListSwitch.isHidden = !hasProjects
@@ -2040,7 +2048,7 @@ final class Workspace: Surface {
     placeFade()
     needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), s.corner(Measures.rowRadius))
     if sidebarFolded {
-      put(needsAttention, lights + Measures.chromeControl + 8, Measures.tabInset, countWidth, Measures.tabHeight)
+      put(needsAttention, lights + toggleRoom + 8, Measures.tabInset, countWidth, Measures.tabHeight)
     } else { rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28) }
     placeAttention()
     let footerSize = Measures.sidebarFooterButton
@@ -2091,7 +2099,7 @@ final class Workspace: Surface {
     rail.put(status, statusLeft, footerY + 4, max(0, rw - Measures.sidebarInset - 14 - statusLeft), 20)
     put(divider, shownWidth - Measures.sidebarResizeWidth / 2, 0, Measures.sidebarResizeWidth, h)
     let room = w - sw
-    let nav = shownWidth > 0 ? shownWidth + Measures.tabInset : lights + Measures.chromeControl + 16 + (count > 0 && !compact ? countWidth + 8 : 0)
+    let nav = shownWidth > 0 ? shownWidth + Measures.tabInset : lights + toggleRoom + (isTerminalWindow ? 0 : 16) + (count > 0 && !compact ? countWidth + 8 : 0)
     let left = nav
     let scratch = focused?.isScratchChat == true
     let projectName = if scratch {
@@ -2250,6 +2258,7 @@ final class Workspace: Surface {
       put(button, x, Measures.tabInset, width, Measures.tabHeight)
       x += width + Measures.toolbarGap
     }
+    titleWatch.place(NSRect(x: 0, y: 0, width: bounds.width, height: Measures.toolbarHeight))
     layoutTabs(left: left, available: tabsAvailable, showNewTab: hasNewTab)
     headerQuiet.settle()
     sidebarQuiet.settle()

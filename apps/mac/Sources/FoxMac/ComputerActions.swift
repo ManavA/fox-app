@@ -105,6 +105,18 @@ extension Application {
       },
       Task { [weak self, weak computer] in
         do {
+          for try await update in marked.providerUpdates() {
+            guard let self, let computer, !Task.isCancelled else { return }
+            switch update {
+            case .providers(let list): acceptProviders(list, from: computer)
+            case .settings(let settings): computer.facts.launchSettings = settings
+            case .other: break
+            }
+          }
+        } catch {}
+      },
+      Task { [weak self, weak computer] in
+        do {
           for try await terminals in marked.terminals() {
             guard let self, let computer, !Task.isCancelled else { return }
             computer.terminals = terminals

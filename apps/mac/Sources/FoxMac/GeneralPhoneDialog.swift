@@ -86,7 +86,7 @@ final class GeneralPhoneDialog {
           self?.render()
         }
         let s = settings.workspace.s
-        button.paint(platform == kind ? s.overlayChosen : s.text.withAlphaComponent(0.07), s.corner(8))
+        button.paint(platform == kind ? s.overlayChosen : s.text.withAlphaComponent(0.07), s.corner(14))
         button.contentTintColor = platform == kind ? s.overlayChosenInk : s.text
         button.setAccessibilitySelected(platform == kind)
         picker.put(button, 30 + CGFloat(index) * 78, 0, 74, 28)
@@ -187,13 +187,11 @@ final class GeneralPhoneDialog {
       body.put(caption, codeX, codeY, codeWidth, captionHeight)
       codeY += captionHeight + 8
     }
-    let button = style.button(dialog.text(link == nil ? "Show the code" : "New code")) {
+    let button = SoftButton(dialog.text(link == nil ? "Show the code" : "New code"), link == nil ? .primary : .second, style: style) {
       [weak self] in self?.requestCode(at: base)
     }
-    button.paint(link == nil ? style.text : style.panel, style.corner(8), style.line)
-    button.contentTintColor = link == nil ? style.canvas : style.text
     button.isEnabled = !requesting
-    let width = min(codeWidth, button.intrinsicContentSize.width + 12)
+    let width = min(codeWidth, button.intrinsicContentSize.width)
     body.put(button, codeX + (codeWidth - width) / 2, codeY, width, 30)
     dialog.add(body, height: max(y, codeY + 30))
   }

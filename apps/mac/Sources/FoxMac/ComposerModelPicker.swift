@@ -74,6 +74,8 @@ struct ModelPickerPlacement {
     }
   }
 
+  func update(_ picker: ComposerModelPicker) { hosted.rootView = picker }
+
   func contains(_ event: NSEvent) -> Bool {
     event.window === window && panelFrame.contains(convert(event.locationInWindow, from: nil))
   }
@@ -146,6 +148,13 @@ struct ModelPickerCatalog {
         entry.model.shortName, entry.model.description, entry.model.notice].compactMap { $0 }
         + (entry.model.aliases ?? [])
       return words.allSatisfy { word in fields.contains { $0.localizedStandardContains(String(word)) } }
+    }
+  }
+
+  static func continuation(with provider: Provider) -> FoxModel? {
+    let entries = provider.models.map { ModelPickerEntry(provider: provider, model: $0) }.filter(\.available)
+    return (entries.first { $0.model.isLegacy != true } ?? entries.first).map {
+      FoxModel(instanceId: provider.instanceId, model: $0.model.slug)
     }
   }
 
@@ -235,6 +244,7 @@ struct ModelPickerSection: Identifiable {
   let savedOptions: (String, String) -> [ModelSetting]?
   var chooseSeveral: (([FoxModel]) -> Void)? = nil
   @State var several: [FoxModel]? = nil
+  var continueElsewhere: ((FoxModel) -> Void)? = nil
 
   @State private var scoped: [String: Provider] = [:]
   @State private var modelOrder: [String: ProviderPickerPreferences.CatalogOrder] = [:]
@@ -274,6 +284,11 @@ struct ModelPickerSection: Identifiable {
       }
       return provider
     }
+  }
+  private var refreshKey: String {
+    let base = baseCatalog.first { $0.instanceId == provider?.instanceId }
+    return [provider?.instanceId ?? "", String(base?.models.count ?? 0),
+      String(base?.models.reduce(0) { $0 + $1.options.count } ?? 0)].joined(separator: "|")
   }
   private var data: ModelPickerCatalog { .init(providers: catalog) }
   private var provider: Provider? {
@@ -440,7 +455,7 @@ struct ModelPickerSection: Identifiable {
         })
       }
     }
-    .task(id: provider?.instanceId) {
+    .task(id: refreshKey) {
       guard let instance = provider?.instanceId, online, multiple == nil else { return }
       scanning = true
       let refreshed = await refreshProvider(instance)
@@ -529,6 +544,13 @@ struct ModelPickerSection: Identifiable {
               }
             }
           }
+          if online, let provider, providerLock?.includes(provider) == false, let continueElsewhere,
+            let model = ModelPickerCatalog.continuation(with: provider) {
+            linkRow(said("Continue in a new chat with %1$@", provider.title), "arrow.triangle.branch") {
+              close()
+              continueElsewhere(model)
+            }
+          }
           ForEach(searching ? catalog : [provider].compactMap { $0 }, id: \.instanceId) { agent in
             ForEach((agent.updateRequiredModels ?? []).filter {
               !searching || $0.name.localizedStandardContains(query) || $0.slug.localizedStandardContains(query)
@@ -554,8 +576,8 @@ struct ModelPickerSection: Identifiable {
     }
   }
 
-  private func linkRow(_ title: String, _ symbol: String) -> some View {
-    Button(action: setUp) {
+  private func linkRow(_ title: String, _ symbol: String, action: (() -> Void)? = nil) -> some View {
+    Button(action: action ?? setUp) {
       HStack(spacing: 8) {
         Image(systemName: symbol).font(.system(size: 11, weight: .medium)).frame(width: 14)
         Text(NativeStrings.text(title))
@@ -707,6 +729,16 @@ struct ModelPickerSection: Identifiable {
             }
           }
         }
+        if let words = speedDetail(model, selection) {
+          VStack(alignment: .leading, spacing: 5) {
+            speed(model, selection)
+            Text(words).font(Font(style.font(-3))).foregroundStyle(muted).lineLimit(1).help(words)
+          }
+          HStack(spacing: 10) {
+            Spacer(minLength: 0)
+            closing(model, selection)
+          }
+        } else {
         ViewThatFits(in: .horizontal) {
           HStack(spacing: 10) {
             speed(model, selection)
@@ -721,6 +753,7 @@ struct ModelPickerSection: Identifiable {
             }
           }
         }
+        }
       } else if let multiple {
         raceCount(multiple)
       }
@@ -731,8 +764,18 @@ struct ModelPickerSection: Identifiable {
   }
 
   @ViewBuilder private func speed(_ model: Provider.Model, _ selection: FoxModel) -> some View {
-    if multiple == nil, let option = model.speedOption {
-      steps("Speed", option, selection, focus: .speed).help(fastHelp)
+    if multiple == nil {
+      if let option = model.speedOption {
+        steps("Speed", option, selection, focus: .speed).help(fastHelp)
+      } else {
+        HStack(spacing: 8) {
+          Text(NativeStrings.text("Speed")).frame(minWidth: 52, minHeight: 26, alignment: .leading)
+          Text(NativeStrings.text(scanning && scoped[selection.instanceId] == nil ? "Checking…" : "Standard only"))
+        }
+        .font(Font(style.font(-2))).foregroundStyle(muted)
+        .fixedSize()
+        .accessibilityElement(children: .combine)
+      }
     }
   }
 
@@ -783,11 +826,14 @@ struct ModelPickerSection: Identifiable {
 
   private func traitDetail(_ model: Provider.Model, _ selection: FoxModel) -> String? {
     let thinking = model.thinkingOption.flatMap { option in option.pickerValues.first { $0.value == option.value(in: selection) } }
-    let speed = model.speedOption.flatMap { option in option.pickerValues.first { $0.value == option.value(in: selection) } }
     let words = [adjustment,
-      promptThinking.map { "\($0.label) is set by your prompt. It can take longer and use more of your limit." } ?? thinking?.thinkingDetail,
-      multiple == nil ? speed?.speedDetail : nil].compactMap { $0 }
+      promptThinking.map { "\($0.label) is set by your prompt. It can take longer and use more of your limit." } ?? thinking?.thinkingDetail].compactMap { $0 }
     return words.isEmpty ? nil : words.joined(separator: " ")
+  }
+
+  private func speedDetail(_ model: Provider.Model, _ selection: FoxModel) -> String? {
+    guard multiple == nil, let option = model.speedOption else { return nil }
+    return option.pickerValues.first { $0.value == option.value(in: selection) }?.speedDetail.map { NativeStrings.text($0) }
   }
 
   private func raceCount(_ multiple: ModelPickerMultiple) -> some View {
@@ -831,7 +877,7 @@ struct ModelPickerSection: Identifiable {
     HStack(spacing: 2) {
       ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
         Button { pick(index) } label: {
-          Text(label).font(Font(style.font(-2, .medium))).lineLimit(1)
+          Text(NativeStrings.text(label)).font(Font(style.font(-2, .medium))).lineLimit(1)
             .padding(.horizontal, 9)
             .frame(height: 22)
             .foregroundStyle(index == current ? litInk : Color(nsColor: style.text))

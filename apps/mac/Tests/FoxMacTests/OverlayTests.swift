@@ -341,6 +341,68 @@ private actor GroupServer: GroupStopper {
     #expect(tries == 1)
   }
 
+  @Test func everyAgentsSpeedChoiceIsFound() throws {
+    let cases: [(json: String, labels: [String])] = [
+      (#"{"id":"serviceTier","label":"Service Tier","type":"select","currentValue":"default","options":[{"id":"default","label":"Standard","isDefault":true},{"id":"priority","label":"Fast","description":"1.5x speed, more usage"},{"id":"ultrafast","label":"Ultrafast","description":"Even faster, more expensive"}]}"#, ["Standard", "Fast", "Ultrafast"]),
+      (#"{"id":"fastMode","label":"Fast Mode","type":"boolean"}"#, ["Standard", "Fast"]),
+      (#"{"id":"fast","label":"Fast","type":"select","options":[{"id":"false","label":"Off"},{"id":"true","label":"Fast"}]}"#, ["Standard", "Fast"]),
+      (#"{"id":"speed","label":"Speed","type":"select","options":[{"id":"standard","label":"Standard"},{"id":"fast","label":"Fast"}]}"#, ["Standard", "Fast"]),
+    ]
+    for item in cases {
+      let model = try JSONDecoder().decode(Provider.Model.self,
+        from: Data(#"{"slug":"m","name":"M","capabilities":{"optionDescriptors":[\#(item.json)]}}"#.utf8))
+      let option = try #require(model.speedOption)
+      let plain = FoxModel(instanceId: "a", model: "m")
+      #expect(option.pickerValues.map(\.label) == item.labels)
+      #expect(option.pickerValues.map(\.isStandardSpeed) == item.labels.map { $0 == "Standard" })
+      #expect(model.speed(plain) == nil)
+      #expect(model.speed(plain.setting(option.id, to: option.pickerValues[1].value)) == "Fast")
+    }
+    let none = try JSONDecoder().decode(Provider.Model.self, from: Data(#"{"slug":"m","name":"M"}"#.utf8))
+    #expect(none.speedOption == nil && none.speedWords(FoxModel(instanceId: "a", model: "m")) == "Standard")
+  }
+
+  @Test func aLateModelListKeepsThePickerOpenAndCommandKFindsSpeed() throws {
+    func list(_ options: String) throws -> [Provider] {
+      try JSONDecoder().decode([Provider].self, from: Data(
+        #"[{"instanceId":"codex","driver":"codex","displayName":"Codex","models":[{"slug":"m","name":"M","capabilities":{"optionDescriptors":[\#(options)]}}]}]"#.utf8))
+    }
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.borderless], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = workspace
+    defer { window.close() }
+    workspace.connected = true
+    workspace.update(ShellState(projects: [project], chats: []))
+    workspace.newChat()
+    let chat = try #require(workspace.focused)
+    chat.online = true
+    chat.configureModels(try list(""), FoxModel(instanceId: "codex", model: "m"))
+    #expect(workspace.speedAction?.next == nil && workspace.speedAction?.subtitle == "Standard only")
+    chat.showModelMenu()
+    #expect(chat.modelPopover?.isShown == true)
+    chat.configureModels(try list(#"{"id":"serviceTier","label":"Service Tier","type":"select","options":[{"id":"default","label":"Standard"},{"id":"fast","label":"Fast"}]}"#), nil)
+    #expect(chat.modelPopover?.isShown == true)
+    chat.modelPopover?.close()
+    workspace.showCommandPalette()
+    let palette = try #require(workspace.palette)
+    palette.search?("speed")
+    #expect(palette.choices.first?.title == "Speed")
+    palette.search?("fast")
+    let fast = try #require(palette.choices.first { $0.title == "Speed: Fast" })
+    fast.run()
+    #expect(chat.draft.selection?.options == [ModelSetting("serviceTier", .choice("fast"))])
+    #expect(chat.modelControl.accessibilityValue() as? String == "Codex · M · Speed: Fast")
+  }
+
+  @Test func anotherAgentTakesItsFirstReadyModel() throws {
+    let provider = try JSONDecoder().decode(Provider.self, from: Data(#"""
+      {"instanceId":"claude","driver":"claudeAgent","displayName":"Claude","models":[
+        {"slug":"old","name":"Old","isLegacy":true},{"slug":"opus","name":"Opus"}]}
+      """#.utf8))
+    #expect(ModelPickerCatalog.continuation(with: provider) == FoxModel(instanceId: "claude", model: "opus"))
+  }
+
   @Test func protectedFoldersAreKnownByTheirPath() {
     #expect(["/Volumes/Disk/app", "/Users/sam/Documents/app", "/Users/sam/Desktop", "/Users/sam/Downloads/x"].allSatisfy(ProjectPlace.needsConsent))
     #expect(!["/Users/sam/code/Documents", "/Users/sam/Documentation", "/home/sam/Documents"].contains(where: ProjectPlace.needsConsent))

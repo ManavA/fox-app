@@ -416,8 +416,8 @@ import Testing
     box.chat.draft.selection = model.setting("serviceTier", to: .choice("fast")).setting("reasoningEffort", to: .choice("high"))
     box.chat.refresh()
     box.settle()
-    #expect(box.chat.modelControl.title == "GPT-5.4 High \u{FFFC}")
-    #expect((box.chat.modelControl.accessibilityValue() as? String)?.hasSuffix("High · Fast") == true)
+    #expect(box.chat.modelControl.title == "GPT-5.4 High \u{FFFC} Fast")
+    #expect((box.chat.modelControl.accessibilityValue() as? String)?.hasSuffix("Thinking: High · Speed: Fast") == true)
   }
 
   @Test func theTeamPanelsAreAsTallAsTheirRows() throws {
@@ -709,7 +709,7 @@ import Testing
         let s = Style(preferences)
         let chosen = ComposerSuggestions.selection(s)
         #expect(chosen.contrast(with: s.panel) > 1.1)
-        #expect(s.muted.contrast(with: chosen) >= 3.5 && s.text.contrast(with: chosen) >= 4.5)
+        #expect(s.overlayChosenInk.contrast(with: chosen) >= 4.5)
       }
     }
   }

@@ -72,13 +72,11 @@ extension Style {
     let nameWidth = name.isEmpty ? 0 : min(152, ceil(words.size().width))
     let reasonWidth = reason.map { ceil($0.size().width) + (name.isEmpty ? 0 : 10) } ?? 0
     let size = NSSize(width: max(70, nameWidth + reasonWidth + lead + 14), height: 26)
-    let radius = corner(6), fill = panel, edge = line
+    let radius = corner(8), fill = panel
     return NSImage(size: size, flipped: true) { rect in
-      let shape = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+      let shape = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
       fill.setFill()
       shape.fill()
-      edge.setStroke()
-      shape.stroke()
       let height = ceil(words.size().height)
       let y = floor((rect.height - height) / 2)
       if let icon {

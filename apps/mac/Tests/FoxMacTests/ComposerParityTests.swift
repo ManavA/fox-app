@@ -613,7 +613,7 @@ import Testing
   await dialog.runPrimary()?.value
   #expect(dialog.step == .newProject)
   #expect(dialog.field.stringValue == "trail-map")
-  #expect(dialog.statusText == FoxClientError.rejected("").localizedDescription)
+  #expect(dialog.statusText == "A project with that name exists.")
   dialog.open(.repository, input: "file:///sample/trail-map")
   #expect(dialog.runPrimary() == nil)
   #expect(dialog.step == .repository)
@@ -1006,7 +1006,7 @@ private enum StringOrBool: Decodable, Equatable {
   #expect(!picked)
   #expect(!dismissed)
   #expect(dialog.field.stringValue == project.path)
-  #expect(dialog.statusText == FoxClientError.rejected("The repository clone stopped.").localizedDescription)
+  #expect(dialog.statusText == "The repository clone stopped.")
 }
 
 @Test @MainActor func newChatMultiModelRetryKeepsUncertainIDsAndUnlocksRejectedModels() async throws {

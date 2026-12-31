@@ -118,7 +118,7 @@ struct OverlayPictures {
           + #""capabilities":{"optionDescriptors":[{"id":"reasoningEffort","label":"Reasoning","type":"select","currentValue":"low","options":["#
           + #"{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"}\#(index == 1 ? "" : #",{"id":"xhigh","label":"Extra High"},{"id":"max","label":"Max"}"#)]},"#
           + #"{"id":"serviceTier","label":"Service Tier","type":"select","currentValue":"default","options":["#
-          + #"{"id":"default","label":"Standard"},{"id":"fast","label":"Fast"}]}]}}"#
+          + #"{"id":"default","label":"Standard"},{"id":"fast","label":"Fast","description":"Faster, higher usage"}]}]}}"#
       }.joined(separator: ",")
     }
     let off = ["cursor", "opencode", "copilot", "antigravity", "grok", "kiro", "meta", "custom"].map {
@@ -126,7 +126,7 @@ struct OverlayPictures {
     }
     let gpt = ["GPT-6.3-Astra", "GPT-6.2-Sol", "GPT-6.1 Terra", "GPT-6-Luna", "GPT-5.9", "GPT-5.8 mini", "GPT-5.7"]
     let json = "[" + ([#"{"instanceId":"codex","driver":"codex","displayName":"Codex","models":[\#(models(gpt))]}"#,
-      #"{"instanceId":"claude","driver":"claudeAgent","displayName":"Claude","models":[\#(models(["Opus", "Sonnet", "Haiku"]))]}"#] + off)
+      #"{"instanceId":"claude","driver":"claudeAgent","displayName":"Claude","models":[\#(models(["Opus", "Sonnet"])),\#(models(["Haiku"]).replacingOccurrences(of: "serviceTier", with: "tone").replacingOccurrences(of: "Service Tier", with: "Tone").replacingOccurrences(of: "Standard", with: "Plain").replacingOccurrences(of: "\"Fast\"", with: "\"Warm\""))]}"#] + off)
       .joined(separator: ",") + "]"
     let providers = try JSONDecoder().decode([Provider].self, from: Data(json.utf8))
     w.providers = providers
@@ -139,6 +139,18 @@ struct OverlayPictures {
     w.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: .now + 0.1)
     try shot("models")
+    chat.modelPopover?.close()
+    chat.configureModels(providers, FoxModel(instanceId: "codex", model: "GPT-6.3-Astra").setting("serviceTier", to: .choice("fast")))
+    chat.showModelMenu()
+    w.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: .now + 0.1)
+    try shot("models-fast")
+    chat.modelPopover?.close()
+    chat.configureModels(providers, .init(instanceId: "claude", model: "Haiku"))
+    chat.showModelMenu()
+    w.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: .now + 0.1)
+    try shot("models-standard-only")
     chat.modelPopover?.close()
     chat.configureModels(providers, .init(instanceId: "codex", model: "GPT-6.2-Sol"))
     w.p.recentModels = [FoxModel.pickerKey("claude", "Opus"), FoxModel.pickerKey("codex", "GPT-6.1 Terra")]

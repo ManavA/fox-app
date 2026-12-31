@@ -68,7 +68,7 @@ extension Workspace {
       return
     }
     if let terminal {
-      terminal.findNext(older: direction > 0)
+      terminal.findNext(older: direction < 0)
     } else if let chat = focused {
       if chat.finding { chat.transcript.stepMatch(direction) } else { chat.showFind() }
     }
