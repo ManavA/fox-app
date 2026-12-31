@@ -300,6 +300,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.vcsRefreshStatus]: "vcs",
   [WS_METHODS.vcsPull]: "git",
   [WS_METHODS.gitIndexState]: "git",
+  [WS_METHODS.gitAddToProject]: "git",
+  [WS_METHODS.gitUndoAddToProject]: "git",
   [WS_METHODS.gitCommitIndex]: "git",
   [WS_METHODS.gitEditIndex]: "git",
   [WS_METHODS.gitRunStackedAction]: "vcs",

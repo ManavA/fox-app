@@ -9,6 +9,16 @@ struct TerminalLaunchFailure: Codable {
   var stopped: Bool? = nil
   var startIn: String? = nil
   var projectRoot: String? = nil
+  var worktreeFrom: String? = nil
+}
+
+extension NSMenuItem {
+  @MainActor private static var dragKey: UInt8 = 0
+  /// What a drag of this row carries to a pane, the tab strip or another place.
+  @MainActor var dragSource: DragSource? {
+    get { objc_getAssociatedObject(self, &Self.dragKey) as? DragSource }
+    set { objc_setAssociatedObject(self, &Self.dragKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
 }
 
 enum WorkspaceSplitSurface: String, CaseIterable, Codable {
@@ -98,18 +108,24 @@ extension Workspace {
     var choices: [(key: String, title: String, agent: NativeAgent?, model: FoxModel?, image: NSImage?)] = [
       ("chat", "Chat", nil, nil, nil)
     ]
+    var signIns: [(title: String, image: NSImage?)] = []
     if canLaunch {
       choices.append(("terminal", "Terminal", nil, nil, nil))
       let nativeAgents = here.workspaceCapabilities?.terminalAgents ?? []
       for agent in NativeAgent.allCases {
         guard let project else { continue }
         let (provider, selection) = terminalLaunchSelection(agent, project: project)
-        guard selection != nil || (provider == nil && nativeAgents.contains(agent)) else { continue }
+        let title = provider?.title ?? (agent == .deepseek ? "DeepSeek" : agent.rawValue.capitalized)
+        let image = ProviderLogo.image(provider?.driver ?? agent.rawValue, name: title, ink: s.text, dark: s.dark)
+        if provider?.auth?.status == "unauthenticated" {
+          signIns.append((title, image))
+          continue
+        }
+        // An agent whose models are not known yet, or could not be read, still opens with its own default.
+        guard selection != nil || nativeAgents.contains(agent) || provider?.installed == true else { continue }
         if agent == .deepseek, here.workspaceCapabilities?.hasAgentInventory == true,
           !nativeAgents.contains(agent) { continue }
-        let title = provider?.title ?? (agent == .deepseek ? "DeepSeek" : agent.rawValue.capitalized)
-        choices.append((agent.rawValue, title, agent, selection,
-          ProviderLogo.image(provider?.driver ?? agent.rawValue, name: title, ink: s.text, dark: s.dark)))
+        choices.append((agent.rawValue, title, agent, selection, image))
       }
     }
     if let previous = choices.firstIndex(where: { $0.key == tabs.lastLaunch }) {
@@ -119,7 +135,7 @@ extension Workspace {
     worktreeMenu.appearance = appearance
     let branch = project.flatMap { launchBranches[$0.id] }
     for choice in choices {
-      menu.chatAction(choice.title) { [weak self] in
+      let launch = { [weak self] in
         guard let self else { return }
         if choice.key == "chat" {
           tabs.lastLaunch = choice.key
@@ -128,12 +144,20 @@ extension Workspace {
           launchWorkspaceTerminal(project, kind: choice.key, agent: choice.agent, model: choice.model)
         }
       }
+      menu.chatAction(choice.title, run: launch)
       menu.items.last?.image = choice.image
-      if choice.key != "chat", let project, let branch, server is RemoteServer,
+      menu.items.last?.dragSource = DragSource(title: choice.title,
+        symbol: choice.key == "chat" ? "square.and.pencil" : "terminal") { [weak self] in
+        let before = self?.tabs.active
+        launch()
+        return self?.tabs.active == before && choice.key != "chat" ? nil : self?.tabs.active
+      }
+      if choice.key != "chat", let project, hereServer is RemoteServer,
         allowsWorkspaceOperation("source-control:write")
       {
         worktreeMenu.chatAction(choice.title) { [weak self] in
-          self?.launchWorkspaceTerminal(project, kind: choice.key, agent: choice.agent,
+          guard let self, let branch = launchBranches[project.id] else { return }
+          launchWorkspaceTerminal(project, kind: choice.key, agent: choice.agent,
             model: choice.model, worktreeFrom: branch)
         }
         worktreeMenu.items.last?.image = choice.image
@@ -151,18 +175,35 @@ extension Workspace {
           name: "DeepSeek", ink: s.text, dark: s.dark)
       }
     }
+    for signIn in signIns {
+      menu.chatAction(signIn.title) { [weak self] in self?.owner?.root.showAgentOnboarding() }
+      menu.items.last?.image = signIn.image
+      menu.items.last?.badge = NSMenuItemBadge(string: NativeStrings.text("Sign in"))
+    }
     if !worktreeMenu.items.isEmpty {
       let item = NSMenuItem(title: "New folder copy", action: nil, keyEquivalent: "")
       item.submenu = worktreeMenu
+      item.isEnabled = branch != nil
       menu.addItem(item)
     }
     return menu
   }
 
   func showWorkspaceLaunchMenu() {
+    showLaunching(workspaceLaunchMenu()) { menu in
+      self.showWorkspaceMenu(menu, at: self.newTab.isHidden ? self.compactTabs : self.newTab, trailing: false)
+    }
+  }
+
+  /// Shows the menu in the event of the click. The row for a folder copy wakes up when the branch is known.
+  func showLaunching(_ menu: NSMenu, _ show: (NSMenu) -> Void) {
+    show(menu)
+    let project = workspaceLaunchProject?.id
     withWorkspaceProjectRef { [weak self] in
-      guard let self else { return }
-      showWorkspaceMenu(workspaceLaunchMenu(), at: newTab.isHidden ? compactTabs : newTab, trailing: false)
+      guard let self, let project else { return }
+      let copies = (menu.items + menu.items.compactMap(\.submenu).flatMap(\.items)).first { $0.title == "New folder copy" }
+      copies?.isEnabled = launchBranches[project] != nil
+      workspaceMenu?.refreshRows()
     }
   }
 
@@ -208,38 +249,64 @@ extension Workspace {
     let id = UUID().uuidString.lowercased()
     let ref = agent.map { TerminalRef(chatID: id, agent: $0) }
       ?? TerminalRef(chatID: id, terminalID: "term-1")
+    let pane = Pane.terminal(id, ref.terminalID)
+    let draft = Draft(p)
+    draft.newChat = NewChatChoices(projectID: project.id, permission: newChatPermission(project),
+      branch: nil, worktree: worktreeFrom != nil, worktreePath: nil)
+    draft.selection = model
+    drafts[id] = draft
+    owner?.root.workspace.drafts[id] = draft
+    openingTerminals.insert(ref)
+    tabs.lastLaunch = kind
+    tabs.insert(.pane(pane))
+    zoomed = nil
+    displayTab()
+    focus(pane)
+    let remote = hereServer as? RemoteServer
     return Task {
-      var branch: String?
       var worktree: String?
+      var failure: TerminalLaunchFailure?
       do {
-        if let source = worktreeFrom, let remote = hereServer as? RemoteServer {
-          let name = "terminal/\(id)"
-          worktree = try await remote.createWorktree(project.path, source, newRef: name)
-          branch = name
+        if let source = worktreeFrom, let remote {
+          worktree = try await makeWorktree(for: draft, id: id, project: project.path, from: source, on: remote)
         }
         try await server.send(.openTerminal(ref, cwd: worktree ?? project.path,
           size: .init(cols: 90, rows: 28), model: model, worktree: worktree, projectRoot: project.path))
       } catch {
-        if worktree == nil && (agent == nil || worktreeFrom != nil) {
-          report(error.localizedDescription)
-          return
-        }
-        tabs.terminalLaunchFailures[.terminal(ref.chatID, ref.terminalID)] = .init(message: error.localizedDescription,
-          directory: worktree ?? project.path, worktree: worktree, model: model, projectRoot: project.path)
+        failure = .init(message: error.localizedDescription, directory: worktree ?? project.path,
+          worktree: worktree, model: model, projectRoot: project.path,
+          worktreeFrom: worktree == nil ? worktreeFrom : nil)
       }
-      let draft = Draft(p)
-      draft.newChat = NewChatChoices(projectID: project.id, permission: newChatPermission(project),
-        branch: branch, worktree: worktree != nil, worktreePath: worktree)
-      draft.selection = model
-      drafts[id] = draft
-      owner?.root.workspace.drafts[id] = draft
-      let pane = Pane.terminal(id, ref.terminalID)
-      tabs.lastLaunch = kind
-      tabs.insert(.pane(pane))
-      zoomed = nil
-      displayTab()
-      focus(pane)
+      finishOpening(ref, pane, failure: failure)
     }
+  }
+
+  private func makeWorktree(for draft: Draft?, id: String, project: String, from source: String,
+    on remote: RemoteServer
+  ) async throws -> String {
+    let name = "terminal/\(id)"
+    let path = try await remote.createWorktree(project, source, newRef: name)
+    draft?.newChat?.branch = name
+    draft?.newChat?.worktree = true
+    draft?.newChat?.worktreePath = path
+    return path
+  }
+
+  /// The pane was there from the first moment. It gets its terminal, or the reason why there is none.
+  func finishOpening(_ ref: TerminalRef, _ pane: Pane, failure: TerminalLaunchFailure?) {
+    openingTerminals.remove(ref)
+    let holders = [self] + (owner.map { [$0.root.workspace] + $0.root.children.map(\.workspace) } ?? [])
+    guard let holder = holders.first(where: { $0.tabs.presentedTerminal(pane) }) else {
+      if failure == nil { dispatch(.closeTerminal(ref)) }
+      return
+    }
+    holder.openingTerminals.remove(ref)
+    holder.tabs.terminalLaunchFailures[pane] = failure
+    let typing = holder.selected == pane
+    holder.discardTerminalView(pane)
+    holder.displayTab()
+    if typing, holder.palette == nil, holder.page == nil { holder.focus(pane) }
+    holder.changed?()
   }
 
   func offerTerminalRecovery(_ pane: Pane, message: String) {
@@ -273,8 +340,13 @@ extension Workspace {
     else { return nil }
     return Task {
       do {
-        try await server.send(.openTerminal(ref, cwd: failure.directory, size: .init(cols: 90, rows: 28),
-          model: failure.model, worktree: failure.worktree, startIn: failure.startIn, retry: true,
+        var worktree = failure.worktree
+        if worktree == nil, let source = failure.worktreeFrom, let remote = hereServer as? RemoteServer {
+          worktree = try await makeWorktree(for: drafts[ref.chatID], id: ref.chatID, project: failure.directory,
+            from: source, on: remote)
+        }
+        try await server.send(.openTerminal(ref, cwd: worktree ?? failure.directory, size: .init(cols: 90, rows: 28),
+          model: failure.model, worktree: worktree, startIn: failure.startIn, retry: true,
           projectRoot: failure.projectRoot ?? terminalProjectRoot(ref.chatID)))
         tabs.terminalLaunchFailures[pane] = nil
         panes.removeValue(forKey: pane)?.removeFromSuperview()
@@ -325,7 +397,7 @@ extension Workspace {
     openingTerminals.insert(ref)
     let updated: Layout
     if let group {
-      if split && group.leaves.count < 4 {
+      if split && group.leaves.count < Layout.limit {
         updated = current.replacingGroup(group, with: group.adding(pane, beside: anchor, down: stack))
       } else {
         tabs.inactiveTerminalGroups.append(group)
@@ -462,7 +534,7 @@ extension Workspace {
   }
 
   func canPresentWorkspaceSurface(_ surface: WorkspaceSplitSurface) -> Bool {
-    isWorkspaceSplitOpen(surface) || leaves.count < 4
+    isWorkspaceSplitOpen(surface) || leaves.count < Layout.limit
       || (surface != .terminal && workspaceBesideSurface != nil)
   }
 
@@ -514,6 +586,7 @@ extension Workspace {
   ) {
     guard !menu.items.isEmpty else { return }
     workspaceMenu?.dismiss()
+    let width = max(width, WorkspaceMenuView.fittingWidth(menu, s))
     let menuView = WorkspaceMenuView(menu, workspace: self, width: width,
       reopen: { [weak self, weak anchor] in
         guard let self, let anchor else { return }
@@ -750,11 +823,27 @@ final class WorkspaceMenuView: Surface {
         activeTerminal ? .medium : .regular)
       label.setAccessibilityElement(false)
       let leading: CGFloat = item.image == nil && rowActions == nil ? 8 : 32
-      let trailing: CGFloat = rowActions == nil && (item.state == .on || item.submenu != nil) ? 30 : 8
+      let badge = item.badge?.stringValue.map { style.label($0, -2, style.muted) }
+      let badgeWidth = badge.map { ceil($0.intrinsicContentSize.width) + 4 } ?? 0
+      if badge != nil { label.textColor = style.muted }
+      let trailing: CGFloat = badge != nil ? badgeWidth + 12
+        : rowActions == nil && (item.state == .on || item.submenu != nil) ? 30 : 8
+      if let badge, let words = item.badge?.stringValue {
+        badge.setAccessibilityElement(false)
+        row.put(badge, width - 8 - badgeWidth - 10, 5, badgeWidth, 18)
+        row.setAccessibilityLabel(item.title + ", " + words)
+      }
+      if let source = item.dragSource {
+        row.source = { [weak self] in
+          self?.dismiss()
+          return source
+        }
+      }
       row.put(label, leading, 5, width - leading - trailing - 8, 18)
       if let image = item.image, rowActions == nil {
         let icon = NSImageView(image: image)
         icon.contentTintColor = style.text
+        icon.alphaValue = item.badge == nil ? 1 : 0.5
         row.put(icon, 8, 6, 16, 16)
       }
       if item.submenu != nil, let image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) {
@@ -790,6 +879,21 @@ final class WorkspaceMenuView: Surface {
   }
 
   required init?(coder: NSCoder) { fatalError() }
+
+  static func fittingWidth(_ menu: NSMenu, _ style: Style) -> CGFloat {
+    menu.items.map { item in
+      guard let badge = item.badge?.stringValue else { return 0 }
+      let words = [(item.title, style.font(-1)), (badge, style.font(-2))]
+      return words.reduce(72) { $0 + ceil(($1.0 as NSString).size(withAttributes: [.font: $1.1]).width) }
+    }.max() ?? 0
+  }
+
+  func refreshRows() {
+    for (item, button) in rows where button.isEnabled != item.isEnabled {
+      button.isEnabled = item.isEnabled
+      button.subviews.compactMap { $0 as? NSTextField }.first?.textColor = item.isEnabled ? style.text : style.muted
+    }
+  }
 
   func rename(_ pane: Pane) {
     guard let entry = rows.first(where: { ($0.item.representedObject as? WorkspaceMenuRowActions)?.pane == pane }),

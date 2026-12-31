@@ -105,6 +105,7 @@
     let server: RemoteServer?
     let local: Bool
     @Published var style: Style?
+    @Published var width: CGFloat = 492
     var provider: ((String) -> Provider?)?
     var expandMoreAgents = false
     @Published var onboardingQueue = [SetupRow]()
@@ -318,24 +319,6 @@
     }
   }
 
-  private struct OnboardingOutlineButton: ButtonStyle {
-    let style: Style?
-
-    func makeBody(configuration: Configuration) -> some View {
-      let outline = RoundedRectangle(cornerRadius: 6)
-      configuration.label
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background {
-          outline.fill(Color(nsColor: configuration.isPressed
-            ? style?.pressed ?? .controlBackgroundColor : style?.panel ?? .windowBackgroundColor))
-        }
-        .overlay { outline.strokeBorder(Color(nsColor: style?.line ?? .separatorColor)) }
-        .contentShape(outline)
-    }
-  }
-
   struct AgentSetupPage: View {
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
@@ -362,7 +345,9 @@
 
     var body: some View {
       let contents = setupContents
-      if embedded { contents.buttonStyle(OnboardingOutlineButton(style: model.style)) }
+      if embedded {
+        contents.buttonStyle(SoftButtonStyle(style: model.style)).font(words(13)).frame(width: model.width)
+      }
       else { contents }
     }
 
@@ -373,13 +358,13 @@
             VStack(alignment: .leading, spacing: 4) {
               Text(firstRun ? "Set up agents" : "Agents").font(.title2.weight(.semibold))
               if firstRun {
-                Text("Sign in to the agents and GitHub accounts you want to use.")
+                Text(NativeStrings.text("Sign in to the agents and GitHub accounts you want to use."))
                   .foregroundStyle(.secondary)
               }
             }
             Spacer()
-            if let openProject { Button("Open Project…", action: openProject) }
-            if let done { Button("Done", action: done) }
+            if let openProject { Button(NativeStrings.text("Open Project…"), action: openProject) }
+            if let done { Button(NativeStrings.text("Done"), action: done) }
           }
           .padding(20)
           Divider()
@@ -387,51 +372,51 @@
         if let row = model.focused {
           detail(row)
         } else {
-          ScrollView {
+          scrolling {
             VStack(alignment: .leading, spacing: 0) {
               if embedded {
-                ForEach(featuredAgents) { row in line(row) }
+                ForEach(featuredAgents) { row in line(row, first: row.id == featuredAgents.first?.id) }
                 if !additionalAgents.isEmpty || model.loaded {
+                  rule
                   Button {
                     moreAgents.toggle()
                   } label: {
-                    HStack(spacing: 6) {
-                      Label("Add more agents", systemImage: "plus")
+                    HStack(spacing: 12) {
+                      Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
+                      Text(NativeStrings.text("Add more agents")).font(words(13, .medium))
+                      Spacer(minLength: 8)
                       if !moreAgents {
-                        ForEach(additionalAgents) { row in icon(row) }
+                        HStack(spacing: 7) { ForEach(additionalAgents.prefix(6)) { row in icon(row, side: 15) } }
                       }
-                      Spacer(minLength: 4)
                       Image(systemName: moreAgents ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 10, weight: .semibold))
                     }
+                    .frame(height: FirstRunMeasures.agentRow)
                     .contentShape(Rectangle())
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 11)
+                    .foregroundStyle(muted)
                   }
                   .buttonStyle(.plain)
                   .accessibilityValue(moreAgents ? "Expanded" : "Collapsed")
                   if moreAgents {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 0) {
-                      ForEach(additionalAgents) { row in line(row) }
-                      if model.githubLoaded { line(SetupRow(github: model.github)) }
-                    }
+                    ForEach(additionalAgents) { row in line(row) }
+                    if model.githubLoaded { line(SetupRow(github: model.github)) }
                     if model.agents.contains(where: { $0.driver == "claudeAgent" && $0.found }) {
                       catalogRow(.openrouter, symbol: "link.circle")
                       catalogRow(.deepseek, symbol: "circle.hexagongrid")
                       catalogRow(.opencode, symbol: "terminal")
                     }
-                    catalogRow(.registry, symbol: "infinity")
+                    catalogRow(.registry, symbol: "square.grid.2x2")
                   }
                   if model.loaded && !featuredAgents.contains(where: \.ready) && !featuredAgents.isEmpty {
+                    rule
                     HStack {
                       Spacer()
-                      Button("Set up all") {
+                      Button(NativeStrings.text("Set up all")) {
                         model.onboardingQueue = featuredAgents.filter { !$0.ready }
                         advanceSetup()
                       }
-                      .buttonStyle(OnboardingOutlineButton(style: model.style))
                     }
+                    .frame(height: FirstRunMeasures.agentRow)
                   }
                 }
               } else {
@@ -439,23 +424,21 @@
                 if model.githubLoaded { line(SetupRow(github: model.github)) }
               }
               if !model.loaded && model.failure == nil {
-                ProgressView("Checking agents…").padding()
+                ProgressView(NativeStrings.text("Checking agents…")).padding()
               }
               if model.loaded && model.agents.isEmpty {
-                Text("No agents are configured on this computer.").padding()
+                Text(NativeStrings.text("No agents are configured on this computer.")).padding()
               }
             }
-            .padding(.horizontal, embedded ? 17 : 20)
-            .padding(.vertical, embedded ? 12 : 0)
-            .background(OverlayScrollers())
+            .padding(.horizontal, embedded ? 0 : 20)
           }
         }
         if let error = model.failure {
           Divider()
           HStack {
-            Label(error, systemImage: "exclamationmark.circle")
+            Label(NativeStrings.text(error), systemImage: "exclamationmark.circle")
             Spacer()
-            Button("Try again") {
+            Button(NativeStrings.text("Try again")) {
               model.failure = nil
               if !model.loaded { reload += 1 } else { model.refresh(model.focused) }
             }
@@ -464,7 +447,7 @@
           .padding(12)
         }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .frame(maxWidth: .infinity, maxHeight: embedded ? nil : .infinity, alignment: .topLeading)
       .foregroundStyle(Color(nsColor: model.style?.text ?? .labelColor))
       .background(embedded ? Color.clear : Color(nsColor: model.style?.canvas ?? .windowBackgroundColor))
       .task(id: reload) {
@@ -495,17 +478,33 @@
       else { model.select(model.onboardingQueue.removeFirst()) }
     }
 
-    private func catalogRow(_ item: OnboardingAgentCatalog, symbol: String) -> some View {
-      HStack {
-        Label(item.title, systemImage: symbol)
-        Spacer()
-        Button(item == .registry ? "Browse" : "Add") { catalog = item }
-          .help(item.title)
-      }
-      .padding(.vertical, 5)
+    private func words(_ points: CGFloat, _ weight: NSFont.Weight = .regular) -> Font {
+      model.style.map { Font($0.soft(points, weight)) } ?? .system(size: points)
+    }
+    private var muted: Color { Color(nsColor: model.style?.muted ?? .secondaryLabelColor) }
+    private var rule: some View {
+      Rectangle().fill(Color(nsColor: model.style?.softLine ?? .separatorColor)).frame(height: 1)
     }
 
-    func icon(_ row: SetupRow) -> some View {
+    /// The first start has its own scroll view.
+    @ViewBuilder private func scrolling(@ViewBuilder _ content: () -> some View) -> some View {
+      if embedded { content() } else { ScrollView { content().background(OverlayScrollers()) } }
+    }
+
+    private func catalogRow(_ item: OnboardingAgentCatalog, symbol: String) -> some View {
+      VStack(spacing: 0) {
+        rule
+        HStack(spacing: 12) {
+          Image(systemName: symbol).font(.system(size: 16)).frame(width: 22).foregroundStyle(muted)
+          Text(item.title).font(words(13, .medium)).lineLimit(1)
+          Spacer(minLength: 8)
+          Button(NativeStrings.text(item == .registry ? "Browse" : "Add")) { catalog = item }.help(item.title)
+        }
+        .frame(height: FirstRunMeasures.agentRow)
+      }
+    }
+
+    func icon(_ row: SetupRow, side: CGFloat = 22) -> some View {
       Group {
         if row.driver != "github" {
           let vendor = model.provider?(row.id)?.vendor
@@ -516,51 +515,68 @@
               dark: colorScheme == .dark)
           Image(nsImage: image).resizable().scaledToFit()
         } else {
-          Image(systemName: row.symbol).font(.system(size: 18))
+          Image(systemName: row.symbol).font(.system(size: side * 0.8))
         }
       }
-      .frame(width: 16, height: 16)
+      .frame(width: embedded ? side : 16, height: embedded ? side : 16)
       .accessibilityHidden(true)
     }
 
-    func line(_ row: SetupRow) -> some View {
+    private func hint(_ row: SetupRow) -> String? {
+      if row.ready { return nil }
+      switch row.driver {
+      case "cursor": return "Runs on Cursor. Needs a paid Grok Build plan."
+      case "antigravity": return "Use Gemini models with your Google account."
+      default: return nil
+      }
+    }
+
+    @ViewBuilder func line(_ row: SetupRow, first: Bool = false) -> some View {
+      if embedded { embeddedLine(row, first: first) } else { fullLine(row) }
+    }
+
+    private func embeddedLine(_ row: SetupRow, first: Bool) -> some View {
+      VStack(spacing: 0) {
+        if !first { rule }
+        HStack(spacing: 12) {
+          icon(row)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(row.title).font(words(13, .medium)).lineLimit(1)
+            if let hint = hint(row) { Text(NativeStrings.text(hint)).font(words(11)).foregroundStyle(muted).lineLimit(1) }
+          }
+          Spacer(minLength: 8)
+          if row.ready {
+            HStack(spacing: 5) {
+              Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
+              Text(NativeStrings.text("Ready")).font(words(12, .medium))
+            }
+            .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
+          } else {
+            Button(NativeStrings.text(row.found || row.driver == "cursor" ? "Sign in" : "Set up")) { model.select(row) }
+              .disabled(model.busy)
+              .accessibilityLabel((row.found || row.driver == "cursor" ? NativeStrings.text("Sign in") : NativeStrings.text("Set up")) + ": " + row.title)
+          }
+        }
+        .frame(height: FirstRunMeasures.agentRow)
+      }
+    }
+
+    private func fullLine(_ row: SetupRow) -> some View {
       VStack(spacing: 0) {
         HStack(spacing: 12) {
           icon(row)
           VStack(alignment: .leading, spacing: 3) {
             Text(row.title).fontWeight(.medium)
-            if !embedded {
-              Text(row.status).foregroundStyle(.secondary).font(.callout)
-            } else if row.driver == "cursor" {
-              Text("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if row.driver == "antigravity" && !row.ready {
-              Text("Use Gemini models with your Google account.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if !row.found {
-              Text("Not set up").font(.caption).foregroundStyle(.secondary)
-            }
+            Text(row.status).foregroundStyle(.secondary).font(.callout)
           }
           Spacer()
-          if embedded {
-            if row.ready {
-              Label("Ready", systemImage: "checkmark")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
-            } else {
-              Button(row.found || row.driver == "cursor" ? "Sign in" : "Set up") { model.select(row) }
-                .buttonStyle(OnboardingOutlineButton(style: model.style))
-                .disabled(model.busy)
-            }
-          } else {
-            if !row.enabled {
-              Button("Turn on") { model.enable(row) }.disabled(model.busy)
-            }
-            Button(row.actionTitle) { model.select(row) }.disabled(model.busy)
+          if !row.enabled {
+            Button(NativeStrings.text("Turn on")) { model.enable(row) }.disabled(model.busy)
           }
+          Button(row.actionTitle) { model.select(row) }.disabled(model.busy)
         }
-        .padding(.vertical, embedded ? 8 : 10)
-        if !embedded { Divider() }
+        .padding(.vertical, 10)
+        Divider()
       }
     }
 
@@ -569,21 +585,21 @@
         row.driver == "github"
         ? SetupRow(github: model.github)
         : model.agents.first { $0.id == row.id } ?? row
-      return ScrollView {
+      return scrolling {
         VStack(alignment: .leading, spacing: 14) {
           if focusedOnly {
-            Button("Done") { done?() }
+            Button(NativeStrings.text("Done")) { done?() }
           } else {
             HStack {
               Button {
                 model.onboardingQueue.removeAll()
                 model.clear()
               } label: {
-                Label("All Agents", systemImage: "chevron.left")
+                Label(NativeStrings.text("All Agents"), systemImage: "chevron.left")
               }
               Spacer()
               if !model.onboardingQueue.isEmpty {
-                Button("Next agent", action: advanceSetup).disabled(model.busy)
+                Button(NativeStrings.text("Next agent"), action: advanceSetup).disabled(model.busy)
               }
             }
           }
@@ -596,10 +612,10 @@
           }
           Divider()
           if !current.enabled {
-            Button("Turn On") { model.enable(current) }.disabled(model.busy)
+            Button(NativeStrings.text("Turn On")) { model.enable(current) }.disabled(model.busy)
           }
           if let command = model.review {
-            Text("Fox will run this command in a terminal on this Mac.")
+            Text(NativeStrings.text("Fox will run this command in a terminal on this Mac."))
             Text(verbatim: command.text).font(.system(.body, design: .monospaced))
               .textSelection(.enabled)
               .padding(10)
@@ -607,9 +623,9 @@
               .background(
                 Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
             HStack {
-              Button("Run in Terminal") { model.runReviewedCommand() }.buttonStyle(
+              Button(NativeStrings.text("Run in Terminal")) { model.runReviewedCommand() }.buttonStyle(
                 .borderedProminent)
-              Button("Cancel") { model.review = nil }
+              Button(NativeStrings.text("Cancel")) { model.review = nil }
             }
           } else if model.showingKey {
             SetupKeyField(
@@ -623,7 +639,7 @@
                 model.startGitHub()
               }.disabled(model.busy)
             }
-            Button("Use a Personal Access Token…") { model.showingKey = true }.disabled(model.busy)
+            Button(NativeStrings.text("Use a Personal Access Token…")) { model.showingKey = true }.disabled(model.busy)
             if !current.found { installControls(current) }
           } else if !current.found {
             installControls(current)
@@ -633,41 +649,42 @@
             } else if auth.running {
               ProgressView("Waiting for the agent…")
             } else {
-              if auth.phase == "failed" { Text("Sign-in failed. Choose a method to try again.") }
-              if auth.phase == "succeeded" { Label("Signed in", systemImage: "checkmark.circle") }
+              if auth.phase == "failed" { Text(NativeStrings.text("Sign-in failed. Choose a method to try again.")) }
+              if auth.phase == "succeeded" { Label(NativeStrings.text("Signed in"), systemImage: "checkmark.circle") }
               ForEach(auth.methods ?? []) { method in
                 Button(method.name) { model.start(current, method: method.id) }.disabled(model.busy)
               }
               if (auth.methods ?? []).isEmpty, model.local,
                 let command = SetupCommand.login(current.driver)
               {
-                Button("Open Sign-in Terminal…") { model.review = command }
+                Button(NativeStrings.text("Open Sign-in Terminal…")) { model.review = command }
               } else if (auth.methods ?? []).isEmpty && current.canSignIn {
-                Button("Sign in") { model.start(current, method: nil) }.disabled(model.busy)
+                Button(NativeStrings.text("Sign in")) { model.start(current, method: nil) }.disabled(model.busy)
               }
               if RemoteServer.setupKeyName(current.driver) != nil,
                 !(auth.methods ?? []).contains(where: { $0.id == "apiKey" })
               {
-                Button("Use an API Key…") { model.showingKey = true }.disabled(model.busy)
+                Button(NativeStrings.text("Use an API Key…")) { model.showingKey = true }.disabled(model.busy)
               }
             }
           } else if current.canSignIn && model.failure == nil {
             ProgressView("Checking sign-in methods…")
           }
         }
-        .padding(20)
+        .padding(.vertical, embedded ? 14 : 20)
+        .padding(.horizontal, embedded ? 0 : 20)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
     }
 
     @ViewBuilder private func installControls(_ row: SetupRow) -> some View {
       if model.local, let command = SetupCommand.install(row.driver) {
-        Button("Install…") { model.review = command }
+        Button(NativeStrings.text("Install…")) { model.review = command }
       }
       if let docs = row.docs {
-        Button("Installation Instructions") { model.open(docs.absoluteString) }
+        Button(NativeStrings.text("Installation Instructions")) { model.open(docs.absoluteString) }
       }
-      Button("Check Again") { model.refresh(row) }.disabled(model.busy)
+      Button(NativeStrings.text("Check Again")) { model.refresh(row) }.disabled(model.busy)
     }
   }
 
@@ -681,16 +698,16 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 10) {
         Text(label).font(.headline)
-        SecureField("Enter key", text: $value).accessibilityLabel(label)
+        SecureField(NativeStrings.text("Enter key"), text: $value).accessibilityLabel(label)
           .frame(maxWidth: 390)
         HStack {
-          Button("Save") {
+          Button(NativeStrings.text("Save")) {
             let submitted = value.trimmingCharacters(in: .whitespacesAndNewlines)
             value = ""
             save(submitted)
           }.buttonStyle(.borderedProminent)
             .disabled(busy || value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          Button("Cancel", action: cancel).disabled(busy)
+          Button(NativeStrings.text("Cancel"), action: cancel).disabled(busy)
         }
       }
     }
@@ -711,13 +728,13 @@
           VStack(alignment: .leading, spacing: 5) {
             Text(field.label).font(.headline)
             if field.secret {
-              SecureField("Enter key", text: binding).accessibilityLabel(field.label)
+              SecureField(NativeStrings.text("Enter key"), text: binding).accessibilityLabel(field.label)
             } else {
               TextField(field.label, text: binding)
             }
           }.frame(maxWidth: 390, alignment: .leading)
         }
-        Button("Save and Sign In") {
+        Button(NativeStrings.text("Save and Sign In")) {
           let reply = AgentSignInReply.credentials(fields)
           fields.removeAll()
           model.reply(reply)
@@ -726,9 +743,9 @@
           model.busy || (interaction.fields ?? []).contains { fields[$0.name, default: ""].isEmpty }
         )
       case "browser":
-        Text("Finish signing in in your browser. Fox will update this page when you return.")
+        Text(NativeStrings.text("Finish signing in in your browser. Fox will update this page when you return."))
           .foregroundStyle(.secondary)
-        Button("Open Sign-in Page") {
+        Button(NativeStrings.text("Open Sign-in Page")) {
           if interaction.requiresConsent == true {
             model.reply(.browser(true)) { model.open(interaction.url) }
           } else {
@@ -738,7 +755,7 @@
         if interaction.acceptsCallback == true {
           SecureField(
             interaction.callbackKind == "code" ? "One-time code" : "Callback URL", text: $input)
-          Button("Verify") {
+          Button(NativeStrings.text("Verify")) {
             let value = input
             input = ""
             model.complete(value)
@@ -749,13 +766,13 @@
       case "terminal":
         AgentAuthTerminal(model: model, interaction: interaction).frame(height: 220)
       case "plaintextStorage":
-        Text("The provider wants to store this login in a file on this computer.")
+        Text(NativeStrings.text("The provider wants to store this login in a file on this computer."))
         HStack {
-          Button("Allow") { model.reply(.plaintext(true)) }
-          Button("Decline") { model.reply(.plaintext(false)) }
+          Button(NativeStrings.text("Allow")) { model.reply(.plaintext(true)) }
+          Button(NativeStrings.text("Decline")) { model.reply(.plaintext(false)) }
         }.disabled(model.busy)
       default:
-        Text("Waiting for the provider…")
+        Text(NativeStrings.text("Waiting for the provider…"))
       }
     }
   }
@@ -764,14 +781,14 @@
     let code: String
     let open: () -> Void
     var body: some View {
-      Text("Enter this one-time code in your browser.")
+      Text(NativeStrings.text("Enter this one-time code in your browser."))
       Text(verbatim: code).font(.system(.title3, design: .monospaced)).textSelection(.enabled)
       HStack {
-        Button("Copy Code") {
+        Button(NativeStrings.text("Copy Code")) {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(code, forType: .string)
         }
-        Button("Open Browser", action: open)
+        Button(NativeStrings.text("Open Browser"), action: open)
       }
     }
   }

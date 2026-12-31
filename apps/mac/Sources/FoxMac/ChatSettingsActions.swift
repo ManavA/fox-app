@@ -260,6 +260,17 @@ extension Workspace {
     files.reload(path: path, line: line)
   }
 
+  @discardableResult
+  func showSubagents(of chat: String) -> Bool {
+    guard let panel = inspector("Subagents", chatID: chat) else { return false }
+    panel.reloadAction = { [weak self, weak panel] in
+      guard let self, let panel else { return }
+      panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
+    }
+    panel.reload()
+    return true
+  }
+
   func offerChatPanel(previous: Chat? = nil) {
     if let panel = inspector, panel.subagentRoster != nil {
       panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
@@ -275,14 +286,7 @@ extension Workspace {
     } ?? []
     if inspector == nil {
       if activeChildren {
-        if offeredChatPanels[chat.id, default: []].insert(.subagents).inserted,
-          let panel = inspector("Subagents", chatID: chat.id) {
-          panel.reloadAction = { [weak self, weak panel] in
-            guard let self, let panel else { return }
-            panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
-          }
-          panel.reload()
-        }
+        if offeredChatPanels[chat.id, default: []].insert(.subagents).inserted { showSubagents(of: chat.id) }
       } else {
         let observed = offeredPullRequests[chat.id] ?? []
         let references = Set(pullRequests.map { $0.1 })
@@ -412,7 +416,7 @@ extension Workspace {
   }
 }
 
-final class SubagentRow: ActionButton {
+final class SubagentRow: AgentRow {
   var open: ((Bool) -> Void)?
   private var alternate = false
 
@@ -428,11 +432,42 @@ final class SubagentRow: ActionButton {
   }
 
   @objc override func invoke() { open?(alternate) }
+  func apply(_ style: Style) { restyle(style) }
+}
 
-  func apply(_ style: Style) {
-    font = style.font(-2)
-    contentTintColor = style.text
-    setInteraction(hover: style.hover, pressed: style.pressed)
+/// What one row of the helper list says, from the chat list and the live group.
+struct SubagentFacts {
+  let chat: Chat
+  let state: WorkerState
+  let line: String?
+  let elapsed: TimeInterval?
+
+  static func list(_ chats: [Chat], groups: [WorkGroups.Group], results: [String: String] = [:],
+    now: Date = .now) -> [Self] {
+    let workers = Dictionary(groups.flatMap(\.workers).compactMap { worker in worker.threadId.map { ($0, worker) } },
+      uniquingKeysWith: { _, latest in latest })
+    return chats.map { chat in
+      let worker = workers[ComputerID.local(chat.id)]
+      let state = worker.map { WorkerState($0.state) } ?? WorkerState(chat)
+      let said = [chat.needsYou ? chat.pendingSummary : nil, worker?.reason, worker?.lastActivity?.text,
+        worker?.lastLine, results[chat.id]].compactMap { $0 }
+        .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.first { !$0.isEmpty }
+      let running = chat.createdAt.map { (state.active ? now : chat.resultAt ?? chat.updatedAt).timeIntervalSince($0) }
+      return .init(chat: chat, state: state, line: said, elapsed: worker?.elapsed(at: now) ?? running.map { max(0, $0) })
+    }.enumerated().sorted { first, second in
+      (first.element.state.order, first.offset) < (second.element.state.order, second.offset)
+    }.map(\.element)
+  }
+}
+
+extension WorkerState {
+  var order: Int {
+    switch self {
+    case .needsYou: 0
+    case .working, .waiting: 1
+    case .failed: 2
+    case .stopped, .done: 3
+    }
   }
 }
 
@@ -594,33 +629,126 @@ struct ChatReviewFile {
 
 extension Inspector {
   func updateSubagentRoster(_ children: [Chat]) {
-    let roster = children.map { SubagentEntry(id: $0.id, title: $0.title) }
-    guard roster != subagentRoster else { return }
-    subagentRoster = roster
-    status.stringValue = roster.isEmpty ? "No subagents yet" : "Subagents"
+    if subagentTask == nil { watchSubagents() }
+    guard children != subagentRoster else { return }
+    subagentRoster = children
+    drawSubagents()
+  }
+
+  private func watchSubagents() {
+    guard workspace?.live == true, let remote = remote as? RemoteServer else { return }
+    subagentTask = Task { [weak self, chat] in
+      do {
+        for try await list in remote.watchGroups(of: chat, racesOnly: false) {
+          guard !Task.isCancelled, let self else { return }
+          showSubagentGroups(list)
+        }
+      } catch {}
+    }
+    subagentClock = Task { [weak self] in
+      while !Task.isCancelled {
+        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+        guard let self else { return }
+        if window?.isVisible == true { tickSubagents() }
+      }
+    }
+  }
+
+  func showSubagentGroups(_ list: WorkGroups) {
+    subagentGroups = list.swarms.filter { $0.leadThreadId == ComputerID.local(chat) }
+    doc.menu = groupMenu(list.computers ?? [])
+    drawSubagents()
+  }
+
+  private var subagentFacts: [SubagentFacts] {
+    let rows = workspace?.drafts[chat]?.visible?.transcript.items ?? []
+    var results = [String: String]()
+    for row in rows {
+      if let id = row.targetChatID, case .tool(_, let said?, _) = row.detail { results[id] = said }
+    }
+    return SubagentFacts.list(subagentRoster ?? [], groups: subagentGroups, results: results)
+  }
+
+  private func tickSubagents() {
+    let facts = Dictionary(uniqueKeysWithValues: subagentFacts.map { ($0.chat.id, $0) })
+    for case let row as SubagentRow in doc.subviews {
+      if let fact = row.identifier.flatMap({ facts[$0.rawValue] }), fact.state.active { row.tick(fact.elapsed) }
+    }
+  }
+
+  private func drawSubagents() {
+    let facts = subagentFacts
+    status.stringValue = facts.isEmpty ? "No subagents yet" : "Subagents"
     let existing = Dictionary(uniqueKeysWithValues: doc.subviews.compactMap { view in
       (view as? SubagentRow).flatMap { row in row.identifier.map { ($0.rawValue, row) } }
     })
-    let rows = roster.map { entry -> SubagentRow in
-      let row: SubagentRow
-      if let previous = existing[entry.id] { row = previous }
-      else {
-        row = SubagentRow(title: "", target: nil, action: nil)
-        row.identifier = NSUserInterfaceItemIdentifier(entry.id)
-        row.target = row
-        row.action = #selector(ActionButton.invoke)
-        row.isBordered = false
-        row.alignment = .left
-        row.lineBreakMode = .byTruncatingTail
-        row.apply(s)
-        row.open = { [weak workspace] alternate in workspace?.openSideThread(entry.id, alternate: alternate) }
+    let providers = workspace?.facts(for: chat).providers ?? []
+    doc.subviews = facts.map { fact -> SubagentRow in
+      let id = fact.chat.id
+      let row = existing[id] ?? {
+        let row = SubagentRow(frame: .zero)
+        row.identifier = NSUserInterfaceItemIdentifier(id)
+        row.setUp(s)
+        row.inset = 8
+        row.open = { [weak workspace] alternate in workspace?.openSideThread(id, alternate: alternate) }
+        return row
+      }()
+      let model = fact.chat.model
+      let provider = providers.first { $0.instanceId == model?.instanceId }
+      row.title = fact.chat.title
+      row.show(s, logo: provider?.icon(s, model: model?.model)
+        ?? s.providerIcon(driver: model?.instanceId ?? "", name: fact.chat.title, model: model?.model),
+        title: fact.chat.title, line: fact.line ?? NativeStrings.text(fact.state.title), state: fact.state,
+        elapsed: fact.elapsed)
+      if fact.state.active {
+        let stop = row.extra ?? SoftButton(NativeStrings.text("Stop"), .second, style: s, height: 24) {}
+        stop.setAccessibilityLabel(NativeStrings.text("Stop %@", fact.chat.title))
+        stop.run = { [weak self, weak stop] in
+          stop?.isEnabled = false
+          self?.stopSubagent(id) { stop?.isEnabled = true }
+        }
+        row.setExtra(stop)
+      } else {
+        row.setExtra(nil)
       }
-      row.title = entry.title
-      row.setAccessibilityLabel(entry.title)
+      row.menu = doc.menu
       return row
     }
-    doc.subviews = rows
     needsLayout = true
+  }
+
+  private func stopSubagent(_ id: String, failed: @escaping () -> Void) {
+    guard let server = workspace?.server(for: id) else { return failed() }
+    Task { [weak workspace] in
+      do { try await server.send(.stop(id)) } catch {
+        failed()
+        workspace?.report(error.localizedDescription)
+      }
+    }
+  }
+
+  private func groupMenu(_ computers: [WorkGroups.Computer]) -> NSMenu? {
+    guard let remote = remote as? RemoteServer,
+      let group = subagentGroups.last(where: { $0.race == nil && $0.stoppedAt == nil }) else { return nil }
+    let menu = NSMenu()
+    func act(_ run: @escaping () async throws -> Void) {
+      Task { [weak workspace] in
+        do { try await run() } catch { workspace?.report(error.localizedDescription) }
+      }
+    }
+    menu.chatAction(NativeStrings.text("Stop all")) { act { try await remote.stopWorkGroup(group.swarmId) } }
+    guard !computers.isEmpty else { return menu }
+    let places = NSMenu()
+    places.chatAction(NativeStrings.text("Automatic")) { act { try await remote.workGroupHost(group.swarmId, host: nil) } }
+    places.items.last?.state = group.runOn == nil ? .on : .off
+    for computer in computers {
+      places.chatAction(computer.label) {
+        act { try await remote.workGroupHost(group.swarmId, host: computer.environmentId) }
+      }
+      places.items.last?.state = group.runOn == computer.environmentId ? .on : .off
+    }
+    menu.addItem(withTitle: NativeStrings.text("Run new workers on"), action: nil, keyEquivalent: "").submenu = places
+    return menu
   }
 
   func loadLinkedItem(_ reference: ChatForgeItem, url: URL, reader: (any ChatLinkSourceControl)?) {

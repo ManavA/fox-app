@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import FoxKit
 
 final class Welcome: Surface {
@@ -102,7 +103,8 @@ final class Welcome: Surface {
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main: NSWindow
   let welcome = Welcome(Style(Preferences()))
-  let store: any WorkspaceKeyStore
+  let store: PatientKeys
+  private var noteBeforeKeychain: String?
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
   var pendingPromptLink: URL?
@@ -138,11 +140,34 @@ final class Welcome: Surface {
     }
   }
   init(store: any WorkspaceKeyStore = NativeKeychain(), window: NSWindow? = nil) {
-    self.store = store
+    self.store = PatientKeys(store)
     main = window ?? NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     super.init()
+    self.store.whenSlow { [weak self] in self?.keychainWaits($0) }
+  }
+
+  func keychainWaits(_ waits: Bool) {
+    let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+    if waits {
+      if noteBeforeKeychain == nil { noteBeforeKeychain = welcome.note.stringValue }
+      welcome.note.stringValue = text
+      waitingApp?.workspace.reportConnection(text)
+      return
+    }
+    if welcome.note.stringValue == text { welcome.note.stringValue = noteBeforeKeychain ?? Welcome.introduction }
+    if let workspace = waitingApp?.workspace, workspace.connectionNotice == text { workspace.reportConnection("") }
+    noteBeforeKeychain = nil
+  }
+
+  /// Without the key, Fox neither reads nor replaces what it saved before.
+  func keyForStart(_ destination: Destination) async -> SymmetricKey? { try? await store.workspaceKey(destination) }
+
+  func startsHere(after state: ConnectionState, previous: Destination?, link: URL?) -> Bool {
+    guard state == .needsPairing, link == nil, let previous, !previous.local,
+      handoffSettings?.localEnvironmentEnabled != false else { return false }
+    return store.lacksSignIn(previous)
   }
 
   func watchEngine() {
@@ -345,8 +370,13 @@ final class Welcome: Surface {
         }
         for await state in server.connection() {
           try Task.checkCancellation()
+          if app == nil, startsHere(after: state, previous: previous, link: link) {
+            if waitingApp != nil { showWelcome() }
+            connect(local: true)
+            return
+          }
           if app == nil || self.replacing, let destination = opening(state, base: base, previous: previous, local: local) {
-            let key = try await store.workspaceKey(destination)
+            let key = await keyForStart(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
             let defaults = UserDefaults.standard
@@ -432,6 +462,7 @@ final class Welcome: Surface {
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
+              controller.localSetup?.allowControlFromPage = { [weak self] yes in self?.engine.allowControlFromPage(yes) }
               controller.phoneNetworkURL = { [weak self] in
                 guard let self, let host = localHost else { return nil }
                 return engine.localNetworkURL(for: host)
@@ -449,6 +480,9 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
+            if key == nil {
+              controller.workspace.report(NativeStrings.text("Fox could not open your keychain. It does not keep drafts and tabs this time."))
+            }
             if let place { controller.workspace.composerPlace = place }
             if let bounds = handoffSettings?.mainWindowBounds, let screen = NSScreen.screens.first,
               let frame = bounds.frame(in: screen.frame, visible: screen.visibleFrame) {
@@ -645,43 +679,46 @@ final class Welcome: Surface {
       return .terminateLater
     case .ask, .confirmStop: break
     }
-    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()), work: app?.quitWork ?? QuitWork(known: false),
-      stopping: everything)
+    let dialog = { [weak self] (answer: @escaping (QuitChoice) -> Void) in
+      quitDialog(self?.app?.workspace.s ?? Style(Preferences()), work: self?.app?.quitWork ?? QuitWork(known: false),
+        stopping: everything) { choice, ticked in
+        self?.rememberQuit(choice, ticked: ticked, everything: everything)
+        answer(choice)
+      }
+    }
     guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
       NSApp.activate()
-      switch quitChoice(alert.runModal(), everything: everything) {
+      var choice = QuitChoice.cancel
+      dialog { choice = $0 }.runAlone()
+      switch choice {
       case .keep:
         engine.detach()
         return .terminateNow
       case .stop:
         stopForQuit(sender)
         return .terminateLater
-      default: return .terminateCancel
+      case .cancel: return .terminateCancel
       }
     }
-    alert.beginSheetModal(for: main) { [weak self] answer in
+    dialog { [weak self] choice in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
-      switch quitChoice(answer, everything: everything) {
+      switch choice {
       case .keep:
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
       case .stop: stopForQuit(sender)
-      default: sender.reply(toApplicationShouldTerminate: false)
+      case .cancel: sender.reply(toApplicationShouldTerminate: false)
       }
-    }
+    }.present(on: main)
     return .terminateLater
   }
 
-  /// Nil when the person cancelled. The first answer is remembered; a single "Quit and Stop Everything" is not.
-  private func quitChoice(_ answer: NSApplication.ModalResponse, everything: Bool) -> QuitAction? {
-    let choice: QuitAction? = switch answer {
-    case .alertFirstButtonReturn: everything ? .stop : .keep
-    case .alertSecondButtonReturn: everything ? nil : .stop
-    default: nil
-    }
-    if let choice, !everything { app?.rememberQuit(choice) }
-    if choice == nil { permissionRestart = false }
-    return choice
+  /// A single "Quit and Stop Everything" is never remembered.
+  private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
+    if choice == .cancel { permissionRestart = false; return }
+    guard !everything else { return }
+    let action = choice == .keep ? QuitAction.keep : .stop
+    if let kept = action.remembered(ticked: ticked) { app?.rememberQuit(kept) }
   }
 
   private func stopForQuit(_ sender: NSApplication) {

@@ -351,6 +351,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var helpersOf: String?
     var agentSection = false
     var terminalTab: String?
+    var terminalShown = false
     var scopedEmpty = false
     var quickAction: (() -> Void)?
     var recentSearch = false
@@ -521,7 +522,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var olderSettledExhausted = false
   private var previousOlderShelf: OlderSettledShelf?
   private var visibleSettledLimit = 6
-  var workspaceTerminalTabs: (() -> [(id: String, title: String)])?
+  var workspaceTerminalTabs: (() -> [ListedTerminal])?
   var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
@@ -1003,7 +1004,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
     if query.isEmpty && filter == .all {
       for tab in workspaceTerminalTabs?() ?? [] {
-        entries.append(Entry(name: tab.title, terminalTab: tab.id))
+        entries.append(Entry(name: tab.title, terminalTab: tab.id, terminalShown: tab.shown))
       }
     }
     if s.sidebarGroupChatsByProject {
@@ -1188,6 +1189,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       return cell
     }
     if let terminal = e.terminalTab {
+      let selectedGround = s.sidebarSelected
       let button = SidebarAction(e.name, "terminal", s) { [weak self] in self?.chooseTerminalTab?(terminal) }
       button.leadingLabelX = SidebarAction.projectLabelX
       button.label.font = s.font(-2)
@@ -1196,6 +1198,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         button.paint(selected, Measures.controlRadius)
         button.interaction = { [weak button] _, _ in button?.paint(selected, Measures.controlRadius) }
         button.setAccessibilityValue("Selected")
+      } else if e.terminalShown {
+        let shown = s.sidebarSelected.withAlphaComponent(s.sidebarSelected.alphaComponent * 0.45)
+        button.paint(shown, Measures.controlRadius)
+        button.interaction = { [weak button] hovering, _ in button?.paint(hovering ? selectedGround : shown, Measures.controlRadius) }
+        button.setAccessibilityValue(NativeStrings.text("Open"))
       }
       cell.put(button, 0, 0, w, h)
       return cell
@@ -1344,9 +1351,6 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     guard let chat = e.chat else {
       let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
       let label = s.label(e.title, -3, s.sidebarMuted)
-      if e.isEmptyNotice {
-        label.alignment = .center
-      }
       label.setAccessibilityLabel(e.accessibilityName)
       label.autoresizingMask = [.width]
       let height = Measures.sidebarMetaHeight
@@ -1643,6 +1647,10 @@ final class DragHandle: Surface {
   var accent: NSColor?
   var drag: ((CGFloat) -> Void)?
   var resize: ((CGFloat) -> Void)?
+  var finish: (() -> Void)?
+  var warning: NSColor?
+  var closing = false { didSet { if closing != oldValue { needsDisplay = true } } }
+  private weak var previousResponder: NSResponder?
   var ratio: CGFloat = 0.5
   var axisOrigin: CGFloat = 0
   var axisLength: CGFloat = 1
@@ -1666,11 +1674,20 @@ final class DragHandle: Surface {
   }
   override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
   override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+  func lookForPointer() {
+    guard !dragging else { return }
+    hovered = !Pointer.carries && Pointer.isOver(self)
+    needsDisplay = true
+  }
+  var highlighted: Bool { hovered || dragging || window?.firstResponder === self }
   override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
   override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
   override func mouseDown(with event: NSEvent) {
     guard let resize else { return }
+    closing = false
     if event.clickCount == 2 { resize(0.5); return }
+    if window?.firstResponder !== self { previousResponder = window?.firstResponder }
+    window?.makeFirstResponder(self)
     guard let p = superview?.convert(event.locationInWindow, from: nil) else { return }
     grabOffset = (vertical ? p.x : p.y) - axisOrigin - floor(axisLength * ratio)
     dragging = true
@@ -1679,6 +1696,8 @@ final class DragHandle: Surface {
     keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
       guard let self, dragging, event.keyCode == 53 else { return event }
       endDrag()
+      closing = false
+      returnFocus()
       resize(start)
       return nil
     }
@@ -1699,7 +1718,20 @@ final class DragHandle: Surface {
     if dragging { resize?((position - axisOrigin - grabOffset) / max(1, axisLength)) }
     drag?(position)
   }
-  override func mouseUp(with event: NSEvent) { endDrag() }
+  override func mouseUp(with event: NSEvent) {
+    guard dragging else { return }
+    endDrag()
+    hovered = bounds.contains(convert(event.locationInWindow, from: nil))
+    let closes = closing
+    closing = false
+    returnFocus()
+    if closes { finish?() }
+  }
+  private func returnFocus() {
+    if let previousResponder { window?.makeFirstResponder(previousResponder) }
+    if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+    previousResponder = nil
+  }
   override func keyDown(with event: NSEvent) {
     switch event.keyCode {
     case 123 where vertical, 126 where !vertical: resize?(ratio - 0.05)
@@ -1708,9 +1740,8 @@ final class DragHandle: Surface {
     }
   }
   override func draw(_ dirtyRect: NSRect) {
-    let highlighted = hovered || dragging || window?.firstResponder === self
-    ((highlighted ? accent : rule) ?? .separatorColor).setFill()
-    let line = Measures.hairline(in: window)
+    ((closing ? warning : highlighted ? accent : rule) ?? .separatorColor).setFill()
+    let line = highlighted ? 2 : Measures.hairline(in: window)
     (vertical
       ? NSRect(x: floor(bounds.midX), y: 0, width: line, height: bounds.height)
       : NSRect(x: 0, y: floor(bounds.midY), width: bounds.width, height: line)).fill()

@@ -371,3 +371,12 @@ extension String {
     return !contains(where: { "|&;<>$=`\\".contains($0) }) && !words.contains { $0.hasPrefix("-") }
   }
 }
+
+extension String {
+  /// A command for a tooltip: its first line, at most 60 characters.
+  var commandHint: String {
+    let text = trimmingCharacters(in: .whitespacesAndNewlines)
+    let line = text.prefix { !$0.isNewline }
+    return line == text && text.count <= 60 ? text : line.prefix(59).trimmingCharacters(in: .whitespaces) + "…"
+  }
+}

@@ -57,7 +57,7 @@ final class ComposerQueue: Surface {
     let line = QueueRow()
     let text = item.promptText.split(whereSeparator: \.isNewline).joined(separator: " ")
     let label = s.label(editing ? "Editing in the composer" : text.isEmpty ? "Queued attachment" : text, -2,
-      editing ? s.muted : s.composerInk)
+      editing ? s.muted : s.boxInk)
     label.toolTip = item.promptText
     line.label = label
     line.icon = NSImageView(image: s.symbol("text.append", size: Measures.compactSymbol) ?? NSImage())

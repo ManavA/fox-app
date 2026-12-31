@@ -60,7 +60,7 @@ import Testing
     load(chat, LookFixture.running(), working: true)
     let card = chat.composerRequest
     let command = try #require(fields(card).first { $0.stringValue.hasPrefix("printf") })
-    let folder = try #require(fields(card).first { $0.stringValue == "…/trail-map" })
+    let folder = try #require(fields(card).first { $0.stringValue == "in trail-map" })
     let header = try #require(lookViews(card).first {
       ($0 as? NSTextField)?.stringValue.hasSuffix(" wants to run a command") == true
     })
@@ -103,6 +103,8 @@ import Testing
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
     load(chat, LookFixture.full())
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
+    chat.transcript.setChatDetail(.brief)
+    #expect(!words(chat).contains("Answer"))
   }
 
   @Test func userMessagesHaveEqualSpaceAndStayWhole() throws {
@@ -321,12 +323,15 @@ import Testing
 
   @Test func quitChoicesLookDifferent() throws {
     let style = Style(Preferences())
-    let buttons = quitAlert(style).buttons
-    #expect(buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
-    #expect(buttons.map(\.keyEquivalent) == ["\r", "", "\u{1b}"])
-    #expect(buttons.map(\.contentTintColor) == [style.onAccent, style.red, style.muted])
-    #expect(buttons[0].layer?.backgroundColor == style.accent.cgColor)
-    #expect(!buttons[2].isBordered)
+    var answers = [QuitChoice]()
+    let dialog = quitDialog(style) { choice, _ in answers.append(choice) }
+    let buttons = pageViews(try #require(dialog.panel.contentView)).compactMap { $0 as? ActionButton }
+      .filter { $0.accessibilityRole() != .checkBox }
+    #expect(buttons.map(\.title) == ["Cancel", "Stop everything", "Keep working"])
+    #expect(buttons.map(\.keyEquivalent) == ["\u{1b}", "", "\r"])
+    #expect(buttons[1] is DangerButton)
+    buttons.forEach { $0.invoke() }
+    #expect(answers == [.cancel, .stop, .keep])
   }
 
   @Test func requestRowsNameOnlyRealCommandsAsRuns() {

@@ -274,4 +274,21 @@ actor AnswerServer: FoxServer {
     view.accept(.upsert(Answers.approval("c", at: 0)), worker: "w2")
     #expect(view.current?.row.id == "b")
   }
+
+  @Test func warnedCommandHasNoFavouredAnswer() {
+    let card = ComposerRequestCard(Style(Preferences()))
+    card.frame.size = NSSize(width: 600, height: 200)
+    card.show(Answers.approval("a"))
+    let filled = card.approve
+    card.show(Answers.approval("b", warning: "This deletes files outside the project."))
+    card.frame.size.height = card.height(for: 600)
+    card.layoutSubtreeIfNeeded()
+    let careful = card.approve
+    #expect(careful !== filled && filled.isHidden && !careful.isHidden)
+    #expect(careful.contentTintColor == card.decline.contentTintColor && careful.keyEquivalent.isEmpty)
+    var answered: ApprovalDecision?
+    card.onApproval = { answered = $1 }
+    careful.performClick(nil)
+    #expect(answered == .accept)
+  }
 }

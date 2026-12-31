@@ -1,13 +1,14 @@
 import AppKit
 
 @MainActor final class AppearanceCard: ActionButton {
+  static let edge: CGFloat = 5
   var previewFocus: ((Bool) -> Void)?
   private var mouseInside = false
   private var hoverPreview: Task<Void, Never>?
 
   init(
-    label: String, selected: Bool, style: Style, preview: NSImage, previewHeight: CGFloat,
-    selectedHalves: [Mode] = [],
+    label: String, selected: Bool, style: Style, previewHeight: CGFloat,
+    selectedHalves: [Mode] = [], preview: @escaping (NSRect) -> Void,
     action: @escaping () -> Void
   ) {
     super.init(frame: .zero)
@@ -22,21 +23,20 @@ import AppKit
     target = self
     self.action = #selector(invoke)
     run = action
-    let picture = AppearanceCardPicture(label, style, preview, previewHeight, selectedHalves)
+    let picture = AppearanceCardPicture(NativeStrings.text(label), selected, style, preview, previewHeight, selectedHalves)
     picture.autoresizingMask = [.width, .height]
     addSubview(picture)
-    if selected {
-      paint(.clear, style.corner(8), style.accent)
-      layer?.borderWidth = 2
-    } else if previewHeight > 46 {
-      paint(.clear, style.corner(8), style.line)
-    }
-    interaction = { [weak self] hovering, pressing in
-      self?.layer?.backgroundColor = (pressing ? style.pressed : hovering ? style.hover : .clear).cgColor
-    }
+    focusRingType = .none
+    interaction = { [weak picture] hovering, pressing in picture?.hovering = hovering || pressing }
+    responderChanged = { [weak picture] in picture?.focused = $0 }
+  }
+
+  static func height(preview: CGFloat, style: Style) -> CGFloat {
+    preview + edge * 2 + 4 + ceil(style.font(-3, .semibold).boundingRectForFont.height)
   }
 
   required init?(coder: NSCoder) { fatalError() }
+  override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
   override func mouseEntered(with event: NSEvent) {
     super.mouseEntered(with: event)
@@ -71,14 +71,19 @@ import AppKit
 }
 
 @MainActor private final class AppearanceCardPicture: Surface {
-  let label: String
-  let style: Style
-  let preview: NSImage
-  let height: CGFloat
-  let selectedHalves: [Mode]
+  private static let edge = AppearanceCard.edge
+  private let label: String
+  private let selected: Bool
+  private let style: Style
+  private let preview: (NSRect) -> Void
+  private let height: CGFloat
+  private let selectedHalves: [Mode]
+  var hovering = false { didSet { needsDisplay = true } }
+  var focused = false { didSet { needsDisplay = true } }
 
-  init(_ label: String, _ style: Style, _ preview: NSImage, _ height: CGFloat, _ modes: [Mode]) {
+  init(_ label: String, _ selected: Bool, _ style: Style, _ preview: @escaping (NSRect) -> Void, _ height: CGFloat, _ modes: [Mode]) {
     self.label = label
+    self.selected = selected
     self.style = style
     self.preview = preview
     self.height = height
@@ -97,27 +102,43 @@ import AppKit
 
   override func draw(_ dirtyRect: NSRect) {
     super.draw(dirtyRect)
-    preview.draw(in: NSRect(x: 5, y: 5, width: bounds.width - 10, height: height),
-      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-    for mode in selectedHalves {
-      let x = mode == .light ? bounds.width - 24 : bounds.width - 14
-      let dot = NSBezierPath(ovalIn: NSRect(x: x, y: 12, width: 6, height: 6))
-      (mode == .light ? NSColor.white : NSColor.black).setFill()
-      dot.fill()
-      style.accent.setStroke()
-      dot.stroke()
+    let edge = Self.edge
+    let picture = NSRect(x: edge, y: edge, width: bounds.width - edge * 2, height: height)
+    preview(picture)
+    if selected || hovering || focused {
+      let radius = style.corner(13)
+      let ring = NSBezierPath(roundedRect: picture.insetBy(dx: -3.5, dy: -3.5), xRadius: radius, yRadius: radius)
+      ring.lineWidth = selected ? 2.5 : 1.5
+      (selected ? style.accent : focused ? style.text : style.text.withAlphaComponent(0.3)).setStroke()
+      ring.stroke()
+      if selected && focused {
+        let inner = NSBezierPath(roundedRect: picture.insetBy(dx: 1.5, dy: 1.5), xRadius: style.corner(8), yRadius: style.corner(8))
+        style.text.setStroke()
+        inner.stroke()
+      }
     }
     let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = height > 46 ? .center : .left
-    paragraph.lineBreakMode = .byWordWrapping
-    let labelWidth = bounds.width - 16
-    (label as NSString).draw(in: NSRect(x: 8, y: height + 9, width: labelWidth, height: max(18, bounds.height - height - 10)),
-      withAttributes: [.font: style.font(-2, .medium), .foregroundColor: style.text,
-        .paragraphStyle: paragraph])
+    paragraph.alignment = .center
+    paragraph.lineBreakMode = .byTruncatingTail
+    let words = NSAttributedString(string: label, attributes: [
+      .font: style.font(-3, selected ? .semibold : .regular),
+      .foregroundColor: selected ? style.text : style.muted, .paragraphStyle: paragraph,
+    ])
+    let y = picture.maxY + edge + 3
+    words.draw(with: NSRect(x: 0, y: y, width: bounds.width, height: bounds.height - y),
+      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    guard !selectedHalves.isEmpty else { return }
+    let x = min(bounds.width - 16, (bounds.width + ceil(words.size().width)) / 2 + 5)
+    for mode in selectedHalves {
+      NSImage(systemSymbolName: mode == .light ? "sun.max.fill" : "moon.fill", accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))?.softInk(style.accent)
+        .draw(in: NSRect(x: x, y: y + 2, width: 11, height: 11), from: .zero, operation: .sourceOver,
+          fraction: 1, respectFlipped: true, hints: nil)
+    }
   }
 }
 
-@MainActor private final class AppearanceCardGrid: Surface {
+@MainActor final class AppearanceCardGrid: Surface {
   let cards: [AppearanceCard]
   let height: CGFloat
   let columns: Int
@@ -160,13 +181,15 @@ import AppKit
     window?.makeFirstResponder(target)
     target.scrollToVisible(target.bounds)
     target.previewFocus?(true)
-    if superview is AppearanceModeCards { target.performClick(nil) }
+    if superview is AppearanceModeCards || superview is SettingsLookCards { target.performClick(nil) }
     return true
   }
 }
 
 @MainActor final class AppearanceModeCards: Surface {
+  static let picture = SettingsMeasures.picture
   private let grid: NSView
+  private let height: CGFloat
 
   init(_ preferences: Preferences, choose: @escaping (Mode) -> Void) {
     let style = Style(preferences)
@@ -175,72 +198,143 @@ import AppKit
     let light = Style(sample, offscreen: true)
     sample.mode = .dark
     let dark = Style(sample, offscreen: true)
+    height = AppearanceCard.height(preview: Self.picture, style: style)
     grid = AppearanceCardGrid(Mode.allCases.map { mode in
-      let preview = NSImage(size: NSSize(width: 160, height: 56), flipped: true) { rect in
-        let frame = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: style.corner(7), yRadius: style.corner(7))
-        NSGraphicsContext.saveGraphicsState()
-        frame.addClip()
-        Self.windowPreview(rect, style: mode == .dark ? dark : light)
-        if mode == .system {
-          NSGraphicsContext.saveGraphicsState()
-          NSBezierPath(rect: NSRect(x: rect.midX, y: 0, width: rect.width / 2, height: rect.height)).addClip()
-          Self.windowPreview(rect, style: dark)
-          NSGraphicsContext.restoreGraphicsState()
-        }
-        NSGraphicsContext.restoreGraphicsState()
-        style.line.setStroke()
-        frame.stroke()
-        return true
-      }
-      let card = AppearanceCard(label: mode.rawValue, selected: mode == preferences.mode,
-        style: style, preview: preview, previewHeight: 142) { choose(mode) }
-      return card
-    }, height: 180)
+      AppearanceCard(label: mode.rawValue, selected: mode == preferences.mode, style: style, previewHeight: Self.picture,
+        preview: { rect in
+          SettingsBackdrop.draw(rect, radius: 10, style: style)
+          AppearanceWindowPicture.draw(rect, style: mode == .dark ? dark : light)
+          if mode == .system {
+            NSGraphicsContext.saveGraphicsState()
+            let half = NSBezierPath()
+            half.move(to: NSPoint(x: rect.midX + 12, y: rect.minY))
+            half.line(to: NSPoint(x: rect.maxX, y: rect.minY))
+            half.line(to: NSPoint(x: rect.maxX, y: rect.maxY))
+            half.line(to: NSPoint(x: rect.midX - 12, y: rect.maxY))
+            half.close()
+            half.addClip()
+            AppearanceWindowPicture.draw(rect, style: dark)
+            NSGraphicsContext.restoreGraphicsState()
+          }
+        }) { choose(mode) }
+    }, height: height)
     super.init(frame: .zero)
     addSubview(grid)
-    setAccessibilityLabel("Light or dark")
+    setAccessibilityLabel(NativeStrings.text("Light or dark"))
   }
 
   required init?(coder: NSCoder) { fatalError() }
   override var intrinsicContentSize: NSSize { grid.intrinsicContentSize }
   override func layout() {
     super.layout()
-    put(grid, 0, 0, bounds.width, 180)
-  }
-
-  private static func windowPreview(_ rect: NSRect, style: Style) {
-    func shape(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat,
-      _ color: NSColor, radius: CGFloat = 2) {
-      color.setFill()
-      NSBezierPath(roundedRect: NSRect(x: x, y: y, width: w, height: h),
-        xRadius: style.corner(radius), yRadius: style.corner(radius)).fill()
-    }
-    style.canvas.setFill()
-    rect.fill()
-    shape(0, 0, 34, 56, style.sidebar, radius: 0)
-    shape(34, 0, 126, 7, style.raised, radius: 0)
-    shape(4, 5, 26, 6, style.line, radius: 3)
-    shape(5, 6, 24, 4, style.panel)
-    shape(5, 13, 25, 4, style.line)
-    shape(5, 19, 25, 4, style.line)
-    shape(5, 25, 25, 4, style.line)
-    shape(74, 6, 40, 6, style.line, radius: 3)
-    shape(42, 16, 45, 3, style.line)
-    shape(42, 21, 59, 3, style.line)
-    shape(118, 5, 31, 27, style.line, radius: 6)
-    shape(119, 6, 29, 25, style.raised, radius: 5)
-    for row in 0..<3 {
-      shape(123, 10 + CGFloat(row) * 6, 3, 2, row == 0 ? style.green : style.line)
-      shape(128, 10 + CGFloat(row) * 6, 13, 2, style.line)
-    }
-    shape(42, 42, 99, 8, style.line, radius: 3)
-    shape(43, 43, 97, 6, style.raised)
-    shape(45, 45, 36, 2, style.line)
-    shape(140, 42, 8, 6, style.accent, radius: 3)
+    put(grid, 0, 0, bounds.width, height)
   }
 }
 
-@MainActor final class AppearanceThemeCards: OverlayScroll {
+@MainActor enum AppearanceWindowPicture {
+  static func frame(in rect: NSRect) -> NSRect {
+    let width = min(rect.width - 20, 78), height = rect.height - 16
+    return NSRect(x: floor(rect.midX - width / 2), y: rect.minY + 8, width: width, height: height)
+  }
+
+  static func shell(_ frame: NSRect, fill: NSColor, style: Style, _ content: () -> Void) {
+    let shape = NSBezierPath(roundedRect: frame, xRadius: style.corner(6), yRadius: style.corner(6))
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+    shadow.shadowBlurRadius = 5
+    shadow.shadowOffset = NSSize(width: 0, height: -1.5)
+    shadow.set()
+    fill.setFill()
+    shape.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    NSGraphicsContext.saveGraphicsState()
+    shape.addClip()
+    content()
+    NSGraphicsContext.restoreGraphicsState()
+    let edge = NSBezierPath(roundedRect: frame.insetBy(dx: 0.25, dy: 0.25), xRadius: style.corner(6), yRadius: style.corner(6))
+    edge.lineWidth = 0.5
+    style.text.withAlphaComponent(0.25).setStroke()
+    edge.stroke()
+  }
+
+  static func lights(_ frame: NSRect) {
+    for (index, color) in [0xff5f57, 0xfebc2e, 0x28c840].enumerated() {
+      NSColor(rgb: color).setFill()
+      NSBezierPath(ovalIn: NSRect(x: frame.minX + 5 + CGFloat(index) * 5.5, y: frame.minY + 5, width: 3.5, height: 3.5)).fill()
+    }
+  }
+
+  static func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ color: NSColor, style: Style) {
+    color.setFill()
+    NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: height),
+      xRadius: style.corner(height / 2), yRadius: style.corner(height / 2)).fill()
+  }
+
+  static func draw(_ rect: NSRect, style: Style) {
+    let frame = frame(in: rect)
+    shell(frame, fill: style.canvas, style: style) {
+      let side = floor(frame.width * 0.3)
+      style.sidebar.setFill()
+      NSRect(x: frame.minX, y: frame.minY, width: side, height: frame.height).fill()
+      lights(frame)
+      let ink = style.text
+      for row in 0..<3 {
+        bar(frame.minX + 5, frame.minY + 14 + CGFloat(row) * 6, side - 9, 3, ink.withAlphaComponent(row == 0 ? 0.35 : 0.16), style: style)
+      }
+      let x = frame.minX + side + 6, width = frame.width - side - 12
+      bar(x + width * 0.45, frame.minY + 7, width * 0.55, 7, style.message.mixed(toward: ink, amount: 0.08), style: style)
+      bar(x, frame.minY + 19, width * 0.85, 2.5, ink.withAlphaComponent(0.4), style: style)
+      bar(x, frame.minY + 24, width * 0.6, 2.5, ink.withAlphaComponent(0.4), style: style)
+      bar(x, frame.maxY - 13, width, 8, ink.withAlphaComponent(0.12), style: style)
+      style.accent.setFill()
+      NSBezierPath(ovalIn: NSRect(x: x + width - 7, y: frame.maxY - 12, width: 6, height: 6)).fill()
+    }
+  }
+}
+
+/// Look and colour scheme side by side, or one above the other when the page is narrow.
+@MainActor final class AppearanceFront: Surface, Fitted {
+  private let titles: [NSTextField]
+  private let looks: SettingsLookCards
+  private let modes: AppearanceModeCards
+  private let rule = Surface()
+  private static let sideBySide: CGFloat = 600
+
+  init(_ style: Style, looks: SettingsLookCards, modes: AppearanceModeCards) {
+    titles = ["Style", "Light or dark"].map { style.label(NativeStrings.text($0), -3, style.muted, .semibold) }
+    self.looks = looks
+    self.modes = modes
+    super.init(frame: .zero)
+    rule.paint(style.settingsContrastEdge ?? style.softLine)
+    subviews = titles + [looks, modes, rule]
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  private var caption: CGFloat { ceil(titles[0].intrinsicContentSize.height) + 5 }
+  func height(for width: CGFloat) -> CGFloat {
+    let one = caption + modes.intrinsicContentSize.height
+    return width < Self.sideBySide ? one * 2 + 18 : one
+  }
+
+  override func layout() {
+    super.layout()
+    let stacked = bounds.width < Self.sideBySide
+    let gap: CGFloat = 36
+    let width = stacked ? bounds.width : floor((bounds.width - gap) / 2)
+    let tall = modes.intrinsicContentSize.height
+    let x = stacked ? 0 : width + gap, y = stacked ? caption + tall + 18 : 0
+    put(titles[0], 0, 0, width - 6, caption - 5)
+    put(looks, -AppearanceCard.edge, caption, width + AppearanceCard.edge * 2, tall)
+    put(titles[1], x, y, width - 6, caption - 5)
+    put(modes, x - AppearanceCard.edge, y + caption, width + AppearanceCard.edge * 2, tall)
+    rule.isHidden = stacked
+    put(rule, floor(bounds.width / 2), 0, 1, bounds.height)
+  }
+}
+
+@MainActor final class AppearanceThemeCards: OverlayScroll, Fitted {
   private let maximumColumns: Int
   private var columns: Int
   private var query = ""
@@ -252,6 +346,39 @@ import AppKit
   private let previewTheme: ((Look?) -> Void)?
   private let content = NSStackView()
   private var measuredHeight: CGFloat = 0
+  private static let picture = SettingsMeasures.themePicture
+
+  private static func draw(_ rect: NSRect, colors: Style, style: Style) {
+    let shape = NSBezierPath(roundedRect: rect, xRadius: style.corner(10), yRadius: style.corner(10))
+    NSGraphicsContext.saveGraphicsState()
+    shape.addClip()
+    colors.canvas.setFill()
+    rect.fill()
+    let side = floor(rect.width * 0.24)
+    colors.sidebar.setFill()
+    NSRect(x: rect.minX, y: rect.minY, width: side, height: rect.height).fill()
+    for row in 0..<4 {
+      AppearanceWindowPicture.bar(rect.minX + 7, rect.minY + 10 + CGFloat(row) * 10, side - 14, 4,
+        row == 1 ? colors.accent : colors.sidebarText.withAlphaComponent(0.28), style: colors)
+    }
+    let x = rect.minX + side + 10
+    let letters = NSMutableAttributedString(string: "Aa", attributes: [
+      .font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: colors.text,
+    ])
+    letters.addAttribute(.foregroundColor, value: colors.accent, range: NSRange(location: 1, length: 1))
+    letters.draw(at: NSPoint(x: x, y: rect.minY + 8))
+    AppearanceWindowPicture.bar(rect.maxX - 38, rect.minY + 13, 28, 10,
+      colors.message.mixed(toward: colors.text, amount: 0.06), style: colors)
+    let palette = colors.terminalTheme.ansi ?? []
+    for (index, entry) in [1, 3, 2, 4, 5, 6].enumerated() where palette.indices.contains(entry) {
+      NSColor(rgb: Int(palette[entry])).setFill()
+      NSBezierPath(ovalIn: NSRect(x: x + CGFloat(index) * 11, y: rect.maxY - 18, width: 7, height: 7)).fill()
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: style.corner(9.5), yRadius: style.corner(9.5))
+    style.text.withAlphaComponent(0.14).setStroke()
+    edge.stroke()
+  }
 
   init(_ preferences: Preferences, columns: Int = 3, terminalNote: Bool = false, owners: [Mode: String] = [:],
     previewTheme: ((Look?) -> Void)? = nil, choose: @escaping (Look) -> Void) {
@@ -269,7 +396,7 @@ import AppKit
     verticalScrollElasticity = .none
     content.orientation = .vertical
     content.alignment = .leading
-    content.spacing = 7
+    content.spacing = 6
     content.edgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
     let document = Surface()
     document.addSubview(content)
@@ -287,7 +414,7 @@ import AppKit
   }
 
   func height(for width: CGFloat) -> CGFloat {
-    let count = max(1, min(maximumColumns, Int((width - 6) / 138)))
+    let count = max(1, min(maximumColumns, Int((width + 6) / 132)))
     if columns != count {
       columns = count
       filter(query, hasCustomMatch: hasCustomMatch)
@@ -310,45 +437,28 @@ import AppKit
     let groups = Dictionary(grouping: matches, by: \.group)
     for id in ["fox", "t3-code", "classics", "vivid", "terminal", "accessible"] {
       guard let looks = groups[id] else { continue }
-      let title = style.label(names[id] ?? id, -3, style.muted, .medium)
+      let title = style.label(names[id] ?? id, -3, style.muted, .semibold)
+      let heading = NSStackView(views: [title])
+      heading.edgeInsets.left = AppearanceCard.edge - 2
       if let previous = content.arrangedSubviews.last {
         content.setCustomSpacing(14, after: previous)
       }
-      content.addArrangedSubview(title)
+      content.addArrangedSubview(heading)
       for start in stride(from: 0, to: looks.count, by: columns) {
         let cards = looks[start..<min(start + columns, looks.count)].map { look in
           var sample = preferences
           sample.look = look
           let colors = Style(sample, offscreen: true)
-          let preview = NSImage(size: NSSize(width: 148, height: 42), flipped: true) { rect in
-            let background = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5),
-              xRadius: colors.corner(7), yRadius: colors.corner(7))
-            colors.canvas.setFill()
-            background.fill()
-            colors.line.setStroke()
-            background.stroke()
-            let font = colors.font(-1, .semibold)
-            let letters = NSMutableAttributedString(string: "Aa",
-              attributes: [.font: font, .foregroundColor: colors.text])
-            letters.addAttribute(.foregroundColor, value: colors.accent, range: NSRange(location: 1, length: 1))
-            letters.draw(at: NSPoint(x: 10, y: 12))
-            let palette = colors.terminalTheme.ansi ?? []
-            for (index, entry) in [1, 3, 2, 4, 5, 6].enumerated() where palette.indices.contains(entry) {
-              let color = NSColor(rgb: Int(palette[entry]))
-              color.setFill()
-              NSBezierPath(ovalIn: NSRect(x: 69 + CGFloat(index) * 12, y: 17, width: 8, height: 8)).fill()
-            }
-            return true
-          }
           let modes: [Mode] = [.light, .dark].filter { owners[$0] == look.id }
           let card = AppearanceCard(label: look.label, selected: owners.isEmpty ? preferences.look == look : !modes.isEmpty,
-            style: style, preview: preview, previewHeight: 42, selectedHalves: modes.count == 2 ? [] : modes) {
+            style: style, previewHeight: Self.picture, selectedHalves: modes.count == 2 ? [] : modes,
+            preview: { Self.draw($0, colors: colors, style: style) }) {
             [choose] in choose(look)
           }
           card.previewFocus = { [previewTheme] active in previewTheme?(active ? look : nil) }
           return card
         }
-        let row = AppearanceCardGrid(cards, height: 75, columns: columns)
+        let row = AppearanceCardGrid(cards, height: AppearanceCard.height(preview: Self.picture, style: style), columns: columns)
         content.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: 0).isActive = true
       }

@@ -72,7 +72,7 @@ struct LastScreen: Codable {
     let file = file(destination, in: folder)
     guard FileManager.default.fileExists(atPath: file.path) else { return nil }
     DispatchQueue.global(qos: .userInteractive).async {
-      if let key = store.savedWorkspaceKey(destination), let screen = read(file, key: key) {
+      if let key = try? store.savedWorkspaceKey(destination), let screen = read(file, key: key) {
         result.withLock { $0 = (key, screen) }
       }
       done.signal()

@@ -1,0 +1,119 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+@Suite(.serialized) struct MessageBoxPictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_BOX_PICTURES"] != nil))
+  @MainActor func capture() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = URL(filePath: try #require(env["FOX_BOX_PICTURES"]))
+    let only = env["FOX_BOX_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for name in (env["FOX_BOX_STYLES"] ?? "light,dark").split(separator: ",").map(String.init) {
+      for width in (env["FOX_BOX_WIDTHS"] ?? "520,900,1203").split(separator: ",").compactMap({ Double($0) }) {
+        var preferences = Preferences()
+        preferences.boringSidebarEnabled = false
+        preferences.mode = name.hasSuffix("light") ? .light : .dark
+        if name.hasPrefix("terminal") { preferences.appLook = .terminal }
+        if name.hasPrefix("monospace") { preferences.appLook = .monospace }
+        let box = try MessageBox(preferences, width: width, height: 720)
+        defer { box.window.close() }
+        try box.row {
+          $0.sidebarPullRequests = [try JSONDecoder().decode(SidebarPullRequest.self,
+            from: Data(#"{"number":2964,"url":"https://example.com/2964","snapshot":{"state":"open","checksState":"failing"}}"#.utf8))]
+        }
+        func shot(_ part: String, _ view: NSView? = nil) throws {
+          guard only?.contains(part) != false else { return }
+          box.settle()
+          let view = view ?? box.workspace
+          view.layoutSubtreeIfNeeded()
+          let rep = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+          view.cacheDisplay(in: view.bounds, to: rep)
+          try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(name)-\(Int(width))-\(part).png"))
+        }
+        func pause() async { try? await Task.sleep(for: .milliseconds(180)) }
+        box.chat.transcript.scrollToEnd()
+        try shot("empty")
+        box.type("Rename the legend.\nKeep the short label for each trail.\nThen run the checks.")
+        try shot("three")
+        box.type((1...20).map { "Step \($0): check the label of trail \($0) in the legend" }.joined(separator: "\n"))
+        try shot("twenty")
+        box.type("")
+        box.chat.holdFiles(3)
+        await pause()
+        try shot("drop")
+        box.chat.holdFiles(nil)
+        await pause()
+        box.row { $0.limit = MessageBox.limit() }
+        try shot("limit")
+        box.row { $0.limit = MessageBox.limit(waiting: true) }
+        try shot("waiting")
+        box.row { $0.limit = nil }
+        try box.agents(codex: "unauthenticated")
+        try shot("signedout")
+        try box.agents()
+        box.chat.draft.notSent = "the computer is not connected"
+        box.type("")
+        box.chat.draft.notSent = "the computer is not connected"
+        box.show()
+        try shot("unsent")
+        box.chat.draft.notSent = nil
+        for state in ["pending", "departed", "failed"] {
+          box.row { $0.handoff = ChatHandoff(state: state, handoffId: "h", environmentId: "studio", label: "Studio",
+            threadId: "there", lastError: state == "failed" ? "Studio is offline" : nil) }
+          try shot("move-" + state)
+        }
+        box.row { $0.handoff = nil }
+        box.chat.noticeState.share = MessageBox.share()
+        box.show()
+        try shot("shared")
+        box.chat.noticeState.share = MessageBox.share("Try the short label for the ridge trail, and keep the long one in the tooltip")
+        box.show()
+        try shot("guest")
+        box.chat.noticeState.share = nil
+        let watch = try #require(ClashWatch.of(box.server))
+        watch.accept([MessageBox.clash])
+        box.chat.noticeState.clashes = watch
+        box.show()
+        try shot("clash")
+        box.chat.noticeState.clashes = nil
+        box.workspace.permissions = ["orchestration:operate", "source-control:write"]
+        box.type("Rename the legend\nTest the labels")
+        box.chat.showGroup()
+        await pause()
+        try shot("group")
+        box.chat.showDraftRace()
+        await pause()
+        try shot("race")
+        box.chat.closeDraftFloatingMenu()
+        box.type("")
+        let sheet = ClashSheet(box.workspace.s, clash: MessageBox.clash, told: false) { _ in }
+        sheet.panel.setContentSize(NSSize(width: min(1100, max(480, width - 80)), height: 300))
+        try shot("clash-sheet", sheet.panel.contentView)
+        let machines = try JSONDecoder().decode([SidebarMachine].self, from: Data("""
+          [{"environmentId":"studio","label":"Studio","projectSelectionRequired":true,
+            "projectChoices":[{"id":"a","title":"trail-map","workspaceRoot":"/sample/a"}]},{"environmentId":"mini","label":"Mini"}]
+          """.utf8))
+        try shot("move-sheet", box.workspace.moveChatDialog(machines) { _, _ in }.panel.contentView)
+        box.show()
+        box.workspace.newChat("trail")
+        guard let fresh = box.workspace.focused, fresh.draft.newChat != nil else { continue }
+        for (part, text) in [("mention", "@legend"), ("mention-none", "@nothing"), ("new-drop", ""), ("new-signedout", "Add it")] {
+          fresh.editor.string = text
+          fresh.editor.didChangeText()
+          fresh.editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+          fresh.updateSuggestions()
+          if part == "new-drop" { fresh.holdFiles(1) }
+          if part == "new-signedout" { try box.agents(codex: "unauthenticated"); fresh.refresh() }
+          await pause()
+          await pause()
+          try shot(part)
+          if part == "new-drop" { fresh.holdFiles(nil); await pause() }
+        }
+      }
+    }
+  }
+}

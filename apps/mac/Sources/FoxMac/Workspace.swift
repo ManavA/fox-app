@@ -305,6 +305,14 @@ final class Workspace: Surface {
   var sidebarChangesRead: ((String) async throws -> Int?)?
   private var hostBranchChangesCount: Int?
   var changeCounts = [String: Int]()
+  /// The lines beside the message box, from the same answer as the count on the Changes button.
+  private(set) var changeLines = [String: BranchChanges]()
+
+  func keepChangeLines(_ changes: BranchChanges?, for chat: String) {
+    guard changeLines[chat] != changes else { return }
+    changeLines[chat] = changes
+    for case let view as Conversation in panes.values.map(\.content) where view.id == chat { view.needsLayout = true }
+  }
   var chromeChangesCount: Int? {
     didSet { if chromeChangesCount != oldValue { needsLayout = true } }
   }
@@ -331,7 +339,10 @@ final class Workspace: Surface {
           count = try await read(target)
         } else if let path = await reader.directory(target) {
           if let remote {
-            count = try await remote.branchChangesFileCount(path)
+            let changes = try await remote.branchChanges(path)
+            guard !Task.isCancelled else { return }
+            self?.keepChangeLines(changes, for: target)
+            count = changes?.files
           } else {
             let checkout = try await reader.checkout(path)
             count = checkout.workingTree.filesOmitted == true ? nil : checkout.workingTree.files.count
@@ -652,6 +663,7 @@ final class Workspace: Surface {
       canvas, header, bar, split, notice, shade, rail, divider, toggle,
     ]
     configure()
+    registerForDraggedTypes([PaletteBackdrop.chatType, SourceList.projectType])
   }
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidChangeBackingProperties() {
@@ -662,6 +674,7 @@ final class Workspace: Surface {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    registerForDraggedTypes([.fileURL])
     needsLayout = true
     window?.appearance = appearance
     _ = Self.workspaceEvents
@@ -889,16 +902,10 @@ final class Workspace: Surface {
     sidebar.nextAttention = { [weak self] in self?.openNextAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
       guard let self else { return [] }
-      return tabs.ids.compactMap { id in
-        guard let pane = tabActionTarget(id), case .terminal = pane else { return nil }
-        return (id, paneTitle(pane))
-      }
+      return listedTerminals()
     }
-    sidebar.activeTerminalTab = { [weak self] in
-      guard let self, let id = tabs.active, case .terminal = tabActionTarget(id) else { return nil }
-      return id
-    }
-    sidebar.chooseTerminalTab = { [weak self] in self?.selectTab($0) }
+    sidebar.activeTerminalTab = { [weak self] in self?.listedTerminal }
+    sidebar.chooseTerminalTab = { [weak self] in self?.openListedTerminal($0) }
     restoreSidebarFrame()
     sidebar.loadOlderSettled = { [weak self] in
       guard let self, sidebarOlderTask == nil else { return }
@@ -1207,6 +1214,7 @@ final class Workspace: Surface {
   private func updateLayoutPreferences(_ value: Preferences) {
     let changedLayout = p.showTabs != value.showTabs
     let previousChat = current?.id ?? selected?.chatID
+    if p.paneHeadersOnHover != value.paneHeadersOnHover { needsLayout = true }
     p = value
     Motion.style = value.motion.flatMap(MotionStyle.init) ?? .snappy
     guard changedLayout else { return }
@@ -1288,7 +1296,9 @@ final class Workspace: Surface {
       resetOlderSidebarPage()
       missingOlderTabs.removeAll()
     }
+    let moved = initial ? [] : movedWork(in: state)
     shell = state
+    moved.forEach { changesMoved(in: $0) }
     askForInterruptedWork()
     defer { peek?.refresh() }
     if let current = contextChat, previous?.id == current.id,
@@ -1418,6 +1428,7 @@ final class Workspace: Surface {
     revealActiveTab()
     commitTabVisit(from: former, in: previous)
     focus(selected)
+    if case .chat(let chat) = selected { rememberRecentPaletteChat(chat) }
   }
   func close(_ id: String) {
     guard tabs.ids.contains(id) else { return }
@@ -1619,6 +1630,12 @@ final class Workspace: Surface {
     sidebarFilter.alphaValue = 1
     return [sidebarListSwitch]
   }
+  func settlePointer() {
+    headerQuiet.look()
+    sidebarQuiet.look()
+    panes.values.forEach { $0.lookForPointer() }
+    handles.values.forEach { $0.lookForPointer() }
+  }
   private var restingHeaderActions: [NSView] {
     let shown = [pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu, details, undoClose, split]
     let visible = shown.filter { !$0.isHidden && $0.superview === self }
@@ -1630,6 +1647,13 @@ final class Workspace: Surface {
   var scrollActiveTab = true
   weak var workspaceMenu: WorkspaceMenuView?
   var dragSession: WorkspaceDrag?
+  var paneMoves = [PaneMove]()
+  var moveUndoArmed = false
+  var pointerSettles = false
+  var recentRun: RecentChatsRun?
+  var recordingMove = false
+  var moveNoticeTimer: Timer?
+  let moveNotice = Surface()
   let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
   let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }

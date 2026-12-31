@@ -1,7 +1,7 @@
 import AppKit
 
 final class SettingsSwitch: NSButton {
-  static let size = NSSize(width: 30, height: 18)
+  static let size = NSSize(width: 34, height: 20)
   static let outset: CGFloat = 1
   var change: (() -> Void)?
   var reportsAvailability = false
@@ -44,9 +44,10 @@ final class SettingsSwitch: NSButton {
     square = style.terminal
     let accent = style.settingsControlAccent
     track = reportsAvailability ? style.panel.mixed(toward: accent, amount: 0.66) : accent
-    thumb = style.canvas
+    let white = NSColor(rgb: 0xffffff)
+    thumb = white.contrast(with: track) >= 1.8 ? white : style.canvas
     offTrack = style.panel.mixed(toward: style.text, amount: 0.5)
-    offThumb = style.dark ? style.muted : .white
+    offThumb = .white
     disabledTrack = style.panel.mixed(toward: style.text, amount: 0.35)
     needsDisplay = true
   }
@@ -70,13 +71,14 @@ final class SettingsSwitch: NSButton {
 
   override func draw(_ dirtyRect: NSRect) {
     let on = state == .on
-    (isEnabled || reportsAvailability ? (on ? track : offTrack) : disabledTrack).setFill()
+    (on ? track.withAlphaComponent(isEnabled || reportsAvailability ? 1 : 0.45)
+      : isEnabled || reportsAvailability ? offTrack : disabledTrack).setFill()
     trackPath.fill()
     let diameter = Self.size.height - 4
     (on ? thumb : offThumb).setFill()
-    NSBezierPath(ovalIn: NSRect(
-      x: on ? trackRect.maxX - diameter - 2 : trackRect.minX + 2,
-      y: trackRect.midY - diameter / 2, width: diameter, height: diameter)).fill()
+    let knob = NSRect(x: on ? trackRect.maxX - diameter - 2 : trackRect.minX + 2,
+      y: trackRect.midY - diameter / 2, width: diameter, height: diameter)
+    (square ? NSBezierPath(rect: knob) : NSBezierPath(ovalIn: knob)).fill()
   }
 
   @objc private func invoke() { change?() }
