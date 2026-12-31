@@ -11,7 +11,7 @@ struct SettingsPagesFixture {
   let settings: Settings
 
   init(_ preferences: Preferences = Preferences(), changes: [String: JSONValue] = [:],
-    settings overrides: [String: JSONValue] = [:]) throws {
+    settings overrides: [String: JSONValue] = [:], missing: Set<String> = []) throws {
     let file = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "settings-pages.json")
     var answers = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file)).fields
     let stored = answers.removeValue(forKey: "settings")?.fields ?? [:]
@@ -19,7 +19,7 @@ struct SettingsPagesFixture {
     answers.merge(changes) { _, new in new }
     let source = try SourceSettingsFixture()
     answers["server.discoverSourceControl"] = .object([:])
-    host = ProjectSettingsTestHost(settings: stored.merging(overrides) { $1 }, configuration: answers)
+    host = ProjectSettingsTestHost(settings: stored.merging(overrides) { $1 }, configuration: answers, missing: missing)
     workspace = Workspace(host, preferences, Tabs(), live: false)
     workspace.update(source.shell)
     workspace.providers = source.providers

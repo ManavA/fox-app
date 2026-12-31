@@ -8,6 +8,7 @@ final class SettingsWindow: NSWindow {
   let settings: Settings
   private var hasPresented = false
   private let savesSize: Bool
+  private let shade = CALayer()
   private static let sizeKey = "nativeSettingsWindowSize"
 
   init(_ workspace: Workspace) {
@@ -34,7 +35,28 @@ final class SettingsWindow: NSWindow {
     }
     contentMinSize = Self.minimumSize
     contentView = settings
+    isOpaque = false
+    hasShadow = true
+    shade.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+    shade.zPosition = 1000
   }
+
+  override var backgroundColor: NSColor! {
+    get { .clear }
+    set { super.backgroundColor = .clear }
+  }
+
+  func dim(_ parent: NSWindow) {
+    guard let layer = parent.contentView?.layer else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    shade.frame = layer.bounds
+    layer.addSublayer(shade)
+    CATransaction.commit()
+    matchShade(settings.workspace.s)
+  }
+
+  func matchShade(_ style: Style) { shade.backgroundColor = style.settingsShade.cgColor }
 
   func present(over parent: NSWindow) {
     appearanceSource = parent
@@ -50,7 +72,9 @@ final class SettingsWindow: NSWindow {
     if self.parent !== parent {
       parent.addChildWindow(self, ordered: .above)
     }
+    dim(parent)
     makeKeyAndOrderFront(nil)
+    if settings.workspace.live { Task { await settings.checkOfferedPages() } }
     if settings.page == .general { settings.loadGeneralHost() }
     if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
     if settings.page == .projects { settings.loadProjectSettings() }
@@ -72,6 +96,7 @@ final class SettingsWindow: NSWindow {
     settings.stopGeneralObservers()
     settings.appearanceTerminalLoad?.cancel()
     if let sheet = attachedSheet { endSheet(sheet, returnCode: .cancel) }
+    shade.removeFromSuperlayer()
     let parent = self.parent
     parent?.removeChildWindow(self)
     super.close()

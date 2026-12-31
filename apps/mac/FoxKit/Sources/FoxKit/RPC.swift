@@ -28,6 +28,12 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   return detail?["detail"]?.string
 }
 
+package func requestFailure(_ data: Data) -> FoxClientError {
+  let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
+  let unknown = exit?["cause"]?.elements.contains { $0.fields["defect"]?.string?.hasPrefix("Unknown request tag: ") == true }
+  return unknown == true ? .unknownRequest : .rejected(issueTrackerFailureDetail(data) ?? "RPC")
+}
+
 private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) throws -> String {
   String(
     decoding: try JSONEncoder().encode(Request(id: id, tag: tag, payload: payload)), as: UTF8.self)
@@ -517,7 +523,7 @@ actor Link {
       if frame._tag == "Defect" { throw FoxClientError.disconnected }
       guard let id = frame.requestId else { continue }
       if frame._tag == "Exit" {
-        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected(issueTrackerFailureDetail(data) ?? "RPC")
+        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : requestFailure(data)
         if let c = pending.removeValue(forKey: id) {
           firstChunk.remove(id)
           let result = lastChunk.removeValue(forKey: id) ?? data

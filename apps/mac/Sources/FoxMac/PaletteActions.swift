@@ -519,7 +519,10 @@ extension Workspace {
         self?.openPaletteChat(chat.id)
       }
     }
-    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings).map { item in
+    let open = (owner?.root.preferences as? SettingsWindow)?.settings
+    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings).filter {
+      open?.pageIsAvailable($0.page) != false
+    }.map { item in
         Command("Settings", item.title, icon: item.page.icon, subtitle: item.page.rawValue) {
           [weak self] in self?.owner?.root.openSettings(item.page, target: item.row)
         }

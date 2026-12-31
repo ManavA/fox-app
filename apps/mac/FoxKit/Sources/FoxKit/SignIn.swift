@@ -1,11 +1,18 @@
 import Foundation
 
+#if os(macOS)
+  package let clientLabel = "Fox on this Mac"
+#else
+  package let clientLabel = "Fox on this device"
+#endif
+
 public enum FoxClientError: Error, Equatable {
   case invalidEndpoint, needsPairing
   case incompatibleServer(Int)
   case environmentChanged
   case disconnected
   case rejected(String)
+  case unknownRequest
   case invalidFrame, unsupportedEncoding
 }
 
@@ -145,7 +152,7 @@ actor SignIn {
       .init(name: "grant_type", value: Wire.grant), .init(name: "subject_token", value: value),
       .init(name: "subject_token_type", value: renew ? Wire.access : Wire.bootstrap),
       .init(name: "requested_token_type", value: Wire.access),
-      .init(name: "client_label", value: "Fox Native"),
+      .init(name: "client_label", value: clientLabel),
     ]
     let body = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
     let result: WireToken = try await fetch("oauth/token", form: body?.data(using: .utf8))
@@ -385,6 +392,7 @@ extension FoxClientError: LocalizedError {
     case .environmentChanged: "A different server answered at this address."
     case .disconnected: "The connection was lost. Check the result before trying again."
     case .rejected: "The server refused this action. Open the chat again and retry. If it is refused again, check the access of this device in Settings > Sharing & access."
+    case .unknownRequest: "This server does not offer this function. Update Fox on that computer."
     case .invalidFrame: "The server sent a response Fox could not read."
     case .unsupportedEncoding: "Terminal input must be UTF-8."
     }

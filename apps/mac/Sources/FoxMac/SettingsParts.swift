@@ -9,6 +9,7 @@ enum SettingsMeasures {
   static let tile: CGFloat = 22
   static let paneInset: CGFloat = 8
   static let paneCorner: CGFloat = 11
+  static let windowCorner: CGFloat = 18
   static let header: CGFloat = 52
   static let column: CGFloat = 760
   static let pageSides: CGFloat = 20
@@ -28,6 +29,8 @@ extension Style {
   /// The side list and the page stand on the same two paints as in the main window.
   var settingsGround: NSColor { sidebar }
   var settingsPane: NSColor { canvas }
+  var settingsEdge: NSColor { settingsContrastEdge ?? text.withAlphaComponent(dark ? 0.2 : 0.16) }
+  var settingsShade: NSColor { .black.withAlphaComponent(dark ? 0.5 : 0.22) }
   var settingsRowFont: NSFont { font(-2) }
   var settingsControlFill: NSColor { text.withAlphaComponent(dark ? 0.09 : 0.07) }
   var meterTrack: NSColor { text.withAlphaComponent(0.11) }

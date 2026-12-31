@@ -103,7 +103,7 @@ extension Settings {
   ]
 
   func pageIsAvailable(_ page: Page) -> Bool {
-    return Self.pages.contains(page)
+    Self.pages.contains(page) && (hostState.offersEngine || ![.localModels, .decisionEngine].contains(page))
   }
 
   struct SearchResult {
@@ -232,7 +232,7 @@ extension Settings {
       .row(.browser, "Agent browser access", "shared browser agents"),
       .row(.browser, "Use devices", "simulator emulator device panel"),
       .row(.browser, "Agents can use devices", "simulator emulator"),
-      .row(.threads, "New projects start in", "add project starts in base directory folder browse"),
+      .row(.threads, "Add project opens in", "new projects start in add project starts in base directory folder browse"),
       .row(.threads, "Sort clones by website and owner", "clone into host folders ghq clone layout"),
       SearchResult(.threads, "Default model", "agent provider model new chats", row: "Model"),
       .row(.threads, "Model when the limit is reached", "fallback model usage limit provider"),

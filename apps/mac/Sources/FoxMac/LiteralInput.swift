@@ -49,6 +49,21 @@ private final class LiteralSearchCell: NSSearchFieldCell {
     return NSRect(x: start, y: floor(rect.midY - text.height / 2), width: text.maxX - start, height: text.height)
   }
 
+  override func edit(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, event: NSEvent?) {
+    super.edit(withFrame: rect, in: view, editor: editor, delegate: delegate, event: event)
+    place(editor, in: rect)
+  }
+
+  override func select(withFrame rect: NSRect, in view: NSView, editor: NSText, delegate: Any?, start: Int, length: Int) {
+    super.select(withFrame: rect, in: view, editor: editor, delegate: delegate, start: start, length: length)
+    place(editor, in: rect)
+  }
+
+  private func place(_ editor: NSText, in rect: NSRect) {
+    guard centersSearchText, !isBezeled, let clip = editor.superview else { return }
+    clip.frame = searchTextRect(forBounds: rect)
+  }
+
   override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
     let editor = super.setUpFieldEditorAttributes(textObj)
     (editor as? NSTextView)?.useLiteralInput()

@@ -10,6 +10,7 @@ final class SettingsHostState {
   var open = Set<String>()
   var write: Task<Void, Never>?
   var polls = false
+  var offersEngine = true
   var archivedLimit = 100
   var archiveQuery = ""
   var permissions: [String: String] = [:]
@@ -176,6 +177,11 @@ struct HostPage {
     rows.item(title, detail, controls: controls, status: scope.reason(key))
   }
 
+  func unavailable(_ title: String, for method: String) {
+    guard failure(method) == FoxClientError.unknownRequest.localizedDescription else { return unavailable(title) }
+    rows.item("Not available on this computer", "Update Fox on that computer to use it.")
+  }
+
   func unavailable(_ title: String) {
     rows.item(title, waiting ? "" : "Check the connection and your access.",
       controls: waiting ? [] : [button("Retry", for: title) { [weak page] in page?.render() }])
@@ -190,6 +196,20 @@ extension Settings {
     case .threads, .worktrees, .maintenance, .labs, .browser: .projects
     default: .none
     }
+  }
+
+  func checkOfferedPages() async {
+    var offers = [Bool]()
+    for host in projectTargets.compactMap(\.host) {
+      do {
+        _ = try await host.projectSettingsRequest("decisionEngine.status", [:])
+        offers.append(true)
+      } catch { offers.append(error as? FoxClientError != .unknownRequest) }
+    }
+    let offered = offers.isEmpty || offers.contains(true)
+    guard hostState.offersEngine != offered else { return }
+    hostState.offersEngine = offered
+    if pageIsAvailable(page) { renderSelection() } else { select(.agents) }
   }
 
   func showHostPage() {
