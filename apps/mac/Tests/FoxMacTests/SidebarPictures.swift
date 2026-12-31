@@ -107,6 +107,20 @@ import WebKit
 
         let (w, window) = try stage()
         try await shot("list", w)
+        var withNew = w.shell
+        withNew.projects += (1...7).map { index in
+          var project = Project(id: "new\(index)", name: ["shop", "newsletter", "field-notes", "map", "tickets", "archive", "a-new-project-with-a-long-name"][index - 1], path: "/work/new\(index)")
+          project.createdAt = .now.addingTimeInterval(Double(index))
+          return project
+        }
+        let before = w.shell
+        w.update(withNew)
+        try await shot("projects", w)
+        w.sidebarListSwitch.invoke()
+        w.update(withNew)
+        try await shot("by-project", w)
+        w.sidebarListSwitch.invoke()
+        w.update(before)
         let drop = try #require(w.sidebarDrop)
         _ = drop.hold([folder], at: NSPoint(x: 60, y: 300))
         try await shot("folder", w)

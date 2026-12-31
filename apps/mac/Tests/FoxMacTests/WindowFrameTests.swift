@@ -126,7 +126,7 @@ import Testing
   #expect(filterRow.pinAction?.title == "Pin project")
   #expect(filterRow.rowActions?.item(withTitle: "Open tabs") != nil)
   let project = workspace.sidebarProjectMenu(notes)
-  #expect(project.items.prefix(4).map(\.title) == ["Open tabs", "New chat", "Copy path", "Pin project"])
+  #expect(project.items.prefix(6).map(\.title) == ["Open tabs", "New chat", "Open terminal", "Show in Finder", "Copy path", "Pin project"])
   try #require(project.item(withTitle: "Open tabs") as? ChatMenuItem).invokeChatAction()
   #expect(workspace.focused?.draft.newChat?.projectID == notes.id)
   var pinned = notes
@@ -422,11 +422,11 @@ import Testing
   let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
   workspace.update(.init(projects: [trail, notes]))
   workspace.selectSidebarProject(trail.id, extending: false)
-  #expect(workspace.sidebar.entries.map(\.name) == ["No chats in trail-map yet", "Show all projects"])
+  #expect(workspace.sidebar.entries.map(\.name) == ["No chats in trail-map yet", "Show all projects", "trail-map"])
   (workspace as any NSTextFieldDelegate).controlTextDidBeginEditing?(Notification(name: NSControl.textDidBeginEditingNotification, object: workspace.sidebarQuery))
   #expect(workspace.sidebar.entries.map(\.name) == ["Recent searches", "Distances", "Route labels", "Clear search history"])
   workspace.controlTextDidEndEditing(Notification(name: NSControl.textDidEndEditingNotification, object: workspace.sidebarQuery))
-  #expect(workspace.sidebar.entries.map(\.name) == ["No chats in trail-map yet", "Show all projects"])
+  #expect(workspace.sidebar.entries.map(\.name) == ["No chats in trail-map yet", "Show all projects", "trail-map"])
 }
 
 @Test @MainActor func windowFrameSidebarUndoReversesOnlySuccessfulActions() async throws {

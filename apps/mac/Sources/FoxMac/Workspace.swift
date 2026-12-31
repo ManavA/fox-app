@@ -42,6 +42,7 @@ final class Workspace: Surface {
   private var sidebarCapabilitiesTask: Task<Void, Never>?
   var sidebarRegenerating = Set<String>()
   var sidebarProjectPin: ((String, Bool) async throws -> Void)?
+  var sidebarProjectChange: (([String: JSONValue]) async throws -> Void)?
   var workspaceCapabilities: WorkspaceCapabilities? {
     didSet { if let workspaceCapabilities { offeredCapabilities = workspaceCapabilities } }
   }

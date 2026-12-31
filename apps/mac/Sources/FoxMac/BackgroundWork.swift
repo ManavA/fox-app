@@ -143,6 +143,10 @@ extension Workspace {
     backgroundLine.apply(s)
     backgroundLine.label.font = s.font(-2)
     backgroundLine.label.textColor = s.sidebarMuted
+    backgroundLine.toolTip = backgroundLine.label.stringValue
+    if ceil(backgroundLine.label.intrinsicContentSize.width) > width - 2 * Measures.sidebarInset - SidebarAction.projectLabelX - 8 {
+      backgroundLine.label.stringValue = NativeStrings.text("{count} in background").replacing("{count}", with: String(count))
+    }
     if backgroundLine.superview !== rail { rail.addSubview(backgroundLine) }
     rail.put(backgroundLine, Measures.sidebarInset, bottom - 28, width - 2 * Measures.sidebarInset, 28)
     return 32

@@ -29116,6 +29116,78 @@
       "ko": {"stringUnit": {"state": "translated", "value": "보관된 채팅 검색"}},
       "sv": {"stringUnit": {"state": "translated", "value": "Sök arkiverade chattar"}},
       "es": {"stringUnit": {"state": "translated", "value": "Buscar chats archivados"}}
+    } },
+    "Open terminal": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "打开终端"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ターミナルを開く"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Terminal öffnen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Открыть терминал"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Otwórz terminal"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir un terminal"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Abrir terminal"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "터미널 열기"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Öppna terminal"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Abrir terminal"}}
+    } },
+    "Show in Finder": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "在访达中显示"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Finderに表示"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Im Finder zeigen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Показать в Finder"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pokaż w Finderze"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Afficher dans le Finder"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mostrar no Finder"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Finder에서 보기"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Visa i Finder"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mostrar en el Finder"}}
+    } },
+    "Remove from the list": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "从列表中移除"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "リストから外す"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Aus der Liste entfernen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Убрать из списка"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Usuń z listy"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Retirer de la liste"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Remover da lista"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "목록에서 제거"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ta bort från listan"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Quitar de la lista"}}
+    } },
+    "Chats and files stay. Add the folder again to bring it back.": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "对话和文件会保留。再次添加该文件夹即可恢复。"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "チャットとファイルは残ります。フォルダをもう一度追加すると戻ります。"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Chats und Dateien bleiben. Füge den Ordner wieder hinzu, um es zurückzuholen."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Чаты и файлы останутся. Добавьте папку снова, чтобы вернуть проект."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Czaty i pliki zostają. Dodaj folder ponownie, aby przywrócić projekt."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les discussions et les fichiers restent. Ajoutez de nouveau le dossier pour le retrouver."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os chats e arquivos ficam. Adicione a pasta de novo para trazê-lo de volta."}},
+      "ko": {"stringUnit": {"state": "translated", "value": "채팅과 파일은 남습니다. 폴더를 다시 추가하면 돌아옵니다."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Chattar och filer finns kvar. Lägg till mappen igen för att få tillbaka den."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los chats y archivos se quedan. Añade la carpeta otra vez para recuperarlo."}}
+    } },
+    "Start a chat in this project": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "在此项目中开始对话"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このプロジェクトでチャットを始める"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Chat in diesem Projekt starten"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Начать чат в этом проекте"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Rozpocznij czat w tym projekcie"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Démarrer une discussion dans ce projet"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Iniciar um chat neste projeto"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 프로젝트에서 채팅 시작"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Starta en chatt i projektet"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Iniciar un chat en este proyecto"}}
+    } },
+    "{count} in background": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "后台 {count} 个"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "背景で {count} 件"}},
+      "de": {"stringUnit": {"state": "translated", "value": "{count} im Hintergrund"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "В фоне: {count}"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "W tle: {count}"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "{count} en fond"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "{count} em segundo plano"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "백그라운드 {count}개"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "{count} i bakgrunden"}},
+      "es": {"stringUnit": {"state": "translated", "value": "{count} en segundo plano"}}
     } }
   },
   "version": "1.0"
