@@ -183,6 +183,70 @@ import WebKit
     }
   }
 
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SIDEBAR_PICTURES"] != nil))
+  @MainActor func captureComputersWorkersAndUndo() async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_SIDEBAR_PICTURES"]))
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let projects = [Project(id: "invoices", name: "invoices", path: "/work/invoices"),
+      Project(id: "website", name: "website", path: "/work/website")]
+    for dark in [true, false] {
+      for width in [520.0, 900, 1203] {
+        var preferences = Preferences()
+        preferences.sidebarAgentsByState = true
+        preferences.mode = dark ? .dark : .light
+        let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: width, height: 760),
+          styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let app = Application(server: FixtureServer(), live: false, window: window)
+        let w = app.workspace
+        w.serverInfo = .init(name: "Studio", version: "2", environmentID: "studio")
+        w.connected = true
+        w.permissions = ["orchestration:operate"]
+        w.apply(preferences)
+        let workers = (1...16).map { index in
+          var chat = Self.chat("worker\(index)", "invoices", "Check invoice \(index)", .idle, Double(20 + index))
+          chat.parentID = "dates"
+          return chat
+        }
+        app.homeShell = ShellState(projects: projects, chats: [
+          Self.chat("total", "invoices", "Correct the invoice total", .needsYou, 12, ask: "git commit"),
+          Self.chat("dates", "invoices", "Add due dates to the PDF", .working, 3),
+          Self.chat("texts", "website", "Write the page about prices", .idle, 180),
+        ] + workers)
+        let peer = Computer(Destination(base: URL(string: "https://laptop.example")!, environmentID: "laptop", local: false), name: "Laptop")
+        peer.facts.connected = false
+        peer.receivedShell = true
+        peer.shell = ShellState(projects: [projects[1]],
+          chats: [Self.chat("mail", "website", "Shorten the reminder mail", .needsYou, 40, ask: "pnpm test mail")]).marked("laptop")
+        app.computers = [peer]
+        app.changeRecord("studio") { $0.name = "Studio" }
+        app.refreshComputerMarks()
+        app.mergeComputers()
+        w.tabs = Tabs()
+        w.open("texts")
+        func shot(_ part: String) async throws {
+          w.layoutSubtreeIfNeeded()
+          try await Task.sleep(for: .milliseconds(400))
+          w.layoutSubtreeIfNeeded()
+          let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2),
+            pixelsHigh: 1520, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+          rep.size = w.bounds.size
+          w.cacheDisplay(in: w.bounds, to: rep)
+          try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(dark ? "dark" : "light")-\(part)-\(Int(width)).png"))
+        }
+        try await shot("computers")
+        w.presentSidebarUndo("Done", operations: [{}])
+        try await shot("undo-open")
+        w.toggleSidebar()
+        try await shot("undo-closed")
+        window.close()
+      }
+    }
+  }
+
   @MainActor private static let answer = [
     LookFixture.user("u", "Where do the tax rates come from?"),
     ChatMessage(id: "a", role: .assistant, text: "The rates come from one table, `tax_rates`. Each country has one row for each year.",

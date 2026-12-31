@@ -101,6 +101,14 @@ private func servers(_ list: [(Int, String)]) throws -> [TerminalDiscoveredServe
     browser.picker.toggle(page)
     #expect(browser.picker.active)
     try await Task.sleep(for: .milliseconds(200))
+    if let folder = ProcessInfo.processInfo.environment["FOX_SIDEBAR_PICTURES"] {
+      _ = try await page.evaluateJavaScript("""
+        document.elementFromPoint(60, 40).dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 60, clientY: 40 })); true
+        """)
+      let image = try await page.takeSnapshot(configuration: nil)
+      let rep = try #require(image.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+      try #require(rep.representation(using: .png, properties: [:])).write(to: URL(filePath: folder).appending(path: "pick.png"))
+    }
     let send = """
       for (const name of ["mousedown", "mouseup"]) document.elementFromPoint(60, 40)
         .dispatchEvent(new MouseEvent(name, { bubbles: true, cancelable: true, clientX: 60, clientY: 40, button: 0 }));
