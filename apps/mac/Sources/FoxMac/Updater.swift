@@ -266,7 +266,9 @@
       return (asset, folder.appending(path: asset.name))
     }
 
-    func download(_ url: URL, asset: UpdateAsset, to output: URL) async throws {
+    func download(
+      _ url: URL, asset: UpdateAsset, to output: URL, progress: @Sendable (Int) -> Void = { _ in }
+    ) async throws {
       let redirects = redirects
       guard redirects.allows(url) else { throw UpdateError.download }
       let session = URLSession(
@@ -281,6 +283,7 @@
       defer { try? file.close() }
       var offset: Int64 = 0
       var digest = SHA512()
+      var percent = 0
       for attempt in 0..<3 {
         var request = URLRequest(url: url)
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
@@ -316,6 +319,11 @@
               digest.update(data: buffer)
               offset += Int64(buffer.count)
               buffer.removeAll(keepingCapacity: true)
+              let done = Int(offset * 100 / asset.size)
+              if done > percent {
+                percent = done
+                progress(done)
+              }
             }
           }
         } catch let error as UpdateError {
@@ -345,7 +353,8 @@
       available: @Sendable (URL) -> Int64 = {
         (try? $0.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity)
           .map(Int64.init) ?? 0
-      }
+      },
+      progress: @Sendable (Int) -> Void = { _ in }
     ) async throws -> Self {
       guard available(root) >= asset.size * 4 else { throw UpdateError.space }
       let directory = root.appending(
@@ -356,7 +365,7 @@
         attributes: [.posixPermissions: 0o700])
       do {
         let archive = directory.appending(path: "update.zip")
-        try await source.download(url, asset: asset, to: archive)
+        try await source.download(url, asset: asset, to: archive, progress: progress)
         // The system extractor's default secure paths reject traversal and paths through symlinks.
         try updateCommand(
           URL(filePath: "/usr/bin/tar"),
@@ -545,6 +554,13 @@
 
     private(set) var state: State = .idle { didSet { changed?() } }
     var changed: (() -> Void)?
+    var idle: (() -> Bool)?
+    var waitsFor: (() -> Int)?
+    private(set) var progress = 0 { didSet { if progress != oldValue { changed?() } } }
+    private(set) var checkedAt: Date?
+    private(set) var countdown: Int? { didSet { if countdown != oldValue { changed?() } } }
+    private(set) var wait = UpdateWait()
+    private var watch: Any?
     var install: ((UpdateStage, Bool) async throws -> Bool)?
     private let current: FoxVersion
     private let trust: UpdateTrust
@@ -616,15 +632,49 @@
 
     func start() {
       guard timer == nil else { return }
+      watch = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+        [weak self] event in
+        self?.used()
+        return event
+      }
       timer = Task { [weak self] in
         while !Task.isCancelled {
           if let self {
             if Date.now.timeIntervalSince(lastCheck) >= 3600 { check(manual: false) }
-            if !paused, case .ready = state { apply(force: false) }
+            tick()
           }
-          do { try await Task.sleep(for: .seconds(20)) } catch { return }
+          do { try await Task.sleep(for: .seconds(self?.countdown == nil ? 20 : 1)) } catch { return }
         }
       }
+    }
+
+    func tick(_ now: Date = .now) {
+      guard !paused, work == nil, case .ready = state else { countdown = nil; return }
+      switch wait.step(now, idle: idle?() ?? true) {
+      case .wait: countdown = nil
+      case .count(let left): countdown = left
+      case .restart:
+        countdown = nil
+        // A server that is still busy keeps Fox open. The next try needs new quiet time.
+        wait.used(now)
+        apply(force: false)
+      }
+    }
+
+    func used(_ now: Date = .now) {
+      wait.used(now)
+      countdown = nil
+    }
+
+    func postpone(_ now: Date = .now) {
+      wait.postpone(now)
+      countdown = nil
+      changed?()
+    }
+
+    /// Goes on where it failed: the download again when a version was found, else a new check.
+    func retry() {
+      if pending != nil, stage == nil { download() } else { check() }
     }
 
     func check(manual: Bool = true) {
@@ -638,6 +688,7 @@
           try Task.checkCancellation()
           work = nil
           pending = result
+          checkedAt = .now
           if let (asset, _) = result {
             state = .available(asset.version.text)
             if automatic
@@ -658,12 +709,14 @@
 
     func download() {
       guard work == nil, let (asset, url) = pending else { return }
+      progress = 0
       state = .downloading
       work = Task {
         do {
           let result = try await UpdateStage.prepare(
             source: source, asset: asset, url: url,
-            trust: trust, at: root)
+            trust: trust, at: root,
+            progress: { percent in Task { @MainActor [weak self] in self?.progress = percent } })
           if Task.isCancelled {
             try? FileManager.default.removeItem(at: result.directory)
             return

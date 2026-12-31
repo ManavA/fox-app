@@ -432,6 +432,24 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   #expect(await server.launches.last?.1 == "/sample/field-notes")
 }
 
+@Test(.timeLimit(.minutes(1))) @MainActor func closingATerminalTabEndsItsTerminalWithUndo() async throws {
+  let server = TerminalLaunchFixture()
+  let (workspace, _, _, _) = try terminalDockFixture(server: server)
+  let tab = workspace.tabs.insert(.pane(.terminal("field-notes", "shell")))
+  workspace.displayTab()
+  workspace.terminals = [
+    .init(threadId: "field-notes", terminalId: "shell", cwd: "/sample/field-notes", label: "Terminal 1", status: "running"),
+  ]
+  workspace.closeTab(endingTerminal: tab)
+  #expect(!workspace.tabs.ids.contains(tab))
+  workspace.finishTerminalClose(undo: true)
+  #expect(workspace.tabs.active == tab)
+  workspace.closeTab(endingTerminal: tab)
+  workspace.finishTerminalClose()
+  var requests = server.closeRequests.stream.makeAsyncIterator()
+  #expect(await requests.next() == Pane.terminal("field-notes", "shell").terminalRef)
+}
+
 @Test @MainActor func projectDraftCanOpenTheTerminalBeforeItsFirstMessage() async throws {
   let server = TerminalLaunchFixture()
   let (workspace, _, _, _) = try terminalDockFixture(server: server)

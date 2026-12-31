@@ -106,6 +106,7 @@ final class Welcome: Surface {
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
   var pendingPromptLink: URL?
+  private var pendingFolders = [URL]()
   var task: Task<Void, Never>?
   lazy var engine = Engine()
   var localHost: Engine.Host?
@@ -118,6 +119,8 @@ final class Welcome: Surface {
   private var updateWorker: Process?
   private var startingUpdate = false
   private var permissionRestart = false
+  private var quitsEverything = false
+  private var crashNote: CrashNote?
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
   private var waitingApp: Application?
@@ -164,6 +167,7 @@ final class Welcome: Surface {
   }
 
   func openFirstWindow() {
+    if Bundle.main.bundleURL.pathExtension == "app" { crashNote = CrashNote.begin() }
     openMain()
     welcome.local.run = { [weak self] in
       guard let self else { return }
@@ -228,6 +232,11 @@ final class Welcome: Surface {
       guard let self else { return false }
       return try await installUpdate(stage, force: force)
     }
+    updater?.idle = { [weak self] in
+      guard let self, let app else { return false }
+      return app.canRestartForUpdate && main.attachedSheet == nil
+    }
+    updater?.waitsFor = { [weak self] in self?.app?.quitWork.agents.count ?? 0 }
     updater?.start()
     engine.computerWindow = { [weak self] in self?.app?.main }
     engine.computerPermissions = { [weak self] in self?.app?.localSetup?.explainComputerPermissions() }
@@ -402,9 +411,22 @@ final class Welcome: Surface {
             controller.workspace.pendingDraftLink = pendingPromptLink
             pendingPromptLink = nil
             app = controller
+            controller.crashNote = crashNote
+            crashNote = nil
+            controller.mayStopHost = { [weak self] in self?.engine.mayStopHost == true }
+            controller.quitEverything = { [weak self] in
+              self?.quitsEverything = true
+              NSApp.terminate(nil)
+            }
             controller.backgroundServiceRunning = { [weak self] in self?.engine.backgroundRunning == true }
             controller.workspace.updater = updater
             controller.refreshUpdate()
+            controller.shellArrived = { [weak self] in
+              guard let self else { return }
+              let folders = pendingFolders
+              pendingFolders = []
+              openFolders(folders)
+            }
             controller.updateStarted = { UpdateSwap.markStarted(CommandLine.arguments) }
             welcome.starting = false
             if local {
@@ -610,33 +632,58 @@ final class Welcome: Surface {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if updatePipe != nil { return .terminateNow }
-    guard engine.mayStopHost else { return .terminateNow }
-    switch app?.workspace.p.quitAction ?? .ask {
+    let everything = quitsEverything
+    quitsEverything = false
+    switch QuitStep.next(app?.workspace.p.quitAction ?? .ask, mayStop: engine.mayStopHost, everything: everything,
+      work: app?.quitWork ?? QuitWork(known: false)) {
+    case .leave: return .terminateNow
     case .keep:
       engine.detach()
       return .terminateNow
     case .stop:
       stopForQuit(sender)
       return .terminateLater
-    case .ask:
-      break
+    case .ask, .confirmStop: break
     }
-    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()))
+    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()), work: app?.quitWork ?? QuitWork(known: false),
+      stopping: everything)
+    guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
+      NSApp.activate()
+      switch quitChoice(alert.runModal(), everything: everything) {
+      case .keep:
+        engine.detach()
+        return .terminateNow
+      case .stop:
+        stopForQuit(sender)
+        return .terminateLater
+      default: return .terminateCancel
+      }
+    }
     alert.beginSheetModal(for: main) { [weak self] answer in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
-      switch answer {
-      case .alertFirstButtonReturn:
+      switch quitChoice(answer, everything: everything) {
+      case .keep:
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
-      case .alertSecondButtonReturn:
-        stopForQuit(sender)
-      default:
-        permissionRestart = false
-        sender.reply(toApplicationShouldTerminate: false)
+      case .stop: stopForQuit(sender)
+      default: sender.reply(toApplicationShouldTerminate: false)
       }
     }
     return .terminateLater
   }
+
+  /// Nil when the person cancelled. The first answer is remembered; a single "Quit and Stop Everything" is not.
+  private func quitChoice(_ answer: NSApplication.ModalResponse, everything: Bool) -> QuitAction? {
+    let choice: QuitAction? = switch answer {
+    case .alertFirstButtonReturn: everything ? .stop : .keep
+    case .alertSecondButtonReturn: everything ? nil : .stop
+    default: nil
+    }
+    if let choice, !everything { app?.rememberQuit(choice) }
+    if choice == nil { permissionRestart = false }
+    return choice
+  }
+
   private func stopForQuit(_ sender: NSApplication) {
     Task {
       do {
@@ -651,11 +698,24 @@ final class Welcome: Surface {
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
+    openFolders(urls.filter { $0.isFileURL && $0.hasDirectoryPath })
     for url in urls where DraftLink.handles(url) {
       if let workspace = app?.workspace, workspace.hasShell { workspace.openDraftLink(url) }
       else if let workspace = app?.workspace { workspace.pendingDraftLink = url }
       else { pendingPromptLink = url }
     }
+  }
+
+  /// A folder dropped on the Dock icon. It waits until the window has its projects.
+  private func openFolders(_ folders: [URL]) {
+    guard !folders.isEmpty else { return }
+    guard let app, app.workspace.hasShell, app.workspace.connected else { pendingFolders += folders; return }
+    main.makeKeyAndOrderFront(nil)
+    guard app.destination?.local == true else {
+      app.workspace.report(NativeStrings.text("This window works on another computer. Add the folder there."))
+      return
+    }
+    for folder in folders { app.workspace.addFolder(folder) }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
@@ -665,6 +725,7 @@ final class Welcome: Surface {
   }
   func applicationWillTerminate(_ notification: Notification) {
     engine.detach()
+    CrashNote.end()
     app?.saveOpenWorkspaces()
     waitingApp?.save()
     task?.cancel()
