@@ -2,7 +2,7 @@
 
 Fox 2 beta requires an Apple silicon Mac with macOS 13 or later.
 
-1. Download [Fox-2.0.0-beta.5-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.5/Fox-2.0.0-beta.5-arm64.dmg).
+1. Download [Fox-2.0.0-beta.6-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.6/Fox-2.0.0-beta.6-arm64.dmg).
 2. Open the disk image, drag Fox to Applications and open it there.
 3. Set up an agent on the [Welcome page](./welcome-page.md). For computer control, choose **Grant** and follow the card in System Settings.
 
