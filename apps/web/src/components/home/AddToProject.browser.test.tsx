@@ -76,6 +76,13 @@ it("offers undo and removing the copy once the result is added", async () => {
   expect(calls.onRemoveCopy).toHaveBeenCalledOnce();
 });
 
+it("offers no undo once the copy is gone", async () => {
+  const { element } = view({ ...ready, state: "added", added, copyExists: false });
+  await using screen = await render(element);
+  await expect.element(screen.getByText("Added", { exact: true })).toBeVisible();
+  await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+});
+
 it("waits while the agent works and stays away without a copy", async () => {
   const { element } = view({ ...ready, state: "working" });
   await using screen = await render(element);

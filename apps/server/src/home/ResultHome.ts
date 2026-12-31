@@ -430,6 +430,12 @@ const make = Effect.gen(function* () {
     const row = yield* stored(store.operation(input.id));
     if (row === null || row.threadId !== input.threadId)
       return yield* fail("not-added", "This result is not in the folder.");
+    const { worktreePath: copy } = yield* openShell(input.threadId);
+    if (copy === null || !(yield* exists(copy)))
+      return yield* fail(
+        "no-copy",
+        "The copy was removed, so this is the only place with the result.",
+      );
     yield* withWorkspaceLeases([row.operation.root], takeBack(input.id));
     return yield* status(input.threadId);
   });

@@ -300,6 +300,9 @@ it.live("brings results of three chats home and takes one back", () =>
         copyExists: false,
       });
       expect(yield* fs.exists(one.copy)).toBe(false);
+      expect(
+        yield* Effect.flip(home.undo({ threadId: one.threadId, id: first.added!.id })),
+      ).toMatchObject({ code: "no-copy" });
 
       // The chat goes on: its copy comes back with the project's present files.
       const git = yield* GitVcsDriver.GitVcsDriver;

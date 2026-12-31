@@ -146,7 +146,7 @@ export function AddToProjectView({
             gt`${{ count: status.files }} files`
           )}
         </span>
-        {added && canAdd ? (
+        {added && status.copyExists && canAdd ? (
           <Button size="xs" variant="ghost" disabled={busy} onClick={() => onUndo(added.id)}>
             <T>Undo</T>
           </Button>
