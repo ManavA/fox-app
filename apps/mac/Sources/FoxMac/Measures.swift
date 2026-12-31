@@ -102,8 +102,6 @@ import AppKit
   static let tableBodyPadding: CGFloat = 6.7
   static let tableOuterPadding: CGFloat = 5.6
   static let tableCellPadding: CGFloat = 12
-  static let tableCopySpace: CGFloat = 28
-  static let tableNaturalWidth: CGFloat = 320
   static let tableWordWidth: CGFloat = 240
   nonisolated static let splitContentMinimum: CGFloat = 760
   static let messageBottomGap: CGFloat = 8

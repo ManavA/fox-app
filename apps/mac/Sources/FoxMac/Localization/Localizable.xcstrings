@@ -529,6 +529,78 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Kontrollera anslutningen till datorn och dina rättigheter. Projektinställningarna visar indexets status."}},
       "zh": {"stringUnit": {"state": "translated", "value": "请检查与此电脑的连接及您的权限。项目设置中会显示其索引状态。"}}
     } },
+    "Runs %@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Führt %@ aus"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ejecuta %@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Exécute %@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ を実行中"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 실행 중"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Uruchamia %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Executa %@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Выполняет %@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Kör %@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在运行 %@"}}
+    } },
+    "Reads %@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Liest %@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Lee %@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Lit %@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ を読み取り中"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 읽는 중"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Czyta %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Lê %@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Читает %@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Läser %@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在读取 %@"}}
+    } },
+    "Edits %@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Bearbeitet %@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Edita %@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Modifie %@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ を編集中"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@ 편집 중"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Edytuje %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Edita %@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Изменяет %@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Redigerar %@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在编辑 %@"}}
+    } },
+    "Thinks": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Denkt nach"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Piensa"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Réfléchit"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "考え中"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "생각 중"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Myśli"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pensa"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Думает"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tänker"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在思考"}}
+    } },
+    "Writes": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schreibt"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Escribe"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Écrit"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "書き込み中"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "작성 중"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pisze"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Escreve"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Пишет"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Skriver"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在撰写"}}
+    } },
+    "Show all %@ lines": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle %@ Zeilen zeigen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mostrar las %@ líneas"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Afficher les %@ lignes"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ 行すべてを表示"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@줄 모두 표시"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pokaż wszystkie wiersze (%@)"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mostrar todas as %@ linhas"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Показать все строки (%@)"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Visa alla %@ rader"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "显示全部 %@ 行"}}
+    } },
     "Race": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Rennen"}},
       "es": {"stringUnit": {"state": "translated", "value": "Carrera"}},

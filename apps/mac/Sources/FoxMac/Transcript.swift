@@ -147,19 +147,20 @@ final class Transcript: OverlayScroll {
   }
 
   private func rebuildForSettings() {
-    let follow = following
     let marks = readingMarks()
     resetRows()
-    if query.isEmpty { refresh(follow: follow, anchor: place(marks)) } else { indexMatches() }
+    if query.isEmpty { refresh(follow: false, anchor: place(marks)) } else { indexMatches() }
   }
 
-  private struct ReadingMark {
+  var carriedMarks = [ReadingMark]()
+
+  struct ReadingMark {
     let id: String
     let distance: CGFloat
     let visible: Bool
   }
 
-  private func readingMarks() -> [ReadingMark] {
+  func readingMarks() -> [ReadingMark] {
     let top = contentView.bounds.minY
     return (index(top)..<items.count).lazy.filter { self.heights[$0] > 0 }.prefix(400).map {
       let visible = offsets[$0] < top + contentSize.height
@@ -448,6 +449,7 @@ final class Transcript: OverlayScroll {
           let ended = stopped ?? completed ?? answer ?? Date()
           runs[first] = TranscriptRun(id: run, started: started, elapsed: max(0, ended.timeIntervalSince(started)),
             finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil, waiting: waiting,
+            activity: finished ? nil : activity(in: rows),
             steps: !expanded ? rows.count { items[$0].isTranscriptWork && !suppress(items[$0]) } : 0)
           changed.insert(first)
         }
@@ -531,6 +533,14 @@ final class Transcript: OverlayScroll {
       }
     }
     return firstHeightChange
+  }
+  private func activity(in rows: IndexSet) -> String? {
+    if let step = rows.last(where: { items[$0].isTranscriptWork && items[$0].activityInProgress }) {
+      return items[step].presentActivity
+    }
+    guard let last = rows.last(where: { items[$0].role != .user }) else { return NativeStrings.text("Thinks") }
+    return items[last].role == .assistant && items[last].streaming && !items[last].text.hasPrefix("<think>")
+      ? NativeStrings.text("Writes") : NativeStrings.text("Thinks")
   }
   private func mergeCommandApprovals(in rows: IndexSet) {
     var commands = [String: [Int]]()
@@ -885,9 +895,11 @@ final class Transcript: OverlayScroll {
     switch change {
     case .snapshot(let rows):
       if receivedInitialSnapshot, pending.isEmpty, rows == items { return }
-      let follow = items.isEmpty || following
-      let marks = follow ? [] : readingMarks()
-      if !receivedInitialSnapshot, openAtLastUserMessage, destinationMessage == nil {
+      let carried = items.isEmpty ? carriedMarks : []
+      if !rows.isEmpty { carriedMarks = [] }
+      let follow = carried.isEmpty && (items.isEmpty || following)
+      let marks = follow ? [] : carried.isEmpty ? readingMarks() : carried
+      if !receivedInitialSnapshot, carried.isEmpty, openAtLastUserMessage, destinationMessage == nil {
         destinationMessage = rows.last { $0.role == .user && $0.state != .queued }?.id
         openingAnchor = destinationMessage
       }
@@ -1243,7 +1255,7 @@ final class Transcript: OverlayScroll {
           if open && (item.isCommand == true || item.role == .diff), outputStates[id] == nil {
             let state = TranscriptOutputState()
             let command = item.activityTitle.subject ?? ""
-            state.allLines = chatDetail == .everything
+            state.allLines = chatDetail == .everything && item.role == .diff
             state.showCommand = command.count > 90 || command.contains(where: \.isNewline)
             outputStates[id] = state
           }

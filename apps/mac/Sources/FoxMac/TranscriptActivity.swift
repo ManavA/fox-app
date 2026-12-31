@@ -10,6 +10,7 @@ struct TranscriptRun {
   let ended: Date
   var stopped = false
   var waiting = false
+  var activity: String?
   var steps = 0
 
   var title: String {
@@ -17,6 +18,7 @@ struct TranscriptRun {
     let seconds = Int(finished ? elapsed : max(elapsed, Date().timeIntervalSince(started)))
     let time = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
     return (stopped ? "You stopped after " : finished ? "Worked for " : "Working for ") + time
+      + (finished ? "" : activity.map { " · " + $0 } ?? "")
       + (steps > 0 ? ", \(steps) step\(steps == 1 ? "" : "s")" : "")
   }
 }
@@ -40,6 +42,23 @@ extension ChatMessage {
     case .cancel: "Canceled"
     }
     return (Self.shellCommand(input), state)
+  }
+
+  @MainActor var presentActivity: String {
+    let title = activityTitle
+    let subject = title.subject.map { String($0.prefix { !$0.isNewline }) } ?? ""
+    switch detail {
+    case .diff(let path, _):
+      return NativeStrings.text("Edits %@", (path as NSString).lastPathComponent)
+    case .tool where isCommand == true && !subject.isEmpty: return NativeStrings.text("Runs %@", subject)
+    case .thinking: return NativeStrings.text("Thinks")
+    default:
+      if activityVerb == "Read", !subject.isEmpty {
+        return NativeStrings.text("Reads %@", (subject as NSString).lastPathComponent)
+      }
+      if text.hasPrefix("<think>") { return NativeStrings.text("Thinks") }
+      return subject.isEmpty ? title.verb : title.verb + " " + subject
+    }
   }
 
   var workFailed: Bool {

@@ -21,6 +21,7 @@ import AppKit
 
 extension MessageRow {
   static let outputInset: CGFloat = 16
+  static let shownOutput = 16
   private static let longestOutput: CGFloat = 2400
 
   func outputCard(
@@ -44,9 +45,9 @@ extension MessageRow {
       y += height + 10
     }
     let lines = output.components(separatedBy: "\n")
-    let clipped = !state.raw && !state.allLines && lines.count > 22
-    let gap = "\u{2026} \(lines.count - 20) more lines"
-    let shown = clipped ? (lines.prefix(10) + [gap] + lines.suffix(10)).joined(separator: "\n") : output
+    let clipped = !state.raw && !state.allLines && lines.count > Self.shownOutput
+    let gap = "\u{2026} "
+    let shown = clipped ? (lines.prefix(Self.shownOutput / 2) + [gap] + lines.suffix(Self.shownOutput / 2 - 1)).joined(separator: "\n") : output
     let scroll = OverlayScroll.forText()
     let text = scroll.documentView as! NSTextView
     text.isEditable = false
@@ -60,7 +61,7 @@ extension MessageRow {
       : s.terminalOutput(shown, on: surface)
     text.textStorage?.setAttributedString(decorate(value, in: text, style: s))
     if clipped, let storage = text.textStorage {
-      let range = (storage.string as NSString).range(of: gap)
+      let range = (storage.string as NSString).range(of: "\n" + gap + "\n")
       if range.location != NSNotFound {
         storage.addAttributes([.foregroundColor: s.muted, .font: s.font(-2, mono: s.terminal)], range: range)
       }
@@ -75,7 +76,7 @@ extension MessageRow {
     scroll.drawsBackground = false
     y += height
     if clipped {
-      let more = SoftButton(NativeStrings.text("Show %@ more lines", String(lines.count - 20)), .plain, style: s, height: 24) {
+      let more = SoftButton(NativeStrings.text("Show all %@ lines", String(lines.count)), .plain, style: s, height: 24) {
         state.allLines = true
         resize()
       }

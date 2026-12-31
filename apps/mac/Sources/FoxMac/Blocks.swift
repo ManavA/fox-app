@@ -98,7 +98,7 @@ extension MessageRow {
         segment.text = value
         let table: Bool
         if case .table = part { table = true } else { table = false }
-        let room = width - Measures.tableCopySpace
+        let room = width
         let measure = table ? max(s.tableMinimumWidth(value), min(room, s.tableWidth(value))) : min(width, s.readingMeasure)
         let prose = TranscriptText()
         prose.chipRadius = s.corner(Measures.highlightRadius)
@@ -126,7 +126,8 @@ extension MessageRow {
           }
           copy.contentTintColor = s.muted
           copy.setInteraction(hover: s.hover, pressed: s.pressed)
-          stack.put(copy, min(room, measure) + 4, y - height + 8, 24, 24)
+          copy.paint(s.canvas, s.corner(6))
+          stack.put(copy, min(room - 24, measure + 4), y - height + 8, 24, 24)
           resting.append(copy)
         }
       case .picture(let alt, let path):
@@ -181,8 +182,6 @@ extension MessageRow {
           control.setInteraction(hover: s.hover, pressed: s.pressed)
           control.setChromeFocus(s.accent)
         }
-        let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
-        let height = min(380, ceil(CGFloat(lines) * lineHeight + 2 * text.textContainerInset.height))
         let tools = Surface()
         tools.paint(s.codeBackground, s.corner(Measures.rowRadius))
         let name = s.label(language, -3, s.codeMuted)
@@ -205,6 +204,17 @@ extension MessageRow {
         }
         toolsWidth -= Measures.codeControlGap
         let contentInset = Measures.codePadding - (text.textContainer?.lineFragmentPadding ?? 0)
+        let wrapKey = item.id + ":" + String(index)
+        let wrapState = codeWrapState
+        let wraps = wrapState?.overrides[wrapKey] ?? s.wordWrap
+        var height: CGFloat = 0
+        if let container = text.textContainer, let manager = text.layoutManager {
+          container.widthTracksTextView = false
+          container.containerSize = NSSize(width: wraps ? max(1, width - 2 * contentInset - 2 * text.textContainerInset.width)
+            : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+          manager.ensureLayout(for: container)
+          height = min(380, ceil(manager.usedRect(for: container).height + 2 * text.textContainerInset.height))
+        }
         card.put(scroll, contentInset, Measures.codeEdge - text.textContainerInset.height, width - 2 * contentInset, height)
         card.put(tools, width - toolsWidth - 8, 8, toolsWidth, control)
         func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
@@ -244,14 +254,13 @@ extension MessageRow {
           }
         }
         wrap.setAccessibilityRole(.checkBox)
-        let wrapKey = item.id + ":" + String(index)
-        let wrapState = codeWrapState
-        update(wrapState?.overrides[wrapKey] ?? s.wordWrap, text: text, scroll: scroll, button: wrap)
-        wrap.run = { [weak text, weak scroll, weak wrap] in
+        update(wraps, text: text, scroll: scroll, button: wrap)
+        wrap.run = { [weak text, weak scroll, weak wrap, resizeOutput] in
           guard let text, let scroll, let wrap else { return }
           let wrapped = text.isHorizontallyResizable
           wrapState?.overrides[wrapKey] = wrapped
           update(wrapped, text: text, scroll: scroll, button: wrap)
+          resizeOutput?()
         }
         Quiet.attach(card) { [tools] }
         var h = height + 2 * (Measures.codeEdge - text.textContainerInset.height)

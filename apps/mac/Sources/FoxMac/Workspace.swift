@@ -1196,6 +1196,10 @@ final class Workspace: Surface {
       }
     #endif
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }
+      chat.draft.reading = chat.transcript.readingMarks()
+    }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
       panes[key] = nil
@@ -1546,6 +1550,8 @@ final class Workspace: Surface {
   func conversation(_ id: String) -> Conversation {
     let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server(for: id), live: live)
+    view.transcript.carriedMarks = draft.reading
+    draft.reading = []
     bindConversation(view)
     if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
     else { recallChat(view) }

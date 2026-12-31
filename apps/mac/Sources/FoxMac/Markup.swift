@@ -246,7 +246,6 @@ extension Style {
     let natural = columnWidths(rows, count: separators.count)
     let fitted = fittedWidths(natural, rows: rows, width: width)
     let widths = fitted ?? natural
-    let narrow = fitted != nil || natural.reduce(0, +) <= Measures.tableNaturalWidth
     for (row, cells) in rows.enumerated() {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
@@ -257,9 +256,9 @@ extension Style {
           type: .absoluteValueType, for: .padding, edge: .minX)
         block.setWidth(column == cells.count - 1 ? Measures.tableOuterPadding : Measures.tableCellPadding,
           type: .absoluteValueType, for: .padding, edge: .maxX)
-        block.setWidth(rule, type: .absoluteValueType, for: .border, edge: .maxY)
-        if narrow { block.setContentWidth(widths[column], type: .absoluteValueType) }
-        block.setBorderColor(windowLine, for: .maxY)
+        block.setWidth(row == rows.count - 1 ? 0 : rule, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setContentWidth(widths[column], type: .absoluteValueType)
+        block.setBorderColor(softLine, for: .maxY)
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
         paragraph.alignment = alignments[column]
@@ -674,6 +673,7 @@ final class ActivityRow: ActionButton {
   func updateRunTitle(_ title: String, width: CGFloat) {
     guard let font = verb.font else { return }
     verb.stringValue = title
+    verb.lineBreakMode = .byTruncatingMiddle
     let textWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
     verb.frame.size.width = min(max(0, width - chevron.frame.width - 4), textWidth + 4)
     chevron.frame.origin.x = min(width - chevron.frame.width, verb.frame.minX + 2 + textWidth + Measures.symbolTextGap)

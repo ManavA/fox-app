@@ -26,6 +26,7 @@ import UniformTypeIdentifiers
   var queueEdit: QueuedPromptEdit?
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
+  var reading = [Transcript.ReadingMark]()
   init(_ p: Preferences) {
 
   }

@@ -63,6 +63,32 @@ import Testing
           }
           chat.transcript.setChatDetail(.brief)
         }
+        if wants("points") {
+          let why = "The invoice total now adds the tax after the discount and rounds only once at the end of the sum."
+          let answer = "| File | What changed |\n| --- | --- |\n| invoice.js | \(why) |\n| tax.js | Rounds once. |\n\n"
+            + "```\n\u{2714} total_ms 4\n\u{2714} sum 5 \u{2705}\n\u{2139} tests 2\n\u{2139} duration_ms 41.25\n```"
+          var first = LookFixture.user("p1", "Fix the invoice sum.", at: 0, run: "p-run")
+          first.attachments = []
+          let output = (1...120).map { "case \($0) passed" }.joined(separator: "\n")
+          let command = LookFixture.command("p2", "node --test invoice.test.js", at: 4, run: "p-run", output: output)
+          var reply = ChatMessage(id: "p3", role: .assistant, text: answer, createdAt: LookFixture.start.addingTimeInterval(9), runID: "p-run")
+          reply.runState = "completed"
+          reply.runCompletedAt = reply.createdAt
+          var next = LookFixture.command("p5", "node --test invoice.test.js", at: 62, run: "p-now")
+          next.state = .running
+          next.detail = .tool(input: "node --test invoice.test.js", output: nil, exitCode: nil)
+          next.runState = "running"
+          for level in [ChatDetail.brief, .everything] {
+            chat.acceptChatUpdate(.snapshot([first, command, reply,
+              LookFixture.user("p4", "Run the tests again.", at: 60, run: "p-now"), next]))
+            chat.transcript.setChatDetail(level)
+            chat.transcript.scrollToEnd()
+            try shot("points-" + level.rawValue)
+            chat.transcript.scrollToStart()
+            try shot("points-" + level.rawValue + "-start")
+          }
+          chat.transcript.setChatDetail(.brief)
+        }
         if wants("race") {
           for stage in ["running", "finished", "kept", "undone", "failed"] {
             chat.acceptChatUpdate(.snapshot([

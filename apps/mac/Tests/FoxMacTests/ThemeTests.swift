@@ -505,7 +505,8 @@ extension NativeThemeTests {
       #expect(block.width(for: .border, edge: .minX) == 0)
       #expect(block.width(for: .border, edge: .maxX) == 0)
       #expect(block.width(for: .border, edge: .minY) == 0)
-      #expect(block.width(for: .border, edge: .maxY) == 1 / scale)
+      let last = (block as? NSTextTableBlock)?.startingRow == 1
+      #expect(block.width(for: .border, edge: .maxY) == (last ? 0 : 1 / scale))
     }
     let firstCell = (value.string as NSString).range(of: "Call")
     let paragraph = try #require(

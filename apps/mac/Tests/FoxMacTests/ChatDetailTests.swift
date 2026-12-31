@@ -61,14 +61,14 @@ import Testing
     #expect(words(view).contains { $0.contains("check 3") })
   }
 
-  @Test func everyStepOpensStepsAndFullOutputOpensAll() {
+  @Test func everyStepOpensStepsAndFullOutputOpensThoughts() {
     let every = transcript(turn(0, steps: 1), .normal)
     #expect(words(every).contains { $0.contains("line 0") && $0.contains("line 39") && !$0.contains("line 20\n") })
-    #expect(words(every).contains { $0.contains("more lines") })
+    #expect(lookViews(every).contains { ($0 as? NSButton)?.title == "Show all 40 lines" })
     every.scrollToStart()
     #expect(!words(every).contains { $0.contains("rounded once") })
     let full = transcript(turn(0, steps: 1), .everything)
-    #expect(words(full).contains { $0.contains("line 20\nline 21") })
+    #expect(words(full).contains { $0.contains("line 0") && $0.contains("line 39") && !$0.contains("line 20\n") })
     full.scrollToStart()
     #expect(words(full).contains { $0.contains("rounded once") })
   }
@@ -78,7 +78,7 @@ import Testing
     view.setDetail(.brief, terminal: true)
     #expect(!words(view).contains { $0.contains("check 0") })
     view.setDetail(.everything, terminal: true)
-    #expect(words(view).contains { $0.contains("line 20\nline 21") })
+    #expect(words(view).contains { $0.contains("line 0") && $0.contains("line 39") })
   }
 
   @Test func theLineThatIsReadStaysWhereItIs() throws {
