@@ -2,10 +2,10 @@ import AppKit
 import FoxKit
 
 enum ChangesScope: String, CaseIterable {
-  case turn = "This Turn"
+  case turn = "Latest turn"
   case chat = "Whole Chat"
-  case branch = "Branch Against Base"
-  case commit = "One Commit"
+  case branch = "Branch"
+  case commit = "Commit"
   case staged = "Staged"
   case unstaged = "Unstaged"
   case uncommitted = "Uncommitted"
@@ -44,94 +44,180 @@ enum SplitDiff {
 extension Inspector {
   func setScope(_ scope: ChangesScope) {
     guard showingChanges else { return }
-    previewTask?.cancel()
-    forceLoadScope?.cancel()
     changesScope = scope
-    selectedPath = nil
-    patchText = ""
-    inlineDiff.files.removeAll()
-    inlineDiff.patches.removeAll()
-    show("")
+    if scope == .branch || scope == .uncommitted {
+      workspace?.tabs.changesDiffOptions.defaultScope = scope.rawValue
+      selectedCommit = nil
+      selectedCommitTitle = nil
+    }
+    saveChangesSelection()
     #if !FOX_STORE
       showStaged = scope == .staged
-      clearPatchControls()
     #endif
-    if scope.readsWorkingTree {
-      if busy {
-        let task = loadTask
-        forceLoadScope = Task { [weak self] in
-          await task?.value
-          guard !Task.isCancelled, let self else { return }
-          reload()
-        }
-      } else { reload() }
+    if busy {
+      forceLoadScope?.cancel()
+      let task = loadTask
+      forceLoadScope = Task { [weak self] in
+        await task?.value
+        guard !Task.isCancelled else { return }
+        self?.reload()
+      }
     } else {
-      loadReviewScope()
+      reload()
     }
   }
 
   func loadReviewScope() {
-    guard let remote = remote as? RemoteServer else {
-      status.stringValue = "This comparison requires a connected server."
+    guard let remote = remote as? any ChangesReader else { return }
+    previewTask?.cancel()
+    reset()
+    if workspace?.connected == false {
+      status.stringValue = "This connection cannot read local diffs."
+      return
+    }
+    if workspace?.live == true, workspace?.allowsWorkspaceOperation("filesystem:read") == false,
+      changesScope != .turn, changesScope != .chat
+    {
+      status.stringValue = "This connection cannot read local diffs."
       return
     }
     let scope = changesScope
-    doc.subviews = []
-    controls.arrangedSubviews.forEach { $0.removeFromSuperview() }
-    status.stringValue = "Loading changes…"
-    needsLayout = true
-    previewTask = Task { [weak self, chat, baseRef, selectedCommit] in
+    let restoreKey = [scope.rawValue, baseRef, selectedCommit, selectedTurn.map(String.init),
+      turnRepository, reviewRepository].map { $0 ?? "" }.joined(separator: "\n")
+    collapsedByScope[collapseKey] = inlineDiff.collapsed
+    inlineDiff.collapsed = collapsedByScope[restoreKey] ?? []
+    collapseKey = restoreKey
+    let whitespace = workspace?.tabs.changesDiffOptions.hideWhitespace ?? false
+    let token = revision
+    status.stringValue = switch scope {
+    case .commit: "Loading commit..."
+    case .turn, .chat: "Loading checkpoint diff..."
+    case .uncommitted: "Loading uncommitted changes..."
+    default: "Loading changes..."
+    }
+    previewTask = Task { [weak self, chat, baseRef, selectedCommit, selectedTurn] in
+      guard let self else { return }
+      defer { needsLayout = true }
       do {
-        let patch: String
-        var commits: [ReviewCommit]?
-        if scope == .chat || scope == .turn {
-          patch = try await remote.reviewChatPatch(chat: chat, wholeChat: scope == .chat)
-        } else {
-          guard let cwd = await remote.directory(chat) else { throw FoxClientError.disconnected }
-          if let checkout = try? await remote.checkout(cwd), let self, !Task.isCancelled {
-            self.cwd = cwd
-            render(checkout)
-          }
-          if scope == .commit, selectedCommit == nil {
-            commits = try await remote.reviewCommits(cwd: cwd, base: baseRef)
-            patch = ""
-          } else {
-            patch = try await remote.reviewPatch(cwd: cwd, base: baseRef, commit: selectedCommit)
-          }
+        guard let directory = await remote.directory(chat) else { throw FoxClientError.disconnected }
+        let original = try await remote.checkout(directory)
+        let gitScope = scope != .turn && scope != .chat
+        let repositories = gitScope ? await changesRepositories(directory) : []
+        let saved = repositories.first { $0.path == reviewRepository }
+        let alternative = saved ?? (original.isRepo ? nil : repositories.first)
+        let root = alternative?.cwd ?? directory
+        let checkout = root == directory ? original : try await remote.checkout(root)
+        guard revision == token, !Task.isCancelled else { return }
+        if gitScope {
+          gitRepositories = repositories
+          reviewRepository = alternative?.path
         }
-        guard let self, !Task.isCancelled else { return }
-        status.stringValue = patch.isEmpty ? "No changes in this scope" : scope.rawValue
-        if let commits, !commits.isEmpty {
+        cwd = root
+        #if !FOX_STORE
+          await refreshIndex(checkout)
+          guard revision == token, !Task.isCancelled else { return }
+        #endif
+        render(checkout, populateFiles: false)
+        guard checkout.isRepo || scope == .turn || scope == .chat else {
+          status.stringValue = "No repository in this folder"
+          return
+        }
+        var patch = ""
+        if scope == .turn || scope == .chat {
+          let checkpoints = try await remote.reviewCheckpoints(chat: chat)
+          guard revision == token, !Task.isCancelled else { return }
+          reviewTurns = checkpoints
+          guard let turn = checkpoints.first(where: { $0.appRunOrdinal == selectedTurn })?.appRunOrdinal ?? checkpoints.first?.appRunOrdinal else {
+            status.stringValue = "No completed turns yet."
+            return
+          }
+          let result = try await remote.reviewTurnPatch(chat: chat, turn: turn,
+            wholeChat: scope == .chat, ignoreWhitespace: whitespace)
+          guard revision == token, !Task.isCancelled else { return }
+          turnPatch = result
+          displayTurnRepositories()
+          return
+        } else if scope == .commit, selectedCommit == nil {
           status.stringValue = "Choose a commit"
-          for commit in commits {
-            let row = Surface()
-            let hidden = NSButton()
-            hidden.isHidden = true
-            let button = s.button(commit.subject) { [weak self] in
-              self?.selectedCommit = commit.sha
-              self?.loadReviewScope()
-            }
-            button.alignment = .left
-            row.subviews = [hidden, button, s.label(String(commit.sha.prefix(8)), -4, s.muted)]
-            doc.addSubview(row)
-          }
+          return
         } else {
-          show(patch)
-          inlineDiff.setPatch(patch)
-          if scope == .commit, let commit = selectedCommit {
-            let button = s.button("Choose Another Commit") { [weak self] in
-              self?.selectedCommit = nil
-              self?.loadReviewScope()
-            }
-            controls.addArrangedSubview(button)
-            status.stringValue = String(commit.prefix(8))
+          let source = try await remote.reviewPatch(cwd: root, base: baseRef, commit: selectedCommit,
+            workingTree: scope == .uncommitted, ignoreWhitespace: whitespace)
+          guard revision == token, !Task.isCancelled else { return }
+          reviewSource = source
+          patch = source?.diff ?? ""
+          if source?.truncated == true {
+            diffNotice.stringValue = "This preview exceeds the size limit. Changes shown are incomplete."
           }
         }
-        needsLayout = true
+        displayReviewPatch(patch)
+        if let files = reviewSource?.files, !files.isEmpty {
+          reviewFiles = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+          inlineDiff.files = files.map { .init(path: $0.path, added: $0.additions, removed: $0.deletions) }
+          inlineDiff.rawPatch = ""
+          inlineDiff.load = { [weak self] in self?.loadInlinePatch($0) }
+        }
+        updateChangesStats()
       } catch {
-        guard !Task.isCancelled else { return }
-        self?.status.stringValue = error.localizedDescription
+        guard revision == token, !Task.isCancelled else { return }
+        status.stringValue = error.localizedDescription
+        status.toolTip = status.stringValue
       }
+    }
+  }
+
+  func displayReviewPatch(_ patch: String) {
+    inlineDiff.setPatch(patch)
+    inlineDiff.rawPatch = inlineDiff.files.isEmpty ? patch : ""
+    status.stringValue = patch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      ? "No net changes in this selection." : "No patch available for this selection."
+    needsLayout = true
+  }
+
+  func displayTurnRepositories() {
+    guard let turnPatch else { return }
+    let repositories = turnPatch.repositories ?? []
+    branchStats = (0, 0)
+    if turnRepository == "" {
+      displayReviewPatch(turnPatch.diff)
+    } else if let repository = repositories.first(where: { $0.repositoryPath == turnRepository }) {
+      displayReviewPatch(repository.diff)
+    } else {
+      inlineDiff.setPatch(turnPatch.diff)
+      for repository in repositories {
+        let section = ChangesInlineDiff(s)
+        section.setPatch(repository.diff)
+        for file in section.files {
+          let path = repository.name + "/" + file.path
+          inlineDiff.files.append(.init(path: path, added: file.added, removed: file.removed))
+          inlineDiff.patches[path] = section.patches[file.path]
+        }
+      }
+      inlineDiff.rawPatch = inlineDiff.files.isEmpty ? turnPatch.diff : ""
+      status.stringValue = "No net changes in this selection."
+    }
+    updateChangesStats()
+    needsLayout = true
+  }
+
+  func saveChangesSelection() {
+    guard let workspace else { return }
+    var options = workspace.tabs.changesDiffOptions
+    var scopes = options.scopes ?? [:]
+    var selections = options.selections ?? [:]
+    scopes[chat] = changesScope.rawValue
+    selections[chat] = .init(turn: selectedTurn, commit: selectedCommit,
+      commitTitle: selectedCommitTitle, gitRepository: reviewRepository, turnRepository: turnRepository)
+    options.scopes = scopes
+    options.selections = selections
+    workspace.tabs.changesDiffOptions = options
+    workspace.changed?()
+  }
+
+  private func updateChangesStats() {
+    branchStats = inlineDiff.files.reduce(into: (added: 0, removed: 0)) {
+      $0.added += $1.added
+      $0.removed += $1.removed
     }
   }
 }

@@ -169,9 +169,12 @@ public struct TerminalMessageContext: Codable, Sendable {
     let version: Int
     let kind, contextId: String
     package let label: String
-    let terminalId, terminalLabel: String
-    let lineStart, lineEnd: Int
+    let terminalId, terminalLabel: String?
+    let lineStart, lineEnd: Int?
     package let text: String
+    package let sectionId, sectionTitle, filePath, rangeLabel: String?
+    let startIndex, endIndex: Int?
+    let diff, fenceLanguage: String?
 
     package init(terminalID: String, title: String, lines: ClosedRange<Int>, text: String) {
       version = 1
@@ -179,13 +182,46 @@ public struct TerminalMessageContext: Codable, Sendable {
       contextId = "terminal_" + UUID().uuidString.lowercased()
       let cleaned = title.components(separatedBy: CharacterSet(charactersIn: "[]\\")
         .union(.whitespacesAndNewlines)).filter { !$0.isEmpty }.joined(separator: " ")
-      terminalLabel = cleaned.isEmpty ? "Terminal" : Self.limit(cleaned, to: 160)
+      let title = cleaned.isEmpty ? "Terminal" : Self.limit(cleaned, to: 160)
+      terminalLabel = title
       terminalId = terminalID
       lineStart = lines.lowerBound
       lineEnd = lines.upperBound
-      label = terminalLabel + (lineStart == lineEnd ? " line \(lineStart)" : " lines \(lineStart)-\(lineEnd)")
+      let start = lines.lowerBound, end = lines.upperBound
+      label = title + (start == end ? " line \(start)" : " lines \(start)-\(end)")
+      sectionId = nil
+      sectionTitle = nil
+      filePath = nil
+      rangeLabel = nil
+      startIndex = nil
+      endIndex = nil
+      diff = nil
+      fenceLanguage = nil
       self.text = Self.limit(text.replacingOccurrences(of: "\r\n", with: "\n")
         .trimmingCharacters(in: .newlines), to: 64_000)
+    }
+
+    package init(reviewSection: String, title: String, path: String, indices: ClosedRange<Int>,
+      rangeLabel: String, label: String, text: String, diff: String)
+    {
+      version = 1
+      kind = "review-comment"
+      contextId = "review-comment_" + UUID().uuidString.lowercased()
+      self.label = Self.limit(label.components(separatedBy: CharacterSet(charactersIn: "[]\\")
+        .union(.newlines)).joined(separator: " "), to: 200)
+      terminalId = nil
+      terminalLabel = nil
+      lineStart = nil
+      lineEnd = nil
+      sectionId = Self.limit(reviewSection, to: 4096)
+      sectionTitle = Self.limit(title, to: 2048)
+      filePath = Self.limit(path, to: 2048)
+      self.rangeLabel = Self.limit(rangeLabel, to: 2048)
+      startIndex = indices.lowerBound
+      endIndex = indices.upperBound
+      self.text = Self.limit(text, to: 16_000)
+      self.diff = Self.limit(diff, to: 32_000)
+      fenceLanguage = "diff"
     }
 
     private static func limit(_ value: String, to count: Int) -> String {
@@ -193,7 +229,7 @@ public struct TerminalMessageContext: Codable, Sendable {
       return String(decoding: value.utf16.prefix(count), as: UTF16.self)
     }
 
-    var reference: String { "[\(label)](t3-context://v1/terminal/\(contextId))" }
+    var reference: String { "[\(label)](t3-context://v1/\(kind)/\(contextId))" }
   }
 
   let version: Int

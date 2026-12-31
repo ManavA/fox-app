@@ -40,7 +40,7 @@
       previewTask = Task { [weak self] in
         guard let self else { return }
         let patch = try? await Task.detached { try index.patch(path, staged: showing) }.value
-        guard revision == token, !Task.isCancelled else { return }
+        guard patchRevision == token, !Task.isCancelled else { return }
         if let patch, !patch.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
           localPatch = patch
           show(patch.header + patch.hunks.joined())
@@ -50,7 +50,7 @@
           show("No unstaged patch for " + path)
         } else {
           let fallback = try? await remote.patch(cwd, path: path)
-          guard revision == token, !Task.isCancelled else { return }
+          guard patchRevision == token, !Task.isCancelled else { return }
           show(fallback?.isEmpty == false ? fallback! : "No preview for " + path)
         }
         addPatchControls(index, path: path)
@@ -191,6 +191,10 @@
     }
 
     func refreshChanges(_ root: String) async {
+      if showingChanges, remote is any ChangesReader, changesScope != .staged, changesScope != .unstaged {
+        loadReviewScope()
+        return
+      }
       do {
         let checkout = try await remote.checkout(root)
         await refreshIndex(checkout)
