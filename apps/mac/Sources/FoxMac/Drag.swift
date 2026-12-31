@@ -703,6 +703,7 @@ extension Application: NSWindowDelegate {
   func windowDidResize(_ notification: Notification) { parent?.scheduleSave() }
   func windowDidBecomeKey(_ notification: Notification) {
     installMenus()
+    workspace.readFrontChat()
     root.attention.refresh()
   }
   func windowDidResignKey(_ notification: Notification) {

@@ -81,6 +81,7 @@ extension Workspace {
   func markUnread(_ id: String) {
     guard !id.isEmpty, shell.chats.contains(where: { $0.id == id }) else { return }
     unreadSubmitted.remove(id)
+    readResults[id] = shell.chats.first { $0.id == id }?.resultAt
     dispatch(.markRead(id, false))
   }
 

@@ -100,6 +100,7 @@ extension Conversation {
     menu.chatAction("Stash prompt", enabled: canStashPrompt) { [weak self] in self?.stashPrompt() }
     menu.chatAction("Show stash", enabled: workspace != nil) { [weak self] in self?.showStash() }
     #if !FOX_STORE
+      if microphone.isHidden { menu.chatAction(NativeStrings.text("Dictate"), enabled: microphone.isEnabled) { [weak self] in self?.toggleDictation() } }
       if workspace?.owner?.root.localSetup != nil, ComputerID.computer(id) == nil {
         menu.chatAction("Super agent mode…") { [weak self] in self?.toggleComposerSuperAgent() }
       }
