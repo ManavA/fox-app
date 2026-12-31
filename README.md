@@ -20,7 +20,7 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 ## Contents
 
-- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes)
+- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes) · [Native Mac app](#native-mac-app)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
 - **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-5) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
@@ -170,6 +170,39 @@ Split a tab into up to four panes. Drag a pane to move it or drop it in the midd
 
 _Split the terminal, drag Git above the tests and expand the log. Sped up._
 
+### Native Mac app
+
+Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 5 stays the full app and [the download](#install-beta-5).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
+  <img alt="A chat about an invoice total in Fox-App. The agent changed two files, ran the tests and asks to run a git commit." src="./docs/images/mac-window-light-1920.webp">
+</picture>
+
+_An invoice chat in Fox-App, with sample data._
+
+What works today:
+
+- **Connect with a link.** In Fox on the other computer, open **Settings → Sharing & access** and create a pairing link. Paste it into Fox-App.
+- **Your computers in one window.** One list shows the chats of all connected computers, and **Needs you** collects their questions and requests. When a computer goes offline, you can still read the chats you had open.
+- **Chats and terminals together.** Put a chat beside a terminal or a chat from another computer. Drag a tab or a chat from the list to the side of a pane to split it.
+- **Clear requests.** A request shows the exact command in colour and the folder it runs in. Choose **Decline** or **Approve**, or write a message to send the agent another way.
+- **Looks.** Go from the standard look to a full terminal look with a fixed-width font and prompt signs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-computers-dark-1440.webp">
+  <img alt="The chat list in Fox-App. Two of the chats carry a small mark with the letter L, because they run on the computer Laptop." src="./docs/images/mac-computers-light-1440.webp">
+</picture>
+
+_Chats of two computers. The mark L stands for Laptop._
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-request-dark-1440.webp">
+  <img alt="A card says that Codex wants to run a command. It shows the git commit command in colour, the folder invoices, and the buttons Decline and Approve." src="./docs/images/mac-request-light-1440.webp">
+</picture>
+
+_A request to run a command._
+
 ### Computer control
 
 On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. Set the chat to **Full access**. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
@@ -237,7 +270,7 @@ Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-ne
 
 _A chat and its test results fit a 400-pixel mobile browser._
 
-Fox-App, the native companion for Mac, iPhone and iPad, connects to a running Fox server. It is waiting for Apple’s review.
+A companion app for iPhone and iPad is in testing. On the Mac, see [Fox-App](#native-mac-app).
 
 ### Looks
 

@@ -157,7 +157,8 @@ Use `fox-app --version`. For beta 5, see the [release notes](./docs/releases/2.0
 - **Races.** Type `/race` in the message box to give the same task to up to four agents. Use races for competing approaches and groups for distinct tasks.
 - **Terminal prefix keys.** Choose `Ctrl+B` or `Ctrl+Space` in **Settings → Keyboard shortcuts → Terminal prefix key**. This is off by default. Press the prefix and wait briefly to see shortcuts.
 - **T3 Code updates.** The terminal opens in front of the side panel. Queued message edits keep their context. Continuing a chat after worktree cleanup restores the branch or commit.
-- **Remote access.** The phone browser can pair over a LAN or private network. Keep the host awake. Phone pairing has yet to be tested on a physical phone. The browser shows one terminal at a time and does not accept pasted files in a terminal. Fox-App for Mac, iPhone and iPad connects to a running Fox server and is waiting for Apple’s review. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
+- **Fox-App for Mac.** This native Swift app connects to Fox on another computer and runs no agents itself. Pair it with a link from **Settings → Sharing & access** on that computer. It shows chats and terminals of connected computers in one window, puts them side by side and answers requests. It is in testing on TestFlight. There is no public test link yet. Install Fox 2 beta 5 for the full app. A companion app for iPhone and iPad is also in testing. [More](./README.md#native-mac-app)
+- **Remote access.** The phone browser can pair over a LAN or private network. Keep the host awake. Phone pairing has yet to be tested on a physical phone. The browser shows one terminal at a time and does not accept pasted files in a terminal. [Pair a phone](./docs/user/remote-access.md#pair-over-a-lan-or-private-network)
 
 ## When something fails
 
