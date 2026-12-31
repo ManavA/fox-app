@@ -16,6 +16,7 @@ final class SettingsHostState {
   var provider: String?
   var optionModel: String?
   var toolSource: String?
+  var licenses: [LicenseEntry]?
 }
 
 struct HostQuery: Sendable {

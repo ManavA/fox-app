@@ -13171,7 +13171,6 @@
         }
       }
     },
-    "No matches": {},
     "No matching shortcuts": {},
     "Back": {
       "localizations": {
@@ -43776,6 +43775,48 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Открыть через Tailscale" } },
         "sv": { "stringUnit": { "state": "translated", "value": "Dela via Tailscale" } },
         "zh": { "stringUnit": { "state": "translated", "value": "通过 Tailscale 共享" } }
+      }
+    },
+    "Search licenses": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Lizenzen suchen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Buscar licencias" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Rechercher des licences" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ライセンスを検索" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "라이선스 검색" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Szukaj licencji" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Buscar licenças" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Поиск лицензий" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Sök licenser" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "搜索许可证" } }
+      }
+    },
+    "Open website": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Website öffnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abrir sitio web" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrir le site web" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Webサイトを開く" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "웹사이트 열기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Otwórz stronę" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Abrir site" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть сайт" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Öppna webbplats" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "打开网站" } }
+      }
+    },
+    "No matches": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Keine Treffer" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Sin resultados" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Aucun résultat" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "一致なし" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "결과 없음" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Brak wyników" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nenhum resultado" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Ничего не найдено" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Inga träffar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "无匹配项" } }
       }
     }
   },

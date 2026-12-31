@@ -65,6 +65,9 @@ struct SettingsPagesPictures {
           theme.finish { nil }
           try shoot(theme.dialog, open ? "theme-open" : "theme")
         }
+        try shoot(LicenseList.text(LicenseEntry(name: "sample", version: "1.0.0", license: "MIT", sourceUrl: "https://trail-map.example",
+          noticeText: String(repeating: "Permission is hereby granted, free of charge, to any person obtaining a copy.\n", count: 40)),
+          style: fixture.workspace.s, language: preferences.language), "license")
         let phoneHost = PhoneSheetHost(#"{"state":"not-shared"}"#)
         func phone(_ name: String, _ routes: PhoneRoutes, session: PhoneSession? = nil, joined: Bool = false) async throws {
           let sheet = PhoneSheet(fixture.workspace.s, language: preferences.language, host: phoneHost, routes: routes,
@@ -102,6 +105,11 @@ struct SettingsPagesPictures {
         window.setContentSize(NSSize(width: width, height: 760))
         for page in Settings.pages where wanted?.contains(page.route) != false {
           await fixture.open(page)
+          if page == .licenses, let resources = environment["FOX_SETTINGS_RESOURCES"] {
+            settings.hostState.licenses = LicenseCatalog.read(URL(filePath: resources))
+            settings.redrawHostPage()
+            settings.layoutSubtreeIfNeeded()
+          }
           if environment["FOX_SETTINGS_OPEN"] == "1" {
             for title in ["Advanced", "larger", "Recent decisions", "Submodules"] { settings.hostState.open.insert(page.rawValue + "|" + title) }
             settings.redrawHostPage()

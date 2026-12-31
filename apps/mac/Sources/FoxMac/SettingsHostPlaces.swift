@@ -433,15 +433,26 @@ extension Settings {
   }
 
   func licensesPage(_ host: HostPage) {
-    var found = false
-    for (title, file) in [("Fox", "Fox-LICENSE"), ("Ghostty", "Ghostty-LICENSE")] {
-      guard let url = Bundle.main.url(forResource: file, withExtension: nil),
-        let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
-      found = true
-      host.rows.section(title)
-      host.rows.item(text, multilineTitle: true)
+    guard let entries = hostState.licenses else {
+      host.rows.item("Loading…")
+      guard let resources = Bundle.main.resourceURL else { return }
+      Task { [weak self] in
+        let entries = await Task.detached { LicenseCatalog.read(resources) }.value
+        guard let self else { return }
+        hostState.licenses = entries
+        if page == .licenses { redrawHostPage() }
+      }
+      return
     }
-    if !found { host.rows.item("License files aren’t available in this build.") }
+    guard !entries.isEmpty else {
+      host.rows.item("License files aren’t available in this build.")
+      return
+    }
+    host.rows.section("")
+    host.rows.block(LicenseList(entries, style: workspace.s) { [weak self] entry in
+      guard let self, let window, window.attachedSheet == nil else { return }
+      LicenseList.text(entry, style: workspace.s, language: workspace.p.language).present(on: window)
+    }, height: LicenseList.height, target: "Open source licenses")
   }
 
   // MARK: Browser & devices
