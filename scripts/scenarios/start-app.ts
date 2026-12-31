@@ -240,9 +240,9 @@ const startApp = Effect.fn("startApp")(function* (input: {
         onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
       });
       const restartRequested = fs.readFileString(restartFile).pipe(
+        // oxlint-disable-next-line t3code/no-unbounded-retry -- waits as long as the scenario runs, which is over ten minutes in one case; the exit code below ends it
         Effect.retry({
           schedule: Schedule.spaced("100 millis"),
-          times: 2_500,
           while: (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
         }),
         Effect.as(null),

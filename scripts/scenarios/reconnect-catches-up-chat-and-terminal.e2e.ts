@@ -73,6 +73,14 @@ test(
           if (document.documentElement.hasAttribute("data-reconnect-offline")) disconnect(this);
         }
       };
+      const nativeFetch = window.fetch.bind(window);
+      window.fetch = (input, init) =>
+        document.documentElement.hasAttribute("data-reconnect-silent")
+          ? new Promise((_resolve, reject) => {
+              const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
+              signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+            })
+          : nativeFetch(input, init);
       window.addEventListener("reconnect-offline", () => {
         document.documentElement.setAttribute("data-reconnect-offline", "");
         simulatedSince = wallNow();
@@ -120,8 +128,18 @@ test(
     const origin = new URL(app.baseUrl ?? "");
     const peers = new Set<NodeNet.Socket>();
     let forwardedConnections = 0;
+    let lineDead = false;
+    const lines = new Set<() => void>();
     const forwarder = NodeNet.createServer((downstream) => {
       forwardedConnections += 1;
+      if (lineDead) {
+        // Held unanswered for good, like a handshake whose packets were lost.
+        peers.add(downstream);
+        downstream.pause();
+        downstream.on("error", () => downstream.destroy());
+        downstream.on("close", () => peers.delete(downstream));
+        return;
+      }
       const upstream = NodeNet.connect(Number(origin.port), origin.hostname);
       peers.add(downstream);
       peers.add(upstream);
@@ -137,6 +155,14 @@ test(
       });
       downstream.pipe(upstream);
       upstream.pipe(downstream);
+      const cut = () => {
+        downstream.unpipe(upstream);
+        upstream.unpipe(downstream);
+        downstream.pause();
+        upstream.pause();
+      };
+      lines.add(cut);
+      downstream.on("close", () => lines.delete(cut));
     });
     await new Promise<void>((resolve, reject) => {
       forwarder.once("error", reject);
@@ -167,6 +193,23 @@ test(
           ),
         );
       const restartMode = process.env.T3_SCENARIO_RESTART_SERVER;
+      const silent = process.env.T3_SCENARIO_SILENT_LOSS?.split(",");
+      const silentCases = (silent ?? []).map((name) => ({
+        duration: name === "restart" ? 0 : Number(name) * 1_000,
+        clockRate: 1,
+        addressChanged: false,
+        restart: name === "restart",
+        networkSignal: false,
+      }));
+      if (silent !== undefined) {
+        await browser.evaluate((port) => {
+          document.documentElement.setAttribute("data-reconnect-port", String(port));
+          window.dispatchEvent(new Event("reconnect-offline"));
+          window.dispatchEvent(new Event("reconnect-online"));
+          return null;
+        }, address.port);
+        await expect.poll(() => lines.size, { timeout: 30_000 }).toBeGreaterThan(0);
+      }
       const outageCases = [
         {
           duration: 5_000,
@@ -205,20 +248,34 @@ test(
         networkSignal: restartMode !== "1",
       };
       const cases =
-        restartMode === "only"
-          ? [restartCase]
-          : [
-              ...outageCases,
-              ...(restartMode === "1" || restartMode === "all" ? [restartCase] : []),
-            ];
+        silent !== undefined
+          ? silentCases
+          : restartMode === "only"
+            ? [restartCase]
+            : [
+                ...outageCases,
+                ...(restartMode === "1" || restartMode === "all" ? [restartCase] : []),
+              ];
       for (const [index, item] of cases.entries()) {
         const { duration, clockRate, addressChanged, restart, networkSignal } = item;
         const prompt = `Read reconnect output ${index + 1}`;
         const markers = ["first", "second", "third"].map(
           (part) => `reconnect-${index + 1}-${part}`,
         );
+        if (silent !== undefined) {
+          // The connection has to be older than the first retries, as it is in real use.
+          await runPromise(Effect.sleep(15_000));
+          lineDead = true;
+          lines.forEach((cut) => cut());
+        }
         const clientOutageStart = await browser.evaluate(
-          ({ rate, networkSignal }) => {
+          ({ rate, networkSignal, silent }) => {
+            if (silent) {
+              document.documentElement.setAttribute("data-reconnect-silent", "");
+              // oxlint-disable-next-line effecttsgo/global-date -- Runs in the page.
+              document.documentElement.dataset.reconnectClock = String(Date.now());
+              return Number(document.documentElement.dataset.reconnectClock);
+            }
             document.documentElement.setAttribute("data-reconnect-rate", String(rate));
             if (networkSignal) {
               document.documentElement.setAttribute("data-reconnect-network-offline", "");
@@ -226,9 +283,18 @@ test(
             window.dispatchEvent(new Event("reconnect-offline"));
             return Number(document.documentElement.dataset.reconnectClock);
           },
-          { rate: clockRate, networkSignal },
+          { rate: clockRate, networkSignal, silent: silent !== undefined },
         );
         const outage = performance.now();
+        let noticedMs: number | null = null;
+        const noticed =
+          silent !== undefined && (duration > 20_000 || restart)
+            ? expect(screen.getByText("Reconnecting", { exact: true }).first())
+                .toBeVisible({ timeout: 30_000 })
+                .then(() => {
+                  noticedMs = Math.round(performance.now() - outage);
+                })
+            : Promise.resolve();
         await Promise.all([
           runPromise(makeState(T3_HOME).cli(["thread", "send", thread.threadId, prompt, "--wait"])),
           runPromise(
@@ -240,6 +306,7 @@ test(
             }).pipe(Effect.scoped),
           ),
         ]);
+        await noticed;
         await expect(reply).toHaveCount(index + 1);
         let restartMs: number | null = null;
         if (restart) {
@@ -273,9 +340,15 @@ test(
         await runPromise(
           Effect.sleep(Math.max(0, duration / clockRate - (performance.now() - outage))),
         );
+        lineDead = false;
         const restored = performance.now();
         const clientOutageEnd = await browser.evaluate(
-          (port) => {
+          ({ port, silent }) => {
+            if (silent) {
+              document.documentElement.removeAttribute("data-reconnect-silent");
+              // oxlint-disable-next-line effecttsgo/global-date -- Runs in the page.
+              return Date.now();
+            }
             if (port === null) {
               document.documentElement.removeAttribute("data-reconnect-port");
             } else {
@@ -284,7 +357,7 @@ test(
             window.dispatchEvent(new Event("reconnect-online"));
             return Number(document.documentElement.dataset.reconnectClock);
           },
-          addressChanged ? address.port : null,
+          { port: addressChanged ? address.port : null, silent: silent !== undefined },
         );
 
         expectedTerminal.push(...markers);
@@ -312,6 +385,8 @@ test(
           clientOutageMs: clientOutageEnd - clientOutageStart,
           clockRate,
           networkSignal,
+          silent: silent !== undefined,
+          noticedMs,
           addressChanged,
           restartMs,
           chatMs,
