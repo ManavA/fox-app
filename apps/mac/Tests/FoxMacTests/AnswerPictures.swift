@@ -98,7 +98,8 @@ import Testing
 
       let work = QuitWork(agents: ["Fix the distance function", "Check the hut list", "Plan the river route"], terminals: ["Server"])
       for (what, stopping) in [("quit", false), ("quit-stop", true)] {
-        try shot(what, try #require(quitDialog(style, work: work, stopping: stopping) { _, _ in }.panel.contentView))
+        let dialog = quitDialog(style, work: work, stopping: stopping) { _, _ in }
+        try shot(what, try #require(dialog.panel.contentView))
       }
     }
   }

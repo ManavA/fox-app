@@ -55,7 +55,7 @@ final class GeneralDialog {
     view.addSubview(footer)
   }
 
-  func text(_ source: String) -> String { NativeStrings.text(source, language: language) }
+  func text(_ source: String) -> String { NativeStrings.text(source, language: language ?? NativeStrings.choice) }
 
   func clear() {
     options.removeAll()
@@ -139,8 +139,14 @@ final class GeneralDialog {
     caption.setAccessibilityElement(false)
     func update(_ button: NSButton) {
       let checked = button.state == .on
-      button.image = NSImage(systemSymbolName: checked ? "checkmark.circle.fill" : "circle",
-        accessibilityDescription: nil)
+      button.image = NSImage(systemSymbolName: checked ? "checkmark.circle.fill" : "circle", accessibilityDescription: nil).map { mark in
+        let spaced = NSImage(size: NSSize(width: mark.size.width + 6, height: mark.size.height), flipped: false) { _ in
+          mark.draw(in: NSRect(origin: .zero, size: mark.size))
+          return true
+        }
+        spaced.isTemplate = true
+        return spaced
+      }
       button.contentTintColor = checked ? style.accent : style.overlayMuted
       button.setAccessibilityValue(checked ? 1 : 0)
     }
@@ -205,15 +211,20 @@ final class GeneralDialog {
     }
   }
 
-  func runModal() {
+  private var alone = false
+
+  /// For a question while the main window is away. Returns after the answer.
+  func runAlone() {
     layout()
     panel.center()
+    alone = true
     NSApp.runModal(for: panel)
+    alone = false
     panel.orderOut(nil)
   }
 
   func close() {
-    if NSApp.modalWindow === panel { NSApp.stopModal() }
+    if alone { NSApp.stopModal() }
     presentingWindow?.endSheet(panel, returnCode: .OK)
   }
 }

@@ -679,18 +679,17 @@ final class Welcome: Surface {
       return .terminateLater
     case .ask, .confirmStop: break
     }
-    let ask = { [weak self] (answer: @escaping (QuitAction?) -> Void) in
+    let dialog = { [weak self] (answer: @escaping (QuitChoice) -> Void) in
       quitDialog(self?.app?.workspace.s ?? Style(Preferences()), work: self?.app?.quitWork ?? QuitWork(known: false),
-        stopping: everything) { [weak self] choice, ticked in
-        if !everything, let kept = choice?.remembered(ticked: ticked) { self?.app?.rememberQuit(kept) }
-        if choice == nil { self?.permissionRestart = false }
+        stopping: everything) { choice, ticked in
+        self?.rememberQuit(choice, ticked: ticked, everything: everything)
         answer(choice)
       }
     }
     guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
       NSApp.activate()
-      var choice: QuitAction?
-      ask { choice = $0 }.runModal()
+      var choice = QuitChoice.cancel
+      dialog { choice = $0 }.runAlone()
       switch choice {
       case .keep:
         engine.detach()
@@ -698,20 +697,28 @@ final class Welcome: Surface {
       case .stop:
         stopForQuit(sender)
         return .terminateLater
-      default: return .terminateCancel
+      case .cancel: return .terminateCancel
       }
     }
-    ask { [weak self] choice in
+    dialog { [weak self] choice in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
       switch choice {
       case .keep:
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
       case .stop: stopForQuit(sender)
-      default: sender.reply(toApplicationShouldTerminate: false)
+      case .cancel: sender.reply(toApplicationShouldTerminate: false)
       }
     }.present(on: main)
     return .terminateLater
+  }
+
+  /// A single "Quit and Stop Everything" is never remembered.
+  private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
+    if choice == .cancel { permissionRestart = false; return }
+    guard !everything else { return }
+    let action = choice == .keep ? QuitAction.keep : .stop
+    if let kept = action.remembered(ticked: ticked) { app?.rememberQuit(kept) }
   }
 
   private func stopForQuit(_ sender: NSApplication) {

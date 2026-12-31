@@ -70,12 +70,15 @@ private actor GroupServer: GroupStopper {
   }
 
   @Test func foundFoldersAreAddedWithOneClickAndHomeIsNeverShown() async throws {
-    var added = [String]()
+    var added = [String](), scans = 0
     let dialog = panel {
-      $0.found = { ["/Users/sam/code/atlas", "/Users/sam", "/", "/home/sam/"].map { .init(title: "found", path: $0) } }
+      $0.found = { scans += 1; return ["/Users/sam/code/atlas", "/Users/sam", "/", "/home/sam/"].map { .init(title: "found", path: $0) } }
       $0.add = { path in added.append(path); return Project(id: "a", name: "atlas", path: path) }
     }
+    #expect(scans == 0)
+    try #require(pageViews(dialog).compactMap { $0 as? OverlayAction }.first { $0.row.title.stringValue == "Find projects used with agents…" }).invoke()
     try await settle { dialog.rowTitles.contains("found") }
+    #expect(scans == 1)
     #expect(dialog.rowTitles.filter { $0 == "found" }.count == 1)
     let row = try #require(pageViews(dialog).compactMap { $0 as? OverlayAction }.first { $0.row.title.stringValue == "found" })
     #expect(row.row.detail.stringValue == "~/code/atlas")
@@ -120,6 +123,31 @@ private actor GroupServer: GroupStopper {
     row.frame = NSRect(x: 0, y: 0, width: 468, height: 28)
     row.layoutSubtreeIfNeeded()
     #expect(row.detail.frame.maxX == 458 && row.detail.frame.minX > row.title.frame.maxX + 40)
+  }
+
+  @Test func aRunningCloneStaysOpenAndEscapeStopsIt() async throws {
+    let (stops, stop) = AsyncStream.makeStream(of: Void.self)
+    var picked = 0, closed = false
+    let dialog = panel {
+      $0.clone = { _, _, dialog in
+        dialog.cloneStarted { stop.yield() }
+        dialog.cloneProgress("Receiving objects")
+        for await _ in stops { break }
+        throw FoxClientError.rejected("The clone was cancelled.")
+      }
+      $0.pick = { _, _ in picked += 1 }
+    }
+    dialog.dismiss = { closed = true }
+    dialog.open(.destination("https://example.com/a/trail.git"), input: "/Users/sam/code/trail")
+    let running = try #require(dialog.runPrimary())
+    func words() -> [String] { pageViews(dialog).compactMap { ($0 as? NSTextField)?.stringValue } }
+    try await settle { words().contains("Receiving objects") }
+    #expect(!closed)
+    dialog.goBack()
+    await running.value
+    #expect(words().contains { $0.contains("The clone was cancelled.") })
+    #expect(picked == 0 && !closed)
+    #expect(dialog.field.stringValue == "/Users/sam/code/trail")
   }
 
   @Test func anAddressOffersToCloneAndWordsFilter() async {
@@ -266,6 +294,56 @@ private actor GroupServer: GroupStopper {
     #expect(levels[0].commands.map(\.title) == ["Answer first", "Every step", "Full output"].map { NativeStrings.text($0) })
     #expect(levels[0].commands.map(\.checked) == [true, false, false])
     #expect(levels[1].commands.count == 3 && levels[1].commands.map(\.checked) == [false, false, true])
+  }
+
+  @Test func aValueIsOfferedByItsNameAndActionsStandAboveSettings() throws {
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.connected = true
+    workspace.showCommandPalette()
+    let palette = try #require(workspace.palette)
+    for (words, title) in [("answer first", "Text: Answer first"), ("monospace", "Style: Monospace"), ("nord", "Theme: Nord")] {
+      palette.search?(words)
+      #expect(palette.choices.first?.title == title, "\(words): \(palette.choices.map(\.title))")
+      #expect(palette.choices.first?.next == nil)
+    }
+    palette.search?("style")
+    let groups = palette.choices.map(\.group)
+    #expect(try #require(groups.firstIndex(of: "Actions")) < (groups.firstIndex(of: "Settings") ?? .max))
+  }
+
+  @Test func commandKReturnsToTheFirstLevelBeforeItCloses() throws {
+    let palette = Palette(Style(Preferences()), [Command("Actions", "Change theme", next: {
+      Palette.Level(prompt: "Search themes", commands: [Command("", "Nord")])
+    })], "Search")
+    var closed = false
+    palette.dismiss = { closed = true }
+    palette.performSelection()
+    palette.field.stringValue = "no"
+    #expect(palette.choices.map(\.title) == ["Nord"])
+    #expect(palette.returnToStart())
+    #expect(palette.choices.map(\.title) == ["Change theme"] && palette.field.stringValue.isEmpty)
+    #expect(!palette.returnToStart() && !closed)
+  }
+
+  @Test func aNoticeTakesTheColoursOfANewTheme() throws {
+    var light = Preferences()
+    light.mode = .light
+    var dark = Preferences()
+    dark.mode = .dark
+    let notice = WorkspaceNotice(Style(dark, offscreen: true)) {}
+    var tries = 0
+    notice.offer([("Try again", { tries += 1 })])
+    let next = Style(light, offscreen: true)
+    notice.apply(next)
+    let button = try #require(notice.actions.first)
+    #expect(notice.actions.count == 1 && button.contentTintColor == next.softAccentInk)
+    button.invoke()
+    #expect(tries == 1)
+  }
+
+  @Test func protectedFoldersAreKnownByTheirPath() {
+    #expect(["/Volumes/Disk/app", "/Users/sam/Documents/app", "/Users/sam/Desktop", "/Users/sam/Downloads/x"].allSatisfy(ProjectPlace.needsConsent))
+    #expect(!["/Users/sam/code/Documents", "/Users/sam/Documentation", "/home/sam/Documents"].contains(where: ProjectPlace.needsConsent))
   }
 
   @Test func theBranchPanelMarksOneRowWithTheSharedColour() throws {

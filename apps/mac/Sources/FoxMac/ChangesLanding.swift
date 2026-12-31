@@ -16,10 +16,15 @@ import FoxKit
 }
 
 extension Workspace {
-  func endedTurns(in next: ShellState) -> [String] {
-    let running = Set(shell.chats.lazy.filter { $0.activeRunID != nil || $0.status == .working }.map(\.id))
-    guard !running.isEmpty else { return [] }
-    return next.chats.filter { running.contains($0.id) && $0.activeRunID == nil && $0.status != .working }.map(\.id)
+  /// Chats whose turn ended or whose folder changed.
+  func movedWork(in next: ShellState) -> [String] {
+    let old = Dictionary(shell.chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    return next.chats.filter { chat in
+      guard let before = old[chat.id] else { return false }
+      let worked = before.activeRunID != nil || before.status == .working
+      let ended = worked && chat.activeRunID == nil && chat.status != .working
+      return ended || before.worktreePath != chat.worktreePath
+    }.map(\.id)
   }
 
   /// The files of this chat moved: a turn ended, or the server saw a change in the folder.

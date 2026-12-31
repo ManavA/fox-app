@@ -147,6 +147,7 @@
       picker.picked = { [weak self] in self?.askForPageComment($0) }
       let menu = NSMenu()
       menu.chatAction(NativeStrings.text("Send page and errors to the chat")) { [weak self] in self?.sendPreview() }
+      menu.chatAction("Console") { [weak self] in self?.consoleButton?.invoke() }
       sendButton?.menu = menu
     }
 

@@ -377,7 +377,6 @@ extension NSColor {
   let titlebarSurface, titlebarLine, proofLine: NSColor
   let stepSurface, stepRule, stepMuted, stepText, stepError, sidebarChatText: NSColor
   let composerHighlight, composerBottom: NSColor?
-  let sidebarGrainOpacity: CGFloat
   let settingsControlAccent: NSColor
   let diffAddedFill, diffRemovedFill: NSColor
   let code: [String: NSColor]
@@ -457,8 +456,6 @@ extension NSColor {
     let terminalForeground = NSColor(rgb: colors.terminalText)
     canvas = terminalLook ? terminalCanvas : NSColor(rgb: colors.canvas)
     let sidebarBase = terminalLook ? terminalCanvas : NSColor(rgb: colors.sidebar)
-    let grainOpacity = look.id == "t3-chat" ? Measures.t3ChatGrainOpacity : Measures.sidebarGrainOpacity
-    sidebarGrainOpacity = grainOpacity
     let lifted = canvas.mixed(toward: NSColor(rgb: colors.text), amount: 0.06)
     sidebar = dark && !terminalLook && sidebarBase.contrast(with: NSColor(rgb: 0)) < lifted.contrast(with: NSColor(rgb: 0))
       ? lifted : sidebarBase
@@ -522,11 +519,7 @@ extension NSColor {
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
     fileInk = NSColor(rgb: dark ? 0x26a6bf : 0x007286).readable(on: [canvas])
-    let ground = sidebar
     let sidebarSurfaces = [sidebar, hover, pressed, sidebarSelected, sidebarAdditionalSelection]
-      + [0, 0xffffff].map {
-        ground.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
-      }
     sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
     sidebarMuted =
       contrast

@@ -591,5 +591,5 @@ private struct LayoutTerminal: TerminalSession {
   let index = try #require(sidebar.entries.firstIndex { $0.chat?.id == chat.id })
   let row = try #require(sidebar.tableView(sidebar.table, viewFor: sidebar.table.tableColumns.first, row: index))
   let labels = descendants(row).compactMap { ($0 as? NSTextField)?.stringValue }.filter { !$0.isEmpty }
-  #expect(labels == [title, "Wants to run swift test"])
+  #expect(labels == [title, "now", "Wants to run swift test"])
 }

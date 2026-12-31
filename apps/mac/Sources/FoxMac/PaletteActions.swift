@@ -387,7 +387,7 @@ extension Workspace {
       Command("Actions", NativeStrings.text("Text in the conversation"), icon: "text.alignleft",
         subtitle: amounts.first { $0.0 == amount }.map { NativeStrings.text($0.1) } ?? "",
         searchTerms: "amount detail answer first every step full output brief normal everything activity",
-        next: { [weak self] in
+        valueName: "Text", next: { [weak self] in
           Palette.Level(prompt: "Text in the conversation", commands: amounts.map { value, title, detail in
             Command("Text in the conversation", NativeStrings.text(title), icon: "text.alignleft",
               subtitle: NativeStrings.text(detail), checked: value == amount) { [weak self] in
@@ -397,7 +397,7 @@ extension Workspace {
         }),
       Command("Actions", NativeStrings.text("Style of the conversation"), icon: "textformat",
         subtitle: NativeStrings.text(style.title), searchTerms: "standard monospace terminal look",
-        next: { [weak self] in
+        valueName: "Style", next: { [weak self] in
           Palette.Level(prompt: "Style of the conversation", commands: AppLook.allCases.map { value in
             Command("Style of the conversation", NativeStrings.text(value.title), icon: "textformat",
               checked: value == style) { [weak self] in
@@ -411,7 +411,7 @@ extension Workspace {
   private var paletteAppearanceActions: [Command] {
     let themes = Look.settingsChoices + (p.customThemes ?? []).map(\.look)
     func themeAction(_ title: String, slot: Mode) -> Command {
-      Command("Actions", title, icon: "paintpalette", next: { [weak self] in
+      Command("Actions", title, icon: "paintpalette", valueName: slot == .system ? "Theme" : "", next: { [weak self] in
         let items = themes.filter {
           slot == .system || (slot == .light ? $0.light != nil : $0.dark != nil)
         }.map { look in
@@ -426,7 +426,7 @@ extension Workspace {
       themeAction("Change theme", slot: .system),
       themeAction("Change light theme", slot: .light),
       themeAction("Change dark theme", slot: .dark),
-      Command("Actions", "Change appearance", icon: "circle.lefthalf.filled", next: { [weak self] in
+      Command("Actions", "Change appearance", icon: "circle.lefthalf.filled", valueName: "Appearance", next: { [weak self] in
         Palette.Level(prompt: "Search appearance…", commands: Mode.allCases.map { mode in
           Command("Change appearance", mode.rawValue, icon: "circle.lefthalf.filled") { [weak self] in
             self?.changePaletteAppearance { $0.mode = mode }
@@ -467,6 +467,20 @@ extension Workspace {
     }
   }
 
+  func modelValues(_ phrase: String) -> [Command] {
+    guard let chat = focused, chat.online, phrase.count >= 2 else { return [] }
+    let agent = chat.draft.newChat == nil ? chat.draft.selection?.instanceId : nil
+    return ModelPickerCatalog(providers: chat.catalog).entries.filter { entry in
+      entry.available && entry.model.isLegacy != true && (agent == nil || entry.provider.instanceId == agent)
+        && (PaletteMatch.rank(entry.model.name, phrase) ?? PaletteMatch.last) < 5
+    }.map { entry in
+      Command("Actions", NativeStrings.text("Model") + ": " + entry.model.name, icon: "cpu", subtitle: entry.provider.title,
+        checked: chat.draft.selection.map { $0.instanceId == entry.provider.instanceId && $0.model == entry.model.slug } ?? false) {
+        [weak chat] in chat?.changeModel(FoxModel(instanceId: entry.provider.instanceId, model: entry.model.slug))
+      }
+    }
+  }
+
   private func searchPalette(_ view: Palette, query: String) {
     view.searchTask?.cancel()
     let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -500,7 +514,8 @@ extension Workspace {
     }
     let projectTitles = Set(projects.map(\.title))
     let results = Palette.ranked(
-      local.filter { !projectTitles.contains($0.title) } + titleResults + projects + settings, for: phrase)
+      local.filter { !projectTitles.contains($0.title) } + Palette.values(view.values, matching: phrase) + modelValues(phrase)
+        + titleResults + projects + settings, for: phrase)
     guard phrase.count >= 2, let search = historySearch(older: false) else {
       view.showResults(results, empty: "No matching results.")
       return

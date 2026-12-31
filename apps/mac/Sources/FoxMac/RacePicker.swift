@@ -21,9 +21,10 @@ extension Conversation {
       return [first, second].compactMap { $0?.agent }
     }()
     let width = min(460, workspace.bounds.width - 12)
-    let height = min(CGFloat(options.count * 32 + (chats ? 230 : 180)), 620, workspace.bounds.height - 12)
+    let unavailable = workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") }
+    let height = min(CGFloat(options.count * 32 + unavailable.count * 46 + (chats ? 230 : 150)), 620, workspace.bounds.height - 12)
     let picker = DraftRacePicker(style: s, options: options,
-      unavailable: workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") },
+      unavailable: unavailable,
       width: width, height: height, task: chats ? draft.text : nil, selected: initial,
       openSettings: { [weak self] in
         self?.closeDraftFloatingMenu()
@@ -86,10 +87,10 @@ private struct DraftRacePicker: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("Race this task").font(Font(style.soft(17, .semibold)))
+        Text(NativeStrings.text("Race this task")).font(Font(style.soft(17, .semibold)))
         Spacer()
         Button(action: dismiss) { Image(systemName: "xmark") }
-          .buttonStyle(.plain).accessibilityLabel("Close")
+          .buttonStyle(.plain).accessibilityLabel(NativeStrings.text("Close"))
       }
       if task != nil {
         TeamTaskField(style: style, label: NativeStrings.text("Task for every agent"),
@@ -138,12 +139,12 @@ private struct DraftRacePicker: View {
             HStack {
               VStack(alignment: .leading) {
                 Text(provider.title)
-                Text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable")
+                Text(NativeStrings.text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable"))
                   .font(.caption)
               }
               .foregroundStyle(Color(nsColor: style.overlayMuted))
               Spacer()
-              Button("Provider settings", action: openSettings).buttonStyle(.plain)
+              Button(NativeStrings.text("Provider settings"), action: openSettings).buttonStyle(.plain)
             }
             .padding(.vertical, 4)
           }
@@ -151,10 +152,10 @@ private struct DraftRacePicker: View {
       }
       Divider()
       HStack {
-        Text("\(selected.count) selected").foregroundStyle(Color(nsColor: style.overlayMuted))
+        Text(said("%1$@ selected", String(selected.count))).foregroundStyle(Color(nsColor: style.overlayMuted))
         Spacer()
-        if task == nil { control("Clear race") { save(nil, []) } }
-        control(task == nil ? "Done" : NativeStrings.text("Start race"), primary: true) { save(task, selected) }
+        if task == nil { control(NativeStrings.text("Clear race")) { save(nil, []) } }
+        control(NativeStrings.text(task == nil ? "Done" : "Start race"), primary: true) { save(task, selected) }
           .disabled(!ready)
           .opacity(ready ? 1 : 0.64)
       }

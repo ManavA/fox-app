@@ -1225,7 +1225,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   ])
 }
 
-@Test @MainActor func newChatCloneResolvesRelativePathAndDismissesOnAcceptance() async throws {
+@Test @MainActor func newChatCloneResolvesRelativePathAndStaysOpenUntilItIsDone() async throws {
   let project = Project(id: "field-notes", name: "field-notes", path: "/sample/trail-map/examples")
   let resume = AsyncStream<Void>.makeStream()
   let started = AsyncStream<Void>.makeStream()
@@ -1236,7 +1236,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
     root: { "/sample" }, create: { _ in (project, nil) },
     clone: { _, path, dialog in
       destination = path
-      dialog.acceptClone()
+      dialog.cloneStarted {}
       started.continuation.yield(())
       var iterator = resume.stream.makeAsyncIterator()
       _ = await iterator.next()
@@ -1249,11 +1249,10 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   var iterator = started.stream.makeAsyncIterator()
   _ = await iterator.next()
   #expect(destination == project.path)
-  #expect(dismissed)
-  #expect(!picked)
+  #expect(!dismissed && !picked)
   resume.continuation.yield(())
   await task.value
-  #expect(picked)
+  #expect(dismissed && picked)
 }
 
 @Test @MainActor func newChatMovesUntypedDraftWithItsSelectedModelAndPermission() throws {

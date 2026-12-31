@@ -97,8 +97,10 @@ struct OverlayPictures {
       machines: [.init(label: "This Mac", actions: actions, local: true), .init(label: "Studio", actions: actions)])
     w.addSubview(dialog)
     dialog.frame = w.bounds
-    try await settle { dialog.rowTitles.contains("atlas") }
     try shot("project")
+    pageViews(dialog).compactMap { $0 as? OverlayAction }.first { $0.row.title.stringValue == NativeStrings.text("Find projects used with agents…") }?.invoke()
+    try await settle { dialog.rowTitles.contains("atlas") }
+    try shot("project-found")
     dialog.open(.start, input: "~/code/")
     await dialog.foldersListed()
     try shot("project-existing")

@@ -47,35 +47,36 @@ struct QuitWork: Equatable {
   }
 }
 
+enum QuitChoice { case keep, stop, cancel }
+
+/// `answer` gets the choice and whether "Do not ask again" is ticked.
 @MainActor func quitDialog(_ style: Style, work: QuitWork = QuitWork(known: false), stopping: Bool = false,
-  answer: @escaping (_ choice: QuitAction?, _ ticked: Bool) -> Void
+  answer: @escaping (QuitChoice, Bool) -> Void
 ) -> GeneralDialog {
+  func text(_ source: String) -> String { NativeStrings.text(source) }
   let dialog = GeneralDialog(style, width: 460)
-  dialog.icon("power", stopping ? .red : .blue)
   let busy = !work.agents.isEmpty || !work.terminals.isEmpty
-  func named(_ source: String) -> String {
-    NativeStrings.text(source).replacingOccurrences(of: "%@", with: work.summary)
-  }
+  dialog.icon("power", stopping ? .red : .blue)
+  var ticked = false
   if stopping {
-    dialog.note(busy ? named("Stop %@ and quit?") : "Stop everything and quit?", heading: true)
+    dialog.note(busy ? text("Stop %@ and quit?").replacingOccurrences(of: "%@", with: work.summary)
+      : "Stop everything and quit?", heading: true)
     dialog.note(busy ? work.names : "Agents and terminals on this Mac end, and the local server shuts down.")
   } else {
-    dialog.note(busy ? named("Keep %@ working?") : "Quit Fox?", heading: true)
+    dialog.note(busy ? text("Keep %@ working?").replacingOccurrences(of: "%@", with: work.summary) : "Quit Fox?", heading: true)
     dialog.note(busy ? work.names
       : "Keep agents and terminals running in the background, or end local work and shut down the local server.")
     if work.controlsComputer { dialog.note("Agents cannot control this computer while Fox is closed.") }
     dialog.note("Fox remembers Keep working. You can change it in Settings, General.")
+    _ = dialog.option(text("Do not ask again"), detail: nil, on: false) { ticked = $0 }
   }
-  let tick = stopping ? nil : dialog.option(NativeStrings.text("Do not ask again"), detail: nil, on: false) { _ in }
-  func button(_ title: String, _ choice: QuitAction?, primary: Bool = false) {
-    dialog.button(title, primary: primary, destructive: choice == .stop, footer: true) { [weak dialog, weak tick] in
+  let choices: [(String, QuitChoice)] = [("Cancel", .cancel), ("Stop everything", .stop)] + (stopping ? [] : [("Keep working", .keep)])
+  for (title, choice) in choices {
+    dialog.button(title, primary: choice == (stopping ? .stop : .keep), destructive: choice == .stop, footer: true) { [weak dialog] in
       dialog?.close()
-      answer(choice, tick?.state == .on)
+      answer(choice, ticked)
     }
   }
-  button("Cancel", nil)
-  button("Stop everything", .stop, primary: stopping)
-  if !stopping { button("Keep working", .keep, primary: true) }
   dialog.layout()
   return dialog
 }

@@ -3,7 +3,8 @@ import AppKit
 final class WorkspaceNotice: Surface {
   let label = NSTextField(wrappingLabelWithString: "")
   let close: ActionButton
-  private let style: Style
+  private var style: Style
+  private var choices = [(title: String, run: () -> Void)]()
   private(set) var actions = [ActionButton]()
 
   init(_ style: Style, dismiss: @escaping () -> Void) {
@@ -19,6 +20,8 @@ final class WorkspaceNotice: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   func apply(_ style: Style) {
+    self.style = style
+    offer(choices)
     Overlay.paint(self, style)
     label.font = style.font(-1)
     label.textColor = style.text
@@ -27,6 +30,7 @@ final class WorkspaceNotice: Surface {
   }
 
   func offer(_ choices: [(title: String, run: () -> Void)]) {
+    self.choices = choices
     actions.forEach { $0.removeFromSuperview() }
     actions = choices.map { SoftButton($0.title, .second, style: style, height: 24, action: $0.run) }
     actions.forEach { $0.keyEquivalent = "" }

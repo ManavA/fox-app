@@ -258,6 +258,7 @@ extension Settings {
           continue
         }
         guard let host = member.environment.host else { continue }
+        if ProjectPlace.needsConsent(project.path), workspace.focused?.draftProject?.id != project.id, workspace.contextChat?.projectID != project.id { continue }
         if projectSettings.imageChecks[member.key]?.signature != signature {
           projectSettings.images[member.key] = nil
         }

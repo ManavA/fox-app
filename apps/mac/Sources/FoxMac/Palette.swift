@@ -9,6 +9,7 @@ import FoxKit
   let next: (() -> Palette.Level)?
   var image: NSImage?
   var checked = false
+  var valueName = ""
   let run: () -> Void
   init(
     _ group: String, _ title: String, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command,
@@ -31,7 +32,7 @@ import FoxKit
   }
   init(
     _ group: String, _ title: String, icon: String = "", subtitle: String = "", searchTerms: String = "", image: NSImage? = nil,
-    next: @escaping () -> Palette.Level
+    valueName: String = "", next: @escaping () -> Palette.Level
   ) {
     self.group = group
     self.title = title
@@ -40,6 +41,7 @@ import FoxKit
     self.searchTerms = searchTerms
     self.next = next
     self.image = image
+    self.valueName = valueName
     chatID = nil
     key = ""
     flags = []
@@ -334,9 +336,23 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     scroll.reflectScrolledClipView(scroll.contentView)
     table.setAccessibilityLabel(choices.isEmpty ? message : "Search results")
   }
+  var values: [Command] { root.commands.filter { !$0.valueName.isEmpty } }
   func matching(_ query: String) -> [Command] {
     level.commands.filter { item in
       PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms]) != nil
+    }
+  }
+
+  static func values(_ commands: [Command], matching query: String) -> [Command] {
+    let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard query.count >= 2 else { return [] }
+    return commands.filter { !$0.valueName.isEmpty }.flatMap { parent -> [Command] in
+      (parent.next?().commands ?? []).compactMap { value in
+        let title = NativeStrings.text(parent.valueName) + ": " + NativeStrings.text(value.title)
+        guard PaletteMatch.rank(title, query) != nil,
+          terms.contains(where: { (PaletteMatch.rank(NativeStrings.text(value.title), $0) ?? PaletteMatch.last) < 3 }) else { return nil }
+        return Command(parent.group, title, icon: value.icon, subtitle: value.subtitle, checked: value.checked, image: value.image, value.run)
+      }
     }
   }
 
@@ -349,6 +365,11 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
         groups[index].best = min(groups[index].best, rank)
         groups[index].rows.append((rank, item))
       } else { groups.append((item.group, rank, [(rank, item)])) }
+    }
+    if let actions = groups.first(where: { $0.name == "Actions" })?.best,
+      let settings = groups.firstIndex(where: { $0.name == "Settings" }) {
+      groups[settings].best = max(groups[settings].best, actions)
+      groups.append(groups.remove(at: settings))
     }
     func sorted<T>(_ rows: [T], _ rank: (T) -> Int) -> [T] {
       rows.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
@@ -366,6 +387,12 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     if levels.isEmpty, let search { search(query) } else { filter() }
     select(selected)
     window?.makeFirstResponder(field)
+  }
+  func returnToStart() -> Bool {
+    guard !levels.isEmpty else { return false }
+    levels = []
+    changeLevel()
+    return true
   }
   func escape() {
     if let previous = levels.popLast() {
