@@ -12,6 +12,7 @@ import {
   type PreviewPanelInlineSize,
   usePreviewPanelInlineSize,
 } from "~/hooks/usePreviewPanelInlineSize";
+import { usePageMark } from "~/hooks/usePageMark";
 import { RESIZABLE_WIDTH_PROPERTY } from "~/hooks/useResizableWidth";
 import { canReturnFocusTo, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { cn } from "~/lib/utils";
@@ -171,6 +172,15 @@ function PreviewPanelShellFrame(
     }
     host.toggleAttribute("inert", collapsed);
   }, [collapsible, open, hostRef]);
+  // Moves the notifications out of the panel's way.
+  usePageMark(
+    hostRef,
+    props.workspaceArea && open && props.mode !== "sidebar"
+      ? maximized
+        ? "panel-maximized"
+        : "panel-open"
+      : undefined,
+  );
   return (
     <div
       ref={attachHost}
@@ -214,13 +224,6 @@ function PreviewPanelShellFrame(
           : undefined
       }
       data-preview-panel-mode={props.mode}
-      data-notification-panel={
-        props.workspaceArea && open && props.mode !== "sidebar"
-          ? maximized
-            ? "maximized"
-            : "open"
-          : undefined
-      }
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
       {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}

@@ -791,8 +791,7 @@ html[data-app-look="terminal"]
   }
 }
 
-html[data-app-look="terminal"]:has([data-terminal-topline] [data-sidebar="trigger"])
-  [data-sidebar-control] {
+html[data-app-look="terminal"][data-page-marks~="terminal-chats-toggle"] [data-sidebar-control] {
   visibility: hidden;
 }
 
