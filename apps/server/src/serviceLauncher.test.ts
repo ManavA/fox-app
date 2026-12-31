@@ -7,7 +7,10 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, expect, it } from "@effect/vitest";
-import { SERVER_EXIT_CODE_STATE_DIR_OWNED } from "@t3tools/contracts/desktopBootstrap";
+import {
+  SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
+  SERVER_EXIT_CODE_STATE_DIR_OWNED,
+} from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -753,6 +756,46 @@ process.exit(0);
       yield* Effect.promise(() => launcher.stop("SIGTERM"));
       yield* Effect.promise(() => running);
       assert.strictEqual(spawnCount, 2);
+    }),
+  );
+
+  it.effect("waits instead of starting a build again that is older than the data", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "fox-service-older-" });
+      const statePath = path.join(root, "runtime", "service-state.json");
+      yield* writeFakeRuntime(
+        fs,
+        path,
+        path.join(root, "runtime", "versions", "1.0.0"),
+        `process.exit(${SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE});`,
+      );
+      yield* Effect.promise(() =>
+        writeServiceState(statePath, {
+          protocol: SERVICE_LAUNCHER_PROTOCOL,
+          activeVersion: "1.0.0",
+        }),
+      );
+      const waiting = Promise.withResolvers<string>();
+      let spawnCount = 0;
+      const launcher = new Launcher(
+        root,
+        yield* Effect.promise(() => readServiceState(statePath)),
+        {
+          writeLog: waiting.resolve,
+          onChildSpawn: () => {
+            spawnCount += 1;
+          },
+        },
+      );
+      const running = launcher.run();
+      const line = yield* Effect.promise(() => Promise.race([waiting.promise, running]));
+      assert.include(line, "fox-app update");
+      assert.isFalse(yield* Effect.promise(() => serviceLauncherIsServing(root)));
+      yield* Effect.promise(() => launcher.stop("SIGTERM"));
+      yield* Effect.promise(() => running);
+      assert.strictEqual(spawnCount, 1);
     }),
   );
 

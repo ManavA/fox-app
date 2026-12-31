@@ -45,6 +45,7 @@ import { replaceOutdatedService } from "../backend/DesktopServiceReplacement.ts"
 import * as DesktopServerExposure from "../backend/DesktopServerExposure.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopShellEnvironment from "../shell/DesktopShellEnvironment.ts";
+import * as OlderFoxNotice from "./OlderFoxNotice.ts";
 import * as DesktopStartupRecovery from "./DesktopStartupRecovery.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopRemoteUpdates from "../updates/DesktopRemoteUpdates.ts";
@@ -532,7 +533,9 @@ const startup = Effect.gen(function* () {
   const backendPool = yield* DesktopBackendPool.DesktopBackendPool;
   yield* DesktopStartupRecovery.listen(
     Effect.suspend(() => backendPool.primary.pipe(Effect.flatMap((primary) => primary.start))),
+    Effect.suspend(() => backendPool.primary.pipe(Effect.flatMap((primary) => primary.stop()))),
   );
+  yield* OlderFoxNotice.listen;
   // Resolve the saved frontend alongside the backend so the first window usually loads it.
   const frontendStarted = yield* Effect.forkScoped(
     (yield* DesktopCustomFrontend.DesktopCustomFrontend).start,
