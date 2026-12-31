@@ -235,6 +235,8 @@ export const ThreadSearchScope = Schema.Struct({
   ),
   environmentLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   titlesOnly: Schema.optionalKey(Schema.Boolean),
+  /** Ranks by the words of a request in a sentence; only for servers with `plainWordSearch`. */
+  plainWords: Schema.optionalKey(Schema.Boolean),
 });
 export type ThreadSearchScope = typeof ThreadSearchScope.Type;
 
@@ -335,6 +337,7 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
         const result = get(
           options.getSearchAtom(environmentId, {
             query,
+            ...(scope.plainWords === true ? { plainWords: true } : {}),
             ...(envProjectIds === undefined ? {} : { projectIds: envProjectIds }),
             ...(before === null
               ? {}

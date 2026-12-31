@@ -174,6 +174,7 @@ import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as Foxdb from "./project/Foxdb.ts";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
+import * as FoxFind from "./fox/FoxFind.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -1102,6 +1103,7 @@ const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
 
 const layerFoxProjectQueries = Layer.mergeAll(
   Fox.layer,
+  FoxFind.layer,
   FoxRead.layer,
   FoxCodeGraph.layer,
   FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),

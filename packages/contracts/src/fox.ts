@@ -72,6 +72,27 @@ export const FoxEntry = Schema.Struct({
 });
 export type FoxEntry = typeof FoxEntry.Type;
 
+export const FoxFindInput = Schema.Struct({
+  projectId: ProjectId,
+  threadId: Schema.optional(ThreadId),
+  query: Schema.String.check(Schema.isMaxLength(200)),
+  /** Also the tests that failed in this chat's last test run. */
+  failed: Schema.optional(Schema.Boolean),
+});
+export type FoxFindInput = typeof FoxFindInput.Type;
+
+export const FoxFindResult = Schema.Struct({
+  rows: Schema.Array(
+    Schema.Struct({
+      name: Schema.String,
+      path: Schema.String,
+      line: PositiveInt,
+      failed: Schema.Boolean,
+    }),
+  ),
+});
+export type FoxFindResult = typeof FoxFindResult.Type;
+
 export const FoxReadResult = Schema.Struct({
   entries: Schema.Array(FoxEntry),
   nextCursor: Schema.NullOr(NonNegativeInt),

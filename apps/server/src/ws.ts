@@ -191,6 +191,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
+import * as FoxFind from "./fox/FoxFind.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -3867,6 +3868,7 @@ const layerWsRpc = (
         const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
         const fox = yield* Fox.Fox;
         const foxAgents = yield* FoxAgents.FoxAgents;
+        const foxFind = yield* FoxFind.FoxFind;
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
@@ -4146,6 +4148,7 @@ const layerWsRpc = (
         });
 
         const handlers = RemainingWsRpcGroup.of({
+          [WS_METHODS.foxFind]: foxFind.find,
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
           [WS_METHODS.foxRadar]: fox.radar,

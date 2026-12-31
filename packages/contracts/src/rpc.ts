@@ -1,5 +1,7 @@
 import { ModelSelection } from "./modelSelection.ts";
 import {
+  FoxFindInput,
+  FoxFindResult,
   FoxAgent,
   FoxError,
   FoxMapInput,
@@ -656,6 +658,7 @@ import {
 } from "./swarm.ts";
 
 export const WS_METHODS = {
+  foxFind: "fox.find",
   foxRead: "fox.read",
   foxReady: "fox.ready",
   foxRadar: "fox.radar",
@@ -3497,6 +3500,12 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsFoxFindRpc = Rpc.make(WS_METHODS.foxFind, {
+  payload: FoxFindInput,
+  success: FoxFindResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
 const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
   payload: FoxReadInput,
   success: FoxReadResult,
@@ -3534,6 +3543,7 @@ const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
 });
 
 export const WsRpcGroup = RpcGroup.make(
+  WsFoxFindRpc,
   WsFoxReadRpc,
   WsFoxReadyRpc,
   WsFoxRadarRpc,
