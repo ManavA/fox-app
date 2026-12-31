@@ -104,7 +104,7 @@ private final class ChatCell: NSTableCellView {
   }
 }
 
-final class SidebarSurface: Surface {
+final class SidebarSurface: FileDropSurface {
   static let grainOpacity = Measures.sidebarGrainOpacity
   private static let grain = makeGrain(size: 256, alpha: UInt8(grainOpacity * 255))
   private static let t3ChatGrain = makeGrain(size: 128, alpha: UInt8(Measures.t3ChatGrainOpacity * 255))
@@ -522,6 +522,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
+  var isReachable: ((String) -> Bool)?
   var scrolled: (() -> Void)?
   var showsAttention: Bool {
     let visible = contentView.bounds
@@ -536,8 +537,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     scrolled?()
   }
   var attentionChats: [Chat] {
-    shell.chats.filter { $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
-      .sorted { $0.updatedAt > $1.updatedAt }
+    shell.chats.filter {
+      $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) && isReachable?($0.id) != false
+    }.longestWaitFirst
   }
   var usesFolderList: Bool { s.sidebarGroupChatsByProject }
   private var dockedShelfRow: Int?
@@ -1034,17 +1036,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     row == dockedShelfRow ? dockedShelfPadding : rowHeight(entries[row])
   }
   private func rowHeight(_ entry: Entry) -> CGFloat {
-    if entry.shelf { return 32 }
-    if entry.agentSection { return 32 }
+    if entry.shelf || entry.agentSection { return s.compactList ? 26 : 32 }
     if entry.isEmptyNotice { return Measures.sidebarEmptyRowHeight }
     if let layout = s.sidebarRowLayout, let chat = entry.chat {
       return max(33, customChatLines(chat, layout: layout).reduce(8) { height, line in
         height + (line.contains { $0 == "title:wrap" } ? 34 : 20)
       })
     }
-    let minimum = entry.project != nil || entry.name == "No project"
-      ? Measures.projectRowHeight : Measures.sidebarRowHeight
-    return max(minimum, s.size + 18) + (entry.summary == nil ? 0 : s.size + 3)
+    let heading = entry.project != nil || entry.name == "No project"
+    let minimum = s.compactList ? heading ? 30 : 28 : heading ? Measures.projectRowHeight : Measures.sidebarRowHeight
+    return max(minimum, s.size + (s.compactList ? 13 : 18)) + (entry.summary == nil ? 0 : s.size + 3)
   }
   func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
     return entries[row].chat != nil
@@ -1240,7 +1241,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.paint(fill, style.corner(Measures.rowRadius), edge)
       cell.layer?.borderWidth = focused ? Measures.focusWidth : edge == nil ? 0 : 1
     }
-    let y = h - floor((max(Measures.sidebarRowHeight, s.size + 18) + s.size + 4) / 2)
+    let line = s.compactList ? max(28, s.size + 13) : max(Measures.sidebarRowHeight, s.size + 18)
+    let y = h - floor((line + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let showStatus = chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true
     let state: ChatStatus = chat.unread && chat.status == .idle ? .done : chat.status
@@ -1573,6 +1575,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
   let empty: NSTextField
   var page: WKWebView?
   var titleChanged: (() -> Void)?
+  let servers = BrowserServers()
+  var serverOpened: ((TerminalDiscoveredServer) -> Void)?
   #if FOX_STORE
     var allowsChatPreview = false
   #else
@@ -1585,6 +1589,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     let drawerRule = Surface()
     var sendButton: ActionButton?
     var sendToAgent: ((String) -> Void)?
+    let picker = PagePointer()
     private var previewObserver: PreviewObserver?
     var usesPreviewControls = true
   #endif
@@ -1642,7 +1647,11 @@ final class Browser: Surface, NSSearchFieldDelegate {
         refreshConsole()
         needsLayout = true
       }
-      sendButton = s.button("Send to Agent", "paperplane") { [weak self] in self?.sendPreview() }
+      sendButton = s.button("Point at the page", "cursorarrow.rays") { [weak self] in
+        guard let self else { return }
+        picker.toggle(page)
+      }
+      configurePicker()
       refreshConsole()
     #endif
     if !initial.isEmpty { loadPage() }
@@ -1673,6 +1682,10 @@ final class Browser: Surface, NSSearchFieldDelegate {
     needsLayout = true
   }
   required init?(coder: NSCoder) { fatalError() }
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window == nil { servers.reset() } else { needsLayout = true }
+  }
   @objc func loadPage() {
     #if FOX_STORE
       guard allowsChatPreview else { return }
@@ -1760,6 +1773,8 @@ final class Browser: Surface, NSSearchFieldDelegate {
     super.layout()
     let width = bounds.width
     let height = bounds.height
+    if servers.superview == nil { addSubview(servers) }
+    watchServers()
     put(back, 6, 7, 26, 26)
     put(forward, 34, 7, 26, 26)
     put(reload, 62, 7, 26, 26)
@@ -1788,13 +1803,13 @@ final class Browser: Surface, NSSearchFieldDelegate {
         }
         if let sendButton {
           sendButton.isEnabled = page?.url != nil
-          sendButton.contentTintColor =
-            sendButton.isEnabled ? previewStyle?.text : previewStyle?.muted
+          paintPicker()
           put(sendButton, width - 34, 7, 26, 26)
         }
         go.isHidden = true
         put(address, 92, 8, width - 137 - consoleWidth, 24)
         put(empty, 10, (header + height - logHeight) / 2 - 12, width - 20, 24)
+        placeServers(from: header, to: height - logHeight)
         if let page { put(page, 0, header, width, height - header - logHeight) }
         put(toolbarRule, 0, header - 1, width, 1)
         if let consoleView {
@@ -1811,6 +1826,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
     put(address, 92, 8, width - 128, 24)
     put(go, width - 32, 7, 26, 26)
     put(empty, 10, bounds.midY, width - 20, 24)
+    placeServers(from: header, to: height)
     if let page { put(page, 0, header, width, height - header) }
 
   }

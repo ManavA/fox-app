@@ -599,7 +599,7 @@ import Testing
       let header = sidebar.entries[index]
       #expect(header.count == ids.count)
       #expect(header.countLabel == (header.project != nil || ids.isEmpty ? nil : String(ids.count)))
-      if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
+      if name == "Settled" { #expect(header.accessibilityName == "Done, 1 chat") }
       let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
       #expect(rows.filter { $0.depth == 0 }.compactMap { $0.chat?.id } == ids)
     }
