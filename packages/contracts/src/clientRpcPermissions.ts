@@ -99,6 +99,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Adds a command T3 runs for every agent.
   [WS_METHODS.foxdbUpdate]: AuthProvidersManageScope,
   [WS_METHODS.projectsCreateFromThread]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sampleRemove]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadsMoveWorkspace]: AuthOrchestrationOperateScope,
   [WS_METHODS.sourceControlCloneRepository]: AuthSourceControlWriteScope,
   [WS_METHODS.sourceControlPublishRepository]: AuthSourceControlWriteScope,

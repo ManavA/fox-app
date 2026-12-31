@@ -13,6 +13,7 @@ import * as Schema from "effect/Schema";
 import * as Option from "effect/Option";
 
 import { NoProjectsHero } from "../components/NoProjectsHero";
+import { useSampleTour } from "../components/tour/useSampleTour";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -74,6 +75,7 @@ function WelcomeRouteView() {
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
   const { startScratchThread } = useScratchProject();
+  const { begin } = useSampleTour();
   if (waitingForCatalog) return null;
   if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
   return (
@@ -102,6 +104,10 @@ function WelcomeRouteView() {
         if (target === "clone") {
           await navigate({ to: "/", replace: true });
           openCommandPalette({ open: "add-project" });
+          return;
+        }
+        if (target !== undefined && "sample" in target) {
+          await begin(environmentId, target.sample);
           return;
         }
         const projectRef = target;

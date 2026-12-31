@@ -105,6 +105,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
+import * as DesktopHandoff from "../desktopHandoff.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -1204,6 +1205,58 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
       );
     }),
   );
+
+  it.effect("an update lets a chat run that an agent waits for or reads", () => {
+    const gate = DesktopHandoff.make();
+    const caller = ThreadId.make("thread:mcp-hold-caller");
+    const waited = ThreadId.make("thread:mcp-hold-waited");
+    const read = ThreadId.make("thread:mcp-hold-read");
+    const scope: McpInvocationScope = {
+      environmentId: EnvironmentId.make("environment:mcp-hold"),
+      requestNamespace: "provider-session:mcp-hold",
+      thread: {
+        threadId: caller,
+        providerSessionId: "provider-session:mcp-hold",
+        providerInstanceId: ProviderInstanceId.make("codex"),
+      },
+      client: undefined,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 1,
+    };
+    let neededInWait = false;
+    return Effect.gen(function* () {
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      yield* service.waitForThread(scope, { threadId: waited });
+      assert.isTrue(neededInWait);
+      // Only that it asks for this chat matters here, not what it reads.
+      yield* Effect.exit(service.readThread(scope, { threadId: read }));
+      assert.isTrue(gate.isNeeded(read));
+      assert.isFalse(gate.isNeeded(caller));
+    }).pipe(
+      Effect.provide(
+        layerOrchestratorMcp({
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              getThreadRecords: (threadId) => Effect.succeed(makeThreadProjection(threadId, {})),
+              getThreadShell: (threadId) => Effect.succeed(liveThreadShell(threadId)),
+              getProjectThreadRecords: ({ threadId }) =>
+                Effect.succeed(makeThreadProjection(threadId, {})),
+              getRunCount: () => Effect.succeed(0),
+              waitForThread: () =>
+                gate.hold.pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      neededInWait = gate.isNeeded(waited);
+                    }),
+                  ),
+                  Effect.as({ threadId: waited, run: null, timedOut: false }),
+                ),
+            }),
+        }).pipe(Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate))),
+      ),
+    );
+  });
 
   it.effect.each(["no runs", "a finished run"] as const)(
     "cancels an orphaned follow-up through its parent when the child has %s",

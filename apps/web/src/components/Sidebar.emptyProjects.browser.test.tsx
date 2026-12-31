@@ -6,6 +6,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/components/ChatView";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import {
   answerRpc,
@@ -58,6 +59,8 @@ const row = (name: string) =>
     .getByRole("button", { name: `New chat in ${name}`, exact: true });
 
 async function openList(byProject: boolean) {
+  // "/" would open the new chat that an earlier test began.
+  useComposerDraftStore.setState({ draftsByThreadKey: {}, draftThreadsByThreadKey: {} });
   await page.viewport(1280, 900);
   return openApp("/", () =>
     __setClientSettingsForTests({

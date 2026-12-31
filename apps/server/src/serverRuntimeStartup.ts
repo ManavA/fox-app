@@ -615,12 +615,15 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     ),
   );
 
-  const startTurnsAfterUpdate = UpdateGap.forget.pipe(
-    Effect.andThen(orchestrator.resumeQueuedRuns),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("Failed to start turns that waited for an update", { cause }),
-    ),
-  );
+  const startTurnsAfterUpdate = (updatedInGap: boolean) =>
+    UpdateGap.forget.pipe(
+      Effect.andThen(
+        updatedInGap ? orchestrator.resumeQueuedRuns : orchestrator.resumeRunsThatWaitedForUpdate,
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Failed to start turns that waited for an update", { cause }),
+      ),
+    );
 
   const startup = Effect.gen(function* () {
     yield* Effect.logDebug("startup phase: starting keybindings runtime");
@@ -708,7 +711,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
             }),
           ),
         ),
-        Effect.andThen(updatedInGap ? startTurnsAfterUpdate : Effect.void),
+        Effect.andThen(startTurnsAfterUpdate(updatedInGap)),
       ),
       autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd
         ? runStartupPhase(

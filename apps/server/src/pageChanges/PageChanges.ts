@@ -827,7 +827,7 @@ const make = Effect.gen(function* () {
         }
         if (event.type !== "run.updated" && event.type !== "run.created") return Effect.void;
         const { id, threadId, status } = event.payload;
-        if (status === "preparing" || status === "starting" || status === "running") {
+        if (status === "starting" || status === "running") {
           return beginSoon(threadId, id);
         }
         if (status === "completed" || status === "interrupted" || status === "failed") {

@@ -25,6 +25,7 @@ import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { DesktopHandoff } from "../desktopHandoff.ts";
 import { OrchestratorCommandRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../orchestration-v2/ThreadIssueService.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -73,6 +74,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry.ProviderRegistry;
   const settings = yield* ServerSettings.ServerSettingsService;
   const linked = yield* WorkflowAgentLinks.make;
+  const updateHold = yield* DesktopHandoff;
   const forge = yield* WorkflowForge;
   const threadIssues = yield* ThreadIssueService.ThreadIssueService;
   const scope = yield* Effect.scope;
@@ -394,7 +396,8 @@ const make = Effect.gen(function* () {
       return yield* withoutRoutineSpans(agents.start(input));
     }),
     result: Effect.fnUntraced(function* (turn, options) {
-      return yield* withoutRoutineSpans(agents.result(turn, options));
+      const result = withoutRoutineSpans(agents.result(turn, options));
+      return yield* updateHold?.needsWhile(turn.threadId, result) ?? result;
     }),
     interrupt: Effect.fnUntraced(function* (target, options) {
       return yield* withoutRoutineSpans(agents.interrupt(target, options));

@@ -80,6 +80,7 @@ it.each([
       title: "Child",
       hasPendingApprovals: approval,
       lineage: { sideChat: false },
+      source: { pendingRuntimeRequest: null },
     } as EnvironmentThreadShell,
   ];
   await using screen = await render(

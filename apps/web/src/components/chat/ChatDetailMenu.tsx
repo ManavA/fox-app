@@ -52,7 +52,15 @@ export function ChatDetailMenu({
         label={label}
         render={
           <MenuTrigger
-            render={<Button type="button" data-quiet-chat-header variant="ghost" size="sm" />}
+            render={
+              <Button
+                type="button"
+                data-tour="detail"
+                data-quiet-chat-header
+                variant="ghost"
+                size="sm"
+              />
+            }
             aria-description={shortcut ?? undefined}
             aria-label={label}
           />

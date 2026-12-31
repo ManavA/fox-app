@@ -18,6 +18,11 @@ import {
   type WelcomeImportSelection,
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
+import { useSampleOffered } from "../../state/sample";
+import { markTourOffered } from "../tour/tourStore";
+import { useSampleTour } from "../tour/useSampleTour";
+import { SampleFolder } from "./steps/SampleFolder";
+import type { SampleProject } from "@t3tools/contracts/sampleProject";
 import { useProjects } from "../../state/entities";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
 import { useImportSourcesLabel } from "../import/ImportCandidateList";
@@ -40,6 +45,7 @@ import { WorkStep } from "./steps/WorkStep";
 const WIDTH = {
   look: "tiles",
   agents: "list",
+  try: "tiles",
   work: "tiles",
 } as const satisfies Record<SetupStep, string>;
 
@@ -56,7 +62,9 @@ export function WelcomePage({
 }: {
   readonly environmentId: EnvironmentId;
   /** Opens the project, a chat in a folder of its own, or the way to copy a project. */
-  readonly onDone: (target?: ScopedProjectRef | "without-folder" | "clone") => void | Promise<void>;
+  readonly onDone: (
+    target?: ScopedProjectRef | "without-folder" | "clone" | { readonly sample: SampleProject },
+  ) => void | Promise<void>;
   // Leaves without importing or finishing setup, such as back to Settings.
   readonly onCancel?: (() => void) | undefined;
   readonly reviewProjects?: boolean;
@@ -83,8 +91,12 @@ export function WelcomePage({
   );
   // As with the choices below, a failed write cannot hold setup on a step.
   const [savedStep, setSavedStep] = useState(storedStep);
-  const steps: ReadonlyArray<SetupStep> = onlyStep === null ? SETUP_STEPS : [onlyStep];
-  const step = onlyStep ?? savedStep ?? "look";
+  const sampleOffered = useSampleOffered(environmentId);
+  const steps: ReadonlyArray<SetupStep> =
+    onlyStep === null
+      ? SETUP_STEPS.filter((candidate) => candidate !== "try" || sampleOffered)
+      : [onlyStep];
+  const step = onlyStep ?? (savedStep === "try" && !sampleOffered ? "work" : savedStep) ?? "look";
   const nextStep = steps[steps.indexOf(step) + 1];
   const previousStep = steps[steps.indexOf(step) - 1];
   const goTo = (next: SetupStep) => {
@@ -145,6 +157,7 @@ export function WelcomePage({
 
     holdPageRef.current = true;
     setIsFinishing(true);
+    if (onlyStep === null) markTourOffered();
     const completion = completeOnboarding({
       throughSetup: true,
       passedPermissions: step !== "look",
@@ -225,6 +238,21 @@ export function WelcomePage({
     importWhenReadRef.current = false;
     if (scan.error === null && selected.length > 0) runImport();
   }, [isLooking, runImport, scan, selected.length]);
+  const { make } = useSampleTour();
+  const [sampleParent, setSampleParent] = useState<string | null>(null);
+  const [sampleProblem, setSampleProblem] = useState<string | null>(null);
+  const [isMakingSample, setIsMakingSample] = useState(false);
+  const trySample = async () => {
+    setIsMakingSample(true);
+    setSampleProblem(null);
+    const sample = await make(
+      environmentId,
+      sampleParent === null ? {} : { parentPath: sampleParent },
+    ).catch(() => gt`The sample project could not be opened. Try again.`);
+    setIsMakingSample(false);
+    if (typeof sample === "string") setSampleProblem(sample);
+    else leave({ sample });
+  };
   const [folder, setFolder] = useState<ChosenFolder | null>(null);
   const leave = useStableCallback((target?: Parameters<typeof onDone>[0]) => {
     keepUnreadChoices();
@@ -322,6 +350,7 @@ export function WelcomePage({
       readonly sentence: string;
       readonly drawing: ReactNode;
       readonly main: SetupAction;
+      readonly second?: SetupAction;
       readonly skip: SetupAction | null;
     }
   > = {
@@ -369,6 +398,19 @@ export function WelcomePage({
             ? { label: gt`Start without an agent`, onClick: () => leave() }
             : null,
     },
+    try: {
+      title: gt`Try Fox with a sample project`,
+      sentence: agentReady
+        ? gt`A small made-up web page with one error. It takes about four minutes.`
+        : gt`A small made-up web page with one error. No agent is ready, so you see a recorded example.`,
+      drawing: null,
+      main: {
+        label: isMakingSample ? gt`Starting…` : gt`Try the sample project`,
+        onClick: () => void trySample(),
+      },
+      second: { label: gt`Open my own project`, onClick: () => goTo("work") },
+      skip: { label: gt`Not now`, onClick: () => leave() },
+    },
     work:
       onlyStep === "work"
         ? {
@@ -399,7 +441,7 @@ export function WelcomePage({
       steps={steps}
       step={step}
       onStep={goTo}
-      busy={isImporting || isFinishing || isOpening}
+      busy={isImporting || isFinishing || isOpening || isMakingSample}
       title={view.title}
       sentence={view.sentence}
       drawing={view.drawing}
@@ -407,6 +449,7 @@ export function WelcomePage({
       back={back}
       skip={view.skip}
       main={view.main}
+      second={view.second}
       canClose={!isImporting && !isFinishing}
       onClose={onlyStep === null ? close : undefined}
       // Skipping all of setup takes the button; Escape only ever leaves one step.
@@ -415,6 +458,15 @@ export function WelcomePage({
       }
     >
       {step === "look" ? <LookStep ghostty={ghostty} /> : null}
+      {step === "try" ? (
+        <SampleFolder
+          environmentId={environmentId}
+          parentPath={sampleParent}
+          problem={sampleProblem}
+          disabled={isMakingSample || isFinishing}
+          onChange={setSampleParent}
+        />
+      ) : null}
       {step === "work" ? (
         <>
           {onlyStep === null ? (

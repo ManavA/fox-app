@@ -5,6 +5,7 @@ import {
   CalendarClockIcon,
   CircleHelpIcon,
   FlagIcon,
+  FootprintsIcon,
   GitCompareIcon,
   ZapIcon,
 } from "lucide-react";
@@ -15,6 +16,8 @@ import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { usePrimaryEnvironmentId } from "../state/environments";
 import { useMemoryOffered } from "../state/memory";
 import { readRaceChooser } from "./chat/raceChooser";
+import { useSampleOffered } from "../state/sample";
+import { useSampleTour } from "./tour/useSampleTour";
 import { useOpenHelp } from "./help/useHelpItems";
 import { ITEM_ICON_CLASS, type CommandPaletteActionItem } from "./CommandPalette.logic";
 
@@ -27,7 +30,10 @@ export function useCommandPaletteEverydayItems(
   const navigate = useNavigate();
   const openHelp = useOpenHelp();
   const { shownTarget } = useShownThreadRouteTarget();
-  const memoryOffered = useMemoryOffered(usePrimaryEnvironmentId());
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const memoryOffered = useMemoryOffered(primaryEnvironmentId);
+  const sampleOffered = useSampleOffered(primaryEnvironmentId);
+  const { start } = useSampleTour();
   const chooseRace = readRaceChooser();
   const items: CommandPaletteActionItem[] = [
     {
@@ -51,6 +57,17 @@ export function useCommandPaletteEverydayItems(
       },
     },
   ];
+  if (primaryEnvironmentId !== null && sampleOffered) {
+    items.push({
+      kind: "action",
+      value: "action:sample",
+      searchTerms: ["sample project", "tour", "walkthrough", "example", "tutorial"],
+      title: gt`Try the sample project`,
+      description: gt`A tour of Fox, about four minutes`,
+      icon: <FootprintsIcon className={ITEM_ICON_CLASS} />,
+      run: async () => afterClose(() => void start(primaryEnvironmentId)),
+    });
+  }
   if (memoryOffered) {
     items.push({
       kind: "action",

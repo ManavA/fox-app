@@ -4565,10 +4565,16 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
+      const send = (
+        key: string,
+        createdBy: "user" | "agent",
+        start: boolean,
+        senderThreadId?: ThreadId,
+      ) =>
         orchestrator.dispatch({
           type: "message.dispatch",
           createdBy,
+          ...(senderThreadId === undefined ? {} : { senderThreadId }),
           creationSource: createdBy === "user" ? "web" : "server",
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
@@ -4755,6 +4761,103 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       );
     },
   );
+
+  const withGate = (gate: ReturnType<typeof DesktopHandoff.make>) =>
+    Effect.provide(
+      layerTest.pipe(Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate))),
+      { local: true },
+    );
+
+  it.effect("a chat that a running turn waits for starts while an update holds the others", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const id = (name: string) => ThreadId.make(`runtime-layer-update-wait-${name}`);
+      const [asking, asked, awaited, last, idle] = [
+        yield* queueTestThread(id("asking")),
+        yield* queueTestThread(id("asked")),
+        yield* queueTestThread(id("awaited")),
+        yield* queueTestThread(id("last")),
+        yield* queueTestThread(id("idle")),
+      ];
+      yield* asking.send("work", "user", true);
+      yield* gate.hold;
+      yield* idle.send("later", "user", true);
+      yield* idle.send("from an ended turn", "agent", true, id("last"));
+      yield* awaited.send("from the person", "user", true);
+      assert.equal((yield* awaited.runFor("from the person")).status, "queued");
+
+      // The answer to a message that a running turn sent is what that turn can wait for.
+      yield* asked.send("question", "agent", true, id("asking"));
+      assert.equal((yield* asked.runFor("question")).status, "starting");
+      // A chain of waits starts to its end, also behind a message of the person.
+      yield* gate.needsWhile(
+        id("awaited"),
+        Effect.gen(function* () {
+          yield* TestClock.adjust("2 seconds");
+          assert.equal(
+            yield* Queue.take(awaited.startedRunIds),
+            (yield* awaited.runFor("from the person")).id,
+          );
+          yield* last.send("next", "agent", true, id("awaited"));
+          assert.equal((yield* last.runFor("next")).status, "starting");
+        }),
+      );
+      assert.equal((yield* idle.runFor("later")).status, "queued");
+      assert.isTrue((yield* idle.runFor("later")).waitsForUpdate);
+    }).pipe(withGate(gate));
+  });
+
+  it.effect("no hold lasts for ever, whatever the running turn waits for", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const running = yield* queueTestThread(ThreadId.make("runtime-layer-update-limit-running"));
+      const held = yield* queueTestThread(ThreadId.make("runtime-layer-update-limit-held"));
+      yield* running.send("work", "user", true);
+      yield* gate.hold;
+      yield* held.send("message", "user", true);
+      for (let asked = 1; asked < 240; asked++) {
+        yield* TestClock.adjust("30 seconds");
+        yield* gate.hold;
+      }
+      assert.equal((yield* held.runFor("message")).status, "queued");
+      yield* TestClock.adjust("30 seconds");
+      yield* gate.hold;
+      yield* TestClock.adjust("2 seconds");
+      assert.equal(yield* Queue.take(held.startedRunIds), (yield* held.runFor("message")).id);
+      assert.isUndefined((yield* held.runFor("message")).waitsForUpdate);
+      yield* gate.hold;
+      assert.isFalse(yield* gate.holding);
+      yield* TestClock.adjust("5 minutes");
+      yield* gate.hold;
+      assert.isTrue(yield* gate.holding);
+    }).pipe(withGate(gate));
+  });
+
+  it.effect("a person can start a message that waits for an update", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-layer-update-by-hand");
+      const chat = yield* queueTestThread(threadId);
+      yield* chat.send("first", "user", true);
+      yield* chat.send("second", "user", false);
+      yield* gate.hold;
+      assert.isUndefined((yield* chat.runFor("second")).waitsForUpdate);
+      yield* chat.end("first", "completed");
+      yield* TestClock.adjust("2 seconds");
+      assert.isTrue((yield* chat.runFor("second")).waitsForUpdate);
+      yield* orchestrator.dispatch({
+        type: "queued-run.start",
+        commandId: CommandId.make(`${threadId}:start`),
+        threadId,
+        runId: (yield* chat.runFor("second")).id,
+      });
+      const started = yield* chat.runFor("second");
+      assert.equal(started.status, "starting");
+      assert.isUndefined(started.waitsForUpdate);
+      assert.isTrue(yield* gate.holding);
+    }).pipe(withGate(gate));
+  });
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {
@@ -5429,6 +5532,61 @@ it.layer(layerSharedApplicationDataPlaneTest)("workflow agent steps", (it) => {
         ),
       ),
   );
+
+  it.effect("an update lets the chat run that a workflow step waits for", () => {
+    const gate = DesktopHandoff.make();
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const agents = yield* WorkflowAgents;
+      const projects = yield* ProjectService.ProjectService;
+      const threadId = ThreadId.make("workflow-update-hold");
+      const projectId = ProjectId.make("workflow-update-hold");
+      yield* projects.create({
+        commandId: CommandId.make(`${projectId}:project`),
+        projectId,
+        title: "Workflow hold",
+        workspaceRoot: `/tmp/${projectId}`,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:thread`),
+        threadId,
+        projectId,
+        title: "Workflow hold",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const turn = yield* agents.start({
+        key: "workflow-update-hold/step/0",
+        origin: { runId: "workflow-update-hold", workflow: "hold", step: "step" },
+        title: "Step",
+        prompt: "Do the step.",
+        outputSchema: undefined,
+        model: modelSelection,
+        project: undefined,
+        environment: undefined,
+        thread: threadId,
+      });
+      const waiting = yield* Effect.forkChild(agents.result(turn, undefined), {
+        startImmediately: true,
+      });
+      assert.isTrue(gate.isNeeded(threadId));
+      yield* Fiber.interrupt(waiting);
+      assert.isFalse(gate.isNeeded(threadId));
+      assert.equal((yield* orchestrator.getThreadShell(threadId))?.latestRunId, turn.turnId);
+    }).pipe(
+      Effect.provide(
+        layerWorkflowAgentThreads.pipe(
+          Layer.provide(Layer.succeed(DesktopHandoff.DesktopHandoff, gate)),
+        ),
+      ),
+    );
+  });
 
   it.effect("starts a step without a model on a visible one when the default is hidden", () =>
     Effect.gen(function* () {

@@ -6,6 +6,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
+import { addMemoryWork } from "./memoryWork.ts";
 import * as RunningWork from "./RunningWork.ts";
 
 const at = "2026-12-30T10:00:00.000Z";
@@ -126,5 +127,18 @@ it.effect("after the day, an update waits for turns and what agents wait for, ol
       { kind: "chat", title: "Wait for the build", since: at },
       { kind: "agent", title: "Codex" },
     ]);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("work that is only in memory holds back a restart and an update", () =>
+  Effect.gen(function* () {
+    terminals = [];
+    const work = [{ kind: "agent" as const, title: "Send the report" }];
+    yield* addMemoryWork(Effect.succeed(work)).pipe(
+      Effect.andThen(Effect.all([RunningWork.list, RunningWork.listTurns])),
+      Effect.map((lists) => expect(lists).toEqual([work, work])),
+      Effect.scoped,
+    );
+    expect(yield* RunningWork.list).toEqual([]);
   }).pipe(Effect.provide(layer)),
 );

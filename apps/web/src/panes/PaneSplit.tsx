@@ -148,7 +148,7 @@ export function PaneSplit({
             className={cn(
               "absolute isolate transition-[visibility] motion-move",
               !isShown && "invisible",
-              isOverlay && "z-[51]",
+              isOverlay && "z-(--z-navigation-sheet)",
             )}
             style={
               isOverlay || (isZoomed && isShown)
