@@ -1457,7 +1457,11 @@ final class EdgeFade: NSView {
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func draw(_ dirtyRect: NSRect) {
-    NSGradient(starting: color.withAlphaComponent(0), ending: color)?
-      .draw(from: .zero, to: NSPoint(x: 0, y: bounds.maxY), options: [])
+    // A system gradient adds noise that differs with each drawing, so the same frame never looks the same twice.
+    let step = convertFromBacking(NSSize(width: 1, height: 1)).height
+    for y in stride(from: 0, to: bounds.maxY, by: step) {
+      color.withAlphaComponent(color.alphaComponent * (y + step / 2) / bounds.maxY).setFill()
+      NSRect(x: 0, y: y, width: bounds.width, height: step).fill(using: .sourceOver)
+    }
   }
 }
