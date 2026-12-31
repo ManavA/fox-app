@@ -743,7 +743,7 @@ function OpenAgentSetup({
           </Button>
         }
       />
-      <ol className="mb-3 ml-8 grid gap-3 pt-1">
+      <ol className="mb-3 ml-8 grid grid-cols-1 gap-3 pt-1">
         {steps.map((step, index) => (
           <StepItem
             key={step.kind}
@@ -1051,7 +1051,10 @@ function StepBody({
           </StepActions>
           {showCommand && command !== null ? (
             <div className="mt-2">
-              <CommandBlock command={command} />
+              <CommandBlock
+                command={command}
+                className="[&>span]:break-words [&>span]:whitespace-normal"
+              />
             </div>
           ) : null}
         </>
