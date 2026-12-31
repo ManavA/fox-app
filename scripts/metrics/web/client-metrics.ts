@@ -240,7 +240,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     }),
   );
 
-  const forge = yield* serveFakeGitHub({ detail: pullRequestDetail() });
+  const forge = yield* serveFakeGitHub({ detail: pullRequestDetail(), still: restChats > 0 });
   const project = path.join(home, "project");
   const git = (args: ReadonlyArray<string>) => run("git", args, { cwd: project });
   const author = ["-c", "user.email=bench@t3.codes", "-c", "user.name=bench"];

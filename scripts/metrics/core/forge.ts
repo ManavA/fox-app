@@ -92,9 +92,16 @@ export interface FakePullRequestDetail {
 
 /** Serves the fake host until the scope closes. */
 export const serveFakeGitHub = Effect.fn("serverMetrics.serveFakeGitHub")(function* (
-  options: { readonly detail?: FakePullRequestDetail } = {},
+  options: {
+    readonly detail?: FakePullRequestDetail;
+    /** Keeps the pull requests as they are at the start, for a measurement of rest. */
+    readonly still?: boolean;
+  } = {},
 ) {
   const detail = options.detail;
+  // An odd minute has no running checks.
+  const stillAt = (Math.floor((yield* Clock.currentTimeMillis) / 120_000) * 2 - 1) * 60_000;
+  const answerTime = options.still ? Effect.succeed(stillAt) : Clock.currentTimeMillis;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-server-metrics-forge-" });
@@ -446,7 +453,7 @@ export const serveFakeGitHub = Effect.fn("serverMetrics.serveFakeGitHub")(functi
         body.operationName ??
         /\b(?:query|mutation)\s+(\w+)/.exec(body.query ?? "")?.[1] ??
         "anonymous";
-      const data = answer(operation, body.variables ?? {}, yield* Clock.currentTimeMillis);
+      const data = answer(operation, body.variables ?? {}, yield* answerTime);
       response =
         data === undefined
           ? HttpServerResponse.jsonUnsafe({ message: "Not Found" }, { status: 404 })
@@ -463,11 +470,7 @@ export const serveFakeGitHub = Effect.fn("serverMetrics.serveFakeGitHub")(functi
       );
     } else {
       const body = url.pathname.startsWith("/api/v3/")
-        ? restAnswer(
-            url.pathname.slice("/api/v3/".length),
-            url.searchParams,
-            yield* Clock.currentTimeMillis,
-          )
+        ? restAnswer(url.pathname.slice("/api/v3/".length), url.searchParams, yield* answerTime)
         : undefined;
       if (body === undefined) {
         response = HttpServerResponse.jsonUnsafe(
