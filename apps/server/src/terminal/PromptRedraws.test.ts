@@ -1,6 +1,9 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
 import { expect, it } from "vite-plus/test";
 
 import { fitPromptsToAnyWidth, withoutIdlePrompt } from "./PromptRedraws.ts";
+import { terminalScreen } from "./terminalScreen.ts";
 
 const reset = "\x1b[?25h\x1b[>4m";
 const clear = "\x1b[0m\x1b[27m\x1b[24m\x1b[J";
@@ -36,6 +39,54 @@ it("keeps a command that filled its row exactly", () => {
   expect(fitPromptsToAnyWidth(typed(end))).toBe(`${prompt}echo direct\x1b[K\x1b[K${end}`);
   // The shell still counts the rows of a line that is being typed.
   expect(fitPromptsToAnyWidth(typed(""))).toBe(typed(""));
+});
+
+const name = "person@computer invoice-demo %";
+const enter = "\x1b[?2004l\r\r\n";
+const report = (command: string) => `\x1b]133;C;cmdline_url=${encodeURIComponent(command)}\x07`;
+const draw = (history: string, cols: number) =>
+  terminalScreen(
+    { history: fitPromptsToAnyWidth(history), cols, rows: 30 } as never,
+    undefined,
+  ).pipe(Effect.provide(NodeServices.layer), Effect.runPromise);
+const rows = (line: string, cols: number) =>
+  line.match(new RegExp(`.{1,${cols}}`, "gu"))!.map((row) => row.trimEnd());
+/** What zsh writes for a text that is typed at the end of a row: the next letter, then a return. */
+const wrapped = (command: string, ...ends: ReadonlyArray<number>) =>
+  ends.reduceRight(
+    (text, end) => `${text.slice(0, end)}\x1b[K${text[end]}\r${text.slice(end)}`,
+    `${command[0]}\b${command}`,
+  );
+
+it.each([40, 47, 66, 120])("shows wrapped commands whole at %i columns", async (cols) => {
+  const long = `echo ${"abcdefgh ".repeat(14)}end`;
+  for (const [command, typed] of [
+    ["git log --oneline", "g\bgit log --o\x1b[Kn\rneline"],
+    [long, wrapped(long, 20, 67, 114)],
+    [`echo "it's 100%" 'a;b'`, wrapped(`echo "it's 100%" 'a;b'`, 14)],
+    ["echo größer für Übung", wrapped("echo größer für Übung", 15)],
+  ] as const) {
+    const history = `${ran("one")}${prompt}${typed}${enter}${report(command)}out\r\n`;
+    expect((await draw(history, cols)).split("\n")).toEqual([
+      ...rows(`${name} echo one`, cols),
+      "one",
+      ...rows(`${name} ${command}`, cols),
+      "out",
+    ]);
+  }
+});
+
+it("leaves the drawing of a command that the report does not give whole", () => {
+  const typed = `${prompt}for i in 1 2\r\r\n\r${clear}for> echo $i\x1b[Kx\rx${enter}`;
+  const history = `${typed}${report("for i in 1 2\necho $ix")}1\r\n`;
+  expect(fitPromptsToAnyWidth(history)).toBe(history);
+  const cut = "x".repeat(512);
+  for (const mark of [report(cut), "\x1b]133;C\x07", "\x1b]133;C;cmdline_url=%C3\x07"]) {
+    const unknown = `${prompt}${wrapped(cut, 20)}${enter}${mark}out\r\n`;
+    expect(fitPromptsToAnyWidth(unknown)).toBe(unknown);
+  }
+  const short = `${prompt}e\becho hi${enter}${report("echo hi")}hi\r\n`;
+  expect(fitPromptsToAnyWidth(short)).toBe(short);
 });
 
 it("leaves history without prompt marks alone", () => {
