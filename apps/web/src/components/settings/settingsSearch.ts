@@ -669,7 +669,7 @@ const SETTINGS_ROWS = [
   {
     id: "fold-background-updates",
     title: msg("Fold background updates"),
-    to: "/settings/labs",
+    to: "/settings/chat",
     searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
   },
 
@@ -698,7 +698,9 @@ const SETTINGS_ROWS = [
     id: "chat-detail",
     title: msg("Chat detail"),
     to: "/settings/chat",
-    searchTerms: [msg("verbose verbosity thinking reasoning steps output brief normal everything")],
+    searchTerms: [
+      msg("verbose verbosity thinking reasoning steps output answer first every step full output"),
+    ],
   },
   {
     id: "tool-call-visibility",
@@ -2206,7 +2208,10 @@ const SETTINGS_SUBSECTIONS = {
       "pull-request-links-open-in-app",
     ],
   },
-  activity: { title: msg("Activity"), rows: ["chat-detail", "tool-call-visibility"] },
+  activity: {
+    title: msg("Activity"),
+    rows: ["chat-detail", "tool-call-visibility", "fold-background-updates"],
+  },
   "screen-reader": {
     title: msg("Screen reader"),
     rows: ["screen-reader-announcements", "screen-reader-window-title"],
@@ -2385,7 +2390,6 @@ const SETTINGS_SUBSECTIONS = {
       "thread-group-tint",
       "broadcast-mode",
       "thread-popout-windows",
-      "fold-background-updates",
       "guest-links",
       "workflows-beta",
       "workflow-skipped-runs",

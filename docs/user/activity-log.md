@@ -4,37 +4,39 @@ The activity log shows what an agent is doing during a turn—shell commands, fi
 
 ## Choose how much to show
 
-Pick a level from the menu beside the chat title, in **Settings → Chat → Chat detail**, or with **Change chat detail** in the command palette. `Ctrl+O` on a Mac, or `Ctrl+Alt+O` elsewhere, steps through the levels. The choice applies to every chat on this device or browser.
+Pick a level for one chat from the menu beside its title, or type its name, such as "answer first", in the command palette. `Ctrl+O` on a Mac, or `Ctrl+Alt+O` elsewhere, steps through the levels. Earlier messages change too, and the line at the top stays in place.
 
-| Level                | What a chat shows                                                                                                                                          |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Brief**            | Folds steps into short summaries, and a finished turn into one line.                                                                                       |
-| **Normal** (default) | Shows thinking as it arrives and each step on its own line, with its result and time. Edits show their changes; a running command shows its newest output. |
-| **Everything**       | Opens every step, with full thinking, tool inputs and output.                                                                                              |
+**Settings → Chat → Chat detail** sets the level of every chat without a choice of its own. To make a chat follow Settings again, pick the level that Settings has. Choices are kept on this device or browser.
 
-Select **Worked for…** above a turn to fold or open that turn. In Normal, a finished thought folds to its first sentence. Select it to read the full thought. While a turn runs, the line below the activity shows elapsed time, the model, reported context tokens, and the stop shortcut. Before model activity arrives, Fox shows that it is waiting.
+| Level                      | What a chat shows                                                                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Answer first** (default) | Folds the steps between two answers into one line. Failed steps stay in view.                                                                              |
+| **Every step**             | Shows thinking as it arrives and each step on its own line, with its result and time. Edits show their changes; a running command shows its newest output. |
+| **Full output**            | Opens every step, with full thinking, tool inputs and output.                                                                                              |
+
+Select **Worked for…** above a turn to fold or open that turn. In **Every step**, a finished thought folds to its first sentence. Select it to read the full thought. While a turn runs, the line below the activity shows elapsed time, the model, reported context tokens, and the stop shortcut. Before model activity arrives, Fox shows that it is waiting.
 
 ## Terminal look
 
-On web and desktop, steps look like the agent's own terminal: a `$` before each command, code type and tight rows. A running command shows its newest lines as they arrive. Select **earlier lines** to open all of its recent output. In Normal, a finished command keeps its exit result and last three lines. Failed commands keep a longer excerpt. Select a command to see more.
+On web and desktop, steps look like the agent's own terminal: a `$` before each command, code type and tight rows. A running command shows its newest lines as they arrive. Select **earlier lines** to open all of its recent output. In **Every step**, a finished command keeps its exit result and last three lines. Failed commands keep a longer excerpt. Select a command to see more.
 
 Claude Code, Codex, OpenCode, Cursor, GitHub Copilot and Pi send output while a command runs. Some other agents send it only in larger parts or at the end. Fox then shows the command and its time. Claude Code on Windows sends output only at the end.
 
 To go back to the plain look, turn off **Settings → Appearance → Terminal look**. **Monospace messages**, beside it, sets messages and thinking in the code font too.
 
-To see one chat as a full terminal transcript, choose **Terminal view** in the menu beside the chat title. It opens every step and lasts until you turn it off or reload Fox.
+To see one chat as a full terminal transcript, choose **More → Terminal view** in the menu beside the chat title. It opens every step and lasts until you turn it off or reload Fox.
 
 **Open in program** opens a saved session in its agent’s terminal. Use **Continue in Fox view** to switch back. Wait for the current reply to finish or stop it before switching. Claude Code, local Codex, and compatible OpenCode and DeepSeek sessions can switch.
 
 ## Inspect tool calls
 
-- In **Brief**, expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.
+- In **Answer first**, expand a summary group on web and desktop to inspect commands, tool inputs, status, and exit codes.
 - Expand an individual tool call to view its output. Running commands stream live, showing the most recent output for long logs.
 - Select **Open diff** on a file change to review the edit.
 
 ## Hide tool calls
 
-Configure **Settings → Chat → Tool calls in chat** (web and desktop) or **Settings → Appearance → Tool calls in chat** (mobile) to reduce noise in the conversation. This setting applies per device or browser.
+Configure **Settings → Chat → Activity → More → Tool calls in chat** (web and desktop) or **Settings → Appearance → Tool calls in chat** (mobile) to reduce noise in the conversation. This setting applies per device or browser.
 
 | Mode                   | Behavior                                                                                                                                                  |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -80,7 +80,7 @@ import { useComposerSend } from "./chat/useComposerSend";
 import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { LiveChatActivity, LiveChatActivitySummary } from "./chat/ThreadStatusLine";
-import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { cycleChatDetail } from "../chatDetailStore";
 import { StepBarHost } from "./chat/steps/StepBarHost";
 import { toggleSteps } from "./chat/steps/stepsStore";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
@@ -3721,7 +3721,8 @@ export default function ChatView(props: ChatViewProps) {
           }
         : {}),
       "chat.cycleDetail": ({ event }) => {
-        if (!event.repeat) cycleChatDetail();
+        if (activeThreadRef === null) return false;
+        if (!event.repeat) cycleChatDetail(activeThreadRef);
       },
       "chat.steps": ({ event }) => {
         if (!supportsRunSteps || activeThreadRef === null) return false;
@@ -5393,7 +5394,10 @@ export default function ChatView(props: ChatViewProps) {
                                           check: foxSurfaceAvailable
                                             ? toggleTerminalCheckSearch
                                             : undefined,
-                                          detail: isServerThread ? cycleChatDetail : undefined,
+                                          detail:
+                                            isServerThread && activeThreadRef
+                                              ? () => cycleChatDetail(activeThreadRef)
+                                              : undefined,
                                           info: !embedded ? toggleThreadPanelStable : undefined,
                                           shell:
                                             !embedded && activeProject

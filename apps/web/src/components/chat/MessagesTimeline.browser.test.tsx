@@ -46,7 +46,11 @@ import { findAssistantCitationSourceAnchor } from "~/lib/assistantTextSelection"
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { askToStopPrograms } from "../../lib/programsQuestion";
 import { RevertConfirmHost, openRevertConfirm } from "./ChatOverlayHosts";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { toggleTerminalView } from "../../terminalViewStore";
 import { ThreadNow, useThreadNowDisclosure } from "./ThreadNow";
 import { MessagesTimeline } from "./MessagesTimeline";
@@ -68,9 +72,13 @@ import { thoughtPreviewMarkdown } from "./TimelineWorkEntryRow.logic";
 import { wordsHast } from "~/markdown/wordsHast";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { collectThreadFindRanges } from "./threadFindHighlights";
+import { setChatDetail } from "../../chatDetailStore";
 import { __setClientSettingsForTests, persistClientSettingsPatch } from "../../hooks/useSettings";
 import { rememberTimelinePosition } from "./timelineScrollAnchoring";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+
+const EVERY_STEP = { ...DEFAULT_CLIENT_SETTINGS, chatDetail: "normal" as const };
+__setClientSettingsForTests(EVERY_STEP);
 
 const environmentQuery = vi.hoisted(() => ({
   error: "Pull request not found" as string | null,
@@ -306,13 +314,13 @@ async function click(element: HTMLElement) {
 }
 
 function openThreadsAtLastUserMessage(): Disposable {
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, openThreadsAtLastUserMessage: true });
-  return { [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS) };
+  __setClientSettingsForTests({ ...EVERY_STEP, openThreadsAtLastUserMessage: true });
+  return { [Symbol.dispose]: () => __setClientSettingsForTests(EVERY_STEP) };
 }
 
 function briefChat(): Disposable {
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "brief" });
-  return { [Symbol.dispose]: () => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS) };
+  __setClientSettingsForTests({ ...EVERY_STEP, chatDetail: "brief" });
+  return { [Symbol.dispose]: () => __setClientSettingsForTests(EVERY_STEP) };
 }
 
 function setup({ scheduledTasks = [] as ReadonlyArray<{ id: string; title: string }> } = {}) {
@@ -1335,18 +1343,18 @@ describe("MessagesTimeline work rows", () => {
     await block.click();
     expect(screen.text()).not.toContain("Got orchestration capabilities");
     expect(screen.text()).not.toContain("Got delegated task status");
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "everything" });
+    __setClientSettingsForTests({ ...EVERY_STEP, chatDetail: "everything" });
     try {
       await screen.rerender(<MessagesTimeline {...baseProps()} timelineEntries={entries} />);
       expect(screen.text()).toContain("Got orchestration capabilities");
       expect(screen.text()).toContain("Got delegated task status");
     } finally {
-      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      __setClientSettingsForTests(EVERY_STEP);
     }
   });
 
   it("shows each short command and changed path once in Everything", async () => {
-    __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "everything" });
+    __setClientSettingsForTests({ ...EVERY_STEP, chatDetail: "everything" });
     try {
       await using screen = await renderTimeline(
         deriveTimelineEntriesFromVisibleTurnItems({
@@ -1373,7 +1381,7 @@ describe("MessagesTimeline work rows", () => {
       expect(screen.text()).not.toContain("/repo/src/main.ts");
       expect(screen.text()).toContain("Open diff");
     } finally {
-      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      __setClientSettingsForTests(EVERY_STEP);
     }
   });
 
@@ -4367,13 +4375,13 @@ it("fills a secret request field that holds only whitespace from a composer past
 
 it("copies the Terminal prompt as plain text and keeps approval actions available", async () => {
   setup();
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, look: "terminal" });
+  __setClientSettingsForTests({ ...EVERY_STEP, look: "terminal" });
   const root = document.documentElement;
   root.dataset.appLook = "terminal";
   using _look = {
     [Symbol.dispose]() {
       delete root.dataset.appLook;
-      __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+      __setClientSettingsForTests(EVERY_STEP);
     },
   };
   const respond = vi.fn(async () => {});
@@ -4461,10 +4469,13 @@ function finishedConversationWithWork() {
 
 it("separates speech from finished work and reapplies detail to an old turn", async () => {
   setup();
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "normal" });
-  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  __setClientSettingsForTests({ ...EVERY_STEP, chatDetail: "normal" });
+  onTestFinished(() => __setClientSettingsForTests(EVERY_STEP));
   await using screen = await renderTimeline(finishedConversationWithWork());
   const firstBlock = screen.getByRole("button", { name: /8 steps/ });
+  await expect.element(firstBlock).toHaveAttribute("aria-expanded", "true");
+  (firstBlock.element() as HTMLButtonElement).focus({ preventScroll: true });
+  await userEvent.keyboard("{Enter}");
   await expect.element(firstBlock).toHaveAttribute("aria-expanded", "false");
   await expect.element(screen.getByText("I found the relevant tests.")).toBeVisible();
   await expect.element(screen.getByText("I will check the regression.")).toBeVisible();
@@ -4506,8 +4517,8 @@ it("separates speech from finished work and reapplies detail to an old turn", as
 
 it("keeps the reply being read in place when detail changes on an old turn", async () => {
   setup();
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, chatDetail: "normal" });
-  onTestFinished(() => __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS));
+  __setClientSettingsForTests({ ...EVERY_STEP, chatDetail: "normal" });
+  onTestFinished(() => __setClientSettingsForTests(EVERY_STEP));
   const props = baseProps();
   const earlier = Array.from({ length: 14 }, (_, index) =>
     message(`Earlier request ${index}`, {}, `earlier-detail-${index}`),
@@ -4533,10 +4544,15 @@ it("keeps the reply being read in place when detail changes on an old turn", asy
   const before = offset();
   await act(() => persistClientSettingsPatch({ chatDetail: "everything" }, async () => {}));
   await vi.waitFor(() => expect(Math.abs(offset() - before)).toBeLessThan(3));
+  const chat = parseScopedThreadKey(props.routeThreadKey)!;
+  for (const detail of ["brief", "normal", "everything"] as const) {
+    await act(() => setChatDetail(chat, detail));
+    await vi.waitFor(() => expect(Math.abs(offset() - before)).toBeLessThan(3));
+  }
 });
 
 it("keeps terminal approval choices unselected and takes the focused or clicked choice", async () => {
-  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, look: "terminal" });
+  __setClientSettingsForTests({ ...EVERY_STEP, look: "terminal" });
   const respond = vi.fn(async () => {});
   const requestId = RuntimeRequestId.make("terminal-approval");
   try {
@@ -4566,13 +4582,13 @@ it("keeps terminal approval choices unselected and takes the focused or clicked 
     await screen.getByRole("button", { name: "Decline" }).click();
     expect(respond).toHaveBeenLastCalledWith(requestId, "decline");
   } finally {
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests(EVERY_STEP);
   }
 });
 
 it("folds terminal output to three lines and opens it with Ctrl+O", async () => {
   __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
+    ...EVERY_STEP,
     look: "terminal",
     chatDetail: "normal",
   });
@@ -4615,13 +4631,13 @@ it("folds terminal output to three lines and opens it with Ctrl+O", async () => 
     await userEvent.keyboard("{Control>}{o}{/Control}");
     await expect.element(screen.getByText(/fourth/)).toBeVisible();
   } finally {
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests(EVERY_STEP);
   }
 });
 
 it.each([0, 1])("puts terminal test counts and timing on one line (%s failed)", async (failed) => {
   __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
+    ...EVERY_STEP,
     look: "terminal",
     chatDetail: "normal",
   });
@@ -4652,6 +4668,6 @@ it.each([0, 1])("puts terminal test counts and timing on one line (%s failed)", 
     expect(failures.element()).toHaveClass(failed ? "text-destructive" : "text-muted-foreground");
     expect(more.element().parentElement).toBe(duration.element().parentElement);
   } finally {
-    __setClientSettingsForTests(DEFAULT_CLIENT_SETTINGS);
+    __setClientSettingsForTests(EVERY_STEP);
   }
 });
