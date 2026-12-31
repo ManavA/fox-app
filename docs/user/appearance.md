@@ -59,7 +59,7 @@ On web and desktop, choose **Create theme** in **Settings → Appearance** to ed
 - Theme names are looked up in your Ghostty themes folder and in the installed Ghostty app. Included config files are followed on desktop.
 - Settings with no match, such as key bindings and transparency, are listed before you apply the look.
 
-Change the cursor later in **Settings → Appearance → Terminal cursor**.
+Change the cursor later in **Settings → Appearance → Terminal cursor**. A blinking cursor stops 10 seconds after the last input or output and stays shown, which saves battery.
 
 ### Custom CSS
 

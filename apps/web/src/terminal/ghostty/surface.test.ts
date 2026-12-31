@@ -732,6 +732,30 @@ describe("GhosttyTerminalSurface visibility", () => {
     expect(confirmPaste).toHaveBeenCalledTimes(2);
   });
 
+  it("stops blinking the cursor ten seconds after the last output", async () => {
+    const harness = createHarness();
+    const surface = await harness.create();
+    surface.input.focus();
+    const drawnFor = async (seconds: number) => {
+      let redraws = 0;
+      for (let half = 0; half < seconds * 2; half++) {
+        await vi.advanceTimersByTimeAsync(500);
+        const draws = harness.paint.mock.calls.length;
+        harness.flushFrame();
+        if (harness.paint.mock.calls.length > draws) redraws++;
+      }
+      return redraws;
+    };
+    surface.write("$ \u001b[?12h");
+    harness.flushFrame();
+    expect(await drawnFor(9)).toBeGreaterThan(8);
+    await drawnFor(3);
+    expect(await drawnFor(30)).toBe(0);
+    surface.write("more");
+    harness.flushFrame();
+    expect(await drawnFor(3)).toBeGreaterThan(2);
+  });
+
   it("sends the chosen Option key as Alt on macOS, dead keys included", async () => {
     vi.stubGlobal("navigator", { platform: "MacIntel" });
     const harness = createHarness();
