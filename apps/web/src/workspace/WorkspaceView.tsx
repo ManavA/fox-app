@@ -1598,7 +1598,9 @@ export function WorkspaceView({
             </Menu>
           ) : null}
           {terminalHeaderHidden || mainTerminalId ? nativeControls : null}
-          {!agentInTab && draftId === undefined && available.length > 0 ? (
+          {!agentInTab &&
+          (draftId === undefined || (space?.tabs.length ?? 0) > 1) &&
+          available.length > 0 ? (
             <SplitMenu
               available={
                 standaloneTerminal ? available.filter((pane) => pane !== "terminal") : available

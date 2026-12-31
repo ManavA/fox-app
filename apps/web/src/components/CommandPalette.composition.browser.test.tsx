@@ -311,7 +311,13 @@ it("names the folder that Add takes", async () => {
   await page.getByText("Local folder", { exact: true }).click();
   await page.getByRole("combobox").fill("/workspace/missing");
   await expect.element(page.getByText("/workspace/missing", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Make this new folder and add it/ }).click();
+  await act(() =>
+    (
+      page
+        .getByRole("button", { name: /Make this new folder and add it/ })
+        .element() as HTMLButtonElement
+    ).click(),
+  );
   await vi.waitFor(() =>
     expect(scopes.addProject).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -487,7 +493,7 @@ it.each(["local", "remote"])("splits the focused shell of a draft on a %s comput
   setup();
   scopes.hasRemote = true;
   await using shells = await renderShells(on);
-  await expect.element(page.getByRole("option", { name: /Split right/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Split right/ }).first()).toBeVisible();
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() =>
     expect(shells.run.mock.calls).toEqual([["terminal.split", "right-panel", "two"]]),
@@ -498,7 +504,7 @@ it("says so when the shell is gone and never uses another one", async () => {
   setup();
   await using shells = await renderShells("local");
   using toast = vi.spyOn(toastManager, "add");
-  await expect.element(page.getByRole("option", { name: /Split right/ })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Split right/ }).first()).toBeVisible();
   await shells.show(["one"]);
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(toast).toHaveBeenCalledOnce());
@@ -508,7 +514,9 @@ it("says so when the shell is gone and never uses another one", async () => {
 it("offers a viewer no shell action and gives the focus back on Escape", async () => {
   setup(AuthTerminalOperateScope);
   await using shells = await renderShells("local");
-  await expect.element(page.getByRole("option", { name: /Split right/ })).not.toBeInTheDocument();
+  await expect
+    .element(page.getByRole("option", { name: /Split right/ }).first())
+    .not.toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(document.activeElement).toBe(shells.shell("two")));
 });

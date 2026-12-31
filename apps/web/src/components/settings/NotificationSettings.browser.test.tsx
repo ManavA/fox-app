@@ -84,7 +84,7 @@ it("lists and restores Done when it is the only alert changed", async () => {
       <Restore />
     </SettingsScopeProvider>,
   );
-  const restore = screen.getByRole("button", { name: /\bDone\b/ });
+  const restore = screen.getByRole("button", { name: /\bNew result\b/ });
   await expect.element(restore).toBeVisible();
   const dialog = confirmDialogsFor(window);
   using _dialog = { [Symbol.dispose]: dialog.subscribe(() => {}) };

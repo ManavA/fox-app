@@ -2572,7 +2572,10 @@ it("reuses one workspace pane for shared panel requests", async () => {
   };
   for (const [opener, open] of Object.entries(opens)) {
     await act(open);
-    expect.soft(pane.all(), opener).toHaveLength(1);
+    // Changes alone need no row of tabs, so that pane is named after them.
+    const opened =
+      opener === "changes" ? page.getByRole("region", { name: "Changes", exact: true }) : pane;
+    expect.soft(opened.all(), opener).toHaveLength(1);
   }
   await expect.element(page.getByTestId("composer-editor").first()).toBeVisible();
   await pane.getByRole("button", { name: "Close pane" }).click();

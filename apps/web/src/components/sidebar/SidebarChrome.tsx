@@ -165,6 +165,7 @@ function HistoryNavigationButton({
     if (path === "/workflows") return gt`Workflows`;
     if (path === "/usage") return gt`Usage`;
     if (path === "/memory") return gt`Memory`;
+    if (path === "/help") return gt`Help`;
     if (path === "/scheduled-tasks") return gt`Scheduled tasks`;
     if (path === "/linked") return gt`Linked chat`;
     if (path === "/draft") return gt`New chat`;
