@@ -1,7 +1,7 @@
 import AppKit
-import FoxKit
 import Testing
 
+@testable import FoxKit
 @testable import FoxMac
 
 actor SamplePages: PagesHost {
@@ -538,5 +538,37 @@ actor SamplePages: PagesHost {
     all.layoutSubtreeIfNeeded()
     let marks = all.subviews.compactMap { $0 as? NSImageView }.filter { $0 !== all.icon }
     #expect(marks.count == 1 && marks[0].frame.minX > all.label.frame.minX + 100)
+  }
+
+  @Test func findMarksStayClearOfThePicture() throws {
+    let transcript = Transcript(Style(Preferences(), offscreen: true))
+    transcript.frame = NSRect(x: 0, y: 0, width: 820, height: 420)
+    let file = FoxKit.Attachment(type: .image, id: "map", name: "Map.png", mimeType: "image/png", sizeBytes: 24)
+    transcript.accept(.snapshot([ChatMessage(id: "ask", role: .user, text: "Compare the legend with this picture of the legend", createdAt: .now, attachments: [file])]))
+    transcript.find("legend")
+    transcript.layoutSubtreeIfNeeded()
+    let words = try #require(pageViews(transcript).compactMap { $0 as? ChatLinkLabel }.first { $0.stringValue.hasPrefix("Compare") })
+    let preview = try #require(pageViews(transcript).first { $0.accessibilityLabel() == "Preview Map.png" })
+    let needed = words.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: words.frame.width, height: 1_000)).height ?? 0
+    #expect(words.frame.height >= floor(needed) && preview.frame.minY >= words.frame.maxY + 8)
+    let marks = words.findMarks()
+    #expect(marks.count == 2 && marks.allSatisfy { words.bounds.contains($0.0) && $0.0.height >= 18 })
+    if let folder = ProcessInfo.processInfo.environment["FOX_PAGES_PICTURES"] {
+      let image = try #require(transcript.bitmapImageRepForCachingDisplay(in: transcript.bounds))
+      transcript.cacheDisplay(in: transcript.bounds, to: image)
+      try #require(image.representation(using: .png, properties: [:])).write(to: URL(filePath: folder).appending(path: "find.png"))
+    }
+  }
+
+  @Test func aRightClickKeepsTheRoundedRow() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    let table = stage.w.sidebar.table
+    let row = try #require((0..<table.numberOfRows).first { !stage.w.sidebar.contextMenu($0).items.isEmpty })
+    let point = table.convert(NSPoint(x: 40, y: table.rect(ofRow: row).midY), to: nil)
+    let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: stage.app.main.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    let menu = try #require(table.menu(for: event))
+    #expect(menu.items.map(\.title) == stage.w.sidebar.contextMenu(row).items.map(\.title))
+    #expect(table.clickedRow == -1)
   }
 }

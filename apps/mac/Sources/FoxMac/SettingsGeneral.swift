@@ -75,7 +75,8 @@ extension Workspace {
       let right = latest[$1.id] ?? $1.sortFallback(order)
       if left != right { return left > right }
       if $0.name != $1.name { return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-      return $0.id < $1.id
+      let homes = (ComputerID.computer($0.id) == nil, ComputerID.computer($1.id) == nil)
+      return homes.0 == homes.1 ? $0.id < $1.id : homes.0
     }
   }
 }

@@ -2,6 +2,10 @@ import AppKit
 
 enum TranscriptFindState { case ready, loading, failed }
 
+extension NSAttributedString.Key {
+  static let findMark = NSAttributedString.Key("FoxFindMark")
+}
+
 enum ChatFind {
   static func ranges(in text: String, query: String) -> [NSRange] {
     guard !query.isEmpty else { return [] }
@@ -27,9 +31,10 @@ enum ChatFind {
     for range in ranges(in: text.string, query: query) {
       let active = offset == current
       let color = active ? style.accent : style.amber
+      let raised = text.attribute(.baselineOffset, at: range.location, effectiveRange: nil) != nil
       result.addAttributes(
         [
-          .backgroundColor: color,
+          raised ? .findMark : .backgroundColor: color,
           .foregroundColor: active ? style.onAccent : NSColor(rgb: 0).readable(on: [color]),
         ], range: range)
       offset += 1

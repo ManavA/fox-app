@@ -52,7 +52,7 @@ struct SettingsPaletteParityTests {
     many.centered = true
     surface.addSubview(many)
     many.place(in: surface, width: 576, leading: 0)
-    #expect(many.frame.height == 420 && many.frame.minY == palette.frame.minY)
+    #expect(many.frame.height <= 420 && many.frame.height > 380 && many.frame.minY == palette.frame.minY)
     #expect(palette.table.numberOfRows == 2)
     #expect(palette.empty.isHidden)
     #expect(palette.table.tableColumns.first?.width == palette.scroll.contentSize.width)

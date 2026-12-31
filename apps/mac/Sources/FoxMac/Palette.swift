@@ -163,7 +163,11 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   func height(fitting space: CGFloat) -> CGFloat {
     let chrome: CGFloat = 94
     var rows: CGFloat = 0
-    for row in choices.indices where rows < space { rows += rowHeight(row) }
+    for row in choices.indices {
+      let next = rows + rowHeight(row)
+      if chrome + next > space { break }
+      rows = next
+    }
     return max(0, min(space, chrome + max(32, rows)))
   }
   override func layout() {

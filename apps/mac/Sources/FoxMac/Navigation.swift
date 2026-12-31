@@ -245,13 +245,25 @@ final class SidebarAction: ActionButton {
 final class SidebarTable: NSTableView {
   var focusChanged: ((Bool) -> Void)?
   var rowMenu: ((Int) -> NSMenu)?
+  private var closing: (any NSObjectProtocol)?
 
   override func menu(for event: NSEvent) -> NSMenu? {
     let row = row(at: convert(event.locationInWindow, from: nil))
     guard row >= 0, let rowMenu else { return nil }
-    (view(atColumn: 0, row: row, makeIfNecessary: false) as? ChatCell)?.hover(true)
     let menu = rowMenu(row)
-    return menu.items.isEmpty ? nil : menu
+    guard !menu.items.isEmpty else { return nil }
+    if let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? ChatCell {
+      cell.hover(true)
+      closing = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: menu, queue: .main) { [weak self, weak cell] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          if let cell, let window = self.window { cell.hover(cell.bounds.contains(cell.convert(window.mouseLocationOutsideOfEventStream, from: nil))) }
+          if let closing = self.closing { NotificationCenter.default.removeObserver(closing) }
+          self.closing = nil
+        }
+      }
+    }
+    return menu
   }
   private var pointerFocus = false
 
