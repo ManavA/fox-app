@@ -1,40 +1,101 @@
 import AppKit
 import FoxKit
 
+extension ChatMessage {
+  var isOpenRequest: Bool {
+    guard requestID != nil, !responses.isEmpty else { return false }
+    switch detail {
+    case .approval(_, _, _, nil), .questions: return true
+    default: return false
+    }
+  }
+}
+
+extension ComposerRequestCard {
+  /// Sends what the person chose. `sent` runs at once, `failed` when the server refuses.
+  func answers(
+    _ server: @escaping () -> (any FoxServer, ChatID)?, sent: @escaping (ChatMessage) -> Void,
+    failed: @escaping (ChatMessage, String) -> Void
+  ) {
+    func send(_ row: ChatMessage, _ command: @escaping (ChatID, String) -> FoxCommand) {
+      guard message == row, enabled, let request = row.requestID, let (server, chat) = server() else { return }
+      sent(row)
+      Task {
+        do { try await server.send(command(chat, request)) } catch { failed(row, error.localizedDescription) }
+      }
+    }
+    onApproval = { [weak self] row, decision in
+      guard case .approval(_, _, let choices, nil) = row.detail,
+        let choice = choices.first(where: { $0.decision == decision }) else { return }
+      confirmApproval(choice, in: self?.window) { send(row) { .approve($0, requestID: $1, decision: decision) } }
+    }
+    onAnswer = { row, answers in send(row) { .respond($0, requestID: $1, answers: answers) } }
+    onDismiss = { row in send(row) { .dismissQuestion($0, requestID: $1) } }
+  }
+}
+
 final class WorkerApprovals: Surface {
-  private struct Request {
+  struct Request {
     let worker: String
     let row: ChatMessage
+    var key: String { worker + "/" + row.id }
   }
-  private let style: Style
   private let server: any FoxServer
-  private let scroller = OverlayScroll()
-  private let document = Surface()
+  let card: ComposerRequestCard
   private var workers = [String: String]()
   private var requests = [String: [String: ChatMessage]]()
   private var tasks = [String: Task<Void, Never>]()
-  private var answering = Set<String>()
+  private var answered = Set<String>()
+  private var chosen: String?
+  private var held = false
+  private var shown = ContinuousClock.now
   var openWorker: ((String) -> Void)?
   var errors: ((String) -> Void)?
   var edited: (() -> Void)?
-  var height: CGFloat { min(160, CGFloat(count) * 73) }
-  var count: Int { requests.values.reduce(0) { $0 + $1.count } }
-  var enabled = true { didSet { if enabled != oldValue { needsLayout = true } } }
+  var height: CGFloat { height(for: bounds.width > 0 ? bounds.width : 600) }
+  var count: Int { waiting.count }
+  var enabled = true { didSet { card.enabled = enabled } }
 
   init(_ style: Style, server: any FoxServer) {
-    self.style = style
     self.server = server
+    card = ComposerRequestCard(style, standalone: true)
+    card.takesNumbers = false
     super.init(frame: .zero)
-    scroller.drawsBackground = false
-    scroller.hasVerticalScroller = true
-    scroller.documentView = document
+    addSubview(card)
     setAccessibilityRole(.group)
-    setAccessibilityLabel("Worker approvals")
+    setAccessibilityLabel(NativeStrings.text("Requests from workers"))
     isHidden = true
+    card.changed = { [weak self] in self?.edited?() }
+    card.onOpen = { [weak self] in if let current = self?.current { self?.openWorker?(current.worker) } }
+    card.onNext = { [weak self] in self?.showNext() }
+    card.answers({ [weak self] in
+      guard let self, let current else { return nil }
+      return (self.server, current.worker)
+    },
+      sent: { [weak self] row in self?.answer(row) },
+      failed: { [weak self] row, text in self?.restore(row, text) })
   }
 
   required init?(coder: NSCoder) { fatalError() }
   deinit { tasks.values.forEach { $0.cancel() } }
+
+  /// The request that waits longest comes first.
+  var waiting: [Request] {
+    requests.flatMap { worker, rows in rows.values.map { Request(worker: worker, row: $0) } }
+      .filter { !answered.contains($0.key) }
+      .sorted { ($0.row.createdAt, $0.key) < ($1.row.createdAt, $1.key) }
+  }
+
+  /// A card stays while someone can be reading it. Only in its first second can an older request take its place.
+  var current: Request? {
+    let all = waiting
+    guard held || shown.duration(to: .now) > .seconds(1) else { return all.first }
+    return all.first { $0.key == chosen } ?? all.first
+  }
+
+  private func height(for width: CGFloat) -> CGFloat {
+    current == nil ? 0 : min(340, card.height(for: width))
+  }
 
   func observe(_ children: [Chat], live: Bool) {
     let previous = workers
@@ -61,106 +122,81 @@ final class WorkerApprovals: Surface {
   }
 
   func accept(_ change: ChatUpdate, worker: String) {
-    guard workers[worker] != nil else { return }
+    guard let name = workers[worker] else { return }
     let before = requests[worker] ?? [:]
     switch change {
     case .snapshot(let rows):
-      requests[worker] = Dictionary(rows.filter(Self.isPending).map { ($0.id, $0) },
+      requests[worker] = Dictionary(rows.filter(\.isOpenRequest).map { ($0.id, $0) },
         uniquingKeysWith: { _, latest in latest })
     case .upsert(let row):
-      if Self.isPending(row) { requests[worker, default: [:]][row.id] = row }
-      else { requests[worker]?[row.id] = nil }
+      requests[worker, default: [:]][row.id] = row.isOpenRequest ? row : nil
     case .remove(let id):
       requests[worker]?[id] = nil
     }
+    let open = Set(requests.flatMap { worker, rows in rows.keys.map { worker + "/" + $0 } })
+    answered.formIntersection(open)
     refresh()
-    if let name = workers[worker], window?.isKeyWindow == true,
-      NSWorkspace.shared.isVoiceOverEnabled,
+    if window?.isKeyWindow == true, NSWorkspace.shared.isVoiceOverEnabled,
       requests[worker]?.keys.contains(where: { before[$0] == nil }) == true
     {
-      NSAccessibility.post(element: self, notification: .announcementRequested,
-        userInfo: [.announcement: approvalTitle(name), .priority: NSAccessibilityPriorityLevel.high.rawValue])
+      NSAccessibility.post(element: self, notification: .announcementRequested, userInfo: [
+        .announcement: NativeStrings.text("%@ needs an answer").replacingOccurrences(of: "%@", with: name),
+        .priority: NSAccessibilityPriorityLevel.high.rawValue,
+      ])
     }
-  }
-
-  private func approvalTitle(_ worker: String) -> String {
-    NativeStrings.text("Approval needed from %@").replacingOccurrences(of: "%@", with: worker)
-  }
-
-  private static func isPending(_ row: ChatMessage) -> Bool {
-    if case .approval(_, _, _, nil) = row.detail {
-      return row.requestID != nil && !row.responses.isEmpty
-    }
-    return false
   }
 
   private func refresh() {
-    isHidden = count == 0
+    let current = current
+    if current?.key != chosen {
+      if chosen == nil || !waiting.contains(where: { $0.key == chosen }) { shown = .now }
+      held = false
+      chosen = current?.key
+    }
+    isHidden = current == nil
+    if let current {
+      card.source = [workers[current.worker], place(of: current.worker)].compactMap { $0 }.joined(separator: " · ")
+      card.position = (index: (waiting.firstIndex { $0.key == current.key } ?? 0) + 1, count: count)
+    }
+    card.show(current?.row)
     needsLayout = true
     edited?()
   }
 
+  private func place(of worker: String) -> String? {
+    guard ComputerID.computer(worker) != nil else { return nil }
+    var view = superview
+    while let next = view, !(next is Conversation) { view = next.superview }
+    return (view as? Conversation)?.workspace?.markStyle(for: worker)?.name
+  }
+
+  func showNext() {
+    let all = waiting
+    guard all.count > 1, let index = all.firstIndex(where: { $0.key == chosen }) else { return }
+    chosen = all[(index + 1) % all.count].key
+    held = true
+    refresh()
+  }
+
+  private func answer(_ row: ChatMessage) {
+    guard let current, current.row == row else { return }
+    answered.insert(current.key)
+    refresh()
+  }
+
+  private func restore(_ row: ChatMessage, _ text: String) {
+    answered = answered.filter { !$0.hasSuffix("/" + row.id) }
+    refresh()
+    errors?(text)
+  }
+
   func openFirst() {
-    if let id = requests.keys.sorted().first(where: { requests[$0]?.isEmpty == false }) {
-      openWorker?(id)
-    }
+    if let current { openWorker?(current.worker) }
   }
 
   override func layout() {
     super.layout()
-    put(scroller, 0, 0, bounds.width, bounds.height)
-    document.subviews = []
-    let rows = requests.keys.sorted().flatMap { id in
-      (requests[id]?.values.sorted { $0.createdAt < $1.createdAt } ?? []).map {
-        Request(worker: id, row: $0)
-      }
-    }
-    let width = scroller.contentSize.width
-    document.frame.size = NSSize(width: width, height: CGFloat(rows.count) * 73)
-    for (index, item) in rows.enumerated() {
-      guard let title = workers[item.worker], case .approval(_, _, let choices, nil) = item.row.detail else { continue }
-      let card = Surface()
-      card.paint(style.panel, style.corner(7), style.line)
-      document.put(card, 0, CGFloat(index) * 73, width, 68)
-      let heading = style.button(approvalTitle(title)) { [weak self] in
-        self?.openWorker?(item.worker)
-      }
-      heading.alignment = .left
-      card.put(heading, 9, 3, width - 18, 22)
-      let summary = style.label(item.row.displayText.components(separatedBy: .newlines).joined(separator: " "),
-        -2, style.muted)
-      summary.toolTip = item.row.displayText
-      card.put(summary, 10, 24, width - 20, 19)
-      var x: CGFloat = 8
-      for choice in choices {
-        let button = style.button(choice.label) { [weak self] in self?.respond(item, choice) }
-        let span = ceil(button.intrinsicContentSize.width) + 12
-        if x + span > width { break }
-        button.isEnabled = enabled && !answering.contains(item.worker + "/" + item.row.id)
-        button.paint(style.raised, style.corner(5))
-        card.put(button, x, 45, span, 19)
-        x += span + 5
-      }
-    }
-  }
-
-  private func respond(_ item: Request, _ choice: ApprovalChoice) {
-    let key = item.worker + "/" + item.row.id
-    guard enabled, !answering.contains(key), let request = item.row.requestID,
-      requests[item.worker]?[item.row.id] == item.row
-    else { return }
-    confirmApproval(choice, in: window) { [weak self] in
-      guard let self, requests[item.worker]?[item.row.id] == item.row, answering.insert(key).inserted else { return }
-      needsLayout = true
-      Task {
-        defer {
-          answering.remove(key)
-          needsLayout = true
-        }
-        do {
-          try await server.send(.approve(item.worker, requestID: request, decision: choice.decision))
-        } catch { errors?(error.localizedDescription) }
-      }
-    }
+    put(card, 0, 0, bounds.width, bounds.height)
+    if !isHidden, abs(height(for: bounds.width) - bounds.height) > 0.5 { edited?() }
   }
 }

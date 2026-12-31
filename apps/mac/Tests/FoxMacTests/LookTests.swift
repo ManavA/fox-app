@@ -62,7 +62,7 @@ import Testing
     let command = try #require(fields(card).first { $0.stringValue.hasPrefix("printf") })
     let folder = try #require(fields(card).first { $0.stringValue == "…/trail-map" })
     let header = try #require(lookViews(card).first {
-      ($0 as? NSTextField)?.stringValue == "Command approval" || ($0 as? NSButton)?.title == "Command approval"
+      ($0 as? NSTextField)?.stringValue.hasSuffix(" wants to run a command") == true
     })
     let top = command.convert(command.bounds, to: card)
     let below = folder.convert(folder.bounds, to: card)
