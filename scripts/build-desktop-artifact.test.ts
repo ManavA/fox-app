@@ -720,6 +720,26 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     ),
   );
 
+  it("leaves the tests of packages and Linux terminal parts out of the Mac app", () => {
+    const packed = (file: string) =>
+      ![...DESKTOP_FILE_EXCLUSIONS, ...resolveMacFileExclusions("arm64")].some((glob) =>
+        NodePath.matchesGlob(file, glob.slice(1)),
+      );
+    assert.deepStrictEqual(
+      [
+        "node_modules/global-agent/dist/utilities/parseProxyUrl.test.js",
+        "node_modules/@statsig/client-core/src/__tests__/MockOverrideAdapter.js",
+        "node_modules/node-pty/prebuilds/linux-arm64/pty.node",
+        "node_modules/global-agent/dist/utilities/parseProxyUrl.js",
+        "node_modules/node-pty/prebuilds/darwin-arm64/pty.node",
+      ].filter(packed),
+      [
+        "node_modules/global-agent/dist/utilities/parseProxyUrl.js",
+        "node_modules/node-pty/prebuilds/darwin-arm64/pty.node",
+      ],
+    );
+  });
+
   it("drops the other architecture's Darwin prebuilds from single-architecture Mac builds", () => {
     const excludes = (arch: "arm64" | "x64" | "universal", file: string) =>
       resolveMacFileExclusions(arch).some((glob) => NodePath.matchesGlob(file, glob.slice(1)));
