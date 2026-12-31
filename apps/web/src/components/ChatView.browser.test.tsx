@@ -3761,7 +3761,7 @@ it(
     );
     await userEvent.keyboard("{ControlOrMeta>}k{/ControlOrMeta}");
     await palette.getByRole("combobox").fill("Open Changes beside");
-    await palette.getByRole("option", { name: "Open Changes beside", exact: true }).click();
+    await palette.getByRole("option", { name: /^Open Changes beside/ }).click();
     await expect.element(page.getByRole("region", { name: "Changes" })).toBeVisible();
     await vi.waitFor(() =>
       expect(app.router.state.location.pathname).toBe("/" + ENVIRONMENT_ID + "/" + first.id),
