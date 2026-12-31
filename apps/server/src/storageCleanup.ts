@@ -126,7 +126,7 @@ class WorktreeDirectoryReadError extends Schema.TaggedError<WorktreeDirectoryRea
   { cause: Schema.Defect() },
 ) {
   override get message(): string {
-    return "Could not read a worktree directory.";
+    return "Could not read the folder of a folder copy.";
   }
 }
 
@@ -534,7 +534,7 @@ const make = Effect.gen(function* () {
       const incomplete = (cause: string) =>
         Effect.as(Effect.annotateCurrentSpan({ "storage_cleanup.keep_cause": cause }), {
           bytes: null,
-          reason: "worktree could not be fully inspected",
+          reason: "folder copy could not be fully inspected",
         });
       // A plain folder is not a checkout, so a repository at its root counts like one below it.
       const repositories = new Set(inspectRepositories === "plain-folder" ? [] : [pathKey(root)]);
@@ -739,7 +739,7 @@ const make = Effect.gen(function* () {
     Effect.catch(() =>
       Effect.as(Effect.annotateCurrentSpan({ "storage_cleanup.keep_cause": "error" }), {
         bytes: null,
-        reason: "worktree could not be fully inspected",
+        reason: "folder copy could not be fully inspected",
       }),
     ),
   );
@@ -749,7 +749,7 @@ const make = Effect.gen(function* () {
       Effect.timeoutOrElse({
         duration: "30 seconds",
         orElse: () =>
-          Effect.succeed({ bytes: null, reason: "worktree could not be fully inspected" }),
+          Effect.succeed({ bytes: null, reason: "folder copy could not be fully inspected" }),
       }),
     );
 
@@ -896,7 +896,7 @@ const make = Effect.gen(function* () {
         reported.set(key, {
           path: worktreePath,
           reason: linked
-            ? "No chat uses this worktree"
+            ? "No chat uses this folder copy"
             : scratch
               ? "No chat uses this folder"
               : "No chat uses this folder, and it isn't a git worktree",
@@ -1539,7 +1539,7 @@ const make = Effect.gen(function* () {
               // EventSink allocates the real position, after the run's existing items.
               ordinal: 0,
               status: "completed",
-              title: "Worktree cleaned up",
+              title: "Folder copy cleaned up",
               startedAt: now,
               completedAt: now,
               updatedAt: now,
@@ -1914,13 +1914,13 @@ const make = Effect.gen(function* () {
       const realPath = yield* fs.realPath(worktreePath);
       const realParent = yield* fs.realPath(path.dirname(worktreePath));
       if (realPath !== path.join(realParent, path.basename(worktreePath)))
-        return "worktree is a symbolic link";
+        return "folder copy is a symbolic link";
       if (!roots.some((root) => inside(root, realPath)))
-        return "outside the managed worktree folder";
+        return "outside the folder for folder copies";
       const linked = yield* isLinkedWorktree(worktreePath).pipe(
         Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
       );
-      if (!linked) return "not a linked worktree";
+      if (!linked) return "not a folder copy of the project";
       return null;
     });
     // The project checkout passed the rule at `projectHead`; any other checkout's commits must
@@ -2272,7 +2272,7 @@ const make = Effect.gen(function* () {
           return keep(waitForStop("thread is running or has pending work"));
         if (thread.branch === null && !scratch) return keep("thread has no branch");
         if (group.some((member) => member.branch !== thread.branch))
-          return keep("a subagent thread's branch differs from this worktree's branch");
+          return keep("a subagent chat's branch differs from this folder copy's branch");
         if (yield* hasTerminal(guardedPaths)) return keep(waitForStop("open terminal"));
         if (members.some((member) => pendingSettleScripts.has(member.id)))
           return keep(waitForStop("settle script is queued"));
@@ -2406,7 +2406,7 @@ const make = Effect.gen(function* () {
                 );
               })
             )
-              return waitForStop("thread activity or shared worktree changed since check");
+              return waitForStop("the chat or the shared folder copy changed since the check");
             if (settlementChain.length > 1) {
               const ancestors = yield* Effect.forEach(
                 settlementChain.slice(1),
@@ -2747,7 +2747,7 @@ const make = Effect.gen(function* () {
               return yield* keepNotDue(
                 settings.worktreeUnchanged
                   ? notDueReason
-                  : "no remote is configured for merged-worktree cleanup",
+                  : "no remote is configured for cleanup of merged folder copies",
               );
             const projectHead = yield* git.execute({
               operation: "StorageCleanup.resolveProjectBranch",

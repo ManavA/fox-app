@@ -2613,7 +2613,7 @@ describe("subagent worktree ownership", () => {
             : shared
               ? "Shared by 2 threads"
               : scenario === "null-branch" || scenario === "stale-branch"
-                ? "A subagent thread's branch differs from this worktree's branch"
+                ? "A subagent chat's branch differs from this folder copy's branch"
                 : scenario === "recent-activity"
                   ? "Settled for 2 of 8 days"
                   : scenario === "recent-inactive"
@@ -2677,7 +2677,7 @@ describe("subagent worktree ownership", () => {
         yield* Deferred.succeed(fixture.resume, undefined);
         expect((yield* Fiber.join(run)).entries[0]).toMatchObject({
           outcome: "kept",
-          reason: "Thread activity or shared worktree changed since check",
+          reason: "The chat or the shared folder copy changed since the check",
         });
         expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
       }),
@@ -2912,7 +2912,7 @@ describe("orphan worktree reports", () => {
         for (const folder of [nested, replay]) yield* fixture.fs.utimes(folder, 1, 1);
         const { entries } = yield* fixture.service.runNow;
         expect(entries.map(({ path, reason }) => ({ path, reason }))).toEqual([
-          { path: nested, reason: "No chat uses this worktree" },
+          { path: nested, reason: "No chat uses this folder copy" },
         ]);
         const [call, ...rest] = fixture.worktreeListCalls();
         expect(rest).toEqual([]);
@@ -2949,7 +2949,7 @@ describe("orphan worktree reports", () => {
             {
               kind: "worktree",
               outcome: "kept",
-              reason: "No chat uses this worktree",
+              reason: "No chat uses this folder copy",
               path: orphan,
               projectPath: null,
               threadId: null,
@@ -3224,7 +3224,7 @@ describe("automatic cleanup and project folders", () => {
         fixture.setStoredWorktreePaths([]);
         const report = yield* fixture.sweep;
         expect(report.entries).toMatchObject([
-          { path: nested, outcome: "kept", reason: "No chat uses this worktree" },
+          { path: nested, outcome: "kept", reason: "No chat uses this folder copy" },
         ]);
         expect(fixture.reads(fixture.other)).toEqual([]);
       }),
@@ -3692,7 +3692,7 @@ describe("storage cleanup reports and local file policies", () => {
         const report = yield* Fiber.join(cleanup);
         expect(report.entries[0]).toMatchObject({
           outcome: "kept",
-          reason: "Thread activity or shared worktree changed since check",
+          reason: "The chat or the shared folder copy changed since the check",
           bytes: null,
         });
         expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
@@ -3712,7 +3712,7 @@ describe("storage cleanup reports and local file policies", () => {
         const report = yield* service.runNow;
         expect(report.entries[0]).toMatchObject({
           outcome: "kept",
-          reason: "Worktree could not be fully inspected",
+          reason: "Folder copy could not be fully inspected",
           bytes: null,
           files: null,
         });
@@ -3776,7 +3776,7 @@ describe("storage cleanup reports and local file policies", () => {
         const report = yield* Fiber.join(cleanup);
         expect(report.entries[0]).toMatchObject({
           outcome: "kept",
-          reason: "Thread activity or shared worktree changed since check",
+          reason: "The chat or the shared folder copy changed since the check",
           bytes: null,
         });
         expect(report.bytesFreed).toBe(0);
@@ -3980,7 +3980,7 @@ describe("storage cleanup reports and local file policies", () => {
     ["unchanged", "removed", "No commits beyond the project branch"],
     ["unmerged", "kept", "Has commits beyond the project branch"],
     ["detached", "kept", "Project branch is unavailable"],
-    ["merged-only", "kept", "No remote is configured for merged-worktree cleanup"],
+    ["merged-only", "kept", "No remote is configured for cleanup of merged folder copies"],
   ] as const)("cleans archived local-only worktrees: %s", ([state, outcome, reason]) =>
     runCleanupTest(
       Effect.gen(function* () {
@@ -4617,7 +4617,7 @@ describe("settled worktree rechecks", () => {
           yield* Deferred.succeed(fixture.resume, undefined);
           const report = yield* Fiber.join(run);
           expect(report.entries[0]?.reason).toBe(
-            "Thread activity or shared worktree changed since check",
+            "The chat or the shared folder copy changed since the check",
           );
           expect(yield* fixture.fs.exists(fixture.worktree)).toBe(true);
         }),
