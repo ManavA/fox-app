@@ -148,7 +148,7 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }), {
+    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }).first(), {
       modifiers: scenario.shift ? ["Shift"] : [],
     });
 
