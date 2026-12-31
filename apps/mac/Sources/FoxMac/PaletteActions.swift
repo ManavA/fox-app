@@ -117,6 +117,7 @@ extension Workspace {
     if leaves.count > 1, let zoom = menuAction("Zoom pane", matching: "Zoom Pane", icon: "arrow.up.left.and.arrow.down.right") {
       items.append(zoom)
     }
+    items += paneCommands(group)
     if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()

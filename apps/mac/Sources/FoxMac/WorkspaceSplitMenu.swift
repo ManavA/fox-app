@@ -737,6 +737,23 @@ extension Workspace {
     }
   }
 
+  /// The panes for the search panel. One that is open gets the keys.
+  func paneCommands(_ group: String) -> [Command] {
+    workspaceSplitSurfaces.filter(canPresentWorkspaceSurface).map { surface in
+      Command(group, surface.rawValue, icon: surface.symbol, searchTerms: "open show pane panel split beside") { [weak self] in
+        guard let self else { return }
+        let open = leaves.first { pane in
+          switch surface {
+          case .terminal: pane.terminalRef != nil
+          case .preview: pane.isBrowser
+          default: pane.dockSurface == surface
+          }
+        }
+        if isWorkspaceSplitOpen(surface), let open { focus(open) } else { toggleWorkspaceSplit(surface) }
+      }
+    }
+  }
+
   func openWorkspaceSurface(_ surface: WorkspaceSplitSurface) {
     switch surface {
     case .changes: inspectChanges()
