@@ -58,6 +58,7 @@ func sideChat(_ id: String, _ title: String, _ status: ChatStatus = .idle, ago: 
   w.sidebar.saveName = { saved.append($0.id + " " + $1) }
   w.sidebar.beginRename("b")
   let field = try #require(w.sidebar.renaming?.field), before = field.frame
+  #expect(field.cell?.wraps == false && field.cell?.isScrollable == true)
   field.stringValue = "Half"
   var shell = w.shell
   shell.chats.append(sideChat("c", "Third"))

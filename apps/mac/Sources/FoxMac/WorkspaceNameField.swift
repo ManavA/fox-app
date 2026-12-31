@@ -18,6 +18,9 @@ final class WorkspaceNameField: NSTextField, NSTextFieldDelegate {
     isBordered = false
     drawsBackground = false
     focusRingType = .none
+    usesSingleLineMode = true
+    cell?.wraps = false
+    cell?.isScrollable = true
     paint(style.panel, style.corner(4), style.accent)
     setAccessibilityLabel(label)
     delegate = self

@@ -317,6 +317,9 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     field.drawsBackground = false
     field.isBordered = false
     field.focusRingType = .none
+    field.usesSingleLineMode = true
+    field.cell?.wraps = false
+    field.cell?.isScrollable = true
     field.paint(style.panel, style.corner(4), style.accent)
     field.setAccessibilityLabel("Tab name")
     field.delegate = self
