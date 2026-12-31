@@ -317,6 +317,7 @@
       "value": false,
       "locked": true
     },
+    "secondChatOwnCopy": { "value": true, "locked": true },
     "secretProviders": {
       "value": {},
       "locked": true
