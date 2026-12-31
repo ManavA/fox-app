@@ -337,10 +337,11 @@ extension NSColor {
 
 @MainActor struct Style {
   let canvas, sidebar, panel, raised, line, text, muted, accent, onAccent, message,
-    red, amber, green, blue, sidebarText, sidebarMuted, tabEdge, hover, pressed,
+    red, amber, green, blue, sidebarText, sidebarMuted, fileInk, hover, pressed,
     codeBackground, codeHeader, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface, windowLine, codeLine, composerSurface, composerLine: NSColor
-  let sidebarSelectionEdge, titlebarSurface, titlebarLine, proofLine: NSColor
+  let tabEdge, sidebarSelectionEdge: NSColor?
+  let titlebarSurface, titlebarLine, proofLine: NSColor
   let stepSurface, stepRule, stepMuted, stepText, stepError, sidebarChatText: NSColor
   let composerHighlight, composerBottom: NSColor?
   let sidebarGrainOpacity: CGFloat
@@ -386,7 +387,7 @@ extension NSColor {
     monospaceFont = p.fontFamilyCode ?? p.terminalFont
     monospaceSize = CGFloat(p.fontSizeCode ?? p.terminalFontSize ?? 13)
     promptFamily = p.separateFonts == true ? p.fontFamilyComposer ?? interfaceFont : interfaceFont
-    promptSize = p.separateFonts == true ? CGFloat(p.fontSizePrompt ?? 14) : size
+    promptSize = p.separateFonts == true ? CGFloat(p.fontSizePrompt ?? 14) : size - 1
     terminalFamily = p.separateFonts == true
       ? p.fontFamilyTerminal ?? p.terminalFont ?? monospaceFont : monospaceFont
     terminalSize = p.separateFonts == true ? CGFloat(p.fontSizeTerminal ?? p.terminalFontSize ?? 12) : monospaceSize
@@ -407,9 +408,8 @@ extension NSColor {
     browserCustomSearchUrl = p.browserCustomSearchUrl
     let night = p.mode == .dark || p.mode == .system && (systemDark ?? Self.systemDark)
     let look = p.theme(for: night ? .dark : .light)
-    let legacyTerminal = look == .terminal || look.group == "terminal" && look != .paper
-    terminal = p.appLook.map { $0 == .terminal } ?? legacyTerminal
-    monospaced = terminal || p.appLook == .monospace
+    terminal = p.appLook == .terminal
+    monospaced = terminal || p.appLook == .monospace || look.id == "fox-hacker"
     dark = look.light == nil || (look.dark != nil && night)
     guard let colors = dark ? look.dark : look.light else {
       preconditionFailure("A built-in theme must have an appearance")
@@ -426,15 +426,14 @@ extension NSColor {
     raised = terminalLook ? panel : NSColor(rgb: colors.raised)
     message = terminalLook ? terminalCanvas : NSColor(rgb: colors.message)
     let ink = terminalLook ? terminalForeground : NSColor(rgb: colors.text)
-    hover = NSColor(rgb: colors.hover)
-    pressed = NSColor(rgb: colors.active)
-    let selectionFill = NSColor(rgb: colors.selected)
-    let raisedSelection = look == .fox || dark && look == .oled
-      ? selectionFill.mixed(toward: raised, amount: 0.12) : raised
-    sidebarSelected = raisedSelection
-    activeTab = raisedSelection.mixed(toward: sidebar, amount: dark ? 0.12 : 0.10)
+    hover = terminalLook ? panel : NSColor(rgb: colors.hover)
+    let selection = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12)
+      : NSColor(rgb: colors.active)
+    pressed = selection
+    sidebarSelected = selection
+    activeTab = selection
     sidebarAdditionalSelection = hover.mixed(toward: sidebarSelected, amount: 0.45)
-    let composerBase = dark ? raised.mixed(toward: canvas, amount: 0.12) : panel
+    let composerBase = raised.mixed(toward: canvas, amount: dark ? 0.12 : 0.25)
     let composerOpacity = !offscreen && NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
       ? 1 : p.glassOpacity == nil ? 1 : glassOpacity
     composerSurface = composerBase.withAlphaComponent(composerOpacity)
@@ -455,15 +454,15 @@ extension NSColor {
     muted = contrast ? text : adjusted(NSColor(rgb: colors.muted)).readable(on: backgrounds)
     stepMuted = muted.readable(on: [stepSurface])
     stepText = text.readable(on: [stepSurface])
-    stepRule = line.readable(on: [stepSurface], minimum: 3)
-    windowLine = contrast ? text : canvas.mixed(toward: line, amount: 0.52)
+    stepRule = line
+    windowLine = contrast ? text : canvas.mixed(toward: line, amount: 0.6)
     codeLine = contrast ? text : canvas.mixed(toward: line, amount: 0.92)
     let input = line.mixed(toward: ink, amount: 0.14)
     titlebarLine = contrast ? text : look == .oled && dark && adjustment == 0 ? ink.withAlphaComponent(0.3) : input
     proofLine = contrast ? text : line
-    tabEdge = contrast ? text : line.readable(on: [activeTab, titlebarSurface], minimum: 3.02)
-    sidebarSelectionEdge = contrast ? text : line.readable(on: [sidebarSelected, sidebar], minimum: 3.02)
-    composerLine = contrast ? text : input.readable(on: [composerBackdrop, canvas], minimum: 3.02)
+    tabEdge = contrast ? text : nil
+    sidebarSelectionEdge = contrast ? text : dark ? nil : line.withAlphaComponent(0.7)
+    composerLine = contrast ? text : dark ? canvas.mixed(toward: line, amount: 0.4) : line
     composerHighlight = dark && !contrast
       ? composerBackdrop.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)
       : nil
@@ -478,6 +477,7 @@ extension NSColor {
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
+    fileInk = NSColor(rgb: dark ? 0x26a6bf : 0x007286).readable(on: [canvas])
     let sidebarSurfaces = [sidebar, hover, pressed, sidebarSelected, sidebarAdditionalSelection]
       + [0, 0xffffff].map {
         sidebarBase.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
@@ -512,9 +512,9 @@ extension NSColor {
     inlineCode = chipInk.readable(on: [chip])
 
     let terminalBackground = NSColor(rgb: colors.terminalBackground)
-    let selection = NSColor(rgb: colors.terminalSelection)
+    let terminalSelection = NSColor(rgb: colors.terminalSelection)
     func terminalInk(_ rgb: Int) -> UInt32 {
-      NSColor(rgb: rgb).readable(on: [terminalBackground, selection], minimum: 4.52).terminalRGB
+      NSColor(rgb: rgb).readable(on: [terminalBackground, terminalSelection], minimum: 4.52).terminalRGB
     }
     terminalTheme = TerminalTheme(
       foreground: terminalInk(colors.terminalText), background: UInt32(colors.terminalBackground),
@@ -560,7 +560,7 @@ extension NSColor {
     _ text: String, _ delta: CGFloat = 0, _ color: NSColor? = nil,
     _ weight: NSFont.Weight = .regular
   ) -> NSTextField {
-    let field = NSTextField(labelWithString: text)
+    let field = TranscriptLabel(labelWithString: text)
     field.textColor = color ?? self.text
     field.font = font(delta, weight)
     field.lineBreakMode = .byTruncatingTail
@@ -600,6 +600,31 @@ class ActionButton: NSButton {
   var responderChanged: ((Bool) -> Void)?
 
   private var chromeFocus: NSColor?
+  var steadyInk = false
+
+  private func drawSteady() {
+    let ink = contentTintColor ?? .labelColor
+    let text = NSMutableAttributedString(string: title, attributes: [
+      .font: font ?? NSFont.systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: ink,
+    ])
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineBreakMode = .byTruncatingTail
+    text.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: text.length))
+    let height = ceil(text.size().height)
+    if let image {
+      let tinted = NSImage(size: image.size, flipped: false) { rect in
+        image.draw(in: rect)
+        ink.setFill()
+        rect.fill(using: .sourceAtop)
+        return true
+      }
+      tinted.draw(in: NSRect(x: Measures.contextSymbolX, y: (bounds.height - image.size.height) / 2,
+        width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver,
+        fraction: 1, respectFlipped: true, hints: nil)
+    }
+    text.draw(in: NSRect(x: Measures.contextLabelX, y: floor((bounds.height - height) / 2),
+      width: max(0, bounds.width - Measures.contextLabelX), height: height))
+  }
 
   func setChromeFocus(_ ink: NSColor) {
     chromeFocus = ink
@@ -626,7 +651,9 @@ class ActionButton: NSButton {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
+    NSGraphicsContext.withoutFontSmoothing {
+      if steadyInk { drawSteady() } else { super.draw(dirtyRect) }
+    }
     guard let chromeFocus, let window, window.isKeyWindow, window.firstResponder === self else { return }
     let width = Measures.focusWidth
     let path = NSBezierPath(roundedRect: bounds.insetBy(dx: width / 2, dy: width / 2),

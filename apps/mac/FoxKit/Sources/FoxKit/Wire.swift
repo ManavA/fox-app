@@ -305,6 +305,10 @@ struct WireToolSource: Codable, Sendable {
   let name: String?
 }
 
+struct WireFileChange: Codable, Sendable {
+  let operation: String?
+}
+
 struct WireItem: Codable, Sendable {
   let id: String?
   let type: String?
@@ -366,6 +370,8 @@ struct WireItem: Codable, Sendable {
   let toProviderInstanceId: String?
   let messageId: String?
   let attachments: [Attachment]?
+  let operation: String?
+  let changes: [WireFileChange]?
 }
 
 struct WireHistory: Codable, Sendable {

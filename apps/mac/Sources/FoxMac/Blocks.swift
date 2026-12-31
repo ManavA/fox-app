@@ -101,17 +101,18 @@ extension MessageRow {
         prose.openFile = openFileLink
         prose.openLink = openLink
         prose.fileActions = fileLinkActions
-        let height = prose.bind(decorate(s.rich(segment, tableRule: Measures.hairline(in: window)), in: prose, style: s), width: measure)
+        let height = prose.bind(decorate(s.rich(segment, tableRule: 1), in: prose, style: s), width: measure)
         stack.put(prose, 0, y, measure, height)
         y += height
         if table {
           let copy = s.button("Copy table", "square.on.square") {}
+          copy.image = ChromeGlyph.shared(.copy, size: Measures.disclosureSymbol)
           copy.run = { [weak copy, weak prose] in
             guard let copy, let prose else { return }
             Self.tableCopyMenu(value, view: prose, button: copy, style: s)
               .popUp(positioning: nil, at: .zero, in: copy)
           }
-          stack.put(copy, width - 25, y + 2, 25, 24)
+          stack.put(copy, width - 20, y + 2, 24, 24)
           y += 26
         }
       case .picture(let alt, let path):

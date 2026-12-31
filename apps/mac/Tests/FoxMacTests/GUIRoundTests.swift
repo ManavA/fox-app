@@ -340,7 +340,7 @@ private func saveWindow(_ window: NSWindow, named name: String, to directory: UR
                 ($0 is ActionButton || $0 === workspace.bar)
                   && $0.frame.minY < 40 && $0 !== workspace.shade
               }
-              issues += chromeIssues(titleControls, in: workspace, gap: 8).map { context + " " + $0 }
+              issues += chromeIssues(titleControls, in: workspace, gap: Measures.toolbarGap).map { context + " " + $0 }
               if visible(workspace.rail) {
                 let footer = workspace.rail.subviews.filter { $0.frame.minY >= workspace.rail.bounds.height - 34 }
                 issues += chromeIssues(footer, in: workspace).map { context + " " + $0 }

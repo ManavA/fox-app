@@ -113,7 +113,7 @@ final class Transcript: OverlayScroll {
     chatDetail = detail
     detailOverrides.removeAll()
     openedGroups.removeAll()
-    openedRuns.removeAll()
+    collapsedRuns.removeAll()
     #if !FOX_STORE
       showToolDetails = false
     #endif
@@ -146,12 +146,12 @@ final class Transcript: OverlayScroll {
   func groupIsOpen(_ index: Int) -> Bool {
     guard let count = groupSizes[index] else { return false }
     let id = items[index].id
-    let defaultsOpen = !previewGroups.contains(index) && (terminalView || chatDetail.opensGroup(stepCount: count))
+    let defaultsOpen = terminalView || chatDetail.opensGroup(stepCount: count)
     #if !FOX_STORE
       if showToolDetails { return true }
     #endif
     return (defaultsOpen != openedGroups.contains(id))
-      || matchingGroups.contains(id)
+      || (index..<min(items.count, index + count)).contains { matchingGroups.contains(items[$0].id) }
   }
   private var groupSizes = [Int: Int]()
   private var indentedRows = Set<Int>()
@@ -160,8 +160,8 @@ final class Transcript: OverlayScroll {
   private var commandApprovals = [Int: String]()
   private var lastSteps = Set<Int>()
   private var summaryRows = Set<Int>()
-  private var previewGroups = Set<Int>()
-  private var openedRuns = Set<String>()
+  private var groupSymbols = [Int: ChromeGlyph.Name]()
+  private var collapsedRuns = Set<String>()
   private var groupTitles = [Int: String]()
   private var outputStates = [String: TranscriptOutputState]()
   private let codeWrap = TranscriptCodeWrap()
@@ -196,7 +196,7 @@ final class Transcript: OverlayScroll {
         changed.insert(i)
       }
       openedGroups.removeAll()
-      if !enabled { openedRuns.removeAll() }
+      if !enabled { collapsedRuns.removeAll() }
       regroup()
       refresh(follow: following)
     }
@@ -304,7 +304,7 @@ final class Transcript: OverlayScroll {
         commandApprovals[i] = nil
         lastSteps.remove(i)
         summaryRows.remove(i)
-        previewGroups.remove(i)
+        groupSymbols[i] = nil
         foldedRows.remove(i)
         indentedRows.remove(i)
         hiddenAnswers.remove(i)
@@ -359,8 +359,16 @@ final class Transcript: OverlayScroll {
         #else
           let detailed = showToolDetails
         #endif
-        let expanded = detailed || opensAllWork || !finished && chatDetail != .brief || openedRuns.contains(run)
-          || matchingRuns.contains(run)
+        let expanded = detailed || opensAllWork || !collapsedRuns.contains(run) || matchingRuns.contains(run)
+        if !expanded {
+          let result = rows.last { items[$0].isAnswer && !suppress(items[$0]) && !emptyAnswer(items[$0]) }
+          let body = rows.filter { items[$0].role != .user && !suppress(items[$0]) }
+          let kept = body.filter {
+            $0 == result || items[$0].role == .question && items[$0].isTranscriptWork == false
+              || isInterruptResult(items[$0])
+          }
+          for i in body where !kept.isEmpty && !kept.contains(i) { foldedRows.insert(i) }
+        }
         if rows.contains(where: { items[$0].isTranscriptWork && !suppress(items[$0]) }),
           let first = rows.first(where: {
             items[$0].role != .user && !foldedRows.contains($0) && !hiddenAnswers.contains($0) && !suppress(items[$0])
@@ -374,7 +382,6 @@ final class Transcript: OverlayScroll {
       }
 
       var next = rows.first
-      let runExpanded = rows.contains { runs[$0]?.expanded == true }
       while let i = next {
         var end = i + 1
         if foldedRows.contains(i) {
@@ -391,14 +398,14 @@ final class Transcript: OverlayScroll {
           groupTitles[i] = summary.isEmpty ? nil : ChatMessage.workSummary(summary.map { items[$0] }[...])
           changed.insert(i)
           indentedRows.formUnion(work)
-          if !runExpanded { previewGroups.insert(i) }
-          if !groupIsOpen(i) && (!runExpanded || work.count > 3) {
+          groupSymbols[i] = ChatMessage.workSymbol(summary.map { items[$0] })
+          if !groupIsOpen(i) && work.count > 3 {
             let commands = summary.filter { items[$0].isCommand == true }
             let lastCommand = commands.last ?? summary.last { items[$0].resolvedCommandApproval != nil }
             let lastEdit = summary.last { items[$0].role == .diff }
             for index in work where index != lastCommand && index != lastEdit && runs[index] == nil
               && !isInterruptResult(items[index]) && !items[index].activityInProgress
-              && !(runExpanded && (items[index].workFailed || items[index].activityVerb == "Subagent")) {
+              && !items[index].workFailed && items[index].activityVerb != "Subagent" {
               foldedRows.insert(index)
             }
             if foldedRows.remove(i) != nil { summaryRows.insert(i) }
@@ -456,7 +463,7 @@ final class Transcript: OverlayScroll {
 
   func toggleRun(_ id: String) {
     let follow = following
-    openedRuns.formSymmetricDifference([id])
+    collapsedRuns.formSymmetricDifference([id])
     regroup()
     refresh(follow: follow)
   }
@@ -568,6 +575,7 @@ final class Transcript: OverlayScroll {
         let count = segments.reduce(0) { $0 + ChatFind.ranges(in: $1, query: query).count }
         if count > 0 {
           if let group { groups.insert(items[group].id) }
+          else if let run = item.runID, collapsedRuns.contains(run) { groups.insert(item.id) }
           if item.role == .tool || item.role == .diff || item.role == .user || item.text.hasPrefix("<think>") {
             details.insert(item.id)
           }
@@ -710,7 +718,7 @@ final class Transcript: OverlayScroll {
     commandApprovals.removeAll()
     lastSteps.removeAll()
     summaryRows.removeAll()
-    previewGroups.removeAll()
+    groupSymbols.removeAll()
     proofs.removeAll()
     indentedRows.removeAll()
     foldedRows.removeAll()
@@ -1016,6 +1024,7 @@ final class Transcript: OverlayScroll {
           } : nil
           row.runHeader = runs[i]
           row.workSummary = groupTitles[i]
+          row.workSymbol = groupSymbols[i] ?? .hammer
           row.commandApproval = commandApprovals[i]
           row.lastStep = lastSteps.contains(i)
           row.summaryOnly = summaryRows.contains(i)
@@ -1127,8 +1136,9 @@ final class Transcript: OverlayScroll {
             i == 0 ? Measures.conversationTopGap
             : previous == .user && runs[i] != nil ? Measures.promptRunGap - Measures.promptActionSpace - Measures.messageBottomGap
             : item.role == .user ? Measures.messageBottomGap
-            : previous == .user ? Measures.answerRuleGap
+            : previous == .user ? Measures.answerRuleGap - 3
             : item.isAnswer && previous != .assistant ? Measures.answerRuleGap
+            : groupTitles[i] != nil && i > 0 && items[i - 1].isAnswer ? Measures.stepParagraphGap - 2
             : groupTitles[i] != nil && previous == .assistant ? Measures.stepParagraphGap - Measures.messageBottomGap
             : 0
           let height = row.bind(

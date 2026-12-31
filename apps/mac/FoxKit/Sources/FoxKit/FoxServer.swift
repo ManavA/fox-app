@@ -167,6 +167,7 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var activityDriver: String?
   package var contextTokens: Int?
   package var assistantPhase: String?
+  package var createdFile: Bool?
   package var projectedItemID: String?
   package var runState: String?
   package var runStartedAt: Date?

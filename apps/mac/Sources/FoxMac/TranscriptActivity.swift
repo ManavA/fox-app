@@ -44,6 +44,26 @@ extension ChatMessage {
     return false
   }
 
+  var stepSymbol: ChromeGlyph.Name {
+    if role == .diff { return .squarePen }
+    if isCommand == true || resolvedCommandApproval != nil { return .terminal }
+    if case .thinking = detail { return .brain }
+    if text.hasPrefix("<think>") { return .brain }
+    switch activityVerb {
+    case "Read": return .eye
+    case "Searched files": return .search
+    case "Searched the web": return .globe
+    case "Subagent": return .bot
+    default: return .wrench
+    }
+  }
+
+  static func workSymbol(_ steps: [Self]) -> ChromeGlyph.Name {
+    let tools = steps.map(\.stepSymbol).filter { $0 != .brain }
+    guard let first = tools.first else { return .brain }
+    return tools.allSatisfy { $0 == first } ? first : .hammer
+  }
+
   static func workSummary(_ steps: ArraySlice<Self>) -> String {
     let count = steps.count
     let commands = steps.count { $0.isCommand == true && !$0.activityInProgress }
@@ -291,7 +311,7 @@ struct TranscriptProof {
   func view(style s: Style, width: CGFloat, expanded: Bool, toggle: @escaping () -> Void) -> Surface
   {
     let card = Surface()
-    card.paintChrome(s.canvas, radius: Measures.rowRadius, edge: s.proofLine)
+    card.paint(s.canvas, Measures.rowRadius, s.proofLine)
     let header = ProofSummary(frame: .zero)
     header.isBordered = false
     header.target = header
@@ -311,10 +331,10 @@ struct TranscriptProof {
     header.setChromeFocus(s.accent)
     let headerHeight = Measures.proofHeaderHeight
     card.put(header, 0, 0, width, headerHeight)
-    let chevron = NSImageView(image: s.symbol(expanded ? "chevron.down" : "chevron.right",
-      size: Measures.disclosureSymbol) ?? NSImage())
-    chevron.contentTintColor = s.muted
-    let label = s.label("Proof", -3, s.text, .semibold)
+    let chevron = NSImageView(image: ChromeGlyph.shared(expanded ? .chevronDown : .chevronRight,
+      size: Measures.disclosureSymbol))
+    chevron.contentTintColor = s.text
+    let label = s.label("Proof", -3, s.text, .bold)
     let summary = s.label(state, -3, checks.isEmpty || failed > 0 ? s.amber : s.muted)
     let changed = s.label(count + totals, -3, s.muted)
     changed.alignment = .right
@@ -324,9 +344,9 @@ struct TranscriptProof {
     let gap = Measures.proofIconGap
     let labelHeight = Measures.proofLabelHeight
     let labelY = (headerHeight - labelHeight) / 2
-    let labelX = inset + icon + gap
+    let labelX = inset + icon + gap - 2
     let labelWidth = ceil(label.fittingSize.width)
-    let summaryX = labelX + labelWidth + gap
+    let summaryX = labelX + labelWidth + gap - 4
     let countWidth = min(ceil(changed.fittingSize.width), max(0, (width - summaryX) / 2))
     let countX = width - inset - countWidth
     header.put(chevron, inset, (headerHeight - icon) / 2, icon, icon)

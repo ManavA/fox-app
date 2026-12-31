@@ -300,7 +300,7 @@ extension Workspace {
       label.lineBreakMode = .byTruncatingTail
       let width = min(bounds.width, 176, max(70, ceil(label.intrinsicContentSize.width) + 20))
       dragPreview.put(label, 10, 2, width - 20, 22)
-      dragPreview.paint(s.panel, 6, s.tabEdge)
+      dragPreview.paint(s.panel, 6, s.line)
       dragPreview.layer?.zPosition = 5
       dragPreview.layer?.shadowOpacity = 0.27
       dragPreview.layer?.shadowRadius = 5

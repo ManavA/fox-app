@@ -416,6 +416,10 @@ extension Workspace {
 final class ChatLinkLabel: NSTextField {
   var openLink: ((ChatLink, Bool) -> Void)?
 
+  override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.withoutFontSmoothing { super.draw(dirtyRect) }
+  }
+
   override func mouseDown(with event: NSEvent) {
     if followLink(event) { return }
     super.mouseDown(with: event)

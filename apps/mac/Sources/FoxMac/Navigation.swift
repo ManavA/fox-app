@@ -65,7 +65,6 @@ extension Chat {
 
 private final class ChatCell: NSTableCellView {
   let actions = Surface()
-  let selectionMark = Surface()
   var tint: ((Bool) -> Void)?
   var buildActions: (() -> Void)?
   weak var time: NSTextField?
@@ -1137,16 +1136,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let activeChat = active == chat.id
       let selected = table.selectedRowIndexes.contains(row)
       let focused = (tableFocused && selected) || (!query.isEmpty && searchHighlightID == chat.id)
-      let edge = focused ? style.accent : nil
+      let edge = focused ? style.accent : activeChat ? style.sidebarSelectionEdge : nil
       let fill = activeChat ? style.sidebarSelected
         : selected ? style.sidebarAdditionalSelection
         : style.chromeFill(selected: false, hovering: hovering)
       cell.paint(fill, Measures.rowRadius, edge)
-      cell.layer?.borderWidth = focused ? Measures.focusWidth : 0
-      cell.selectionMark.isHidden = !activeChat || focused
-      cell.selectionMark.paint(style.sidebarSelectionEdge, 1)
+      cell.layer?.borderWidth = focused ? Measures.focusWidth : edge == nil ? 0 : 1
     }
-    cell.put(cell.selectionMark, 1, 8, 2, h - 16)
     let y = h - floor((max(Measures.sidebarRowHeight, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let showStatus = chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true
@@ -1179,7 +1175,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         icon.setAccessibilityLabel(project?.name ?? "No project")
         cell.put(icon, SidebarAction.iconX + indent + (attention ? 24 : 0), y + 2, 16, 16)
       }
-      let label = s.label(chat.title, -1, selected ? s.sidebarText : s.sidebarChatText)
+      let label = s.label(chat.title, -1, selected ? s.sidebarText : s.sidebarChatText, selected ? .medium : .regular)
       label.autoresizingMask = [.width]
       label.setAccessibilityLabel(
         "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"

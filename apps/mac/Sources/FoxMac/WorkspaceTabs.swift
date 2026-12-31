@@ -338,10 +338,13 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   }
 
   var preferredWidth: CGFloat {
-    let symbol: CGFloat = mark.isHidden ? 0 : 18
+    let symbol: CGFloat = mark.isHidden ? 0 : 20
     let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
     let badge: CGFloat = count.isHidden ? 0 : 23
-    return min(236, max(104, ceil(labelWidth) + 46 + symbol + badge + (muteMark.isHidden ? 0 : 20)))
+    let decorated = symbol + badge > 0 || !muteMark.isHidden
+    return max(decorated ? 120 : Measures.tabMinimumWidth,
+      min(Measures.tabTitleMaximum, ceil(labelWidth)) + 12 + Measures.tabCloseSlot + Measures.tabCloseGap
+        + symbol + badge + (muteMark.isHidden ? 0 : 20))
   }
 
   override func layout() {
@@ -349,7 +352,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let w = bounds.width
     put(button, 0, 0, w, bounds.height)
     let closeSize = Measures.tabCloseSize
-    put(close, w - Measures.tabCloseSlot, Measures.tabCloseInset, closeSize.width, closeSize.height)
+    put(close, w - Measures.tabCloseSlot, (bounds.height - closeSize.height) / 2, closeSize.width, closeSize.height)
     let closeEdge = w - Measures.tabCloseSlot - Measures.tabCloseGap
     let showsMarks = w >= 104
     let showsCount = w >= 120 && !count.isHidden
@@ -360,8 +363,8 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     if let nameField { put(nameField, 6, 3, max(0, w - 33), 22) }
     let titleHeight = ceil(title.fittingSize.height)
     let leading: CGFloat = (mark.isHidden ? 0 : 20) + (muteMark.isHidden ? 0 : 20)
-    let titleStart: CGFloat = showsMarks ? 12 + leading : 8
-    let titleWidth = max(0, trailing - titleStart)
+    let titleStart: CGFloat = showsMarks ? 10 + leading : 10
+    let titleWidth = max(0, trailing + 2 - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
     let badgeHeight = ceil(count.fittingSize.height) + 2
     button.put(count, badgeX, floor((bounds.height - badgeHeight) / 2), showsCount ? 15 : 0, badgeHeight)
@@ -499,7 +502,7 @@ extension Workspace {
     bar.isHidden = !hasTabs
     newTab.isHidden = !showNewTab
     compactTabs.isHidden = true
-    let newTabSlot = showNewTab ? Measures.chromeControl + (hasTabs ? 8 : 0) : 0
+    let newTabSlot = showNewTab ? Measures.chromeControl : 0
     let budget = max(0, available - newTabSlot)
     if hasTabs, compact, let active = tabs.active, let cell = tabCells[active], dragSession?.moving != true {
       bar.isHidden = true
@@ -532,23 +535,30 @@ extension Workspace {
       return
     }
     tabCells.values.forEach { $0.isHidden = false }
-    let fit = floor(budget / CGFloat(max(1, count)))
-    tabWidth = heldTabWidth ?? dragSession?.width ?? max(72, min(220, fit))
+    let ideals = tabs.ids.map { (tabCells[$0]?.preferredWidth ?? Measures.tabMinimumWidth) + Measures.tabGap }
+    var fit = ideals.max() ?? Measures.tabMinimumWidth
+    let whole = ideals.reduce(0, +)
+    if whole > budget {
+      var room = budget
+      for (index, ideal) in ideals.sorted().enumerated() {
+        fit = floor(room / CGFloat(count - index))
+        if ideal > fit { break }
+        room -= ideal
+      }
+      fit = max(Measures.tabMinimumWidth, fit)
+    }
+    tabWidth = heldTabWidth ?? dragSession?.width ?? (whole > budget || count == 0 ? fit : floor(whole / CGFloat(count)))
     if dragSession == nil && heldTabWidth == nil {
-      tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
-        let ideal = tabCells[id]?.preferredWidth ?? tabWidth
-        let width = count <= 3 || titleSizedTab(id) ? min(fit, ideal + 8) : tabWidth
-        return (id, width)
-      })
+      tabSizes = Dictionary(uniqueKeysWithValues: zip(tabs.ids, ideals.map { min(fit, $0) }))
     }
     let total = tabBoundary(count, order: tabs.ids)
     let viewport = min(budget, total)
     if viewport != lastTabViewport { scrollActiveTab = true }
     if total <= budget { bar.contentView.scroll(to: .zero) }
     lastTabViewport = viewport
-    put(bar, left, Measures.tabInset, viewport, Measures.tabHeight)
-    put(newTab, left + viewport + (hasTabs ? 8 : 0), Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
-    strip.frame = NSRect(x: 0, y: 0, width: total, height: Measures.tabHeight)
+    put(bar, left, Measures.tabInset, max(0, viewport - Measures.tabGap), Measures.tabHeight)
+    put(newTab, left + viewport, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
+    strip.frame = NSRect(x: 0, y: 0, width: max(0, total - Measures.tabGap), height: Measures.tabHeight)
     placeTabs()
     if scrollActiveTab, dragSession?.moving != true {
       scrollActiveTab = false
@@ -572,7 +582,7 @@ extension Workspace {
         } else {
           x = tabBoundary(index, order: order)
         }
-        let rect = NSRect(x: x, y: 0, width: max(0, tabExtent(id) - 8), height: Measures.tabHeight)
+        let rect = NSRect(x: x, y: 0, width: max(0, tabExtent(id) - Measures.tabGap), height: Measures.tabHeight)
         cell.layer?.zPosition = moving && drag?.inStrip == true ? 1 : 0
         cell.layer?.shadowColor = NSColor.black.cgColor
         cell.layer?.shadowRadius = 4
@@ -586,11 +596,6 @@ extension Workspace {
         }
       }
     }
-  }
-
-  func titleSizedTab(_ id: String) -> Bool {
-    guard let pane = tabs.focused(in: id) else { return false }
-    return pane.chatID.flatMap { drafts[$0]?.newChat } != nil || pane.chatID == nil || pane.symbol == "terminal"
   }
 
   func tabExtent(_ id: String) -> CGFloat { tabSizes[id] ?? tabWidth }

@@ -8,16 +8,18 @@ import Testing
 @MainActor
 struct NativeThemeTests {
   @Test(arguments: [Mode.light, .dark])
-  func sharedChromeUsesRaisedSelectionAndSoftHairlines(_ mode: Mode) {
+  func sharedChromeUsesRaisedSelectionAndSoftHairlines(_ mode: Mode) throws {
     var preferences = Preferences()
     preferences.mode = mode
     let style = Style(preferences, offscreen: true)
-    #expect(style.activeTab != style.pressed)
-    #expect(style.sidebarSelected != style.activeTab)
+    let look = preferences.theme(for: mode)
+    let colors = try #require(mode == .dark ? look.dark : look.light)
+    let shipped = NSColor(rgb: colors.active)
+    #expect(style.activeTab == shipped && style.sidebarSelected == shipped)
+    #expect(style.activeTab != style.titlebarSurface && style.sidebarSelected != style.sidebar)
     #expect(style.windowLine != style.codeLine)
     #expect(style.composerLine.contrast(with: style.composerSurface) > 1.1)
     #expect(style.sidebarAdditionalSelection != style.sidebarSelected)
-    #expect(style.tabEdge.contrast(with: style.activeTab) >= 3)
     #expect(style.windowLine.contrast(with: style.canvas) < style.line.contrast(with: style.canvas))
     let conversation = Conversation("chat", Draft(preferences), preferences, FixtureServer(), live: false)
     #expect(conversation.composer.layer?.cornerRadius == Measures.composerRadius)
@@ -32,7 +34,7 @@ struct NativeThemeTests {
       #expect(gradients.first?.colors?.count == 2)
       #expect(style.composerBottom != style.composerSurface)
     }
-    #expect(conversation.composer.layer?.borderWidth == Measures.hairline(in: nil))
+    #expect(conversation.composer.layer?.borderWidth == 1)
     #expect(Measures.hairline(scale: 2) == 0.5)
     #expect(Measures.hairline(scale: 1) == 1)
     #expect(style.chromeFill(selected: true, hovering: true) == style.activeTab)
@@ -234,7 +236,7 @@ struct NativeThemeTests {
       if workspace.compactTabs.isHidden {
         #expect(workspace.newTab.accessibilityLabel() == "New tab")
         #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
-        #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX + 8)
+        #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX + 4)
         lastTabButton = workspace.undoClose.isHidden ? workspace.newTab : workspace.undoClose
       } else {
         #expect(!workspace.compactTabs.isHiddenOrHasHiddenAncestor)
@@ -550,7 +552,7 @@ extension NativeThemeTests {
       try ink("'clean'")
         == style.code["string"]?.readable(on: [style.inlineCodeSurface]))
     #expect(try ink("42") == style.code["number"]?.readable(on: [style.inlineCodeSurface]))
-    #expect(try ink("file.swift") == style.blue)
+    #expect(try ink("file.swift") == style.fileInk)
     let rendered = TranscriptText()
     _ = rendered.bind(value, width: 420)
     let chip = (value.string as NSString).range(of: "Math.abs(a - b)").location

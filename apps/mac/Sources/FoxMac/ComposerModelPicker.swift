@@ -412,7 +412,7 @@ struct ModelPickerCatalog {
       }
       .padding(.horizontal, 8)
       .frame(height: max(32, rowHeight))
-      .background(hover, in: RoundedRectangle(cornerRadius: 6))
+      .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: style.line)))
       ScrollView(.horizontal) {
         HStack(spacing: 4) {
           ForEach(catalog, id: \.instanceId) { agent in
@@ -475,7 +475,9 @@ struct ModelPickerCatalog {
             statusRow(searching ? "No matching models" : "No models available")
           }
           ForEach(sections) { section in
-            sectionHeader(section).padding(.top, Measures.pickerGroupTop).id(section.id)
+            sectionHeader(section)
+              .padding(.top, section.id == sections.first?.id ? 0 : Measures.pickerGroupTop)
+              .padding(.bottom, section.open ? Measures.pickerHeaderGap : 0).id(section.id)
             if section.open {
               ForEach(section.entries) { entry in
                 row(entry, section: section).id(rowID(entry, in: section))
@@ -499,7 +501,9 @@ struct ModelPickerCatalog {
             .padding(8)
           }
         }
-        .padding(8)
+        .padding(.horizontal, 8)
+        .padding(.top, Measures.pickerHeaderGap)
+        .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
       .background(ModelPickerScrollStyle())
@@ -614,7 +618,7 @@ struct ModelPickerCatalog {
       .disabled(!online || !canWriteFavorites)
       .accessibilityLabel(favorite ? "Remove \(entry.model.name) from favourites" : "Add \(entry.model.name) to favourites")
     }
-    .background(cursor == key || selected || hovered == key ? hover : .clear, in: RoundedRectangle(cornerRadius: 5))
+    .background(cursor == key || selected || hovered == key ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 5))
     .onHover { inside in
       if inside { hovered = key } else if hovered == key { hovered = nil }
     }
@@ -738,7 +742,7 @@ struct ModelPickerCatalog {
           }
         }
         .padding(2)
-        .background(hover.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: style.line)))
         .fixedSize()
       }
       VStack(alignment: .leading, spacing: 4) {

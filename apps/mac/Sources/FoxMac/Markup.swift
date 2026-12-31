@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 extension Style {
-  func rich(_ message: ChatMessage, asMarkdown: Bool = false, tableRule: CGFloat = Measures.hairline(in: nil)) -> NSAttributedString {
+  func rich(_ message: ChatMessage, asMarkdown: Bool = false, tableRule: CGFloat = 1) -> NSAttributedString {
     if message.role == .diff { return highlight(message.text, language: "diff") }
     if message.isCommand == true || message.requestKind == "command" {
       return highlight(message.text, language: "shell")
@@ -98,10 +98,15 @@ extension Style {
         content = bullet + "\t" + input.substring(from: NSMaxRange(list.range))
       }
       let firstCharacter = body.length
+      let spare = lineHeight - NSLayoutManager().defaultLineHeight(for: face)
       appendLine(content, font: face, paragraph: paragraph, markdown: true, to: body)
       if content.hasPrefix("•\t") {
-        body.addAttribute(.font, value: face.withSize(Measures.listMarkerSize * 3.1),
+        body.addAttribute(.font, value: NSFont.systemFont(ofSize: Measures.listMarkerType + size - 15, weight: .heavy),
           range: NSRange(location: firstCharacter, length: 1))
+      }
+      if !markdown, spare > 0 {
+        body.addAttribute(.baselineOffset, value: spare / 2,
+          range: NSRange(location: firstCharacter, length: body.length - firstCharacter))
       }
     }
     if body.length > 0 { body.deleteCharacters(in: NSRange(location: body.length - 1, length: 1)) }
@@ -299,10 +304,11 @@ extension Style {
     to body: NSMutableAttributedString
   ) {
     let size = Measures.codeBadgeSize
-    let tint = file.badge == "JS" ? red : blue
+    let tint = file.badge == "JS" ? red : fileInk
     let fill = canvas.mixed(toward: tint, amount: 0.18)
     let ink = tint.readable(on: [fill])
-    let image = NSImage(size: NSSize(width: size, height: size), flipped: true) { bounds in
+    let image = NSImage(size: NSSize(width: size + Measures.fileBadgeGap, height: size), flipped: true) { _ in
+      let bounds = NSRect(x: 0, y: 0, width: size, height: size)
       fill.setFill()
       NSBezierPath(roundedRect: bounds, xRadius: Measures.fileBadgeRadius, yRadius: Measures.fileBadgeRadius).fill()
       let face = NSFont.systemFont(ofSize: Measures.codeBadgeType, weight: .medium)
@@ -315,7 +321,7 @@ extension Style {
     }
     let attachment = NSTextAttachment()
     attachment.image = image
-    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: size, height: size)
+    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: size + Measures.fileBadgeGap, height: size)
     let tile = NSMutableAttributedString(attachment: attachment)
     tile.addAttributes(attributes, range: NSRange(location: 0, length: tile.length))
     body.append(tile)
@@ -368,7 +374,7 @@ extension Style {
           if webAddress(link.absoluteString) != nil { attrs[.link] = link }
           else if Self.isInlinePath(link.absoluteString), let file = TranscriptFileLink(link.absoluteString) {
             attrs[.link] = file.url
-            attrs[.foregroundColor] = blue
+            attrs[.foregroundColor] = fileInk
             attrs[.font] = font(face.pointSize - size, .medium)
             attrs[.underlineStyle] = nil
             appendFile(file, font: face, attributes: attrs, to: body)
@@ -389,7 +395,7 @@ extension Style {
             attrs[.link] = file.url
             attrs[.toolTip] = code
             attrs[.font] = font(face.pointSize - size, .medium)
-            attrs[.foregroundColor] = blue
+            attrs[.foregroundColor] = fileInk
             attrs[.backgroundColor] = nil
             attrs[.transcriptChip] = nil
             appendFile(file, font: face, attributes: attrs, to: body)
@@ -412,6 +418,9 @@ extension Style {
                 body.append(NSAttributedString(string: token, attributes: attrs))
               }
             } else {
+              if run.link == nil, Self.isInlinePath(code), let ink = self.code["property"] {
+                attrs[.foregroundColor] = ink.readable(on: [inlineCodeSurface])
+              }
               body.append(NSAttributedString(string: value.monospacedTextPresentation, attributes: attrs))
             }
             body.append(NSAttributedString(string: space, attributes: edge))
@@ -451,7 +460,7 @@ final class ActivityRow: ActionButton {
     trailing: (String?, String?, String?, String?) = (nil, nil, nil, nil),
     running: Bool = false, command: Bool = false, failed: Bool = false,
     open: Bool, runHeader: Bool = false, summary: Bool = false, step: Bool = false,
-    approval: String? = nil, interrupted: Bool = false, toggle: @escaping () -> Void
+    approval: String? = nil, interrupted: Bool = false, symbol: ChromeGlyph.Name = .hammer, toggle: @escaping () -> Void
   ) -> CGFloat {
     isBordered = false
     self.title = ""
@@ -464,7 +473,7 @@ final class ActivityRow: ActionButton {
     subject.font = step ? font : mono.withSize(mono.pointSize * font.xHeight / mono.xHeight)
     subject.lineBreakMode = .byTruncatingTail
     subject.stringValue = String((value ?? "").prefix { !$0.isNewline }).monospacedTextPresentation
-    subject.textColor = interrupted ? style.stepMuted : style.stepText
+    subject.textColor = step ? style.stepMuted : style.stepText
     if command {
       let tokens = NSMutableAttributedString(
         attributedString: style.highlight(subject.stringValue, language: "shell", inlineShell: true))
@@ -479,10 +488,11 @@ final class ActivityRow: ActionButton {
       }
       subject.attributedStringValue = tokens
     }
-    verb.font = font
+    verb.font = step && command ? style.font(1, .semibold, mono: true) : font
     verb.lineBreakMode = .byTruncatingTail
     verb.stringValue = String(title.prefix { !$0.isNewline })
-    verb.textColor = step || summary ? (failed ? style.stepError : style.stepMuted) : style.muted
+    verb.textColor = step || summary
+      ? (failed ? style.stepError : interrupted ? style.stepText : style.stepMuted) : style.muted
     let values = [
       (approval ?? trailing.0, approval == "Declined" || (approval == nil && trailing.0 != "exit 0")
         ? style.stepError : style.stepMuted),
@@ -497,10 +507,9 @@ final class ActivityRow: ActionButton {
       label.lineBreakMode = .byClipping
       label.isHidden = text == nil
     }
-    let mark = interrupted ? "stop.circle" : step && !command ? "doc"
-      : summary || runHeader ? (open ? "chevron.down" : "chevron.right")
-      : open ? "chevron.down" : "chevron.right"
-    chevron.image = style.symbol(mark, size: interrupted ? Measures.compactSymbol : Measures.foldSymbol)
+    let iconSize = step ? Measures.standardSymbol : Measures.compactSymbol
+    let mark: ChromeGlyph.Name = interrupted ? .stop : step ? symbol : open ? .chevronDown : .chevronRight
+    chevron.image = ChromeGlyph.shared(mark, size: iconSize)
     chevron.isHidden = command
     chevron.contentTintColor = step || summary ? style.stepMuted : style.muted
     let fullTitle =
@@ -518,14 +527,14 @@ final class ActivityRow: ActionButton {
     func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {
       put(label, x, baseline - label.firstBaselineOffsetFromTop, max(0, width), ceil(label.fittingSize.height))
     }
-    let iconSize = interrupted ? Measures.compactSymbol : Measures.disclosureSymbol
     let iconY = (height - iconSize) / 2
     let verbWidth = ceil(verb.intrinsicContentSize.width)
     progress.isHidden = !running && !summary
     if summary {
-      progress.image = style.symbol("terminal", size: Measures.standardSymbol)
+      let size = Measures.standardSymbol
+      progress.image = ChromeGlyph.shared(symbol, size: size)
       progress.contentTintColor = style.stepMuted
-      put(progress, Measures.stepSymbolInset, iconY, iconSize, iconSize)
+      put(progress, Measures.stepSymbolInset, (height - size) / 2, size, size)
     } else if running {
       progress.image = style.symbol("circle.dotted")
       progress.contentTintColor = style.blue
@@ -540,18 +549,18 @@ final class ActivityRow: ActionButton {
     }
     if runHeader {
       place(verb, x: Measures.runHeaderLeading - 2, width: right - iconSize)
-      put(chevron, 0, baseline - iconSize + 2, iconSize, iconSize)
+      put(chevron, 0, Measures.runHeaderTextTop + (Measures.promptLineHeight - iconSize) / 2 - 2, iconSize, iconSize)
       updateRunTitle(title, width: width)
       let rule = Surface()
       rule.paint(style.windowLine)
       put(rule, 0, height - 1, width, 1)
     } else if summary {
       place(verb, x: Measures.stepTextInset - 2, width: right - Measures.stepTextInset + 2)
-      put(chevron, width - iconSize - 3, iconY, iconSize, iconSize)
+      put(chevron, width - iconSize - Measures.stepChevronInset, iconY, iconSize, iconSize)
     } else {
       let left = step ? Measures.stepTextInset - 2 : command ? 0 : Self.iconColumn
       let symbolX = step ? Measures.stepSymbolInset : 0
-      let verbX = step && command ? symbolX : left
+      let verbX = step && command ? symbolX + 2 : left
       let hasSubject = !subject.stringValue.isEmpty
       let subjectX = min(right, step && command ? left : left + verbWidth + 6)
       place(verb, x: verbX, width: (hasSubject ? subjectX : right) - verbX)
@@ -566,8 +575,8 @@ final class ActivityRow: ActionButton {
     guard let font = verb.font else { return }
     verb.stringValue = title
     let textWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
-    verb.frame.size.width = min(max(0, width - chevron.frame.width - 4), textWidth + 10)
-    chevron.frame.origin.x = min(width - chevron.frame.width, verb.frame.minX + textWidth + 5)
+    verb.frame.size.width = min(max(0, width - chevron.frame.width - 4), textWidth + 4)
+    chevron.frame.origin.x = min(width - chevron.frame.width, verb.frame.minX + 2 + textWidth + Measures.symbolTextGap)
     setAccessibilityLabel(title)
   }
 }
@@ -620,6 +629,7 @@ final class MessageRow: Surface {
   var extraActions: [(String, String, () -> Void)] = []
   var runHeader: TranscriptRun?
   var workSummary: String?
+  var workSymbol = ChromeGlyph.Name.hammer
   var commandApproval: String?
   var lastStep = false
   var summaryOnly = false
@@ -823,15 +833,15 @@ final class MessageRow: Surface {
       }
       box.put(header, 0, y, w, height)
       y += height
-      if !item.isAnswer && !insideGroup { y += Measures.runBodyGap }
+      if item.isAnswer { y += Measures.stoppedAnswerGap } else if !insideGroup { y += Measures.runBodyGap }
     }
     if item.isAnswer, !thinking {
       let heading = TranscriptLabel(labelWithString: "Answer")
       heading.font = s.font(-3, .medium)
       heading.textColor = s.text
-      if runHeader == nil {
+      do {
         let rule = Surface()
-        rule.paint(s.windowLine)
+        rule.paint(s.line)
         box.put(rule, 0, y, w, 1)
       }
       box.put(heading, -2, y + Measures.answerInset, w, Measures.answerHeadingHeight)
@@ -867,7 +877,7 @@ final class MessageRow: Surface {
     if let groupCount {
       let height = groupButton.bind(
         width: stepWidth, style: s, title: workSummary ?? "\(groupCount) steps",
-        open: showGroup, summary: insideGroup, toggle: toggleGroup)
+        open: showGroup, summary: insideGroup, symbol: workSymbol, toggle: toggleGroup)
       groupButton.setAccessibilityLabel(workSummary ?? "\(groupCount) steps")
       box.put(groupButton, insideGroup ? Measures.stepInset : 0, y, stepWidth, height)
       y += height
@@ -906,7 +916,8 @@ final class MessageRow: Surface {
         width: w - activityInset, style: s, title: verb, value: relative,
         trailing: metadata, running: item.activityInProgress, command: item.isCommand == true,
         failed: item.workFailed,
-        open: open, step: insideGroup, approval: commandApproval, interrupted: interrupted, toggle: toggle)
+        open: open, step: insideGroup, approval: commandApproval, interrupted: interrupted,
+        symbol: item.stepSymbol, toggle: toggle)
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
       y += height
       if item.activityVerb == "Subagent" {
@@ -1222,9 +1233,10 @@ final class MessageRow: Surface {
         y += card.frame.height + Measures.proofBottomGap
       }
       if let toggleDetails {
+        if proof == nil { y += Measures.detailsTopGap }
         let details = s.button("Chat details", nil, toggleDetails)
-        details.image = s.symbol(detailsOpened ? "chevron.down" : "chevron.right",
-          size: Measures.foldSymbol)
+        details.image = ChromeGlyph.shared(detailsOpened ? .chevronDown : .chevronRight,
+          size: Measures.disclosureSymbol, leading: Measures.detailsSymbolInset, trailing: Measures.symbolTextGap / 2)
         details.imagePosition = .imageLeading
         details.font = s.font(-3)
         details.alignment = .left

@@ -2360,10 +2360,10 @@ extension ThemePictures {
     let app = Application(server: FixtureServer(), live: false, window: window)
     let workspace = app.workspace
     let project = Project(id: "sample", name: "Sample", path: "/sample")
-    let selection = FoxModel(instanceId: "fixture", model: "sol",
+    let selection = FoxModel(instanceId: "codex", model: "sol",
       options: [.init("reasoningEffort", .choice("low"))])
     let providers = try JSONDecoder().decode([Provider].self, from: Data("""
-      [{"status":"ready","instanceId":"fixture","driver":"fixture","displayName":"Agent",
+      [{"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
       "models":[{"slug":"sol","name":"6.2 Sol","capabilities":{"optionDescriptors":[
       {"id":"reasoningEffort","label":"Thinking","type":"select","role":"reasoning","currentValue":"low",
       "options":[{"id":"low","label":"Low"},{"id":"high","label":"High"}]},

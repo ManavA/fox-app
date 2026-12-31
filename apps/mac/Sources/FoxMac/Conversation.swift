@@ -175,7 +175,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var branch: ActionButton = {
     let button = s.button("Branch") { [weak self] in self?.showDraftBranches() }
-    button.image = ChromeGlyph.branch
+    button.image = ChromeGlyph.shared(.gitBranch, size: Measures.disclosureSymbol)
+    button.steadyInk = true
     button.imagePosition = .imageLeading
     button.contentTintColor = s.muted
     button.font = s.font(-3)
@@ -210,8 +211,13 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var checkoutExplanation = s.label("Fox creates a worktree when you send.", -2, s.muted)
   lazy var draftFolder = s.button("Folder", "folder") { [weak self] in self?.activateComposerFolder() }
-  lazy var changeInsertions = s.label("", -3, s.green)
-  lazy var changeDeletions = s.label("", -3, s.red)
+  lazy var changeInsertions = changeCount(s.green)
+  lazy var changeDeletions = changeCount(s.red)
+  private func changeCount(_ ink: NSColor) -> NSTextField {
+    let label = s.label("", -3, ink)
+    label.font = s.font(-3, mono: true)
+    return label
+  }
   lazy var contextLabel = s.label("", -3, s.muted)
   let editor = Editor()
   var followUpBehavior = FollowUpBehavior.steer
@@ -359,6 +365,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint = s.label(
       s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0,
       s.muted.readable(on: [s.composerSurface], minimum: 4.55))
+    hint.font = s.promptFont()
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
@@ -381,7 +388,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript.answer = { [weak self] key, value in self?.answer(key, value) }
     let composerFill = s.composerBottom == nil || s.composerSurface.alphaComponent == 1
       ? s.composerSurface : s.composerSurface.withAlphaComponent(0)
-    composer.paintChrome(composerFill, radius: s.terminal ? 0 : Measures.composerRadius, edge: s.composerLine)
+    composer.paint(composerFill, s.terminal ? 0 : Measures.composerRadius, s.composerLine)
     composer.setSurfaceGradient(from: s.composerSurface, to: s.composerBottom)
     composer.setInsetHighlight(s.composerHighlight)
     editor.useLiteralInput()
@@ -732,7 +739,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     send.layer?.borderWidth = highlight == nil ? 0 : Measures.hairline(in: window)
     send.contentTintColor = send.isEnabled
       ? s.onAccent.readable(on: [fill], minimum: 3)
-      : s.muted.readable(on: [fill], minimum: 3)
+      : s.text.readable(on: [fill], minimum: 3)
   }
   func pick() {
     guard let window else { return }
@@ -988,6 +995,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     draftFolder.isHidden = isScratchChat
     draftFolder.contentTintColor = s.muted
+    draftFolder.image = ChromeGlyph.shared(.folder, size: Measures.compactSymbol)
     draftFolder.isEnabled = !draft.sending && draft.pendingFirstMessage == nil && (draft.newChat != nil || online)
     if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
       let x = composerX
@@ -996,7 +1004,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       let controls: [(ActionButton, CGFloat)] = [
         (checkout, min(160, max(100, checkout.intrinsicContentSize.width + 14))),
         (draftRepositoryButton, min(160, draftRepositoryButton.intrinsicContentSize.width + 14)),
-        (branch, min(125, ceil(branch.intrinsicContentSize.width) + 14)),
+        (branch, min(220, Measures.contextLabelX + Measures.contextTrailing
+          + ceil((branch.title as NSString).size(withAttributes: [.font: s.font(-3)]).width))),
         (permission, isHero ? min(136, ceil(permission.intrinsicContentSize.width) + 16) : 0),
       ].filter { !$0.0.isHidden && $0.1 > 0 }
       let rowWidth = max(0, w - 15 - folderWidth)
@@ -1035,7 +1044,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       changeInsertions.isHidden = !showsChanges
       changeDeletions.isHidden = !showsChanges
       changeInsertions.stringValue = totals.map { "+\($0.0)" } ?? ""
-      changeDeletions.stringValue = totals.map { "-\($0.1)" } ?? ""
+      changeDeletions.stringValue = totals.map { "\u{2212}\($0.1)" } ?? ""
       let plus = changeInsertions.isHidden ? 0 : ceil(changeInsertions.intrinsicContentSize.width) + 5
       let changeX = branch.isHidden ? x + 7 : branch.frame.maxX + 5
       put(changeInsertions, changeX, rowY + 5, plus, 18)
@@ -1075,8 +1084,9 @@ final class Conversation: Surface, NSTextViewDelegate {
       + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
     let textInset = Measures.composerTextInset
     let editorInset = Measures.composerEditorInset
-    composer.put(hint, textInset, textY + (isHero ? 2 : 0), w - 2 * textInset, s.size + 6)
-    composer.put(scroll, editorInset, textY, w - 2 * editorInset, h - textY - Measures.composerEditorBottom)
+    composer.put(hint, textInset, textY + (isHero ? 2 : Measures.promptTopLead), w - 2 * textInset, s.size + 6)
+    let editorY = textY + (isHero ? 0 : Measures.promptTopLead)
+    composer.put(scroll, editorInset, editorY, w - 2 * editorInset, h - editorY - Measures.composerEditorBottom)
     if canInlineFile {
       composer.put(files, textWidth + 22, textY - Measures.composerContextGap, 182, 24)
       composer.addSubview(files, positioned: .above, relativeTo: scroll)

@@ -65,6 +65,7 @@ func talkFixture(_ chat: Int) -> [ChatMessage] {
   }
   var edit = row("edit", .diff, "totals.test.js", 5)
   edit.state = .completed
+  edit.createdFile = true
   edit.detail = .diff(path: "totals.test.js", patch: "+test")
   if chat == 0 {
     var commands = (0..<4).map { index in
@@ -131,7 +132,7 @@ struct TalkGeometryTests {
             let headerFrame = header.convert(header.bounds, to: sheet)
             let proseFrame = commentary.convert(commentary.bounds, to: sheet)
             let stepsFrame = steps.convert(steps.bounds, to: sheet)
-            let firstTextGap = chat == 2 ? 33.0 : 14.25
+            let firstTextGap = chat == 2 ? 46.0 : 13.25
             #expect(abs(proseFrame.minY - headerFrame.maxY - firstTextGap) <= 2, "\(context)")
             #expect(abs(headerFrame.minX + shipped.rail - shipped.x) <= 1, "\(context)")
             #expect(abs(headerFrame.width - shipped.width) <= 1, "\(context)")
@@ -185,7 +186,7 @@ extension TalkGeometryTests {
         ("steps metadata", style.stepMuted, style.stepSurface),
         ("steps errors", style.stepError, style.stepSurface),
         ("prompt", style.text, style.message),
-        ("file link", style.blue, style.canvas),
+        ("file link", style.fileInk, style.canvas),
         ("inline code", style.inlineCode, style.inlineCodeSurface),
         ("sidebar title", style.sidebarChatText, style.sidebar),
         ("active tab title", style.text, style.activeTab),
@@ -196,18 +197,58 @@ extension TalkGeometryTests {
         #expect(ink.contrast(with: background) >= 4.5, "\(name), \(role)")
       }
       for (role, ink, background) in [
-        ("steps rule", style.stepRule, style.stepSurface),
         ("focus", style.accent, style.sidebarSelected),
-        ("active tab border", style.tabEdge, style.titlebarSurface),
-        ("selected sidebar border", style.sidebarSelectionEdge, style.sidebar),
-        ("composer border", style.composerLine, style.canvas),
         ("composer logo", style.logoInk, style.composerSurface),
         ("file badge", style.red.readable(on: [style.canvas.mixed(toward: style.red, amount: 0.18)]),
           style.canvas.mixed(toward: style.red, amount: 0.18)),
       ] {
         #expect(ink.contrast(with: background) >= 3, "\(name), \(role)")
       }
+      guard let colors = style.dark ? look.dark : look.light else { continue }
+      #expect(style.activeTab == NSColor(rgb: colors.active), "\(name), active tab")
+      #expect(style.sidebarSelected == NSColor(rgb: colors.active), "\(name), selected row")
+      #expect(style.stepRule == style.line, "\(name), quiet rule")
+      #expect(style.activeTab != style.titlebarSurface, "\(name), neighbouring tab")
+      #expect(style.sidebarSelected != style.sidebar, "\(name), neighbouring row")
+      #expect(!style.terminal && style.monospaced == (look.id == "fox-hacker"), "\(name), interface font")
+      let fill = NSColor(rgb: colors.raised).mixed(toward: style.canvas, amount: style.dark ? 0.12 : 0.25)
+      #expect(style.composerSurface.contrast(with: fill) < 1.001, "\(name), composer surface")
     }
+  }
+
+  @Test func finishedRunStartsOpenAndFoldsToTheAnswer() throws {
+    let view = Conversation("fold", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+    view.frame = NSRect(x: 0, y: 0, width: 947, height: 763)
+    view.layout()
+    view.transcript.accept(.snapshot(talkFixture(0)))
+    func texts() -> [String] {
+      talkViews(view.transcript).filter { !$0.isHiddenOrHasHiddenAncestor }.compactMap {
+        ($0 as? NSTextField)?.stringValue ?? ($0 as? NSTextView)?.string
+      }
+    }
+    let commentary = "I’ll use"
+    #expect(texts().contains { $0.hasPrefix(commentary) })
+    view.transcript.toggleRun("fixture-0")
+    #expect(!texts().contains { $0.hasPrefix(commentary) })
+    #expect(!texts().contains { $0.contains(" step") })
+    #expect(texts().contains { $0.hasPrefix("Worked for") })
+    #expect(texts().contains { $0.hasPrefix("Added ") })
+    view.transcript.toggleRun("fixture-0")
+    #expect(texts().contains { $0.hasPrefix(commentary) })
+  }
+
+  @Test func proseSitsInTheMiddleOfItsLine() throws {
+    let view = Conversation("line", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+    view.frame = NSRect(x: 0, y: 0, width: 947, height: 763)
+    view.layout()
+    view.transcript.accept(.snapshot(talkFixture(0)))
+    let text = try #require(talkViews(view.transcript).compactMap { $0 as? TranscriptText }
+      .first { $0.string.hasPrefix("I’ll") })
+    let manager = try #require(text.layoutManager)
+    let font = try #require(text.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+    let natural = manager.defaultLineHeight(for: font)
+    let baseline = manager.location(forGlyphAt: 0).y
+    #expect(abs(baseline - ((24.75 - natural) / 2 + font.ascender)) <= 1)
   }
 
   @Test func commandPresentationKeepsTextSymbolsAndCounts() throws {
@@ -221,6 +262,25 @@ extension TalkGeometryTests {
 }
 
 extension TalkGeometryTests {
+  @Test(arguments: [Look.fox.id, "fox-hacker", "fox-amber"])
+  func splitLabelIsWhole(_ id: String) throws {
+    _ = NSApplication.shared
+    var preferences = Preferences()
+    preferences.look = try #require(Look.allCases.first { $0.id == id })
+    preferences.mode = .dark
+    let project = Project(id: "sample", name: "Sample", path: "/sample")
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    workspace.frame.size = NSSize(width: 1203, height: 807)
+    workspace.update(.init(projects: [project],
+      chats: [Chat(id: "chat", projectID: project.id, title: "Sample", status: .idle, updatedAt: .now)]))
+    workspace.open("chat")
+    workspace.layoutSubtreeIfNeeded()
+    let label = workspace.split.label
+    label.superview?.layoutSubtreeIfNeeded()
+    #expect(!label.isHidden)
+    #expect(label.cell?.expansionFrame(withFrame: label.bounds, in: label).isEmpty == true)
+  }
+
   @Test(arguments: [500, 778, 1203, 1800])
   func workspaceColumnAndTabs(_ width: Int) throws {
     _ = NSApplication.shared
@@ -236,6 +296,10 @@ extension TalkGeometryTests {
     let conversation = try #require(workspace.focused)
     conversation.acceptChatUpdate(.snapshot(talkFixture(1)))
     workspace.layoutSubtreeIfNeeded()
+    let title = try #require(workspace.header.layer?.backgroundColor.flatMap(NSColor.init(cgColor:)))
+    #expect(title == workspace.s.titlebarSurface)
+    #expect(workspace.strip.layer?.backgroundColor?.alpha == 0)
+    #expect(workspace.rightPanel.imagePosition != .imageLeading)
     let composer = conversation.composer.convert(conversation.composer.bounds, to: workspace)
     let shipped: [Int: (CGFloat, CGFloat)] = [500: (12, 476), 778: (268, 498), 1203: (280, 899), 1800: (328, 1400)]
     let (x, measuredWidth) = try #require(shipped[width])
@@ -250,6 +314,12 @@ extension TalkGeometryTests {
       #expect(!workspace.bar.isHidden)
       let active = try #require(workspace.tabs.active.flatMap { workspace.tabCells[$0]?.frame })
       #expect(workspace.bar.contentView.bounds.contains(active))
+      if width >= 1203 {
+        for cell in workspace.tabCells.values {
+          #expect(cell.layer?.borderWidth == 0)
+          #expect(cell.title.frame.width >= cell.title.intrinsicContentSize.width)
+        }
+      }
     }
   }
 }

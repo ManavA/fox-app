@@ -111,8 +111,10 @@ private func parityViews(_ view: NSView) -> [NSView] {
     }
   }
   let run = try #require(button("Worked for 39s"))
-  #expect(!text("Fixture failed"))
+  #expect(text("Fixture failed"))
   run.performClick(nil)
+  #expect(!text("Fixture failed"))
+  try #require(button("Worked for 39s")).performClick(nil)
   #expect(text("Fixture failed"))
   #expect(text("exit 1"))
   #expect(text("git diff 4"))
@@ -355,7 +357,6 @@ private func parityViews(_ view: NSView) -> [NSView] {
       createdAt: start.addingTimeInterval(4), runID: "one"),
   ]
   transcript.accept(.snapshot(rows))
-  transcript.toggleRun("one")
   let failed = try #require(
     parityViews(transcript).compactMap { $0 as? NSButton }.first {
       $0.accessibilityLabel()?.hasPrefix("Collapse $, swift test") == true

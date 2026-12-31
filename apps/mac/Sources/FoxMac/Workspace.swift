@@ -825,7 +825,7 @@ final class Workspace: Surface {
     paint(s.canvas)
     rail.paint(s.sidebar)
     rail.t3Chat = p.theme(for: s.dark ? .dark : .light).id == "t3-chat"
-    header.paint(s.canvas)
+    header.paint(s.titlebarSurface)
     headerRule.paint(s.titlebarLine)
     sidebar.pinned = { [weak self] in self?.changed?() }
     sidebar.dockShelves = true
@@ -877,7 +877,7 @@ final class Workspace: Surface {
     }
     notice.textColor = s.amber
     notice.font = s.font(-2)
-    strip.paint(s.canvas)
+    strip.paint(.clear)
     refreshSidebarListStyle()
     sidebar.stopGroup = { [weak self] in self?.stopGroup($0.id) }
     sidebar.markUnread = { [weak self] in self?.markUnread($0.id) }
@@ -968,9 +968,10 @@ final class Workspace: Surface {
     split.title = ""
     split.imagePosition = .noImage
     split.setAccessibilityLabel("Split")
-    split.icon.image = s.symbol("rectangle.split.2x1")
-    split.leadingIconX = 5
-    split.leadingLabelX = 24
+    split.icon.image = ChromeGlyph.shared(.columns, size: Measures.compactSymbol)
+    split.iconSize = Measures.compactSymbol
+    split.leadingIconX = Measures.toolbarSymbolX
+    split.leadingLabelX = Measures.toolbarLabelX
     split.trailingInset = 0
     split.apply(s)
     split.label.textColor = s.muted
@@ -1887,7 +1888,7 @@ final class Workspace: Surface {
     rightPanel.image = s.symbol("arrow.triangle.branch")
     let showChanges = canReadWorkspaceFiles && (changeCount ?? 0) > 0
       && !isWorkspaceSplitOpen(.changes) && overlayInspector?.showingChanges != true
-    rightPanel.imagePosition = .imageLeading
+    rightPanel.imagePosition = .noImage
     let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + Measures.toolbarChangesInset : 0
     let detailsWidth = current == nil ? 0 : Measures.chromeControl
     let hasWorkspaceTab = selected != nil
@@ -1899,7 +1900,7 @@ final class Workspace: Surface {
     let pinVisible = usesWorkspaceTabs && current != nil && pin != .none
     if pin == .changes { pinnedChatPane.title = rightPanel.title }
     pinnedChatPane.image = s.symbol(pin == .changes ? "arrow.triangle.branch" : "sidebar.right")
-    pinnedChatPane.imagePosition = .imageLeading
+    pinnedChatPane.imagePosition = pin == .changes ? .noImage : .imageLeading
     let pinWidth = pinVisible ? pinnedChatPane.intrinsicContentSize.width + 12 : 0
     foxMenu.setAccessibilityRole(.checkBox)
     foxMenu.state = foxPanelOpen ? .on : .off
@@ -1938,29 +1939,30 @@ final class Workspace: Surface {
     ]
     let splitLabelWidth = ceil(split.label.intrinsicContentSize.width)
     let splitWidth = hasSplitMenu ? max(Measures.splitControlWidth,
-      split.leadingLabelX + splitLabelWidth + split.trailingInset) : 0
+      split.leadingLabelX + splitLabelWidth + 4) : 0
     let hasNewTab = usesWorkspaceTabs && (!hasShell || hasProjects || hasWorkspaceTab)
     let tabCount = usesWorkspaceTabs ? tabs.ids.count : 0
     let available = max(0, w - Measures.toolbarTrailingInset - left)
     let tabBudget = CGFloat(tabCount) * 120 + (hasNewTab ? 52 : 0)
     let visibleActions = actions.filter { $0.1 > 0 }
     let wideActions = tabBudget + projectWidth + splitWidth
-      + visibleActions.reduce(0) { $0 + $1.1 + 8 } + 32 <= available
+      + visibleActions.reduce(0) { $0 + $1.1 + Measures.toolbarGap } + 32 <= available
     let iconWidth = Measures.chromeControl
     let foldActions = !wideActions && tabBudget + projectWidth
-      + CGFloat(visibleActions.count + (splitWidth > 0 ? 1 : 0)) * (iconWidth + 8) + 32 > available
+      + CGFloat(visibleActions.count + (splitWidth > 0 ? 1 : 0)) * (iconWidth + Measures.toolbarGap) + 32 > available
     overflowActions = foldActions ? visibleActions.map { ($0.2, $0.0) } : []
     let selectedSplitWidth = wideActions ? splitWidth : splitWidth > 0 ? iconWidth : 0
     split.label.isHidden = !wideActions
-    split.leadingIconX = wideActions ? SidebarAction.iconX : (iconWidth - split.iconSize) / 2
-    pinnedChatPane.imagePosition = wideActions ? .imageLeading : .imageOnly
-    rightPanel.imagePosition = wideActions ? .imageLeading : .imageOnly
+    split.leadingIconX = wideActions ? Measures.toolbarSymbolX : (iconWidth - split.iconSize) / 2
+    pinnedChatPane.imagePosition = !wideActions ? .imageOnly : pin == .changes ? .noImage : .imageLeading
+    rightPanel.imagePosition = wideActions ? .noImage : .imageOnly
     quickActions.forEach { $0.0.imagePosition = wideActions ? .imageLeading : .imageOnly }
     let controls = visibleActions.filter { _ in !foldActions }.map {
       ($0.0, wideActions ? $0.1 : iconWidth)
     } + (overflowActions.isEmpty ? [] : [(moreChrome, iconWidth)])
       + (selectedSplitWidth == 0 ? [] : [(split, selectedSplitWidth)])
-    let controlWidth = controls.reduce(CGFloat(0)) { $0 + $1.1 + 8 } - (controls.isEmpty ? 0 : 8)
+    let controlWidth = controls.reduce(CGFloat(0)) { $0 + $1.1 + Measures.toolbarGap }
+      - (controls.isEmpty ? 0 : Measures.toolbarGap)
     let showProject = !stackedHeader && projectWidth > 0 && tabBudget + projectWidth + controlWidth + 32 <= available
     let groupGaps: CGFloat = (showProject ? 16 : 0) + (controls.isEmpty ? 0 : 16)
     let toolbarLeft = w - Measures.toolbarTrailingInset - controlWidth
@@ -2007,7 +2009,7 @@ final class Workspace: Surface {
     for (button, width) in controls {
       button.isHidden = false
       put(button, x, Measures.tabInset, width, Measures.tabHeight)
-      x += width + 8
+      x += width + Measures.toolbarGap
     }
     layoutTabs(left: left, available: tabsAvailable, showNewTab: hasNewTab)
     notice.isHidden = warning.isEmpty

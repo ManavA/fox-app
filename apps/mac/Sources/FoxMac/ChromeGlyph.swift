@@ -51,15 +51,38 @@ import AppKit
     path.line(to: CGPoint(x: 7.75, y: 11.15))
   }
 
-  static let branch = image(size: Measures.compactSymbol) { path in
-    path.appendOval(in: NSRect(x: 2, y: 1, width: 3.5, height: 3.5))
-    path.appendOval(in: NSRect(x: 2, y: 9.5, width: 3.5, height: 3.5))
-    path.appendOval(in: NSRect(x: 9, y: 1, width: 3.5, height: 3.5))
-    path.move(to: CGPoint(x: 3.75, y: 4.5))
-    path.line(to: CGPoint(x: 3.75, y: 9.5))
-    path.move(to: CGPoint(x: 10.75, y: 4.5))
-    path.curve(to: CGPoint(x: 3.75, y: 8),
-      controlPoint1: CGPoint(x: 10.75, y: 8), controlPoint2: CGPoint(x: 6.75, y: 6))
+  enum Name: String, CaseIterable {
+    case chevronRight = "<path d='m9 18 6-6-6-6'/>"
+    case chevronDown = "<path d='m6 9 6 6 6-6'/>"
+    case hammer = "<path d='m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9'/><path d='m18 15 4-4'/><path d='m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5'/>"
+    case squarePen = "<path d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/><path d='M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z'/>"
+    case terminal = "<path d='M12 19h8'/><path d='m4 17 6-6-6-6'/>"
+    case stop = "<circle cx='12' cy='12' r='10'/><rect x='9' y='9' width='6' height='6' rx='1'/>"
+    case gitBranch = "<path d='M15 6a9 9 0 0 0-9 9V3'/><circle cx='18' cy='6' r='3'/><circle cx='6' cy='18' r='3'/>"
+    case columns = "<rect x='3' y='3' width='18' height='18' rx='2'/><path d='M12 3v18'/>"
+    case folder = "<path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/>"
+    case copy = "<rect x='8' y='8' width='14' height='14' rx='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>"
+    case eye = "<path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/>"
+    case search = "<path d='m21 21-4.34-4.34'/><circle cx='11' cy='11' r='8'/>"
+    case globe = "<circle cx='12' cy='12' r='10'/><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/><path d='M2 12h20'/>"
+    case wrench = "<path d='M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z'/>"
+    case brain = "<path d='M12 18V5'/><path d='M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4'/><path d='M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5'/><path d='M17.997 5.125a4 4 0 0 1 2.526 5.77'/><path d='M18 18a4 4 0 0 0 2-7.464'/><path d='M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517'/><path d='M6 18a4 4 0 0 1-2-7.464'/><path d='M6.003 5.125a4 4 0 0 0-2.526 5.77'/>"
+    case bot = "<path d='M12 8V4H8'/><rect x='4' y='8' width='16' height='12' rx='2'/><path d='M2 14h2'/><path d='M20 14h2'/><path d='M15 13v2'/><path d='M9 13v2'/>"
+  }
+
+  private static var drawings = [Name: NSImage]()
+
+  static func shared(_ name: Name, size: CGFloat, leading: CGFloat = 0, trailing: CGFloat = 0) -> NSImage {
+    let drawing = drawings[name] ?? NSImage(data: Data(
+      "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none' stroke='#000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>\(name.rawValue)</svg>".utf8))
+      ?? NSImage()
+    drawings[name] = drawing
+    let image = NSImage(size: NSSize(width: leading + size + trailing, height: size), flipped: false) { _ in
+      drawing.draw(in: NSRect(x: leading, y: 0, width: size, height: size))
+      return true
+    }
+    image.isTemplate = true
+    return image
   }
 
   static func search(_ ink: NSColor) -> NSImage {
