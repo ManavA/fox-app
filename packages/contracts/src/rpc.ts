@@ -251,6 +251,7 @@ import {
   ReviewPartError,
   ReviewRedoPartInput,
   ReviewUndoPartInput,
+  ReviewUndoPartResult,
 } from "./reviewOrder.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
@@ -2670,6 +2671,7 @@ const WsReviewMarkPartsRpc = Rpc.make(WS_METHODS.reviewMarkParts, {
 
 const WsReviewUndoPartRpc = Rpc.make(WS_METHODS.reviewUndoPart, {
   payload: ReviewUndoPartInput,
+  success: ReviewUndoPartResult,
   error: Schema.Union([ReviewOrderError, EnvironmentAuthorizationError]),
 });
 

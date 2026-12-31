@@ -154,6 +154,61 @@ describe("ReviewOrder", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "undoes one block, a file and a rename, and lists them without reading the change",
+    () =>
+      Effect.gen(function* () {
+        const gap = "\n// line\n".repeat(20);
+        const { root, git, write, read, fs, layer } = yield* scenario({
+          "src/a.ts": `${TOTAL}${gap}export const wait = () => 5;\n`,
+          "src/old.ts": `${TOTAL}${gap}`,
+        });
+        const changed = `${TOTAL.replace("value < 0", "value > 0")}${gap}export const wait = () => 50;\n`;
+        yield* write("src/a.ts", changed);
+        git("mv", "src/old.ts", "src/named.ts");
+        yield* write("src/named.ts", `${TOTAL.replace("< 0", "< 1")}${gap}`);
+        yield* Effect.gen(function* () {
+          const order = yield* ReviewOrder.ReviewOrder;
+          const input = { cwd: root, sourceKind: "working-tree" as const };
+          const block = {
+            newStart: 2,
+            removed: ["  if (value < 0) return 0;"],
+            added: ["  if (value > 0) return 0;"],
+          };
+          const stale = yield* order
+            .undo({ order: input, file: { path: "src/a.ts", block: { ...block, added: ["x"] } } })
+            .pipe(Effect.flip);
+          assert.strictEqual(stale._tag === "ReviewPartError" && stale.reason, "changed");
+          const { undoId } = yield* order.undo({ order: input, file: { path: "src/a.ts", block } });
+          assert.strictEqual(
+            yield* read("src/a.ts"),
+            `${TOTAL}${gap}export const wait = () => 50;\n`,
+          );
+          yield* order.redo({ cwd: root, undoId });
+          assert.strictEqual(yield* read("src/a.ts"), changed);
+
+          yield* order.undo({ order: input, file: { path: "src/a.ts" } });
+          assert.strictEqual(
+            yield* read("src/a.ts"),
+            `${TOTAL}${gap}export const wait = () => 5;\n`,
+          );
+          const renamed = yield* order.undo({ order: input, file: { path: "src/named.ts" } });
+          assert.strictEqual(yield* read("src/old.ts"), `${TOTAL}${gap}`);
+          assert.strictEqual(yield* fs.exists(`${root}/src/named.ts`), false);
+
+          const { parts, undone } = yield* order.get({ ...input, undoneOnly: true });
+          assert.deepStrictEqual(parts, []);
+          assert.deepStrictEqual(undone.map(({ path }) => path).toSorted(), [
+            "src/a.ts",
+            "src/old.ts",
+          ]);
+          yield* order.redo({ cwd: root, undoId: renamed.undoId });
+          assert.strictEqual(yield* read("src/named.ts"), `${TOTAL.replace("< 0", "< 1")}${gap}`);
+          assert.strictEqual(yield* fs.exists(`${root}/src/old.ts`), false);
+        }).pipe(Effect.provide(layer));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("folds an exported rename only when no other file has either name", () =>
     Effect.gen(function* () {
       const renamed = {

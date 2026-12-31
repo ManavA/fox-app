@@ -5,6 +5,7 @@ import type {
   ReviewRedoPartInput,
   ReviewTestRun,
   ReviewUndoPartInput,
+  ReviewUndoPartResult,
 } from "@t3tools/contracts/reviewOrder";
 import { type ReviewOrderError, ReviewPart, ReviewPartError } from "@t3tools/contracts/reviewOrder";
 import { RunId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
@@ -44,7 +45,9 @@ export class ReviewOrder extends Context.Service<
   {
     readonly get: (input: ReviewOrderInput) => Effect.Effect<ReviewOrderResult, ReviewOrderError>;
     readonly mark: (input: ReviewMarkPartsInput) => Effect.Effect<void, ReviewPartError>;
-    readonly undo: (input: ReviewUndoPartInput) => Effect.Effect<void, ReviewOrderError>;
+    readonly undo: (
+      input: ReviewUndoPartInput,
+    ) => Effect.Effect<ReviewUndoPartResult, ReviewOrderError>;
     readonly redo: (input: ReviewRedoPartInput) => Effect.Effect<void, ReviewPartError>;
   }
 >()("t3/review/ReviewOrder") {}
@@ -229,14 +232,16 @@ export const make = Effect.gen(function* () {
   const readSources = Effect.fn("ReviewOrder.readSources")(function* (
     root: string,
     files: ReadonlyArray<ChangedFile>,
+    withLockFiles = false,
   ) {
+    const omits = (file: ChangedFile) => !withLockFiles && isLockFile(file.path);
     const skipped: Array<Skipped> = [];
     const wanted = files.slice(0, MOST_FILES).filter((file) => {
       const reason = file.submodule ? "submodule" : file.binary ? "binary" : null;
       if (reason) skipped.push({ path: file.path, reason });
       return reason === null;
     });
-    const read = wanted.filter((file) => !isLockFile(file.path));
+    const read = wanted.filter((file) => !omits(file));
     const ids = new Set(
       read.flatMap(({ oldBlob, newBlob }) => [oldBlob, newBlob].filter((id) => id !== null)),
     );
@@ -248,7 +253,7 @@ export const make = Effect.gen(function* () {
     const sources = yield* Effect.forEach(
       wanted,
       Effect.fnUntraced(function* (file): Effect.fn.Return<Source | null> {
-        if (isLockFile(file.path)) return readSource(file, null, null);
+        if (omits(file)) return readSource(file, null, null);
         const before = file.status === "added" ? "" : text(blobs.get(file.oldBlob ?? ""));
         if (file.status === "deleted") return readSource(file, before, "");
         const stored = file.newBlob === null ? undefined : blobs.get(file.newBlob);
@@ -448,8 +453,39 @@ export const make = Effect.gen(function* () {
     part.runs.length > 0 &&
     !part.source.file.symlink;
 
+  const readUndone = Effect.fn("ReviewOrder.readUndone")(function* (root: string) {
+    const rows = yield* sql<{
+      readonly undoId: string;
+      readonly undoneAt: string;
+      readonly edit: string;
+    }>`
+      SELECT undo_id AS "undoId", undone_at AS "undoneAt", edit_json AS "edit"
+      FROM review_undone_parts WHERE root = ${root} ORDER BY undone_at DESC LIMIT ${MOST_UNDONE}
+    `.pipe(Effect.mapError(failed));
+    const undone = yield* Effect.forEach(rows, ({ undoId, undoneAt, edit }) =>
+      decodeEdit(edit).pipe(
+        Effect.map(({ path: name, symbol }) => [
+          { undoId, undoneAt, path: name, ...(symbol ? { symbol } : {}) },
+        ]),
+        Effect.orElseSucceed(() => []),
+      ),
+    );
+    return undone.flat();
+  });
+
   const get: ReviewOrder["Service"]["get"] = Effect.fn("ReviewOrder.get")(function* (input) {
     const started = yield* Clock.currentTimeMillis;
+    if (input.undoneOnly) {
+      return {
+        parts: [],
+        facts: "text",
+        testRun: null,
+        undone: yield* readUndone(yield* knownRoot(input.cwd)),
+        skipped: [],
+        truncated: false,
+        ms: 0,
+      };
+    }
     const { root, ranked, skipped, truncated, facts } = yield* analyse(input);
     const steps = input.threadId === undefined ? [] : yield* readSteps(input.threadId);
     const lastEdit =
@@ -468,14 +504,7 @@ export const make = Effect.gen(function* () {
       SELECT part_id AS "id" FROM review_part_marks WHERE root = ${root}
     `.pipe(Effect.mapError(failed));
     const looked = new Set(marks.map(({ id }) => id));
-    const undone = yield* sql<{
-      readonly undoId: string;
-      readonly undoneAt: string;
-      readonly edit: string;
-    }>`
-      SELECT undo_id AS "undoId", undone_at AS "undoneAt", edit_json AS "edit"
-      FROM review_undone_parts WHERE root = ${root} ORDER BY undone_at DESC LIMIT ${MOST_UNDONE}
-    `.pipe(Effect.mapError(failed));
+    const undone = yield* readUndone(root);
     const threadId = input.threadId;
     return {
       parts: ranked.map(({ part, group, reasons, follows, untouchedCallers, tests, related }) => {
@@ -516,14 +545,7 @@ export const make = Effect.gen(function* () {
       }),
       facts,
       testRun: testRunOf(steps, lastEdit) satisfies ReviewTestRun | null,
-      undone: yield* Effect.forEach(undone, ({ undoId, undoneAt, edit }) =>
-        decodeEdit(edit).pipe(
-          Effect.map(({ path: name, symbol }) => [
-            { undoId, undoneAt, path: name, ...(symbol ? { symbol } : {}) },
-          ]),
-          Effect.orElseSucceed(() => []),
-        ),
-      ).pipe(Effect.map((rows) => rows.flat())),
+      undone,
       skipped,
       truncated,
       ms: Math.max(0, Math.round((yield* Clock.currentTimeMillis) - started)),
@@ -553,50 +575,102 @@ export const make = Effect.gen(function* () {
   });
 
   /** Writes the edit, or nothing, and answers with the edit that takes it back. */
-  const write = Effect.fn("ReviewOrder.write")(function* (root: string, edit: PartEdit) {
-    const changed = () => new ReviewPartError({ reason: "changed" });
-    const target = path.resolve(root, edit.path);
-    const folder = path.dirname(target);
-    const relative = path.relative(root, target);
-    if (relative.startsWith("..") || path.isAbsolute(relative)) return yield* failed();
-    const { change } = edit;
-    if (change.kind === "create") {
-      if (yield* fs.exists(target).pipe(Effect.mapError(failed))) return yield* changed();
-      yield* fs.makeDirectory(folder, { recursive: true }).pipe(Effect.mapError(failed));
-      if ((yield* fs.realPath(folder).pipe(Effect.mapError(failed))) !== folder) {
-        return yield* failed();
+  const write: (root: string, edit: PartEdit) => Effect.Effect<PartEdit, ReviewPartError> =
+    Effect.fn("ReviewOrder.write")(function* (root, edit) {
+      const changed = () => new ReviewPartError({ reason: "changed" });
+      const target = path.resolve(root, edit.path);
+      const folder = path.dirname(target);
+      const relative = path.relative(root, target);
+      if (relative.startsWith("..") || path.isAbsolute(relative)) return yield* failed();
+      const { change } = edit;
+      if (change.kind === "create") {
+        if (yield* fs.exists(target).pipe(Effect.mapError(failed))) return yield* changed();
+        yield* fs.makeDirectory(folder, { recursive: true }).pipe(Effect.mapError(failed));
+        if ((yield* fs.realPath(folder).pipe(Effect.mapError(failed))) !== folder) {
+          return yield* failed();
+        }
+        yield* fs
+          .writeFileString(target, change.text, {
+            flag: "wx",
+            mode: change.executable ? 0o755 : 0o644,
+          })
+          .pipe(Effect.mapError(failed));
+        return { ...edit, change: { ...change, kind: "delete" as const } };
       }
-      yield* fs
-        .writeFileString(target, change.text, {
-          flag: "wx",
-          mode: change.executable ? 0o755 : 0o644,
-        })
-        .pipe(Effect.mapError(failed));
-      return { ...edit, change: { ...change, kind: "delete" as const } };
+      const real = yield* fs.realPath(target).pipe(Effect.mapError(changed));
+      if (real !== target) return yield* failed();
+      const text = yield* fs.readFileString(target).pipe(Effect.mapError(failed));
+      if (change.kind === "move") {
+        const applied = applyRuns(text, change.runs);
+        if (applied === null) return yield* changed();
+        const { mode } = yield* fs.stat(target).pipe(Effect.mapError(failed));
+        const executable = (mode & 0o100) !== 0;
+        yield* write(root, {
+          path: change.to,
+          symbol: null,
+          change: { kind: "create", text: applied.text, executable },
+        });
+        yield* fs.remove(target).pipe(Effect.mapError(failed));
+        return {
+          ...edit,
+          path: change.to,
+          change: { kind: "move" as const, to: edit.path, runs: applied.inverse },
+        };
+      }
+      if (change.kind === "lines") {
+        const applied = applyRuns(text, change.runs);
+        if (applied === null) return yield* changed();
+        yield* fs.writeFileString(target, applied.text).pipe(Effect.mapError(failed));
+        return { ...edit, change: { kind: "lines" as const, runs: applied.inverse } };
+      }
+      if (text.replaceAll("\r\n", "\n") !== change.text.replaceAll("\r\n", "\n")) {
+        return yield* changed();
+      }
+      yield* fs.remove(target).pipe(Effect.mapError(failed));
+      return { ...edit, change: { ...change, text, kind: "create" as const } };
+    });
+
+  const editOfPart = Effect.fn("ReviewOrder.editOfPart")(function* (
+    order: ReviewOrderInput,
+    id: string,
+  ) {
+    const { root, ranked } = yield* analyse(order);
+    const entry = ranked.find(({ part }) => part.id === id);
+    if (!entry || !canUndo(order, entry.part)) {
+      return yield* new ReviewPartError({ reason: "not-found" });
     }
-    const real = yield* fs.realPath(target).pipe(Effect.mapError(changed));
-    if (real !== target) return yield* failed();
-    const text = yield* fs.readFileString(target).pipe(Effect.mapError(failed));
-    if (change.kind === "lines") {
-      const applied = applyRuns(text, change.runs);
-      if (applied === null) return yield* changed();
-      yield* fs.writeFileString(target, applied.text).pipe(Effect.mapError(failed));
-      return { ...edit, change: { kind: "lines" as const, runs: applied.inverse } };
+    return { root, edit: undoOf(entry.part) };
+  });
+
+  const editOfFile = Effect.fn("ReviewOrder.editOfFile")(function* (
+    order: ReviewOrderInput,
+    { path: name, block }: NonNullable<ReviewUndoPartInput["file"]>,
+  ) {
+    const { root, files } = yield* readPatch(order);
+    const file = files.find((candidate) => candidate.path === name);
+    const [source] = file ? (yield* readSources(root, [file], true)).sources : [];
+    if (!source || order.sourceKind === "commit" || source.file.symlink || source.partial) {
+      return yield* new ReviewPartError({ reason: "not-found" });
     }
-    if (text.replaceAll("\r\n", "\n") !== change.text.replaceAll("\r\n", "\n")) {
-      return yield* changed();
-    }
-    yield* fs.remove(target).pipe(Effect.mapError(failed));
-    return { ...edit, change: { ...change, text, kind: "create" as const } };
+    if (block === undefined) return { root, edit: undoFile(source) };
+    const run = source.file.runs.find(
+      (candidate) =>
+        candidate.newStart === block.newStart &&
+        sameLines(candidate.oldLines, block.removed) &&
+        sameLines(candidate.newLines, block.added),
+    );
+    if (!run) return yield* new ReviewPartError({ reason: "changed" });
+    return {
+      root,
+      edit: { path: name, symbol: null, change: { kind: "lines", runs: [undoRun(source, run)] } },
+    } satisfies { readonly root: string; readonly edit: PartEdit };
   });
 
   const undo: ReviewOrder["Service"]["undo"] = Effect.fn("ReviewOrder.undo")(function* (input) {
-    const { root, ranked } = yield* analyse(input.order);
-    const entry = ranked.find(({ part }) => part.id === input.partId);
-    if (!entry || !canUndo(input.order, entry.part)) {
-      return yield* new ReviewPartError({ reason: "not-found" });
-    }
-    const inverse = yield* write(root, undoOf(entry.part));
+    const { root, edit: wanted } = yield* input.file
+      ? editOfFile(input.order, input.file)
+      : editOfPart(input.order, input.partId ?? "");
+    const inverse = yield* write(root, wanted);
     const undoId = `undo-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 1_000_000)}`;
     const undoneAt = DateTime.formatIso(yield* DateTime.now);
     yield* encodeEdit(inverse).pipe(
@@ -616,6 +690,7 @@ export const make = Effect.gen(function* () {
         ORDER BY undone_at DESC LIMIT -1 OFFSET ${MOST_UNDONE}
       )
     `.pipe(Effect.ignore);
+    return { undoId };
   }, Effect.uninterruptible);
 
   const redo: ReviewOrder["Service"]["redo"] = Effect.fn("ReviewOrder.redo")(function* (input) {
@@ -650,28 +725,44 @@ const untrackedFile = (name: string): ChangedFile => ({
   runs: [],
 });
 
-/** Takes the part out of the newer file. A part of a removed file brings the whole file back. */
-function undoOf(part: Part): PartEdit {
-  const { file, before, after } = part.source;
-  const base = { path: file.path, symbol: part.symbol ?? null };
+const sameLines = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  a.length === b.length && a.every((line, index) => line === b[index]);
+
+const undoRun = ({ after }: Source, run: ChangedFile["runs"][number]) => ({
+  at: run.newStart,
+  find: run.newLines,
+  put: run.oldLines,
+  above: after.lines[run.newStart - 2] ?? null,
+  below: after.lines[run.newStart - 1 + run.newLines.length] ?? null,
+});
+
+function undoFile(source: Source): PartEdit {
+  const { file, before, after } = source;
+  const base = { path: file.path, symbol: null };
+  const { executable } = file;
   if (file.status === "deleted") {
-    return { ...base, change: { kind: "create", text: before.text, executable: file.executable } };
+    return { ...base, change: { kind: "create", text: before.text, executable } };
   }
+  if (file.status === "added") {
+    return { ...base, change: { kind: "delete", text: after.text, executable } };
+  }
+  const runs = file.runs.map((run) => undoRun(source, run));
+  return file.previousPath === null
+    ? { ...base, change: { kind: "lines", runs } }
+    : { ...base, change: { kind: "move", to: file.previousPath, runs } };
+}
+
+/** Takes the part out of the newer file. A part of a removed or added file takes in all of it. */
+function undoOf(part: Part): PartEdit {
+  const { file } = part.source;
+  const symbol = part.symbol ?? null;
   const added = file.runs.reduce((total, run) => total + run.newLines.length, 0);
-  if (file.status === "added" && part.additions === added) {
-    return { ...base, change: { kind: "delete", text: after.text, executable: file.executable } };
+  if (file.status === "deleted" || (file.status === "added" && part.additions === added)) {
+    return { ...undoFile(part.source), symbol };
   }
   return {
-    ...base,
-    change: {
-      kind: "lines",
-      runs: part.runs.map((run) => ({
-        at: run.newStart,
-        find: run.newLines,
-        put: run.oldLines,
-        above: after.lines[run.newStart - 2] ?? null,
-        below: after.lines[run.newStart - 1 + run.newLines.length] ?? null,
-      })),
-    },
+    path: file.path,
+    symbol,
+    change: { kind: "lines", runs: part.runs.map((run) => undoRun(part.source, run)) },
   };
 }

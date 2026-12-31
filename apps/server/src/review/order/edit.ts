@@ -16,6 +16,12 @@ export const PartEdit = Schema.Struct({
   symbol: Schema.NullOr(Schema.String),
   change: Schema.Union([
     Schema.Struct({ kind: Schema.Literal("lines"), runs: Schema.Array(EditRun) }),
+    /** A renamed file: `runs` first, then its old name. */
+    Schema.Struct({
+      kind: Schema.Literal("move"),
+      to: Schema.String,
+      runs: Schema.Array(EditRun),
+    }),
     Schema.Struct({
       kind: Schema.Literals(["create", "delete"]),
       text: Schema.String,

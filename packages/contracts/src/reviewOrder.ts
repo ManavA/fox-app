@@ -24,6 +24,8 @@ export const ReviewOrderInput = Schema.Struct({
   turn: Schema.optionalKey(ReviewOrderTurn),
   /** The chat whose steps wrote the change. */
   threadId: Schema.optionalKey(ThreadId),
+  /** Reads no change: the answer has the undone parts only. */
+  undoneOnly: Schema.optionalKey(Schema.Boolean),
 });
 export type ReviewOrderInput = typeof ReviewOrderInput.Type;
 
@@ -137,11 +139,29 @@ export const ReviewMarkPartsInput = Schema.Struct({
 });
 export type ReviewMarkPartsInput = typeof ReviewMarkPartsInput.Type;
 
+const ReviewBlockLines = Schema.Array(Schema.String).check(Schema.isMaxLength(20_000));
+
+/** A part by its id, or a file of the change: all of it, or the one block with these lines. */
 export const ReviewUndoPartInput = Schema.Struct({
   order: ReviewOrderInput,
-  partId: Schema.String,
+  partId: Schema.optionalKey(Schema.String),
+  file: Schema.optionalKey(
+    Schema.Struct({
+      path: Schema.String,
+      block: Schema.optionalKey(
+        Schema.Struct({
+          newStart: NonNegativeInt,
+          removed: ReviewBlockLines,
+          added: ReviewBlockLines,
+        }),
+      ),
+    }),
+  ),
 });
 export type ReviewUndoPartInput = typeof ReviewUndoPartInput.Type;
+
+export const ReviewUndoPartResult = Schema.Struct({ undoId: Schema.String });
+export type ReviewUndoPartResult = typeof ReviewUndoPartResult.Type;
 
 export const ReviewRedoPartInput = Schema.Struct({ cwd: NonBlankString, undoId: Schema.String });
 export type ReviewRedoPartInput = typeof ReviewRedoPartInput.Type;
