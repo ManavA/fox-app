@@ -70,6 +70,9 @@ const fakeContextsLayer = Layer.succeed(ServerBrowser.ServerBrowserContextsProvi
       contexts.push(context);
       return context as unknown as BrowserContext;
     },
+    async scratchContext() {
+      return makeContext() as unknown as BrowserContext;
+    },
     async scratchPage() {
       return encoderPageOverride ?? (makeEncoderPage() as unknown as Page);
     },

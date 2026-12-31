@@ -52,6 +52,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.mcpGatewaySignInComplete]: AuthProvidersManageScope,
   [WS_METHODS.mcpGatewaySignOut]: AuthProvidersManageScope,
   [WS_METHODS.providerMcpSignInComplete]: AuthProvidersManageScope,
+  // Comparing may run the project's start command, as a terminal would.
+  [WS_METHODS.pageChangesCompare]: AuthTerminalOperateScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.
   [WS_METHODS.previewStopLocalServer]: AuthTerminalOperateScope,

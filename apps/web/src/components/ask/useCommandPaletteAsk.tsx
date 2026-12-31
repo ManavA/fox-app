@@ -70,7 +70,7 @@ const READ_AHEAD = 50;
 const SURE = 0.6;
 /** Rows that only open something, or ask by themselves. Any other row asks first when it is not sure. */
 const OPENS =
-  /^(?:thread:|terminal:|page:|note:|code:|file:|skill:|task:|project|setting:|find-|chat-steps$|action:(?:new-|add-project|change-|copy-|goal$|issues|link-pull|next-agent|open-|project-settings|pull-requests|review-by-importance|search-|settings|setup|share-|stop-|theme-editor|usage|use-in-another|workflows|wrapped)|thread-action:(?:popout|copy))/u;
+  /^(?:thread:|terminal:|page:|note:|code:|file:|skill:|task:|project|setting:|find-|chat-steps$|action:(?:new-|add-project|change-|copy-|goal$|issues|link-pull|next-agent|open-|page-changes$|project-settings|pull-requests|review-by-importance|search-|settings|setup|share-|stop-|theme-editor|usage|use-in-another|workflows|wrapped)|thread-action:(?:popout|copy))/u;
 /** The word of the message that answers the request, so the chat opens with it in view. */
 function wordInMessage(snippet: string, query: string): string {
   const asked = new Set(

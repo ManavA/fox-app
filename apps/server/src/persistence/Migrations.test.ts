@@ -197,6 +197,8 @@ describe("runMigrations", () => {
           "RunStepUse",
           "HomeOperations",
           "HomeCopies",
+          "PageChanges",
+          "PageStartPermissions",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

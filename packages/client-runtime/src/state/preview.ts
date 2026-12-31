@@ -69,6 +69,15 @@ export function createPreviewEnvironmentAtoms<R, E>(
       // unmounted projects stop contributing probe candidates on the server.
       idleTtlMs: 0,
     }),
+    pageChanges: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:preview:page-changes",
+      tag: WS_METHODS.pageChangesSubscribe,
+      idleTtlMs: 0,
+    }),
+    comparePages: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:preview:compare-pages",
+      tag: WS_METHODS.pageChangesCompare,
+    }),
     open: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:preview:open",
       tag: WS_METHODS.previewOpen,

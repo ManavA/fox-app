@@ -335,6 +335,7 @@ export const make = Effect.gen(function* () {
       projectSettingsOverrides: true,
       projectProviderInstanceOverrides: true,
       threadSnooze: true,
+      pageChanges: true,
       threadForceStop: true,
       runSteps: true,
       threadContinueInTerminal: hostPlatform !== "win32",

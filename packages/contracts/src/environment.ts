@@ -158,6 +158,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   projectProviderInstanceOverrides: Schema.optionalKey(Schema.Boolean),
   threadSnooze: Schema.optionalKey(Schema.Boolean),
   /** Serves `orchestration.forceStopThread`; hide Force stop where it is absent. */
+  /** Pictures of pages before and after a run. */
+  pageChanges: Schema.optionalKey(Schema.Boolean),
   threadForceStop: Schema.optionalKey(Schema.Boolean),
   /** Saves the files after each step and serves `runSteps.*`. */
   runSteps: Schema.optionalKey(Schema.Boolean),

@@ -15,6 +15,7 @@ import { AwayThreads } from "./proof/AwayThreads";
 import { readThreadPreviewState } from "../previewStateStore";
 import { createPortal } from "react-dom";
 import { WORKSPACE_SPLIT_PANES, workspacePaneShowsSurface } from "../workspace/SplitMenu";
+import { PageChangesDialogHost } from "./pageChanges/PageChangesDialog";
 import {
   useChatRightPanelStore,
   useChatRightPanelState,
@@ -5704,6 +5705,12 @@ export default function ChatView(props: ChatViewProps) {
       {embedded || backgroundThread || poppedOut ? null : (
         <ThreadHandoffFollower shell={activeThreadShell} />
       )}
+      {activeThreadRef ? (
+        <PageChangesDialogHost
+          threadRef={activeThreadRef}
+          composerDraftTarget={composerDraftTarget}
+        />
+      ) : null}
       <ThreadVisitWatermark threadRef={routeThreadRef} />
       <ExpandedImageDialogHost
         threadKey={routeThreadKey}

@@ -1,6 +1,12 @@
 import { RunningWorkEntry } from "./desktopBootstrap.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
+  PageChangesCompareInput,
+  PageChangesError,
+  PageChangesRun,
+  PageChangesSnapshot,
+} from "./pageChanges.ts";
+import {
   FoxChooseInput,
   FoxChooseResult,
   FoxFindInput,
@@ -848,6 +854,8 @@ export const WS_METHODS = {
   previewAdjust: "preview.adjust",
   previewClose: "preview.close",
   previewList: "preview.list",
+  pageChangesSubscribe: "pageChanges.subscribe",
+  pageChangesCompare: "pageChanges.compare",
   previewClearProfile: "preview.clearProfile",
   previewReportProfiles: "preview.reportProfiles",
   previewReportStatus: "preview.reportStatus",
@@ -2867,6 +2875,19 @@ const WsPreviewCloseRpc = Rpc.make(WS_METHODS.previewClose, {
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsPageChangesSubscribeRpc = Rpc.make(WS_METHODS.pageChangesSubscribe, {
+  payload: Schema.Struct({ threadId: ThreadId }),
+  success: PageChangesSnapshot,
+  error: Schema.Union([PageChangesError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsPageChangesCompareRpc = Rpc.make(WS_METHODS.pageChangesCompare, {
+  payload: PageChangesCompareInput,
+  success: PageChangesRun,
+  error: Schema.Union([PageChangesError, EnvironmentAuthorizationError]),
+});
+
 const WsPreviewListRpc = Rpc.make(WS_METHODS.previewList, {
   payload: PreviewListInput,
   success: PreviewListResult,
@@ -4094,6 +4115,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsPreviewAdjustRpc,
   WsPreviewCloseRpc,
   WsPreviewListRpc,
+  WsPageChangesSubscribeRpc,
+  WsPageChangesCompareRpc,
   WsPreviewClearProfileRpc,
   WsPreviewReportProfilesRpc,
   WsPreviewReportStatusRpc,

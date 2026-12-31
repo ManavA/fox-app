@@ -166,6 +166,7 @@ import * as Goals from "./goals/Goals.ts";
 import * as RunStepsRpc from "./runSteps/wsRpc.ts";
 import * as HomeRpc from "./home/wsRpc.ts";
 import * as ResultHome from "./home/ResultHome.ts";
+import * as PageChanges from "./pageChanges/PageChanges.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -3996,6 +3997,7 @@ const layerWsRpc = (
         const vcsProvisioning = yield* VcsProvisioningService.VcsProvisioningService;
         const vcsStatusBroadcaster = yield* VcsStatusBroadcaster.VcsStatusBroadcaster;
         const previewManager = yield* PreviewManager.PreviewManager;
+        const pageChanges = yield* PageChanges.PageChanges;
         const portDiscovery = yield* PortScanner.PortDiscovery;
         const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
         const providerInstances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
@@ -5753,6 +5755,8 @@ const layerWsRpc = (
           [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),
           [WS_METHODS.previewClose]: (input) => previewManager.close(input),
           [WS_METHODS.previewList]: (input) => previewManager.list(input),
+          [WS_METHODS.pageChangesSubscribe]: ({ threadId }) => pageChanges.watch(threadId),
+          [WS_METHODS.pageChangesCompare]: (input) => pageChanges.compare(input),
           [WS_METHODS.previewClearProfile]: (input) => serverBrowser.clearProfile(input.profileId),
           [WS_METHODS.previewReportProfiles]: (input) => reportProfiles(input),
           [WS_METHODS.previewReportStatus]: (input) => previewManager.reportStatus(input),
@@ -6031,6 +6035,7 @@ export const layer = Layer.unwrap(
     const linkedWork = yield* LinkedWork;
     const collisionGuard = yield* CollisionGuard.CollisionGuardService;
     const runSteps = yield* Effect.context<RunStepsRpc.RunStepsServices>();
+    const pageChanges = yield* PageChanges.PageChanges;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
@@ -6090,6 +6095,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(LinkedWork, linkedWork),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
                   Layer.succeedContext(runSteps),
+                  Layer.succeed(PageChanges.PageChanges, pageChanges),
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
                   Layer.succeed(IdleSwitch.IdleSwitch, idleSwitch),
                 ),

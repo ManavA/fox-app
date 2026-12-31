@@ -96,6 +96,9 @@ import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
 import { type DesktopWslState, PRIMARY_LOCAL_ENVIRONMENT_ID } from "@t3tools/contracts/ipc";
 import type { Project } from "@t3tools/contracts/project";
+import { CLIENT_GUARDED_RPC_SCOPES } from "@t3tools/contracts/clientRpcPermissions";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { openPageChanges, useComparePages } from "./pageChanges/usePageChanges";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
@@ -603,6 +606,7 @@ function OpenCommandPaletteDialog(props: {
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
+  const comparePages = useComparePages();
   const desktopLocalBootstraps = useDesktopLocalBootstraps();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
   const settingsSearchItems = useCommandPaletteSettingsItems(deferredQuery.trim().length > 0);
@@ -2169,6 +2173,33 @@ function OpenCommandPaletteDialog(props: {
       icon: <RadarIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         useRightPanelStore.getState().open(threadRef, "fox");
+      },
+    });
+  }
+
+  if (activeThread && activeThreadServerConfig?.environment.capabilities.pageChanges === true) {
+    const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    actionItems.push({
+      kind: "action",
+      value: "action:page-changes",
+      searchTerms: ["pages", "before", "after", "compare", "pictures", "visual", "slider"],
+      title: gt`Show page changes`,
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openPageChanges(threadRef),
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:compare-pages",
+      searchTerms: ["pages", "before", "after", "compare", "pictures", "visual"],
+      title: gt`Compare pages now`,
+      disabled: !readEnvironmentScope(
+        activeThread.environmentId,
+        CLIENT_GUARDED_RPC_SCOPES[WS_METHODS.pageChangesCompare],
+      ),
+      icon: <AppWindowIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        openPageChanges(threadRef);
+        await comparePages(threadRef);
       },
     });
   }
