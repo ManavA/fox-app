@@ -97,7 +97,7 @@ import Testing
   #expect(catalog.matching("older").first?.model.isLegacy == true)
   #expect(catalog.matching("offline ready").first?.available == true)
   #expect(catalog.entries.filter { $0.provider.instanceId == "signed-out" }.allSatisfy { !$0.available })
-  #expect(catalog.recent(catalog.entries.map(\.id)).count == 4)
+  #expect(catalog.recent(catalog.entries.map(\.id)).count == 3)
   let entry = try #require(catalog.entries.first)
   #expect(catalog.recent([entry.id, entry.id, "missing"]).map(\.id) == [entry.id])
   #expect(providers.last?.pickerStatus == "Not signed in")

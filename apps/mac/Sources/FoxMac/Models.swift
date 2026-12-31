@@ -287,6 +287,17 @@ struct ModelPickerButtonLabel {
 
   var full: String { ([common] + traits).joined(separator: " ") }
 
+  @MainActor static func bolt(_ style: Style, font: NSFont, ink: NSColor) -> NSAttributedString {
+    let mark = NSTextAttachment()
+    let image = style.symbol("bolt.fill", size: 10)
+    mark.image = image?.withSymbolConfiguration(.init(paletteColors: [ink]))
+    let size = image?.size ?? NSSize(width: 9, height: 12)
+    mark.bounds = NSRect(x: 0, y: floor((font.capHeight - size.height) / 2), width: size.width, height: size.height)
+    let text = NSMutableAttributedString(string: " ", attributes: [.font: font])
+    text.append(NSAttributedString(attachment: mark))
+    return text
+  }
+
   func display(available: CGFloat, font: NSFont, compact: Bool = false) -> String {
     (compact ? [common] : [full, common]).first { text in
       ceil((text as NSString).size(withAttributes: [.font: font]).width) + 37 <= available
@@ -379,16 +390,19 @@ extension Conversation {
       ?? model.map { $0.triggerName(driver: provider?.driver ?? "") } ?? "Choose a model",
       traits: several != nil ? [] : [
         workspace?.p.effortDisplay == "bars" ? (remembered?.traits.first ?? thinking).map(Style.effortBars)
-          : remembered?.traits.first ?? thinking, remembered?.traits.dropFirst().first ?? speed,
+          : remembered?.traits.first ?? thinking,
       ].compactMap { $0 })
-    let title = label.display(available: available, font: font, compact: compact)
-    if modelControl.title != title {
+    let fast = several == nil && (remembered.map { $0.traits.count > 1 } ?? (speed != nil))
+    let title = label.display(available: available - (fast ? 16 : 0), font: font, compact: compact)
+    if modelControl.title != (fast && !title.isEmpty ? title + " \u{FFFC}" : title) {
       modelControl.title = title
-      let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: s.composerInk])
+      let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: s.boxInk])
+      let quiet = s.muted.readable(on: [s.boxFill])
       if title == label.full && !label.traits.isEmpty {
-        attributed.addAttribute(.foregroundColor, value: s.muted,
+        attributed.addAttribute(.foregroundColor, value: quiet,
           range: NSRange(location: label.common.utf16.count, length: title.utf16.count - label.common.utf16.count))
       }
+      if fast, !title.isEmpty { attributed.append(ModelPickerButtonLabel.bolt(s, font: font, ink: quiet)) }
       modelControl.attributedTitle = attributed
     }
     modelControl.image = provider?.icon(s)
