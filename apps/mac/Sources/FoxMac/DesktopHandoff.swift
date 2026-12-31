@@ -242,7 +242,7 @@
         result.showTabs = (settings["windowLayout"] as? String).map { $0 == "tabs" }
         result.pinnedWorkspacePane = (settings["pinnedWorkspacePane"] as? String).flatMap(PinnedChatPane.init)
         result.openChatAtLastMessage = settings["openThreadsAtLastUserMessage"] as? Bool
-        result.chatDetail = (settings["chatDetail"] as? String).flatMap(ChatDetail.init) ?? result.chatDetail
+        if let detail = (settings["chatDetail"] as? String).flatMap(ChatDetail.init), detail != .normal { result.chatDetail = detail }
         result.toolCallVisibility = (settings["toolCallVisibility"] as? String).flatMap(ToolCallVisibility.init)
         result.diffIgnoreWhitespace = settings["diffIgnoreWhitespace"] as? Bool
         result.diffFilesCollapsed = settings["diffFilesCollapsed"] as? Bool
