@@ -3070,6 +3070,8 @@
   "c1e4d0d571c1217a": ["Kunde inte läsa miljöns molnlänkstatus: ", ["detail"]],
   "c3190af064a382a4": "Stoppad av användaren",
   "0d152217ba893473": "Stoppad av leverantören",
+  "cd1c54d3084e6b9d": "En uppdatering avslutade den här turen och stängde dess begäran. Agenten kan fråga igen när chatten fortsätter.",
+  "e45ee1ba6b876665": "En uppdatering avslutade den här turen. Frågan är fortfarande öppen: ditt svar startar nästa tur.",
   "f8f6f073d678ce29": "Kontrollpunkten hoppades över: mer än 256 MB nya data i en projektmapp. Mappens ändringar under den här turen kan inte visas som diff, och den kanske inte återställs vid tillbakaspolning. Lägg till stora bygg- eller cachemappar i .gitignore för att spara kontrollpunkter igen.",
   "9485822e461ac159": "Fox startade om och fortsatte.",
   "f1de537c2e056822": "Fox startade om och stoppade bakgrundsarbete",

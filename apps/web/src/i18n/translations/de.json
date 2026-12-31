@@ -8306,6 +8306,8 @@
   "912e399e7987bff4": "Du hast das Profillimit erreicht. Lösche ein Profil oder importiere in ein bestehendes.",
   "912fdb97fe4427d7": "Sprachausgabe abbrechen",
   "89131d474e939510": "Fox wurde neu gestartet, während das hier lief.",
+  "cd1c54d3084e6b9d": "Ein Update hat diesen Durchlauf beendet und seine Anfrage geschlossen. Der Agent kann erneut fragen, wenn der Chat weitergeht.",
+  "e45ee1ba6b876665": "Ein Update hat diesen Durchlauf beendet. Die Frage bleibt offen: Deine Antwort startet den nächsten Durchlauf.",
   "ef7cfc119cc3be58": "Füge die Anhänge erneut hinzu.",
   "de5dd95927ea9cdb": "Erneut senden",
   "9133aab202ae40be": ["Modell: ", ["model"]],

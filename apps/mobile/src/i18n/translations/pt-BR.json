@@ -3070,6 +3070,8 @@
   "c1e4d0d571c1217a": ["Não foi possível ler o estado do vínculo do ambiente com a nuvem: ", ["detail"]],
   "c3190af064a382a4": "Parado pelo usuário",
   "0d152217ba893473": "Parado pelo provedor",
+  "cd1c54d3084e6b9d": "Uma atualização encerrou este turno e fechou a solicitação. O agente pode perguntar de novo quando o chat continuar.",
+  "e45ee1ba6b876665": "Uma atualização encerrou este turno. A pergunta continua aberta: sua resposta inicia o próximo turno.",
   "f8f6f073d678ce29": "Checkpoint ignorado: mais de 256 MB de dados novos em uma pasta do projeto. As alterações dela neste turno não podem ser exibidas como diff, e voltar a conversa pode não restaurá-la. Para voltar a salvar checkpoints, adicione pastas grandes de build ou cache ao .gitignore.",
   "9485822e461ac159": "O Fox reiniciou e continuou.",
   "f1de537c2e056822": "O Fox reiniciou e parou o trabalho em segundo plano",

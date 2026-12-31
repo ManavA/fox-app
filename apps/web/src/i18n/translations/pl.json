@@ -8825,6 +8825,8 @@
   "912e399e7987bff4": "Osiągnięto limit profili. Usuń profil albo zaimportuj do istniejącego.",
   "912fdb97fe4427d7": "Anuluj generowanie mowy",
   "89131d474e939510": "Fox uruchomił się ponownie, gdy to było w toku.",
+  "cd1c54d3084e6b9d": "Aktualizacja zakończyła tę turę i zamknęła jej prośbę. Agent może zapytać ponownie, gdy czat ruszy dalej.",
+  "e45ee1ba6b876665": "Aktualizacja zakończyła tę turę. Pytanie pozostaje otwarte: Twoja odpowiedź rozpocznie następną turę.",
   "ef7cfc119cc3be58": "Dodaj załączniki ponownie.",
   "de5dd95927ea9cdb": "Wyślij ponownie",
   "9133aab202ae40be": ["Model: ", ["model"]],

@@ -16,6 +16,8 @@ import {
   RESTART_STOPPED_WORK_SUMMARY,
   RUN_STOPPED_BY_PROVIDER_REASON,
   RUN_STOPPED_BY_USER_REASON,
+  UPDATE_CLOSED_REQUEST_NOTICE,
+  UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
 import type { ProjectCloneSnapshot, ProjectCloneStage } from "@t3tools/contracts/projectClone";
 import { isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -58,6 +60,18 @@ export function runStopReasonLabel(reason: string, resolve: M = mSource): string
 /** Other notices are the server's or an agent's own words and show as written. */
 export function systemNoticeLabel(message: string, resolve: M = mSource): string {
   if (message === RESTART_CUT_NOTICE) return resolve(msg("Fox restarted while this was running."));
+  if (message === UPDATE_CLOSED_REQUEST_NOTICE) {
+    return resolve(
+      msg(
+        "An update ended this turn and closed its request. The agent can ask again when the chat goes on.",
+      ),
+    );
+  }
+  if (message === UPDATE_KEPT_QUESTION_NOTICE) {
+    return resolve(
+      msg("An update ended this turn. Its question stays open: your answer starts the next turn."),
+    );
+  }
   if (message === CHECKPOINT_WITHOUT_SUBMODULE_NOTICE) {
     return resolve(
       msg(

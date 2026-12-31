@@ -8184,6 +8184,8 @@
   "912e399e7987bff4": "Você atingiu o limite de perfis. Exclua um perfil ou importe para um existente.",
   "912fdb97fe4427d7": "Cancelar geração de voz",
   "89131d474e939510": "O Fox reiniciou enquanto isto estava em execução.",
+  "cd1c54d3084e6b9d": "Uma atualização encerrou este turno e fechou a solicitação. O agente pode perguntar de novo quando o chat continuar.",
+  "e45ee1ba6b876665": "Uma atualização encerrou este turno. A pergunta continua aberta: sua resposta inicia o próximo turno.",
   "ef7cfc119cc3be58": "Adicione os anexos novamente.",
   "de5dd95927ea9cdb": "Enviar novamente",
   "9133aab202ae40be": ["Modelo: ", ["model"]],

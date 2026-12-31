@@ -3070,6 +3070,8 @@
   "c1e4d0d571c1217a": ["No se pudo leer el estado del vínculo del entorno con la nube: ", ["detail"]],
   "c3190af064a382a4": "Detenido por el usuario",
   "0d152217ba893473": "Detenido por el proveedor",
+  "cd1c54d3084e6b9d": "Una actualización terminó este turno y cerró su solicitud. El agente puede volver a preguntar cuando el chat continúe.",
+  "e45ee1ba6b876665": "Una actualización terminó este turno. Su pregunta sigue abierta: tu respuesta inicia el siguiente turno.",
   "f8f6f073d678ce29": "Punto de control omitido: más de 256 MB de datos nuevos en una carpeta del proyecto. Sus cambios de este turno no se pueden mostrar como diff y es posible que no se restaure al volver atrás. Para volver a guardar puntos de control, añade a .gitignore las carpetas grandes de compilación o caché.",
   "9485822e461ac159": "Fox se reinició y continuó.",
   "f1de537c2e056822": "Fox se reinició y detuvo el trabajo en segundo plano",
