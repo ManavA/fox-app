@@ -2561,6 +2561,7 @@ export const runGitStackedActionStream = (
         Effect.tap(deps.onSuccess),
         // A branch or commit can land before a later step fails or the client stops the stream.
         Effect.ensuring(deps.refreshStatus(input.cwd)),
+        holdsUpdate("git-action"),
         Effect.andThen(Queue.end(queue)),
       ),
   );
