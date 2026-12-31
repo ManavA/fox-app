@@ -351,3 +351,51 @@ private final class ShownWindow: NSWindow {
   try press(.keyDown, 2.5)
   #expect(quits == 1)
 }
+
+@Test(arguments: [false, true]) @MainActor func aNarrowStartKeepsThePaneThatWasInView(shownEarly: Bool) throws {
+  let w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+  let window = ShownWindow(contentRect: NSRect(x: 0, y: 0, width: 1230, height: 820), styleMask: [.titled], backing: .buffered, defer: true)
+  window.shown = shownEarly
+  window.contentView = w
+  var tabs = Tabs()
+  let tab = tabs.insert(.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(shell)))
+  tabs.remember(shell, in: tab)
+  w.tabs = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(tabs))
+  var state = ShellState(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)])
+  state.stale = shownEarly
+  w.update(state)
+  w.displayTab()
+  w.layoutSubtreeIfNeeded()
+  #expect(w.panes.values.filter { !$0.isHidden }.count == 2)
+  w.setFrameSize(NSSize(width: 779, height: 820))
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  window.shown = true
+  state.stale = false
+  w.update(state)
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  #expect(w.selected == shell)
+  #expect(w.panes[shell]?.isHidden == false && w.panes[.chat("a")]?.isHidden == true)
+}
+
+@Test @MainActor func theSearchPanelOpensEachPane() throws {
+  let w = stage()
+  w.connected = true
+  let offered = w.workspaceSplitSurfaces
+  #expect(offered.contains(.changes) && offered.contains(.files) && offered.contains(.terminal))
+  func entry(_ surface: WorkspaceSplitSurface) throws -> Command {
+    let entries = w.commandPaletteActions().filter { $0.group == "Actions" && $0.title == surface.rawValue }
+    #expect(entries.count == 1)
+    return try #require(entries.first)
+  }
+  for surface in offered { _ = try entry(surface) }
+  try entry(.files).run()
+  #expect(w.isWorkspaceSplitOpen(.files))
+  w.focus(.chat("a"))
+  try entry(.files).run()
+  #expect(w.isWorkspaceSplitOpen(.files) && w.selected?.dockSurface == .files)
+  try entry(.terminal).run()
+  #expect(w.isWorkspaceSplitOpen(.terminal))
+}

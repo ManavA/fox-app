@@ -1356,6 +1356,9 @@ extension Workspace {
     changed?()
   }
 
+  /// While a window opens it changes its width without the person, and the saved pane stays in front.
+  private var hasSettled: Bool { window?.isVisible != false && !shell.stale }
+
   /// A window that gets too narrow for the columns keeps the chat and hides the panel.
   private func yieldRoom(to chat: Pane, in tab: String) {
     let hadKeys = selected.flatMap { panes[$0] }.map { host in
@@ -1480,7 +1483,7 @@ extension Workspace {
       yieldRoom(to: chat, in: id)
       shown = sized.presentation(in: canvas.bounds, focused: chat)
     }
-    roomyLayout = sized == shown ? tabs.active.flatMap { id in sized.map { (id, $0.leaves) } } : nil
+    roomyLayout = sized == shown && hasSettled ? tabs.active.flatMap { id in sized.map { (id, $0.leaves) } } : nil
     let collapsed = sized != shown
     let front = collapsed ? shown?.leaves.last : nil
     switchPane.isHidden = front == nil
