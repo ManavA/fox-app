@@ -963,6 +963,22 @@ it.live("a racer that waits for its place still starts when a pause ends the cha
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.live("the clock stands still while the person's first message waits for an update", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({
+      work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})),
+    });
+    yield* Effect.gen(function* () {
+      yield* machine.update.hold;
+      yield* begin(machine);
+      const { goal } = yield* until(({ goal }) => goal.held);
+      expect(goal).toMatchObject({ status: "working", workingSince: null });
+      yield* machine.update.needs(chat);
+      expect((yield* over).goal).toMatchObject({ status: "reached", turns: 1 });
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.live("a turn that cannot be ended does not keep the goal's workers running", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();

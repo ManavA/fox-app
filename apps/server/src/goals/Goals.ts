@@ -308,6 +308,14 @@ const make = Effect.gen(function* () {
     const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], { runIds: [runId] });
     return runs.find(({ id }) => id === runId);
   });
+  const isOwnMessage = (goalId: string, run: OrchestrationV2Run | undefined) =>
+    run?.userMessageId?.startsWith(`goal:${goalId}:`) === true;
+  const queuedRuns = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const { runs } = yield* threads.getThreadRecords(threadId, ["runs"], {
+      runStatuses: ["queued"],
+    });
+    return runs.filter(({ status }) => status === "queued");
+  });
   /** What the provider reported for one run. Null when it reported nothing. */
   const tokensOf = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const { attempts } = yield* threads.getThreadRecords(run.threadId, ["attempts"], {
@@ -609,6 +617,13 @@ const make = Effect.gen(function* () {
     }
     if (now - (workersSeen.get(threadId) ?? -Infinity) < WORKERS_SETTLE_MS) return;
     workersSeen.delete(threadId);
+    const isWaiting = (yield* queuedRuns(threadId)).some(
+      (run) => run.waitsForUpdate === true || isOwnMessage(goalId, run),
+    );
+    if (isWaiting) {
+      yield* changeGoal(goalId, { held: true });
+      return;
+    }
     if ((shell.pendingBackgroundTasks?.length ?? 0) > 0 && usedUpLimit(row, now) !== "time") {
       yield* changeGoal(goalId, { status: "working", needsYou: false });
       return;
