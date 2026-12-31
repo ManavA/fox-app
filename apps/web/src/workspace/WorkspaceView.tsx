@@ -120,6 +120,7 @@ import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import {
   SplitMenu,
   WORKSPACE_SPLIT_PANES,
+  WorkspacePaneShortcut,
   workspacePaneShowsSurface,
   type SplitPaneKind,
 } from "./SplitMenu";
@@ -1538,44 +1539,36 @@ export function WorkspaceView({
           available.includes(pinned) &&
           !(pinned === "changes" && (changedFiles > 0 || isPaneOpen("changes"))) &&
           !(pinned === "plan" && plan) ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen(pinned)}
+            <WorkspacePaneShortcut
+              kind={pinned}
+              label={m(WORKSPACE_SPLIT_PANES[pinned].label)}
+              pressed={isPaneOpen(pinned)}
               onClick={() => togglePane(pinned)}
-              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {m(WORKSPACE_SPLIT_PANES[pinned].label)}
-            </button>
+            />
           ) : null}
           {canReadFiles && changedFiles > 0 && !isPaneOpen("changes") ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen("changes")}
+            <WorkspacePaneShortcut
+              kind="changes"
+              label={gt`Changes ${{ count: changedFiles }}`}
+              pressed={false}
               onClick={() => togglePane("changes")}
-              className="max-w-28 truncate rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {gt`Changes ${{ count: changedFiles }}`}
-            </button>
+            />
           ) : null}
           {hasPreview && pinned !== "preview" ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen("preview")}
+            <WorkspacePaneShortcut
+              kind="preview"
+              label={m(WORKSPACE_SPLIT_PANES.preview.label)}
+              pressed={isPaneOpen("preview")}
               onClick={() => togglePane("preview")}
-              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {m(WORKSPACE_SPLIT_PANES.preview.label)}
-            </button>
+            />
           ) : null}
           {plan ? (
-            <button
-              type="button"
-              aria-pressed={isPaneOpen("plan")}
+            <WorkspacePaneShortcut
+              kind="plan"
+              label={m(WORKSPACE_SPLIT_PANES.plan.label)}
+              pressed={isPaneOpen("plan")}
               onClick={() => togglePane("plan")}
-              className="rounded-md px-2 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
-            >
-              {m(WORKSPACE_SPLIT_PANES.plan.label)}
-            </button>
+            />
           ) : null}
           {compact &&
           tab &&
