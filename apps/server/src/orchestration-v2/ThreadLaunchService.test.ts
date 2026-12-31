@@ -898,6 +898,56 @@ it.live(
     ),
 );
 
+it.live.each(["an edited file", "a commit"] as const)(
+  "keeps a cancelled chat's folder copy with %s in it",
+  (work) =>
+    withGitRepo("launch-cancel-kept-", ({ repo, git }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const setupEntered = yield* Deferred.make<string>();
+        const fixture = makeLaunchFixture({
+          workspaceRoot: repo,
+          runSetup: ({ worktreePath }) =>
+            Deferred.succeed(setupEntered, worktreePath).pipe(Effect.andThen(Effect.never)),
+        });
+        yield* Effect.gen(function* () {
+          const launches = yield* ThreadLaunch.ThreadLaunchService;
+          const tracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const launched = yield* launches.launch(
+            launchInput({
+              command: "command:launch:cancel-kept",
+              thread: "thread:cancel-kept",
+              message: "Start",
+              workspace: { type: "worktree", baseRef: "main" },
+            }),
+          );
+          const copy = yield* Deferred.await(setupEntered);
+          const notes = `${copy}/notes.txt`;
+          yield* fileSystem.writeFileString(notes, "mine\n");
+          if (work === "a commit") {
+            const run = (...args: ReadonlyArray<string>) =>
+              git.execute({
+                operation: "test.commit",
+                cwd: copy,
+                args: ["-c", "user.name=Test", "-c", "user.email=test@example.test", ...args],
+              });
+            yield* run("add", "notes.txt");
+            yield* run("commit", "-m", "mine");
+          }
+          assert.isTrue(yield* tracker.cancel(launched.threadId));
+          assert.equal((yield* tracker.get(launched.threadId))?.phase, "cancelled");
+          yield* tracker.awaitWorkspaceRelease(launched.threadId);
+          assert.equal(yield* fileSystem.readFileString(notes), "mine\n");
+          assert.equal(
+            (yield* threads.getThreadProjection(launched.threadId)).thread.worktreePath,
+            copy,
+          );
+        }).pipe(Effect.provide(fixture.layer));
+      }),
+    ),
+);
+
 it.live.each([
   // The agent already works in the worktree, so its packages must still finish installing.
   {

@@ -17,6 +17,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -2119,6 +2120,50 @@ it.live.each<{
       assert.deepEqual(yield* check, found);
       yield* remove(found.seen);
       assert.isFalse(yield* fileSystem.exists(copy));
+    }),
+  ),
+);
+
+it.live.each<{
+  readonly name: string;
+  readonly change: (fixture: LossFixture) => Effect.Effect<unknown, PlatformError.PlatformError>;
+  readonly lost: ReadonlyArray<string>;
+}>([
+  { name: "the same", change: () => Effect.void, lost: [] },
+  { name: "another", change: ({ write }) => write(".env", "A=2\n"), lost: [".env"] },
+  {
+    name: "no",
+    change: ({ fileSystem, repo }) => fileSystem.remove(`${repo}/.env`),
+    lost: [".env"],
+  },
+  {
+    name: "a linked",
+    change: ({ fileSystem, repo, copy }) =>
+      fileSystem
+        .remove(`${repo}/.env`)
+        .pipe(Effect.andThen(fileSystem.symlink(`${copy}/.env`, `${repo}/.env`))),
+    lost: [".env"],
+  },
+  {
+    name: "one more file than",
+    change: ({ write }) => write("notes/new.md", "new\n"),
+    lost: ["notes/"],
+  },
+])("compares ignored files with the project folder: it has $name .env", ({ change, lost }) =>
+  withState(() =>
+    Effect.gen(function* () {
+      const context = yield* lossFixture;
+      const { fileSystem, path, repo, copy, write, check, remove } = context;
+      yield* write(".env", "A=1\n");
+      yield* write("notes/plan.md", "plan\n");
+      yield* fileSystem.makeDirectory(path.join(repo, "notes"));
+      yield* fileSystem.writeFileString(path.join(repo, ".env"), "A=1\n");
+      yield* fileSystem.writeFileString(path.join(repo, "notes", "plan.md"), "plan\n");
+      yield* change(context);
+      const loss = yield* check;
+      assert.deepEqual(loss.ignoredNames, lost);
+      assert.equal(Exit.isSuccess(yield* Effect.exit(remove(null))), lost.length === 0);
+      assert.equal(yield* fileSystem.exists(copy), lost.length > 0);
     }),
   ),
 );

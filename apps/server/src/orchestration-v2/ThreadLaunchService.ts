@@ -714,6 +714,11 @@ const make = Effect.gen(function* () {
     let setupTerminalId: string | null = null;
     let workspaceRecorded = false;
     let workspaceReleased = false;
+    // Changes and commits the copy began with. Anything else in it can be a person's work.
+    let startedWith: { readonly seen: string | null; readonly unpushedCommits: number } = {
+      seen: null,
+      unpushedCommits: 0,
+    };
     // Stop background renames before forgetting worktrees; completed renames record them again.
     let branchRename: Fiber.Fiber<unknown> | null = null;
     let stopBranchName: Effect.Effect<void> = Effect.void;
@@ -1122,6 +1127,10 @@ const make = Effect.gen(function* () {
             ),
           );
         }
+        if (snapshot !== undefined)
+          startedWith = yield* taskFolders
+            .checkWorktreeRemoval({ cwd: project.workspaceRoot, path: worktreePath })
+            .pipe(Effect.orElseSucceed(() => startedWith));
         yield* setupTracker.update(threadId, (snapshot) => ({
           ...snapshot,
           worktreePath,
@@ -1476,6 +1485,23 @@ const make = Effect.gen(function* () {
             yield* Effect.gen(function* () {
               // An explicit launch can bind a repository inside a task folder during setup.
               if (yield* worktreeIsShared(removedTaskFolder ?? removedPath, threadId)) return;
+              if (workspaceRecorded) {
+                const loss = yield* taskFolders.checkWorktreeRemoval({
+                  cwd: project.workspaceRoot,
+                  path: removedTaskFolder ?? removedPath,
+                });
+                // The branch goes too here, so its own commits count.
+                if (
+                  loss.unpushedCommits > startedWith.unpushedCommits ||
+                  (loss.seen !== null && loss.seen !== startedWith.seen)
+                ) {
+                  yield* Effect.logInfo("Kept a cancelled chat's folder copy with work in it", {
+                    threadId,
+                    path: removedPath,
+                  });
+                  return;
+                }
+              }
               // Keep the binding if removal fails so a retry can find the checkout.
               yield* remove;
               yield* threads

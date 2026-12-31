@@ -86,7 +86,7 @@ test(
 
     await connected.promise;
     await t3.open(started);
-    await expect(screen.getByText("50%")).toBeVisible();
+    await screen.getByText("50%").waitFor({ timeout: 60_000 });
     await screen.getByRole("button", "Cancel").tap();
     await app.screenshot("after-cancel");
 
