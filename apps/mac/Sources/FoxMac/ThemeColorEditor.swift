@@ -174,6 +174,7 @@ final class ThemeColorEditor: Surface, NSSearchFieldDelegate {
     let query = filter.stringValue.trimmingCharacters(in: .whitespaces)
     for entry in entries {
       let hidden = !query.isEmpty && !entry.name.localizedStandardContains(query)
+        && !NativeStrings.text(entry.name).localizedStandardContains(query)
       entry.label.isHidden = hidden
       entry.well.isHidden = hidden
     }

@@ -49,6 +49,14 @@ struct ThemeColorEditorTests {
     #expect(NSColor(rgb: editor.colors.muted).contrast(with: NSColor(rgb: 0xffffff)) >= 4.45)
   }
 
+  @Test func everyColorNameIsTranslated() {
+    let editor = ThemeColorEditor(Look.fox.dark!, derives: true, style: Style(Preferences()))
+    NativeStrings.choice = "ja"
+    defer { NativeStrings.choice = nil }
+    let english = editor.shownNames.filter { NativeStrings.text($0) == $0 && !$0.hasPrefix("Terminal ") }
+    #expect(english.isEmpty, "\(english)")
+  }
+
   @Test func theFilterFindsAColorByName() {
     let editor = ThemeColorEditor(Look.fox.dark!, derives: true, style: Style(Preferences()))
     #expect(!editor.open)

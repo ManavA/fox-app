@@ -512,7 +512,7 @@ extension Settings {
   private func useGalleryTheme(_ look: Look) {
     let slot = themeGallerySlot
     if (slot == .light && look.light == nil) || (slot == .dark && look.dark == nil) {
-      showThemeMessage("“" + look.label + "” has no " + slot.rawValue.lowercased() + " appearance.")
+      showThemeMessage(NativeStrings.format(slot == .light ? "“%@” has no light colors." : "“%@” has no dark colors.", look.label))
       return
     }
     let offset = (subviews.first { $0 is SettingsRows } as? SettingsRows)?.contentView.bounds.origin
@@ -548,12 +548,12 @@ extension Settings {
     guard let window else { return }
     let multiple = group.variants.count > 1
     let alert = NSAlert()
-    alert.messageText = multiple ? "Remove themes from “\(group.name)”?" : "Remove “\(group.name)”?"
-    alert.informativeText = multiple
+    alert.messageText = NativeStrings.format(multiple ? "Remove themes from “%@”?" : "Remove “%@”?", group.name)
+    alert.informativeText = NativeStrings.text(multiple
       ? "Select the variants you want to remove. You can restore them by importing the extension again."
-      : "You can bring it back anytime by importing its JSON file."
-    let remove = alert.addButton(withTitle: "Remove")
-    alert.addButton(withTitle: "Cancel")
+      : "You can bring it back anytime by importing its JSON file.")
+    let remove = alert.addButton(withTitle: NativeStrings.text("Remove"))
+    alert.addButton(withTitle: NativeStrings.text("Cancel"))
     let choices = group.variants.map { variant in
       SettingsSwitch(variant.name, on: !multiple) { _ in }
     }
@@ -800,11 +800,11 @@ extension Settings {
     guard let old = workspace.p.customThemes?.first(where: { $0.name.caseInsensitiveCompare(theme.name) == .orderedSame }),
       let window = parent ?? window else { installNativeTheme(theme, activate: activate); done(); return }
     let alert = NSAlert()
-    alert.messageText = "Already installed"
+    alert.messageText = NativeStrings.text("Already installed")
     alert.informativeText = theme.name
-    alert.addButton(withTitle: "Update existing")
-    alert.addButton(withTitle: "Keep both")
-    alert.addButton(withTitle: "Cancel")
+    alert.addButton(withTitle: NativeStrings.text("Update existing"))
+    alert.addButton(withTitle: NativeStrings.text("Keep both"))
+    alert.addButton(withTitle: NativeStrings.text("Cancel"))
     alert.beginSheetModal(for: window) { [weak self] result in
       defer { done() }
       if result == .alertFirstButtonReturn {
@@ -848,7 +848,7 @@ final class AppearanceThemeImportReview {
         let filename = url.deletingPathExtension().lastPathComponent
         return (try CustomTheme.importTheme(data, filename: filename), data, filename)
       } catch {
-        failures.append("\(url.lastPathComponent): Not a theme file.")
+        failures.append(NativeStrings.format("%@: Not a theme file.", url.lastPathComponent))
         return nil
       }
     }

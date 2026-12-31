@@ -92,9 +92,9 @@ final class SidebarAppearanceEditor: Surface {
     self.style = style
     self.model = layout
     super.init(frame: NSRect(x: 0, y: 0, width: 878, height: 493))
-    alert.messageText = "Chat rows in the side list"
-    alert.informativeText = "Choose what each chat row shows, and where."
-    alert.addButton(withTitle: "Done")
+    alert.messageText = NativeStrings.text("Chat rows in the side list")
+    alert.informativeText = NativeStrings.text("Choose what each chat row shows, and where.")
+    alert.addButton(withTitle: NativeStrings.text("Done"))
     alert.accessoryView = self
     registerForDraggedTypes([Self.tokenPasteboard])
     rebuild()

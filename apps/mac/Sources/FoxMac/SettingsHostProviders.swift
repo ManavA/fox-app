@@ -370,7 +370,7 @@ extension Settings {
       host.rows.item(name, [service.key == "usageLimitSources" ? known?.title : nil, url].compactMap { $0 }
         .filter { !$0.isEmpty }.joined(separator: " · "), controls: [
         host.button("Remove", for: name, enabled: editable, destructive: true) {
-          host.confirm("Remove \(name)?", service.removal, "Remove") { host.patch([service.key: .object([id: .null])]) }
+          host.confirm(NativeStrings.format("Remove %@?", name), service.removal, "Remove") { host.patch([service.key: .object([id: .null])]) }
         },
         host.button("Edit", for: name, enabled: editable) { [weak self] in self?.editService(host, service, id: id, entry: entry) },
         SettingsSwitch("Enable " + name, on: entry["enabled"]?.bool != false, enabled: editable) { on in
@@ -481,7 +481,7 @@ extension Settings {
           ?? "All projects"
         rows.item(name, skill["description"]?.string ?? "", details: [place], controls: [
           host.button("Remove", for: name, enabled: operates, destructive: true) {
-            host.confirm("Remove the skill \(name)?", "It goes to the trash of the computer that runs Fox.", "Remove") {
+            host.confirm(NativeStrings.format("Remove the skill %@?", name), "It goes to the trash of the computer that runs Fox.", "Remove") {
               host.call("savedSkills.remove", ["projectId": skill["projectId"] ?? .null, "name": .string(name)])
             }
           },

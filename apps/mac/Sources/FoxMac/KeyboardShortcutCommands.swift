@@ -191,16 +191,16 @@ extension Workspace {
   private func showKeyboardTerminalMessage(_ console: TerminalView) {
     guard let window, window.attachedSheet == nil else { return }
     let alert = NSAlert()
-    alert.messageText = "Write message"
+    alert.messageText = NativeStrings.text("Write message")
     let scroll = NSTextView.scrollableTextView()
     scroll.frame = NSRect(x: 0, y: 0, width: 420, height: 125)
     guard let editor = scroll.documentView as? NSTextView else { return }
     editor.isRichText = false
-    editor.setAccessibilityLabel("Terminal message")
+    editor.setAccessibilityLabel(NativeStrings.text("Terminal message"))
     alert.accessoryView = scroll
-    alert.addButton(withTitle: "Write")
-    alert.addButton(withTitle: "Send")
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    alert.addButton(withTitle: NativeStrings.text("Write"))
+    alert.addButton(withTitle: NativeStrings.text("Send"))
+    alert.addButton(withTitle: NativeStrings.text("Cancel")).keyEquivalent = "\u{1b}"
     alert.window.initialFirstResponder = editor
     alert.beginSheetModal(for: window) { [weak console, weak self] response in
       guard response == .alertFirstButtonReturn || response == .alertSecondButtonReturn,

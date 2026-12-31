@@ -87,14 +87,14 @@ extension Settings {
           .compactMap { $0 },
         controls: [
           host.button("Remove", for: name, enabled: editable, destructive: true) {
-            host.confirm("Remove \(name)?", "Neither computer can use the other one afterwards. Its work here stops."
-              + (current == "full-access" ? " It had full access, so also check Sharing & access for devices it added." : ""), "Remove") {
+            host.confirm(NativeStrings.format("Remove %@?", name), NativeStrings.text("Neither computer can use the other one afterwards. Its work here stops.")
+              + (current == "full-access" ? " " + NativeStrings.text("It had full access, so also check Sharing & access for devices it added.") : ""), "Remove") {
               host.call("pairing.remove", ["environmentId": id])
             }
           },
-          host.choice("What \(name) may do here", access, selected: current, enabled: editable) { value in
-            let label = access.first { $0.1 == value }?.0.lowercased() ?? value
-            host.confirm("Change access for \(name)?", "Allow \(label) on this computer.", "Change access", destructive: false) {
+          host.choice(NativeStrings.format("What %@ may do here", name), access, selected: current, enabled: editable) { value in
+            let label = access.first { $0.1 == value }?.0 ?? value
+            host.confirm(NativeStrings.format("Change access for %@?", name), NativeStrings.format("Its access on this computer: %@.", NativeStrings.text(label)), "Change access", destructive: false) {
               host.call("pairing.setAccess", ["environmentId": id, "access": .string(value)])
             }
           },
@@ -206,7 +206,7 @@ extension Settings {
     for client in SettingsClientRow.all(clients) {
       rows.item(client.name, client.detail, controls: client.current ? [] : [
         host.button("Revoke", for: client.name + ", " + client.detail, enabled: editable, destructive: true) {
-          host.confirm("Revoke access for \(client.name)?", "\(client.detail). It must pair again.", "Revoke") {
+          host.confirm(NativeStrings.format("Revoke access for %@?", client.name), NativeStrings.format("%@. It must pair again.", client.detail), "Revoke") {
             host.call("auth.revoke", ["sessionId": .string(client.id)])
           }
         },
@@ -228,7 +228,7 @@ extension Settings {
       ])
     }
     if let mcp = base?.appending(path: "mcp") {
-      rows.item("MCP URL", "Give this URL to an agent running on this computer: " + mcp.absoluteString, controls: [
+      rows.item("MCP URL", NativeStrings.format("Give this URL to an agent running on this computer: %@", mcp.absoluteString), controls: [
         host.button("Copy", for: "MCP URL") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(mcp.absoluteString, forType: .string)
@@ -253,7 +253,7 @@ extension Settings {
           window?.close()
         },
         host.button("Stop sharing", for: title, enabled: host.can("orchestration:operate"), destructive: true) {
-          host.confirm("Stop sharing \(title)?", "The guest link will stop working.", "Stop sharing") {
+          host.confirm(NativeStrings.format("Stop sharing “%@”?", title), "The guest link will stop working.", "Stop sharing") {
             host.call("orchestration.dispatchCommand", ["type": .string("thread.guest-share.close"),
               "commandId": .string(UUID().uuidString), "threadId": share["threadId"] ?? .null, "shareId": share["shareId"] ?? .null])
           }
@@ -528,7 +528,7 @@ extension Settings {
       let project = projects.first { $0.id == task["projectId"]?.string }?.name
       var controls: [NSView] = [
         host.button("Delete", for: title, enabled: editable, destructive: true) {
-          host.confirm("Delete \"\(title)\"?", "This cannot be undone.", "Delete") {
+          host.confirm(NativeStrings.format("Delete “%@”?", title), "This cannot be undone.", "Delete") {
             host.call("scheduledTasks.delete", ["id": id])
           }
         },
@@ -722,7 +722,7 @@ extension Settings {
     for (id, entry) in providers.sorted(by: { ($0.value["label"]?.string ?? "") < ($1.value["label"]?.string ?? "") }) {
       let name = entry["label"]?.string ?? id, known = entry["kind"]?.string == "one_password"
       var controls: [NSView] = [host.button("Remove", for: name, enabled: editable, destructive: true) {
-        host.confirm("Remove \(name)?", "Provider variables that read from this account will be unset.", "Remove provider") {
+        host.confirm(NativeStrings.format("Remove %@?", name), "Provider variables that read from this account will be unset.", "Remove provider") {
           host.patch(["secretProviders": .object([id: .null])])
         }
       }]
@@ -731,7 +731,7 @@ extension Settings {
           self?.editSecretProvider(host, id: id, entry: entry)
         })
       }
-      rows.item(name, known ? "1Password" : "Unsupported provider (\(entry["kind"]?.string ?? ""))", controls: controls)
+      rows.item(name, known ? "1Password" : NativeStrings.format("Unsupported provider (%@)", entry["kind"]?.string ?? ""), controls: controls)
     }
   }
 
@@ -899,7 +899,7 @@ extension Settings {
       switch state {
       case "installed":
         controls.append(host.button("Delete", for: name, enabled: editable, destructive: true) {
-          host.confirm("Delete \(name)?", "You can download it again.", "Delete") { act("remove") }
+          host.confirm(NativeStrings.format("Delete “%@”?", name), "You can download it again.", "Delete") { act("remove") }
         })
         if !active { controls.append(host.button("Use model", for: name, enabled: editable) { act("select") }) }
       case "downloading", "verifying": controls.append(host.button("Cancel", for: name + " download", enabled: editable) { act("cancel") })

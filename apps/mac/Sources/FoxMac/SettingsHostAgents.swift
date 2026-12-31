@@ -272,7 +272,7 @@ extension Settings {
       let name = server["name"]?.string ?? ""
       let on = server["enabled"]?.bool != false
       var controls: [NSView] = [host.button("Remove", for: name, enabled: editable, destructive: true) {
-        host.confirm("Remove \(name)?", "New agent sessions will stop using this MCP server.", "Remove") {
+        host.confirm(NativeStrings.format("Remove %@?", name), "New agent sessions will stop using this MCP server.", "Remove") {
           host.patch(["mcpServers": .object([name: .null])])
         }
       }]
@@ -517,7 +517,7 @@ extension Settings {
     var controls: [NSView] = []
     if row.canRemove {
       controls.append(host.button("Remove", for: row.name, enabled: enabled && !row.inUse, destructive: true) {
-        host.confirm("Remove \(row.name)?", "You can download it again.", "Remove") { send("remove") }
+        host.confirm(NativeStrings.format("Remove %@?", row.name), "You can download it again.", "Remove") { send("remove") }
       })
     }
     if row.canTryAgain {
@@ -690,12 +690,13 @@ enum DecisionTrialText {
     }
     var lines = [NativeStrings.format("With rules: %1$@. With %2$@: %3$@.", sum("rules"), model, sum("model"))]
     guard expanded else { return lines }
-    for (title, source) in [("First set", Optional(trial)), ("Independent set", held)] {
-      for (name, score) in [("rules", source?["rules"]), (model, source?["model"])] {
-        lines.append("\(title), with \(name): \(number(score, "right")) of \(total(score)). "
-          + "\(number(score, "wrong")) wrong, \(number(score, "unsure")) unsure, \(number(score, "harmful")) harmful")
+    for (title, source) in [(NativeStrings.text("First set"), Optional(trial)), (NativeStrings.text("Independent set"), held)] {
+      for (name, score) in [(NativeStrings.text("rules"), source?["rules"]), (model, source?["model"])] {
+        lines.append(NativeStrings.format("%1$@, with %2$@: %3$@ of %4$@. %5$@ wrong, %6$@ unsure, %7$@ harmful", title, name,
+          String(number(score, "right")), String(total(score)), String(number(score, "wrong")),
+          String(number(score, "unsure")), String(number(score, "harmful"))))
       }
-      lines.append("\(number(source?["model"], "modelCalls")) model calls, \(number(source?["model"], "medianMs")) ms median")
+      lines.append(NativeStrings.format("%1$@ model calls, %2$@ ms median", String(number(source?["model"], "modelCalls")), String(number(source?["model"], "medianMs"))))
     }
     return lines
   }

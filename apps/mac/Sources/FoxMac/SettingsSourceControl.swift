@@ -349,7 +349,7 @@ extension Settings {
     let enabledBeforeSave = controls.map { ($0, $0.isEnabled) }
     for control in controls { control.isEnabled = false }
     let generation = hostGeneration
-    status.stringValue = "Saving…"
+    status.stringValue = NativeStrings.text("Saving…")
     rows.needsLayout = true
     sourceControl.mutation = Task { [weak self, weak rows] in
       defer { self?.sourceControl.inlineSaving = false }
@@ -359,7 +359,7 @@ extension Settings {
         guard let self, let rows, hostGeneration == generation else { return }
         reloadSourceControl(rows.contentView.bounds.minY)
       } catch {
-        status.stringValue = failure(error)
+        status.stringValue = NativeStrings.text(failure(error))
         for (control, enabled) in enabledBeforeSave { control.isEnabled = enabled }
         rows?.needsLayout = true
       }
@@ -397,7 +397,7 @@ struct SourceControlScope {
       return "This setting applies to the whole computer and cannot be overridden by a project."
     }
     if let policy = destinations.compactMap({ configs[$0.id]?.managedPolicy }).first(where: { $0.locks(key) }) {
-      return "Managed by \(policy.organization)."
+      return NativeStrings.format("Managed by %@.", policy.organization)
     }
     if destinations.isEmpty { return "Reconnect the selected computer to change this setting." }
     if destinations.contains(where: { configs[$0.id] == nil }) {
@@ -405,7 +405,7 @@ struct SourceControlScope {
       return "Settings are unavailable on the selected computer."
     }
     if let target = destinations.first(where: { !$0.permissions.contains("settings:write") }) {
-      return "This connection lacks permission to change settings on \(target.label)."
+      return NativeStrings.format("This connection lacks permission to change settings on %@.", target.label)
     }
     return nil
   }

@@ -124,7 +124,7 @@ extension Settings {
     generalPhoneWrite = Task { [weak self] in
       var message: String?
       do { try await operation(server) }
-      catch { message = error.localizedDescription }
+      catch { message = NativeStrings.text(error.localizedDescription) }
       let status = try? await server.generalPhoneStatus()
       guard let self, isGeneralServer(server) else { return }
       generalHost.writing = false
@@ -149,7 +149,7 @@ extension Settings {
         if let status = try? await server.generalHostConfiguration() {
           await self?.acceptGeneralConfiguration(status, from: server)
         }
-      } catch { message = error.localizedDescription }
+      } catch { message = NativeStrings.text(error.localizedDescription) }
       guard let self, isGeneralServer(server) else { return }
       generalHost.superAgentWriting = false
       generalHost.superAgentAsking = false
@@ -230,7 +230,7 @@ extension Settings {
     let color = generalPhoneTestColor(phone)
     let image = NSImage(systemSymbolName: "circle.fill", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 7, weight: .regular).applying(.init(paletteColors: [color])))
-    rows.item(phone.current ? label + " (this phone)" : label, generalPhoneTestStatus(phone),
+    rows.item(phone.current ? NativeStrings.format("%@ (this phone)", label) : label, generalPhoneTestStatus(phone),
       image: image, controls: [test, remove], stateColor: color == workspace.s.green ? color : workspace.s.muted)
   }
 

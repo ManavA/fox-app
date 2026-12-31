@@ -167,7 +167,7 @@ extension Settings {
           projectSettings.policy[target.id] = policy?.decode(AppearanceTerminalPolicy.self)
           if policy?.fields["limits"]?.fields["worktreeLayoutCommands"] == .bool(false),
             let organization = policy?.fields["organization"]?.string {
-            projectSettings.worktreePolicy[target.id] = "Managed by " + organization + "."
+            projectSettings.worktreePolicy[target.id] = NativeStrings.format("Managed by %@.", organization)
           } else {
             projectSettings.worktreePolicy[target.id] = nil
           }
@@ -501,7 +501,7 @@ extension Settings {
         try await run()
         message = nil
       } catch {
-        message = failure + ": " + error.localizedDescription
+        message = NativeStrings.text(failure) + ": " + settingsRefusal(error)
       }
       guard let self else { return }
       if let message { projectSettings.error = message }
@@ -525,7 +525,7 @@ extension Settings {
       for member in members {
         guard let target = targets.first(where: { $0.id == member.environment.id }),
           let host = target.host, target.permissions.contains("orchestration:operate")
-        else { throw FoxClientError.rejected("Cannot change this project on \(member.environment.label).") }
+        else { throw FoxClientError.rejected(NativeStrings.format("Cannot change this project on %@.", member.environment.label)) }
         try await host.changeProject(ProjectSettingsValues.command("project.update", project: member.project.id, fields: fields))
       }
     }
@@ -626,7 +626,7 @@ extension Settings {
     let title = partial ? "Remove folder" : members.count > 1 ? "Remove this project everywhere" : "Remove project"
     let descriptionText = partial
       ? "Deletes the selected computer's folders and their chats. Other computers and files on disk are not touched."
-      : members.count > 1 ? "Deletes all \(members.count) folders of this project from Fox and their chats on every computer. Files on disk are not touched."
+      : members.count > 1 ? NativeStrings.format("Deletes all %@ folders of this project from Fox and their chats on every computer. Files on disk are not touched.", String(members.count))
       : "Deletes the project entry and its chats. Files on disk are not touched."
     rows.item(title, descriptionText, controls: [
       projectButton(partial ? title : members.count > 1 ? "Remove all entries" : title,
@@ -667,7 +667,7 @@ extension Settings {
       }
       if selection == "inherit" {
         let global = workspace.p.sidebarProjectGroupingMode?.rawValue ?? "repository"
-        choice.shownTitle = "Default (" + names[rules.firstIndex(of: global) ?? 1] + ")"
+        choice.shownTitle = NativeStrings.format("Default (%@)", NativeStrings.text(names[rules.firstIndex(of: global) ?? 1]))
       }
       var controls: [NSView] = [
         projectButton("Memory and handoffs", icon: "book",
@@ -709,18 +709,15 @@ extension Settings {
       return (member, chats.map(\.id))
     }
     let partial = members.count < all.count
-    let kind = partial ? "checkout" : "project"
-    let chatText = count == 1 ? "chat" : "chats"
-    let deletion = count > 0 ? " and delete its \(count) \(chatText)" : ""
-    let title = "Remove \(kind) \"\(first.project.name)\"\(deletion)?"
+    let title = NativeStrings.format(partial ? "Remove the folder “%@”?" : "Remove the project “%@”?", first.project.name)
     let location = members.count == 1
-      ? "Path: \(first.project.path)\nComputer: \(first.environment.label)"
-      : "This removes \(members.count) grouped project entries."
-    let archived = count > 0 ? "Those chats and any archived chats are deleted from Fox."
-      : "Any archived chats are deleted from Fox."
-    let scope = partial ? "Other entries in this grouped project are unaffected."
-      : "This removes only the project entries, not the files on disk."
-    let message = [location, archived + " Provider sessions are kept.", scope, "This action cannot be undone."]
+      ? NativeStrings.format("Path: %1$@\nComputer: %2$@", first.project.path, first.environment.label)
+      : NativeStrings.format("This removes %@ grouped project entries.", String(members.count))
+    let archived = count > 0 ? NativeStrings.format("Chats deleted from Fox: %@, and any archived ones.", String(count))
+      : NativeStrings.text("Any archived chats are deleted from Fox.")
+    let scope = NativeStrings.text(partial ? "Other entries in this grouped project are unaffected."
+      : "This removes only the project entries, not the files on disk.")
+    let message = [location, archived + " " + NativeStrings.text("Provider sessions are kept."), scope, NativeStrings.text("This cannot be undone.")]
       .joined(separator: "\n")
     return ProjectRemovalPlan(removals: removals, sequences: snapshots.mapValues(\.snapshotSequence),
       title: title, message: message, partial: partial)
@@ -733,14 +730,14 @@ extension Settings {
       let alert = NSAlert()
       alert.messageText = plan.title
       alert.informativeText = plan.message
-      alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: plan.partial ? "Remove folder" : "Remove project").hasDestructiveAction = true
+      alert.addButton(withTitle: NativeStrings.text("Cancel"))
+      alert.addButton(withTitle: NativeStrings.text(plan.partial ? "Remove folder" : "Remove project")).hasDestructiveAction = true
       let response = await alert.beginSheetModal(for: window)
       guard response == .alertSecondButtonReturn, self.projectMembersWritable(members) else { return }
       do {
         try await self.removeProjectCheckouts(plan.removals, all: all, sequences: plan.sequences)
       } catch {
-        self.projectSettings.error = "Failed to remove project: " + error.localizedDescription
+        self.projectSettings.error = NativeStrings.text("Failed to remove project") + ": " + settingsRefusal(error)
         return
       }
       if !plan.partial { self.projectSettings.group = nil }
@@ -765,7 +762,7 @@ extension Settings {
     var failure: Error?
     for (member, chats) in removals {
       do {
-        guard let host = member.environment.host else { throw FoxClientError.rejected("Disconnected") }
+        guard let host = member.environment.host else { throw FoxClientError.rejected("Reconnect the selected computer to change this setting.") }
         try await host.changeProject(ProjectSettingsValues.removal(project: member.project.id, chats: chats,
           sequence: sequences[member.environment.id] ?? member.environment.shell.snapshotSequence))
         removed.append((member, chats))
@@ -785,7 +782,7 @@ extension Settings {
         let drafts = root.drafts.filter { $0.value.newChat?.projectID == member.project.id && !$0.value.launched }
         if let next, next.environment.id != active, !drafts.isEmpty {
           guard let peer = owner?.pairedEnvironments.first(where: { $0.environmentID == next.environment.id })
-          else { throw FoxClientError.rejected("Could not move drafts to \(next.environment.label).") }
+          else { throw FoxClientError.rejected(NativeStrings.format("Could not move drafts to %@.", next.environment.label)) }
           let moved = drafts.mapValues { draft in
             var saved = draft.projectDraftSnapshot
             saved.moveToProject(next.project)
@@ -842,7 +839,7 @@ extension Settings {
         owner?.save()
       } else {
         guard let destination = owner?.pairedEnvironments.first(where: { $0.environmentID == next.environment.id })
-        else { throw FoxClientError.rejected("Could not move drafts to \(next.environment.label).") }
+        else { throw FoxClientError.rejected(NativeStrings.format("Could not move drafts to %@.", next.environment.label)) }
         try await root.storeMovedProjectDrafts(moved, on: destination)
       }
       saved.removeMovedProjectDrafts(Set(drafts.keys))
@@ -853,4 +850,10 @@ extension Settings {
     defaults.set(try saved.sealed(using: key), forKey: peer.key)
   }
 
+}
+
+@MainActor
+func settingsRefusal(_ error: Error) -> String {
+  guard case FoxClientError.rejected(let reason) = error else { return NativeStrings.text(error.localizedDescription) }
+  return NativeStrings.text(reason == "RPC" ? "The request failed." : reason)
 }

@@ -107,7 +107,7 @@ extension SourceList {
 
   func confirmSettingsUnpin(_ chat: Chat) -> Bool {
     guard let window else { return false }
-    GeneralDialog.confirmation(s, title: "Unpin “" + chat.title + "”?", message: "",
+    GeneralDialog.confirmation(s, title: NativeStrings.format("Unpin “%@”?", chat.title), message: "",
       action: "Unpin") { [weak self] in
       if self?.pins.contains(chat.id) == true { self?.togglePin(chat, confirmed: true) }
     }.present(on: window)
@@ -129,7 +129,7 @@ func settingsArchiveButton(_ style: Style, _ chat: Chat, archive: @escaping () -
     }
     armed = true
     button?.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
-    button?.toolTip = "Confirm archive “" + chat.title + "”"
+    button?.toolTip = NativeStrings.format("Confirm archive “%@”", chat.title)
     button?.setAccessibilityLabel("Confirm archive")
   }
   button.interaction = { [weak button] hovering, pressed in

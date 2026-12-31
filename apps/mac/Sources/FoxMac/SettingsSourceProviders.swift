@@ -91,19 +91,19 @@ extension Settings {
     let supportsDetails = ["github", "gitcafe", "tanstack-source", "bitbucket", "bitbucket-data-center"].contains(kind)
     let hint = item["installHint"]?.string ?? ""
     let detail: String
-    if coming { detail = "Support for \(label) is coming soon." }
-    else if !available { detail = "Not available on this server: " + hint }
+    if coming { detail = NativeStrings.format("Support for %@ is coming soon.", label) }
+    else if !available { detail = NativeStrings.format("Not available on this server: %@", hint) }
     else if !provider { detail = "Available" }
     else if authenticated {
-      detail = (account.map { "Authenticated as " + (revealed ? $0 : "••••••") } ?? "Authenticated")
+      detail = (account.map { NativeStrings.format("Signed in as %@", revealed ? $0 : "••••••") } ?? NativeStrings.text("Signed in"))
         + (sourceOption(auth["detail"]).map { " · " + $0 } ?? "")
     } else if unauthenticated, let command = item["executable"]?.string {
       let accounts = auth["accounts"]?.elements ?? []
       detail = accounts.contains { $0.fields["authenticated"] == .bool(true) }
-        ? sourceOption(auth["detail"]) ?? "Every \(label) host is turned off."
-        : "\(label) is not authenticated on this server. Sign in or configure credentials using the \(command) tool on the server host to enable change request features."
-    } else if unauthenticated { detail = "Available. " + hint }
-    else { detail = "Could not verify \(label). " + (sourceOption(auth["detail"]) ?? hint) }
+        ? sourceOption(auth["detail"]) ?? NativeStrings.format("Every %@ host is turned off.", label)
+        : NativeStrings.format("%1$@ is not signed in on this server. Sign in there with the %2$@ command to use its pull requests.", label, command)
+    } else if unauthenticated { detail = NativeStrings.text("Available") + ". " + hint }
+    else { detail = NativeStrings.format("Could not verify %@.", label) + " " + (sourceOption(auth["detail"]) ?? hint) }
     var controls: [NSView] = []
     if available && authenticated && account != nil {
       let reveal = workspace.s.button("", revealed ? "eye.slash" : "eye") { [weak self, weak rows] in
@@ -172,9 +172,10 @@ extension Settings {
   ) {
     let tokens = fields["tokens"]?.fields ?? [:]
     let savedHosts = tokens.keys.sorted().filter { SourceSecretRules.isSaved(tokens[$0]) }
-    let caption = savedHosts.isEmpty ? "No token saved; the server uses \(login.variable) or the \(login.cli) login."
-      : "Saved for \(savedHosts.joined(separator: ", "))."
-    let instructions = "A token saved here is used before \(login.variable) and the \(login.cli) login, so \(label) works without the \(login.cliLabel). Give it \(login.access)."
+    let caption = savedHosts.isEmpty ? NativeStrings.format("No token saved; the server uses %1$@ or the %2$@ login.", login.variable, login.cli)
+      : NativeStrings.format("Saved for %@.", savedHosts.joined(separator: ", "))
+    let instructions = NativeStrings.format("A token saved here is used before %1$@ and the %2$@ login, so %3$@ works without the %4$@.", login.variable, login.cli, label, login.cliLabel)
+      + " " + NativeStrings.text(login.access)
     let editorKey = host.id + ":token-host:" + kind
     let editor = SourceHostTokenEditor(style: workspace.s, login: login, tokens: tokens, secrets: secrets,
       instructions: instructions, summary: caption, writable: writable, initialHost: sourceControl.tokenHosts[editorKey],
@@ -289,10 +290,10 @@ struct SourceHostLogin {
     switch kind {
     case "github":
       (cli, domain, variable, tokenPath, cliLabel, access) = ("gh", "github.com", "GH_TOKEN",
-        "/settings/personal-access-tokens/new", "GitHub CLI", "read and write access to pull requests and contents")
+        "/settings/personal-access-tokens/new", "GitHub CLI", "Give it read and write access to pull requests and contents.")
     case "tanstack-source":
       (cli, domain, variable, tokenPath, cliLabel, access) = ("src", "source.tanstack.com", "SRC_TOKEN",
-        "/settings/tokens", "TanStack Source CLI", "read and write access to repositories, issues and pull requests")
+        "/settings/tokens", "TanStack Source CLI", "Give it read and write access to repositories, issues and pull requests.")
     default: return nil
     }
   }

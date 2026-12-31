@@ -385,7 +385,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   }
 
   private func setStatus(_ text: String, error: Bool = false) {
-    status.stringValue = text
+    status.stringValue = NativeStrings.text(text)
     status.textColor = error ? style.red : style.muted
   }
 
@@ -431,10 +431,10 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   ) {
     guard updating, let window else { install(entry, entries: entries); return }
     let alert = NSAlert()
-    alert.messageText = "Update “\(entry.title)”?"
-    alert.informativeText = "This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed."
-    alert.addButton(withTitle: "Update")
-    alert.addButton(withTitle: "Cancel")
+    alert.messageText = NativeStrings.format("Update “%@”?", entry.title)
+    alert.informativeText = NativeStrings.text("This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed.")
+    alert.addButton(withTitle: NativeStrings.text("Update"))
+    alert.addButton(withTitle: NativeStrings.text("Cancel"))
     alert.beginSheetModal(for: window) { [weak self] response in
       if response == .alertFirstButtonReturn { self?.install(entry, entries: entries) }
     }
@@ -443,7 +443,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   private func install(_ entry: AppearanceThemeCatalog.Entry, entries: [AppearanceThemeCatalog.Entry]) {
     guard installation == nil else { return }
     request?.cancel()
-    setStatus("Installing \(entry.title)…")
+    setStatus(NativeStrings.format("Installing %@…", entry.title))
     query.isEnabled = false
     sortChoice?.isEnabled = false
     for option in options { option.isEnabled = false }

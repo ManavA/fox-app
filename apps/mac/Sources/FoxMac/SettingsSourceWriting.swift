@@ -243,7 +243,7 @@ extension Settings {
       controls.append(picker)
     }
     if empty == nil { controls.append(toggle) }
-    let unavailable = scope.targets.isEmpty ? "Connect a computer to choose its \(title.lowercased())."
+    let unavailable = scope.targets.isEmpty ? "Connect a computer to choose its model."
       : models.isEmpty ? (empty == nil ? "No text generation providers available." : "No providers available") : nil
     rows.item(title, description, icon: "", controls: controls, status: scope.reason(key) ?? unavailable,
       reset: scope.inheritance(key, title: title, fallback: fallback, apply: { saveModel($0, origin: $1) }) { value in

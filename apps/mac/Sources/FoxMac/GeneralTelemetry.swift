@@ -252,11 +252,11 @@ extension Settings {
     weak var summary: NSTextField?
     let updateSummary = { [weak dialog] in
       let approved = selected
-      let affected = (tier == current ? [] : ["this device"])
+      let affected = (tier == current ? [] : [NativeStrings.text("this device")])
         + hosts.filter { $0.shouldWrite(tier, approvedRaises: approved) }.map(\.name)
-      let changed = affected.isEmpty ? "" : "Applies to: " + affected.joined(separator: ", ") + "."
+      let changed = affected.isEmpty ? "" : NativeStrings.format("Applies to: %@.", affected.joined(separator: ", "))
       let unchanged = unchanged.filter { !raiseIDs.contains($0.id) }.map { $0.name + " (" + $0.description + ")" }
-      let omitted = unchanged.isEmpty ? "" : "Not changed: " + unchanged.joined(separator: ", ") + "."
+      let omitted = unchanged.isEmpty ? "" : NativeStrings.format("Not changed: %@.", unchanged.joined(separator: ", "))
       if let summary {
         summary.stringValue = [changed, omitted].filter { !$0.isEmpty }.joined(separator: " ")
         dialog?.resizeNote(summary)
@@ -329,7 +329,7 @@ extension Settings {
       }
       guard let self else { return }
       generalHost.telemetryWriting = false
-      generalHost.telemetryMessage = failures.isEmpty ? nil : "Not changed: " + failures.joined(separator: ", ") + "."
+      generalHost.telemetryMessage = failures.isEmpty ? nil : NativeStrings.format("Not changed: %@.", failures.joined(separator: ", "))
       refreshGeneralHost()
       if let message = generalHost.telemetryMessage, let window {
         NSAccessibility.post(element: window, notification: .announcementRequested,

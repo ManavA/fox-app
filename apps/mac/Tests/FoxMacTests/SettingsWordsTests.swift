@@ -91,4 +91,35 @@ struct SettingsWordsTests {
       #expect(languages.isSuperset(of: NativeStrings.languages.filter { $0 != "en" }), "\(name)")
     }
   }
+
+  /// Questions, errors and rare states do not show on a page at rest, so this reads them in the source.
+  @Test func everySentenceInTheSettingsIsTranslated() throws {
+    let url = try #require(AppResources.url("Localizable", "xcstrings"))
+    let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url)).strings
+    let languages = Set(NativeStrings.languages.filter { $0 != "en" })
+    let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/FoxMac")
+    let others = ["GeneralPhoneDialog", "GeneralTelemetry", "ThemeColorEditor", "KeyboardShortcutEditor", "KeyboardSettingsPage",
+      "PairingForm", "PhoneSheet", "LicenseList"]
+    let data = ["SettingsCatalog", "AppearanceSamples", "AppearanceMath", "AppearanceEffects"]
+    let files = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil).filter {
+      let name = $0.deletingPathExtension().lastPathComponent
+      return (name.hasPrefix("Settings") || name.hasPrefix("Appearance") || others.contains(name)) && !data.contains(name)
+    }
+    #expect(files.count > 40)
+    let literal = try Regex(#""((?:[^"\\]|\\\((?:[^()"]|"[^"]*"|\([^()]*\))*\)|\\.)*)""#, as: (Substring, Substring).self)
+    let sentence = try Regex(#"[A-Za-z]{2,}[^A-Za-z]+[a-z]{2,}.*[.?…!]\s*$"#)
+    var missing = [String]()
+    for file in files {
+      for (index, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated()
+      where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
+        for match in line.matches(of: literal) where match.output.1.firstMatch(of: sentence) != nil
+          || ["NativeStrings.text(", "NativeStrings.format("].contains(where: line[..<match.range.lowerBound].hasSuffix) {
+          let text = String(match.output.1).replacing("\\\"", with: "\"").replacing("\\n", with: "\n")
+          guard !text.hasPrefix("http"), !languages.isSubset(of: catalog[text]?.localizations?.keys.map { $0 } ?? []) else { continue }
+          missing.append("\(file.lastPathComponent):\(index + 1): \(text)")
+        }
+      }
+    }
+    #expect(missing.isEmpty, Comment(rawValue: "\n" + missing.sorted().joined(separator: "\n")))
+  }
 }

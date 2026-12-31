@@ -251,7 +251,7 @@ extension Settings {
     keyboardMutation = Task { [weak self] in
       do { try await server.openSettingsKeybindings(path, editor: editor) }
       catch {
-        self?.keybindingsError = "Unable to open the shortcuts file. " + error.localizedDescription
+        self?.keybindingsError = NativeStrings.text("Unable to open the shortcuts file.") + " " + NativeStrings.text(error.localizedDescription)
         self?.filterShortcuts()
       }
     }

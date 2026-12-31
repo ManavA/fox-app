@@ -101,7 +101,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
     if let check {
       let button = style.button("Check", nil) { [weak self] in
         guard let self, let value, selected != nil else { return }
-        feedback.stringValue = "Checking the secret"
+        feedback.stringValue = NativeStrings.text("Checking the secret")
         Task { [weak self] in
           let result = await check(value)
           guard let self, self.value == value else { return }
