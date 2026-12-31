@@ -144,7 +144,8 @@
     func showKeychainWait(_ waits: Bool, _ destination: Destination?) {
       let text = NativeStrings.text("macOS asks for permission to open your keychain.")
       if reconnecting, let destination {
-        if waits { heading.stringValue = text } else { showReconnecting(destination) }
+        if waits { waiting = text } else { showReconnecting(destination) }
+        needsLayout = true
       } else if waits {
         note.stringValue = text
       } else if note.stringValue == text {
