@@ -113,6 +113,7 @@ extension Workspace {
       !chat.checkoutIsRemembered || chat.existingCheckout != nil
     else { return }
     shelf?.keep(chat.id, .init(chat, changes: changeCounts[chat.id]))
+    lastScreen?.chats[chat.id] = nil
   }
 
   func fillShelf() {
@@ -129,7 +130,12 @@ extension Workspace {
 
 extension LastScreen.Screen {
   @MainActor init(_ chat: Conversation, changes: Int?) {
-    self.init(rows: Array(chat.transcript.items.suffix(LastScreen.rowLimit)), requests: chat.pendingComposerRequests,
-      model: chat.shownModel, checkout: chat.existingCheckout, status: chat.checkoutStatus, changes: changes)
+    let items = chat.transcript.items
+    let marks = chat.transcript.following ? [] : chat.transcript.readingMarks().filter(\.visible)
+    let place = marks.first.flatMap { mark in items.firstIndex { $0.id == mark.id } } ?? items.count
+    let start = max(0, min(place, items.count - LastScreen.rowLimit))
+    self.init(rows: Array(items[start...].prefix(LastScreen.readingLimit)), requests: chat.pendingComposerRequests,
+      model: chat.shownModel, checkout: chat.existingCheckout, status: chat.checkoutStatus, changes: changes,
+      reading: marks.isEmpty ? nil : marks)
   }
 }

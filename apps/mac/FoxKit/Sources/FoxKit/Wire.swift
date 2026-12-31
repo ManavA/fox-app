@@ -322,6 +322,7 @@ struct WireToolSource: Codable, Sendable {
 
 struct WireFileChange: Codable, Sendable {
   let operation: String?
+  let path: String?
 }
 
 struct WireItem: Codable, Sendable {

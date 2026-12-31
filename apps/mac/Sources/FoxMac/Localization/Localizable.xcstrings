@@ -39197,6 +39197,18 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Разрешить и перезапустить Fox"}},
       "sv": {"stringUnit": {"state": "translated", "value": "Tillåt och starta om Fox"}},
       "zh": {"stringUnit": {"state": "translated", "value": "允许并重启 Fox"}}
+    } },
+    "Dictate": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Diktieren"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Dictar"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Dicter"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "音声入力"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "받아쓰기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Dyktuj"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ditar"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Диктовать"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Diktera"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "听写"}}
     } }
   },
   "version": "1.0"
