@@ -261,8 +261,7 @@ extension Settings {
       let label = mixed ? "Mixed" : selected?.1.name ?? selection.model
       let picker = projectButton(label, enabled: enabled) {}
       if workspace.s.dark {
-        picker.paint(workspace.s.panel.mixed(toward: workspace.s.text, amount: 0.13), workspace.s.corner(8),
-          workspace.s.muted.withAlphaComponent(0.7))
+        picker.paint(workspace.s.settingsControlFill, workspace.s.corner(13), workspace.s.settingsContrastEdge)
       }
       if let selected {
         picker.image = selected.0.icon(workspace.s, model: selection.model)
@@ -302,8 +301,7 @@ extension Settings {
         let label = effort?.options?.first { activeEffort == .choice($0.id) }?.label ?? "Model options"
         let traits = projectButton(label, icon: "speedometer", enabled: enabled) {}
         if workspace.s.dark {
-          traits.paint(workspace.s.panel.mixed(toward: workspace.s.text, amount: 0.13), workspace.s.corner(8),
-            workspace.s.muted.withAlphaComponent(0.7))
+          traits.paint(workspace.s.settingsControlFill, workspace.s.corner(13), workspace.s.settingsContrastEdge)
         }
         traits.setAccessibilityLabel("Model options")
         traits.run = { [weak self, weak traits] in
@@ -353,9 +351,9 @@ extension Settings {
     else if modes.count > 1 { workspacePicker.shownTitle = "Mixed" }
     workspacePicker.isEnabled = workspaceLock == nil && !projectSettings.saving
     var workspaceControls: [NSView] = [workspacePicker]
-    if let reset = settingReset("Workspace", workspaceKey, targets: targets) { workspaceControls.append(reset) }
-    rows.item("Workspace", "Where new chats in this project start.", controls: workspaceControls,
-      status: workspaceLock, reset: settingSource("Workspace", workspaceKey, targets: targets))
+    if let reset = settingReset("Where a chat works", workspaceKey, targets: targets) { workspaceControls.append(reset) }
+    rows.item("Where a chat works", "Where new chats in this project start.", controls: workspaceControls,
+      status: workspaceLock, reset: settingSource("Where a chat works", workspaceKey, targets: targets))
   }
 
   func projectActions(_ rows: SettingsRows, targets: [ProjectSettingTarget]) {
@@ -373,7 +371,7 @@ extension Settings {
       rows.item("Different actions across folders",
         "Narrow the selection above to one folder to edit its list. Adding an action here adds it to every selected folder.")
     } else if scripts.isEmpty {
-      let empty = workspace.s.label("No actions configured.", -1, workspace.s.muted)
+      let empty = workspace.s.label(NativeStrings.text("No actions configured."), -1, workspace.s.muted)
       rows.block(ProjectInsetLabel(empty), height: 37)
     } else {
       for script in scripts {
@@ -474,7 +472,7 @@ extension Settings {
     let id = previous["id"]?.string
     var createdID: String?
     let sheet = ProjectSettingsSheet(id == nil ? "Add Action" : "Edit Action",
-      "Actions are project-scoped commands you can run from the top bar or keybindings.", style: workspace.s)
+      "Actions are project-scoped commands you can run from the top bar or with a shortcut.", style: workspace.s)
     let name = sheet.field("Name", previous["name"]?.string ?? "")
     name.placeholderString = "Test"
     let icons = ["play", "test", "lint", "configure", "build", "debug"]
@@ -486,9 +484,9 @@ extension Settings {
     let shortcut = ShortcutButton()
     shortcut.title = existingBind ?? "Press shortcut"
     shortcut.toolTip = shortcut.title
-    shortcut.setAccessibilityLabel("Keybinding")
+    shortcut.setAccessibilityLabel("Shortcut")
     shortcut.isBordered = false
-    shortcut.paint(workspace.s.panel, workspace.s.corner(8), workspace.s.muted.withAlphaComponent(0.7))
+    shortcut.paint(workspace.s.settingsControlFill, workspace.s.corner(8), workspace.s.settingsContrastEdge)
     shortcut.heightAnchor.constraint(equalToConstant: 28).isActive = true
     shortcut.captureActionShortcut = true
     shortcut.recordEvent = { [weak shortcut] event in
@@ -501,7 +499,7 @@ extension Settings {
       shortcut?.toolTip = binding.isEmpty ? "Press shortcut" : binding
       return true
     }
-    sheet.add("Keybinding", shortcut)
+    sheet.add("Shortcut", shortcut)
     sheet.note("Press a shortcut. Use Backspace to clear. A shortcut applies to the whole computer. Projects using the same action share it.")
     let command = sheet.commandEditor(previous["command"]?.string ?? "")
     let previewURL = sheet.field("Preview URL (optional)", previous["previewUrl"]?.string ?? "")

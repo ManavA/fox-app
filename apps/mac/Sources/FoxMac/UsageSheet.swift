@@ -565,7 +565,7 @@ private final class UsageAccessRow: Surface, Fitted {
     name = s.label(UsageText.name(request.provider), 0, s.text, .medium)
     reads = s.label(UsageText.reads(request.driver), -2, s.muted)
     super.init(frame: .zero)
-    paint(s.panel, s.corner(Measures.controlRadius), s.windowLine)
+    s.settingsCard(self)
     icon.image = s.providerIcon(driver: request.driver, name: UsageText.name(request.provider))
     icon.setAccessibilityElement(false)
     toggle.state = on ? .on : .off
@@ -652,7 +652,7 @@ final class UsageFigures: Surface, Fitted {
     self.s = s
     self.items = items
     super.init(frame: .zero)
-    paint(s.panel, s.corner(Measures.controlRadius), s.windowLine)
+    s.settingsCard(self)
     setAccessibilityElement(true)
     setAccessibilityRole(.staticText)
     setAccessibilityLabel(items.map { "\($0.0) \($0.1)" }.joined(separator: ", "))
