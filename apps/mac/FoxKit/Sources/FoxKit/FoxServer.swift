@@ -72,6 +72,16 @@ package struct GitLabIssueBinding: Codable, Sendable, Equatable {
   package let scopes: [String]
 }
 
+extension Chat {
+  /// Snoozed, and nothing new needs the person. A request or a failure after the snooze wakes the chat.
+  package var isAsleep: Bool {
+    guard let snoozedUntil, snoozedUntil > .now else { return false }
+    let asked = needsYou ? requestAt : nil
+    let broke = failed == true ? resultAt : nil
+    return ![asked, broke].compactMap { $0 }.contains { $0 > snoozedAt ?? .distantPast }
+  }
+}
+
 public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public internal(set) var id: ChatID
   public internal(set) var projectID: ProjectID

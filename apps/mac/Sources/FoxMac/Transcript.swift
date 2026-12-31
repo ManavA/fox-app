@@ -539,6 +539,13 @@ final class Transcript: OverlayScroll {
   }
   var matchChanged: ((Int?, Int) -> Void)?
 
+  /// The message at the top while someone reads back, nil at the end of the chat.
+  var readingMessage: String? {
+    guard !following, !items.isEmpty, !offsets.isEmpty else { return nil }
+    let first = index(contentView.bounds.minY)
+    return items.indices.contains(first) ? items[first].id : nil
+  }
+
   func revealMessage(_ id: String) {
     destinationMessage = id
     flush()

@@ -302,9 +302,13 @@ final class SidebarTable: NSTableView {
     super.mouseDown(with: event)
   }
 
+  /// Space looks at the selected worker, Return opens it. False leaves the key to the table.
+  var rowKey: ((Int, Bool) -> Bool)?
+
   override func keyDown(with event: NSEvent) {
     pointerFocus = false
     focusChanged?(true)
+    if [49, 36, 76].contains(event.keyCode), selectedRow >= 0, rowKey?(selectedRow, event.keyCode == 49) == true { return }
     super.keyDown(with: event)
   }
 
@@ -374,10 +378,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     case working = "Working"
     case attention = "Needs you"
     case snoozed = "Snoozed"
-    case settled = "Settled"
+    case settled = "Done"
 
     func includes(_ chat: Chat) -> Bool {
-      let snoozed = chat.snoozedUntil.map { $0 > .now } ?? false
+      let snoozed = chat.isAsleep
       switch self {
       case .all: return true
       case .working: return !snoozed && chat.status == .working
@@ -587,6 +591,26 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
   var stopGroup: ((Chat) -> Void)?
   var rename: ((Chat) -> Void)?
+  var saveName: ((Chat, String) -> Void)?
+  var archivedHits = [SavedChat]()
+  var openArchived: ((SavedChat) -> Void)?
+  var hasLink: ((Chat) -> Bool)?
+
+  /// Up to five archived chats whose title or messages match.
+  static func archivedHits(_ archive: [SavedChat], for query: String, matches: [String], known: Set<String>) -> [SavedChat] {
+    let words = query.split(whereSeparator: \.isWhitespace), found = Set(matches)
+    return Array(archive.filter { chat in
+      !known.contains(chat.id) && (found.contains(chat.id) || words.allSatisfy { chat.title.localizedStandardContains($0) })
+    }.prefix(5))
+  }
+  var glance: ((Chat) -> Void)?
+  var renaming: (id: String, field: WorkspaceNameField)?
+  var pendingNames = [String: (old: String, new: String)]()
+
+  func nameFrame(_ cell: NSTableCellView) -> NSRect? {
+    guard let name = (cell as? ChatCell)?.name else { return nil }
+    return table.convert(name.bounds, from: name)
+  }
   var settle: ((Chat) -> Void)?
   var snooze: ((Chat) -> Void)?
   var snoozePresets = SidebarSnoozePreset.defaults
@@ -608,7 +632,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
 
   func snoozeChoices() -> [SidebarSnoozePreset.Choice] {
-    SidebarSnoozePreset.choices(snoozePresets, now: .now)
+    SidebarSnoozePreset.choices(snoozePresets, now: .now) + [.init(label: "Until it needs me", date: SidebarSnoozePreset.withoutEnd)]
   }
   var archive: ((Chat) -> Void)?
   var markUnread: ((Chat) -> Void)?
@@ -1043,6 +1067,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         Entry(name: query, quickAction: { [weak self] in self?.chooseRecentSearch?(query) }, recentSearch: true)
       } + [Entry(name: "Clear search history", quickAction: { [weak self] in self?.clearRecentSearches?() }, recentSearch: true)]
     }
+    if !query.isEmpty, !archivedHits.isEmpty {
+      entries.append(Entry(name: "Archived"))
+      entries += archivedHits.map { chat in
+        Entry(name: chat.title, quickAction: { [weak self] in self?.openArchived?(chat) }, quickActionSymbol: "archivebox")
+      }
+    }
     if entries.isEmpty {
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
       entries.append(Entry(name: query.isEmpty && filter == .all ? empty : "No matching chats"))
@@ -1137,6 +1167,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     restyleVisibleRows()
     guard !selecting, table.selectedRowIndexes.count == 1 else { return }
     let i = table.selectedRow
+    // The arrow keys only select a worker, so that Space can show it.
+    if NSApp.currentEvent?.type == .keyDown, entries.indices.contains(i), entries[i].chat?.parentID != nil { return }
     if entries.indices.contains(i), let chat = entries[i].chat, isAppearanceSample || chat.id != active || !query.isEmpty { choose?(chat) }
   }
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
@@ -2015,7 +2047,7 @@ extension SourceList: NSMenuDelegate {
             submenu.chatAction(preset.label, enabled: canWrite) { [weak self] in
               self?.snoozeSelection?(targets, preset.date)
             }
-            submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened)
+            if preset.date != SidebarSnoozePreset.withoutEnd { submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened) }
           }
           if !submenu.items.isEmpty { submenu.addItem(.separator()) }
           add("Custom…", to: submenu, enabled: canWrite)
@@ -2057,7 +2089,7 @@ extension SourceList: NSMenuDelegate {
       }
       if canHandOffChats { add("Continue on another computer…", to: more, enabled: canWrite && !running) }
       if guestShare != nil { add("Share with guest…", to: more, enabled: canWrite) }
-      if hasCopyLink { add("Copy link", to: more) }
+      if hasCopyLink, hasLink?(chat) != false { add("Copy link", to: more) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)
       more.addItem(.separator())
       add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite)

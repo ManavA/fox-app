@@ -318,6 +318,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var pendingComposerRequests = [ChatMessage]()
   var composerPlan: ChatMessage?
   lazy var composerRequest = makeComposerRequestCard()
+  var composerLine: ComposerLine?
   var stoppingRun = false
   private var workingSince: Date?
   private var stopNotice = false
@@ -1212,6 +1213,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)
+    placeComposerLine()
     composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }

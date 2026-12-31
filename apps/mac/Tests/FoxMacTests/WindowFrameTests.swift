@@ -149,7 +149,7 @@ import Testing
   #expect(more.item(withTitle: "Move to project…")?.isEnabled == true)
   #expect(more.item(withTitle: "Mark unread")?.isEnabled == true)
   #expect(menu.item(withTitle: "Snooze")?.submenu?.items.filter { !$0.isSeparatorItem }.map(\.title)
-    == ["In 90 minutes", "Custom…"])
+    == ["In 90 minutes", "Until it needs me", "Custom…"])
   workspace.connected = false
   let disconnected = workspace.sidebar.contextMenu(row)
   #expect(disconnected.item(withTitle: "Archive")?.isEnabled == false)

@@ -24,6 +24,7 @@ enum ChatLink: Equatable {
 
   init?(_ raw: String) {
     if let url = URL(string: raw) {
+      if let link = ChatLink(address: url) { self = link; return }
       let parts = url.path.split(separator: "/").map(String.init)
       if url.scheme == "t3-thread" {
         switch (url.host, parts.count) {
@@ -131,16 +132,7 @@ extension Workspace {
   func openChatLink(_ target: ChatLink, in chat: String, alternate: Bool = false) {
     switch target {
     case .chat(let id, let environment):
-      let id = linkedChat(id, environment: environment, from: chat)
-      if ComputerID.computer(id) != nil, computer(for: id) == nil {
-        report("Add the linked computer to open this chat.")
-      } else if ComputerID.computer(id) != nil, !knowsChats(of: id) {
-        report("\(computer(for: id)?.name ?? "This computer") is not connected.")
-      } else if shell.chats.contains(where: { $0.id == id }) {
-        openSideThread(id, alternate: alternate)
-      } else {
-        report("This chat is unavailable.")
-      }
+      if let id = linkedChat(id, environment: environment, from: chat) { openSideThread(id, alternate: alternate) }
     case .file(let path, let line):
       if (usesWorkspaceTabs && leaves.contains(.chat(chat))) || p.fileLinkOpenTarget == .panel
         || path == "." || path.hasSuffix("/") || path.hasSuffix("\\") {
@@ -154,7 +146,22 @@ extension Workspace {
     }
   }
 
-  private func linkedChat(_ id: String, environment: String?, from chat: String) -> String {
+  /// The chat on its computer, or nil after saying why it cannot be opened.
+  func linkedChat(_ id: String, environment: String?, from chat: String) -> String? {
+    let id = joinedChat(id, environment: environment, from: chat)
+    if ComputerID.computer(id) != nil, computer(for: id) == nil {
+      report("Add the linked computer to open this chat.")
+    } else if ComputerID.computer(id) != nil, !knowsChats(of: id) {
+      report("\(computer(for: id)?.name ?? "This computer") is not connected.")
+    } else if shell.chats.contains(where: { $0.id == id }) {
+      return id
+    } else {
+      report("This chat is unavailable.")
+    }
+    return nil
+  }
+
+  private func joinedChat(_ id: String, environment: String?, from chat: String) -> String {
     guard let environment else { return ComputerID.join(ComputerID.computer(chat), id) }
     let home = owner?.root.homeID
     return home == nil || environment == home ? id : ComputerID.join(environment, id)

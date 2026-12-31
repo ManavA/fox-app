@@ -169,13 +169,8 @@ extension Workspace {
   ) {
     guard !chats.isEmpty else { return }
     if action == "Copy link" {
-      guard let environment = facts(for: chats[0].id).serverInfo?.environmentID, !environment.isEmpty else {
-        report("Chat link unavailable")
-        return
-      }
-      let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-      let segments = [environment, ComputerID.local(chats[0].id)].compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
-      if segments.count == 2 { SourceList.copy("https://app.t3.codes/threads/" + segments.joined(separator: "/")) }
+      guard let link = chatLink(chats[0]) else { return }
+      SourceList.copy(link)
       return
     }
     if let offline = chats.first(where: { !facts(for: $0.id).connected }) {
