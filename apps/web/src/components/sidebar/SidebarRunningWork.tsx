@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { createRunningWorkQuery, stoppableWork } from "@t3tools/client-runtime/state/running-work";
+import {
+  canStopWork,
+  createRunningWorkQuery,
+  stoppableWork,
+} from "@t3tools/client-runtime/state/running-work";
 import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -45,7 +49,10 @@ const workByHost = environmentAtomList("web-running-work", (environmentId) =>
     const canRead =
       sessionHasScope(session, AuthOrchestrationReadScope) &&
       sessionHasScope(session, AuthTerminalReadScope);
-    const result = connected && canRead ? get(query({ environmentId, input: {} })) : null;
+    const result =
+      connected && canRead
+        ? get(query({ environmentId, input: { includeSubagents: true } }))
+        : null;
     return {
       work: result?._tag === "Success" ? result.value : null,
       pending: connected && (session.waiting || result?._tag === "Initial"),
@@ -123,13 +130,17 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
       const results = await Promise.allSettled(
         items.map(async ({ environmentId, entry }) => {
           const input = { threadId: entry.threadId };
-          return entry.kind === "chat"
-            ? stopChat({ environmentId, input })
+          return "since" in entry
+            ? stopChat({
+                environmentId,
+                input:
+                  entry.kind === "subagent" ? { ...input, subagentId: entry.subagentId } : input,
+              })
             : stopTerminal({ environmentId, input: { ...input, terminalId: entry.terminalId } });
         }),
       );
       for (const environmentId of new Set(items.map((item) => item.environmentId))) {
-        appAtomRegistry.refresh(query({ environmentId, input: {} }));
+        appAtomRegistry.refresh(query({ environmentId, input: { includeSubagents: true } }));
       }
       if (
         results.some((result) => result.status === "rejected" || result.value._tag !== "Success")
@@ -143,7 +154,7 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
   const openWork = async (environmentId: EnvironmentId, item: NamedWork) => {
     close();
     const threadRef = scopeThreadRef(environmentId, item.threadId);
-    if (item.kind === "chat") {
+    if ("since" in item) {
       await router.navigate({
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(threadRef),
@@ -190,23 +201,26 @@ function RunningWorkList({ close }: { readonly close: () => void }) {
                   const kind =
                     entry.kind === "chat"
                       ? gt`Chat`
-                      : entry.kind === "agent"
+                      : entry.kind === "agent" || entry.kind === "subagent"
                         ? gt`Agent`
                         : gt`Terminal`;
-                  const started = entry.kind === "chat" || entry.commandStartedAt !== undefined;
+                  const started = "since" in entry || entry.commandStartedAt !== undefined;
                   const stamp = new Date(
-                    entry.kind === "chat"
-                      ? entry.since
-                      : (entry.commandStartedAt ?? entry.lastActivity),
+                    "since" in entry ? entry.since : (entry.commandStartedAt ?? entry.lastActivity),
                   );
                   const when = Number.isNaN(stamp.getTime()) ? null : time.format(stamp);
-                  const canStop = entry.kind === "chat" ? host.canStopChat : host.canStopTerminal;
+                  const canStop = canStopWork(host, entry);
                   return (
                     <li
                       className="flex items-center gap-2 py-2"
                       key={JSON.stringify([
                         entry.threadId,
-                        entry.kind === "chat" ? null : entry.terminalId,
+                        entry.kind,
+                        entry.kind === "subagent"
+                          ? entry.subagentId
+                          : "terminalId" in entry
+                            ? entry.terminalId
+                            : null,
                       ])}
                     >
                       <div className="min-w-0 flex-1">

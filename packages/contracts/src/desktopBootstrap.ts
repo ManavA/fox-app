@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { PortSchema, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NodeId, PortSchema, PositiveInt, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 // A supervisor must not restart a server refused by the state-directory owner.
 export const SERVER_EXIT_CODE_STATE_DIR_OWNED = 78;
@@ -93,6 +93,14 @@ export const RunningWorkEntry = Schema.Union([
     terminalId: Schema.String,
     lastActivity: Schema.String,
     commandStartedAt: Schema.optionalKey(Schema.Finite),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("subagent"),
+    title: Schema.String,
+    threadId: ThreadId,
+    subagentId: NodeId,
+    since: Schema.String,
+    canStop: Schema.Boolean,
   }),
   Schema.Struct({ kind: Schema.Literal("unknown"), title: Schema.Literal("") }),
 ]);

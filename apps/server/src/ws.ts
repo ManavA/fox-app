@@ -4154,7 +4154,8 @@ const layerWsRpc = (
           yield* Effect.serviceOption(RebootWork.RebootWork),
         );
         const handlers = RemainingWsRpcGroup.of({
-          [WS_METHODS.serverListRunningWork]: () => RunningWork.listEntries,
+          [WS_METHODS.serverListRunningWork]: ({ includeSubagents }) =>
+            RunningWork.listEntries(includeSubagents),
 
           [WS_METHODS.serverListRebootWork]: () => rebootWork?.pending ?? Effect.succeed([]),
 

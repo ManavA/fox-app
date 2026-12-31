@@ -1667,7 +1667,7 @@ const WsServerSaveDshRpc = Rpc.make(WS_METHODS.serverSaveDsh, {
 });
 
 const WsServerListRunningWorkRpc = Rpc.make(WS_METHODS.serverListRunningWork, {
-  payload: Schema.Struct({}),
+  payload: Schema.Struct({ includeSubagents: Schema.optionalKey(Schema.Boolean) }),
   success: Schema.Array(RunningWorkEntry),
   error: EnvironmentAuthorizationError,
 });

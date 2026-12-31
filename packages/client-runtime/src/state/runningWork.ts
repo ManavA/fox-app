@@ -25,11 +25,24 @@ export interface RunningWorkHost {
   readonly canStopTerminal: boolean;
 }
 
+export function canStopWork(host: RunningWorkHost, entry: RunningWorkEntry): boolean {
+  switch (entry.kind) {
+    case "chat":
+      return host.canStopChat;
+    case "subagent":
+      return host.canStopChat && entry.canStop;
+    case "agent":
+    case "terminal":
+      return host.canStopTerminal;
+    case "unknown":
+      return false;
+  }
+}
+
 export function stoppableWork(hosts: ReadonlyArray<RunningWorkHost>) {
   return hosts.flatMap((host) =>
     (host.work ?? []).flatMap((entry) =>
-      (entry.kind === "chat" && host.canStopChat) ||
-      (entry.kind !== "chat" && entry.kind !== "unknown" && host.canStopTerminal)
+      entry.kind !== "unknown" && canStopWork(host, entry)
         ? [{ environmentId: host.id, entry }]
         : [],
     ),
