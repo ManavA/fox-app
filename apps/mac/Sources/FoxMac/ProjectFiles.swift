@@ -391,7 +391,8 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     put(detail, split, top, max(0, w - split - 7), h - top - 36)
     put(image, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
     let actionWidth = ceil(open.intrinsicContentSize.width) + 12
-    put(status, 12, h - 31, w - actionWidth - 28, 24)
+    let tall = ceil(status.intrinsicContentSize.height)
+    put(status, 12, h - 31 + floor((24 - tall) / 2), w - actionWidth - 28, tall)
     put(open, w - actionWidth - 5, h - 31, actionWidth, 24)
   }
 }

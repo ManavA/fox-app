@@ -597,7 +597,8 @@ final class ChangesInlineDiff: Surface {
     case .comment(let attachment):
       let card = style.label(attachment.terminalContext?.text ?? "", -1, style.text)
       card.maximumNumberOfLines = 0
-      row.put(card, 14, 0, max(0, width - 54), tops[index + 1] - tops[index])
+      row.paint(style.canvas.mixed(toward: style.text, amount: 0.045))
+      row.put(card, 14, 4, max(0, width - 54), tops[index + 1] - tops[index] - 8)
       row.put(style.button("Delete comment", "trash") { [weak self] in
         self?.deleteComment?(attachment)
         self?.needsLayout = true

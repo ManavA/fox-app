@@ -160,8 +160,8 @@ import FoxKit
     case .done(let text, let open, let undo):
       words.stringValue = "✓ " + text
       words.setAccessibilityLabel(text)
-      if let open { buttons.append(button(NativeStrings.text("Open"), .plain, open)) } else { buttons = [] }
-      if let undo { buttons = [button(NativeStrings.text("Undo"), .plain, undo)] } else if open == nil { buttons = [] }
+      buttons = [open.map { button(NativeStrings.text("Open"), .plain, $0) },
+        undo.map { button(NativeStrings.text("Undo"), .plain, $0) }].compactMap { $0 }
     case .question(let text, let choices):
       words.stringValue = text
       buttons = choices.map { button($0.title, $0.primary ? .primary : .second, $0.run) }
@@ -247,7 +247,7 @@ import FoxKit
     }
     let room = (stacked ? width - 12 : right) - 14
     put(box, 12, y + 8, room + 2, 28)
-    put(field, 8, floor((28 - ceil(field.intrinsicContentSize.height)) / 2), max(0, room - 14), ceil(field.intrinsicContentSize.height))
+    box.put(field, 8, floor((28 - ceil(field.intrinsicContentSize.height)) / 2), max(0, room - 14), ceil(field.intrinsicContentSize.height))
     let two = !line.isHidden, tall = ceil(words.intrinsicContentSize.height)
     put(words, 14, two ? y + 6 : y + floor((44 - tall) / 2), room, tall)
     put(line, 14, y + 6 + tall, room, ceil(line.intrinsicContentSize.height))

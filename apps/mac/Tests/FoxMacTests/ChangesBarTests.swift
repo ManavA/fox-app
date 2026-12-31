@@ -303,6 +303,10 @@ import Testing
     #expect(bar.height(420) == 44 && bar.height(280) == 78)
     bar.frame = NSRect(x: 0, y: 0, width: 280, height: 78)
     bar.layoutSubtreeIfNeeded()
-    #expect(bar.field.frame.width > 200)
+    #expect(bar.field.frame.width > 200 && bar.field.superview !== bar)
+    bar.present(.running("Pushing…", line: "", since: nil))
+    #expect(bar.field.isHiddenOrHasHiddenAncestor)
+    bar.present(.done("Pushed", open: nil, undo: {}))
+    #expect(bar.subviews.compactMap { $0 as? SoftButton }.map(\.title) == ["Undo"])
   }
 }

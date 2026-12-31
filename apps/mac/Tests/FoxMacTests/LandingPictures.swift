@@ -80,6 +80,8 @@ import Testing
     panel.inlineDiff.needsLayout = true
     try await shot("6-comments")
     w.chatDraft("distance").files = []
+    w.chatDraft("distance").visible?.refresh()
+    panel.inlineDiff.needsLayout = true
     server.fields.merge(["isDefaultRef": true, "refName": "main"]) { $1 }
     try await ready()
     panel.bar.act?()
