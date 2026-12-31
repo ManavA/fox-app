@@ -163,7 +163,7 @@ export default {
           executable: resolved.node,
           args: [startApp, "web", T3_HOME, LOOPBACK, "{port}"],
           cwd: APP_DIR,
-          inheritEnv: resolved.inheritEnv,
+          inheritEnv: [...new Set([...resolved.inheritEnv, "T3_SCENARIO_RESTART_SERVER"])],
           startupTimeout: 300_000,
           log: ".e2e/app.log",
         },

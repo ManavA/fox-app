@@ -9,6 +9,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -20,6 +21,7 @@ import * as Command from "effect/cli/Command";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { createDevRunnerEnv } from "../dev-runner.ts";
 import { ScenarioError } from "./shell.ts";
 
 // The dev runner's web port is 5733 plus an offset. Mirror of BASE_WEB_PORT in dev-runner.ts.
@@ -203,17 +205,61 @@ const startApp = Effect.fn("startApp")(function* (input: {
     });
     const ports = ["--port", serverPort, "--dev-url", origin];
     const webEnv = { ...env, T3CODE_PORT_OFFSET: String(Number(webPort) - BASE_WEB_PORT) };
-    const server = yield* start({
+    const serverEnv = {
+      ...webEnv,
+      T3CODE_DEV_ALLOWED_ORIGINS: origin,
+      T3CODE_DEV_AUTH_TOKEN: credential,
+    };
+    const startServer = start({
       cwd: checkout,
       command: node,
       args: devRunner("dev:server", ports),
-      env: {
-        ...webEnv,
-        T3CODE_DEV_ALLOWED_ORIGINS: origin,
-        T3CODE_DEV_AUTH_TOKEN: credential,
-      },
+      env: serverEnv,
       onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
     });
+    const withRestart = Effect.gen(function* () {
+      const restartFile = path.join(input.home, "reconnect-restart");
+      const offset = Number(webPort) - BASE_WEB_PORT;
+      const directServer = start({
+        cwd: path.join(checkout, "apps/server"),
+        command: node,
+        args: ["src/bin.ts"],
+        env: yield* createDevRunnerEnv({
+          mode: "dev:server",
+          baseEnv: serverEnv,
+          serverOffset: offset,
+          webOffset: offset,
+          t3Home: input.home,
+          browser: false,
+          autoBootstrapProjectFromCwd: false,
+          logWebSocketEvents: undefined,
+          host,
+          port: Number(serverPort),
+          devUrl: new URL(origin),
+        }),
+        onLine: (line) => (line.includes("pairingUrl:") ? Effect.void : Console.log(line)),
+      });
+      const restartRequested = fs.readFileString(restartFile).pipe(
+        Effect.retry({
+          schedule: Schedule.spaced("100 millis"),
+          times: 2_500,
+          while: (error) => error._tag === "PlatformError" && error.reason._tag === "NotFound",
+        }),
+        Effect.as(null),
+      );
+      const firstExit = yield* Effect.scoped(
+        directServer.pipe(
+          Effect.flatMap((first) => Effect.raceFirst(first.exitCode, restartRequested)),
+        ),
+      );
+      if (firstExit !== null) return firstExit;
+      return yield* (yield* directServer).exitCode;
+    });
+    const serverExit = ["1", "only", "all"].includes(
+      hostEnvironment.T3_SCENARIO_RESTART_SERVER ?? "",
+    )
+      ? Fiber.join(yield* withRestart.pipe(Effect.forkScoped({ startImmediately: true })))
+      : (yield* startServer).exitCode;
     const web = yield* start({
       cwd: checkout,
       command: node,
@@ -240,7 +286,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
         while: (error) => error._tag === "ScenarioError",
       }),
     );
-    return yield* Effect.raceAll([server.exitCode, web.exitCode, boundElsewhere]);
+    return yield* Effect.raceAll([serverExit, web.exitCode, boundElsewhere]);
   }
 
   // The device is another machine: the server listens on every interface, and Metro serves the
