@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 import { APP_DIR } from "../e2e.config.ts";
 import { SECOND_HOME } from "./second-server.ts";
 import { run } from "./shell.ts";
-import { prepareHome, SCENARIO_MACHINE_ENV, start } from "./start-app.ts";
+import { prepareHome, scenarioMachineEnv, start } from "./start-app.ts";
 import { environmentId, makeState, runPromise, test, WEB } from "./t3.ts";
 
 const BACKUP = `${SECOND_HOME}-backup`;
@@ -48,7 +48,7 @@ const boot = (devUrl: string, port: number) => {
           PATH: `${path.join(SECOND_HOME, "bin")}:${env.PATH ?? ""}`,
           HOME: env.HOME,
           T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-          ...SCENARIO_MACHINE_ENV,
+          ...scenarioMachineEnv(SECOND_HOME),
         },
         onLine: (line) => {
           const value = /^Token:\s*(\S+)/.exec(line)?.[1];

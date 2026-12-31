@@ -33,6 +33,7 @@ import * as Socket from "effect/socket/Socket";
 
 import { APP_DIR, T3_HOME } from "../e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
+import { scenarioMachineEnv } from "./start-app.ts";
 
 export interface T3State {
   /** Creates a git repository holding `files` and adds it as a project. Returns its path. */
@@ -108,7 +109,12 @@ export function makeState(home: string, env: NodeJS.ProcessEnv = {}) {
       ["apps/server/src/bin.ts", ...args, "--base-dir", home],
       {
         cwd: APP_DIR,
-        env: { PATH: hostEnvironment.PATH, HOME: hostEnvironment.HOME, ...env },
+        env: {
+          PATH: hostEnvironment.PATH,
+          HOME: hostEnvironment.HOME,
+          FOXDB_HOME: scenarioMachineEnv(home).FOXDB_HOME,
+          ...env,
+        },
         allowExit,
       },
     );

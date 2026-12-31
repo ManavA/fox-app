@@ -13,7 +13,7 @@ import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import { APP_DIR, T3_HOME } from "../e2e.config.ts";
 import { run, ScenarioError } from "./shell.ts";
-import { prepareHome, SCENARIO_MACHINE_ENV, start } from "./start-app.ts";
+import { prepareHome, scenarioMachineEnv, start } from "./start-app.ts";
 import { makeState, runPromise, test, WEB } from "./t3.ts";
 
 const HOST = "github.scenario.invalid";
@@ -130,7 +130,7 @@ function startFixtureServer(webOrigin: string) {
           webOrigin,
         ],
         env: {
-          ...SCENARIO_MACHINE_ENV,
+          ...scenarioMachineEnv(HOME),
           PATH: `${path.join(HOME, "bin")}:${searchPath}`,
           HOME,
           GH_HOST: HOST,

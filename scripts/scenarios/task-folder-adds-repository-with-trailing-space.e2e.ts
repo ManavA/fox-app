@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 
 import { APP_DIR, T3_HOME } from "../e2e.config.ts";
 import { run } from "./shell.ts";
+import { scenarioMachineEnv } from "./start-app.ts";
 import { runPromise, test, WEB } from "./t3.ts";
 
 const decodeLaunched = Schema.decodeUnknownEffect(
@@ -55,7 +56,14 @@ test(
           "--base-dir",
           T3_HOME,
         ],
-        { cwd: APP_DIR, env: { PATH: process.env.PATH, HOME: process.env.HOME } },
+        {
+          cwd: APP_DIR,
+          env: {
+            PATH: process.env.PATH,
+            HOME: process.env.HOME,
+            FOXDB_HOME: scenarioMachineEnv(T3_HOME).FOXDB_HOME,
+          },
+        },
       ).pipe(Effect.flatMap(({ stdout }) => decodeLaunched(stdout))),
     );
     // Made only now, so the new worktree does not already hold it.

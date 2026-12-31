@@ -43,15 +43,19 @@ const REAL_PROVIDERS = [
   "antigravity",
 ];
 
-/** Captures must not depend on, or show, the machine that made them. */
 /** Where a scenario serves a fake Linear API; nothing listens there unless one does. */
 export const SCENARIO_LINEAR_PORT = 13_997;
 
-export const SCENARIO_MACHINE_ENV = {
+/**
+ * What the app on `home` gets, and its agents through it. Captures must not depend on, or show,
+ * the machine that made them, and sample projects must not enter the FoxDB store of the person.
+ */
+export const scenarioMachineEnv = (home: string) => ({
   T3CODE_ENVIRONMENT_LABEL: "Scenario",
   T3CODE_ENVIRONMENT_MACHINE_KIND: "laptop",
   T3CODE_LINEAR_API_URL: `http://127.0.0.1:${SCENARIO_LINEAR_PORT}/graphql`,
-};
+  FOXDB_HOME: `${home}/foxdb`,
+});
 
 const encodeSettings = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -180,7 +184,7 @@ const startApp = Effect.fn("startApp")(function* (input: {
       (yield* HostProcess.Platform) === "win32" ? ";" : ":",
     ),
     T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD: "0",
-    ...SCENARIO_MACHINE_ENV,
+    ...scenarioMachineEnv(input.home),
   };
   const devRunner = (mode: string, args: ReadonlyArray<string>) => [
     "scripts/dev-runner.ts",
