@@ -25,6 +25,7 @@ final class AnswerRow: ActionButton {
   static let textX = SidebarAction.labelX
   private let icon = NSImageView()
   private let words, detail, badge: NSTextField
+  private(set) var sign: NSTextField?
   private let style: Style
 
   init(_ choice: Question.Choice, badge key: String, _ style: Style, action: @escaping () -> Void) {
@@ -48,6 +49,14 @@ final class AnswerRow: ActionButton {
     }
     icon.contentTintColor = style.muted
     addSubview(icon)
+    if style.terminal {
+      let sign = style.label("", -1, style.muted)
+      sign.lineBreakMode = .byClipping
+      sign.setAccessibilityElement(false)
+      addSubview(sign)
+      self.sign = sign
+      icon.isHidden = true
+    }
     badge.alignment = .center
     badge.paint(style.raised, style.corner(4))
     badge.isHidden = key.isEmpty
@@ -60,7 +69,10 @@ final class AnswerRow: ActionButton {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func mark(_ symbol: String, chosen: Bool) {
+  func mark(multiple: Bool, chosen: Bool) {
+    let symbol = multiple ? (chosen ? "checkmark.square" : "square") : (chosen ? "largecircle.fill.circle" : "circle")
+    sign?.stringValue = multiple ? (chosen ? "[x]" : "[ ]") : (chosen ? "(x)" : "( )")
+    sign?.textColor = chosen ? style.accent : style.muted
     icon.image = style.symbol(symbol, size: Measures.standardSymbol)
     icon.contentTintColor = chosen ? style.accent : style.muted
     setAccessibilitySelected(chosen)
@@ -89,6 +101,10 @@ final class AnswerRow: ActionButton {
     put(detail, Self.textX, y + first, width, second)
     let line = min(first, 18)
     put(icon, SidebarAction.iconX, y + floor((line - Measures.standardSymbol) / 2), Measures.standardSymbol, Measures.standardSymbol)
+    if let sign {
+      let width = ceil(sign.attributedStringValue.size().width) + 5
+      put(sign, max(0, Self.textX - width - 5), y, width, line)
+    }
     put(badge, bounds.width - 40, y + floor((line - 17) / 2), 32, 17)
   }
 
@@ -135,6 +151,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   private let header, body, approvalCommand, warning: NSTextField
   private let approvalBack = OverlayScroll()
   private let approvalText = Surface()
+  /// The terminal style marks who waits with a line at the left.
+  private let line = Surface()
   private let folder: NSTextField
   let reasonLabel: NSTextField
   private let disclosure, dismiss, place, planTitle: ActionButton
@@ -248,6 +266,9 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     approvalBack.drawsBackground = false
     approvalBack.hasVerticalScroller = true
     approvalText.addSubview(approvalCommand)
+    line.paint(style.amber)
+    line.isHidden = !style.terminal
+    addSubview(line)
     addSubview(approvalBack)
     addSubview(folder)
     addSubview(reasonLabel)
@@ -544,7 +565,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     } else {
       header.stringValue = NativeStrings.text("Plan")
       body.font = style.font()
-      body.stringValue = message.planMarkdown
+      body.stringValue = message.planMarkdown.replacing(/(?m)^#+\s+/, with: "")
       body.maximumNumberOfLines = Int(120 / max(1, ceil(style.font().ascender - style.font().descender)))
       body.cell?.truncatesLastVisibleLine = true
       let steps = message.planStepCount
@@ -564,6 +585,11 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
 
   private func shellText(_ command: String) -> NSAttributedString {
     let text = NSMutableAttributedString(attributedString: style.highlight(command, language: "shell", inlineShell: true))
+    if style.terminal, text.length > 0 {
+      var look = text.attributes(at: 0, effectiveRange: nil)
+      look[.foregroundColor] = style.accent
+      text.insert(NSAttributedString(string: "$ ", attributes: look), at: 0)
+    }
     let all = NSRange(location: 0, length: text.length)
     text.enumerateAttribute(.foregroundColor, in: all) { color, range, _ in
       if let color = color as? NSColor {
@@ -577,8 +603,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     guard let question else { return }
     for (button, choice) in zip(choices, question.choices) {
       let checked = selected[question.id]?.contains(choice.value) == true
-      button.mark(question.multiple ? (checked ? "checkmark.square" : "square") : (checked ? "largecircle.fill.circle" : "circle"),
-        chosen: checked)
+      button.mark(multiple: question.multiple, chosen: checked)
     }
   }
 
@@ -630,6 +655,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   override func layout() {
     super.layout()
     let w = bounds.width
+    put(line, 0, 0, 3, bounds.height)
     var edge = w - 11
     for button in [dismiss, disclosure] where !button.isHidden {
       put(button, edge - 25, 6, 25, 25)
@@ -675,22 +701,22 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       optionDocument.put(row, 12, y, w - 24, height)
       y += height
     }
-    let line = bounds.height - 36
+    let foot = bounds.height - 36
     if hasFooter {
       let width = min(w - 60, ceil(next.attributedTitle.size().width) + 28)
-      if !next.isHidden { put(next, w - 12 - width, line, width, 28) }
-      if !previous.isHidden { put(previous, w - (next.isHidden ? 42 : width + 47), line, 30, 28) }
-      put(open, 12, line, open.intrinsicContentSize.width, 28)
+      if !next.isHidden { put(next, w - 12 - width, foot, width, 28) }
+      if !previous.isHidden { put(previous, w - (next.isHidden ? 42 : width + 47), foot, 30, 28) }
+      put(open, 12, foot, open.intrinsicContentSize.width, 28)
     }
     var right = w - 12
     for button in [more, approve, decline] where !button.isHidden {
       let width = button === more ? 28 : max(76, button.intrinsicContentSize.width)
-      put(button, right - width, line, width, 28)
+      put(button, right - width, foot, width, 28)
       right -= width + 8
     }
     put(reasonLabel, 20, bounds.height - 30, max(0, right - 28), 17)
     let width = max(76, implement.intrinsicContentSize.width)
-    put(implement, w - width - 12, line, width, 28)
+    put(implement, w - width - 12, foot, width, 28)
   }
 }
 
