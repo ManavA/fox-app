@@ -1,8 +1,15 @@
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { Goal } from "@t3tools/contracts/goal";
 import { expect, it } from "vite-plus/test";
 
-import { awayGoals, goalClockStart, goalMessageText, goalState } from "./goals.ts";
+import {
+  awayGoals,
+  goalClockStart,
+  goalMessageText,
+  goalNeedsPerson,
+  goalState,
+  proofWithGoalChecks,
+} from "./goals.ts";
 
 const goal = (fields: Partial<Goal> = {}): Goal => ({
   goalId: "goal",
@@ -70,4 +77,46 @@ it("lists goals that ended while the person was away, and every open one", () =>
     window,
   );
   expect([...shown.keys()]).toEqual(["open", "ended"]);
+});
+
+it("asks for the person when Fox gave up, until they act", () => {
+  const ended = Date.parse("2026-12-30T11:00:00.000Z");
+  const stopped = goal({
+    status: "stopped",
+    stopReason: "no-progress",
+    endedAt: "2026-12-30T11:00:00.000Z",
+  });
+  expect(goalNeedsPerson(stopped, ended - 1)).toBe(true);
+  expect(goalNeedsPerson(stopped, ended + 1)).toBe(false);
+  expect(goalNeedsPerson({ ...stopped, stopReason: "person" }, ended - 1)).toBe(false);
+  expect(goalNeedsPerson({ ...stopped, status: "reached", stopReason: null }, ended - 1)).toBe(
+    false,
+  );
+});
+
+it("takes the result of Fox's own checks for the turn they ran after", () => {
+  const proof = {
+    result: "incomplete" as const,
+    checks: [],
+    totals: { files: 1, additions: 1, deletions: 0 },
+    files: [],
+    visual: false,
+    assistantMessageId: null,
+  };
+  const turn = {
+    turn: 1,
+    at: "2026-12-30T10:00:00.000Z",
+    agent: "codex sol",
+    passed: 1,
+    checks: 1,
+    missing: [],
+    runId: RunId.make("run-1"),
+    results: [{ name: "npm test", passed: true, exitCode: 0 }],
+    next: "reached" as const,
+  };
+  expect(proofWithGoalChecks(proof, RunId.make("run-1"), [turn])).toMatchObject({
+    result: "passed",
+    checks: [{ command: "npm test", exitCode: 0 }],
+  });
+  expect(proofWithGoalChecks(proof, RunId.make("run-2"), [turn])).toBe(proof);
 });

@@ -5,7 +5,7 @@ import {
   type GoalProposal,
 } from "@t3tools/contracts/goal";
 import { goalCheckName } from "@t3tools/client-runtime/state/goals";
-import { T, useGT } from "gt-react";
+import { T, useGT, useLocale } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { Button } from "../ui/button";
@@ -35,8 +35,10 @@ const isComplete = (check: GoalCheck) =>
     : /^https?:\/\/\S+$/iu.test(check.url.trim()) && check.text.trim() !== "";
 
 /** The text of a limit. Empty means no limit; anything else has to be a whole number above zero. */
-const readLimit = (value: string) =>
-  value.trim() === "" ? undefined : /^[1-9]\d*$/u.test(value.trim()) ? Number(value) : null;
+const readLimit = (value: string, separator: string) => {
+  const digits = value.replaceAll(separator, "").trim();
+  return digits === "" ? undefined : /^[1-9]\d*$/u.test(digits) ? Number(digits) : null;
+};
 
 export function GoalPanel({
   text,
@@ -64,6 +66,11 @@ export function GoalPanel({
   readonly onSubmit: (settings: GoalSettings) => void;
 }) {
   const gt = useGT();
+  const locale = useLocale();
+  const separator =
+    new Intl.NumberFormat(locale).formatToParts(1_234_567).find(({ type }) => type === "group")
+      ?.value ?? ",";
+  const grouped = (value: number | null | undefined) => value?.toLocaleString(locale) ?? "";
   const id = useId();
   const [edited, setRows] = useState<ReadonlyArray<CheckRow> | null>(
     () => initial?.checks.map((check, index) => ({ id: index, check, on: true })) ?? null,
@@ -73,15 +80,15 @@ export function GoalPanel({
     proposal.checks?.map(({ check, kind }, index) => ({ id: index, check, on: kind !== "lint" })) ??
     [];
   const limits = initial?.limits ?? DEFAULT_GOAL_LIMITS;
-  const [minutes, setMinutes] = useState(() => String(limits.minutes ?? ""));
-  const [turns, setTurns] = useState(() => String(limits.turns ?? ""));
-  const [tokens, setTokens] = useState(() => String(limits.tokens ?? ""));
+  const [minutes, setMinutes] = useState(() => grouped(limits.minutes));
+  const [turns, setTurns] = useState(() => grouped(limits.turns));
+  const [tokens, setTokens] = useState(() => grouped(limits.tokens));
   const [otherAgent, setOtherAgent] = useState(initial?.otherAgent ?? false);
   const looking = initial === undefined && proposal.checks === null && proposal.error === null;
   const read = {
-    minutes: readLimit(minutes),
-    turns: readLimit(turns),
-    tokens: readLimit(tokens),
+    minutes: readLimit(minutes, separator),
+    turns: readLimit(turns, separator),
+    tokens: readLimit(tokens, separator),
   };
   const chosen = rows.filter(({ on }) => on);
   const canSubmit =
@@ -191,22 +198,32 @@ export function GoalPanel({
                   </p>
                 ) : null}
                 {rows.map(({ id: rowId, check, on }, index) => (
-                  <div key={rowId} className="flex items-center gap-2">
+                  <div key={rowId} className="flex items-start gap-2">
                     <Checkbox
+                      className="mt-2"
                       aria-label={gt`Use check ${{ number: index + 1 }}`}
                       checked={on}
                       onCheckedChange={(checked) => change(rowId, { on: checked })}
                     />
                     {check.type === "command" ? (
-                      <Input
+                      <Textarea
+                        rows={1}
                         aria-label={gt`Command of check ${{ number: index + 1 }}`}
                         className="min-w-0 flex-1"
                         dir="ltr"
                         spellCheck={false}
                         autoCapitalize="off"
                         value={check.command}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") event.preventDefault();
+                        }}
                         onChange={(event) =>
-                          change(rowId, { check: { ...check, command: event.currentTarget.value } })
+                          change(rowId, {
+                            check: {
+                              ...check,
+                              command: event.currentTarget.value.replace(/\s*\n\s*/gu, " "),
+                            },
+                          })
                         }
                       />
                     ) : (
@@ -278,7 +295,7 @@ export function GoalPanel({
                 <legend className="mb-2 text-sm font-medium">
                   <T context="limits for time, turns and tokens">Limits</T>
                 </legend>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-[2fr_2fr_3fr] gap-2">
                   {limitFields.map(([label, value, set, limit]) => (
                     <label key={label} className="space-y-1 text-xs text-muted-foreground">
                       {label}
@@ -289,6 +306,9 @@ export function GoalPanel({
                         aria-invalid={limit === null || undefined}
                         value={value}
                         onChange={(event) => set(event.currentTarget.value)}
+                        onBlur={() => {
+                          if (limit) set(grouped(limit));
+                        }}
                       />
                     </label>
                   ))}

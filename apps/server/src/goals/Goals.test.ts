@@ -463,7 +463,14 @@ it.live("a fix that breaks another check, or edits the test, is not hidden", () 
           limits: { turns: 2 },
         });
         const { goal, turns } = yield* over;
-        expect(turns[0]).toMatchObject({ passed: 1, missing: ["grep -qx b b.txt fails"] });
+        expect(turns[0]).toMatchObject({
+          passed: 1,
+          missing: ["grep -qx b b.txt fails"],
+          results: [
+            { name: "sh check.test.sh", passed: true, exitCode: 0 },
+            { name: "grep -qx b b.txt", passed: false, exitCode: 1 },
+          ],
+        });
         expect(goal).toMatchObject({
           status: "stopped",
           stopReason: "turns",

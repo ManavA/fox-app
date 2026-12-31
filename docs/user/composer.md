@@ -194,7 +194,7 @@ A goal keeps an agent working until checks pass. Fox runs the checks, so the age
 3. Set the limits for minutes, turns and tokens. An empty limit is no limit. Tokens count only when the provider reports them.
 4. Select **Start**.
 
-After each turn Fox runs every check in the chat's checkout. When one fails, the agent gets its output and goes on. When all pass, another agent looks at the change once without editing it. If no other agent or model is ready, the same model looks in a new chat and the result says **Same model**.
+After each turn Fox runs every check in the chat's checkout. When one fails, the agent gets its output and goes on. When all pass, another agent looks at the change once without editing it. If no other agent or model is ready, the same model looks in a new chat and the result says **same model**.
 
 - **The line above the message field** shows the goal, how it stands, the checks that passed and the time. Select it for outputs, exit codes, limits and turns.
 - **Pause** also stops the running turn. **Edit** changes the goal, checks and limits. The agent cannot change them.

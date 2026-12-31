@@ -1,4 +1,6 @@
-import { type Goal, type GoalCheck, isGoalOver } from "@t3tools/contracts/goal";
+import { type Goal, type GoalCheck, type GoalTurn, isGoalOver } from "@t3tools/contracts/goal";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { TurnProof } from "./turnProof.ts";
 
 export const goalCheckName = (check: GoalCheck) =>
   check.type === "command" ? check.command : `${check.url}: ${check.text}`;
@@ -36,6 +38,35 @@ export function goalState(goal: Goal): GoalState {
     return goal.status;
   if (goal.needsYou) return "needs-you";
   return goal.held ? "held" : goal.status;
+}
+
+/** Fox gave up on it, and the person has neither ended it nor sent another message since. */
+export const goalNeedsPerson = (goal: Goal, latestRunRequestedAt: number | null) =>
+  goal.status === "stopped" &&
+  goal.stopReason !== "person" &&
+  goal.stopReason !== "chat-closed" &&
+  goal.rechecking !== true &&
+  (latestRunRequestedAt === null || latestRunRequestedAt <= Date.parse(goal.endedAt ?? ""));
+
+/** What Fox itself found after a turn says more than the commands the agent ran in it. */
+export function proofWithGoalChecks(
+  proof: TurnProof,
+  runId: RunId,
+  turns: ReadonlyArray<GoalTurn>,
+): TurnProof {
+  const results = turns.findLast((turn) => turn.runId === runId)?.results ?? [];
+  if (results.length === 0) return proof;
+  return {
+    ...proof,
+    result: results.every(({ passed }) => passed) ? "passed" : "failed",
+    checks: results.map(({ name, passed, exitCode }) => ({
+      id: name,
+      kind: null,
+      result: passed ? "passed" : "failed",
+      command: name,
+      exitCode,
+    })),
+  };
 }
 
 export const goalPassed = (goal: Goal) =>

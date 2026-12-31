@@ -1,3 +1,5 @@
+import { goalNeedsPerson } from "@t3tools/client-runtime/state/goals";
+import { allGoalsAtom } from "../components/goal/threadGoals";
 import { closingTerminalsAtom } from "../components/terminal/closingTerminals";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -198,7 +200,14 @@ function readChatItem(
     lastVisitedAt,
   });
   const computer = askedOnComputer(status, thread);
-  const reason = computer === undefined ? chatAttentionReason(status) : "permission";
+  const asked = computer === undefined ? chatAttentionReason(status) : "permission";
+  const goal = get(allGoalsAtom).get(key);
+  const reason =
+    (asked === null || asked === "failed") &&
+    goal !== undefined &&
+    goalNeedsPerson(goal, raw.latestRunRequestedAt?.epochMilliseconds ?? null)
+      ? "goal"
+      : asked;
   if (reason === null) return undefined;
   if (
     reason === "failed" &&

@@ -10,6 +10,7 @@ import { useReadyChecks } from "../fox/runReadyChecks";
 import { foxTarget, type FoxWorkspace } from "../fox/foxWorkspace";
 import { useProofCapture, useProofScreenshot } from "./ProofCapture";
 import { Button } from "../ui/button";
+import { proofWithGoalChecks } from "@t3tools/client-runtime/state/goals";
 import { useThreadGoals } from "../goal/threadGoals";
 import { ProofRow } from "./ProofRow";
 
@@ -71,7 +72,7 @@ export function ThreadProofRow({
   });
   return (
     <ProofRow
-      proof={proof}
+      proof={proofWithGoalChecks(proof, runId, goals.data?.turns ?? [])}
       changedSince={changedSince}
       callers={query.data?.callers}
       preview={

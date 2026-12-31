@@ -1,3 +1,4 @@
+import { WORKSPACE_PREPARATION_INPUT } from "@t3tools/client-runtime/state/turn-item-presentation";
 import {
   commandDisplayText,
   compoundCommandPreview,
@@ -67,6 +68,7 @@ export function useAgentActivity(threadRef: ScopedThreadRef | null, since: numbe
 type Activity = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output">;
 export function agentActivityText(line: Activity, m: ReturnType<typeof useMessages>): string {
   if (line.kind === "command") {
+    if (line.text === WORKSPACE_PREPARATION_INPUT) return m(msg("Preparing the workspace"));
     return `$ ${commandDisplayText(line.text)}${line.output ? ` · ${line.output}` : ""}`;
   }
   if (line.kind === "tool") {
@@ -90,6 +92,7 @@ export function agentActivityText(line: Activity, m: ReturnType<typeof useMessag
 export function shortAgentActivityText(line: Activity, m: ReturnType<typeof useMessages>): string {
   if (line.kind === "thinking") return m(msg("Thinking"));
   if (line.kind === "output") return m(msg("Running command"));
+  if (line.text === WORKSPACE_PREPARATION_INPUT) return m(msg("Preparing the workspace"));
   const compound = line.kind === "command" ? compoundCommandPreview(line.text) : null;
   if (compound !== null) return compound;
   const text = line.kind === "command" ? commandDisplayText(line.text) : agentActivityText(line, m);

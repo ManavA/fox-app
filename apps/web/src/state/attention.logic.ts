@@ -5,7 +5,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import { type TerminalSummary } from "@t3tools/contracts/terminal";
 import { msg, type M } from "gt-react";
 
-export type AttentionReason = "permission" | "question" | "auth" | "failed";
+export type AttentionReason = "permission" | "question" | "auth" | "goal" | "failed";
 
 export function chatAttentionReason(status: ThreadListStatus): AttentionReason | null {
   switch (status) {
@@ -89,6 +89,8 @@ export function attentionReasonLabel(
       return m(msg`${{ name }} has a question`);
     case "auth":
       return m(msg`${{ name }} needs you to sign in`);
+    case "goal":
+      return m(msg("Goal not reached"));
     case "failed":
       return m(msg`${{ name }} failed`);
   }

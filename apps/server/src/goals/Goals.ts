@@ -732,6 +732,12 @@ const make = Effect.gen(function* () {
         passed: results.length - failed.length,
         checks: results.length,
         missing,
+        runId: run.id,
+        results: results.map(({ check, status, exitCode }) => ({
+          name: checkName(check),
+          passed: status === "passed",
+          exitCode,
+        })),
         next,
       });
     });

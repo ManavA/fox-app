@@ -22,6 +22,7 @@ export function useProofLabels() {
     checks: results,
   };
   return {
+    check: (result: "passed" | "failed") => (result === "passed" ? gt`Passed` : gt`Failed`),
     result: (proof: TurnProof) => {
       if (proof.result !== "passed" && proof.result !== "failed") return results[proof.result];
       const verified = proof.checks.filter(
@@ -85,11 +86,15 @@ export function ProofRow({
                 <li key={check.id} className="wrap-anywhere">
                   {check.result === "passed" || check.result === "failed" ? (
                     <>
-                      <span>{gt`Exit code ${{ code: check.exitCode }}`}</span>{" "}
+                      <span>
+                        {check.exitCode === null
+                          ? labels.check(check.result)
+                          : gt`Exit code ${{ code: check.exitCode }}`}
+                      </span>{" "}
                       <code dir="auto">{check.command}</code>
                     </>
                   ) : (
-                    <code dir="auto">{gt`${{ command: check.command }}: exit ${{ code: check.exitCode }}`}</code>
+                    <code dir="auto">{gt`${{ command: check.command }}: exit ${{ code: check.exitCode ?? "" }}`}</code>
                   )}
                 </li>
               ))}

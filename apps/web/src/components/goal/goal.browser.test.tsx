@@ -114,6 +114,7 @@ function Panel({ onSubmit }: { readonly onSubmit: Parameters<typeof GoalPanel>[0
 it("starts with the checks and limits the person chose", async () => {
   const onSubmit = vi.fn();
   await using screen = await render(<Panel onSubmit={onSubmit} />);
+  await expect.element(screen.getByRole("textbox", { name: "Tokens" })).toHaveValue("5,000,000");
   await screen.getByRole("textbox", { name: "Command of check 1" }).fill("npm test -- list");
   await screen.getByRole("textbox", { name: "Turns" }).fill("");
   await screen.getByRole("textbox", { name: "Minutes" }).fill("0");

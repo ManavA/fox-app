@@ -368,7 +368,10 @@ export function startThreadNotifications(
       : clash
         ? m(msg`${{ name: thread.title }}: Code clash`)
         : kind === "completion"
-          ? m(msg`${{ name: thread.title }} completed`)
+          ? registry.get(allGoalsAtom).get(threadKey({ environmentId, threadId: thread.id }))
+              ?.status === "stopped"
+            ? m(msg`${{ name: thread.title }}: Goal not reached`)
+            : m(msg`${{ name: thread.title }} completed`)
           : reason !== null
             ? attentionReasonLabel(reason, thread.title, m, askedOn)
             : m(msg`${{ name: thread.title }} needs input`);

@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProjectId, RunId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 const Count = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
 
@@ -127,6 +127,17 @@ export const GoalTurn = Schema.Struct({
   passed: Schema.Int,
   checks: Schema.Int,
   missing: Schema.Array(Schema.String),
+  /** The turn that was checked, and how each check ended on the files it left. */
+  runId: Schema.optionalKey(RunId),
+  results: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        passed: Schema.Boolean,
+        exitCode: Schema.NullOr(Schema.Int),
+      }),
+    ),
+  ),
   next: Schema.Literals(["continue", "other-approach", "other-agent", "reached", "stopped"]),
 });
 export type GoalTurn = typeof GoalTurn.Type;

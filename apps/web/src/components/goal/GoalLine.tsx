@@ -21,6 +21,7 @@ import { useId, useState } from "react";
 import { tickLiveDuration } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
 import { Button, InlineButton } from "../ui/button";
+import { GoalAgent } from "./GoalAgent";
 import { useGoalLabels } from "./goalLabels";
 
 type Action = Exclude<GoalAction["action"]["type"], "edit">;
@@ -221,12 +222,15 @@ export function GoalLine({
                 <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
                   {goal.review.text}
                 </p>
-                <p className="flex flex-wrap items-baseline gap-2">
-                  <span>{goal.review.agent}</span>
+                <p className="flex flex-wrap items-center gap-2">
+                  <GoalAgent environmentId={environmentId} name={goal.review.agent ?? ""} />
                   {goal.review.sameModel === true ? (
-                    <span>
-                      <T>Same model</T>
-                    </span>
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>
+                        <T>same model</T>
+                      </span>
+                    </>
                   ) : null}
                   {goal.review.threadId === null ? null : (
                     <InlineButton onClick={() => onOpenThread(goal.review!.threadId!)}>
@@ -262,7 +266,7 @@ export function GoalLine({
                       <span>{gt`${{ passed: turn.passed }} of ${{ checks: turn.checks }} checks`}</span>
                     )}
                     <span>{labels.next[turn.next]}</span>
-                    <span>{turn.agent}</span>
+                    <GoalAgent environmentId={environmentId} name={turn.agent} />
                   </li>
                 ))}
               </ol>
