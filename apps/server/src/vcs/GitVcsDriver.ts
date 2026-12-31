@@ -3813,7 +3813,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       const unchanged = yield* captureIndexes.unchanged({
         location: captureIndexes.locate({
           gitCommonDir,
-          checkpointRef: input.toCheckpointRef,
+          checkpointRef: from,
           cwd: input.cwd,
         }),
         fingerprint: Effect.gen(function* () {
