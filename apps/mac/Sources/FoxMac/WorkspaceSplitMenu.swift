@@ -742,7 +742,9 @@ extension Workspace {
 
   /// The panes for the search panel. One that is open gets the keys.
   func paneCommands(_ group: String) -> [Command] {
-    workspaceSplitSurfaces.filter(canPresentWorkspaceSurface).map { surface in
+    let offered = workspaceSplitSurfaces
+    let ofDraft = draftSurfaces.filter { !offered.contains($0) }
+    return (offered + ofDraft).filter(canPresentWorkspaceSurface).map { surface in
       Command(group, surface.title, icon: surface.symbol, searchTerms: "open show pane panel split beside"
         + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : "")) { [weak self] in
         guard let self else { return }
@@ -753,9 +755,17 @@ extension Workspace {
           default: pane.dockSurface == surface
           }
         }
-        if isWorkspaceSplitOpen(surface), let open { focus(open) } else { toggleWorkspaceSplit(surface) }
+        if isWorkspaceSplitOpen(surface), let open { focus(open) }
+        else if ofDraft.contains(surface) { openWorkspaceSurface(surface) }
+        else { toggleWorkspaceSplit(surface) }
       }
     }
+  }
+
+  private var draftSurfaces: [WorkspaceSplitSurface] {
+    guard tabs.active != nil, draftWithProject != nil, allowsWorkspaceOperation("filesystem:read"),
+      hereServer is any ProjectReader else { return [] }
+    return hereServer is any ProjectFilesReader ? [.changes, .files, .ready] : [.changes, .ready]
   }
 
   func openWorkspaceSurface(_ surface: WorkspaceSplitSurface) {

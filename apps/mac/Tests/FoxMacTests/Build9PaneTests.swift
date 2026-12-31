@@ -429,3 +429,48 @@ private final class ShownWindow: NSWindow {
 @Test func aSavedDatabasePaneStillOpens() throws {
   #expect(try JSONDecoder().decode([WorkspaceSplitSurface].self, from: Data(#"["Ready check"]"#.utf8)) == [.ready])
 }
+
+@Test @MainActor func aNewChatWithAProjectOffersThePanesOfTheProject() throws {
+  for surface in [WorkspaceSplitSurface.ready, .changes, .files] {
+    let w = stage()
+    w.connected = true
+    w.newChat("trail")
+    w.layoutSubtreeIfNeeded()
+    let draft = try #require(w.draftWithProject?.id)
+    let entries = w.commandPaletteActions().filter { $0.group == "Actions" && $0.title == surface.title }
+    #expect(entries.count == 1)
+    try #require(entries.first).run()
+    w.layoutSubtreeIfNeeded()
+    #expect(w.leaves == [.chat(draft), .dock(surface, draft)])
+    #expect(w.inspector?.chat == draft)
+  }
+  let w = stage()
+  w.connected = true
+  w.newChat()
+  w.focused?.draft.newChat?.projectID = nil
+  #expect(w.draftWithProject == nil)
+  #expect(!w.commandPaletteActions().contains { $0.title == WorkspaceSplitSurface.ready.title })
+}
+
+@Test(.enabled(if: ComputerServer.node != nil), .timeLimit(.minutes(1))) func aNewChatReadsTheFolderOfItsProject() async throws {
+  let fake = try await ComputerServer("home", "Home")
+  defer { fake.stop() }
+  let server = try fake.client()
+  let list = Task { for try await _ in server.shell() {} }
+  defer { list.cancel() }
+  for _ in 0..<200 where await server.directory("chat-1") == nil { try await Task.sleep(for: .milliseconds(25)) }
+  server.draftFolders.withLock { $0 = ["draft": "/sample/trail-map-copy", "chat-1": "/sample/other"] }
+  #expect(await server.directory("draft") == "/sample/trail-map-copy")
+  #expect(await server.directory("chat-1") == "/sample/trail-map")
+  let asks = Task {
+    _ = try? await server.readiness("trail", "draft")
+    _ = try? await server.readiness("trail", "chat-1")
+  }
+  defer { asks.cancel() }
+  var sent = [[String: Any]]()
+  for _ in 0..<200 where sent.count < 2 {
+    try await Task.sleep(for: .milliseconds(25))
+    sent = try await fake.requests("fox.ready")
+  }
+  #expect(sent.map { $0["threadId"] as? String } == [nil, "chat-1"])
+}
