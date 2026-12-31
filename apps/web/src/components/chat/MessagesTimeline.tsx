@@ -30,6 +30,7 @@ import { AudioPreviewUnmountContext } from "../files/AudioPreview";
 import { ThreadFindTimelineContext } from "./ThreadFindProvider";
 import { MarkdownFindContext } from "./markdownFindContext";
 import { ChatCanvasTimelineContext } from "./ChatCanvasContext";
+import { useScrollToStep, useStepEntryId, useStepShown } from "./steps/useStepReveal";
 import { WorkLogBlock, WorkLogRow } from "./WorkLog";
 import { TimelinePendingApprovalRow } from "./TimelinePendingApprovalRow";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
@@ -443,12 +444,13 @@ export function MessagesTimeline(props: MessagesTimelineProps) {
   );
   const find = useContext(ThreadFindTimelineContext);
   const findOpen = find?.findOpen ?? props.findOpen;
+  const stepShown = useStepShown(props.routeThreadKey);
   return (
     <McpServerIconsProvider environmentId={props.activeThreadEnvironmentId}>
       <ConversationTimeline
         {...props}
         {...find}
-        liveFollowEnabled={!findOpen && props.liveFollowEnabled}
+        liveFollowEnabled={!findOpen && !stepShown && props.liveFollowEnabled}
       />
     </McpServerIconsProvider>
   );
@@ -672,6 +674,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const visibleMinimapStrips = useRef(new Set<HTMLSpanElement>());
   const normalizedFindQuery = findQuery.trim();
   const findActive = findExpanded;
+  const stepEntryId = useStepEntryId(routeThreadKey, timelineEntries);
 
   const preserveDisclosurePosition = useStableCallback(
     (anchorKey: string, pauseLiveFollow = false) => {
@@ -751,26 +754,30 @@ const ConversationTimeline = memo(function ConversationTimeline({
     (settings) => settings.screenReaderAnnouncements,
   );
   const toolCallVisibility =
-    findActive && preferredToolCallVisibility === "zen" ? "hideAll" : preferredToolCallVisibility;
+    (findActive || stepEntryId !== undefined) && preferredToolCallVisibility === "zen"
+      ? "hideAll"
+      : preferredToolCallVisibility;
   const revealedMessageId = citationRequest?.citation.messageId ?? null;
   // Imported turns and post-steer work fold under synthetic keys, not the entries' run ids.
-  const findFoldRunIds = findActive
-    ? timelineTurnFoldRunIdsByEntryId(
-        {
-          timelineEntries,
-          latestRun,
-          runningRunId,
-          isWorking,
-          runlessWorkActive,
-          toolCallVisibility,
-          foldBackgroundUpdates,
-          revealedMessageId,
-        },
-        m,
-      )
-    : null;
+  const revealedEntryId = stepEntryId ?? (findActive ? activeFindMatch?.entryId : undefined);
+  const findFoldRunIds =
+    findActive || stepEntryId !== undefined
+      ? timelineTurnFoldRunIdsByEntryId(
+          {
+            timelineEntries,
+            latestRun,
+            runningRunId,
+            isWorking,
+            runlessWorkActive,
+            toolCallVisibility,
+            foldBackgroundUpdates,
+            revealedMessageId,
+          },
+          m,
+        )
+      : null;
   const activeFindRunId =
-    findActive && activeFindMatch ? findFoldRunIds?.get(activeFindMatch.entryId) : undefined;
+    revealedEntryId === undefined ? undefined : findFoldRunIds?.get(revealedEntryId);
   const [expandedFindRunId, setExpandedFindRunId] = useState<RunId | undefined>();
   if (expandedFindRunId !== activeFindRunId) {
     setExpandedFindRunId(activeFindRunId);
@@ -839,8 +846,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
     ? expandRunFold(paintedRunFolds, activeFindRunId)
     : paintedRunFolds;
 
-  const activeFindAttemptId = activeFindMatch
-    ? timelineEntries.find((entry) => entry.id === activeFindMatch.entryId)?.attempt?.id
+  const activeFindAttemptId = revealedEntryId
+    ? timelineEntries.find((entry) => entry.id === revealedEntryId)?.attempt?.id
     : undefined;
   const isVisiblePendingApproval = (approval: PendingApproval) =>
     !heldApprovalRequestIds?.has(approval.requestId);
@@ -884,7 +891,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         : collapsedRunIds,
     foldBackgroundUpdates,
     revealedMessageId,
-    revealedWorkEntryId: findActive ? activeFindMatch?.entryId : undefined,
+    revealedWorkEntryId: revealedEntryId,
   });
   const rows = useStableRows(rawRows, listIdentityKey);
   const { data: swarm } = useEnvironmentQuery(
@@ -930,6 +937,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   }
   const insetSettling = insetShrink.rows === rows;
+  useScrollToStep(rows, stepEntryId, listRef);
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
@@ -2076,7 +2084,12 @@ const ConversationTimeline = memo(function ConversationTimeline({
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
       <div
-        className="messages-timeline-row-frame"
+        className={cn(
+          "messages-timeline-row-frame",
+          item.id === stepEntryId &&
+            "relative after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:bg-primary/15",
+        )}
+        data-step-shown={item.id === stepEntryId ? "" : undefined}
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}

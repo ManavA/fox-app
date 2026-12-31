@@ -77,6 +77,8 @@ import { useComposerResume } from "./chat/useComposerResume";
 import { ThreadFind, ThreadFindCanvas } from "./chat/ThreadFindProvider";
 import { LiveChatActivity, LiveChatActivitySummary } from "./chat/ThreadStatusLine";
 import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { StepBarHost } from "./chat/steps/StepBarHost";
+import { toggleSteps } from "./chat/steps/stepsStore";
 import { closeThreadFindIn, openThreadFind, useThreadFindOpen } from "./chat/threadFindStore";
 import { useUsageLimitRecoveryBannerItem } from "./chat/UsageLimitRecoveryBanner";
 import {
@@ -1857,6 +1859,7 @@ export default function ChatView(props: ChatViewProps) {
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
+  const supportsRunSteps = serverConfig?.environment.capabilities.runSteps === true;
   const supportsConversationRollback =
     canOperateThread &&
     conversationProviderStatus !== null &&
@@ -3692,6 +3695,10 @@ export default function ChatView(props: ChatViewProps) {
       "chat.cycleDetail": ({ event }) => {
         if (!event.repeat) cycleChatDetail();
       },
+      "chat.steps": ({ event }) => {
+        if (!supportsRunSteps || activeThreadRef === null) return false;
+        if (!event.repeat) toggleSteps(activeThreadRef, serverProjection?.runs ?? []);
+      },
       "chat.find": () => {
         if (!isServerThread || serverConfig?.threadFind !== true || activeThreadKey === null)
           return false;
@@ -5133,6 +5140,7 @@ export default function ChatView(props: ChatViewProps) {
                       providers={providerStatuses}
                       timestampFormat={timestampFormat}
                     />
+                    <StepBarHost threadRef={activeThreadRef} />
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}

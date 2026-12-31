@@ -129,6 +129,7 @@ import {
   SquarePenIcon,
   SquareTerminalIcon,
   ListTreeIcon,
+  SlidersHorizontalIcon,
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
@@ -255,6 +256,7 @@ import {
 } from "../lib/utils";
 import { readNextAgentNeedingYou } from "../state/agentList";
 import { openAskingWorker } from "../lib/askingWorker";
+import { openSteps } from "./chat/steps/stepsStore";
 import { buildThreadRouteParams } from "../threadRoutes";
 import {
   applyWslEnvironmentConfiguration,
@@ -984,6 +986,21 @@ function OpenCommandPaletteDialog(props: {
   const supportsThreadFind =
     environments.find((environment) => environment.environmentId === activeThread?.environmentId)
       ?.serverConfig?.threadFind === true;
+  const stepsRunId = activeThread?.latestRun?.runId ?? null;
+  const stepsThread =
+    activeThread &&
+    stepsRunId !== null &&
+    environments.find((environment) => environment.environmentId === activeThread.environmentId)
+      ?.serverConfig?.environment.capabilities.runSteps === true
+      ? {
+          toggle: () =>
+            openSteps(
+              scopeThreadRef(activeThread.environmentId, activeThread.id),
+              activeThread.id,
+              stepsRunId,
+            ),
+        }
+      : null;
   const currentProjectEnvironmentId =
     activeThread?.environmentId ?? activeDraftThread?.environmentId ?? null;
   const currentProjectId = activeThread?.projectId ?? activeDraftThread?.projectId ?? null;
@@ -1908,6 +1925,18 @@ function OpenCommandPaletteDialog(props: {
       run: async () => {
         openThreadFind(activeThreadKey);
       },
+    });
+  }
+
+  if (stepsThread !== null) {
+    actionItems.push({
+      kind: "action",
+      value: "chat-steps",
+      title: gt`Go through the steps`,
+      searchTerms: ["replay", "timeline", "rewind", "step", "bisect", "broke"],
+      icon: <SlidersHorizontalIcon className={ITEM_ICON_CLASS} />,
+      shortcutCommand: "chat.steps",
+      run: async () => stepsThread.toggle(),
     });
   }
 

@@ -42,6 +42,8 @@ Remap under **Copy Link or Chat** and **Copy Number** in **Settings → Keyboard
 
 ## Chat detail
 
+`chat.steps` opens and closes [the steps of the latest turn](./steps.md). The default is `mod+alt+s`, outside terminals.
+
 `chat.cycleDetail` steps through **Brief**, **Normal** and **Everything**, which set [how much of an agent's work a chat shows](./activity-log.md#choose-how-much-to-show). The default is `ctrl+o` on a Mac and `ctrl+alt+o` elsewhere, outside terminals.
 
 ## Terminal prefix
