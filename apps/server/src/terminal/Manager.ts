@@ -156,6 +156,7 @@ import {
   takeSignalChange,
   type ProgramSignals,
 } from "./ProgramSignals.ts";
+import { fitPromptsToAnyWidth, withoutIdlePrompt } from "./PromptRedraws.ts";
 import { withShellIntegration, writeShellIntegration } from "./ShellIntegration.ts";
 import {
   mergeProviderInstanceEnvironment,
@@ -1303,6 +1304,8 @@ function deriveSubprocessInspectResult(
     platform !== "win32" &&
     shell !== null &&
     shellName !== null &&
+    // The PTY library starts this program first, and it becomes the shell.
+    shellName !== "spawn-helper" &&
     shellName !== normalizeChildCommandName(shell, platform) &&
     !INTERACTIVE_SHELL_NAMES.has(shellName.replace(/^-/, ""));
   // Async prompt themes fork childless shell helpers that are not user commands;
@@ -1750,6 +1753,7 @@ const INHERITED_INPUT_RESET =
   "\u001b[?25;1035;1036h\u001b[<100u\u001b[=0;1u\u001b[>4m";
 
 function neutralizeInheritedHistory(history: string, maxLines: number, maxBytes: number): string {
+  history = withoutIdlePrompt(fitPromptsToAnyWidth(history), INHERITED_INPUT_RESET);
   // Scan exactly the cold replay window, reserving the entire longest reset so
   // neither the server nor the client can trim away the entry after we choose its exit.
   const resetBytes = history.includes("\u001b")
@@ -2018,10 +2022,11 @@ function snapshotHistory(
 ) {
   const held = String(session.pendingHistoryControlSequence);
   const oversized = held.startsWith(OVERSIZED_SEQUENCE);
-  const { history, prefixState } =
+  const { history: recorded, prefixState } =
     maxHistoryBytes === undefined
       ? { history: session.history.value(), prefixState: TERMINAL_SEQUENCE_GROUND }
       : session.history.tail(maxHistoryBytes);
+  const history = fitPromptsToAnyWidth(recorded);
   // A long CSI compacts into a faithful replay, so only strings and oversized prefixes are omitted.
   const base =
     !supportsSnapshotSequenceState ||

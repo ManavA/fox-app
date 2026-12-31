@@ -22,6 +22,7 @@ import { expect } from "vite-plus/test";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { makeWithOptions } from "./Manager.ts";
+import { terminalScreen } from "./terminalScreen.ts";
 
 const node = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer);
 const services = Layer.mergeAll(
@@ -228,6 +229,61 @@ it.layer(services, { excludeTestServices: true })("terminals after a restart", (
       yield* third.manager.interruptedCommand({ ...host.input, action: "run" });
       expect(third.shell.writes).toEqual(["\x1b[?1;2c", "l"]);
       yield* third.stop;
+    }),
+  );
+
+  it.effect("shows the older lines after the width changed, and one prompt", () =>
+    Effect.gen(function* () {
+      const clear = "\x1b[0m\x1b[27m\x1b[24m\x1b[J";
+      const name = "person@computer invoice-demo %";
+      const drawn = `\x1b]133;P;k=i;redraw=0\x07${name} \x1b]133;B\x07`;
+      const waiting = `\x1b]133;A;redraw=0\x07\r${clear}${drawn}\x1b[K\x1b[?2004h`;
+      const host = yield* makeHost;
+      const first = yield* host.start();
+      for (const line of ["one", "two", "three"]) {
+        yield* first.shell.emit(waiting);
+        yield* first.shell.emit(`echo ${line}\r\n${command(`echo ${line}`)}${line}\r\n`);
+      }
+      yield* first.shell.emit(waiting);
+      // At the narrow width the prompt had two rows, so each new drawing starts one row up.
+      for (let step = 0; step < 8; step += 1) {
+        yield* first.shell.emit(`\r\r\x1b[A${clear}${drawn}`);
+      }
+      const lines = ["one", "two", "three"].flatMap((line) => [`${name} echo ${line}`, line]);
+      const attached = yield* first.manager.open(host.input);
+      expect(yield* terminalScreen({ ...attached, cols: 80 }, undefined)).toBe(
+        [...lines, name].join("\n"),
+      );
+      yield* TestClock.adjust("10 seconds");
+      yield* first.stop;
+      for (let restart = 0; restart < 3; restart += 1) {
+        const next = yield* host.start();
+        yield* next.shell.emit(waiting);
+        const shown = yield* next.manager.open(host.input);
+        expect(yield* terminalScreen({ ...shown, cols: 80 }, undefined)).toBe(
+          [...lines, name].join("\n"),
+        );
+        yield* TestClock.adjust("10 seconds");
+        yield* next.stop;
+      }
+    }),
+  );
+
+  it.effect("does not take the start of the shell for a program", () =>
+    Effect.gen(function* () {
+      const host = yield* makeHost;
+      const { manager, shell, stop } = yield* host.start();
+      host.setProcessTable([{ pid: shell.pid, ppid: 1, name: "spawn-helper" }]);
+      yield* manager.listMetadata;
+      yield* TestClock.adjust("10 seconds");
+      const [starting] = yield* manager.listMetadata;
+      expect(starting?.label).toBe("Terminal 1");
+      expect(starting?.hasRunningSubprocess).toBe(false);
+      host.setProcessTable([{ pid: shell.pid, ppid: 1, name: "vim" }]);
+      yield* shell.emit("text");
+      yield* TestClock.adjust("10 seconds");
+      expect((yield* manager.listMetadata)[0]?.label).toBe("vim");
+      yield* stop;
     }),
   );
 
