@@ -5213,9 +5213,10 @@ const layerWsRpc = (
             managedFolders
               .createNamedProject(input)
               .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationDispatchCommandError({ message: cause.message, cause }),
+                Effect.mapError((cause) =>
+                  cause._tag === "ProjectCreateNewError"
+                    ? cause
+                    : new OrchestrationDispatchCommandError({ message: cause.message, cause }),
                 ),
               ),
           [WS_METHODS.threadsMoveWorkspace]: (input) =>
