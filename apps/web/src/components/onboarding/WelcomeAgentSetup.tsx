@@ -123,7 +123,7 @@ export function AgentRowLayout({
           {name}
         </span>
         {detail ? (
-          <div className="line-clamp-2 text-xs leading-relaxed break-words text-muted-foreground">
+          <div className="line-clamp-3 text-xs leading-relaxed break-words text-muted-foreground">
             {detail}
           </div>
         ) : null}
