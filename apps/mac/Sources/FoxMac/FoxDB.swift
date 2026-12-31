@@ -20,7 +20,7 @@ extension Workspace {
       guard let panel else { return }
       panel.reset()
       panel.controls.addArrangedSubview(pick)
-      let page = pick.titleOfSelectedItem ?? "Ready"
+      let page = pick.titleOfSelectedItem
       if page == "Memory" { panel.controls.addArrangedSubview(search) }
       pick.isEnabled = false
       panel.run {
@@ -32,10 +32,14 @@ extension Workspace {
           default: panel.ready(try await panel.remote.readiness(project, panel.chat))
           }
         } catch {
-          panel.status.stringValue = page + " could not load"
+          let lost = (error as? FoxClientError) == .disconnected
+          panel.status.stringValue = lost ? "Not connected" : "FoxDB unavailable"
           panel.show(
-            error.localizedDescription
-              + (page == "Memory" ? "" : "\n\n" + page + " needs the Fox CLI and an indexed checkout."))
+            lost
+              ? error.localizedDescription
+              : error.localizedDescription
+                + "\n\nCheck the connection and server permissions. Ready and Map need the Fox CLI and an indexed checkout."
+          )
         }
       }
     }

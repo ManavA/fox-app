@@ -49,14 +49,14 @@ const ARCHIVE_ACTIONS = [
     action: "unarchive",
     label: msg("Unarchive"),
     threadLabel: ({ title }: { title: string }) => msg`Unarchive ${{ title }}`,
-    failureTitle: msg("Failed to unarchive chat"),
+    failureTitle: ({ title }: { title: string }) => msg`Could not unarchive ${{ title }}`,
     Icon: ArchiveX,
   },
   {
     action: "delete",
     label: msg({ context: "verb, deletes a thread" })`Delete`,
     threadLabel: ({ title }: { title: string }) => msg`Delete ${{ title }}`,
-    failureTitle: msg("Failed to delete chat"),
+    failureTitle: ({ title }: { title: string }) => msg`Could not delete ${{ title }}`,
     Icon: Trash2Icon,
   },
 ] as const;
@@ -303,7 +303,11 @@ export function ArchivedThreadsPanel() {
     });
     reportFailure(
       result._tag === "Failure" ? result : result.value,
-      m(ARCHIVE_ACTIONS.find((entry) => entry.action === action)!.failureTitle),
+      m(
+        ARCHIVE_ACTIONS.find((entry) => entry.action === action)!.failureTitle({
+          title: thread.title,
+        }),
+      ),
     );
   };
 

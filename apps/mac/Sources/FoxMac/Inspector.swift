@@ -214,12 +214,14 @@ final class Inspector: Surface {
     let token = revision
     show("Loading " + path + "…")
     previewTask = Task {
-      let text: String
       do {
-        let patch = try await remote.patch(cwd, path: path)
-        text = patch.isEmpty ? "No preview for " + path : patch
-      } catch { text = "Could not load " + path + "\n" + error.localizedDescription }
-      if revision == token, !Task.isCancelled { show(text) }
+        let result = try await remote.patch(cwd, path: path)
+        if revision == token { show(result.isEmpty ? "No preview for " + path : result) }
+      } catch {
+        if revision == token, !Task.isCancelled {
+          show("Could not load " + path + "\n\n" + error.localizedDescription)
+        }
+      }
     }
   }
   override func layout() {

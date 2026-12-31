@@ -860,6 +860,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "approval_request":
       return item.prompt ?? null;
     case "user_input_request":
+      // The label already quotes a single question.
+      if (item.questions.length === 1 && !item.title?.trim()) return null;
       return item.questions.map((question) => question.question).join(" · ") || null;
     case "checkpoint": {
       const count = item.filesTotal?.count ?? item.files.length;

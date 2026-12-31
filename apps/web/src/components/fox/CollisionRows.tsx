@@ -57,16 +57,37 @@ function countClashes(
   workers: ReadonlySet<string> = NO_WORKERS,
 ) {
   const others = new Set<string>();
+  const outside: Array<{ readonly chat: string; readonly symbol: string }> = [];
   const inside = new Set<string>();
-  for (const { left, right } of clashes) {
+  for (const { left, right, symbol } of clashes) {
     const [ownLeft, ownRight] = [left, right].map((side) =>
       side.threadIds.some((id) => id === threadId || workers.has(id)),
     );
     if (ownLeft === ownRight) inside.add(left.threadIds[0]!).add(right.threadIds[0]!);
-    else others.add((ownLeft ? right : left).threadIds[0]!);
+    else {
+      const other = ownLeft ? right : left;
+      others.add(other.threadIds[0]!);
+      outside.push({ chat: other.title.trim(), symbol });
+    }
   }
-  return { others: others.size, inside: inside.size };
+  return {
+    others: others.size,
+    inside: inside.size,
+    /** The one other chat by name, with the place when they clash only once. */
+    only:
+      others.size === 1 && outside[0]!.chat !== ""
+        ? { chat: outside[0]!.chat, symbol: outside.length === 1 ? outside[0]!.symbol : null }
+        : null,
+  };
 }
+
+const onlyLabel = (
+  { chat, symbol }: { readonly chat: string; readonly symbol: string | null },
+  gt: ReturnType<typeof useGT>,
+) =>
+  symbol
+    ? gt`Changes the same lines as ${{ chat }}: ${{ symbol }}`
+    : gt`Changes the same lines as ${{ chat }}`;
 
 /** One mark in a chat's row; the list opens from it. */
 export function ClashMark({
@@ -76,7 +97,7 @@ export function ClashMark({
   const gt = useGT();
   const clashes = useClashes(place, false, workerThreadIds);
   if (clashes.length === 0) return null;
-  const { others, inside } = countClashes(clashes, place.threadId, workerThreadIds);
+  const { others, inside, only } = countClashes(clashes, place.threadId, workerThreadIds);
   const label =
     others === 0
       ? gt`${plural(
@@ -86,13 +107,15 @@ export function ClashMark({
             other: part`${{ count: inside }} chats of this group change the same lines`,
           },
         )}`
-      : gt`${plural(
-          { count: others },
-          {
-            one: part`Changes the same lines as ${{ count: others }} chat`,
-            other: part`Changes the same lines as ${{ count: others }} chats`,
-          },
-        )}`;
+      : only
+        ? onlyLabel(only, gt)
+        : gt`${plural(
+            { count: others },
+            {
+              one: part`Changes the same lines as ${{ count: others }} chat`,
+              other: part`Changes the same lines as ${{ count: others }} chats`,
+            },
+          )}`;
   return (
     // The menu and the dialog are children of the row for React, which opens the chat on a click.
     <span
@@ -131,7 +154,7 @@ export function ClashLine(place: ClashPlace) {
   const gt = useGT();
   const clashes = useClashes(place, true);
   if (clashes.length === 0) return null;
-  const { others, inside } = countClashes(clashes, place.threadId);
+  const { others, inside, only } = countClashes(clashes, place.threadId);
   return (
     <ClashMenu {...place} clashes={clashes}>
       <MenuTrigger
@@ -149,13 +172,15 @@ export function ClashLine(place: ClashPlace) {
                   other: part`${{ count: inside }} chats of this group change the same lines`,
                 },
               )}`
-            : gt`${plural(
-                { count: others },
-                {
-                  one: part`Changes the same lines as ${{ count: others }} other chat`,
-                  other: part`Changes the same lines as ${{ count: others }} other chats`,
-                },
-              )}`}
+            : only
+              ? onlyLabel(only, gt)
+              : gt`${plural(
+                  { count: others },
+                  {
+                    one: part`Changes the same lines as ${{ count: others }} other chat`,
+                    other: part`Changes the same lines as ${{ count: others }} other chats`,
+                  },
+                )}`}
         </span>
       </MenuTrigger>
     </ClashMenu>

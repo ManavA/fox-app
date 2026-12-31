@@ -136,9 +136,9 @@ it("keeps decisions folded and leaves management controls unavailable to read-on
   await expect.element(screen.getByRole("switch", { name: "Worker questions" })).toBeChecked();
   await screen.getByRole("switch", { name: "Lesson relevance" }).click();
   await screen.getByRole("button", { name: "Use trial result for Lesson relevance" }).click();
-  await expect.element(screen.getByText("Rules were enough")).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/^Rules were enough/)).not.toBeInTheDocument();
   await screen.getByRole("button", { name: "Recent decisions" }).click();
-  await expect.element(screen.getByText("Rules were enough")).toBeVisible();
+  await expect.element(screen.getByText(/^Rules were enough · \S/)).toBeVisible();
   expect(actions).toEqual([
     { action: "kind", kind: "lesson-relevance", mode: "on" },
     { action: "kind", kind: "lesson-relevance", mode: "auto" },
@@ -348,4 +348,20 @@ it("shows the selected graphics card and includes the missing runner in the down
   await expect
     .element(screen.getByRole("button", { name: "Download Local example" }))
     .toBeEnabled();
+});
+
+it("shows how much of a model is there", async () => {
+  const download = {
+    ...model.download,
+    state: "downloading" as const,
+    downloadedBytes: 1.1e9,
+    totalBytes: 2.6e9,
+  };
+  await using models = await render(
+    <LocalModelsSettings
+      status={{ ...status, models: [{ ...model, download }] }}
+      onAction={() => {}}
+    />,
+  );
+  await expect.element(models.getByText("42 percent, 1.1 of 2.6 GB")).toBeVisible();
 });

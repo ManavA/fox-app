@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import * as Schema from "effect/Schema";
 import {
+  type ComponentProps,
   lazy,
   memo,
   type MouseEvent,
@@ -239,6 +240,7 @@ const DiffFileHeaderSuffix = memo(function DiffFileHeaderSuffix({
   workspaceRoot,
   hasStat,
   error,
+  cause,
   truncated,
   onRetry,
 }: {
@@ -246,6 +248,7 @@ const DiffFileHeaderSuffix = memo(function DiffFileHeaderSuffix({
   workspaceRoot: string | undefined;
   hasStat: boolean;
   error: boolean;
+  cause: ComponentProps<typeof DiffFileStatus>["cause"];
   truncated: boolean;
   onRetry: (path: string) => void;
 }) {
@@ -255,7 +258,7 @@ const DiffFileHeaderSuffix = memo(function DiffFileHeaderSuffix({
         <DiffFilePathCopyButton filePath={filePath} workspaceRoot={workspaceRoot} />
       </span>
       {hasStat && (error || truncated) ? (
-        <DiffFileStatus error={error} retry={() => onRetry(filePath)} />
+        <DiffFileStatus error={error} cause={cause} retry={() => onRetry(filePath)} />
       ) : null}
     </>
   );
@@ -2045,6 +2048,14 @@ export default function DiffPanel({
                 {selectedPatchError
                   ? gt`Showing tracked changes. Untracked changes could not be loaded. Refresh to retry.`
                   : gt`Showing tracked changes. Checking untracked files...`}
+                {selectedPatchError ? (
+                  <SharedTooltipTrigger
+                    label={selectedPatchError}
+                    render={<span className="block truncate" />}
+                  >
+                    {selectedPatchError}
+                  </SharedTooltipTrigger>
+                ) : null}
               </p>
             )}
             {isSelectedPatchTruncated && !lazySource && (
@@ -2176,6 +2187,7 @@ export default function DiffPanel({
                               workspaceRoot={activeCwd}
                               hasStat={fileStats.has(path)}
                               error={state?.error ?? false}
+                              cause={state?.cause}
                               truncated={state?.truncated ?? false}
                               onRetry={retry}
                             />

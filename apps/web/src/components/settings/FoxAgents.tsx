@@ -5,10 +5,12 @@ import type { FoxAgent } from "@t3tools/contracts/fox";
 import type { FoxSkillOrder } from "@t3tools/contracts/settings";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
+import { bareReason } from "../../lib/bareReason";
 import { foxAgents } from "../../state/projects";
+import { formatEnvironmentQueryError } from "../../state/query";
 import { providersIgnoringCheckedAtAtom } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { FoxAgentProblem } from "../fox/FoxAgentProblem";
@@ -41,7 +43,7 @@ export function FoxAgentLines({
     own: gt`Own FoxDB`,
     off: gt`FoxDB off`,
     missing: gt`FoxDB missing`,
-    broken: gt`FoxDB unavailable`,
+    broken: gt`FoxDB did not answer. The agent works without it.`,
     away: gt`FoxDB folder missing`,
     external: gt`Own OpenCode server`,
   };
@@ -113,6 +115,7 @@ const nameOf = (agent: FoxAgent, providers: ReadonlyArray<ServerProvider>): FoxA
 
 export function FoxAgentStatus({ environmentId }: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
   const atom = foxAgents({ environmentId, input: {} });
   const result = useAtomValue(atom);
   const check = useAtomRefresh(atom);
@@ -135,7 +138,7 @@ export function FoxAgentStatus({ environmentId }: { readonly environmentId: Envi
       {agents === null ? (
         result._tag === "Failure" ? (
           <p role="alert" className="px-3 py-3 text-sm text-destructive-foreground sm:px-4">
-            {gt`Could not check agents.`}
+            {gt`Could not check agents: ${{ reason: bareReason(formatEnvironmentQueryError(result.cause, m)) }}.`}
           </p>
         ) : null
       ) : (

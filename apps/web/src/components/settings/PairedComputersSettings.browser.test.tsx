@@ -32,9 +32,14 @@ const confirming = {
   expiresAt: later,
 } as const;
 
-const steps = (step: PairingStep, done: Array<unknown> = []) => (
+const steps = (
+  step: PairingStep,
+  done: Array<unknown> = [],
+  computers: ReadonlyArray<PairedComputer> = [],
+) => (
   <PairingSteps
     step={step}
+    computers={computers}
     nearby={[{ computer: mini, address: "192.168.1.5:37730" }]}
     problem={null}
     busy={false}
@@ -92,6 +97,28 @@ it("takes a typed address when no computer was found", async () => {
   await screen.getByRole("textbox", { name: "Address" }).fill("100.64.0.2");
   await screen.getByRole("button", { name: "Next" }).click();
   expect(done).toEqual([{ code: "K7QF2M9XR4TD", address: "100.64.0.2" }]);
+});
+
+it("says on which computer to go on, until when, and with whom it paired", async () => {
+  const expiresAt = DateTime.makeUnsafe(new Date(2026, 0, 1, 14, 32));
+  await using screen = await render(
+    steps({ step: "code", code: "K7QF2M9XR4TD", addresses: [], expiresAt }),
+  );
+  await expect.element(screen.getByText(/works once, until (14|02|2):32/)).toBeVisible();
+  const status = screen.getByRole("status");
+  await screen.rerender(steps({ ...confirming, showedCode: true }));
+  await expect.element(status).toHaveTextContent("Confirm on Mac mini first.");
+  await screen.rerender(steps({ ...confirming, confirmed: true }));
+  await expect.element(status).toHaveTextContent("Now confirm on Mac mini.");
+  await screen.rerender(
+    steps({ ...confirming, showedCode: true, asked: "memory", confirmed: true }),
+  );
+  await expect.element(status).toHaveTextContent("Waiting for Mac mini…");
+  const paired = { step: "paired", environmentId: mini.environmentId } as const;
+  await screen.rerender(steps(paired));
+  await expect.element(screen.getByRole("heading", { name: "Paired", exact: true })).toBeVisible();
+  await screen.rerender(steps(paired, [], [mini as unknown as PairedComputer]));
+  await expect.element(screen.getByRole("heading", { name: "Paired with Mac mini" })).toBeVisible();
 });
 
 it("asks for memory only unless the person picks more, and says what workers send", async () => {

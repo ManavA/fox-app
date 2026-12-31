@@ -1,4 +1,3 @@
-import { showCommandFailure } from "~/lib/commandFailure";
 import type { SelectedLineRange } from "@pierre/diffs";
 import {
   nextOpenPart,
@@ -15,7 +14,9 @@ import type {
   ReviewOrderInput,
   ReviewOrderResult,
   ReviewPart,
+  ReviewUndonePart,
 } from "@t3tools/contracts/reviewOrder";
+import { fileBasename } from "@t3tools/shared/path";
 import { part as plurals, plural, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
@@ -51,6 +52,7 @@ import { toastManager } from "../ui/toast";
 import { AnnotatableCodeView } from "./AnnotatableCodeView";
 import { DiffCommentAnnotation } from "./DiffCommentAnnotation";
 import type { StyledDiffCodeViewOptions } from "./StyledDiffCodeView";
+import { partFailureText } from "./partFailure";
 import { reviewProofText, reviewReasonText } from "./reviewOrderText";
 import { swipeDirection } from "./reviewSwipe";
 
@@ -69,6 +71,8 @@ export interface ReviewOrderViewProps {
 }
 
 type Chosen = Pick<ReviewPart, "id" | "path" | "symbol" | "startLine">;
+
+const nameOf = (part: ReviewPart) => part.symbol ?? fileBasename(part.path);
 
 const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
 
@@ -205,13 +209,21 @@ function OrderedParts({
     });
     if (result._tag === "Success") return;
     setMarks((current) => new Map(current).set(part.id, !looked));
-    toastManager.add({ type: "error", title: gt`The mark was not saved` });
+    toastManager.add({
+      type: "error",
+      title: gt`The mark on ${{ name: nameOf(part) }} was not saved`,
+      description: partFailureText(result, m),
+    });
   };
   const restore = async (undoId: string, name: string) => {
     const result = await redoPart({ environmentId, input: { cwd: input.cwd, undoId } });
     refresh();
     if (result._tag === "Success") return;
-    showCommandFailure(result, gt`Could not restore ${{ name }}`, m);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not restore ${{ file: name }}`,
+      description: partFailureText(result, m),
+    });
   };
   const undo = async (part: ReviewPart) => {
     if (!canEdit || !part.canUndo || undoing) return;
@@ -229,13 +241,17 @@ function OrderedParts({
           children: gt({ context: "verb, brings an undone change back" })`Restore`,
           onClick: () => {
             toastManager.close(notice);
-            void restore(result.value.undoId, partName(part));
+            void restore(result.value.undoId, nameOf(part));
           },
         },
       });
       return;
     }
-    showCommandFailure(result, gt`Could not undo ${{ name: partName(part) }}`, m);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not undo ${{ name: nameOf(part) }}`,
+      description: partFailureText(result, m),
+    });
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -334,7 +350,9 @@ function OrderedParts({
           <UndoneParts
             order={order}
             canEdit={canEdit}
-            onRestore={(id, name) => void restore(id, name)}
+            onRestore={(entry) =>
+              void restore(entry.undoId, entry.symbol ?? fileBasename(entry.path))
+            }
           />
           <SkippedFiles order={order} />
         </nav>
@@ -573,7 +591,7 @@ function UndoneParts({
 }: {
   readonly order: ReviewOrderResult;
   readonly canEdit: boolean;
-  readonly onRestore: (undoId: string, name: string) => void;
+  readonly onRestore: (entry: ReviewUndonePart) => void;
 }) {
   const gt = useGT();
   if (order.undone.length === 0) return null;
@@ -587,11 +605,7 @@ function UndoneParts({
               {entry.symbol ?? entry.path}
             </span>
             {canEdit ? (
-              <Button
-                size="xs"
-                variant="ghost"
-                onClick={() => onRestore(entry.undoId, partName(entry))}
-              >
+              <Button size="xs" variant="ghost" onClick={() => onRestore(entry)}>
                 {gt({ context: "verb, brings an undone change back" })`Restore`}
               </Button>
             ) : null}
@@ -904,6 +918,3 @@ export function partRange(patch: string): SelectedLineRange | null {
     ? { start: first.line, side: first.side, end: last.line, endSide: last.side }
     : null;
 }
-
-const partName = ({ symbol, path }: { readonly symbol?: string | null; readonly path: string }) =>
-  symbol ?? path.slice(path.lastIndexOf("/") + 1);

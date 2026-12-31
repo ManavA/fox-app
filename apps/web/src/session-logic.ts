@@ -529,13 +529,17 @@ function projectedWorkEntry(
           : resolve(msg`Tasks ${{ done }}/${{ total: item.steps.length }}`),
       };
     }
-    case "approval_request":
+    case "approval_request": {
+      const label = title ?? approvalRequestLabel(item, resolve);
+      const prompt = item.prompt?.trim();
       return {
         ...common,
-        label: title ?? approvalRequestLabel(item, resolve),
-        detail: item.prompt ?? item.requestKind,
+        label,
+        // A row shows the detail in place of the label, so the outcome goes in front of the prompt.
+        ...(prompt ? { detail: `${label} · ${prompt}` } : {}),
         toolData: item,
       };
+    }
     case "user_input_request":
       return {
         ...common,
