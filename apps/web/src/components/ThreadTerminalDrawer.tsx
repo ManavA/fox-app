@@ -147,6 +147,7 @@ import {
   type TerminalNames,
 } from "./terminal/TerminalList";
 import { TERMINAL_ACTIONS } from "./terminal/terminalActions";
+import { OpenSessionOnDevice } from "./onboarding/OpenSessionOnDevice";
 import { openTerminalLinkInPreview } from "./preview/openTerminalLinkInPreview";
 import { useOpenInSystemBrowser } from "../browser/useOpenInSystemBrowser";
 import { isLegacyPlainWriteAbort, terminalInputWriter } from "./terminal/terminalInputWriter";
@@ -463,6 +464,7 @@ interface TerminalViewportProps {
   onAddTerminalContext?: (selection: TerminalContextSelection) => void;
   /** Focuses the viewport when it mounts; otherwise focus arrives through `focusTerminal`. */
   autoFocus?: boolean;
+  existingOnly?: boolean;
   visible: boolean;
   keybindings: ResolvedKeybindingsConfig;
 }
@@ -478,6 +480,7 @@ export function TerminalViewport(props: TerminalViewportProps) {
     props.threadRef.environmentId,
     props.threadId,
     props.terminalId,
+    props.existingOnly ?? false,
     props.cwd,
     props.worktreePath ?? null,
     runtimeEnvSignature(props.runtimeEnv),
@@ -676,6 +679,7 @@ function TerminalSessionViewport({
   onSessionExited,
   onAddTerminalContext,
   autoFocus = false,
+  existingOnly = false,
   visible,
   keybindings,
 }: TerminalViewportProps) {
@@ -910,10 +914,14 @@ function TerminalSessionViewport({
   const terminalSessionAtom = attachedTerminalSessionAtom(environmentId, {
     threadId,
     terminalId,
-    cwd,
-    ...(worktreePath !== undefined ? { worktreePath } : {}),
-    ...(runtimeEnv ? { env: runtimeEnv } : {}),
-    ...(providerInstanceId ? { providerInstanceId } : {}),
+    ...(existingOnly
+      ? {}
+      : {
+          cwd,
+          ...(worktreePath !== undefined ? { worktreePath } : {}),
+          ...(runtimeEnv ? { env: runtimeEnv } : {}),
+          ...(providerInstanceId ? { providerInstanceId } : {}),
+        }),
     ...(historyLines > DEFAULT_TERMINAL_HISTORY_LINES
       ? { maxHistoryBytes: terminalBufferBytes(historyLines) }
       : {}),
@@ -2846,6 +2854,10 @@ export default function ThreadTerminalDrawer({
           }}
         />
       ) : null}
+      <OpenSessionOnDevice
+        key={resolvedActiveTerminalId}
+        chat={{ ...threadRef, terminalId: resolvedActiveTerminalId }}
+      />
       <TerminalActionButton
         disabled={!canOperateTerminal}
         onClick={onSplitTerminalAction}

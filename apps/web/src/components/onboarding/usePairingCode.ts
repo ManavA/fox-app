@@ -2,7 +2,7 @@ import {
   delegatableScopes,
   selectedPairingScopes,
 } from "@t3tools/client-runtime/environment-access";
-import type { AuthAccessSnapshot } from "@t3tools/contracts/auth";
+import type { AuthAccessSnapshot, AuthGrantScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { useEffect, useEffectEvent, useState } from "react";
@@ -29,6 +29,7 @@ export function useAccess(environmentId: EnvironmentId): AuthAccessSnapshot | nu
 export function usePairingCode(
   environmentId: EnvironmentId,
   access: AuthAccessSnapshot,
+  requestedScopes: ReadonlyArray<AuthGrantScope> | null = null,
 ): {
   readonly credential: string | null;
   readonly pairing: PairingState | { readonly state: "opening" | "failed" };
@@ -44,10 +45,9 @@ export function usePairingCode(
 
   const open = useEffectEvent(async (): Promise<PairingCode | "failed"> => {
     // Without a label the device keeps its own name in the list.
-    const result = await create({
-      environmentId,
-      input: { scopes: selectedPairingScopes(null, delegatableScopes(session)) },
-    });
+    const scopes = selectedPairingScopes(requestedScopes, delegatableScopes(session));
+    if (requestedScopes !== null && scopes.length !== requestedScopes.length) return "failed";
+    const result = await create({ environmentId, input: { scopes } });
     if (result._tag !== "Success") return "failed";
     const { id, credential, expiresAt } = result.value;
     return { id, credential, expiresAtMs: DateTime.toEpochMillis(expiresAt), sessionsBefore };

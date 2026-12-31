@@ -1,5 +1,14 @@
-import { resolveDirectPairingUrl } from "@t3tools/client-runtime/environment-access";
-import type { AuthAccessSnapshot } from "@t3tools/contracts/auth";
+import {
+  resolveDirectPairingUrl,
+  sessionHandoffScopes,
+  type SessionHandoffTarget,
+} from "@t3tools/client-runtime/environment-access";
+import {
+  AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
+  type AuthAccessSnapshot,
+  type AuthGrantScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import {
@@ -25,6 +34,7 @@ import {
 import { desktopNetworkAccessStateAtom } from "../../state/desktopNetworkAccess";
 import { phoneAlertsEnvironment } from "../../state/phoneAlerts";
 import { useEnvironmentQuery } from "../../state/query";
+import { useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -46,11 +56,13 @@ const TAILSCALE_DNS_URL = "https://login.tailscale.com/admin/dns";
 /** Lets a phone or tablet in: first a way to reach this computer, then a code to scan. */
 export function PhonePairingDialog({
   environmentId,
+  chat,
   resumed,
   onRestart,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly chat?: SessionHandoffTarget | undefined;
   /** The way Fox has just restarted for. */
   readonly resumed: PhoneWayKind | null;
   /** Keeps the way over the restart that opens it, or forgets it when that failed. */
@@ -78,6 +90,24 @@ export function PhonePairingDialog({
       <DialogPopup className="max-w-md">
         {isLoading ? (
           <Loading />
+        ) : chat !== undefined && url === null ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>
+                <T>Open on another device</T>
+              </DialogTitle>
+              <DialogDescription>
+                <T>
+                  Allow network access in Sharing & access before opening this session on a device.
+                </T>
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button onClick={onClose}>
+                <T>Done</T>
+              </Button>
+            </DialogFooter>
+          </>
         ) : url === null ? (
           <WayStep
             environmentId={environmentId}
@@ -96,9 +126,10 @@ export function PhonePairingDialog({
           <ScanStep
             key={url}
             environmentId={environmentId}
+            chat={chat}
             url={url}
             needsTailscale={kind === "tailscale"}
-            onBack={() => setPicking(true)}
+            onBack={chat === undefined ? () => setPicking(true) : undefined}
             onClose={onClose}
           />
         )}
@@ -595,49 +626,98 @@ function Loading() {
 }
 
 interface ScanStepProps {
+  readonly chat?: SessionHandoffTarget | undefined;
   readonly environmentId: EnvironmentId;
   readonly url: string;
   readonly needsTailscale: boolean;
-  readonly onBack: () => void;
+  readonly onBack?: (() => void) | undefined;
   readonly onClose: () => void;
 }
 
 function ScanStep(props: ScanStepProps) {
   const access = useAccess(props.environmentId);
+  const terminal = props.chat?.terminalId !== undefined;
+  const canControl = useEnvironmentScope(
+    props.environmentId,
+    terminal ? AuthTerminalOperateScope : AuthOrchestrationOperateScope,
+  );
   const [attempt, setAttempt] = useState(0);
+  const [mode, setMode] = useState<"watch" | "control" | null>(null);
+  if (props.chat !== undefined && mode === null) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>
+            <T>Open on another device</T>
+          </DialogTitle>
+          <DialogDescription>
+            {terminal ? (
+              <T>
+                The device opens this terminal. Its access applies to terminals on this computer.
+              </T>
+            ) : (
+              <T>The device opens this chat. Its access applies to chats on this computer.</T>
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant={canControl ? "outline" : "default"} onClick={() => setMode("watch")}>
+            <T>Watch only</T>
+          </Button>
+          {canControl ? (
+            <Button onClick={() => setMode("control")}>
+              {terminal ? <T>Control terminals</T> : <T>Allow replies and approvals</T>}
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </>
+    );
+  }
   if (access === null) return <Loading />;
+  const scopes = mode === null ? null : sessionHandoffScopes(terminal ? "terminal" : "chat", mode);
   return (
     <LiveCode
       key={attempt}
       {...props}
       access={access}
+      scopes={scopes}
       onRenew={() => setAttempt((current) => current + 1)}
     />
   );
 }
 
 function LiveCode({
+  chat,
   environmentId,
   url,
   needsTailscale,
   onBack,
   onClose,
   access,
+  scopes,
   onRenew,
-}: ScanStepProps & { readonly access: AuthAccessSnapshot; readonly onRenew: () => void }) {
+}: ScanStepProps & {
+  readonly access: AuthAccessSnapshot;
+  readonly scopes: ReadonlyArray<AuthGrantScope> | null;
+  readonly onRenew: () => void;
+}) {
   const gt = useGT();
-  const { credential, pairing } = usePairingCode(environmentId, access);
+  const { credential, pairing } = usePairingCode(environmentId, access, scopes);
   const joined = pairing.state === "joined";
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{joined ? gt`Paired` : gt`Open Fox on the phone`}</DialogTitle>
+        <DialogTitle>
+          {joined ? gt`Paired` : chat ? gt`Open on another device` : gt`Open Fox on the phone`}
+        </DialogTitle>
         <DialogDescription>
           {joined
             ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
-            : needsTailscale
-              ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
-              : gt`Scan this with the camera. Fox opens in the browser.`}
+            : chat
+              ? gt`Scan this code on the other device.`
+              : needsTailscale
+                ? gt`With Tailscale on, scan this with the camera. Fox opens in the browser.`
+                : gt`Scan this with the camera. Fox opens in the browser.`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
@@ -651,7 +731,7 @@ function LiveCode({
             <>
               <div data-broadcast-private className="rounded-2xl bg-white p-3">
                 <QRCodeSvg
-                  value={resolveDirectPairingUrl(url, credential)}
+                  value={resolveDirectPairingUrl(url, credential, chat)}
                   size={196}
                   level="M"
                   marginSize={1}
@@ -694,11 +774,11 @@ function LiveCode({
               <T>Done</T>
             </Button>
           </>
-        ) : (
+        ) : onBack ? (
           <Button variant="outline" onClick={onBack}>
             <T context="button, goes to the previous step">Back</T>
           </Button>
-        )}
+        ) : null}
       </DialogFooter>
     </>
   );

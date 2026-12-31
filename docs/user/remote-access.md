@@ -4,6 +4,12 @@ The Mac beta can pair directly over LAN or Tailscale. T3 Connect needs a relay a
 
 Drive Fox from your phone, browser (`app.t3.codes`), or another desktop app while your agents run on a host computer or server. The host must stay awake and running while you work.
 
+## Open a running session on another device
+
+On the host, choose **Open on another device** in the chat header or terminal toolbar. Choose **Watch only** or allow the device to control the session, then scan the QR code. The browser opens that chat or terminal. It must be able to reach the host, for example over the same network or a private network shared by both devices.
+
+Only give the control code to a device you trust. Chat access applies to chats on that host. Terminal access includes chat viewing and applies to terminals on that host. The code works once. When the same browser reconnects, its existing sign-in still applies. In **Settings → Sharing & access**, select the device to see when it last connected or revoke its access.
+
 ## T3 Connect (recommended)
 
 T3 Connect links your host to your other devices without router port-forwarding. When a device can reach the host over your LAN or Tailscale, the desktop and mobile apps connect directly instead, which is faster and allows attachments up to 2 GB. This needs no setup. On Windows, allow Fox when Windows Firewall asks.

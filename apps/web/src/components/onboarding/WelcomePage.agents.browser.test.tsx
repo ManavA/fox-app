@@ -277,7 +277,7 @@ function setup(
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>(providers).pipe(Atom.keepAlive);
   state.config = Atom.make({
     cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
+    environment: { platform: { os: "darwin" }, capabilities: { terminalHost: "available" } },
     keybindings: [],
     settings: { providerInstances, projectSettingsOverrides: {} },
     modelVendors: true,
@@ -330,6 +330,24 @@ async function mountWelcome() {
     </RegistryContext.Provider>,
   );
 }
+
+it("lets the owner keep work running before leaving setup", async () => {
+  setup([], undefined, [AuthSettingsWriteScope]);
+  state.updateServerSettings.mockReset().mockResolvedValue(AsyncResult.success(undefined));
+  const setQuitAction = vi.fn(async () => {});
+  vi.stubGlobal("desktopBridge", {
+    getQuitSetting: async () => ({ supported: true, action: "ask", background: false }),
+    setQuitAction,
+  });
+  using _bridge = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  await using screen = await mountWelcome();
+  await screen.getByRole("switch", { name: "Keep my work running when I quit Fox" }).click();
+  await vi.waitFor(() => expect(setQuitAction).toHaveBeenCalledExactlyOnceWith("keep"));
+  expect(state.updateServerSettings).toHaveBeenCalledExactlyOnceWith({
+    environmentId: primaryId,
+    input: { patch: { terminalHost: true } },
+  });
+});
 
 it("offers the native permission card during first setup on a Mac", async () => {
   setup([], undefined, [AuthSettingsWriteScope]);

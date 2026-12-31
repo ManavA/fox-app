@@ -1324,7 +1324,7 @@ const SETTINGS_ROWS = [
   },
   {
     id: "quit-action",
-    title: msg("When you quit Fox"),
+    title: msg("Keep my work running when I quit Fox"),
     to: "/settings/general",
     searchTerms: [
       msg("Confirmations"),

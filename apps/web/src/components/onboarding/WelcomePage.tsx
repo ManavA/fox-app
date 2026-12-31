@@ -21,6 +21,7 @@ import {
 import { useProjects } from "../../state/entities";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
 import { useImportSourcesLabel } from "../import/ImportCandidateList";
+import { QuitActionSetting } from "../settings/QuitActionSetting";
 import { toastManager } from "../ui/toast";
 import { useOffersPhonePairing } from "./PhonePairing";
 import { AgentsStep } from "./steps/AgentsStep";
@@ -403,6 +404,9 @@ export function WelcomePage({
             <div className="mt-4 empty:hidden">
               <FoxAgentProblem environmentId={environmentId} />
             </div>
+            {isPrimary && onlyStep === null ? (
+              <QuitActionSetting setupEnvironmentId={environmentId} />
+            ) : null}
           </div>
           {offersPermissions && onlyStep === null ? (
             <MacPermissionsTile environmentId={environmentId} />

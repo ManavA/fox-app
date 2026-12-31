@@ -26,6 +26,7 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { isTrailingDoubleClick } from "../Sidebar.logic";
+import { OpenSessionOnDevice } from "../onboarding/OpenSessionOnDevice";
 import { Badge } from "../ui/badge";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { toastManager } from "../ui/toast";
@@ -573,6 +574,7 @@ export const ChatHeader = memo(function ChatHeader({
           iconOnly={inTitleRow}
         />
       ) : null}
+      {isServerThread ? <OpenSessionOnDevice key={activeThreadId} chat={activeThreadRef} /> : null}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );
