@@ -13,7 +13,7 @@ final class DiffCommentCard: Surface {
     words = Self.label(text, style)
     bin = style.button(NativeStrings.text("Delete comment"), "trash", remove)
     super.init(frame: .zero)
-    paint(style.canvas.mixed(toward: style.text, amount: 0.05), style.corner(8), style.line)
+    paint(style.canvas.mixed(toward: style.text, amount: 0.05), style.corner(8))
     bin.contentTintColor = style.muted
     bin.alphaValue = 0
     subviews = [words, bin]

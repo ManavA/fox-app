@@ -209,7 +209,14 @@ final class DiffCell: Surface {
   private var gutter: CGFloat = 0
   private var mark: NSColor?
   private var removed = false
-  private let number = TranscriptLabel(labelWithString: "")
+  private(set) var number: NSAttributedString?
+  private static let numbers = {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = 20
+    paragraph.maximumLineHeight = 20
+    paragraph.alignment = .right
+    return paragraph
+  }()
   private let text = NSTextField(labelWithString: "")
   private(set) var plus: DiffCommentButton?
   weak var owner: ChangesInlineDiff?
@@ -219,7 +226,6 @@ final class DiffCell: Surface {
   init() {
     super.init(frame: .zero)
     text.isSelectable = true
-    addSubview(number)
     addSubview(text)
   }
 
@@ -230,13 +236,13 @@ final class DiffCell: Surface {
   {
     self.gutter = line == nil ? 0 : gutter
     if text.currentEditor() != nil { window?.makeFirstResponder(nil) }
-    number.isHidden = line == nil
     text.isHidden = line == nil
     plus?.isHidden = true
     grab = nil
     marked = nil
     needsDisplay = true
     guard let line else {
+      number = nil
       fill = style.raised.withAlphaComponent(0.28)
       mark = nil
       return
@@ -247,12 +253,10 @@ final class DiffCell: Surface {
     gutterColor = style.canvas.withAlphaComponent(0.38)
     mark = changed ? tint : nil
     removed = line.kind == "-"
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = 20
-    paragraph.maximumLineHeight = 20
-    paragraph.alignment = .right
-    number.attributedStringValue = NSAttributedString(string: (oldSide ? line.old : line.new).map(String.init) ?? "",
-      attributes: [.font: style.font(-2, mono: true), .foregroundColor: tint, .paragraphStyle: paragraph])
+    let place = (oldSide ? line.old : line.new).map(String.init) ?? ""
+    number = NSAttributedString(string: place,
+      attributes: [.font: style.font(-2, mono: true), .foregroundColor: tint, .paragraphStyle: Self.numbers])
+    text.setAccessibilityLabel(place)
     text.maximumNumberOfLines = wraps ? 0 : 1
     text.lineBreakMode = wraps ? .byWordWrapping : .byClipping
     text.attributedStringValue = value
@@ -296,7 +300,6 @@ final class DiffCell: Surface {
   func place(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
     let rect = NSRect(x: x, y: y, width: width, height: height)
     if frame != rect { frame = rect }
-    put(number, 4, 0, gutter - 13, 20)
     put(text, gutter + 8, 0, max(1, width - gutter - 12), height)
     if let plus { put(plus, gutter - 10, 0, 20, 20) }
   }
@@ -305,6 +308,7 @@ final class DiffCell: Surface {
     fill.setFill()
     dirtyRect.intersection(bounds).fill(using: .sourceOver)
     if let marked { marked.setFill(); dirtyRect.intersection(bounds).fill(using: .sourceOver) }
+    number?.draw(in: NSRect(x: 4, y: 0, width: gutter - 13, height: 20))
     guard let mark else { return }
     gutterColor.setFill()
     NSRect(x: gutter - 2, y: 0, width: 2, height: bounds.height).fill()
