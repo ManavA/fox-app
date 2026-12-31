@@ -1317,6 +1317,8 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   workspace.update(resumed)
   let escape = try pressKey("\u{1b}", code: 53, flags: [], in: app.main)
   #expect(workspace.route(escape) == nil)
+  #expect(!chat.stoppingRun)
+  #expect(workspace.route(escape) == nil)
   let stopped = try #require(try await shell.next())
   #expect(stopped.chats.first { $0.id == chat.id }?.status == .idle)
 }

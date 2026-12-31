@@ -18,9 +18,23 @@ extension Style {
   var boxInk: NSColor { composerInk.readable(on: [boxFill]) }
 }
 
+extension ChatLimit {
+  /// Names the agent and when it works again.
+  @MainActor func words(_ agent: String, clock: TimestampFormat, now: Date = .now) -> String {
+    guard let resetsAt, resetsAt > now else { return said("%1$@ limit reached", agent) }
+    let time = clock.clock(resetsAt)
+    guard !Calendar.current.isDate(resetsAt, inSameDayAs: now) else {
+      return said("%1$@ limit reached, free again at %2$@", agent, time)
+    }
+    let day = resetsAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
+      .locale(Locale(identifier: NativeStrings.resolvedLanguage(for: NativeStrings.choice))))
+    return said("%1$@ limit reached, free again on %2$@", agent, day + ", " + time)
+  }
+}
+
 /// What the one line above the message box says.
 struct ChatNotice {
-  enum Kind: String { case unsent, signIn, limit, handoff, guest, clash, shared }
+  enum Kind: String { case unsent, group, signIn, limit, handoff, guest, clash, shared }
   enum Tone { case calm, clash, failed }
   struct Action {
     let title: String
@@ -264,6 +278,9 @@ extension Conversation {
   /// This copy of the chat moved away, or is on its way.
   var isMovedAway: Bool { row?.handoff?.closesChat == true }
 
+  /// Only the chat on the other computer goes on, so there is nothing to write here.
+  var isLeftCopy: Bool { row?.handoff?.state == "departed" }
+
   func refreshNotice() {
     if notice.superview == nil { addSubview(notice) }
     let before = (notice.isHidden, notice.notice?.face)
@@ -290,6 +307,14 @@ extension Conversation {
         tone: .failed, actions: [.init(title: NativeStrings.text("Try again")) { [weak self] in self?.submit() }])
     }
     guard online else { return nil }
+    if let group = draft.group, let reason = group.reason {
+      return ChatNotice(kind: .group, text: said("Group not started: %1$@", reason), symbol: "exclamationmark.circle",
+        tone: .failed, actions: [.init(title: NativeStrings.text("Try again")) { [weak self] in self?.launchGroup(group) },
+          .init(title: NativeStrings.text("Dismiss")) { [weak self] in
+            self?.draft.group = nil
+            self?.refresh()
+          }])
+    }
     if let notice = signInNotice() { return notice }
     guard let row else { return nil }
     if let limit = row.limit, noticeState.continuedRun != limit.runID { return limitNotice(limit, now: now) }
@@ -369,8 +394,7 @@ extension Conversation {
     }
     let ended = limit.resetsAt.map { $0 <= now } == true
     let text = ended ? said("%1$@ is ready again", agentName)
-      : limit.resetsAt.map { said("%1$@ is used up until %2$@", agentName, moment($0, now: now)) }
-      ?? said("%1$@ is used up", agentName)
+      : limit.words(agentName, clock: clockStyle, now: now)
     if let reset = limit.resetsAt, !ended { wake(at: reset) }
     let source = row?.model?.instanceId ?? draft.selection?.instanceId ?? ""
     let others = Provider.continuations(workspace?.facts(for: id).providers ?? catalog, after: source,
@@ -397,13 +421,6 @@ extension Conversation {
     return ChatNotice(kind: .limit, text: text, symbol: "hourglass", actions: actions)
   }
 
-  private func moment(_ date: Date, now: Date) -> String {
-    let time = clockStyle.clock(date)
-    guard !Calendar.current.isDate(date, inSameDayAs: now) else { return time }
-    return date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated)
-      .locale(Locale(identifier: NativeStrings.resolvedLanguage(for: NativeStrings.choice)))) + ", " + time
-  }
-
   private func handoffNotice(_ move: ChatHandoff) -> ChatNotice? {
     switch move.state {
     case "pending":
@@ -417,10 +434,13 @@ extension Conversation {
       return ChatNotice(kind: .handoff, text: said("Moving to %1$@…", move.label), symbol: "laptopcomputer.and.arrow.down")
     case "departed":
       let target = move.threadId.map { ComputerID.join(move.environmentId, $0) }
-      let there = target.flatMap { id in workspace?.shell.chats.contains { $0.id == id } == true ? id : nil }
       return ChatNotice(kind: .handoff, text: said("This chat continues on %1$@. This copy is read-only.", move.label),
-        symbol: "laptopcomputer", actions: there.map { id in
-          [.init(title: NativeStrings.text("Open"), primary: true) { [weak self] in self?.workspace?.open(id) }]
+        symbol: "laptopcomputer", actions: target.map { id in
+          [.init(title: NativeStrings.text("Open there"), primary: true) { [weak self] in
+            guard let workspace = self?.workspace else { return }
+            if workspace.shell.chats.contains(where: { $0.id == id }) { workspace.open(id) }
+            else { self?.report?(said("%1$@ is not connected", move.label)) }
+          }]
         } ?? [])
     case "failed":
       return ChatNotice(kind: .handoff, text: said("Could not move to %1$@: %2$@", move.label, move.lastError ?? ""),
