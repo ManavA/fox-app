@@ -650,6 +650,8 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /** Only the chats whose messages an update kept back, for a restart in the middle of its hold. */
+  readonly resumeRunsThatWaitedForUpdate: Effect.Effect<number, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -4915,28 +4917,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
   });
 
-  const resumeQueuedRuns = Effect.gen(function* () {
-    const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
-    let resumed = 0;
-    for (const threadId of threadIds) {
-      const resumedThread = yield* Effect.gen(function* () {
-        if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
-        yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
-        return true;
-      }).pipe(
-        Effect.catch((cause) =>
-          Effect.logWarning("Failed to resume queued V2 run after recovery", {
-            threadId,
-            cause,
-          }).pipe(Effect.as(false)),
-        ),
-      );
-      if (resumedThread) {
-        resumed += 1;
+  const resumeQueued = Effect.fnUntraced(
+    function* (onlyWaitedForUpdate: boolean) {
+      const threadIds = yield* projectionStore.getRecoveryThreadIds("queued-runs");
+      let resumed = 0;
+      for (const threadId of threadIds) {
+        const resumedThread = yield* Effect.gen(function* () {
+          if (!(yield* projectionStore.canStartQueuedRun(threadId))) return false;
+          if (onlyWaitedForUpdate) {
+            const { runs } = yield* projectionStore.getThreadRecords(threadId, ["runs"], {
+              runStatuses: ["queued"],
+            });
+            if (!runs.some((run) => run.waitsForUpdate === true && run.queueHeld !== true))
+              return false;
+          }
+          yield* threadDispatch.withLock(threadId, startNextQueuedRun(threadId));
+          return true;
+        }).pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Failed to resume queued V2 run after recovery", {
+              threadId,
+              cause,
+            }).pipe(Effect.as(false)),
+          ),
+        );
+        if (resumedThread) {
+          resumed += 1;
+        }
       }
-    }
-    return resumed;
-  }).pipe(
+      return resumed;
+    },
     Effect.mapError(
       (cause) =>
         new OrchestratorDispatchError({
@@ -4946,6 +4956,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
     ),
   );
+  const resumeQueuedRuns = resumeQueued(false);
 
   const dispatchDelegatedTaskCompletionDeliveryResolution = Effect.fn(
     "Orchestrator.dispatchDelegatedTaskCompletionDeliveryResolution",
@@ -22566,6 +22577,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    resumeRunsThatWaitedForUpdate: resumeQueued(true),
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

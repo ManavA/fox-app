@@ -260,6 +260,30 @@ it.effect("an update between turns leaves queued turns ready, but not behind a c
   ),
 );
 
+it.effect("a message that waited only for an update stays ready after any restart", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const waitsForUpdate = true as const;
+    const waiting = yield* createThread("update-now-waiting");
+    yield* createRun(waiting, "completed");
+    yield* createRun(waiting, "queued", { ordinal: 2, startedAt: null, waitsForUpdate });
+    const ordinary = yield* createThread("update-now-ordinary");
+    yield* createRun(ordinary, "completed");
+    yield* createRun(ordinary, "queued", { ordinal: 2, startedAt: null });
+    const cut = yield* createThread("update-now-cut");
+    yield* createRun(cut, "running");
+    yield* createRun(cut, "queued", { ordinal: 2, startedAt: null, waitsForUpdate });
+
+    yield* recovery.reconcile("shutdown");
+    yield* recovery.recover;
+
+    assert.isTrue(yield* projections.canStartQueuedRun(waiting));
+    assert.isFalse(yield* projections.canStartQueuedRun(ordinary));
+    assert.isFalse(yield* projections.canStartQueuedRun(cut));
+  }).pipe(Effect.provide(layerRecoveryTest)),
+);
+
 it.effect.each(["startup", "shutdown"] as const)(
   "%s recovers the other threads when some hold a row this build cannot decode",
   (trigger) =>
