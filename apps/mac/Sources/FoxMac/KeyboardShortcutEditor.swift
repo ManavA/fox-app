@@ -34,6 +34,7 @@ extension Settings {
       self?.saveKeyboardDraft(draft)
     }
     func validate() {
+      save.isHidden = !draft.changedCondition && draft.error == nil
       save.isEnabled = active && !draft.command.isEmpty && !draft.key.isEmpty
         && KeyboardWhenExpression.isValid(draft.when)
     }
@@ -46,7 +47,7 @@ extension Settings {
       let command = Choice("Command", ["Select command"] + titles, selected) { [weak self] value in
         if let index = titles.firstIndex(of: value) { draft.command = ids[index] }
         else { draft.command = "" }
-        self?.filterShortcuts()
+        if draft.command.isEmpty || draft.key.isEmpty { self?.filterShortcuts() } else { self?.saveKeyboardDraft(draft) }
       }
       command.isEnabled = active
       command.shownTitle = selected
@@ -56,7 +57,7 @@ extension Settings {
       editor.put(s.label(NativeStrings.text(draft.original?.label ?? ""), -2, s.text, .medium), 16, 12, commandWidth, 26)
     }
 
-    let recorder = KeyboardRecorder(style: s, draft: draft) { [weak self] in self?.filterShortcuts() }
+    let recorder = KeyboardRecorder(style: s, draft: draft) { [weak self] key in self?.recordedKeyboard(key, for: draft) }
     recorder.setAccessibilityLabel(new ? "Shortcut" : "Shortcut for " + (draft.original?.label ?? ""))
     recorder.isEnabled = active
     let recorderX: CGFloat = compact ? 16 : width - 321
@@ -79,13 +80,26 @@ extension Settings {
     let wordWidth = ceil(word.intrinsicContentSize.width) + 6
     editor.put(word, 16, conditionY + 3, wordWidth, 18)
     editor.put(condition, 18 + wordWidth, conditionY, min(width - 70, max(90, condition.intrinsicContentSize.width + 20)), 23)
-    let rows = KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut, search: "").flatMap(\.rows)
-    let conflicts = KeyboardShortcutRows.conflictLabels(for: draft.key,
-      when: KeyboardWhenExpression.parse(draft.when)?.expression ?? "", excluding: draft.original, rows: rows)
-    let warning = conflicts.isEmpty ? nil : "Conflicts with " + conflicts.joined(separator: ", ")
+    let warning = draft.clash.map { clash in
+      NativeStrings.format("%1$@ is used by %2$@.", KeyboardShortcutRows.chord(clash.key),
+        Set(clash.rows.map(\.label)).sorted().map(NativeStrings.text).joined(separator: ", "))
+    }
     let status = draft.error ?? warning
-    let errorHeight: CGFloat = status == nil ? 0 : 28
-    if let status { editor.put(s.label(status, -2, draft.error == nil ? s.amber : s.red), 16, conditionY + 28, width - 32, 22) }
+    let errorHeight: CGFloat = status == nil ? 0 : 32
+    if let status {
+      let label = s.label(status, -2, draft.error == nil ? s.text : s.red)
+      let move = draft.error == nil ? SoftButton(NativeStrings.text("Use here instead"), .second, style: s, height: 24) { [weak self] in
+        self?.takeKeyboardKeys(draft)
+      } : nil
+      let moveWidth = move?.intrinsicContentSize.width ?? 0
+      let labelWidth = min(ceil(label.intrinsicContentSize.width) + 4, width - 42 - moveWidth)
+      label.toolTip = status
+      editor.put(label, 16, conditionY + 32, labelWidth, 18)
+      if let move {
+        move.isEnabled = active
+        editor.put(move, 26 + labelWidth, conditionY + 29, moveWidth, 24)
+      }
+    }
     validate()
     let height = conditionY + 35 + errorHeight
     parent.put(editor, 0, y, width, height)
@@ -119,14 +133,48 @@ extension Settings {
     popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
   }
 
+  func recordedKeyboard(_ key: String?, for draft: KeyboardShortcutDraft) {
+    draft.clash = nil
+    guard let key else {
+      if draft.original == nil { draft.key = "" } else if !draft.changedCondition { keyboardDraft = nil }
+      return filterShortcuts()
+    }
+    if key == draft.original?.rule?.shortcut.source, draft.original?.isUnassigned == false, !draft.changedCondition {
+      keyboardDraft = nil
+      return filterShortcuts()
+    }
+    let old = draft.key
+    draft.key = key
+    saveKeyboardDraft(draft)
+    if draft.clash != nil { draft.key = old }
+    filterShortcuts()
+  }
+
+  /// Saves at once, or names the command that already holds the keys and changes nothing.
   func saveKeyboardDraft(_ draft: KeyboardShortcutDraft) {
     guard !draft.command.isEmpty, !draft.key.isEmpty, KeyboardWhenExpression.isValid(draft.when) else { return }
-    let when = KeyboardWhenExpression.parse(draft.when)?.expression
-    let target = SettingsKeybindings.Target(command: draft.command, key: draft.key, when: when)
-    let replace = draft.original?.rule?.target
-    writeKeyboardChanges("Unable to save the shortcut", closing: draft) { server in
-      try await server.saveSettingsKeybinding(target, replacing: replace)
-    }
+    let rows = KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut, search: "").flatMap(\.rows)
+    let taken = KeyboardShortcutRows.conflicts(for: draft.key,
+      when: KeyboardWhenExpression.parse(draft.when)?.expression ?? "", excluding: draft.original, rows: rows)
+      .filter { $0.command != draft.command }
+    draft.clash = taken.isEmpty ? nil : (draft.key, taken)
+    guard taken.isEmpty else { return filterShortcuts() }
+    storeKeyboardDraft(draft, moving: [])
+  }
+
+  func takeKeyboardKeys(_ draft: KeyboardShortcutDraft) {
+    guard let clash = draft.clash else { return }
+    draft.clash = nil
+    draft.key = clash.key
+    storeKeyboardDraft(draft, moving: clash.rows)
+  }
+
+  private func storeKeyboardDraft(_ draft: KeyboardShortcutDraft, moving taken: [KeyboardShortcutRows.Row]) {
+    let target = SettingsKeybindings.Target(command: draft.command, key: draft.key, when: KeyboardWhenExpression.parse(draft.when)?.expression)
+    let steps = taken.compactMap { row in
+      row.rule.map { KeyboardStep(new: row.source == .standard ? $0.target.unassigned : nil, old: $0.target) }
+    } + [KeyboardStep(new: target, old: draft.original?.rule?.target)]
+    writeKeyboardChanges("Unable to save the shortcut", closing: draft, steps)
   }
 
   func performKeyboardAction(_ action: String, row: KeyboardShortcutRows.Row) {
@@ -134,26 +182,19 @@ extension Settings {
     switch action {
     case "Reset to default":
       guard let baseline = row.defaultRule?.target else { return }
-      writeKeyboardChanges("Unable to save the shortcut") { server in
-        try await server.saveSettingsKeybinding(baseline, replacing: old)
-      }
+      writeKeyboardChanges("Unable to save the shortcut", [KeyboardStep(new: baseline, old: old)])
     case "Unassign":
-      let target = SettingsKeybindings.Target(command: old.command, key: old.key, when: "false")
-      writeKeyboardChanges("Unable to save the shortcut") { server in
-        try await server.saveSettingsKeybinding(target, replacing: old)
-      }
+      writeKeyboardChanges("Unable to save the shortcut", [KeyboardStep(new: old.unassigned, old: old)])
     default:
-      writeKeyboardChanges("Unable to remove the shortcut") { server in
-        try await server.removeSettingsKeybinding(old)
-      }
+      writeKeyboardChanges("Unable to remove the shortcut", [KeyboardStep(new: nil, old: old)])
     }
   }
 
-  private func writeKeyboardChanges(_ title: String, closing draft: KeyboardShortcutDraft? = nil,
-    operation: @escaping @Sendable (any KeyboardSettingsHost) async throws -> Void
+  private func writeKeyboardChanges(_ title: String, closing draft: KeyboardShortcutDraft? = nil, on chosen: [KeyboardEnvironment]? = nil,
+    _ steps: [KeyboardStep]
   ) {
     guard keyboardEditable, !keyboardWriting else { return }
-    let targets = keyboardTargets
+    let targets = chosen ?? keyboardTargets
     keyboardWriting = true
     keybindingsError = nil
     draft?.error = nil
@@ -164,7 +205,7 @@ extension Settings {
           guard let server = target.server else { continue }
           group.addTask {
             do {
-              try await operation(server)
+              for step in steps { try await step.run(server) }
               return (target.id, try await server.settingsKeybindings(), nil)
             } catch {
               return (target.id, try? await server.settingsKeybindings(), error.localizedDescription)
@@ -183,7 +224,12 @@ extension Settings {
       if let failure = results.compactMap({ $0.2 }).first {
         let message = title + ". " + failure
         if let draft { draft.error = message } else { keybindingsError = message }
-      } else if let draft {
+      } else {
+        undoManager?.registerUndo(withTarget: self) { settings in
+          settings.writeKeyboardChanges(title, on: targets, steps.reversed().map(\.inverse))
+        }
+      }
+      if let draft, draft.error == nil {
         if keyboardDraft === draft { keyboardDraft = nil }
         if keyboardNewDraft === draft { keyboardNewDraft = nil }
       }
@@ -250,13 +296,27 @@ extension Settings {
   }
 }
 
+private struct KeyboardStep: Sendable {
+  let new, old: SettingsKeybindings.Target?
+  var inverse: Self { Self(new: old, old: new) }
+
+  func run(_ server: any KeyboardSettingsHost) async throws {
+    if let new { try await server.saveSettingsKeybinding(new, replacing: old) }
+    else if let old { try await server.removeSettingsKeybinding(old) }
+  }
+}
+
+private extension SettingsKeybindings.Target {
+  var unassigned: Self { Self(command: command, key: key, when: "false") }
+}
+
 final class KeyboardRecorder: ActionButton {
   let draft: KeyboardShortcutDraft
-  private let updated: () -> Void
+  private let recorded: (String?) -> Void
 
-  init(style: Style, draft: KeyboardShortcutDraft, updated: @escaping () -> Void) {
+  init(style: Style, draft: KeyboardShortcutDraft, recorded: @escaping (String?) -> Void) {
     self.draft = draft
-    self.updated = updated
+    self.recorded = recorded
     super.init(frame: .zero)
     isBordered = false
     paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
@@ -294,14 +354,12 @@ final class KeyboardRecorder: ActionButton {
     let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
     if event.keyCode == 53 && flags.isEmpty {
       draft.recording = false
-      if draft.original == nil { draft.key = "" }
-      updated()
+      recorded(nil)
       return
     }
     if let key = Self.recorded(event) {
-      draft.key = key
       draft.recording = false
-      updated()
+      recorded(key)
     }
   }
 

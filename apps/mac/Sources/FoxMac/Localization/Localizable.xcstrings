@@ -42489,6 +42489,34 @@
         "sv": { "stringUnit": { "state": "translated", "value": "Modell-ID" } },
         "zh": { "stringUnit": { "state": "translated", "value": "模型 ID" } }
       }
+    },
+    "%1$@ is used by %2$@.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%1$@ gehört schon zu: %2$@." } },
+        "es": { "stringUnit": { "state": "translated", "value": "%1$@ ya se usa para: %2$@." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%1$@ sert déjà à : %2$@." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%1$@は「%2$@」で使用中です。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%1$@은(는) %2$@에서 사용 중입니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "%1$@ jest już używany przez: %2$@." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "%1$@ já é usado por: %2$@." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "%1$@ уже занято: %2$@." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "%1$@ används redan av: %2$@." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%1$@ 已用于“%2$@”。" } }
+      }
+    },
+    "Use here instead": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Hier verwenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usar aquí" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utiliser ici" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "こちらで使う" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "여기서 사용" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Użyj tutaj" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Usar aqui" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Использовать здесь" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Använd här" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "改用于此处" } }
+      }
     }
   },
   "version": "1.0"

@@ -179,15 +179,24 @@ enum KeyboardShortcutRows {
   }
 
   static func conflictLabels(for key: String, when: String, excluding original: Row?, rows: [Row]) -> [String] {
+    Set(conflicts(for: key, when: when, excluding: original, rows: rows).map(\.label)).sorted()
+  }
+
+  static func conflicts(for key: String, when: String, excluding original: Row?, rows: [Row]) -> [Row] {
     let chord = chordTokens(key)
     guard !chord.isEmpty else { return [] }
-    return Set(rows.compactMap { row -> String? in
-      guard let shortcut = row.rule?.shortcut, !row.isUnassigned,
-        chordTokens(shortcut.source) == chord, overlaps(row.when, when),
-        row.command != original?.command || row.when != original?.when || shortcut.source != original?.rule?.shortcut.source
-      else { return nil }
-      return row.label
-    }).sorted()
+    return rows.filter { row in
+      guard let shortcut = row.rule?.shortcut, !row.isUnassigned else { return false }
+      return chordTokens(shortcut.source) == chord && overlaps(row.when, when)
+        && (row.command != original?.command || row.when != original?.when || shortcut.source != original?.rule?.shortcut.source)
+    }
+  }
+
+  static func chord(_ key: String) -> String {
+    let parts = key.split(separator: "+", omittingEmptySubsequences: false).map(String.init)
+    let names: [String: NSEvent.ModifierFlags] = ["mod": .command, "ctrl": .control, "alt": .option, "shift": .shift]
+    let flags = parts.dropLast().compactMap { names[$0] }.reduce(into: NSEvent.ModifierFlags()) { $0.insert($1) }
+    return marks(parts.last.flatMap { $0.isEmpty ? "+" : $0 } ?? key, flags: flags.rawValue).joined()
   }
 
   static func overlaps(_ lhs: String, _ rhs: String) -> Bool {
