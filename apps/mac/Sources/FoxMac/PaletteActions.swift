@@ -108,6 +108,7 @@ extension Workspace {
     }
     if let conversation = focused ?? primary {
       items += palettePromptLinkActions(conversation, project: active)
+      items += conversation.teamCommands(group)
     }
     if let browser = focusedBrowser {
       items.append(Command(group, "Find on page", "f", icon: "magnifyingglass") { [weak browser] in
