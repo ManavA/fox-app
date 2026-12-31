@@ -30,7 +30,7 @@ final class WorkspaceReportView: Surface {
   let report: WorkspaceReport
   weak var workspace: Workspace?
   let stack = NSStackView()
-  let scroll = NSScrollView()
+  let scroll = OverlayScroll()
   let rows = NSStackView()
   private let reader: (any WorkspaceReportReader)?
   let status: NSTextField
@@ -74,7 +74,7 @@ final class WorkspaceReportView: Surface {
         self?.viewPreferences.involvement = value.lowercased()
         self?.saveAndReload()
       })
-      let query = NSSearchField()
+      let query = LiteralSearchField()
       query.placeholderString = "Search pull requests"
       query.stringValue = viewPreferences.q ?? ""
       query.sendsWholeSearchString = true

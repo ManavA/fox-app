@@ -13,7 +13,7 @@
     weak var workspace: Workspace?
     let s: Style
     let choice: Choice
-    let search = NSSearchField()
+    let search = LiteralSearchField()
     let rows: SettingsRows
     var page: Page
     private var loading: Task<Void, Never>?

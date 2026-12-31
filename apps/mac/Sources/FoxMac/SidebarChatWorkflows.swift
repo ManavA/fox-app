@@ -116,7 +116,7 @@ extension Workspace {
     form.orientation = .vertical
     form.alignment = .leading
     form.spacing = 6
-    let name = NSTextField(string: skill.name)
+    let name = LiteralTextField(string: skill.name)
     let description = NSTextField(wrappingLabelWithString: skill.description)
     let instructions = NSTextField(wrappingLabelWithString: skill.instructions)
     for (label, field) in [("Name", name), ("When agents use it", description), ("Instructions", instructions)] {

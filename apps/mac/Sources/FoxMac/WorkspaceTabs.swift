@@ -121,7 +121,6 @@ final class WorkspaceTab: Surface {
   let title: NSTextField
   let count: NSTextField
   let mark = NSImageView()
-  private let fade = CAGradientLayer()
   private var active = false
   private var hovering = false
   private var keyboardFocused = false
@@ -141,11 +140,7 @@ final class WorkspaceTab: Surface {
     button.title = ""
     button.target = button
     button.action = #selector(TabButton.activateTab)
-    title.lineBreakMode = .byClipping
-    title.wantsLayer = true
-    fade.startPoint = CGPoint(x: 0, y: 0.5)
-    fade.endPoint = CGPoint(x: 1, y: 0.5)
-    fade.colors = [NSColor.white.cgColor, NSColor.white.cgColor, NSColor.clear.cgColor]
+    title.lineBreakMode = .byTruncatingTail
     count.alignment = .center
     for view in [title, count, mark] { view.setAccessibilityElement(false) }
     button.subviews = [mark, title, count]
@@ -242,20 +237,12 @@ final class WorkspaceTab: Surface {
     let closeSize = Measures.tabCloseSize
     put(close, w - Measures.tabCloseSlot, Measures.tabCloseInset, closeSize.width, closeSize.height)
     button.put(mark, 8, 7, 14, 15)
-    let badgeX = w - (showsClose ? 44 : 19)
-    let trailing = count.isHidden ? w - (showsClose ? Measures.tabCloseSlot : Measures.sidebarToggleY) : badgeX - 3
+    let badgeX = w - (showsClose ? 48 : 23)
+    let trailing = count.isHidden ? w - (showsClose ? Measures.tabCloseSlot + 8 : 8) : badgeX - 8
     let titleHeight = ceil(title.fittingSize.height)
     let titleStart = Measures.tabPadding + (mark.isHidden ? 0 : Measures.compactSymbol)
     let titleWidth = max(0, trailing - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
-    let natural = title.intrinsicContentSize.width
-    if natural > titleWidth, titleWidth > 0 {
-      fade.frame = title.bounds
-      fade.locations = [0, NSNumber(value: max(0, 1 - 12 / titleWidth)), 1]
-      title.layer?.mask = fade
-    } else {
-      title.layer?.mask = nil
-    }
     let badgeHeight = ceil(count.fittingSize.height) + 2
     button.put(count, badgeX, floor((bounds.height - badgeHeight) / 2), 15, badgeHeight)
   }
@@ -362,24 +349,44 @@ extension Workspace {
     needsLayout = true
   }
 
-  func layoutTabs(left: CGFloat, available: CGFloat) {
-    bar.isHidden = !usesWorkspaceTabs
-    guard usesWorkspaceTabs else { return }
-    let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
-    tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
+  func layoutTabs(left: CGFloat, available: CGFloat, showNewTab: Bool) {
+    let count = tabs.ids.count
+    let hasTabs = usesWorkspaceTabs && count > 0
+    bar.isHidden = !hasTabs
+    newTab.isHidden = !showNewTab
+    tabList.isHidden = true
+    let newTabSlot = showNewTab ? Measures.chromeControl + (hasTabs ? 8 : 0) : 0
+    let budget = max(0, available - newTabSlot)
+    let collapsed = hasTabs && count > 1 && budget < CGFloat(count) * 120
+    if collapsed, let active = tabs.active {
+      tabList.isHidden = false
+      tabSizes = [active: max(0, budget - Measures.chromeControl)]
+      for (id, cell) in tabCells { cell.isHidden = id != active }
+      let width = max(0, budget - Measures.chromeControl - 8)
+      tabCells[active]?.frame = NSRect(x: 0, y: 0, width: width, height: Measures.tabHeight)
+      strip.frame = NSRect(x: 0, y: 0, width: width, height: Measures.tabHeight)
+      put(bar, left, Measures.tabInset, width, Measures.tabHeight)
+      bar.contentView.scroll(to: .zero)
+      put(tabList, bar.frame.maxX + 8, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
+      put(newTab, tabList.frame.maxX + 8, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
+      return
+    }
+    tabCells.values.forEach { $0.isHidden = false }
+    let fit = floor(budget / CGFloat(max(1, count)))
+    tabWidth = heldTabWidth ?? dragSession?.width ?? max(120, min(220, fit))
     if dragSession == nil && heldTabWidth == nil {
-      let compact = tabs.ids.count == 1 || tabs.ids.contains(where: titleSizedTab)
       tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
         let ideal = tabCells[id]?.preferredWidth ?? tabWidth
-        return (id, compact ? ideal + 2 : tabWidth)
+        let width = count == 1 || titleSizedTab(id) ? min(fit, max(120, ideal + 8)) : tabWidth
+        return (id, width)
       })
     }
-    let total = tabBoundary(tabs.ids.count, order: tabs.ids)
-    let viewport = min(available, total)
+    let total = tabBoundary(count, order: tabs.ids)
+    let viewport = min(budget, total)
     if viewport != lastTabViewport { scrollActiveTab = true }
     lastTabViewport = viewport
     put(bar, left, Measures.tabInset, viewport, Measures.tabHeight)
-    put(newTab, bar.frame.maxX, Measures.tabInset, Measures.tabHeight, Measures.tabHeight)
+    put(newTab, left + viewport + (hasTabs ? 8 : 0), Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
     strip.frame = NSRect(x: 0, y: 0, width: total, height: Measures.tabHeight)
     placeTabs()
     if scrollActiveTab, dragSession?.moving != true {
@@ -404,7 +411,7 @@ extension Workspace {
         } else {
           x = tabBoundary(index, order: order)
         }
-        let rect = NSRect(x: x, y: 0, width: tabExtent(id) - 2, height: Measures.tabHeight)
+        let rect = NSRect(x: x, y: 0, width: max(0, tabExtent(id) - 8), height: Measures.tabHeight)
         cell.layer?.zPosition = moving && drag?.inStrip == true ? 1 : 0
         cell.layer?.shadowColor = NSColor.black.cgColor
         cell.layer?.shadowRadius = 4

@@ -752,8 +752,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
 
     func appendChat(_ chat: Chat, underProject: Bool = false, depth: Int = 0) {
-      var summary = searchSnippets[chat.id] ?? chat.sidebarAttentionReason
-        ?? chat.pendingSummary ?? (chat.status == .working ? running[chat.id] : nil)
+      var summary = searchSnippets[chat.id] ?? chat.sidebarRequestDetail
+        ?? chat.pendingSummary ?? (chat.failed == true ? "Failed" : nil)
+        ?? (chat.status == .working ? running[chat.id] : nil)
       if let path = projectsByID[chat.projectID]?.path {
         summary = summary?.replacingOccurrences(of: path + "/", with: "")
       }
@@ -1166,15 +1167,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if let summary = e.summary {
         let detail = s.label(summary, -3, s.sidebarMuted)
         detail.autoresizingMask = [.width]
-        let summaryStart = showProjectAndStatus ? SidebarAction.iconX : left
-        cell.put(detail, summaryStart, 5, w - summaryStart - 12, s.size + 1)
-      }
-      if attention, let request = chat.sidebarRequestDetail {
-        let detail = s.label(request, -3, s.sidebarMuted)
-        let width = min(floor(w * 0.35), detail.fittingSize.width + 4)
-        detail.autoresizingMask = [.minXMargin]
-        cell.put(detail, w - width - 10, y + 1, width, s.size + 2)
-        cell.inlineDetail = detail
+        cell.put(detail, titleStart, 5, w - titleStart - 12, s.size + 1)
       }
       let showAge = !attention && !(showProjectAndStatus && chat.status == .working)
       let time = s.label(wake.map { Self.wakeTime($0) } ?? (showAge ? Self.age(chat.updatedAt) : ""),
@@ -1183,7 +1176,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       time.autoresizingMask = [.minXMargin]
       cell.time = time
       time.lineBreakMode = .byClipping
-      timeWidth = max(23, ceil(time.fittingSize.width) + 5)
+      timeWidth = time.stringValue.isEmpty ? 0 : max(23, ceil(time.fittingSize.width) + 5)
       cell.put(time, w - trailing - timeWidth, y + 1, timeWidth, s.size + 2)
     }
     let showClock = wake != nil
@@ -1439,9 +1432,9 @@ func webAddress(_ input: String) -> URL? {
   return url
 }
 final class Browser: Surface, NSSearchFieldDelegate {
-  let address = NSTextField()
+  let address = LiteralTextField()
   let back, forward, go, reload: ActionButton
-  let findField = NSSearchField()
+  let findField = LiteralSearchField()
   let findResult = NSTextField(labelWithString: "")
   let findPrevious, findNext, closeFind: ActionButton
   private(set) var finding = false

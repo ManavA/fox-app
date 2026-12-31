@@ -22,7 +22,7 @@ final class TranscriptNavigation: Surface {
     for (index, button) in [previous, marks, next].enumerated() {
       button.contentTintColor = style.muted
       button.setInteraction(hover: style.hover, pressed: style.pressed)
-      put(button, 0, CGFloat(index * 23), 24, 23)
+      put(button, 0, CGFloat(index * 32), 24, 24)
     }
   }
 

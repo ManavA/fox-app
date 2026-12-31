@@ -235,6 +235,9 @@ final class Conversation: Surface, NSTextViewDelegate {
   var composerPlan: ChatMessage?
   lazy var composerRequest = makeComposerRequestCard()
   var stoppingRun = false
+  private var stopNotice = false
+  private var workingSince: Date?
+  private var workingClock: Task<Void, Never>?
   let files = OverlayScroll()
   lazy var suggestions = ComposerSuggestions(s)
   lazy var workerApprovals = WorkerApprovals(s, server: server)
@@ -312,7 +315,21 @@ final class Conversation: Surface, NSTextViewDelegate {
         systemSymbolName: working ? "text.append" : "arrow.up",
         accessibilityDescription: send.toolTip)
       send.setAccessibilityLabel(send.toolTip)
-      if !working { stoppingRun = false }
+      if working, !oldValue {
+        workingSince = .now
+        stopNotice = false
+        workingClock = Task { [weak self] in
+          while !Task.isCancelled {
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            guard let self else { return }
+            if !runStatus.isHidden { updateRunStatus() }
+          }
+        }
+      } else if !working {
+        stoppingRun = false
+        workingClock?.cancel()
+        workingClock = nil
+      }
       refresh()
     }
   }
@@ -351,6 +368,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.paintChrome(composerFill, radius: Measures.composerRadius, edge: s.composerLine)
     composer.setSurfaceGradient(from: s.composerSurface, to: s.composerBottom)
     composer.setInsetHighlight(s.composerHighlight)
+    editor.useLiteralInput()
     editor.isRichText = true
     editor.importsGraphics = true
     editor.mention = { [weak self] chat, path in
@@ -631,6 +649,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     modelControl.image = provider?.icon(s, model: draft.selection?.model).withSymbolConfiguration(
       .init(pointSize: 13, weight: .medium)) ?? provider?.icon(s, model: draft.selection?.model)
+    modelControl.lineBreakMode = .byTruncatingTail
+    chooseAgent.lineBreakMode = .byTruncatingTail
     modelControl.toolTip = [currentModel?.name, effort].compactMap { $0 }.joined(separator: " ")
     modelControl.setAccessibilityValue(modelControl.toolTip)
     #if !FOX_STORE
@@ -650,16 +670,18 @@ final class Conversation: Surface, NSTextViewDelegate {
       && (draft.newChat == nil || draft.pendingFirstMessage != nil || (canLaunchDraft && currentModel != nil))
       && (draft.pendingFirstMessage != nil || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         || !draft.files.isEmpty || draft.loadingFiles > 0)
-    if case .approval = composerRequest.message?.detail {
+    let approval = composerRequest.canDecline
+    if approval {
       hint.stringValue = "Send feedback to decline this request"
-      send.isEnabled = false
+      send.isEnabled = composerRequest.enabled
+        && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     let stopOnly = working && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.files.isEmpty
     send.isHidden = canResume || composerRequest.questionActive || stopOnly
     resumeButton.isHidden = !canResume || composerRequest.questionActive
     if composerRequest.questionActive { hint.isHidden = true }
     scroll.isHidden = composerRequest.questionActive
-    sendOptions.isHidden = !working || stopOnly
+    sendOptions.isHidden = !working || stopOnly || approval
     sendOptions.isEnabled = send.isEnabled
     freshSessionButton.isHidden = !draft.freshContext
     stop.isEnabled = online && working && !stoppingRun
@@ -717,13 +739,16 @@ final class Conversation: Surface, NSTextViewDelegate {
     draft.failedUploads.removeAll()
     refresh()
   }
-  func stopRun() {
-    guard online, working, !stoppingRun else { return }
+  @discardableResult
+  func stopRun() -> Task<Void, Never>? {
+    guard online, working, !stoppingRun else { return nil }
     stoppingRun = true
     refresh()
-    Task {
-      do { try await server.send(.stop(id)) }
-      catch { report?(error.localizedDescription) }
+    return Task {
+      do {
+        try await server.send(.stop(id))
+        stopNotice = true
+      } catch { report?(error.localizedDescription) }
       stoppingRun = false
       refresh()
     }
@@ -752,6 +777,10 @@ final class Conversation: Surface, NSTextViewDelegate {
   func submit(queue: Bool = false, delivery: Delivery? = nil) {
     if composerRequest.questionActive { composerRequest.advance(); return }
     guard send.isEnabled, !editor.hasMarkedText() else { return }
+    if composerRequest.canDecline {
+      composerRequest.approveRequest(.decline)
+      return
+    }
     if let edit = draft.queueEdit { submitQueueEdit(edit); return }
     if draft.loadingFiles > 0 {
       draft.heldAttachmentSend = (queue, delivery)
@@ -835,6 +864,18 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
   }
+  private func updateRunStatus() {
+    if stopNotice {
+      runStatus.stringValue = "Stop requested. Shell commands may still be running."
+    } else if let runningCommand {
+      runStatus.stringValue = "Running " + runningCommand + " · Esc to stop"
+    } else {
+      let elapsed = Int(max(0, Date().timeIntervalSince(workingSince ?? .now)))
+      runStatus.stringValue = "Working for \(elapsed)s"
+    }
+    runStatus.toolTip = runStatus.stringValue
+  }
+
   override func layout() {
     super.layout()
     let column = isHero ? Measures.column : s.column
@@ -860,13 +901,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     transcript.isHidden = isHero
     if isHero {
       let triage = draft.newChat?.triage != nil
-      let inline = !triage && hasDraftProject && (workspace?.bounds.width ?? bounds.width) >= 1024
-        && bounds.width >= 650
+      let inline = !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
       heroHeading.stringValue = triage ? "What went wrong?" : inline ? "What should we build in "
-        : hasDraftProject ? "What should we build?" : "What should we work on?"
+        : hasDraftProject ? "What should we build?" : "Add a project to start"
       let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
       heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project" : name ?? "Open Folder…"
-      let projectFont = s.font(inline ? 15 : -1, .medium)
+      let projectFont = s.font(inline ? 15 : -1)
+      heroProject.lineBreakMode = .byTruncatingTail
       heroProject.font = projectFont
       let projectText = NSMutableAttributedString(string: heroProject.title,
         attributes: [.font: projectFont, .foregroundColor: s.text])
@@ -875,20 +916,21 @@ final class Conversation: Surface, NSTextViewDelegate {
           range: NSRange(location: projectText.length - 1, length: 1))
       }
       heroProject.attributedTitle = projectText
-      let projectWidth = min(290, ceil(projectText.size().width))
+      let projectWidth = min(290, max(0, bounds.width - 48), ceil(projectText.size().width))
       if inline {
         let headingWidth = ceil((heroHeading.stringValue as NSString)
           .size(withAttributes: [.font: s.font(15)]).width)
         let start = floor(bounds.midX - (headingWidth + projectWidth) / 2)
         heroHeading.alignment = .left
         heroProject.alignment = .left
-        put(heroHeading, start, base - 84, headingWidth + 2, 38)
-        put(heroProject, start + headingWidth, base - 85, projectWidth + 4, 38)
+        let textHeight = ceil(heroHeading.fittingSize.height)
+        put(heroHeading, start, base - 76, headingWidth + 4, textHeight)
+        put(heroProject, start + headingWidth + 6, base - 76, projectWidth + 4, textHeight)
       } else {
         heroHeading.alignment = .center
         heroProject.alignment = .center
-        put(heroHeading, 8, base - 76, bounds.width - 16, 38)
-        put(heroProject, bounds.midX - (projectWidth + 18) / 2, base - 39, projectWidth + 18, 27)
+        put(heroHeading, 8, base - 80, bounds.width - 16, 38)
+        put(heroProject, bounds.midX - (projectWidth + 18) / 2, base - 38, projectWidth + 18, 27)
       }
       if triage {
         let machine = ceil(triageMachine.intrinsicContentSize.width)
@@ -954,20 +996,20 @@ final class Conversation: Surface, NSTextViewDelegate {
     let cardHeight = hasCard ? min(composerRequest.height, max(38, base - findHeight - 45)) : 0
     let question = hasCard && composerRequest.questionActive
     let cardGap: CGFloat = hasCard && !question ? 12 : 0
-    let activityHeight: CGFloat = working && runningCommand != nil && !hasCard ? 20 : 0
+    let activityHeight: CGFloat = !isHero && !hasCard
+      && (stopNotice || working && (runningCommand != nil || !transcript.hasWorkingHeader)) ? 24 : 0
     let cardStart = base - cardHeight - cardGap - activityHeight
     runStatus.isHidden = activityHeight == 0
-    if let runningCommand, activityHeight > 0 {
-      runStatus.stringValue = "Running " + runningCommand + "  ·  Esc to stop"
-      runStatus.toolTip = runningCommand
-      put(runStatus, composerX + 6, base - 21, w - 12, 17)
+    if activityHeight > 0 {
+      updateRunStatus()
+      put(runStatus, composerX, base - 24, w, 16)
     }
     put(transcript, 0, findHeight, bounds.width, max(0, cardStart - 6 - findHeight - requests))
     if requests > 0 {
       put(workerApprovals, composerX, cardStart - requests - 5, w, requests)
     }
     if hasCard {
-      let inset: CGFloat = question ? 22 : 4
+      let inset: CGFloat = question ? 22 : 0
       put(composerRequest, composerX + inset, cardStart, w - 2 * inset, cardHeight + (question ? 10 : 0))
     }
     composerRequest.isHidden = !hasCard
@@ -990,28 +1032,30 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     let y = h - Measures.composerActionBaseline
     let actionHeight = Measures.composerActionHeight
-    let activeSend = working && !send.isHidden
-    let extra: CGFloat = activeSend || canResume ? Measures.composerAlternateSendSlot : 0
+    let activeSend = working && !send.isHidden && !sendOptions.isHidden
+    let extra: CGFloat = activeSend ? Measures.composerAlternateSendSlot : 0
     composer.put(attach, Measures.composerActionInset, y, actionHeight, actionHeight)
-    let right = w - (question ? Measures.composerQuestionSlot
-      : activeSend ? Measures.composerSendWorkingSlot : Measures.composerSendRestingSlot) - extra
+    let right = w - (question ? Measures.composerQuestionSlot : canResume ? 95
+      : activeSend ? Measures.composerSendWorkingSlot
+      : working && !send.isHidden ? 78 : Measures.composerSendRestingSlot)
     #if !FOX_STORE
-      composer.put(microphone, right - Measures.composerMicrophoneSlot, y, Measures.composerMicrophoneWidth, actionHeight)
+      composer.put(microphone, right - Measures.composerMicrophoneWidth, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
       composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
-      let trailing = right - Measures.composerOverflowSlot - Measures.composerMicrophoneSlot
+      let trailing = right - Measures.composerOverflowWidth - Measures.composerMicrophoneWidth - 12
     #else
-      let trailing = right - Measures.composerOverflowSlot
+      let trailing = right - Measures.composerOverflowWidth - 6
     #endif
-    composer.put(composerOverflow, trailing + 1, y, Measures.composerOverflowWidth, actionHeight)
+    composer.put(composerOverflow, trailing + 6, y, Measures.composerOverflowWidth, actionHeight)
     composer.put(sendingStatus, 41, y + 5, max(0, trailing - 180), 19)
-    composer.put(contextLabel, 43, y + 5, 120, 19)
-    if !sendingStatus.isHidden { contextLabel.isHidden = true }
+    let contextWidth = max(0, min(120, trailing - 155))
+    composer.put(contextLabel, 43, y + 5, contextWidth, 19)
+    if !sendingStatus.isHidden || contextWidth < 65 { contextLabel.isHidden = true }
     let choice = catalog.isEmpty ? chooseAgent : modelControl
     let choiceWidth = max(0, min(trailing - Measures.composerModelLeadingClearance, choice.intrinsicContentSize.width + Measures.composerModelPadding))
     composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, actionHeight)
     composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, actionHeight)
-    composer.put(stop, w - (activeSend ? 72 + extra : 39), y, 28, actionHeight)
+    composer.put(stop, w - (activeSend ? 72 + extra : working && !send.isHidden ? 74 : 39), y, 28, actionHeight)
     composer.put(send, w - Measures.sendSize - Measures.composerActionInset - (activeSend ? extra : 0),
       y - 2, Measures.sendSize, Measures.sendSize)
     composer.put(sendOptions, w - 34, y, 25, actionHeight)

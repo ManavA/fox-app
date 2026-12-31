@@ -446,6 +446,7 @@
             }
             .padding(.horizontal, embedded ? 17 : 20)
             .padding(.vertical, embedded ? 12 : 0)
+            .background(OverlayScrollers())
           }
         }
         if let error = model.failure {

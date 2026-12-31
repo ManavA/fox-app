@@ -115,7 +115,7 @@ import AppKit
 
     @discardableResult
     func field(_ label: String, value: String = "") -> NSTextField {
-      let input = NSTextField(string: value)
+      let input = LiteralTextField(string: value)
       input.setAccessibilityLabel(label)
       add(label, input, height: 24)
       return input

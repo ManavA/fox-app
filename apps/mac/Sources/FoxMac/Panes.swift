@@ -47,7 +47,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     #endif
   }
   private let folderLabel = NSTextField(labelWithString: "")
-  private let find = NSSearchField()
+  private let find = LiteralSearchField()
   private let tools = Surface()
   #if !FOX_STORE
     var terminalMenu: ActionButton?
@@ -199,8 +199,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   }
   required init?(coder: NSCoder) { fatalError() }
   var responder: NSView {
-    (content as? Conversation)?.editor as NSView? ?? (content as? Browser)?.address as NSView?
-      ?? content
+    if let chat = content as? Conversation { return chat.finding ? chat.findBar.field : chat.editor }
+    return (content as? Browser)?.address as NSView? ?? content
   }
   override func layout() {
     super.layout()

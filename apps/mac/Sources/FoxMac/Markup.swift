@@ -392,7 +392,7 @@ extension Style {
             continue
           } else {
             let chipFont = attrs[.font] as? NSFont ?? face
-            let space = "\u{200A}"
+            let space = "\u{202F}"
             let advance = (space as NSString).size(withAttributes: [.font: chipFont]).width
             let padding = chipFont.pointSize * Measures.inlineCodeHorizontalPadding
             var edge = attrs
@@ -411,9 +411,7 @@ extension Style {
               body.append(NSAttributedString(string: value, attributes: attrs))
             }
             body.append(NSAttributedString(string: space, attributes: edge))
-            var separator = base
-            separator[.font] = chipFont
-            body.append(NSAttributedString(string: "\u{2060}", attributes: separator))
+
             continue
           }
         }
@@ -704,6 +702,26 @@ final class MessageRow: Surface {
     let column = max(0, min(s.column, width - 2 * Measures.chatInset(for: width)))
     var w = column
     let left = floor((width - column) / 2)
+    if let resolved = item.approvalDecisionLine
+      ?? answer.flatMap({ answer in
+        if case .approval(let prompt, let command, _, _) = item.detail {
+          return ChatMessage.shellCommand(command ?? prompt) + " · " + answer
+        }
+        return nil
+      }) {
+      body.isHidden = true
+      disclosureButton.isHidden = true
+      groupButton.isHidden = true
+      box.paint(.clear)
+      tinted = false
+      let label = s.label(resolved, -2, s.muted)
+      label.toolTip = resolved
+      label.lineBreakMode = .byTruncatingTail
+      let height = max(16, ceil(label.fittingSize.height))
+      box.put(label, -2, 0, w + 2, height)
+      put(box, left, topGap, w, height)
+      return topGap + height + 8
+    }
 
     let disclosure =
       item.role == .diff || item.role == .tool
@@ -729,15 +747,14 @@ final class MessageRow: Surface {
     let userContent = user ? (terminalTranscript
       ? s.highlight(bubbleMessage.text, language: "text") : s.rich(bubbleMessage)) : nil
     var foldPrompt = false
-    let leadingPrompt = s.column > Measures.narrowColumn || s.terminal || terminalTranscript
     if let userContent {
-      let cap = leadingPrompt ? column : floor(column * 0.8)
+      let cap = column
       let natural = ceil(userContent.size().width) + 2 * inset + 6
       let attachment = item.attachments.isEmpty ? 0 : min(220, cap)
       foldPrompt = item.automation || natural > cap || bubbleMessage.text.contains("\n")
       w = foldPrompt ? cap : min(cap, max(natural, attachment))
     }
-    let x = user && !leadingPrompt ? left + column - w : left
+    let x = user ? left - inset : left
     var y: CGFloat = inset
     if let runHeader {
       let header = ActivityRow()
@@ -780,8 +797,8 @@ final class MessageRow: Surface {
       let rule = Surface()
       rule.paint(s.windowLine)
       box.put(rule, 0, y, w, Measures.hairline(in: window))
-      box.put(heading, 0, y + 8, w, 17)
-      y += 28
+      box.put(heading, -2, y + 8, w, 17)
+      y += 32
     }
     if user, let delivery = item.deliveryLabel {
       let ink = item.deliveryState == .failed || item.deliveryState == .cancelled ? s.red : s.muted
@@ -909,7 +926,7 @@ final class MessageRow: Surface {
     } else if open, item.isCommand == true, let outputState, let resizeOutput,
       case .tool(let input, let output?, _) = item.detail, !output.isEmpty {
       body.isHidden = true
-      let panel = outputCard(command: input, output: output, exit: item.activityMetadata.exit,
+      let panel = outputCard(command: input.map(ChatMessage.shellCommand), output: output, exit: item.activityMetadata.exit,
         style: s, width: w - activityInset - 1, state: outputState, resize: resizeOutput,
         status: item.needsBody ? failure ?? "Loading…" : nil)
       box.put(panel, activityInset, y, panel.frame.width, panel.frame.height)
@@ -1154,25 +1171,25 @@ final class MessageRow: Surface {
       }
       if let tokens = item.contextTokens {
         let count = s.label(tokens.formatted() + " tokens", -2, s.muted)
-        box.put(count, 0, y, w, 17)
+        box.put(count, -2, y, w + 2, ceil(count.fittingSize.height))
         y += 20
       }
       if let toggleDetails {
         let details = s.button("Chat details", nil, toggleDetails)
         details.image = s.symbol(detailsOpened ? "chevron.down" : "chevron.right",
           size: Measures.foldSymbol)
-        details.imagePosition = .imageLeading
+        details.imagePosition = .imageTrailing
         details.alignment = .left
         details.contentTintColor = s.muted
         details.setAccessibilityRole(.disclosureTriangle)
         details.setAccessibilityExpanded(detailsOpened)
         details.setChromeFocus(s.accent)
-        box.put(details, Measures.proofInset, y, Measures.chatDetailsWidth, Measures.chatDetailsHeight)
+        box.put(details, -3, y, Measures.chatDetailsWidth, Measures.chatDetailsHeight)
         y += Measures.chatDetailsHeight + Measures.detailsBottomGap
         if detailsOpened {
           let date = s.timestampFormat.display(item.createdAt)
           let metadata = s.label(agent + " · " + date, -2, s.muted)
-          box.put(metadata, 15, y, w - 15, 18)
+          box.put(metadata, -2, y, w + 2, 18)
           y += 21
         }
       }
@@ -1234,26 +1251,17 @@ final class MessageRow: Surface {
         button.run = action
         button.menu = menu
         messageActions.append(button)
-        let offset = CGFloat(index) * 25
-        let actionX: CGFloat
-        if user, leadingPrompt, x + w + CGFloat(actions.count * 25) <= width {
-          actionX = x + w + offset
-        } else if user, !leadingPrompt {
-          actionX = max(0, x - 25 - offset)
-        } else {
-          actionX = min(width - 25, x + w) - offset
-        }
-        put(button, actionX, max(0, topGap + y - 22), 25, 23)
+        let actionX = max(left, left + column - 24 - CGFloat(index) * 32)
+        put(button, actionX, topGap + y + 8, 24, 24)
       }
       if user, !foldPrompt || open {
         let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
         date.toolTip = s.timestampFormat.display(item.createdAt)
         date.setAccessibilityLabel(date.toolTip)
-        date.alignment = .right
         timestamp = date
-        put(date, x, topGap + y + 3, w, 15)
-        y += 17
+        put(date, left - 2, topGap + y + 10, max(0, column - CGFloat(actions.count) * 32), 18)
       }
+      y += 32
     }
     return topGap + y + bottom
   }

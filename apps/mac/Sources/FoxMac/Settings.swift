@@ -135,7 +135,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var page: Page = .general
   let workspace: Workspace
   let selection = Surface()
-  let shortcutSearch = NSSearchField()
+  let shortcutSearch = LiteralSearchField()
   var keybindingsError: String?
   private var addKeybinding: ActionButton?
   private var openKeybindingsFile: ActionButton?
@@ -160,9 +160,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var appearanceTerminalPending = false
   var appearanceTerminalError: String?
   var appearanceTerminalLoaded = false
-  let themeSearch = NSSearchField()
-  let search = NSSearchField()
-  let navigation = NSScrollView()
+  let themeSearch = LiteralSearchField()
+  let search = LiteralSearchField()
+  let navigation = OverlayScroll()
   let sidebarHead = Surface()
   let header = SettingsDragRegion()
   let title = NSTextField(labelWithString: "")
@@ -420,7 +420,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     selection.subviews = []
     selection.paint(s.sidebar)
     selection.setAccessibilityLabel("Settings sections")
-    let width = Self.sidebarWidth
+    let width = navigationWidth
     var y: CGFloat = page == .chat ? 1 : compact ? 0 : 3
     var selectedButton: NSView?
     func addItem(
@@ -458,7 +458,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         button.put(detail, 34, 23, width - 54, 16)
       }
       let height: CGFloat = subtitle == nil ? 36 : 44
-      selection.put(button, 8, y, width - 16, height - ([.general, .chat].contains(page) ? 4 : 2))
+      selection.put(button, 8, y, width - 16, height - 6)
       y += height
     }
 
@@ -969,10 +969,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
     return command.group == "Chat" ? "Chat" : "Window"
   }
+  private var navigationWidth: CGFloat {
+    min(Self.sidebarWidth, max(150, floor(bounds.width * 0.30)))
+  }
+
   override func layout() {
     super.layout()
     let w = bounds.width
-    let sidebar = Self.sidebarWidth
+    let sidebar = navigationWidth
+    if selection.frame.width != sidebar { renderSelection() }
     let top: CGFloat = 48
     put(sidebarHead, 0, 0, sidebar, top)
     put(search, 12, 13, sidebar - 50, 26)
@@ -980,8 +985,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
     if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
     put(navigation, 0, top, sidebar, bounds.height - top)
     put(header, sidebar, 0, w - sidebar, top)
-    header.put(title, 20, [.general, .appearance, .chat].contains(page) ? 15 : 10, max(0, w - sidebar - 234), 27)
-    header.put(restore, w - sidebar - 211, 10, 171, 27)
+    let compact = w - sidebar < 460
+    restore.image = workspace.s.symbol("arrow.counterclockwise")
+    restore.imagePosition = compact ? .imageOnly : .noImage
+    let restoreWidth: CGFloat = compact ? 28 : 171
+    let restoreX = w - sidebar - 44 - restoreWidth
+    header.put(title, 20, 10, max(0, restoreX - 28), 27)
+    header.put(restore, restoreX, 10, restoreWidth, 27)
     header.put(closeButton, w - sidebar - 36, 10, 27, 27)
     put(headerLine, sidebar, top - 1, w - sidebar, 1)
     selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)

@@ -10,7 +10,7 @@ final class GeneralDialog {
   var isPresented: Bool { presentingWindow != nil }
   private let view = Surface()
   private let stack = NSStackView()
-  private let scroll = NSScrollView()
+  private let scroll = OverlayScroll()
   private let footer = NSStackView()
   var contentWidth: CGFloat { width - 52 }
   private var options: [NSButton] = []

@@ -9,7 +9,7 @@ import AppKit
   static let sidebarActionsY: CGFloat = 88
   static let sidebarActionPitch: CGFloat = 30
   static let sidebarListY: CGFloat = 154
-  static let sidebarFooterButton: CGFloat = 36
+  static let sidebarFooterButton: CGFloat = 28
   static let sidebarEmptySettledBottom: CGFloat = 80
   static let sidebarEmptySettledHeight: CGFloat = 24
   static let sidebarEmptyLabelInset: CGFloat = 22
@@ -17,10 +17,6 @@ import AppKit
   static let sidebarMetaHeight: CGFloat = 18
   static let sidebarFilterWidth: CGFloat = 28
   static let sidebarFooterInset: CGFloat = 6
-  static let sidebarFooterStatusLeading: CGFloat = 47
-  static let sidebarFooterStatusPitch: CGFloat = 30
-  static let sidebarFooterStatusBottom: CGFloat = 31
-  static let sidebarFooterStatusHeight: CGFloat = 22
   static let sidebarResizeWidth: CGFloat = 6
   static let windowControlsGap: CGFloat = 38
   static let sidebarBrandGap: CGFloat = 36
@@ -87,7 +83,7 @@ import AppKit
   static let composerMicrophoneWidth: CGFloat = 24
   static let composerMicrophoneSlot: CGFloat = 25
   static let composerModelPadding: CGFloat = 15
-  static let composerModelLeadingClearance: CGFloat = 39
+  static let composerModelLeadingClearance: CGFloat = 42
   static let composerContextGap: CGFloat = 4
   static let composerContextHeight: CGFloat = 26
   static let chatDetailsWidth: CGFloat = 108

@@ -33,7 +33,7 @@ final class TranscriptQuestionCard: Surface, NSTextFieldDelegate {
   let primary: ActionButton
   private let state: TranscriptQuestionDraft
   private let question: Question
-  private let field = NSTextField()
+  private let field = LiteralTextField()
   private var choiceButtons = [NSButton]()
   private let answerHint: NSTextField
 

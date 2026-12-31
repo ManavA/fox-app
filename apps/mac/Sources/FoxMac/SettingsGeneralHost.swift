@@ -168,7 +168,7 @@ extension Settings {
     #if FOX_STORE
       localHost = false
     #else
-      localHost = workspace.owner?.root.localSetup != nil
+      localHost = workspace.owner?.destination?.local == true && workspace.owner?.root.localSetup != nil
     #endif
     let available = mode.canChange(local: localHost, settings: workspace.permissions.contains("settings:write"),
       operate: workspace.permissions.contains("orchestration:operate"))
@@ -179,7 +179,8 @@ extension Settings {
     } else if mode.availability == "managed" {
       hint = "Your organization does not allow Full access."
     } else if !mode.on && !available {
-      hint = "You can turn it on only in the Fox desktop app, on the computer it is for."
+      hint = localHost ? "This connection does not have permission to change Full access."
+        : "Open Settings on the computer hosting this environment to change Full access."
     } else { hint = nil }
     rows.item("Super agent mode", "Gives every agent all permissions without asking.",
       controls: [SettingsSwitch("Super agent mode", on: mode.on, enabled: available && !generalHost.superAgentWriting) {

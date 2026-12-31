@@ -234,6 +234,11 @@ import FoxKit
     button.font = style.font(-1, .medium)
     button.isBordered = false
     button.heightAnchor.constraint(equalToConstant: compact ? 27 : 36).isActive = true
+    if !plain, icon == nil {
+      button.widthAnchor.constraint(
+        greaterThanOrEqualToConstant: ceil((button.title as NSString).size(withAttributes: [.font: button.font!]).width) + 28
+      ).isActive = true
+    }
     if accent {
       button.keyEquivalent = "\r"
       button.isBordered = false
@@ -543,6 +548,7 @@ import FoxKit
       guard steps.contains(.permissions) else { return hosted }
       let tile = permissionsTile()
       let pair = OnboardingAgentColumns(hosted, tile)
+      pair.paint(style.canvas, 16, style.line)
       pair.expanded = agentsExpanded
       pair.hasReadyAgent = (readyAgentCount ?? 0) > 0
       return pair
@@ -1065,7 +1071,7 @@ import FoxKit
   }
 
   private func viewport(_ content: NSStackView) -> NSView {
-    let scroll = NSScrollView()
+    let scroll = OverlayScroll()
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
     scroll.scrollerStyle = .overlay
@@ -1150,7 +1156,7 @@ import FoxKit
     let tileHeight: CGFloat = 260
     let agentHeight: CGFloat = expanded ? 550 : hasReadyAgent ? 248 : 292
     let height = compact ? agentHeight + 14 + tileHeight : max(tileHeight, agentHeight)
-    columns.setFrameSize(NSSize(width: width, height: height))
+    columns.setFrameSize(NSSize(width: width, height: height + 8))
     if compact {
       columns.put(agents, 0, 0, width, agentHeight)
       columns.put(permissions, 0, agentHeight + 14, tileWidth, tileHeight)

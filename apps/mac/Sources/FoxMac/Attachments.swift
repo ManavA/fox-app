@@ -274,7 +274,7 @@ extension Conversation {
 
   func askForComposerSecret() {
     guard let remote = server as? RemoteServer, let window else { return }
-    let name = NSTextField()
+    let name = LiteralTextField()
     name.placeholderString = "Name, for example API_KEY"
     let value = NSSecureTextField()
     value.placeholderString = "Secret value"

@@ -86,7 +86,7 @@ extension Conversation {
   }
 
   func modelPicker() -> ComposerModelPicker {
-    ComposerModelPicker(catalog: catalog, style: s, choose: { [weak self] model in
+    ComposerModelPicker(catalog: catalog, style: s, width: min(550, (window?.frame.width ?? 566) - 16), choose: { [weak self] model in
       guard let self else { return }
       if draft.selection != model {
         changeModel(model)

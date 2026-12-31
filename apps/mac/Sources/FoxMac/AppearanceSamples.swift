@@ -47,7 +47,7 @@ final class AppearanceSample: Surface {
       }
       sample.textStorage?.setAttributedString(contents)
       sample.edited = promptChanged
-      let scroll = NSScrollView()
+      let scroll = OverlayScroll()
       scroll.drawsBackground = false
       scroll.documentView = sample
       sample.isVerticallyResizable = true
@@ -82,7 +82,7 @@ final class AppearanceSample: Surface {
         ansi.indices.contains(index) ? NSColor(rgb: Int(ansi[index])) : foreground
       }
       let sample = terminalInput ?? AppearanceTerminalSample()
-      let scroll = NSScrollView()
+      let scroll = OverlayScroll()
       if let priorScroll = sample.enclosingScrollView { priorScroll.documentView = nil }
       sample.configure(font: style.terminalFont(), foreground: foreground,
         background: NSColor(rgb: Int(palette.background)), cursor: NSColor(rgb: Int(palette.cursor)),

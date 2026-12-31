@@ -140,7 +140,7 @@ extension Settings {
   let panel = NSPanel(
     contentRect: NSRect(x: 0, y: 0, width: 500, height: 120),
     styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: false)
-  let field = NSTextField()
+  let field = LiteralTextField()
   let chat = NSPopUpButton()
   var ids = [String]()
   var sending = false

@@ -546,7 +546,7 @@ extension Settings {
       remove.isEnabled = false
       let height = CGFloat(choices.count) * 31
       let content = Surface(frame: NSRect(x: 0, y: 0, width: 350, height: height))
-      let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 360, height: min(height, 275)))
+      let scroll = OverlayScroll(frame: NSRect(x: 0, y: 0, width: 360, height: min(height, 275)))
       scroll.drawsBackground = false
       scroll.hasVerticalScroller = height > 275
       scroll.documentView = content
@@ -929,7 +929,7 @@ private final class AppearanceThemeCSS: Surface {
   required init?(coder: NSCoder) { fatalError() }
 }
 
-private final class ThemeColorEditor: NSScrollView {
+private final class ThemeColorEditor: OverlayScroll {
   var changed: (() -> Void)?
   private let base: ThemeColors
   private var fields: [(NSColorWell, (inout ThemeColors, Int) -> Void)] = []

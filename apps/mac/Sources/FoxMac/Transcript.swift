@@ -24,7 +24,7 @@ final class Transcript: OverlayScroll {
   private func reportActivity() {
     let command = items.suffix(32).last { $0.isCommand == true && $0.state == .running }
     let input: String?
-    if case .tool(let text, _, _) = command?.detail { input = text } else { input = nil }
+    if case .tool(let text, _, _) = command?.detail { input = text.map(ChatMessage.shellCommand) } else { input = nil }
     if input != lastCommand {
       lastCommand = input
       activity?(input)
@@ -67,6 +67,7 @@ final class Transcript: OverlayScroll {
       {
         pending[id] = nil
         items[i] = result
+        if let dirty = regroup([GroupScope(result, turn: turnByRow[i])]) { reindex(dirty) }
       } else {
         failures[id] = "No preview available. Reopen to retry."
       }
@@ -169,6 +170,10 @@ final class Transcript: OverlayScroll {
   private func suppress(_ item: ChatMessage) -> Bool {
     hidesTool(item) || item.streaming && emptyAnswer(item)
   }
+  private func isInterruptResult(_ row: ChatMessage) -> Bool {
+    row.role == .tool && row.isCommand != true && row.text == "Run interrupted"
+  }
+
   private func emptyAnswer(_ item: ChatMessage) -> Bool {
     item.isAnswer && item.attachments.isEmpty
       && item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -301,8 +306,14 @@ final class Transcript: OverlayScroll {
       var start: Date?
       var active = false
       var completed: Date?
+      var stopped: Date?
       var latestZenAnswer: Int?
+      var answeredApprovals = [String: Int]()
       for i in rows {
+        if let request = items[i].requestID, items[i].approvalDecisionLine != nil,
+          let duplicate = answeredApprovals.updateValue(i, forKey: request) {
+          foldedRows.insert(duplicate)
+        }
         let row = items[i]
         if effectiveToolCallVisibility == .zen, row.role == .assistant, !suppress(row) {
           if let previous = latestZenAnswer { hiddenAnswers.insert(previous) }
@@ -310,7 +321,11 @@ final class Transcript: OverlayScroll {
         }
         guard scope.run != nil else { continue }
         start = row.runStartedAt ?? start ?? row.createdAt
-        if let ended = row.runCompletedAt, row.runState == "completed" { completed = ended }
+        if let ended = row.runCompletedAt {
+          if row.runState == "completed" { completed = ended }
+          if row.runState == "interrupted" || row.runState == "cancelled" { stopped = ended }
+        }
+        if isInterruptResult(row) { stopped = stopped ?? row.createdAt }
         active = active || row.activityInProgress || row.streaming
         if row.isTranscriptWork { proof.record(row) }
         if row.isAnswer, !row.streaming, !row.text.isEmpty || !row.attachments.isEmpty {
@@ -324,22 +339,35 @@ final class Transcript: OverlayScroll {
         }
       }
 
-      let finished = completed != nil || (answer != nil && !active)
+      let finished = stopped != nil || completed != nil || (answer != nil && !active)
       var headed = false
       var next = rows.first
       while let i = next {
+        if let run = scope.run, let stopped, isInterruptResult(items[i]) {
+          next = rows.integerGreaterThan(i)
+          if headed {
+            foldedRows.insert(i)
+          } else {
+            let started = start ?? stopped
+            runs[i] = TranscriptRun(id: run, started: started, elapsed: max(0, stopped.timeIntervalSince(started)),
+              finished: true, expanded: false, ended: stopped, stopped: true)
+            headed = true
+          }
+          continue
+        }
         var end = i + 1
         if let run = scope.run, items[i].isTranscriptWork, !suppress(items[i]) {
-          while rows.contains(end) && items[end].isTranscriptWork && !suppress(items[end]) { end += 1 }
+          while rows.contains(end), items[end].isTranscriptWork, !suppress(items[end]),
+            !isInterruptResult(items[end]) { end += 1 }
           let range = i..<end
           next = rows.integerGreaterThan(end - 1)
           let expanded = opensAllWork || !finished && chatDetail != .brief || openedRuns.contains(run)
             || matchingRuns.contains(run)
           if !headed {
             let started = start ?? items[i].createdAt
-            let ended = completed ?? answer ?? Date()
+            let ended = stopped ?? completed ?? answer ?? Date()
             runs[i] = TranscriptRun(id: run, started: started, elapsed: max(0, ended.timeIntervalSince(started)),
-              finished: finished, expanded: expanded, ended: ended)
+              finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil)
             headed = true
           }
           groupSizes[i] = range.count
@@ -600,6 +628,7 @@ final class Transcript: OverlayScroll {
   private var pending = [String: ChatMessage]()
   private var flushTask: Task<Void, Never>?
   var mounted: Int { visible.count }
+  var hasWorkingHeader: Bool { runs.values.contains { !$0.finished } }
   init(_ style: Style) {
     self.style = style
     super.init(frame: .zero)
@@ -813,10 +842,10 @@ final class Transcript: OverlayScroll {
     let gutter = Measures.chatInset(for: width)
     let column = max(0, min(style.column, width - 2 * gutter))
     let edge = (width - column) / 2
-    turnNavigation.isHidden = turnIndices.count < 2 || width < 300
+    turnNavigation.isHidden = turnIndices.count < 2 || edge < 40
     jumpToEnd.isHidden = following || conversation?.finding == true || width < 200
     jumpToEnd.layer?.borderWidth = Measures.hairline(in: window)
-    put(turnNavigation, max(0, edge - 26), max(0, height / 2 - 35), 24, 69)
+    put(turnNavigation, max(0, edge - 32), max(0, height / 2 - 44), 24, 88)
     let y = isFlipped ? max(0, height - Measures.jumpSize - Measures.jumpMargin) : Measures.jumpMargin
     put(jumpToEnd, edge + column - Measures.jumpSize, y, Measures.jumpSize, Measures.jumpSize)
     if showingTurnPreview { positionTurnPreview(width: width, height: height) }

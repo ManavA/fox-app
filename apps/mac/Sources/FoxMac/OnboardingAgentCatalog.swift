@@ -72,7 +72,7 @@
       Text("Find an agent in the Agent Client Protocol registry. Fox prepares it on the connected computer.")
         .foregroundStyle(.secondary)
       HStack {
-        TextField("Search agents…", text: $query).onSubmit(search)
+        LiteralSearchBox("Search agents…", text: $query, submit: search)
         Button("Search", action: search).disabled(operation != nil)
       }
       if let selectedAgent {
@@ -113,7 +113,7 @@
           .onChange(of: plan) { _, _ in models.removeAll() }
         }
         let available = checked.plans?.first { $0.plan == plan }?.models ?? checked.models
-        TextField("Search models…", text: $query)
+        LiteralSearchBox("Search models…", text: $query)
         ScrollView {
           VStack(alignment: .leading, spacing: 8) {
             ForEach(available.filter { query.isEmpty || $0.name.localizedStandardContains(query) }) { model in

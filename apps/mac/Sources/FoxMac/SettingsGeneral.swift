@@ -141,7 +141,7 @@ extension Settings {
     rows.item(
       "Phone",
       "A message on your phone when an agent finishes, fails or needs you, also with Fox closed on the phone. There is no app to install. The computer must be on.",
-      controls: [setup])
+      icon: "iphone", controls: [setup])
     if !phones.isEmpty {
       let phonesList = SettingsRows(workspace.s, general: true, embedded: true)
       phonesList.section("")
@@ -305,7 +305,7 @@ extension Settings {
         }
         if mode != .off { requestBackgroundAlerts() }
       }
-      rows.item(kind.title, controls: [choice])
+      rows.item(kind.title, icon: kind.symbol, controls: [choice])
     }
     generalToggle(rows, "Alert panel", "", value: p.attentionPanelEnabled != false, key: \.attentionPanelEnabled)
     if p.attentionPanelEnabled != false {

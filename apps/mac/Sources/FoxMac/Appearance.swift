@@ -576,6 +576,12 @@ extension NSColor {
   }
 }
 class ActionButton: NSButton {
+  var handlesFirstClick = false
+
+  override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+    handlesFirstClick || super.acceptsFirstMouse(for: event)
+  }
+
   var interaction: ((Bool, Bool) -> Void)? {
     didSet { updateTrackingAreas() }
   }
@@ -714,7 +720,9 @@ class Choice: NSPopUpButton {
     }
     NSGraphicsContext.saveGraphicsState()
     NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 22), height: bounds.height)).addClip()
-    (shownTitle as NSString).draw(at: NSPoint(x: x, y: (bounds.height - height) / 2), withAttributes: attrs)
+    NSAttributedString(string: shownTitle, attributes: attrs).draw(
+      with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 22), height: height),
+      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     NSGraphicsContext.restoreGraphicsState()
   }
 

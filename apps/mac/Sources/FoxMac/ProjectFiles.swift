@@ -46,7 +46,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private var selectedPath: String?
   private var selectedLine: Int?
   private var displayedSource: (String, String)?
-  private let search = NSSearchField()
+  private let search = LiteralSearchField()
   let tree = NSOutlineView()
   private let listing = OverlayScroll()
   private lazy var detail = OverlayScroll.forText(wrap: style.wordWrap)

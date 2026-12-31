@@ -294,9 +294,9 @@ private struct ThemeArchive {
 final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
   private let catalog: AppearanceThemeCatalog
   private let style: Style
-  private let query = NSSearchField()
+  private let query = LiteralSearchField()
   private let status = NSTextField(wrappingLabelWithString: "")
-  private let results = NSScrollView()
+  private let results = OverlayScroll()
   private let content = Surface()
   private var request: Task<Void, Never>?
   private var installation: Task<Void, Never>?

@@ -528,8 +528,9 @@ import FoxKit
           ["localhost", "127.0.0.1", "::1"].contains(destination?.base.host ?? "")
           ? (Host.current().localizedName ?? info.name) : info.name
       #endif
-      w.status.stringValue = machine + " (Connected)"
-      w.status.toolTip = info.name + " " + info.version
+      w.status.stringValue = machine
+      w.connectionLabel = "Connected"
+      w.needsLayout = true
       w.report("")
       refreshProviders()
     } else {
@@ -539,7 +540,9 @@ import FoxKit
         paletteForwards.stopAll()
       #endif
       w.permissions.removeAll()
-      w.status.stringValue = machine + " (Offline)"
+      w.status.stringValue = machine
+      w.connectionLabel = state == .connecting ? "Connecting…" : "Offline"
+      w.needsLayout = true
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
       case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")

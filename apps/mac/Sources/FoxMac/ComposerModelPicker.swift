@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor struct ComposerModelPicker: View {
   let catalog: [Provider]
   let style: Style
+  var width: CGFloat = 550
   let choose: (FoxModel) -> Void
   let setUp: () -> Void
   let saveFavorites: (Set<String>) -> Void
@@ -16,7 +17,6 @@ import SwiftUI
   @State private var providerID: String?
   @State private var query = ""
   @State private var showingFavorites = false
-  @FocusState private var searchFocused: Bool
 
   private var provider: Provider? {
     catalog.first { $0.instanceId == (providerID ?? selection?.instanceId) } ?? catalog.first
@@ -76,16 +76,15 @@ import SwiftUI
         .menuStyle(.borderlessButton)
         .fixedSize()
       }
-      .padding(.horizontal, 12)
+      .padding(.horizontal, 16)
       .frame(height: 38)
     }
-    .frame(width: 550, height: 390)
+    .frame(width: width, height: 390)
     .foregroundStyle(Color(nsColor: style.text))
     .background(Color(nsColor: style.panel), in: shape)
     .clipShape(shape)
     .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
     .shadow(color: .black.opacity(0.24), radius: 10, y: 6)
-    .onAppear { searchFocused = true }
   }
 
   private var columns: some View {
@@ -122,6 +121,7 @@ import SwiftUI
               .help(agent.title)
             }
           }
+          .background(OverlayScrollers())
         }
         Button(action: setUp) {
           Image(systemName: "plus").frame(width: 32, height: 28)
@@ -134,11 +134,10 @@ import SwiftUI
       Divider()
       VStack(alignment: .leading, spacing: 6) {
         Label {
-          TextField("Search models…", text: $query).textFieldStyle(.plain)
+          LiteralSearchBox("Search models…", text: $query, focus: true)
         } icon: {
           Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
         }
-          .focused($searchFocused)
           .accessibilityLabel("Search models")
           .padding(.bottom, 3)
         ScrollView {
@@ -171,10 +170,11 @@ import SwiftUI
                 in: RoundedRectangle(cornerRadius: 6))
             }
           }
+          .background(OverlayScrollers())
         }
       }
       .padding(10)
-      .frame(width: 291)
+      .frame(width: width - 45 - min(214, floor(width * 0.39)))
       Divider()
       ScrollView {
         VStack(alignment: .leading, spacing: 8) {
@@ -182,9 +182,9 @@ import SwiftUI
             ForEach(model.options.filter { !isFooterOption($0) }, id: \.id) { option in
               let title = option.role == "reasoning" || option.id == "effort" ? "Reasoning" : option.label
               HStack {
-                Text(title)
-                Spacer()
-                Text(model.name).lineLimit(1)
+                Text(title).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                Text(model.name).lineLimit(1).truncationMode(.tail)
               }
               .font(.callout).foregroundStyle(.secondary)
               Divider()
@@ -200,8 +200,9 @@ import SwiftUI
           }
         }
         .padding(10)
+        .background(OverlayScrollers())
       }
-      .frame(width: 214)
+      .frame(width: min(214, floor(width * 0.39)))
     }
   }
 

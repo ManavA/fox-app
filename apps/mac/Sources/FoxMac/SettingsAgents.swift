@@ -318,7 +318,7 @@
     }
   }
 
-  final class ProviderRoster: NSScrollView {
+  final class ProviderRoster: OverlayScroll {
     struct Entry {
       let id, name, driver: String
       let version: String?

@@ -19,6 +19,23 @@ extension ChatMessage {
     state == .running || state == .pending || state == .waiting
   }
 
+  static func shellCommand(_ input: String) -> String {
+    let prefixes = ["/bin/zsh -lc ", "/bin/bash -lc ", "/bin/sh -lc "]
+    guard let prefix = prefixes.first(where: { input.hasPrefix($0) }) else { return input }
+    let argument = input.dropFirst(prefix.count)
+    guard argument.count >= 2, argument.first == "'", argument.last == "'" else { return input }
+    let body = String(argument.dropFirst().dropLast())
+    let escaped = "'\\''"
+    guard !body.replacingOccurrences(of: escaped, with: "").contains("'") else { return input }
+    return body.replacingOccurrences(of: escaped, with: "'")
+  }
+
+  var approvalDecisionLine: String? {
+    guard case .approval(let prompt, let command, let choices, let decision?) = detail else { return nil }
+    let result = choices.first { $0.decision == decision }?.label ?? (decision == .decline ? "Declined" : "Answered")
+    return Self.shellCommand(command ?? prompt) + " · " + result
+  }
+
   var activityTitle: (verb: String, subject: String?) {
     let stopped = state == .cancelled || state == .interrupted
     let active = activityInProgress
@@ -37,7 +54,7 @@ extension ChatMessage {
         ? "Stopped command"
         : state == .failed && (code ?? 0) == 0
           ? "Command failed" : active ? "Running…" : "Ran"
-      return (active || stopped || (state == .failed && (code ?? 0) == 0) ? verb : "$", input ?? text)
+      return (active || stopped || (state == .failed && (code ?? 0) == 0) ? verb : "$", Self.shellCommand(input ?? text))
     case .thinking:
       return (stopped ? "Stopped thinking" : active ? "Thinking" : "Thought", nil)
     default:
@@ -105,11 +122,7 @@ extension ChatMessage {
     case .diff(let path, let patch):
       return [path, patch].compactMap { $0 }.joined(separator: "\n")
     case .approval(let prompt, let command, _, let decision):
-      if let decision {
-        let accepted = [.accept, .acceptAlways, .acceptForSession].contains(decision)
-        return (accepted ? "Approved" : "Declined") + "\n"
-          + (prompt as NSString).lastPathComponent
-      }
+      if decision != nil, let line = approvalDecisionLine { return line }
       return [prompt == command ? nil : prompt, reason, directory, command].compactMap { $0 }
         .joined(separator: "\n")
     case .checkpoint: return "Checkpoint"
@@ -157,7 +170,7 @@ extension Conversation {
     let stack = NSStackView()
     stack.orientation = .vertical
     stack.alignment = .leading
-    let field = NSTextField()
+    let field = LiteralTextField()
     field.placeholderString = "Your answer"
     field.setAccessibilityLabel(q.text)
     let choices = q.choices.map { choice in
@@ -213,7 +226,7 @@ extension Conversation {
       case .choices(let values): existing = values
       case nil: existing = []
       }
-      let field = NSTextField()
+      let field = LiteralTextField()
       field.placeholderString = "Your answer"
       field.setAccessibilityLabel(question.text)
       let values = Set(question.choices.map(\.value))
@@ -282,7 +295,11 @@ extension Conversation {
   func respond(_ row: ChatMessage, _ label: String, operation: @escaping () async throws -> Void) {
     let key = row.id
     guard online, draft.answers[key] == nil,
-      transcript.items.contains(row) || pendingComposerRequests.contains(row) else { return }
+      pendingComposerRequests.contains(where: isCurrent) || transcript.items.contains(where: isCurrent)
+    else { return }
+    func isCurrent(_ item: ChatMessage) -> Bool {
+      item.id == key && item.requestID == row.requestID && !item.responses.isEmpty
+    }
     draft.answers[key] = label
     transcript.answered(key, label)
     refresh()
