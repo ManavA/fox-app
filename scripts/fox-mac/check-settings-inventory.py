@@ -54,9 +54,14 @@ def native_groups():
         for cases, route in re.findall(r'case ([.\w, ]+): "([^"]+)"', route_cases)
         for page in re.findall(r"\.(\w+)", cases)
     }
-    groups = source.split("static let navGroups = [")[-1].split("#endif", 1)[0]
+    groups = source.split("static let navGroups = [", 1)[1].split("\n  ]", 1)[0]
+    groups = groups.replace("] + snapshotPages + [", ", .snapshots, ")
     return [
-        tuple(routes[page] for page in re.findall(r"\.(\w+)", pages))
+        tuple(
+            routes[page]
+            for page in re.findall(r"\.(\w+)", pages)
+            if (ROUTES / f"_chat.settings.{routes[page]}.tsx").exists()
+        )
         for pages in re.findall(r"pages: \[(.*?)\]", groups, re.S)
     ]
 

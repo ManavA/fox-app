@@ -713,6 +713,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let titleEnd = page != .general ? w - sidebar - 44 : restoreX - 8
     let titleWidth = min(ceil(title.attributedStringValue.size().width) + 6, max(0, titleEnd - 20))
     header.put(title, 20, 15, notice.stringValue.isEmpty ? max(0, titleEnd - 20) : titleWidth, 27)
+    notice.isHidden = notice.stringValue.isEmpty
     header.put(notice, 20 + titleWidth + 12, 15, max(0, titleEnd - titleWidth - 36), 20)
     header.put(restore, restoreX, 10, restoreWidth, 27)
     header.put(closeButton, w - sidebar - 36, 10, 27, 27)

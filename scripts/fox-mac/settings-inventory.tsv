@@ -1,26 +1,26 @@
 # Route	Row or inventory entry	Disposition	Evidence or reason
-about	app-version	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	automatic-updates	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	beta-versions	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	cli-command	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	mobile-app	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	open-source-licenses	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	privacy-policy	native	SettingsPages.swift links the same telemetry guide as web.
-about	update-track	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-about	welcome-page	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-access	all-clients	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	connect-device-approval	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	connections-environment	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	environment-icon	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	hold-webhooks-while-offline	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	mcp-url	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	network-access	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	phone-pairing	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	preview-tunnel	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	publish-agent-activity	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	shared-threads	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	t3-connect	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
-access	tailscale-https	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+about	app-version	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+about	automatic-updates	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+about	beta-versions	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+about	cli-command	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+about	mobile-app	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+about	open-source-licenses	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+about	privacy-policy	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+about	update-track	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+about	welcome-page	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+access	all-clients	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+access	connect-device-approval	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	connections-environment	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	environment-icon	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	hold-webhooks-while-offline	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	mcp-url	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+access	network-access	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	phone-pairing	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+access	preview-tunnel	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+access	publish-agent-activity	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	shared-threads	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+access	t3-connect	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+access	tailscale-https	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
 access	wsl-backend	excluded	Windows Subsystem for Linux is unavailable on macOS.
 appearance	app-look	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
 appearance	chat-width	partial	Settings.swift moves the native width picker into Appearance; Full and shared client storage are missing.
@@ -54,23 +54,23 @@ appearance	terminal-paste-confirmation	partial	Native theme, mode, terminal pale
 appearance	terminal-readable-colors	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
 appearance	theme	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
 appearance	word-wrap	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
-archived	archive	partial	Native server archive list, unarchive and delete; search and project grouping incomplete.
-browser	agent-browser-access	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	agent-device-access	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-auto-show-floating-preview	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-default-appearance	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-default-profile	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-default-viewport	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-default-zoom	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-link-target	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-profiles	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-recording-frame-rate	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-recording-key-presses	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-recording-mouse-presses	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	browser-search-engine	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	device-hub	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	device-platform-support	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
-browser	device-sources	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+archived	archive	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	agent-browser-access	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	agent-device-access	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	browser-auto-show-floating-preview	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-default-appearance	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	browser-default-profile	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-default-viewport	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-default-zoom	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	browser-link-target	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-profiles	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-recording-frame-rate	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-recording-key-presses	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-recording-mouse-presses	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	browser-search-engine	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	device-hub	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+browser	device-platform-support	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+browser	device-sources	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
 chat	chat-detail	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
 chat	composer-rich-text	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
 chat	default-diff-file-state	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
@@ -91,14 +91,14 @@ chat	side-thread-open-target	partial	Native send key supports two of three shipp
 chat	skills-in-slash-menu	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
 chat	tool-call-visibility	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
 chat	window-layout	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
-computer-control	computer-control	partial	Native macOS permission screens; shipped host selector and provider controls incomplete.
-connections	linked-environments	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
-connections	load-balancing	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
-connections	local-environment	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
-connections	paired-computers	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
-connections	pull-request-routing	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
-connections	remote-environments	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
-diagnostics	telemetry-export	partial	Native resource snapshot; live process and trace panels incomplete.
+computer-control	computer-control	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+connections	linked-environments	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+connections	load-balancing	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+connections	local-environment	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+connections	paired-computers	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+connections	pull-request-routing	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+connections	remote-environments	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+diagnostics	telemetry-export	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
 dynamic	KEYBINDING_SEARCH_ITEMS	partial	Shipped dynamic inventory; native does not yet reproduce all generated rows.
 dynamic	PROVIDER_SEARCH_ITEMS	partial	Shipped dynamic inventory; native does not yet reproduce all generated rows.
 dynamic	sourceControlHostSearchItems(sourceControlClients.definitions)	partial	Shipped dynamic inventory; native does not yet reproduce all generated rows.
@@ -197,86 +197,86 @@ jsx	UsageProviderSettings.tsx (2)	structure	Generated JSX row count; catches add
 jsx	VoiceSettingsPanel.tsx (26)	structure	Generated JSX row count; catches additions outside settings search.
 jsx	WorktreesSettings.tsx (1)	structure	Generated JSX row count; catches additions outside settings search.
 keybindings	keybindings	partial	Native shortcut viewer; editable rules and context expressions absent.
-labs	agents-by-state	web	Experimental controls depend on shipped client feature implementations.
-labs	background-compaction-beta	web	Experimental controls depend on shipped client feature implementations.
-labs	boring-sidebar	web	Experimental controls depend on shipped client feature implementations.
-labs	boring-sidebar-multiline	web	Experimental controls depend on shipped client feature implementations.
-labs	broadcast-mode	web	Experimental controls depend on shipped client feature implementations.
-labs	delete-old-tool-calls	web	Experimental controls depend on shipped client feature implementations.
-labs	fold-background-updates	web	Experimental controls depend on shipped client feature implementations.
-labs	guest-links	web	Experimental controls depend on shipped client feature implementations.
-labs	keep-running-in-tray	web	Experimental controls depend on shipped client feature implementations.
-labs	thread-group-tint	web	Experimental controls depend on shipped client feature implementations.
-labs	thread-groups	web	Experimental controls depend on shipped client feature implementations.
-labs	thread-popout-windows	web	Experimental controls depend on shipped client feature implementations.
-labs	workflow-skipped-runs	web	Experimental controls depend on shipped client feature implementations.
-labs	workflows-beta	web	Experimental controls depend on shipped client feature implementations.
-labs	worktree-fast-checkout	web	Experimental controls depend on shipped client feature implementations.
-learning	learning	partial	Native skills and learning data; the shipped management UI is incomplete.
-learning	learning-tests	partial	Native skills and learning data; the shipped management UI is incomplete.
-maintenance	agent-feedback	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-maintenance	background-activity	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-maintenance	continue-threads-after-server-update	native	SettingsManagement.swift host flag uses continueThreadsAfterServerUpdate
-maintenance	diagnostics	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-maintenance	git-fetch-interval	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-maintenance	keep-awake-while-agents-work	native	SettingsManagement.swift host flag uses keepAwakeWhileAgentsWork
-maintenance	keep-terminals-running	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-maintenance	provider-update-checks	native	SettingsManagement.swift host flag uses enableProviderUpdateChecks
-maintenance	storage-artifacts	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-maintenance	storage-delete-now	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-page	about	partial	Native version, updater and packaged resources; shipped About actions and disclosures incomplete.
-page	access	partial	Native clients and shared chats; phone setup, access grants, and network controls incomplete.
+labs	agents-by-state	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	background-compaction-beta	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	boring-sidebar	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	boring-sidebar-multiline	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	broadcast-mode	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	delete-old-tool-calls	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	fold-background-updates	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	guest-links	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	keep-running-in-tray	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	thread-group-tint	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	thread-groups	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	thread-popout-windows	web	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+labs	workflow-skipped-runs	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	workflows-beta	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+labs	worktree-fast-checkout	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+learning	learning	native	SettingsLearning.swift builds this row over the server interface; SettingsPagesTests.
+learning	learning-tests	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+maintenance	agent-feedback	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	background-activity	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	continue-threads-after-server-update	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	diagnostics	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	git-fetch-interval	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+maintenance	keep-awake-while-agents-work	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	keep-terminals-running	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	provider-update-checks	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	storage-artifacts	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+maintenance	storage-delete-now	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+page	about	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	access	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	appearance	partial	Native theme, mode, terminal palette and basic width; shipped slots, typography and layout controls incomplete.
-page	archived	partial	Native server archive list, unarchive and delete; search and project grouping incomplete.
+page	archived	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	beta	excluded	Shipped legacy route redirects to a current settings page.
-page	browser	web	Native browser lacks shipped device hosts, recording and app-wide routing preferences.
+page	browser	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	chat	partial	Native send key supports two of three shipped options; remaining chat and composer controls need native consumers.
-page	computer-control	partial	Native macOS permission screens; shipped host selector and provider controls incomplete.
-page	connections	partial	Native paired computer and memory settings; full linked environment and route management incomplete.
+page	computer-control	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	connections	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	devices	excluded	Shipped legacy route redirects to a current settings page.
-page	diagnostics	partial	Native resource snapshot; live process and trace panels incomplete.
+page	diagnostics	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	diffs	excluded	Shipped legacy route redirects to a current settings page.
 page	general	partial	Native language and notification modes; sidebar, confirmations and remaining alerts require native consumers.
 page	integrations	excluded	Shipped legacy route redirects to a current settings page.
 page	keybindings	partial	Native shortcut search, per-command editing and terminal prefix; new rules, predicates and keybindings.json absent.
-page	labs	web	Experimental controls depend on shipped client feature implementations.
-page	learning	partial	Native skills and learning data; the shipped management UI is incomplete.
-page	maintenance	partial	Native storage cleanup and selected updates/background switches; remaining diagnostics and policy controls incomplete.
-page	open-source-licenses	partial	Native packaged license text; complete shipped dependency notices missing.
+page	labs	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	learning	partial	SettingsLearning.swift; rows without native behavior are listed on their own lines.
+page	maintenance	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	open-source-licenses	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	projects	partial	Native project list and folder picker; project edit and checkout settings incomplete.
-page	providers	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-page	scheduled-tasks	partial	Native interval tasks; full schedule editor, webhooks and task details incomplete.
-page	secrets	web	Secret-provider capability and native management UI are missing.
-page	snap-shot	web	Shipped capture and animation pipeline has no native settings integration.
+page	providers	partial	SettingsHostProviders.swift; rows without native behavior are listed on their own lines.
+page	scheduled-tasks	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	secrets	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	snap-shot	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 page	source-control	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
 page	storage	excluded	Shipped legacy route redirects to a current settings page.
-page	threads	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-page	tools	partial	Native MCP inventory and basic management; the full project-scoped inventory is incomplete.
-page	voice	web	Native voice settings editor and model/microphone controls are missing.
-page	worktrees	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+page	threads	partial	SettingsHostAgents.swift; rows without native behavior are listed on their own lines.
+page	tools	partial	SettingsHostAgents.swift; rows without native behavior are listed on their own lines.
+page	voice	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
+page	worktrees	partial	SettingsHostPlaces.swift; rows without native behavior are listed on their own lines.
 projects	foxdb-diagnostics	partial	Native project list and folder picker; project edit and checkout settings incomplete.
 projects	project-actions	partial	Native project list and folder picker; project edit and checkout settings incomplete.
 projects	project-overview	partial	Native project list and folder picker; project edit and checkout settings incomplete.
 projects	project-repositories	partial	Native project list and folder picker; project edit and checkout settings incomplete.
-providers	compact-idle-threads	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	fox-db-agents	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	fox-skills	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	native-terminal-fox-tools	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	provider-auto-update	native	SettingsAgents.swift binds autoUpdateProviders and providers:manage; host settings contract test.
-providers	provider-health-check-interval	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	providers	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	saved-skills	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	text-generators	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-providers	usage-providers	partial	Native inventory, sign-in and model options; scoped provider management incomplete.
-scheduled-tasks	scheduled-tasks	partial	Native interval tasks; full schedule editor, webhooks and task details incomplete.
-secrets	secret-providers	web	Secret-provider capability and native management UI are missing.
-secrets	secret-providers-add	web	Secret-provider capability and native management UI are missing.
-snap-shot	snap-shot-accessibility	web	Shipped capture and animation pipeline has no native settings integration.
-snap-shot	snap-shot-animations	web	Shipped capture and animation pipeline has no native settings integration.
-snap-shot	snap-shot-enabled	web	Shipped capture and animation pipeline has no native settings integration.
-snap-shot	snap-shot-flash	web	Shipped capture and animation pipeline has no native settings integration.
-snap-shot	snap-shot-shortcut	web	Shipped capture and animation pipeline has no native settings integration.
-snap-shot	snap-shot-sound	web	Shipped capture and animation pipeline has no native settings integration.
+providers	compact-idle-threads	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	fox-db-agents	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	fox-skills	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	native-terminal-fox-tools	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	provider-auto-update	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	provider-health-check-interval	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	providers	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	saved-skills	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	text-generators	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+providers	usage-providers	native	SettingsHostProviders.swift builds this row over the server interface; SettingsPagesTests.
+scheduled-tasks	scheduled-tasks	partial	SettingsHostPlaces.swift covers times, repeats and one run; webhook triggers cannot be edited.
+secrets	secret-providers	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+secrets	secret-providers-add	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+snap-shot	snap-shot-accessibility	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+snap-shot	snap-shot-animations	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+snap-shot	snap-shot-enabled	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+snap-shot	snap-shot-flash	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+snap-shot	snap-shot-shortcut	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+snap-shot	snap-shot-sound	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
 source-control	automatic-pull	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
 source-control	follow-change-request-templates	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
 source-control	issue-trackers	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
@@ -288,52 +288,52 @@ source-control	review-guides	partial	Native GitHub and merge/pull preferences; r
 source-control	source-control	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
 source-control	source-control-writer-model	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
 source-control	source-control-writing-style	partial	Native GitHub and merge/pull preferences; remaining provider, token and issue integrations incomplete.
-threads	add-project-starts-in	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	at-a-limit	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	auto-settle-inactive-threads	native	SettingsManagement.swift binds sidebarAutoSettleAfterDays and contract null; inactivitySettingEncodesOffAsNull.
-threads	auto-settle-merged-threads	native	SettingsManagement.swift binds sidebarAutoSettleOnMerge on the active host; host settings contract test.
-threads	days-before-auto-settle	native	SettingsManagement.swift validates 1 through 90 and writes sidebarAutoSettleAfterDays.
-threads	default-model	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	default-permissions	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	fallback-model	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	ghq-clone-layout	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	keep-threads-with-pull-requests	native	SettingsManagement.swift binds sidebarAutoSettleKeepPullRequests; host settings contract test.
-threads	new-threads	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	project-defaults	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	prompt-suggestions	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	remote-swarm-workers	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	response-streaming	native	SettingsManagement.swift selects both contract responseStreamingMode values on the active host.
-threads	snooze-options	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	swarm-depth-limit	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	swarm-run-on	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	swarm-tell-clashes	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	swarm-worker-limit	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	swarm-workers	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	text-generation-model	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-threads	thread-title-instructions	partial	Native default agent choices and prompt suggestion switch; scoped agent defaults incomplete.
-tools	mcp-servers	partial	Native MCP inventory and basic management; the full project-scoped inventory is incomplete.
-voice	dictation-shortcut-mode	web	Native voice settings editor and model/microphone controls are missing.
-voice	microphone-test	web	Native voice settings editor and model/microphone controls are missing.
-voice	read-aloud	web	Native voice settings editor and model/microphone controls are missing.
-voice	remove-filler-words	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-correction-word	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-dictionary	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-hardware	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-language	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-models	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-post-processing	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-post-processing-model	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-project-dictionary	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-silence-filtering	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-streaming	web	Native voice settings editor and model/microphone controls are missing.
-voice	speech-translate-to-english	web	Native voice settings editor and model/microphone controls are missing.
-voice	transcription-test	web	Native voice settings editor and model/microphone controls are missing.
-voice	voice-microphone	web	Native voice settings editor and model/microphone controls are missing.
-voice	voice-raw-audio	web	Native voice settings editor and model/microphone controls are missing.
-voice	voice-transcription-destination	web	Native voice settings editor and model/microphone controls are missing.
-worktrees	start-from-origin	native	SettingsManagement.swift binds newWorktreesStartFromOrigin on the active host; host settings contract test.
-worktrees	storage-worktree-keep-when	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
-worktrees	storage-worktrees	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
-worktrees	storage-worktrees-location	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
-worktrees	worktree-branch-naming	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
-worktrees	worktree-submodules	partial	Native folder, tracking switch and cleanup policies; branch naming and inheritance incomplete.
+threads	add-project-starts-in	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	at-a-limit	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	auto-settle-inactive-threads	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	auto-settle-merged-threads	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	days-before-auto-settle	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	default-model	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	default-permissions	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	fallback-model	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	ghq-clone-layout	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	keep-threads-with-pull-requests	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	new-threads	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	project-defaults	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.
+threads	prompt-suggestions	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	remote-swarm-workers	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	response-streaming	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	snooze-options	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	swarm-depth-limit	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	swarm-run-on	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	swarm-tell-clashes	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	swarm-worker-limit	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	swarm-workers	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	text-generation-model	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+threads	thread-title-instructions	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+tools	mcp-servers	native	SettingsHostAgents.swift builds this row over the server interface; SettingsPagesTests.
+voice	dictation-shortcut-mode	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	microphone-test	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	read-aloud	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	remove-filler-words	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-correction-word	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-dictionary	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+voice	speech-hardware	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+voice	speech-language	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-models	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+voice	speech-post-processing	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-post-processing-model	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-project-dictionary	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-silence-filtering	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-streaming	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	speech-translate-to-english	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	transcription-test	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	voice-microphone	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	voice-raw-audio	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+voice	voice-transcription-destination	web	Applies to dictation in browsers; Apple Speech in this app does not read it.
+worktrees	start-from-origin	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+worktrees	storage-worktree-keep-when	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+worktrees	storage-worktrees	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+worktrees	storage-worktrees-location	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+worktrees	worktree-branch-naming	native	SettingsHostPlaces.swift builds this row over the server interface; SettingsPagesTests.
+worktrees	worktree-submodules	partial	No native behavior acts on this row yet, so the page leaves it out or shows only its state.

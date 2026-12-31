@@ -289,7 +289,9 @@ extension Settings {
       }
       rows.item("Add custom model", "The ID that the provider uses for the model.", controls: [field])
     }
-    modelOptions(host, provider)
+    #if !FOX_STORE
+      modelOptions(host, provider)
+    #endif
     if shown.count < models.count {
       rows.item("Showing \(shown.count) of \(models.count)", controls: [host.button("Show all", for: "models") { [weak self] in
         self?.hostState.open.insert("models|" + provider.id)
@@ -298,39 +300,41 @@ extension Settings {
     }
   }
 
-  private func modelOptions(_ host: HostPage, _ provider: ProviderSummary) {
-    guard let agent = workspace.providers.first(where: { $0.instanceId == provider.id }) else { return }
-    let models = agent.models.filter { !$0.options.isEmpty }
-    let wanted = hostState.optionModel ?? workspace.p.agentModels?[agent.instanceId]
-    guard let model = models.first(where: { $0.slug == wanted }) ?? models.first else { return }
-    host.fold("Model options") {
-      host.rows.item("Model", "Options that new chats with this model start with.", controls: [
-        host.choice("Model to configure", models.map { ($0.name, $0.slug) }, selected: model.slug, width: 224) { [weak self] in
-          self?.hostState.optionModel = $0
-          self?.redrawHostPage()
-        },
-      ])
-      let saved = workspace.p.settingOptions(agent: agent.instanceId, model: model.slug) ?? []
-      for option in model.options {
-        let values: [(String, ModelValue)] = option.type == "boolean" ? [("On", .toggle(true)), ("Off", .toggle(false))]
-          : (option.options ?? []).map { ($0.label, .choice($0.id)) }
-        guard !values.isEmpty else { continue }
-        let current = saved.first { $0.id == option.id }?.value
-        host.rows.item(option.label, controls: [
-          host.choice(option.label, [("Default", "")] + values.enumerated().map { ($0.element.0, String($0.offset)) },
-            selected: current.flatMap { value in values.firstIndex { $0.1 == value } }.map(String.init) ?? "") { [weak self] choice in
-            self?.change { preferences in
-              var next = saved.filter { $0.id != option.id }
-              if let index = Int(choice) { next.append(ModelSetting(option.id, values[index].1)) }
-              var agents = preferences.agentOptions ?? [:]
-              agents[agent.instanceId, default: [:]][model.slug] = next.isEmpty ? nil : next
-              preferences.agentOptions = agents
-            }
+  #if !FOX_STORE
+    private func modelOptions(_ host: HostPage, _ provider: ProviderSummary) {
+      guard let agent = workspace.providers.first(where: { $0.instanceId == provider.id }) else { return }
+      let models = agent.models.filter { !$0.options.isEmpty }
+      let wanted = hostState.optionModel ?? workspace.p.agentModels?[agent.instanceId]
+      guard let model = models.first(where: { $0.slug == wanted }) ?? models.first else { return }
+      host.fold("Model options") {
+        host.rows.item("Model", "Options that new chats with this model start with.", controls: [
+          host.choice("Model to configure", models.map { ($0.name, $0.slug) }, selected: model.slug, width: 224) { [weak self] in
+            self?.hostState.optionModel = $0
+            self?.redrawHostPage()
           },
         ])
+        let saved = workspace.p.settingOptions(agent: agent.instanceId, model: model.slug) ?? []
+        for option in model.options {
+          let values: [(String, ModelValue)] = option.type == "boolean" ? [("On", .toggle(true)), ("Off", .toggle(false))]
+            : (option.options ?? []).map { ($0.label, .choice($0.id)) }
+          guard !values.isEmpty else { continue }
+          let current = saved.first { $0.id == option.id }?.value
+          host.rows.item(option.label, controls: [
+            host.choice(option.label, [("Default", "")] + values.enumerated().map { ($0.element.0, String($0.offset)) },
+              selected: current.flatMap { value in values.firstIndex { $0.1 == value } }.map(String.init) ?? "") { [weak self] choice in
+              self?.change { preferences in
+                var next = saved.filter { $0.id != option.id }
+                if let index = Int(choice) { next.append(ModelSetting(option.id, values[index].1)) }
+                var agents = preferences.agentOptions ?? [:]
+                agents[agent.instanceId, default: [:]][model.slug] = next.isEmpty ? nil : next
+                preferences.agentOptions = agents
+              }
+            },
+          ])
+        }
       }
     }
-  }
+  #endif
 
   struct Service {
     let key, secret, title, detail, empty, add, removal: String

@@ -884,7 +884,7 @@ extension Settings {
       sourceModel(scope, key: "speechPostProcessingModelSelection", title: "Cleanup model",
         description: "Model for transcript cleanup, such as a cheaper or faster one.", agentsOnly: false)
       let words = host.settings["speechProjectCustomWords"]?.elements ?? []
-      let field = host.field("Add words to the shared dictionary", value: "", placeholder: "Add words, separated by commas",
+      let field = host.field("Add words to the shared dictionary", value: "", placeholder: "Add words",
         width: 240, enabled: editable) { text in
         var known = Set(words.flatMap { [$0["term"]?.string ?? ""] + ($0["aliases"]?.elements.compactMap(\.string) ?? []) }.map { $0.lowercased() })
         let added = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -892,7 +892,7 @@ extension Settings {
           .map { JSONValue.object(["term": .string($0), "aliases": .array([])]) }
         host.patch(["speechProjectCustomWords": .array(Array((words + added).prefix(100)))])
       }
-      rows.item("Shared dictionary", "Used by everyone who dictates on this environment.", controls: [field])
+      rows.item("Shared dictionary", "Names and terms for everyone who dictates here. Separate them with commas.", controls: [field])
       for word in words {
         let term = word["term"]?.string ?? ""
         let aliases = word["aliases"]?.elements.compactMap(\.string) ?? []

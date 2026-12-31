@@ -97,8 +97,13 @@ import FoxKit
           }
         }
         if let subtitle = section.subtitle {
-          body.put(subtitle, left + 16, y - 7, width - 32, 17)
-          y += 17
+          let lines = ceil((subtitle.stringValue as NSString).size(
+            withAttributes: [.font: subtitle.font ?? .systemFont(ofSize: 12)]).width + 6) > width - 32 ? 2 : 1
+          subtitle.maximumNumberOfLines = lines
+          subtitle.lineBreakMode = lines == 1 ? .byTruncatingTail : .byWordWrapping
+          subtitle.cell?.wraps = lines == 2
+          body.put(subtitle, left + 16, y - 7, width - 32, CGFloat(lines) * 17)
+          y += CGFloat(lines) * 17
         }
         var rowY: CGFloat = 0
         for (index, item) in items.enumerated() {

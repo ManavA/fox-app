@@ -28,7 +28,7 @@ final class SettingsForm {
     row.put(title, 0, 0, dialog.contentWidth, 19)
     row.put(control, 0, 22, dialog.contentWidth, height)
     (control as? Choice)?.useSettingsStyle(style, general: true)
-    if !(control is Choice), first == nil { first = (control as? NSScrollView)?.documentView ?? control }
+    if !(control is Choice), first == nil { first = control }
     dialog.add(row, height: height + 22)
   }
 
@@ -65,8 +65,11 @@ final class SettingsForm {
     input.setAccessibilityLabel(dialog.text(label))
     scroll.drawsBackground = false
     scroll.borderType = .noBorder
-    scroll.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), 8, style.line)
-    add(label, scroll, height: 100)
+    let frame = Surface()
+    frame.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), 8, style.line)
+    frame.put(scroll, 1, 1, dialog.contentWidth - 2, 98)
+    if first == nil { first = input }
+    add(label, frame, height: 100)
     return input
   }
 
@@ -75,16 +78,20 @@ final class SettingsForm {
   func dismiss() { dialog.close() }
 
   func present(on window: NSWindow, onClose: @escaping () -> Void = {}, save: @escaping () -> String?) {
-    self.save = save
     closed = onClose
+    finish(save)
+    dialog.present(on: window) { [self] in if !saved { closed() } }
+    if let first { dialog.panel.makeFirstResponder(first) }
+  }
+
+  func finish(_ save: @escaping () -> String?) {
+    self.save = save
     dialog.add(problem, height: 0)
     if verb != "Done" {
       dialog.button("Cancel", footer: true) { [self] in dialog.close() }.keyEquivalent = "\u{1b}"
     }
     let done = dialog.button(verb, primary: true, footer: true) { [self] in submit() }
     done.keyEquivalent = "\r"
-    dialog.present(on: window) { [self] in if !saved { closed() } }
-    if let first { dialog.panel.makeFirstResponder(first) }
   }
 
   func submit() {

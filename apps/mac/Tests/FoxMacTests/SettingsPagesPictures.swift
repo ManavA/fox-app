@@ -27,6 +27,40 @@ struct SettingsPagesPictures {
       window.contentView = settings
       window.appearance = fixture.workspace.appearance
       defer { window.close() }
+      if environment["FOX_SETTINGS_DIALOGS"] == "1" {
+        let folder = root.appending(path: theme, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func shoot(_ dialog: GeneralDialog, _ name: String) throws {
+          dialog.layout()
+          let view = try #require(dialog.panel.contentView)
+          view.layoutSubtreeIfNeeded()
+          let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+            pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32))
+          bitmap.size = view.bounds.size
+          view.cacheDisplay(in: view.bounds, to: bitmap)
+          try #require(bitmap.representation(using: .png, properties: [:])).write(to: folder.appending(path: "dialog-\(name).png"))
+        }
+        let form = SettingsForm(fixture.workspace.s, title: "New task", verb: "Create task")
+        form.field("Name", value: "Nightly dependency check")
+        _ = form.multiline("Prompt", value: "Update outdated dependencies and open a PR if tests pass.")
+        form.add("Schedule", Choice("Schedule", ["At a time", "Once"], "At a time") { _ in }, height: 28)
+        form.field("Key", value: "sample", secure: true)
+        form.note("Use 09:30 for a time.")
+        form.finish { "Add a title, prompt, project, and model." }
+        form.submit()
+        try shoot(form.dialog, "form")
+        let pairing = PairingForm(fixture.workspace.s, language: nil) { _, _ in }
+        pairing.render()
+        try shoot(pairing.dialog, "pair-start")
+        for (name, step) in [
+          ("pair-code", #"{"step":"code","code":"ABCDEFGH","addresses":["192.168.1.20"]}"#),
+          ("pair-confirm", #"{"step":"confirm","other":{"label":"Field laptop"},"digits":"482913","showedCode":true,"asked":"workers"}"#),
+        ] {
+          pairing.update(try JSONDecoder().decode(JSONValue.self, from: Data(step.utf8)))
+          try shoot(pairing.dialog, name)
+        }
+      }
       for width in widths {
         window.setContentSize(NSSize(width: width, height: 760))
         for page in Settings.pages where wanted?.contains(page.route) != false {

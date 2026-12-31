@@ -616,6 +616,7 @@ extension NSColor {
 }
 class ActionButton: NSButton {
   var handlesFirstClick = false
+  override var canBecomeKeyView: Bool { super.canBecomeKeyView || takesSettingsFocus }
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
     handlesFirstClick || super.acceptsFirstMouse(for: event)
@@ -784,6 +785,7 @@ private final class SettingsButtonGlyph: NSImageView {
 }
 
 class Choice: NSPopUpButton {
+  override var canBecomeKeyView: Bool { super.canBecomeKeyView || takesSettingsFocus }
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
   private var settingsTextColor: NSColor?

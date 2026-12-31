@@ -230,7 +230,7 @@ extension Settings {
     }
   }
 
-  static func duration(_ minutes: Int) -> String {
+  nonisolated static func duration(_ minutes: Int) -> String {
     let (count, unit) = minutes.isMultiple(of: 1440) ? (minutes / 1440, "day")
       : minutes.isMultiple(of: 60) ? (minutes / 60, "hour") : (minutes, "minute")
     return "\(count) \(unit)" + (count == 1 ? "" : "s")
@@ -472,7 +472,7 @@ extension Settings {
       let labels = ["missing": "The program that runs local models is missing", "stopped": "Runner stopped",
         "starting": "Runner starting", "running": "Runner running",
         "low-memory": "Runner stopped due to low memory", "failed": "Runner failed"]
-      rows.item("Path to llama-server on this environment", runner == "missing" && mac ? "" : labels[runner] ?? "",
+      rows.item("Path to llama-server", runner == "missing" && mac ? "" : labels[runner] ?? "",
         controls: [host.field("Path to llama-server on this environment",
           value: status["settings"]?["programPath"]?.string ?? "", width: 280, enabled: manages(host, status)) {
           host.call("decisionEngine.action", ["action": .string("program"), "programPath": $0.isEmpty ? .null : .string($0)])

@@ -168,6 +168,23 @@ struct SettingsPagesTests {
     print("SETTINGS PAGES OVER 50 MS: \(slow)")
   }
 
+  #if !FOX_STORE
+    @Test func refusedPermissionHasItsOwnAction() async throws {
+      let fixture = try SettingsPagesFixture()
+      let remote = try RemoteServer(base: #require(URL(string: "https://example.invalid")), credential: .stored,
+        model: .init(instanceId: "codex", model: "gpt-5.4"))
+      let app = Application(server: FixtureServer(), live: false)
+      fixture.settings.select(.permissions)
+      let rows = try fixture.rows
+      fixture.settings.permissionRows(fixture.settings.hostPage(rows),
+        answers: ["notifications": "Refused", "microphone": "Granted"], setup: EngineSetup(app, server: remote, local: true))
+      let labels = fixture.views(NSButton.self).compactMap { $0.accessibilityLabel() }
+      #expect(labels.contains("Allow Notifications"))
+      #expect(!labels.contains("Allow Microphone"))
+      #expect(fixture.texts.contains { $0.contains("Refused") })
+    }
+  #endif
+
   @Test func pairingShowsEachStep() async throws {
     let fixture = try SettingsPagesFixture()
     let form = PairingForm(fixture.workspace.s, language: nil) { _, _ in }

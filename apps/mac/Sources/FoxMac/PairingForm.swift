@@ -155,7 +155,10 @@ final class PairingForm {
     }
     let waiting = step["confirmed"]?.bool == true
     picker.isEnabled = !waiting
-    dialog.add(picker, height: 28)
+    picker.useSettingsStyle(style, general: true)
+    let row = Surface()
+    row.put(picker, 0, 0, dialog.contentWidth, 28)
+    dialog.add(row, height: 28)
     if waiting { dialog.note("Waiting for \(other).") }
     cancelButton()
     let pair = dialog.button("Pair", primary: true, footer: true) { [weak self] in

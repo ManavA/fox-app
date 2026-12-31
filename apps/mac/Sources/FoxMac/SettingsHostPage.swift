@@ -216,7 +216,7 @@ extension Settings {
     loadHostPage(rows)
   }
 
-  private func hostPage(_ rows: SettingsRows) -> HostPage {
+  func hostPage(_ rows: SettingsRows) -> HostPage {
     let targets = projectTargets
     let chosen = sourceControl.environment.flatMap { id in targets.first { $0.id == id } }
     let target = chosen ?? targets.first { $0.host != nil } ?? targets.first
@@ -448,5 +448,12 @@ final class SettingsField: NSTextField, NSTextFieldDelegate, SettingsSized {
       return true
     }
     return false
+  }
+}
+
+extension NSControl {
+  var takesSettingsFocus: Bool {
+    guard isEnabled, !isHiddenOrHasHiddenAncestor else { return false }
+    return sequence(first: superview, next: { $0?.superview }).contains { $0 is SettingsRows }
   }
 }

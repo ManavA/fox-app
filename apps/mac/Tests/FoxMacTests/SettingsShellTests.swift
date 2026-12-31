@@ -97,6 +97,19 @@ struct SettingsShellTests {
     }
   }
 
+  @Test func tabReachesTheControlsOfARow() async throws {
+    let fixture = try SettingsPagesFixture()
+    for page in [Settings.Page.agents, .archived, .maintenance] {
+      await fixture.open(page)
+      let rows = try fixture.rows
+      let controls = fixture.views(NSControl.self).filter {
+        $0.isDescendant(of: rows) && $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && ($0 is ActionButton || $0 is Choice || $0 is SettingsSwitch)
+      }
+      #expect(!controls.isEmpty)
+      for control in controls { #expect(control.canBecomeKeyView, "\(page) \(control.accessibilityLabel() ?? "")") }
+    }
+  }
+
   @Test func everyControlHasANameAndNoPageSendsPeopleToTheWeb() async throws {
     let fixture = try SettingsPagesFixture()
     for page in Settings.pages {
