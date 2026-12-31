@@ -307,6 +307,7 @@ final class Workspace: Surface {
   }
 
   let canvas = Surface()
+  let seenChats = SeenChats()
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
   var handles = [UUID: DragHandle]()
   var zoomed: Pane?
@@ -1488,6 +1489,7 @@ final class Workspace: Surface {
     let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server(for: id), live: live)
     bindConversation(view)
+    if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
     return view
   }
 

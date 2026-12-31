@@ -36,18 +36,18 @@ extension Application {
   func startComputers() {
     guard let store = pairedSessionStore else { return }
     for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
-      addComputer(peer) { try connectComputer(peer, store) }
+      addComputer(peer) { try Self.connectComputer(peer, store) }
     }
   }
 
-  private func connectComputer(_ peer: Destination, _ store: NativeKeychain) throws -> RemoteServer {
+  private static func connectComputer(_ peer: Destination, _ store: NativeKeychain) throws -> RemoteServer {
     try RemoteServer(base: peer.base, credential: .stored,
       model: FoxModel(instanceId: "codex", model: "default"),
       expectedEnvironmentID: peer.environmentID, store: store)
   }
 
   @discardableResult
-  func addComputer(_ peer: Destination, paused: Bool? = nil, connect: () throws -> RemoteServer) -> Computer? {
+  func addComputer(_ peer: Destination, paused: Bool? = nil, connect: @escaping () throws -> RemoteServer) -> Computer? {
     if let old = computers.first(where: { $0.id == peer.environmentID }) {
       stopComputer(old)
       computers.removeAll { $0 === old }
@@ -56,6 +56,7 @@ extension Application {
     let computer = Computer(peer, name: saved?.customName ?? saved?.name ?? peer.base.host ?? "Computer")
     computer.paused = paused ?? (saved?.paused == true)
     computer.shell = cachedShell(for: computer.id)
+    computer.connect = connect
     if !pairedEnvironments.contains(where: { $0.environmentID == peer.environmentID }) {
       pairedEnvironments.append(peer)
     }
@@ -414,10 +415,19 @@ extension Application {
   }
 
   func resumeComputer(_ id: String) {
-    guard let computer = computers.first(where: { $0.id == id }), let store = pairedSessionStore else { return }
+    guard let computer = computers.first(where: { $0.id == id }) else { return }
+    let peer = computer.destination, store = pairedSessionStore
+    guard let connect = store.map({ store in { try Self.connectComputer(peer, store) } }) ?? computer.connect else { return }
     changeRecord(id) { $0.paused = nil }
-    let peer = computer.destination
-    addComputer(peer, paused: false) { try connectComputer(peer, store) }
+    addComputer(peer, paused: false, connect: connect)
+  }
+
+  func connectAgain(_ id: String) {
+    let computer = computers.first { $0.id == id }
+    if let computer, computer.paused || computer.raw == nil { resumeComputer(id); return }
+    if computer?.state == .needsPairing { workspace.addComputer(); return }
+    guard let server = computer?.raw ?? workspace.server as? RemoteServer else { return }
+    Task { await server.notify(.networkChanged) }
   }
 
   /// Drops the pairing on this Mac. Unsent drafts stay and return after pairing again.
@@ -439,6 +449,7 @@ extension Application {
     computers.removeAll { $0 === computer }
     pairedEnvironments.removeAll { $0.environmentID == id }
     workspace.pairedProjectShells[id] = nil
+    workspace.seenChats.forget(id)
     workspaceDefaults.removeObject(forKey: cacheKey(id))
     savedRecords.removeAll { $0.environmentID == id }
     if destination != nil { computerRecords = savedRecords }
@@ -593,8 +604,9 @@ extension Settings {
           return nil
         }
       }]
-      if peer?.paused == true {
-        controls.append(rows.action("Connect", for: name) { [weak app] in app?.resumeComputer(id) })
+      let online = peer.map { !$0.paused && $0.facts.connected } ?? workspace.connected
+      if !online {
+        controls.append(rows.action("Connect", for: name) { [weak app] in app?.connectAgain(id) })
       } else if peer != nil || app.destination?.local == false && !app.computers.isEmpty {
         controls.append(rows.action("Disconnect", for: name) { [weak app] in app?.pauseComputer(id) })
       }

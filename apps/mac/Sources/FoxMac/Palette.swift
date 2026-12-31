@@ -217,8 +217,9 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     row == 0 || choices[row - 1].group != choices[row].group
   }
   private func rowHeight(_ row: Int) -> CGFloat {
-    table.rowHeight + (choices[row].subtitle.isEmpty ? 0 : 12) + (startsGroup(row) ? 23 : 0)
+    table.rowHeight + (choices[row].subtitle.isEmpty ? 0 : 16) + headerHeight(row)
   }
+  private func headerHeight(_ row: Int) -> CGFloat { startsGroup(row) ? (row == 0 ? 23 : 33) : 0 }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rowHeight(row) }
   func apply(_ style: Style) {
     s = style
@@ -333,9 +334,9 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let c = choices[row]
     let width = tableColumn?.width ?? 300
     let cell = Surface(frame: NSRect(x: 0, y: 0, width: width, height: rowHeight(row)))
-    let header: CGFloat = startsGroup(row) ? 23 : 0
+    let header = headerHeight(row)
     if header > 0 {
-      cell.put(s.label(c.group, -2, s.muted, .medium), 9, 2, width - 18, 19)
+      cell.put(s.label(c.group, -2, s.muted, .medium), 9, header - 21, width - 18, 19)
     }
     let content = Surface()
     let height = cell.bounds.height - header

@@ -23,6 +23,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   private let optionScroll = OverlayScroll()
   private let optionDocument = Surface()
   var enabled = true { didSet { updateButtons() } }
+  var reason: String? { didSet { if reason != oldValue { reload() } } }
 
   var questions: [Question] {
     if case .questions(let list) = message?.detail { return list }
@@ -225,6 +226,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       body.font = style.font()
       body.stringValue = message.text.replacingOccurrences(of: "## Proposed plan\n\n", with: "")
     }
+    if let reason { header.stringValue += " · " + reason }
     updateButtons()
     needsLayout = true
   }
@@ -246,6 +248,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     for (decision, button) in [(ApprovalDecision.accept, approve), (.decline, decline), (.cancel, cancelApproval)] {
       button.isHidden = !expanded || !approval.contains { $0.decision == decision }
       button.isEnabled = enabled
+      button.alphaValue = enabled ? 1 : 0.5
     }
     dismiss.isHidden = !questionActive || !canDismiss
     dismiss.isEnabled = enabled

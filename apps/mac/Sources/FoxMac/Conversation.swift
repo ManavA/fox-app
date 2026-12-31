@@ -295,6 +295,10 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var cancelQueuedEdit = s.button("Cancel queued edit", "xmark.circle") { [weak self] in
     self?.cancelQueueEdit()
   }
+  lazy var awayNotice = AwayNotice(s) { [weak self] in
+    guard let self, let app = workspace?.owner?.root else { return }
+    app.connectAgain(ComputerID.computer(id) ?? app.homeID)
+  }
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
   var runningCommand: String? { didSet { if runningCommand != oldValue { needsLayout = true } } }
@@ -596,6 +600,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
 
   func acceptChatUpdate(_ change: ChatUpdate) {
+    if let workspace, workspace.hasSeveralComputers { workspace.root.seenChats.apply(change, to: id) }
     announceUpdate(change)
     let hero = isHero
     if case .snapshot = change {
@@ -707,6 +712,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     if isHero { permission.font = s.font(-3) }
     composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
     composerRequest.enabled = online && !draft.sending
+    composerRequest.reason = awayName.map { $0 + " is offline" }
+    refreshAwayNotice()
     composerRequest.canDismiss = pendingComposerRequests.first?.requestID != nil
     hint.isHidden = !draft.text.isEmpty
     chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
@@ -1139,6 +1146,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       put(changeDeletions, changeX + plus, rowY + 5, ceil(changeDeletions.intrinsicContentSize.width) + 6, 18)
     }
     let findHeight: CGFloat = finding ? 38 : 0
+    let awayBar: CGFloat = awayNotice.isHidden ? 0 : 36
+    if awayBar > 0 { put(awayNotice, 0, findHeight, bounds.width, awayBar) }
     let requests = workerApprovals.height
     let hasCard = !isHero && composerRequest.message != nil
     let cardHeight = hasCard ? min(composerRequest.height, max(38, base - findHeight - 45)) : 0
@@ -1152,7 +1161,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       updateRunStatus()
       put(runStatus, composerX, base - 24, w, 16)
     }
-    put(transcript, 0, findHeight, bounds.width, max(0, cardStart - Measures.composerTranscriptGap - findHeight - requests))
+    put(transcript, 0, findHeight + awayBar, bounds.width,
+      max(0, cardStart - Measures.composerTranscriptGap - findHeight - awayBar - requests))
     if requests > 0 {
       put(workerApprovals, composerX, cardStart - requests - 5, w, requests)
     }

@@ -728,9 +728,6 @@ import FoxKit
             windowComputers(rows)
             if let computers = data.0 {
               environments(rows, server, computers: computers, memory: data.1)
-            } else {
-              rows.section("Paired computers")
-              rows.item("Environments", "Unavailable on this connection.", icon: "desktopcomputer")
             }
           case .access:
             async let clients = try? server.settingsClients()

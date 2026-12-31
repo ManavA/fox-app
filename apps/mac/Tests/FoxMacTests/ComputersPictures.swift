@@ -52,6 +52,14 @@ import Testing
     }
     try await wait { w.connected && w.shell.chats.count == 9 && app.computers.allSatisfy(\.current) }
     app.renameComputer("studio", "Studio")
+    let cabin = ComputerID.join("cabin", "chat-2")
+    let cabinTerminal = ComputerID.join("cabin", "chat-1")
+    w.open(cabinTerminal)
+    w.showPanel(.terminal(cabinTerminal, "one"))
+    try await Task.sleep(for: .milliseconds(900))
+    w.open(cabin)
+    try await wait { w.focused?.composerRequest.message != nil }
+    try await Task.sleep(for: .milliseconds(600))
     try await servers[2].ask("drop")
     try await wait { !app.computers[1].facts.connected }
 
@@ -96,10 +104,11 @@ import Testing
     look(Look(rawValue: "fox-default")!, .dark)
     window.setContentSize(NSSize(width: 1280, height: 820))
     w.askWhereToRun()
+    w.palette?.paint(w.s.panel, 14, w.s.line)
     try await shot("where-to-run")
     w.hidePalette()
 
-    w.open(ComputerID.join("cabin", "chat-2"))
+    w.open(cabin)
     w.focused?.replaceComposerPrompt("Ask for the snow report before Friday")
     try await shot("lost-connection")
 
@@ -107,6 +116,8 @@ import Testing
     w.showPanel(.terminal("chat-2", "one"))
     w.showPanel(.terminal(ComputerID.join("laptop", "chat-2"), "one"), down: true)
     try await shot("terminals")
+    w.open(cabinTerminal)
+    try await shot("terminal-offline")
 
     let settings = Settings(w)
     settings.frame = NSRect(x: 0, y: 0, width: 1000, height: 720)

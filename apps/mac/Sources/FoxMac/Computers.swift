@@ -37,6 +37,33 @@ struct ComputerRecord: Codable, Equatable {
   var importedDrafts: Bool?
 }
 
+/// The messages of recently opened chats. They stay readable while their computer is away.
+@MainActor final class SeenChats {
+  static let limit = 20
+  private var rows = [String: [ChatMessage]](), order = [String]()
+
+  subscript(id: String) -> [ChatMessage]? { rows[id] }
+
+  func apply(_ change: ChatUpdate, to id: String) {
+    switch change {
+    case .snapshot(let all):
+      rows[id] = all
+      order.removeAll { $0 == id }
+      order.append(id)
+      if order.count > Self.limit { rows[order.removeFirst()] = nil }
+    case .upsert(let row):
+      guard rows[id] != nil else { return }
+      if let index = rows[id]?.lastIndex(where: { $0.id == row.id }) { rows[id]?[index] = row } else { rows[id]?.append(row) }
+    case .remove(let gone): rows[id]?.removeAll { $0.id == gone }
+    }
+  }
+
+  func forget(_ computer: String) {
+    order.removeAll { ComputerID.computer($0) == computer }
+    rows = rows.filter { ComputerID.computer($0.key) != computer }
+  }
+}
+
 /// One paired computer next to the computer that the window opened with.
 @MainActor final class Computer {
   let destination: Destination
@@ -54,6 +81,7 @@ struct ComputerRecord: Codable, Equatable {
   private(set) var raw: RemoteServer?
   private(set) var server: RemoteServer?
   var tasks = [Task<Void, Never>]()
+  var connect: (() throws -> RemoteServer)?
 
   init(_ destination: Destination, name: String) {
     self.destination = destination
@@ -335,15 +363,28 @@ extension SavedWorkspace {
 struct SidebarComputerMark: Equatable {
   let name, letters, label: String
   let connected: Bool
-  var summary: String { connected ? name : name + ", " + label.lowercased() }
+  var summary: String { connected ? name : detail }
+  var detail: String { name + ", " + label.lowercased() }
 
   static func letters(_ names: [String]) -> [String] {
-    let clean = names.map { name in name.filter { $0.isLetter || $0.isNumber }.uppercased() }
+    let clean = names.map { name in Array(name.filter { $0.isLetter || $0.isNumber }.uppercased()) }
+    var used = Set<String>()
     return clean.enumerated().map { index, name in
-      guard let first = name.first else { return String(index + 1) }
-      let same = clean.enumerated().filter { $0.element.first == first }
-      if same.count == 1 { return String(first) }
-      return String(first) + String((same.firstIndex { $0.offset == index } ?? 0) + 1)
+      var result = name.first.map(String.init) ?? String(index + 1)
+      let others = clean.enumerated().filter { $0.offset != index && $0.element.first == name.first }.map(\.element)
+      if let first = name.first, !others.isEmpty {
+        let own = name.indices.dropFirst().first { place in
+          others.allSatisfy { !$0.indices.contains(place) || $0[place] != name[place] }
+        }
+        if let own { result = String([first, name[own]]) }
+        var number = 1
+        while used.contains(result) || own == nil && number == 1 {
+          result = String(first) + String(number)
+          number += 1
+        }
+      }
+      used.insert(result)
+      return result
     }
   }
 
@@ -360,13 +401,13 @@ struct SidebarComputerMark: Equatable {
       foot.lineWidth = 1
       foot.stroke()
       let text = NSAttributedString(string: letters, attributes: [
-        .font: NSFont.systemFont(ofSize: 7.5, weight: .semibold), .foregroundColor: color,
+        .font: NSFont.systemFont(ofSize: letters.count > 1 ? 6.5 : 7.5, weight: .semibold), .foregroundColor: color,
       ])
       let size = text.size()
       text.draw(at: NSPoint(x: 8.5 - size.width / 2, y: 8.75 - size.height / 2))
       return true
     }
-    image.accessibilityDescription = connected ? name : name + ", " + label
+    image.accessibilityDescription = detail
     return image
   }
 }

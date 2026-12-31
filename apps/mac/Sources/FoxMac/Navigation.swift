@@ -1121,9 +1121,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         let mark = NSImageView(image: computer.image(s.sidebarMuted))
         mark.autoresizingMask = [.minXMargin]
         mark.setAccessibilityElement(false)
-        mark.toolTip = computer.summary
+        mark.toolTip = computer.detail
         b.put(mark, w - 43, floor((h - 15) / 2), 17, 15)
-        b.setAccessibilityLabel(e.accessibilityName + ", on " + computer.summary)
+        b.setAccessibilityLabel(e.accessibilityName + ", on " + computer.detail)
         markWidth = 21
       }
       b.trailingInset =
@@ -1221,11 +1221,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let mark = NSImageView(image: computer.image(s.sidebarMuted))
       mark.autoresizingMask = [.minXMargin]
       mark.setAccessibilityElement(false)
-      mark.toolTip = computer.summary
+      mark.toolTip = computer.detail
       cell.computer = mark
       if showClock { symbolInset += 14 }
       cell.put(mark, w - symbolInset - 15, y + 1, 17, 15)
-      cell.name?.setAccessibilityLabel((cell.name?.accessibilityLabel() ?? chat.title) + ", on " + computer.summary)
+      cell.name?.setAccessibilityLabel((cell.name?.accessibilityLabel() ?? chat.title) + ", on " + computer.detail)
       symbolInset += 21
     }
     cell.restingTrailing = max(29, cell.inlineDetail.map { $0.frame.width + 14 } ?? 0, symbolInset + (pin ? 15 : 0))
@@ -1279,7 +1279,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       for (i, b) in buttons.enumerated() { cell.actions.put(b, CGFloat(i * 25), 0, 25, 26) }
     }
     cell.hover(false)
-    cell.toolTip = [chat.title, computer?.summary, e.summary, s.timestampFormat.display(chat.updatedAt)].compactMap { $0 }.joined(
+    cell.toolTip = [chat.title, computer?.detail, e.summary, s.timestampFormat.display(chat.updatedAt)].compactMap { $0 }.joined(
       separator: "\n")
     return cell
   }

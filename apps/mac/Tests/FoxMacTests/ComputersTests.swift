@@ -231,6 +231,103 @@ extension ComputersTests {
     try await eventually("home returns") { w.connected && w.shell.chats.count == 6 }
   }
 
+  @MainActor @Test(.timeLimit(.minutes(1))) func anOfflineComputerKeepsItsLastState() async throws {
+    let a = try await ComputerServer("computer-a", "Studio"), b = try await ComputerServer("computer-b", "Laptop")
+    defer { a.stop(); b.stop() }
+    let window = try OneWindow(a, "computer-a")
+    defer { window.close() }
+    let app = window.app, w = app.workspace
+    let laptop = try window.add(b, "computer-b")
+    try await eventually("chats of both") { w.shell.chats.count == 6 && laptop.current && w.connected }
+    let far = ComputerID.join("computer-b", "chat-2"), never = ComputerID.join("computer-b", "chat-3")
+    w.open("chat-1")
+    #expect(w.tabCells.values.allSatisfy { $0.computerMark.isHidden })
+    w.open(far)
+    w.rebuildStrip()
+    #expect(w.tabCells.count == 2 && w.tabCells.values.allSatisfy { !$0.computerMark.isHidden })
+    #expect(w.tabCells.values.contains { $0.button.accessibilityLabel()?.contains("Laptop, connected") == true })
+    try await eventually("request shown") { w.focused?.composerRequest.message != nil }
+    #expect(w.focused?.composerRequest.enabled == true && w.focused?.awayNotice.isHidden == true)
+
+    try await b.ask("drop")
+    try await eventually("laptop offline") { !laptop.facts.connected && w.focused?.online == false }
+    w.tabs.close(try #require(w.tabs.containing(.chat(far))))
+    w.displayTab()
+    w.open(far)
+    w.layoutSubtreeIfNeeded()
+    let chat = try #require(w.focused)
+    #expect(chat.transcript.items.contains { $0.text == "Hello from Laptop" })
+    #expect(chat.awayNotice.label.stringValue == "Laptop is offline. You see the last state.")
+    chat.awayNotice.layoutSubtreeIfNeeded()
+    #expect(chat.awayNotice.label.frame.width >= (chat.awayNotice.label.cell?.cellSize.width ?? .infinity))
+    #expect(!chat.awayNotice.isHidden && chat.awayNotice.action.title == "Connect again")
+    #expect(chat.composerRequest.message != nil && !chat.composerRequest.enabled)
+    #expect(chat.composerRequest.reason == "Laptop is offline")
+    w.open(never)
+    #expect(w.focused?.awayNotice.label.stringValue == "Laptop is offline. Its messages appear when it is back.")
+
+    w.open(far)
+    try await b.ask("return")
+    chat.awayNotice.action.run?()
+    try await eventually("laptop is back") { laptop.current && w.focused?.awayNotice.isHidden == true }
+    #expect(w.focused?.composerRequest.enabled == true && w.focused?.composerRequest.reason == nil)
+  }
+
+  @Test func marksStayDifferent() {
+    #expect(SidebarComputerMark.letters(["Studio", "Laptop"]) == ["S", "L"])
+    #expect(SidebarComputerMark.letters(["Studio", "Server", "Laptop"]) == ["ST", "SE", "L"])
+    #expect(SidebarComputerMark.letters(["Mac Studio", "Mac mini"]) == ["MS", "MM"])
+    for names in [["Studio", "Studio 2"], ["Studio", "Studio"], ["Studio", "Studio1", "S1"], ["", ""]] {
+      #expect(Set(SidebarComputerMark.letters(names)).count == names.count, "\(names)")
+    }
+  }
+
+  /// Prints the times for three computers. Run it with FOX_SPEED_WINDOW set.
+  @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SPEED_WINDOW"] != nil), .timeLimit(.minutes(5)))
+  func threeBusyComputers() async throws {
+    var servers = [ComputerServer]()
+    for name in ["Studio", "Laptop", "Cabin"] { servers.append(try await ComputerServer(name.lowercased(), name, chats: 300)) }
+    defer { servers.forEach { $0.stop() } }
+    let window = try OneWindow(servers[0], "studio")
+    defer { window.close() }
+    let app = window.app, w = app.workspace
+    let laptop = try window.add(servers[1], "laptop"), cabin = try window.add(servers[2], "cabin")
+    try await eventually("all chats") { w.shell.chats.count == 900 && laptop.current && cabin.current && w.connected }
+    let state = w.shell
+    func time(_ name: String, _ rounds: Int, _ work: () -> Void) {
+      let samples = (0..<rounds).map { _ in
+        let spent = ContinuousClock().measure(work).components
+        return Double(spent.seconds) * 1000 + Double(spent.attoseconds) / 1e15
+      }.sorted()
+      print("speed 3x300 \(name) median \(samples[rounds / 2]) worst \(samples[rounds - 1])")
+    }
+    time("first frame", 7) {
+      let fresh = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+      fresh.frame = NSRect(x: 0, y: 0, width: 1280, height: 820)
+      fresh.update(state)
+      fresh.layoutSubtreeIfNeeded()
+    }
+    var shell = try #require(laptop.shell)
+    time("new message", 30) {
+      shell.chats[7].updatedAt = .now
+      shell.chats[7].unread.toggle()
+      laptop.shell = shell
+      app.mergeComputers()
+      w.layoutSubtreeIfNeeded()
+    }
+    let info = try #require(cabin.facts.serverInfo), marked = try #require(cabin.server)
+    for _ in 0..<5 {
+      time("computer goes away", 1) {
+        app.connection(.waiting(retryAt: .distantFuture), of: cabin, marked)
+        app.mergeComputers()
+        w.layoutSubtreeIfNeeded()
+      }
+      app.connection(.ready(info), of: cabin, marked)
+      app.mergeComputers()
+      w.layoutSubtreeIfNeeded()
+    }
+  }
+
   @MainActor @Test func oldWindowsAndDraftsMoveToTheirComputer() throws {
     let suite = "FoxComputersTests." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))

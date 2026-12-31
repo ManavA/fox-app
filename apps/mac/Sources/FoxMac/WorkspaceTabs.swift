@@ -175,7 +175,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   let close: ActionButton
   let title: NSTextField
   let count: NSTextField
-  let mark = NSImageView(), muteMark = NSImageView()
+  let mark = NSImageView(), muteMark = NSImageView(), computerMark = NSImageView()
   private var nameField: NSTextField?
   var isEditingName: Bool { nameField?.currentEditor() != nil }
   private var finishName: ((String) -> Void)?
@@ -203,8 +203,8 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     title.lineBreakMode = .byTruncatingTail
     title.cell?.truncatesLastVisibleLine = true
     count.alignment = .center
-    for view in [title, count, mark, muteMark] { view.setAccessibilityElement(false) }
-    button.subviews = [mark, muteMark, title, count]
+    for view in [title, count, mark, muteMark, computerMark] { view.setAccessibilityElement(false) }
+    button.subviews = [mark, muteMark, computerMark, title, count]
     subviews = [button, close]
     setAccessibilityElement(false)
   }
@@ -214,7 +214,8 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
 
   func bind(
     _ s: Style, name: String, active: Bool, count total: Int, tooltip: String,
-    symbol: String?, tint: NSColor, status: String?, muted: Bool
+    symbol: String?, tint: NSColor, status: String?, muted: Bool,
+    computer: SidebarComputerMark? = nil
   ) {
     self.active = active
     close.isHidden = !showsClose
@@ -240,10 +241,12 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     muteMark.contentTintColor = s.muted
     muteMark.isHidden = !muted
+    computerMark.isHidden = computer == nil
+    computerMark.image = computer?.image(active ? s.text : s.muted)
     button.toolTip = tooltip
     toolTip = tooltip
     button.setAccessibilityLabel(
-      ([name, status, muted ? "Muted" : nil, total > 1 ? "\(total) panes" : nil]
+      ([name, computer?.detail, status, muted ? "Muted" : nil, total > 1 ? "\(total) panes" : nil]
         .compactMap { $0 }).joined(separator: ", "))
     button.setAccessibilityRole(.radioButton)
     button.setAccessibilitySelected(active)
@@ -338,7 +341,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   }
 
   var preferredWidth: CGFloat {
-    let symbol: CGFloat = mark.isHidden ? 0 : 20
+    let symbol: CGFloat = (mark.isHidden ? 0 : 20) + (computerMark.isHidden ? 0 : 22)
     let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
     let badge: CGFloat = count.isHidden ? 0 : 23
     let decorated = symbol + badge > 0 || !muteMark.isHidden
@@ -362,7 +365,9 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     button.put(muteMark, mark.isHidden ? 8 : 28, 7, showsMarks ? 14 : 0, 15)
     if let nameField { put(nameField, 6, 3, max(0, w - 33), 22) }
     let titleHeight = ceil(title.fittingSize.height)
-    let leading: CGFloat = (mark.isHidden ? 0 : 20) + (muteMark.isHidden ? 0 : 20)
+    var leading: CGFloat = (mark.isHidden ? 0 : 20) + (muteMark.isHidden ? 0 : 20)
+    button.put(computerMark, 8 + leading, floor((bounds.height - 15) / 2), showsMarks ? 17 : 0, 15)
+    if !computerMark.isHidden { leading += 22 }
     let titleStart: CGFloat = showsMarks ? 10 + leading : 10
     let titleWidth = max(0, trailing + 2 - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
@@ -458,6 +463,7 @@ extension Workspace {
     for id in tabCells.keys.filter({ !wanted.contains($0) }) {
       tabCells.removeValue(forKey: id)?.removeFromSuperview()
     }
+    let severalComputers = Set(tabs.ids.compactMap { tabSubject($0)?.chatID }.map { ComputerID.computer($0) }).count > 1
     for id in tabs.ids {
       guard let pane = tabSubject(id), let layout = tabs.layouts[id] else { continue }
       let tab = tabCells[id] ?? WorkspaceTab(self, id)
@@ -471,7 +477,7 @@ extension Workspace {
         active && state == .unread ? nil : state
       }
       let tooltip = layout.leaves.map { leaf in
-        [paneTitle(leaf), attention(for: leaf)?.label].compactMap { $0 }.joined(separator: " · ")
+        [paneTitle(leaf), leaf.chatID.flatMap { self.markStyle(for: $0)?.detail }, attention(for: leaf)?.label].compactMap { $0 }.joined(separator: " · ")
       }.joined(separator: "\n")
       let title = if s.terminal, let index = tabs.ids.firstIndex(of: id) {
         "\(index + 1)  " + paneTitle(pane)
@@ -479,7 +485,8 @@ extension Workspace {
       tab.bind(
         s, name: title, active: active, count: layout.leaves.count,
         tooltip: tooltip, symbol: priority?.symbol,
-        tint: priority?.tint(s) ?? s.muted, status: priority?.label, muted: isTabMuted(pane))
+        tint: priority?.tint(s) ?? s.muted, status: priority?.label, muted: isTabMuted(pane),
+        computer: severalComputers ? pane.chatID.flatMap { markStyle(for: $0) } : nil)
       let actions: [TabAction] = [.moveLeft, .moveRight]
       tab.button.setAccessibilityCustomActions(
         actions.filter { canPerform($0, on: id) }.map { action in
