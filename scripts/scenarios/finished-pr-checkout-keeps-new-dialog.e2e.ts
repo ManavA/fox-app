@@ -102,8 +102,8 @@ test(
         .first()
         .tap();
       await screen.getByPlaceholder("Search refs...").fill(`#${number}`);
-      await screen.getByRole("option", /Checkout (?:pull|change) request/i).tap();
-      const dialog = screen.getByRole("dialog", /Checkout (?:pull|change) request/i);
+      await screen.getByRole("option", /Check ?out (?:pull|change) request/i).tap();
+      const dialog = screen.getByRole("dialog", /Check ?out (?:pull|change) request/i);
       await dialog.getByText(`${project} changes`, { exact: true }).waitFor();
       return dialog;
     };

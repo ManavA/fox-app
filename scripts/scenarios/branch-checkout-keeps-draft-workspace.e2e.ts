@@ -101,7 +101,7 @@ test(
         // Detach before returning so live Git status cannot replace the draft's base branch.
         await runPromise(run("git", ["switch", "--detach", "main"], { cwd: project }));
         await moveDraft("demo");
-        await expect(workspace).toContainText("Project folder");
+        await expect(workspace).toHaveAttribute("aria-label", /^Folder: /);
       } else {
         await workspace.tap();
         await screen.getByRole("option", "New folder copy", { exact: true }).tap();

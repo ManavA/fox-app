@@ -71,7 +71,7 @@ test(
       .first()
       .click();
     await screen.getByPlaceholder("Search refs...").fill("#42");
-    const checkoutLabel = /Checkout (?:pull|change) request/i;
+    const checkoutLabel = /Check ?out (?:pull|change) request/i;
     await screen.getByRole("option", checkoutLabel).tap();
 
     const dialog = screen.getByRole("dialog", checkoutLabel);
