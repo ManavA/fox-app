@@ -44,7 +44,7 @@ import SwiftUI
 @Test @MainActor func setupProgressResumesAndSkipsCompletedSetup() throws {
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
   let setup = FirstRunProgress(defaults)
-  #expect(setup.step == .look)
+  #expect(setup.step == .welcome)
   setup.move(to: .agents)
   setup.move(to: .permissions)
   #expect(FirstRunProgress(defaults).step == .permissions)
@@ -111,40 +111,89 @@ import SwiftUI
 
 #if !FOX_STORE
   @MainActor private final class StandInPermissionCard: FirstRunPermissionHelping {
-    var requested = [String?]()
+    var requested = [String]()
+    var onward = [Bool]()
+    var left = 0
     var granted = [String: String]()
-    func open(start: String?) { requested.append(start) }
+    func allow(_ id: String, onward: Bool) { requested.append(id); self.onward.append(onward) }
+    func leave() { left += 1 }
     func states() async -> [String: String] { granted }
   }
 
-  @Test @MainActor func permissionStepUsesStandInAndRestores() throws {
+  @MainActor private func setupPage(_ step: FirstRunProgress.Step) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+    let progress = FirstRunProgress(defaults)
+    progress.move(to: step)
     let app = Application(server: FixtureServer(), live: false)
-    let initial = FirstRunProgress(defaults)
-    let page = FirstRunPage(app, progress: initial, preview: true)
-    try pressSetup("Continue", on: page)
-    #expect(page.step == .agents)
-    try pressSetup("Grant", on: page)
-    #expect(page.step == .permissions)
-    let relaunched = FirstRunPage(app, progress: FirstRunProgress(defaults), preview: true)
-    #expect(relaunched.step == .permissions)
+    return (FirstRunPage(app, progress: progress, preview: true), progress, defaults)
+  }
+
+  @Test @MainActor func permissionsAreOnePageWithAReadyCheckForGrantedRows() throws {
+    let (page, _, _) = try setupPage(.permissions)
     let helper = StandInPermissionCard()
-    relaunched.permissionHelper = helper
-    try pressSetup("Turn on", on: relaunched)
-    try pressSetup("Allow screen control", on: relaunched)
-    #expect(helper.requested == ["accessibility"])
-    try pressSetup("Back", on: relaunched)
-    relaunched.layoutSubtreeIfNeeded()
-    let close = try #require(allViews(relaunched).compactMap { $0 as? ActionButton }
-      .first { $0.accessibilityLabel() == "Close setup" })
-    close.performClick(nil)
-    #expect(initial.step == .agents)
-    try pressSetup("Skip this step", on: relaunched)
-    #expect(initial.step == .work)
-    try pressSetup("Start without importing", on: relaunched)
-    #expect(initial.isComplete)
+    page.permissionHelper = helper
+    page.showPermissionPreview(granted: ["screen-recording"], control: false)
+    func shown(_ label: String) -> Bool {
+      allViews(page).contains { $0.accessibilityLabel() == label && !$0.isHiddenOrHasHiddenAncestor }
+    }
+    #expect(shown("Screen & System Audio Recording: Allowed") || shown("Screen Recording: Allowed"))
+    #expect(!shown("Notifications: Allowed"))
+    #expect(allViews(page).contains { ($0 as? NSTextField)?.stringValue.contains("Drag") == true } == false)
+    try pressSetup("Allow: Notifications", on: page)
+    #expect(helper.requested == ["notifications"] && helper.onward == [false])
+    try pressSetup("Allow all", on: page)
+    #expect(helper.requested.last == "accessibility" && helper.onward.last == true)
+    page.showPermissionPreview(granted: ["accessibility", "screen-recording", "notifications", "microphone"])
+    #expect(!shown("Not now"))
+    try pressSetup("See it work", on: page)
+  }
+
+  @Test @MainActor func continuingWithoutPermissionsShowsNothingAsAllowed() throws {
+    let (page, progress, _) = try setupPage(.permissions)
+    let helper = StandInPermissionCard()
+    page.permissionHelper = helper
+    page.showPermissionPreview()
+    try pressSetup("Not now", on: page)
+    #expect(progress.step == .work && helper.left == 1)
+    try pressSetup("Back", on: page)
+    #expect(page.step == .permissions)
+    #expect(!allViews(page).contains { $0.accessibilityLabel()?.hasSuffix(": Allowed") == true && !$0.isHiddenOrHasHiddenAncestor })
+  }
+
+  @Test @MainActor func aYesFromThePageAsksNoSecondQuestion() async {
+    var asked = 0, checked = 0
+    var events = [[String: Any]]()
+    let control = EngineComputerControl(.init(
+      permissions: { checked += 1; return false }, ask: { _ in asked += 1; return true }, openPermissions: {},
+      show: { _, _ in true }, update: { _, _ in }, hide: {}, send: { events.append($0) }))
+    let ask = ComputerControlCommand(type: "checkApproval", title: nil, app: nil, ask: true, superAgent: nil, paused: nil)
+    control.allowFromPage()
+    control.handle(ask)
+    #expect(events.last?["approved"] as? Bool == true)
+    #expect(asked == 0 && checked == 0)
+    control.handle(ask)
+    for _ in 0..<50 where events.count < 2 { await Task.yield() }
+    #expect(checked == 1 && events.last?["approved"] as? Bool == false)
   }
 #endif
+
+@Test(arguments: FirstRunProgress.Step.allCases) @MainActor
+func closingTheSetupPausesItOnEveryPage(_ step: FirstRunProgress.Step) throws {
+  let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
+  let progress = FirstRunProgress(defaults)
+  progress.move(to: step)
+  let app = Application(server: FixtureServer(), live: false)
+  let page = FirstRunPage(app, progress: progress, step: step, preview: true)
+  let shown = page.step
+  app.firstRun = page
+  try pressSetup("Close setup", on: page)
+  #expect(app.firstRun == nil)
+  let next = FirstRunProgress(defaults)
+  #expect(next.isPaused && !next.isComplete && next.step == shown)
+  #expect(!next.shouldOpen(for: ShellState()))
+  next.move(to: next.step)
+  #expect(!next.isPaused)
+}
 
 @MainActor private func allViews(_ view: NSView) -> [NSView] {
   [view] + view.subviews.flatMap(allViews)
@@ -153,7 +202,8 @@ import SwiftUI
 @MainActor private func pressSetup(_ title: String, on page: FirstRunPage) throws {
   page.frame.size = NSSize(width: 1220, height: 800)
   page.layoutSubtreeIfNeeded()
-  let button = try #require(allViews(page).compactMap { $0 as? ActionButton }.first { $0.title == title })
+  let button = try #require(allViews(page).compactMap { $0 as? ActionButton }
+    .first { ($0.title == title || $0.accessibilityLabel() == title) && !$0.isHiddenOrHasHiddenAncestor })
   button.performClick(nil)
 }
 
@@ -319,95 +369,6 @@ import SwiftUI
       try await shot("tab-strip-three-tabs", app, app.workspace)
     }
 
-    for (step, name) in [
-      (FirstRunProgress.Step.look, "look"), (.agents, "agents-some-ready"),
-      (.agents, "agents-none"), (.agents, "agents-more-open"), (.permissions, "permission-device-control"),
-      (.work, "work"), (.work, "work-empty"), (.work, "work-found"), (.done, "work-done"),
-    ] {
-      #if FOX_STORE
-        if step == .permissions { continue }
-      #endif
-      let progress = FirstRunProgress(defaults)
-      let page = FirstRunPage(app, progress: progress, step: step, preview: true)
-      #if !FOX_STORE
-        if step == .agents {
-          page.showAgentPreview(try setups(ready: name != "agents-none"), more: name == "agents-more-open")
-          if name == "agents-some-ready" {
-            try await shot("setup-permissions-none", app, page)
-            page.showPermissionPreview(granted: ["accessibility", "screen-recording"])
-            try await shot("setup-permissions-some", app, page)
-            page.showPermissionPreview(granted: ["accessibility", "screen-recording", "microphone", "notifications"])
-            try await shot("setup-permissions-all", app, page)
-            page.showPermissionPreview()
-          }
-        }
-      #endif
-      if name == "work-empty" { page.showImportPreview([]) }
-      if name == "work-found" { page.showImportPreview(importable) }
-      if name == "work-done" {
-        progress.project = project.id
-        page.showImportPreview([], summary: ["trail-map · 8 chats", "field-notes · 8 chats"])
-      }
-      if step == .permissions { try await shot("setup-permission-computer-control", app, page) }
-      else { try await shot("setup-" + name, app, page) }
-      #if !FOX_STORE
-        if name == "work" {
-          let route = PhonePairingCard(style: app.workspace.s, tailscaleReady: false)
-          let sample = try #require(URL(string: "https://example.invalid/pair#token=preview"))
-          let image = ProcessInfo.processInfo.environment["FOX_FIRST_QR_FIXTURE"].flatMap {
-            NSImage(contentsOfFile: $0)
-          }
-          let code = PhonePairingCard(style: app.workspace.s, url: sample, previewImage: image)
-          for (name, card) in [
-            ("setup-phone", route),
-            (code.code?.image == nil ? "setup-phone-code-unavailable" : "setup-phone-qr", code),
-          ] {
-            let cover = Surface()
-            cover.paint(app.workspace.s.canvas.withAlphaComponent(0.87))
-            page.put(cover, 0, 0, 1440, 900)
-            card.paint(app.workspace.s.panel, 15, app.workspace.s.line)
-            let size = card.frame.size
-            cover.put(card, (1440 - size.width) / 2, (900 - size.height) / 2, size.width, size.height)
-            try await shot(name, app, page)
-            cover.removeFromSuperview()
-          }
-        }
-      #endif
-      if step == .look {
-        let gallery = try #require(allViews(page).compactMap { $0 as? AppearanceThemeCards }.first)
-        gallery.contentView.scroll(to: NSPoint(x: 0, y: max(0,
-          (gallery.documentView?.bounds.height ?? 0) - gallery.contentSize.height)))
-        gallery.reflectScrolledClipView(gallery.contentView)
-        try await shot("setup-look-gallery-scrolled", app, page)
-      }
-      #if !FOX_STORE
-        if step == .permissions {
-          page.permissionHelper = StandInPermissionCard()
-          try pressSetup("Turn on", on: page)
-          for name in ["permission-accessibility", "permission-screen-recording", "permission-notifications"] {
-            try await shot("setup-" + name, app, page)
-            try pressSetup("Skip", on: page)
-          }
-          try await shot("setup-self-test", app, page)
-          page.showPermissionPreview(permission: "microphone")
-          try await shot("setup-permission-microphone", app, page)
-          page.showPermissionPreview(system: .init(majorVersion: 14, minorVersion: 0, patchVersion: 0),
-            permission: "screen-recording")
-          try await shot("setup-permission-screen-recording-legacy", app, page)
-          page.showPermissionPreview(system: .init(majorVersion: 26, minorVersion: 0, patchVersion: 0),
-            permission: "accessibility")
-          try await shot("setup-permission-accessibility", app, page)
-          page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 0, patchVersion: 0),
-            permission: "accessibility")
-          try await shot("setup-permission-device-control", app, page)
-          page.showPermissionPreview(system: .init(majorVersion: 27, minorVersion: 3, patchVersion: 0),
-            permission: "accessibility")
-          try await shot("setup-permission-system-protection-override", app, page)
-          page.showPermissionPreview(granted: ["accessibility", "screen-recording"], summary: true)
-          try await shot("setup-permissions-guide-done", app, page)
-        }
-      #endif
-    }
   }
 }
 
@@ -494,7 +455,7 @@ actor DraftServerProbe: FoxServer {
   page.frame.size = NSSize(width: 1220, height: 800)
   page.layoutSubtreeIfNeeded()
   let skip = try #require(allViews(page).compactMap { $0 as? ActionButton }
-    .first { $0.title == "Skip setup" })
+    .first { $0.title == "Skip for now" })
   skip.performClick(nil)
   #expect(progress.isComplete)
   #expect(app.workspace.primary?.draft.newChat != nil)
@@ -538,13 +499,13 @@ actor DraftServerProbe: FoxServer {
 @Test @MainActor func firstRunLookShowsAccessiblePreviewCards() throws {
   let app = Application(server: FixtureServer(), live: false)
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
-  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), preview: true)
+  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), step: .look, preview: true)
   page.frame.size = NSSize(width: 1440, height: 900)
   page.layoutSubtreeIfNeeded()
   let buttons = allViews(page).compactMap { $0 as? NSButton }
   for mode in Mode.allCases {
     let card = try #require(buttons.first { $0.accessibilityLabel() == mode.rawValue })
-    #expect(card.subviews.contains { $0 is Surface })
+    #expect(card.accessibilityRole() == .radioButton)
   }
   #expect(buttons.contains { $0.accessibilityLabel() == Look.fox.label })
   #expect(!allViews(page).contains { $0 is NSPopUpButton })
@@ -625,25 +586,6 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
 }
 
 #if !FOX_STORE
-  @Test @MainActor func permissionGuideShowsDrawingBeforeOpeningSystemSettings() throws {
-    let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
-    let app = Application(server: FixtureServer(), live: false)
-    let progress = FirstRunProgress(defaults)
-    let page = FirstRunPage(app, progress: progress, step: .agents, preview: true)
-    let helper = StandInPermissionCard()
-    page.permissionHelper = helper
-    try pressSetup("Grant", on: page)
-    #expect(page.step == .permissions)
-    #expect(helper.requested.isEmpty)
-    try pressSetup("Turn on", on: page)
-    page.layoutSubtreeIfNeeded()
-    #expect(allViews(page).contains { $0.accessibilityLabel() == "System Settings permission illustration" })
-    try pressSetup("Allow screen control", on: page)
-    #expect(helper.requested == ["accessibility"])
-  }
-#endif
-
-#if !FOX_STORE
   @Test func ghosttyLookImportsOnlyTerminalPaletteValues() throws {
     let look = try #require(GhosttyLook(config: """
       background = #111213
@@ -695,7 +637,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
 @Test @MainActor func choosingAppearanceCardUpdatesTheVisibleSetupPage() throws {
   let app = Application(server: FixtureServer(), live: false)
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
-  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), preview: true)
+  let page = FirstRunPage(app, progress: FirstRunProgress(defaults), step: .look, preview: true)
   app.firstRun = page
   app.main.contentView = page
   app.main.setContentSize(NSSize(width: 1440, height: 900))
@@ -765,7 +707,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   page.showImportPreview(candidates)
   func canImport() -> Bool {
     allViews(page).compactMap { $0 as? ActionButton }
-      .first { $0.title == "Import chats" }?.isEnabled == true
+      .first { $0.title == "Bring them in" }?.isEnabled == true
   }
   page.frame.size = NSSize(width: 1440, height: 900)
   page.layoutSubtreeIfNeeded()
@@ -859,7 +801,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
     }
     chat.submit()
   }
-  #expect(chat.draftFeedbackDetail.stringValue.contains("Couldn’t prepare the worktree."))
+  #expect(chat.draftFeedbackDetail.stringValue.contains("Couldn’t prepare the folder copy."))
   #expect(chat.draft.text == "Use an isolated checkout")
   #expect(chat.draft.pendingFirstMessage == nil)
   let tab = workspace.tabs.active

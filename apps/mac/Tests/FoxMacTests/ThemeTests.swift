@@ -130,7 +130,7 @@ struct NativeThemeTests {
     #expect(window.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
     #expect(preferences.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua)
     #expect(preferences.titlebarAppearsTransparent)
-    #expect(preferences.backgroundColor == application.workspace.s.canvas)
+    #expect(preferences.backgroundColor == application.workspace.s.sidebar)
     preferences.contentView = Welcome(application.workspace.s)
     #expect(preferences.titlebarAppearsTransparent)
     #expect(preferences.backgroundColor == application.workspace.s.canvas)

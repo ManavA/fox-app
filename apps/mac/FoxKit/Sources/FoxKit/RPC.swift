@@ -20,6 +20,7 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
   let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
   let detail = failure?.fields["error"]?.fields
+  if detail?["_tag"] == .string("OrchestratorMcpFailure") { return detail?["message"]?.string }
   guard detail?["_tag"] == .string("IssueTrackerConnectionError") else { return nil }
   return detail?["detail"]?.string
 }
@@ -606,6 +607,9 @@ extension Link {
     return try await auth.openPreviewTunnel(port: port)
   }
   #endif
+  func download(_ path: String, to file: URL, progress: @Sendable (FileFetchProgress) -> Void) async throws {
+    try await auth.download(path, to: file, progress: progress)
+  }
   func transfer(_ path: String, bytes: Data? = nil, mime: String? = nil) async throws -> Data {
     try await auth.transfer(path, bytes: bytes, mime: mime)
   }

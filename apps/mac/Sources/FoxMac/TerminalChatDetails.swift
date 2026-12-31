@@ -7,7 +7,6 @@ final class TerminalChatDetails: NSScrollView {
   private var chat: Chat?
   private(set) var request: Task<Void, Never>?
   private(set) var serverRequest: Task<Void, Never>?
-  private(set) var gitRequest: Task<Void, Never>?
   private var runningGit = false
   private var schedules = [NativeSchedule]()
   private var scheduleError: String?
@@ -51,15 +50,13 @@ final class TerminalChatDetails: NSScrollView {
     scrollerStyle = .overlay
   }
   required init?(coder: NSCoder) { fatalError() }
-  isolated deinit { request?.cancel(); gitRequest?.cancel(); serverRequest?.cancel() }
+  isolated deinit { request?.cancel(); serverRequest?.cancel() }
 
   func close() {
     request?.cancel()
     request = nil
     serverRequest?.cancel()
     serverRequest = nil
-    gitRequest?.cancel()
-    gitRequest = nil
     chat = nil
     rendered = nil
   }
@@ -177,18 +174,15 @@ final class TerminalChatDetails: NSScrollView {
       let projectRow = style.button(project.name, "arrow.triangle.branch") {}
       projectRow.imagePosition = .imageLeading
       projectRow.alignment = .left
-      projectRow.toolTip = "Git actions"
+      projectRow.toolTip = NativeStrings.text("Open Changes")
       projectRow.isEnabled = state.gitAvailable
       projectRow.setInteraction(hover: style.hover, pressed: style.pressed)
-      projectRow.run = { [weak self, weak projectRow] in
-        guard let projectRow else { return }
-        self?.showGitActions(project, chat: chat, anchor: projectRow)
-      }
+      projectRow.run = { [weak workspace] in workspace?.inspectChanges() }
       content.append(projectRow)
     }
     if let project = state.project {
-      let repositories = (taskFolder?.repositories ?? []).map { (name: $0.name, path: $0.worktreePath) }
-        + pinned.map { (name: $0.name, path: $0.path) }
+      let repositories = (taskFolder?.repositories ?? []).map { (name: $0.name, path: $0.worktreePath, source: $0.repositoryPath) }
+        + pinned.map { (name: $0.name, path: $0.path, source: $0.path) }
       for repo in repositories {
         let expanded = expandedRepositories.contains(repo.path)
         action(repo.name, symbol: expanded ? "chevron.down" : "chevron.right") { [weak self, weak workspace] in
@@ -197,14 +191,12 @@ final class TerminalChatDetails: NSScrollView {
           workspace?.needsLayout = true
         }
         if expanded {
-          let row = style.button("Git actions", "arrow.triangle.branch") {}
+          let row = style.button(NativeStrings.text("Open Changes"), "arrow.triangle.branch") {}
           row.imagePosition = .imageLeading
           row.alignment = .left
           row.isEnabled = state.gitAvailable
           row.setInteraction(hover: style.hover, pressed: style.pressed)
-          row.run = { [weak self, weak row] in
-            if let row { self?.showGitActions(project, chat: chat, anchor: row, directory: repo.path) }
-          }
+          row.run = { [weak workspace] in workspace?.inspectChanges(repository: repo.source) }
           content.append(row)
           if pinned.contains(where: { $0.path == repo.path }) {
             action("Remove repository", symbol: "xmark") { [weak self] in
@@ -361,7 +353,7 @@ final class TerminalChatDetails: NSScrollView {
       menu.chatAction(folder.name) { [weak self, weak workspace] in
         guard let self, let workspace else { return }
         if taskFolder != nil, let reader = workspace.server(for: chat.id) as? any TerminalDetailReader {
-          runGit { [weak self] in
+          runAction(scope: "source-control:write") { [weak self] in
             try await reader.addTerminalWorktree(chat: chat.id, repository: folder.path)
             self?.refresh()
           }
@@ -468,185 +460,6 @@ extension Workspace {
 }
 
 extension TerminalChatDetails {
-  private func showGitActions(_ project: Project, chat: Chat, anchor: NSView, directory: String? = nil) {
-    guard let workspace, workspace.facts(for: chat.id).connected, let server = workspace.server(for: chat.id) as? any TerminalProjectGit else { return }
-    let loading = NSMenu()
-    loading.chatAction("Loading Git status…", enabled: false) {}
-    workspace.showWorkspaceMenu(loading, at: anchor, trailing: false, width: 220)
-    let loadingView = workspace.workspaceMenu
-    gitRequest?.cancel()
-    gitRequest = Task { [weak self, anchor, weak loadingView] in
-      let fallback = await server.directory(chat.id) ?? project.path
-      let cwd = directory ?? fallback
-      let result: Result<Checkout, Error>
-      do { result = .success(try await server.checkout(cwd)) }
-      catch { result = .failure(error) }
-      guard !Task.isCancelled, let self, let workspace = self.workspace, let loadingView,
-        self.chat?.id == chat.id, workspace.workspaceMenu === loadingView
-      else { return }
-      let menu = NSMenu()
-      switch result {
-      case .failure(let error):
-        menu.chatAction(error.localizedDescription, enabled: false) {}
-        menu.chatAction("Try again") { [weak self, weak anchor] in
-          if let anchor { self?.showGitActions(project, chat: chat, anchor: anchor, directory: directory) }
-        }
-      case .success(let checkout):
-        populateGitActions(menu, checkout: checkout, cwd: cwd, server: server, workspace: workspace)
-      }
-      let location = loadingView.convert(NSPoint.zero, to: nil)
-      workspace.showWorkspaceMenu(menu, at: workspace, trailing: false, width: 220, pointer: location)
-    }
-  }
-
-  private func populateGitActions(_ menu: NSMenu, checkout: Checkout, cwd: String,
-    server: any TerminalProjectGit, workspace: Workspace)
-  {
-    let allowed = workspace.allowsWorkspaceOperation("source-control:write") && !runningGit
-    guard checkout.isRepo else {
-      menu.chatAction("Initialize Git", enabled: allowed) { [weak self] in
-        self?.confirmGit("Initialize Git", message: "Initialize Git in this project?", run: {
-          try await server.initializeGit(cwd)
-        })
-      }
-      return
-    }
-    let branch = checkout.refName
-    let paths = checkout.workingTree.files.map(\.path)
-    menu.chatAction("Commit", enabled: allowed && branch != nil
-      && (checkout.hasWorkingTreeChanges ?? !paths.isEmpty)) { [weak self] in
-      guard let self, let branch else { return }
-      commitGit(branch: branch, paths: paths) { [weak self] message, selected in
-        self?.runGit { _ = try await server.git(cwd, branch: branch, message: message, paths: selected) }
-      }
-    }
-    if checkout.hasPrimaryRemote {
-      let behind = checkout.behindCount ?? 0
-      let ahead = checkout.aheadCount ?? 0
-      menu.chatAction("Push", enabled: allowed && branch != nil && behind == 0 && ahead > 0) { [weak self] in
-        guard let branch else { return }
-        self?.confirmGit("Push", message: "Push \(branch)?") { try await server.pushChanges(cwd, branch: branch) }
-      }
-      if checkout.pr?.state != "open" {
-        menu.chatAction("Create PR", enabled: allowed && branch != nil && behind == 0
-          && (checkout.aheadOfDefaultCount ?? ahead) > 0) { [weak self] in
-          guard let branch else { return }
-          self?.confirmGit("Create PR", message: "Create a pull request for \(branch)?") {
-            if let url = try await server.git(cwd, branch: branch, message: nil, paths: nil).flatMap(URL.init(string:)) {
-              Inspector.openPR(url.absoluteString)
-            }
-          }
-        }
-      }
-      if behind > 0 {
-        menu.chatAction("Pull", enabled: allowed && branch != nil) { [weak self] in
-          self?.confirmGit("Pull", message: "Pull changes into \(branch ?? "this checkout")?") {
-            try await server.pullChanges(cwd)
-          }
-        }
-      }
-    } else if let remote = server as? RemoteServer {
-      menu.chatAction("Publish repository...", enabled: allowed) { [weak self] in
-        self?.publishGit(cwd, server: remote)
-      }
-    }
-  }
-
-  private func publishGit(_ cwd: String, server: RemoteServer) {
-    guard let workspace, let window, window.attachedSheet == nil else { return }
-    Task { [weak self, weak window] in
-      do {
-        let providers = try await server.terminalPublishProviders()
-          .filter { $0.status == "available" && $0.auth.status == "authenticated" }
-        guard let self, let window, window.attachedSheet == nil else { return }
-        guard let first = providers.first else {
-          workspace.report("Sign in to a source control provider before publishing.")
-          return
-        }
-        let alert = NSAlert()
-        alert.messageText = "Publish repository"
-        let accessory = Surface(frame: NSRect(x: 0, y: 0, width: 420, height: 178))
-        let repository = NSTextField(string: first.account.map { $0 + "/" } ?? "")
-        repository.placeholderString = "owner/repository"
-        let provider = Choice("Provider", providers.map(\.label), first.label) { label in
-          if let account = providers.first(where: { $0.label == label })?.account {
-            repository.stringValue = account + "/"
-          }
-        }
-        let visibility = Choice("Visibility", ["Private", "Public"], "Private") { _ in }
-        let remote = NSTextField(string: "origin")
-        let transport = Choice("Protocol", ["SSH", "HTTPS", "Automatic"], "SSH") { _ in }
-        for (index, row) in [("Provider", provider as NSView), ("Repository", repository),
-          ("Visibility", visibility), ("Remote name", remote), ("Protocol", transport)].enumerated()
-        {
-          row.1.setAccessibilityLabel(row.0)
-          accessory.put(workspace.s.label(row.0, -2), 0, CGFloat(index) * 34 + 5, 96, 24)
-          accessory.put(row.1, 100, CGFloat(index) * 34, 320, 28)
-        }
-        alert.accessoryView = accessory
-        alert.window.initialFirstResponder = repository
-        alert.addButton(withTitle: "Publish")
-        alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-        alert.beginSheetModal(for: window) { [weak self] response in
-          guard response == .alertFirstButtonReturn,
-            let host = providers.first(where: { $0.label == provider.titleOfSelectedItem }) else { return }
-          let path = repository.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          guard path.split(separator: "/").count >= 2 else {
-            workspace.report("Enter the repository as owner/repository.")
-            return
-          }
-          let visibility = visibility.titleOfSelectedItem == "Public" ? "public" : "private"
-          let remoteName = remote.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-          let protocolName = transport.titleOfSelectedItem == "Automatic" ? "auto"
-            : transport.titleOfSelectedItem?.lowercased() ?? "ssh"
-          self?.runGit {
-            let url = try await server.publishTerminalRepository(cwd: cwd, provider: host.kind, repository: path,
-              visibility: visibility, remote: remoteName.isEmpty ? "origin" : remoteName, cloneProtocol: protocolName)
-            Inspector.openPR(url)
-          }
-        }
-      } catch { workspace.report(error.localizedDescription) }
-    }
-  }
-
-  private func commitGit(branch: String, paths: [String], done: @escaping (String, [String]) -> Void) {
-    guard let window, window.attachedSheet == nil else { return }
-    let alert = NSAlert()
-    alert.messageText = "Commit"
-    alert.informativeText = "Select the files to commit on \(branch)."
-    let accessory = Surface()
-    accessory.frame = NSRect(x: 0, y: 0, width: 420, height: min(226, CGFloat(paths.count) * 24 + 36))
-    let message = NSTextField(string: "")
-    message.placeholderString = "Commit message"
-    message.setAccessibilityLabel("Commit message")
-    accessory.put(message, 0, 0, 420, 28)
-    let scroll = NSScrollView()
-    scroll.drawsBackground = false
-    scroll.hasVerticalScroller = true
-    let rows = Surface(frame: NSRect(x: 0, y: 0, width: 402, height: CGFloat(paths.count) * 24))
-    scroll.documentView = rows
-    accessory.put(scroll, 0, 36, 420, accessory.frame.height - 36)
-    let checks = paths.enumerated().map { index, path in
-      let check = NSButton(checkboxWithTitle: path, target: nil, action: nil)
-      check.state = .on
-      rows.put(check, 0, CGFloat(index) * 24, 402, 24)
-      return check
-    }
-    alert.accessoryView = accessory
-    alert.window.initialFirstResponder = message
-    alert.addButton(withTitle: "Commit")
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    alert.beginSheetModal(for: window) { response in
-      let title = message.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      let selected = zip(paths, checks).filter { $0.1.state == .on }.map(\.0)
-      if response == .alertFirstButtonReturn && !title.isEmpty && !selected.isEmpty { done(title, selected) }
-    }
-  }
-
-  private func runGit(_ run: @escaping () async throws -> Void) {
-    runAction(scope: "source-control:write", run)
-  }
-
   private func runAction(scope: String, _ run: @escaping () async throws -> Void) {
     guard !runningGit, workspace?.allowsWorkspaceOperation(scope) == true else { return }
     runningGit = true
@@ -655,17 +468,6 @@ extension TerminalChatDetails {
       defer { self?.runningGit = false }
       do { try await run(); self?.workspace?.report("") }
       catch { self?.workspace?.report(error.localizedDescription) }
-    }
-  }
-
-  private func confirmGit(_ title: String, message: String, run: @escaping () async throws -> Void) {
-    guard let window, window.attachedSheet == nil else { return }
-    let alert = NSAlert()
-    alert.messageText = message
-    alert.addButton(withTitle: title)
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    alert.beginSheetModal(for: window) { [weak self] response in
-      if response == .alertFirstButtonReturn { self?.runGit(run) }
     }
   }
 

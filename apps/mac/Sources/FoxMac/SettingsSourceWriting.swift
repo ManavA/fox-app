@@ -81,19 +81,13 @@ extension Settings {
   }
 
   func sourceDisclosure(_ title: String, open: Bool, change: @escaping () -> Void) -> ActionButton {
-    let symbol = title.isEmpty ? (open ? "chevron.up" : "chevron.down") : (open ? "chevron.down" : "chevron.right")
-    let button = workspace.s.button(title, symbol, change)
-    button.image = button.image?.withSymbolConfiguration(.init(pointSize: title.isEmpty ? 10 : 9, weight: .medium))
+    if !title.isEmpty { return SettingsFold(title, open: open, style: workspace.s, change: change) }
+    let button = workspace.s.button(title, open ? "chevron.up" : "chevron.down", change)
+    button.image = button.image?.withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
     button.imagePosition = .imageLeading
     button.alignment = .left
     button.font = workspace.s.font(-2)
     button.contentTintColor = workspace.s.muted
-    if !title.isEmpty {
-      button.settingsImageInsets = true
-      button.attributedTitle = NSAttributedString(string: title, attributes: [
-        .foregroundColor: workspace.s.muted, .font: workspace.s.font(-2),
-      ])
-    }
     button.setAccessibilityLabel(title)
     button.setAccessibilityValue(open ? "Expanded" : "Collapsed")
     return button

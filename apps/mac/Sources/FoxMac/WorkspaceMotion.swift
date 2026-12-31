@@ -237,7 +237,7 @@ import FoxTerm
     let widened = (flight.start[ObjectIdentifier(w.bar)]?.frame.width ?? 0) <= w.bar.frame.width
     let rigid = Set((w.tabCells.values.map { $0 as NSView } + w.panes.values.map(\.content) + (widened ? [w.bar, w.bar.contentView] : [])).map(ObjectIdentifier.init))
     flight.land(movers().filter { ($0 as? PaneView)?.leaving != true && !resting.contains(ObjectIdentifier($0)) },
-      entering: entering, rigid: rigid)
+      entering: entering, rigid: rigid, still: covered)
     arriving.forEach(flight.append)
     if sidebar != before.sidebar, let name = w.sidebarName.layer {
       flight.append(.init(layer: name, offset: CGPoint(x: w.rail.frame.width, y: 0), growth: .zero, fades: true, leaves: !sidebar))
@@ -337,6 +337,9 @@ import FoxTerm
     let shape = CALayer()
     shape.frame = end
     shape.backgroundColor = edge.backgroundColor
+    shape.borderColor = edge.borderColor
+    shape.borderWidth = edge.borderWidth
+    shape.cornerRadius = edge.cornerRadius
     shape.zPosition = 3
     Motion.conceal(edge, ["opacity"])
     Motion.glide(shape, in: canvas, from: start, below: false)

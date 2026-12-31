@@ -105,6 +105,7 @@
     let server: RemoteServer?
     let local: Bool
     @Published var style: Style?
+    @Published var width: CGFloat = 492
     var provider: ((String) -> Provider?)?
     var expandMoreAgents = false
     @Published var onboardingQueue = [SetupRow]()
@@ -318,24 +319,6 @@
     }
   }
 
-  private struct OnboardingOutlineButton: ButtonStyle {
-    let style: Style?
-
-    func makeBody(configuration: Configuration) -> some View {
-      let outline = RoundedRectangle(cornerRadius: 6)
-      configuration.label
-        .font(.callout.weight(.medium))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background {
-          outline.fill(Color(nsColor: configuration.isPressed
-            ? style?.pressed ?? .controlBackgroundColor : style?.panel ?? .windowBackgroundColor))
-        }
-        .overlay { outline.strokeBorder(Color(nsColor: style?.line ?? .separatorColor)) }
-        .contentShape(outline)
-    }
-  }
-
   struct AgentSetupPage: View {
     @ObservedObject var model: AgentSetupModel
     var firstRun = false
@@ -362,7 +345,9 @@
 
     var body: some View {
       let contents = setupContents
-      if embedded { contents.buttonStyle(OnboardingOutlineButton(style: model.style)) }
+      if embedded {
+        contents.buttonStyle(SoftButtonStyle(style: model.style)).font(words(13)).frame(width: model.width)
+      }
       else { contents }
     }
 
@@ -387,51 +372,51 @@
         if let row = model.focused {
           detail(row)
         } else {
-          ScrollView {
+          scrolling {
             VStack(alignment: .leading, spacing: 0) {
               if embedded {
-                ForEach(featuredAgents) { row in line(row) }
+                ForEach(featuredAgents) { row in line(row, first: row.id == featuredAgents.first?.id) }
                 if !additionalAgents.isEmpty || model.loaded {
+                  rule
                   Button {
                     moreAgents.toggle()
                   } label: {
-                    HStack(spacing: 6) {
-                      Label("Add more agents", systemImage: "plus")
+                    HStack(spacing: 12) {
+                      Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(width: 22)
+                      Text("Add more agents").font(words(13, .medium))
+                      Spacer(minLength: 8)
                       if !moreAgents {
-                        ForEach(additionalAgents) { row in icon(row) }
+                        HStack(spacing: 7) { ForEach(additionalAgents.prefix(6)) { row in icon(row, side: 15) } }
                       }
-                      Spacer(minLength: 4)
                       Image(systemName: moreAgents ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 9, weight: .medium))
+                        .font(.system(size: 10, weight: .semibold))
                     }
+                    .frame(height: FirstRunMeasures.agentRow)
                     .contentShape(Rectangle())
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 11)
+                    .foregroundStyle(muted)
                   }
                   .buttonStyle(.plain)
                   .accessibilityValue(moreAgents ? "Expanded" : "Collapsed")
                   if moreAgents {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 0) {
-                      ForEach(additionalAgents) { row in line(row) }
-                      if model.githubLoaded { line(SetupRow(github: model.github)) }
-                    }
+                    ForEach(additionalAgents) { row in line(row) }
+                    if model.githubLoaded { line(SetupRow(github: model.github)) }
                     if model.agents.contains(where: { $0.driver == "claudeAgent" && $0.found }) {
                       catalogRow(.openrouter, symbol: "link.circle")
                       catalogRow(.deepseek, symbol: "circle.hexagongrid")
                       catalogRow(.opencode, symbol: "terminal")
                     }
-                    catalogRow(.registry, symbol: "infinity")
+                    catalogRow(.registry, symbol: "square.grid.2x2")
                   }
                   if model.loaded && !featuredAgents.contains(where: \.ready) && !featuredAgents.isEmpty {
+                    rule
                     HStack {
                       Spacer()
                       Button("Set up all") {
                         model.onboardingQueue = featuredAgents.filter { !$0.ready }
                         advanceSetup()
                       }
-                      .buttonStyle(OnboardingOutlineButton(style: model.style))
                     }
+                    .frame(height: FirstRunMeasures.agentRow)
                   }
                 }
               } else {
@@ -445,9 +430,7 @@
                 Text("No agents are configured on this computer.").padding()
               }
             }
-            .padding(.horizontal, embedded ? 17 : 20)
-            .padding(.vertical, embedded ? 12 : 0)
-            .background(OverlayScrollers())
+            .padding(.horizontal, embedded ? 0 : 20)
           }
         }
         if let error = model.failure {
@@ -464,7 +447,7 @@
           .padding(12)
         }
       }
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+      .frame(maxWidth: .infinity, maxHeight: embedded ? nil : .infinity, alignment: .topLeading)
       .foregroundStyle(Color(nsColor: model.style?.text ?? .labelColor))
       .background(embedded ? Color.clear : Color(nsColor: model.style?.canvas ?? .windowBackgroundColor))
       .task(id: reload) {
@@ -495,17 +478,33 @@
       else { model.select(model.onboardingQueue.removeFirst()) }
     }
 
-    private func catalogRow(_ item: OnboardingAgentCatalog, symbol: String) -> some View {
-      HStack {
-        Label(item.title, systemImage: symbol)
-        Spacer()
-        Button(item == .registry ? "Browse" : "Add") { catalog = item }
-          .help(item.title)
-      }
-      .padding(.vertical, 5)
+    private func words(_ points: CGFloat, _ weight: NSFont.Weight = .regular) -> Font {
+      model.style.map { Font($0.soft(points, weight)) } ?? .system(size: points)
+    }
+    private var muted: Color { Color(nsColor: model.style?.muted ?? .secondaryLabelColor) }
+    private var rule: some View {
+      Rectangle().fill(Color(nsColor: model.style?.softLine ?? .separatorColor)).frame(height: 1)
     }
 
-    func icon(_ row: SetupRow) -> some View {
+    /// The first start scrolls the whole page instead.
+    @ViewBuilder private func scrolling(@ViewBuilder _ content: () -> some View) -> some View {
+      if embedded { content() } else { ScrollView { content().background(OverlayScrollers()) } }
+    }
+
+    private func catalogRow(_ item: OnboardingAgentCatalog, symbol: String) -> some View {
+      VStack(spacing: 0) {
+        rule
+        HStack(spacing: 12) {
+          Image(systemName: symbol).font(.system(size: 16)).frame(width: 22).foregroundStyle(muted)
+          Text(item.title).font(words(13, .medium)).lineLimit(1)
+          Spacer(minLength: 8)
+          Button(item == .registry ? "Browse" : "Add") { catalog = item }.help(item.title)
+        }
+        .frame(height: FirstRunMeasures.agentRow)
+      }
+    }
+
+    func icon(_ row: SetupRow, side: CGFloat = 22) -> some View {
       Group {
         if row.driver != "github" {
           let vendor = model.provider?(row.id)?.vendor
@@ -516,51 +515,68 @@
               dark: colorScheme == .dark)
           Image(nsImage: image).resizable().scaledToFit()
         } else {
-          Image(systemName: row.symbol).font(.system(size: 18))
+          Image(systemName: row.symbol).font(.system(size: side * 0.8))
         }
       }
-      .frame(width: 16, height: 16)
+      .frame(width: embedded ? side : 16, height: embedded ? side : 16)
       .accessibilityHidden(true)
     }
 
-    func line(_ row: SetupRow) -> some View {
+    private func hint(_ row: SetupRow) -> String? {
+      if row.ready { return nil }
+      switch row.driver {
+      case "cursor": return "Sign in with Cursor. Needs a paid Grok Build plan."
+      case "antigravity": return "Use Gemini models with your Google account."
+      default: return nil
+      }
+    }
+
+    @ViewBuilder func line(_ row: SetupRow, first: Bool = false) -> some View {
+      if embedded { embeddedLine(row, first: first) } else { fullLine(row) }
+    }
+
+    private func embeddedLine(_ row: SetupRow, first: Bool) -> some View {
+      VStack(spacing: 0) {
+        if !first { rule }
+        HStack(spacing: 12) {
+          icon(row)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(row.title).font(words(13, .medium)).lineLimit(1)
+            if let hint = hint(row) { Text(hint).font(words(11)).foregroundStyle(muted).lineLimit(1) }
+          }
+          Spacer(minLength: 8)
+          if row.ready {
+            HStack(spacing: 5) {
+              Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
+              Text("Ready").font(words(12, .medium))
+            }
+            .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
+          } else {
+            Button(row.found || row.driver == "cursor" ? "Sign in" : "Set up") { model.select(row) }
+              .disabled(model.busy)
+              .accessibilityLabel((row.found || row.driver == "cursor" ? "Sign in: " : "Set up: ") + row.title)
+          }
+        }
+        .frame(height: FirstRunMeasures.agentRow)
+      }
+    }
+
+    private func fullLine(_ row: SetupRow) -> some View {
       VStack(spacing: 0) {
         HStack(spacing: 12) {
           icon(row)
           VStack(alignment: .leading, spacing: 3) {
             Text(row.title).fontWeight(.medium)
-            if !embedded {
-              Text(row.status).foregroundStyle(.secondary).font(.callout)
-            } else if row.driver == "cursor" {
-              Text("Runs on Cursor. Sign in with your Cursor account; needs a paid Grok Build plan.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if row.driver == "antigravity" && !row.ready {
-              Text("Use Gemini models with your Google account.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            } else if !row.found {
-              Text("Not set up").font(.caption).foregroundStyle(.secondary)
-            }
+            Text(row.status).foregroundStyle(.secondary).font(.callout)
           }
           Spacer()
-          if embedded {
-            if row.ready {
-              Label("Ready", systemImage: "checkmark")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(Color(nsColor: model.style?.green ?? .systemGreen))
-            } else {
-              Button(row.found || row.driver == "cursor" ? "Sign in" : "Set up") { model.select(row) }
-                .buttonStyle(OnboardingOutlineButton(style: model.style))
-                .disabled(model.busy)
-            }
-          } else {
-            if !row.enabled {
-              Button("Turn on") { model.enable(row) }.disabled(model.busy)
-            }
-            Button(row.actionTitle) { model.select(row) }.disabled(model.busy)
+          if !row.enabled {
+            Button("Turn on") { model.enable(row) }.disabled(model.busy)
           }
+          Button(row.actionTitle) { model.select(row) }.disabled(model.busy)
         }
-        .padding(.vertical, embedded ? 8 : 10)
-        if !embedded { Divider() }
+        .padding(.vertical, 10)
+        Divider()
       }
     }
 
@@ -569,7 +585,7 @@
         row.driver == "github"
         ? SetupRow(github: model.github)
         : model.agents.first { $0.id == row.id } ?? row
-      return ScrollView {
+      return scrolling {
         VStack(alignment: .leading, spacing: 14) {
           if focusedOnly {
             Button("Done") { done?() }
@@ -655,7 +671,8 @@
             ProgressView("Checking sign-in methods…")
           }
         }
-        .padding(20)
+        .padding(.vertical, embedded ? 14 : 20)
+        .padding(.horizontal, embedded ? 0 : 20)
         .frame(maxWidth: .infinity, alignment: .leading)
       }
     }

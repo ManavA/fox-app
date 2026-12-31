@@ -84,6 +84,7 @@
     var computerPermissions: (() -> Void)?
     private var computerChannel: EngineComputerChannel?
     var allowsComputerControl: Bool { computerChannel != nil }
+    func allowControlFromPage() { computerChannel?.allowFromPage() }
 
 
     init(

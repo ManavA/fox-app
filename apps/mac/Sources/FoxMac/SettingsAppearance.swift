@@ -337,17 +337,15 @@ extension Settings {
   func showAppearanceCards(_ rows: SettingsRows) {
     let preferences = workspace.p
     let style = workspace.s
-    rows.section("Look", framed: false, gapAfter: 42)
-    rows.block(
-      SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
+    rows.section("")
+    rows.block(AppearanceFront(style,
+      looks: SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
         [weak self] look in self?.change { $0.appLook = look }
-      }, target: "Look")
-    rows.section("Color scheme", framed: false)
-    rows.block(
-      AppearanceModeCards(preferences) { [weak self] mode in self?.change { $0.mode = mode } },
-      target: "Color scheme")
+      },
+      modes: AppearanceModeCards(preferences) { [weak self] mode in self?.change { $0.mode = mode } }),
+      target: "Style", also: ["Light or dark"])
 
-    rows.section("", framed: false)
+    rows.section("Themes")
     let titles = ["Both", "Light", "Dark"]
     let slots = Mode.allCases
     let current = slots.firstIndex(of: themeGallerySlot) ?? 0
@@ -356,21 +354,21 @@ extension Settings {
       themeGallerySlot = slots[index]
       redrawAppearance()
     }
-    let create = rows.action("Create theme", for: "Appearance", symbol: "paintbrush") { [weak self] in
+    let create = rows.action("Create theme", for: "Appearance") { [weak self] in
       self?.editNativeTheme()
     }
-    let add = rows.action("Add theme", for: "Appearance", symbol: "plus") { [weak self] in self?.importNativeTheme()
+    let add = rows.action("Add theme", for: "Appearance") { [weak self] in self?.importNativeTheme()
     }
     themeSearch.placeholderString = "Search themes"
     themeSearch.setAccessibilityLabel("Search themes")
     themeSearch.stringValue = themeQuery
     themeSearch.delegate = self
     themeSearch.controlSize = .regular
-    themeSearch.font = style.font(-2)
+    themeSearch.font = style.settingsRowFont
     (themeSearch.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     themeSearch.isBordered = false
-    themeSearch.paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.panel,
-      style.corner(8), style.muted.withAlphaComponent(0.6))
+    themeSearch.paint(style.settingsControlFill, style.corner(13), style.settingsContrastEdge)
+    themeSearch.focusRingType = .none
     rows.block(AppearanceThemeToolbar(style: style, search: themeSearch, segment: slot,
       actions: [create, add]), target: "Search themes")
     var gallery = preferences
@@ -403,7 +401,7 @@ extension Settings {
   private func showAppearanceLibrary(in rows: SettingsRows, preferences: Preferences) {
     let library = AppearanceLibraryGroup.groups(in: preferences)
     guard !library.isEmpty else { return }
-    rows.section("Your themes", framed: false)
+    rows.section("Your themes")
     let style = workspace.s
     let activeLight = preferences.theme(for: .light).id
     let activeDark = preferences.theme(for: .dark).id
@@ -991,48 +989,47 @@ private final class ThemeColorEditor: OverlayScroll {
   }
 }
 
-final class AppearanceThemeToolbar: Surface {
-  private let heading: NSTextField
+final class AppearanceThemeToolbar: Surface, Fitted {
   private let useFor: NSTextField
   private let search: NSSearchField
   private let segment: SettingsThemeSlot
   private let actions: [ActionButton]
 
-  static let narrowWidth: CGFloat = 420
+  private var actionsWidth: CGFloat { actions.reduce(-8) { $0 + $1.intrinsicContentSize.width + 8 } }
+  private var slotWidth: CGFloat { useFor.fittingSize.width + 6 + segment.idealWidth }
 
-  func height(for width: CGFloat) -> CGFloat { width < Self.narrowWidth ? 130 : 64 }
+  private func rows(for width: CGFloat) -> Int {
+    if width >= 180 + 24 + slotWidth + 16 + actionsWidth { return 1 }
+    return width >= slotWidth + 16 + actionsWidth ? 2 : 3
+  }
+
+  func height(for width: CGFloat) -> CGFloat { CGFloat(rows(for: width)) * 36 - 10 }
 
   init(style: Style, search: NSSearchField, segment: SettingsThemeSlot, actions: [ActionButton]) {
-    heading = style.label("Themes", 1, style.text, .semibold)
     useFor = style.label("Use for", -3, style.muted)
     self.search = search
     self.segment = segment
     self.actions = actions
     super.init(frame: .zero)
-    subviews = [heading, useFor, search, segment] + actions
+    subviews = [useFor, search, segment] + actions
   }
 
   override func layout() {
     super.layout()
-    let right = bounds.width
-    let narrow = bounds.width < Self.narrowWidth
-    let actionY: CGFloat = narrow ? 30 : 0
-    let searchY: CGFloat = narrow ? 66 : 36
-    let slotY: CGFloat = narrow ? 102 : 36
-    put(heading, -2, 0, max(0, right - (narrow ? 0 : 216)), 24)
-    var trailing = right
+    let rows = rows(for: bounds.width)
+    var trailing = rows == 3 ? min(bounds.width, actionsWidth) : bounds.width
     for button in actions.reversed() {
-      let width = max(87, (button as? SidebarAction).map { ceil($0.label.fittingSize.width) + 34 }
-        ?? button.intrinsicContentSize.width + 10)
+      let width = button.intrinsicContentSize.width
       trailing -= width
-      put(button, trailing, actionY, width, 24)
+      put(button, trailing, CGFloat(rows - 1) * 36 + 1, width, 24)
       trailing -= 8
     }
-    let slotWidth = segment.idealWidth
-    put(segment, right - slotWidth, slotY, slotWidth, 28)
-    let labelSize = useFor.fittingSize
-    put(useFor, right - slotWidth - 6 - labelSize.width, slotY + 14 - labelSize.height / 2, labelSize.width, labelSize.height)
-    put(search, 0, searchY, narrow ? right : 192, 28)
+    let slotY: CGFloat = rows == 1 ? 0 : 36
+    let words = useFor.fittingSize
+    let slotX = rows == 1 ? trailing - segment.idealWidth - 8 : words.width + 6
+    put(segment, slotX, slotY, min(segment.idealWidth, bounds.width - slotX), 26)
+    put(useFor, slotX - words.width - 6, slotY + 13 - words.height / 2, words.width, words.height)
+    put(search, 0, 0, rows == 1 ? min(210, slotX - words.width - 24) : bounds.width, 26)
   }
 
   required init?(coder: NSCoder) { fatalError() }

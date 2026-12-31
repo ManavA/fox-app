@@ -406,7 +406,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     lazy var chatActions = s.button("Chat actions", "ellipsis.circle") { [weak self] in
       self?.showChatActions()
     }
-    var chatActionPending = false
     var completionTask: Task<Void, Never>?
   #endif
   var online = true {
@@ -429,6 +428,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   let s: Style
   let server: any FoxServer
   private var stream: Task<Void, Never>?
+  var raceTask: Task<Void, Never>?
+  var chatActionPending = false
   let live: Bool
   var edited: (() -> Void)?
   var report: ((String) -> Void)?
@@ -541,9 +542,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
     editor.steer = { [weak self] in self?.steerDraft() ?? false }
-    #if !FOX_STORE
-      transcript.rewind = { [weak self] message in self?.rewind(message) }
-    #endif
+    transcript.rewind = { [weak self] message in self?.rewind(message) }
     attach.run = { [weak self] in self?.showAttachmentMenu() }
     attach.setChromeFocus(s.accent)
     composerOverflow.setChromeFocus(s.accent)
@@ -589,6 +588,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     } else {
       stream?.cancel()
       stream = nil
+      raceTask?.cancel()
+      raceTask = nil
     }
     workerApprovals.observe(waitingWorkers, live: live && window != nil && online)
     followNotices()
@@ -603,6 +604,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
 
   private func listen() {
+    watchRaces()
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
@@ -751,7 +753,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  deinit { projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
   func textDidChange(_ notification: Notification) {
     draft.text = editor.promptText
     draft.notSent = nil
@@ -772,20 +774,25 @@ final class Conversation: Surface, NSTextViewDelegate {
     refreshNotice()
     composerRequest.canDismiss = pendingComposerRequests.first?.requestID != nil
     hint.isHidden = !draft.text.isEmpty
-    chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
-    chooseAgent.attributedTitle = NSAttributedString(
-      string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
-        .foregroundColor: s.muted.readable(on: [s.boxFill], minimum: 4.55)])
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
+    if !chooseAgent.isHidden {
+      chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
+      chooseAgent.attributedTitle = NSAttributedString(
+        string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
+          .foregroundColor: s.muted.readable(on: [s.boxFill], minimum: 4.55)])
+    }
     modelControl.isHidden = catalog.isEmpty && rememberedModel == nil
     modelControl.lineBreakMode = .byTruncatingTail
     chooseAgent.lineBreakMode = .byTruncatingTail
     modelControl.isEnabled = !draft.sending && !draft.pendingLaunch
     updateModelButton()
     #if !FOX_STORE
-      microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
-        accessibilityDescription: nil)
-      microphone.setAccessibilityLabel(speech.active ? "Stop dictation" : "Dictate")
+      let dictation = speech.active ? "Stop dictation" : "Dictate"
+      if microphone.accessibilityLabel() != dictation || microphone.image == nil {
+        microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
+          accessibilityDescription: nil)
+        microphone.setAccessibilityLabel(dictation)
+      }
       microphone.contentTintColor = speech.active ? s.accent : s.muted
       microphone.isEnabled = !draft.sending && !draft.pendingLaunch
       microphone.toolTip = speech.active ? "Stop voice input. Esc discards the recording." : "Dictate"

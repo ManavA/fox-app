@@ -78,7 +78,7 @@ extension Style {
   enum Kind { case primary, second, plain }
 
   private let style: Style
-  private let kind: Kind
+  let kind: Kind
   private let arrow: NSImage?
   private let side: CGFloat
   private var feel = (hover: false, press: false)
@@ -134,7 +134,7 @@ extension Style {
 
   override var intrinsicContentSize: NSSize {
     let extra = arrow.map { $0.size.width + 8 } ?? 0
-    let edge: CGFloat = kind == .plain ? 6 : side < Self.height ? 11 : 15
+    let edge: CGFloat = kind == .plain ? 6 : side < Self.height ? 12 : 15
     return NSSize(width: ceil(words.size().width + extra) + edge * 2, height: side)
   }
 

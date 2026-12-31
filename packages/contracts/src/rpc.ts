@@ -212,6 +212,9 @@ import {
   VcsSwitchRefInput,
   VcsSwitchRefResult,
   GitCommandError,
+  GitAddToProjectInput,
+  GitAddToProjectResult,
+  GitUndoAddToProjectInput,
   GitIndexCommitInput,
   GitIndexEditInput,
   GitIndexInput,
@@ -752,6 +755,8 @@ export const WS_METHODS = {
   gitIndexState: "git.indexState",
   gitEditIndex: "git.editIndex",
   gitCommitIndex: "git.commitIndex",
+  gitAddToProject: "git.addToProject",
+  gitUndoAddToProject: "git.undoAddToProject",
   gitRunStackedAction: "git.runStackedAction",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
@@ -2612,6 +2617,18 @@ const WsGitCommitIndexRpc = Rpc.make(WS_METHODS.gitCommitIndex, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsGitAddToProjectRpc = Rpc.make(WS_METHODS.gitAddToProject, {
+  payload: GitAddToProjectInput,
+  success: GitAddToProjectResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitUndoAddToProjectRpc = Rpc.make(WS_METHODS.gitUndoAddToProject, {
+  payload: GitUndoAddToProjectInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsGitRunStackedActionRpc = Rpc.make(WS_METHODS.gitRunStackedAction, {
   payload: GitRunStackedActionInput,
   success: GitActionProgressEvent,
@@ -3817,6 +3834,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsRefreshStatusRpc,
   WsGitIndexStateRpc,
   WsGitEditIndexRpc,
+  WsGitAddToProjectRpc,
+  WsGitUndoAddToProjectRpc,
   WsGitCommitIndexRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,

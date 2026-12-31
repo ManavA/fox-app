@@ -170,13 +170,6 @@ final class Workspace: Surface {
     }
   }
 
-  private func openNextSidebarAttention() {
-    let rows = sidebar.entries.compactMap(\.chat).filter(\.needsYou)
-    guard !rows.isEmpty else { return }
-    let current = rows.firstIndex { $0.id == self.current?.id }
-    open(rows[((current ?? -1) + 1) % rows.count].id)
-  }
-
   lazy var sidebarFilter = s.button("Filter chats", "line.3.horizontal.decrease") { [weak self] in
     self?.showSidebarFilters()
   }
@@ -334,7 +327,17 @@ final class Workspace: Surface {
     }
   }
 
-  let canvas = Surface()
+  let canvas = FileDropSurface()
+  var folderCopies: (any FolderCopyKeeper)?
+  var interruptedServer: (any InterruptedWorkServer)?
+  var interrupted = [InterruptedWork]() { didSet { if oldValue != interrupted { needsLayout = true } } }
+  var askedForInterrupted = Set<String>()
+  lazy var interruptedNotice = InterruptedNotice(s, continueAll: { [weak self] in
+    guard let self else { return }
+    finishInterrupted(interrupted, continuing: true)
+  }, choose: { [weak self] in self?.chooseInterrupted() })
+  var sidebarDrop: FileDrop?
+  var pageDrop: FileDrop?
   let seenChats = SeenChats()
   var panes = [Pane: PaneView](), parked = [Pane: PaneView]()
   var handles = [UUID: DragHandle]()
@@ -538,6 +541,7 @@ final class Workspace: Surface {
   var page: WorkspacePage? { pageKind.flatMap { pages[$0] } }
   private var pageCovers = [NSView]()
   var usageSheet: UsageSheet?
+  var peek: ChatPeek?
   lazy var pageBack = {
     let back = SidebarAction("Back", "arrow.left", s) { [weak self] in self?.closePage() }
     back.trailingInset = 6
@@ -550,32 +554,7 @@ final class Workspace: Surface {
   ]
   var navigationPopover: NSPopover?
   lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
-    self?.startSidebarChat(usingCurrent: NSApp?.currentEvent?.modifierFlags.contains(.shift) == true)
-  }
-  func startSidebarChat(usingCurrent: Bool) {
-    if hasSeveralComputers, !usingCurrent { askWhereToRun(); return }
-    guard mayOperate(hereID) else { return }
-    let available = orderedSettingsProjects.filter { !isScratch($0) }
-    let scoped = available.filter { sidebar.scopeContains($0.id) }
-    if !usingCurrent, scoped.isEmpty, sidebar.scopeContains(nil), scratchRoot != nil {
-      emptyScratch.invoke()
-    } else if !usingCurrent, scoped.count == 1, !sidebar.scopeContains(nil) {
-      newChat(scoped[0].id)
-    } else if usingCurrent, let project = chromeProject {
-      newChat(project.id)
-    } else if available.count <= 1 {
-      newChat(available.first?.id)
-    } else {
-      let items = available.map { project in
-        Command("Projects", project.name, icon: "folder", subtitle: project.path) {
-          [weak self] in self?.newChat(project.id)
-        }
-      }
-      let scratch = scratchRoot == nil ? [] : [Command("Projects", "No project") { [weak self] in
-        self?.emptyScratch.invoke()
-      }]
-      showSidebarChoices(items + scratch, title: "New chat in…")
-    }
+    self?.startNewChat()
   }
   var overlayInspector: Inspector?
   var inspector: Inspector? {
@@ -596,17 +575,13 @@ final class Workspace: Surface {
   #if !FOX_STORE
     var updater: Updater?
     var recoveredDrafts = [SavedWorkspace.Message]()
-    var readyUpdate = false { didSet { needsLayout = true } }
-    lazy var updateRow: ActionButton = {
-      let button = s.button("Update ready", "arrow.down.circle") { [weak self] in
-        self?.owner?.openSettings(.about)
+    var readyUpdate = false {
+      didSet {
+        if readyUpdate { updateRow.settle() } else { updateRow.reset() }
+        needsLayout = true
       }
-      button.imagePosition = .imageLeading
-      button.alignment = .left
-      button.contentTintColor = s.accent
-      button.setAccessibilityLabel("Update ready. Open About settings.")
-      return button
-    }()
+    }
+    lazy var updateRow = UpdatePill(s) { [weak self] force in self?.updater?.apply(force: force) }
     var workLibrary: NSWindow?
   #endif
   var palette: Palette?
@@ -644,6 +619,7 @@ final class Workspace: Surface {
       canvas, header, bar, split, notice, shade, rail, divider, toggle,
     ]
     configure()
+    registerForDraggedTypes([PaletteBackdrop.chatType, SourceList.projectType])
   }
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidChangeBackingProperties() {
@@ -904,7 +880,9 @@ final class Workspace: Surface {
     sidebar.pinned = { [weak self] in self?.changed?() }
     sidebar.dockShelves = true
     sidebar.scrolled = { [weak self] in self?.placeAttention() }
-    sidebar.nextAttention = { [weak self] in self?.openNextSidebarAttention() }
+    configureFileDrops()
+    sidebar.isReachable = { [weak self] id in self?.facts(for: id).connected == true }
+    sidebar.nextAttention = { [weak self] in self?.openNextAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
       guard let self else { return [] }
       return tabs.ids.compactMap { id in
@@ -1086,7 +1064,7 @@ final class Workspace: Surface {
     rightPanel.font = s.font(-3)
     for button in workspaceShortcuts.values { button.font = rightPanel.font }
     #if !FOX_STORE
-      updateRow.contentTintColor = s.accent
+      updateRow.apply(s)
     #endif
     footerButtons[0].image = Self.footerSymbol(pullRequest: true)
     footerButtons[0].imagePosition = .imageOnly
@@ -1193,6 +1171,7 @@ final class Workspace: Surface {
     pages.values.forEach { $0.apply(s) }
     pageBack.apply(s)
     usageSheet?.apply(s)
+    peek?.apply(s)
     palette?.apply(s)
     overlayInspector?.apply(s)
     overlayInspector?.applyDiffPreferences(appearancePreview ?? p)
@@ -1216,6 +1195,7 @@ final class Workspace: Surface {
   private func updateLayoutPreferences(_ value: Preferences) {
     let changedLayout = p.showTabs != value.showTabs
     let previousChat = current?.id ?? selected?.chatID
+    if p.paneHeadersOnHover != value.paneHeadersOnHover { needsLayout = true }
     p = value
     Motion.style = value.motion.flatMap(MotionStyle.init) ?? .snappy
     guard changedLayout else { return }
@@ -1298,6 +1278,8 @@ final class Workspace: Surface {
       missingOlderTabs.removeAll()
     }
     shell = state
+    askForInterruptedWork()
+    defer { peek?.refresh() }
     if let current = contextChat, previous?.id == current.id,
       previous?.resultAt != current.resultAt || previous?.activeRunID != current.activeRunID || projectsChanged
     {
@@ -1629,6 +1611,11 @@ final class Workspace: Surface {
   var scrollActiveTab = true
   weak var workspaceMenu: WorkspaceMenuView?
   var dragSession: WorkspaceDrag?
+  var paneMoves = [PaneMove]()
+  var moveUndoArmed = false
+  var recordingMove = false
+  var moveNoticeTimer: Timer?
+  let moveNotice = Surface()
   let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
   let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }
@@ -1904,6 +1891,7 @@ final class Workspace: Surface {
     super.layout()
     pageCovers.forEach { $0.isHidden = false }
     pageCovers = []
+    peek?.frame = bounds
     let w = bounds.width
     let h = bounds.height
     if !compact { overlay = false }
@@ -1977,13 +1965,22 @@ final class Workspace: Surface {
       let chipWidth = min(rw - 24, ceil(sidebarScopeChip.label.intrinsicContentSize.width) + 33)
       rail.put(sidebarScopeChip, 12, listStart, chipWidth, 24)
     }
-    let listTop = listStart + (sidebarScopeChip.isHidden ? 0 : 30)
+    interruptedNotice.isHidden = interrupted.isEmpty
+    let noticeTop = listStart + (sidebarScopeChip.isHidden ? 0 : 30)
+    if !interrupted.isEmpty {
+      interruptedNotice.show(interrupted)
+      rail.put(interruptedNotice, Measures.sidebarInset, noticeTop, rw - 2 * Measures.sidebarInset, InterruptedNotice.height)
+    }
+    let listTop = noticeTop + (interrupted.isEmpty ? 0 : InterruptedNotice.height + 6)
     let listWidth = max(160, rw - 2 * Measures.sidebarInset)
     #if !FOX_STORE
       updateRow.isHidden = !readyUpdate
-      if readyUpdate { rail.put(updateRow, 10, h - 68, rw - 20, 25) }
+      if readyUpdate {
+        updateRow.show(waitingFor: updateBlockers)
+        rail.put(updateRow, 10, h - listBottom - 28, rw - 20, 28)
+      }
       rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
-        h - listTop - listBottom - (readyUpdate ? 35 : 0))
+        h - listTop - listBottom - (readyUpdate ? 34 : 0))
     #else
       rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
         h - listTop - listBottom)

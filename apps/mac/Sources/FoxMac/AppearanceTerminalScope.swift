@@ -239,7 +239,7 @@ extension Settings {
 }
 
 @MainActor
-final class AppearanceTerminalScopeBar: Surface {
+final class AppearanceTerminalScopeBar: Surface, Fitted {
   private let pairs: [[NSView]]
 
   init(_ controls: [NSView], style: Style) {
@@ -248,7 +248,6 @@ final class AppearanceTerminalScopeBar: Surface {
     for control in controls {
       if let choice = control as? Choice {
         choice.useSettingsStyle(style, general: true)
-        choice.paint(style.canvas, style.corner(8), style.muted.withAlphaComponent(0.65))
       }
       addSubview(control)
     }
@@ -257,15 +256,14 @@ final class AppearanceTerminalScopeBar: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   private func fit(_ width: CGFloat, place: Bool) -> CGFloat {
-    let left: CGFloat = 22
+    let left = SettingsMeasures.inset
     let gap: CGFloat = 6
     var x = left
     var y: CGFloat = 0
     for pair in pairs {
       let label = pair[0], picker = pair[1]
-      let scopeLabel = (label as? NSTextField)?.stringValue == "Applying settings for"
-      let labelWidth = ceil(label.intrinsicContentSize.width) + (scopeLabel ? 11 : 5)
-      let minimum: CGFloat = (picker as? Choice)?.accessibilityLabel() == "Computer" ? 146 : 111
+      let labelWidth = ceil(label.intrinsicContentSize.width) + 4
+      let minimum: CGFloat = 72
       let pickerWidth = min(max(minimum, (picker as? Choice)?.titleWidth ?? picker.intrinsicContentSize.width + 10),
         max(minimum, width - labelWidth - 30))
       if x > left && x + labelWidth + gap + pickerWidth > width - 8 {
@@ -273,12 +271,12 @@ final class AppearanceTerminalScopeBar: Surface {
         y += 33
       }
       if place {
-        put(label, x, y + 4, labelWidth, 20)
-        put(picker, x + labelWidth + gap, y, pickerWidth, 28)
+        put(label, x, y + 4, labelWidth, 18)
+        put(picker, x + labelWidth + gap, y, pickerWidth, 26)
       }
       x += labelWidth + pickerWidth + gap * 2
     }
-    return y + 28
+    return y + 26
   }
 
   func height(for width: CGFloat) -> CGFloat { fit(width, place: false) }

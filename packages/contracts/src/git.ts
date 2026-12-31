@@ -135,6 +135,34 @@ export const GitIndexCommitInput = Schema.Struct({
 });
 export type GitIndexCommitInput = typeof GitIndexCommitInput.Type;
 
+/** `cwd` is the folder copy, `projectCwd` the folder its work goes into. */
+export const GitAddToProjectInput = Schema.Struct({
+  ...GitIndexInput.fields,
+  projectCwd: NonBlankString,
+  programsAnswer: Schema.optional(AgentProgramsAnswer),
+});
+export type GitAddToProjectInput = typeof GitAddToProjectInput.Type;
+
+/** With `conflicts` nothing changed. */
+export const GitAddToProjectResult = Schema.Struct({
+  branch: Schema.String,
+  before: Schema.String,
+  after: Schema.String,
+  files: Schema.Number,
+  conflicts: Schema.Array(Schema.String),
+});
+export type GitAddToProjectResult = typeof GitAddToProjectResult.Type;
+
+const CommitId = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40,64}$/));
+
+export const GitUndoAddToProjectInput = Schema.Struct({
+  ...GitIndexInput.fields,
+  before: CommitId,
+  after: CommitId,
+  programsAnswer: Schema.optional(AgentProgramsAnswer),
+});
+export type GitUndoAddToProjectInput = typeof GitUndoAddToProjectInput.Type;
+
 export const GitIndexState = Schema.Struct({
   paths: Schema.Array(Schema.String),
 });
