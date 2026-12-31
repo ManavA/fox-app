@@ -36,7 +36,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if let pane { workspace?.focus(pane) }
     return true
   }
-  private lazy var actions = Quiet.attach(self) { [weak self] in self.map { [$0.split, $0.zoom, $0.close] } ?? [] }
+  private lazy var actions = Quiet.attach(self) { [weak self] in self.map { $0.zoomedIn ? [$0.close] : [$0.split, $0.zoom, $0.close] } ?? [] }
+  func lookForPointer() { actions.look() }
+  /// Which of the panes shows alone, such as "1 of 2".
+  let position = NSTextField(labelWithString: "")
   var outline: CGRect? { edge.isHidden ? nil : edge.frame }
   var outlineLayer: CALayer? { edge.layer }
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -84,7 +87,12 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     headerArea = area
   }
   var zoomedIn = false {
-    didSet { if zoomedIn != oldValue { needsLayout = true } }
+    didSet {
+      guard zoomedIn != oldValue else { return }
+      zoom.alphaValue = 1
+      actions.settle()
+      needsLayout = true
+    }
   }
   var headerReserve: CGFloat = 0 {
     didSet { if headerReserve != oldValue { needsLayout = true } }
@@ -114,6 +122,8 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }
     label.font = palette.font(-3, highlighted ? .medium : .regular)
     label.textColor = highlighted ? palette.text : palette.muted
+    position.font = palette.font(-3)
+    position.textColor = palette.muted
     if pane?.terminalRef != nil {
       kind.contentTintColor = highlighted ? palette.text
         : palette.muted.blended(withFraction: 0.35, of: palette.text) ?? palette.muted
@@ -150,6 +160,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private let hints = NSTextField(wrappingLabelWithString: "")
   private(set) var finding = false
   private var prefix = false
+  private(set) var prefixMiss: String?
   private var prefixHelp: Task<Void, Never>?
   private var copying = false
   private var stopped = false
@@ -284,6 +295,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       guard let self else { return }
       prefixHelp?.cancel()
       self.prefix = false
+      prefixMiss = nil
       copying = copy
       needsLayout = true
       if prefix {
@@ -293,6 +305,13 @@ final class PaneView: Surface, NSSearchFieldDelegate {
           self?.needsLayout = true
         }
       }
+    }
+    term.prefixMissed = { [weak self] key in
+      guard let self else { return }
+      prefixHelp?.cancel()
+      prefixMiss = key
+      self.prefix = true
+      needsLayout = true
     }
     terminalTitle(program, stopped: stopped)
     needsLayout = true
@@ -448,7 +467,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     super.init(frame: .zero)
     paint(style.sidebar)
     header.host = self
-    header.subviews = [kind, label, stateMark, split, zoom, close]
+    header.subviews = [kind, label, stateMark, position, split, zoom, close]
     edge.wantsLayer = true
     dropBanner.isHidden = true
     findBar.isHidden = true
@@ -484,10 +503,17 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     header.setAccessibilityLabel([label.stringValue, place].filter { !$0.isEmpty }.joined(separator: ", "))
     var x = w - 6 - headerReserve
     for (control, minimum) in [(close, CGFloat(90)), (zoom, 150), (split, 220)] {
-      control.isHidden = w - headerReserve < minimum
+      control.isHidden = w - headerReserve < minimum || zoomedIn && control === split
       guard !control.isHidden else { continue }
       x -= Self.control.width
       header.put(control, x, 2, Self.control.width, Self.control.height)
+      x -= Self.controlGap
+    }
+    position.isHidden = !zoomedIn || position.stringValue.isEmpty
+    if !position.isHidden {
+      let width = ceil(position.cell?.cellSize.width ?? 0) + 2
+      x -= width - 2
+      header.put(position, x, floor((headerHeight - 16) / 2), width, 16)
       x -= Self.controlGap
     }
     close.isEnabled = pane?.terminalRef == nil || workspace?.allowsWorkspaceOperation("terminal:operate") == true
@@ -544,8 +570,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if !hints.isHidden {
       hints.stringValue =
         prefix
-        ? "C tab, % right, \" down, Z zoom, X close\nN/P cycle, 1–9 tab, [ copy, / find, ⌃B send"
+        ? "C tab, % right, \" down, Z zoom, X close\nArrows or HJKL pane, , rename, N/P cycle, 1–9 tab\n[ copy, / find, ⌃B send, Esc close"
         : "Copy mode (↑↓ move, V select, Y copy, Esc exit)"
+      if prefix, let prefixMiss {
+        hints.stringValue = String(format: NativeStrings.text("No action for %@"), prefixMiss) + "\n" + hints.stringValue
+      }
       if prefix, (content as? TerminalView)?.alternatePrefix == true {
         hints.stringValue = hints.stringValue.replacingOccurrences(of: "⌃B send", with: "⌃Space send")
       }
@@ -753,6 +782,11 @@ extension Workspace {
     if live {
       if drawer { openingDrawer = true }
       openingTerminals.insert(ref)
+      if usesWorkspaceTabs {
+        mount()
+        Task { await openMounted(ref, chat: chat, folder: folder) }
+        return
+      }
       Task {
         defer {
           openingTerminals.remove(ref)
@@ -786,6 +820,24 @@ extension Workspace {
       mount()
     }
   }
+  private func openMounted(_ ref: TerminalRef, chat: String, folder: Project) async {
+    let draft = drafts[chat]?.newChat
+    let known = draft.map { $0.worktreePath ?? folder.path }
+    let remote = hereServer as? RemoteServer
+    var path = known ?? (remote == nil ? folder.path : nil)
+    if path == nil { path = await remote?.directory(chat) }
+    var failure: TerminalLaunchFailure?
+    do {
+      guard let path else { throw FoxClientError.rejected("Folder unavailable.") }
+      try await server.send(.openTerminal(ref, cwd: path, size: .init(cols: 90, rows: 28),
+        worktree: draft?.worktreePath, projectRoot: folder.path))
+    } catch {
+      failure = .init(message: error.localizedDescription, directory: path ?? folder.path, worktree: draft?.worktreePath,
+        model: nil, projectRoot: folder.path)
+    }
+    finishOpening(ref, .terminal(chat, ref.terminalID), failure: failure)
+  }
+
   @discardableResult
   func showBrowser() -> Browser? {
     if !usesWorkspaceTabs, let chat = current?.id {
@@ -1038,8 +1090,13 @@ extension Workspace {
         else { NSWorkspace.shared.open(url) }
       }
       view.prefixAction = { [weak host] keyName in
-        guard let self = host?.workspace, self.selected == key else { return }
+        guard let self = host?.workspace, self.selected == key else { return true }
         switch keyName.lowercased() {
+        case "left", "h": self.focusPane(dx: -1, dy: 0)
+        case "right", "l": self.focusPane(dx: 1, dy: 0)
+        case "up", "k": self.focusPane(dx: 0, dy: -1)
+        case "down", "j": self.focusPane(dx: 0, dy: 1)
+        case ",": host?.renameTerminal()
         case "c": self.showWorkspaceLaunchMenu()
         case "%", "s": self.splitWorkspaceTerminal(source: key, down: false)
         case "\"": self.splitWorkspaceTerminal(source: key, down: true)
@@ -1049,8 +1106,10 @@ extension Workspace {
         case "p": self.cycleTab(-1)
         case "/": host?.search(true)
         default:
-          if let number = Int(keyName) { self.selectTabNumber(number) }
+          guard let number = Int(keyName), number > 0 else { return false }
+          self.selectTabNumber(number)
         }
+        return true
       }
       configureTerminalBehavior(view, of: chat)
       if live {
@@ -1230,9 +1289,11 @@ extension Workspace {
     let fraction: CGFloat
     if let dock = rightDock(in: trailing, beside: leading, down: down), length > 0 {
       let proposed = tabs.dockWidths[dock.rawValue] ?? 480
-      let width = min(max(0, length - 300), proposed)
+      let width = min(max(0, length - leading.least(down: down)), proposed)
       fraction = ((length - width) / length).nextUp
-    } else { fraction = ratio }
+    } else {
+      fraction = Layout.fraction(ratio, leading.least(down: down), trailing.least(down: down), in: length)
+    }
     let (a, b) = Layout.partition(rect, down: down, ratio: fraction)
     return .split(id, down, fraction, presentedRatios(leading, in: a), presentedRatios(trailing, in: b))
   }
@@ -1325,20 +1386,21 @@ extension Workspace {
         }
         d.resize = { [weak self, weak d] proposed in
           guard let self, let id = tabs.active, let tree = tabs.layout else { return }
-          let least = min(0.5, 120 / max(1, length))
-          let fraction = min(1 - least, max(least, proposed))
+          let fraction = Layout.fraction(proposed, a.least(down: down), b.least(down: down), in: length)
           if let rightDock {
             let width = length * (1 - proposed)
             d?.closing = width < 140
-            tabs.dockWidths[rightDock.rawValue] = min(max(300, length - 300), max(260, width))
+            tabs.dockWidths[rightDock.rawValue] = min(max(300, length - a.least(down: down)), max(260, width))
           }
           tabs.replace(id, with: tree.resized(key, fraction))
+          pointerSettles = true
           needsLayout = true
           changed?()
         }
         d.ratio = ratio
         d.axisOrigin = axisIsDown ? rect.minY : rect.minX
         d.axisLength = length
+        d.isHidden = false
         canvas.put(
           d, axisIsDown ? rect.minX : right.minX - 4, axisIsDown ? right.minY - 4 : rect.minY,
           axisIsDown ? rect.width : 8, axisIsDown ? 8 : rect.height)
@@ -1399,6 +1461,10 @@ extension Workspace {
       host.framed = cards
       host.headerOnHover = p.paneHeadersOnHover == true
       host.zoomedIn = effectiveZoom != nil
+      let all = tabs.layout?.leaves ?? []
+      host.position.stringValue = effectiveZoom == nil ? "" : all.firstIndex(of: key).map {
+        String(format: NativeStrings.text("%d of %d"), $0 + 1, all.count)
+      } ?? ""
       host.headerReserve = key == front ? reserve : 0
       host.attention = tabs.active.flatMap { paneState(key, in: $0) }
     }
@@ -1410,6 +1476,10 @@ extension Workspace {
     for (key, handle) in Array(handles) where !used.contains(key) {
       handle.removeFromSuperview()
       handles[key] = nil
+    }
+    if pointerSettles {
+      pointerSettles = false
+      settlePointer()
     }
   }
 }

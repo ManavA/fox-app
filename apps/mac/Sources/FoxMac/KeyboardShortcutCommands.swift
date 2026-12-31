@@ -51,8 +51,10 @@ extension Workspace {
       else if let pane = leaves.dropFirst().last { toggleZoom(pane) }
       else { return false }
     case "thread.next", "thread.previous": cycleKeyboardChats(id == "thread.next" ? 1 : -1)
-    case "thread.recent.next": forward.run?()
-    case "thread.recent.previous": back.run?()
+    case "thread.recent.next", "thread.recent.previous":
+      let event = NSApp.currentEvent
+      stepRecentChats(id == "thread.recent.next" ? 1 : -1,
+        held: event?.type == .keyDown ? event?.modifierFlags.intersection(Self.recentKeys) ?? [] : [])
     case "thread.nextTurn": chat?.transcript.stepTurn(1)
     case "thread.previousTurn": chat?.transcript.stepTurn(-1)
     case "pullRequest.copyNumber":
@@ -143,6 +145,24 @@ extension Workspace {
     switch id {
     case "terminal.next": cycleTab(1); return true
     case "terminal.previous": cycleTab(-1); return true
+    case "terminal.focusDown": return focusPane(dx: 0, dy: 1)
+    case "terminal.focusUp": return focusPane(dx: 0, dy: -1)
+    case "terminal.focusLeft": return focusPane(dx: -1, dy: 0)
+    case "terminal.focusRight": return focusPane(dx: 1, dy: 0)
+    case "terminal.balancePanes":
+      guard leaves.count > 1 else { return false }
+      sizePanes { $0.equalized() }
+      return true
+    case "terminal.swapPane":
+      guard let layout = tabs.layout, let pane = selected, let index = leaves.firstIndex(of: pane), leaves.count > 1
+      else { return false }
+      arrangePanes(layout.swapping(pane, leaves[(index + 1) % leaves.count]))
+      focus(pane)
+      return true
+    case "terminal.movePaneToTab":
+      guard let pane = selected, leaves.count > 1 else { return false }
+      movePaneToOwnTab(pane)
+      return true
     default: break
     }
     guard let console = terminal else { return false }
@@ -157,28 +177,12 @@ extension Workspace {
     case "terminal.previousCommand": console.previousCommand()
     case "terminal.scrollToBottom": console.scrollToLatest()
     case "terminal.selectAll": console.selectAll(nil)
-    case "terminal.movePaneToTab":
-      guard let tab = tabs.active, let pane = selected else { return false }
-      separate(tab, pane)
     case "terminal.rename":
       guard let tab = tabs.active else { return false }
       perform(.rename, on: tab)
     case "terminal.writeMessage":
       guard here.permissions.contains("terminal:operate") || !live else { return false }
       showKeyboardTerminalMessage(console)
-    case "terminal.balancePanes":
-      guard let tab = tabs.active, let layout = tabs.layout else { return false }
-      tabs.layouts[tab] = layout.balancedForKeyboardShortcut()
-      displayTab()
-    case "terminal.swapPane":
-      guard let tab = tabs.active, let layout = tabs.layout, let pane = selected,
-        let index = leaves.firstIndex(of: pane), leaves.count > 1 else { return false }
-      tabs.layouts[tab] = layout.swapping(pane, leaves[(index + 1) % leaves.count])
-      displayTab()
-    case "terminal.focusDown": moveKeyboardPane(dx: 0, dy: 1)
-    case "terminal.focusUp": moveKeyboardPane(dx: 0, dy: -1)
-    case "terminal.focusLeft": moveKeyboardPane(dx: -1, dy: 0)
-    case "terminal.focusRight": moveKeyboardPane(dx: 1, dy: 0)
     default: return false
     }
     return true
@@ -206,8 +210,10 @@ extension Workspace {
     }
   }
 
-  private func moveKeyboardPane(dx: CGFloat, dy: CGFloat) {
-    guard let selected, let layout = workspaceLayout, let initial = layout.frame(of: selected, in: bounds) else { return }
+  @discardableResult
+  func focusPane(dx: CGFloat, dy: CGFloat) -> Bool {
+    guard leaves.count > 1, let selected, let layout = workspaceLayout,
+      let initial = layout.frame(of: selected, in: bounds) else { return false }
     let candidates = leaves.compactMap { pane -> (Pane, CGFloat)? in
       guard pane != selected, let frame = layout.frame(of: pane, in: bounds) else { return nil }
       let x = frame.midX - initial.midX
@@ -217,16 +223,7 @@ extension Workspace {
       return (pane, forward + 2 * abs(x * dy - y * dx))
     }
     if let best = candidates.min(by: { $0.1 < $1.1 }) { focus(best.0) }
-  }
-}
-
-private extension Layout {
-  func balancedForKeyboardShortcut() -> Self {
-    switch self {
-    case .pane: self
-    case .split(let id, let down, _, let left, let right):
-      .split(id, down, 0.5, left.balancedForKeyboardShortcut(), right.balancedForKeyboardShortcut())
-    }
+    return true
   }
 }
 
