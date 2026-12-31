@@ -24,6 +24,7 @@ import { CommandPalette } from "../components/CommandPaletteHost";
 import {
   CustomSnoozeDialogHost,
   ImportDialogHost,
+  RememberDialogHost,
   UseInAnotherAppDialogHost,
 } from "../components/LazyRootDialogs";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
@@ -244,6 +245,7 @@ function RootRouteBranch() {
       <ConnectDeviceApprovalCoordinator />
       {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
+      <RememberDialogHost />
       <ImportDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}

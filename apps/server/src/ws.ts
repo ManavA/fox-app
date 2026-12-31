@@ -191,6 +191,8 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
+import { MemoryError } from "@t3tools/contracts/memory";
+import * as FoxMemory from "./fox/FoxMemory.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -389,6 +391,7 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import { commandFeatureUsage, featureUsage } from "./telemetry/FeatureUsage.ts";
 import type { TelemetryOwner } from "./telemetry/Identify.ts";
 import * as UsageService from "./usage/UsageService.ts";
+import * as ChatUsageService from "./usage/ChatUsageService.ts";
 import * as WrappedService from "./wrapped/WrappedService.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -3868,6 +3871,11 @@ const layerWsRpc = (
         const fox = yield* Fox.Fox;
         const foxAgents = yield* FoxAgents.FoxAgents;
         const foxRead = yield* FoxRead.FoxRead;
+        const foxMemory = yield* FoxMemory.FoxMemory;
+        const asPerson = <A, E>(memory: Effect.Effect<A, E>) =>
+          EnvironmentAuth.isPersonsClient(currentSession)
+            ? memory
+            : Effect.fail(new MemoryError({ reason: "not-a-person" }));
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
         const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
@@ -3923,6 +3931,7 @@ const layerWsRpc = (
               );
         const usage = yield* UsageService.UsageService;
         const wrapped = yield* WrappedService.WrappedService;
+        const chatUsage = yield* ChatUsageService.ChatUsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
@@ -4148,6 +4157,8 @@ const layerWsRpc = (
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
+          [WS_METHODS.memoryList]: () => asPerson(foxMemory.list),
+          [WS_METHODS.memoryChange]: (input) => asPerson(foxMemory.change(input)),
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,
@@ -4949,6 +4960,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),
+          [WS_METHODS.serverGetChatUsage]: (input) => chatUsage.read(input),
           [WS_METHODS.serverRefreshUsageRates]: (_input) => usage.refreshRates,
           [WS_METHODS.serverGetWrappedHistory]: () => wrapped.read(),
           [WS_METHODS.serverCheckOtlpEndpoint]: (input) => otlpEndpointCheck.check(input),

@@ -15,24 +15,24 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 
 ### Core concepts
 
-- **Host (Environment) vs. Clients**: A Fox **server** runs on the machine that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more environments.
+- **Computers and clients**: A Fox **server** runs on the computer that holds your code and provider CLIs (your laptop, desktop, workstation, or VPS). Your desktop app, browser, and phone are **clients** connected to one or more computers.
 - **Fox is not a harness on its own**: It drives the agent harnesses you already have—Claude Code, Codex, Grok Build, Google Antigravity, OpenCode, Kiro, Pi, Muse Code, fx, or any [ACP](./providers-acp.md) agent. You can switch providers or models mid-chat and even let one agent delegate tasks to another.
-- **Projects**: A project points to a folder on an environment (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder). You can also start scratch chats [without a project](./thread-sidebar.md#start-without-a-project).
-- **Chats & Worktrees**: Each task gets its own **chat**. Run a chat in the project's main checkout, or choose **New worktree** to give it an isolated Git branch and working directory so multiple agents can work in parallel without stepping on each other.
+- **Projects**: A project points to a folder on a computer (a single Git repo, a [multi-repo folder](./multi-repo-projects.md), or a plain folder). You can also start scratch chats [without a project](./thread-sidebar.md#start-without-a-project).
+- **Chats & Folder copies**: Each task gets its own **chat**. Run a chat in the project's main folder, or choose **New folder copy** to give it an isolated Git branch and working directory so multiple agents can work in parallel without stepping on each other.
 - **Permission modes**: Control per chat whether an agent asks before acting (**Supervised**), auto-approves file edits (**Auto-accept edits**), uses provider auto-review (**Auto**), or runs without prompts (**Full access**).
 
 ## Prerequisites and expectations
 
-- **Bring your own subscription or API keys**: Fox does not resell tokens. You need at least **one installed, authenticated provider** on the host machine before starting a chat (Codex via ChatGPT and Google Antigravity can install and sign in directly from Fox).
-- **Code stays on your machine**: Your code and prompts go directly from your host machine to your chosen provider—never through Fox servers.
-- **Your host must stay awake**: Your phone and `app.t3.codes` are remote controls. If the host machine sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
-- **Git is optional but unlocks the best features**: Branching, isolated worktrees, turn diffs, and one-click PRs require a Git repository (and a signed-in host CLI or token for PRs/issues).
+- **Bring your own subscription or API keys**: Fox does not resell tokens. You need at least **one installed, authenticated provider** on the host computer before starting a chat (Codex via ChatGPT and Google Antigravity can install and sign in directly from Fox).
+- **Code stays on your computer**: Your code and prompts go directly from your host computer to your chosen provider—never through Fox servers.
+- **Your host must stay awake**: Your phone and `app.t3.codes` are remote controls. If the host computer sleeps or shuts down, agents pause until it wakes. Use the [background service](./background-service.md) for always-on hosts.
+- **Git is optional but unlocks the best features**: Branching, isolated folder copies, turn diffs, and one-click PRs require a Git repository (and a signed-in host CLI or token for PRs/issues).
 - **Local models for supporting work**: Speech can run on your computer, and OpenAI-compatible local endpoints such as Ollama can write [titles and commit messages](./text-generation.md). The coding agents use the models of their providers.
 - **Device vs. server settings**: Appearance, keybinding preferences, and saved PR views live per device; provider configs, chat rules, worktree cleanup, and scheduled tasks live on each server environment (with per-project overrides).
 
 ## Quickstart
 
-1. **Install Fox** on the machine where your agents will run ([Install Fox](./install.md)).
+1. **Install Fox** on the computer where your agents will run ([Install Fox](./install.md)).
 2. **Set up at least one agent** via the [Welcome page](./welcome-page.md) or **Settings → Providers** (for example, `claude auth login` or `codex login`).
 3. **Open or clone a project** and start a chat ([Working with chats](./thread-sidebar.md)).
 4. **Optional — connect your phone or another computer**: Run `fox-app up` on the host or enable **T3 Connect** in **Settings → Sharing & access** ([Remote access](./remote-access.md)).
@@ -51,11 +51,13 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 
 ### Everyday workflow
 
-- [Working with chats](./thread-sidebar.md) — Starting chats, scratch chats, pinning, settling, snoozing, archiving, and side chats.
+- [Working with chats](./thread-sidebar.md) — Starting chats, scratch chats, pinning, marking done, snoozing, archiving, and side chats.
 - [Messages and context](./composer.md) — Composer formatting, attachments, queueing/steering, `@` chats/models, `#` PRs, `/goal`, stash, and rewind.
 - [Permission modes](./permission-modes.md) — Supervised, Auto-accept edits, Auto, Full access, push-hook prompts, and provider differences.
 - [Diffs and workspace files](./diffs.md) — Turn diffs, branch comparisons, commits view, file editor, and inline review comments.
 - [Source control](./source-control.md) — GitHub, GitLab, Forgejo/Gitea, Bitbucket (Cloud and Data Center), Azure DevOps, GitCafe, Cursor Origin, Linear and Jira issues, PR review guides, stacks, and PR watching.
+- [Memory](./memory.md) — Notes that agents in later chats can read.
+- [Scheduled tasks](./scheduled-tasks.md) — Prompts that run at the times you choose.
 - [Activity log](./activity-log.md) — Inspecting tool calls, hiding work logs / Zen mode, and screen reader announcements.
 - [Subagents and delegation](./subagents.md) — Parallel T3-delegated and provider-native subagents.
 - [Context in portable handoffs](./portable-handoffs.md) — How conversation context transfers across provider switches and forks.
@@ -72,19 +74,21 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 - [Super agent mode](./super-agent-mode.md) — One switch that gives every agent all permissions.
 - [Visual replies and MCP apps](./html-renders.md) — Inline HTML charts/diagrams/mockups and interactive MCP Apps.
 - [SnapShots](./snap-shot.md) — Desktop window capture with accessibility text attached to drafts.
-- [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
+- [Voice input](./voice-input.md) — On-device, computer, and cloud speech-to-text dictation and transcript cleanup.
 - [Prompt links](./prompt-links.md) — Shareable prefilled draft links and chat links.
 
 ### Projects, automation & customization
 
-- [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, worktree cleanup, scheduled tasks, and webhooks.
-- [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup/dev/settle scripts, and schema reference.
-- [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom worktree layouts.
+- [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, folder copy cleanup, scheduled tasks, and webhooks.
+- [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup, dev and done scripts, and schema reference.
+- [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom folder copy layouts.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.
+- [Decision engine](./decision-engine.md) — Small choices that Fox can make on your computer.
+- [Local models](./local-models.md) — Run a model on your own computer.
 - [MCP servers and skills](./tools.md) — Adding MCP servers to agent sessions and hiding skills, in `settings.json`.
-- [Appearance and themes](./appearance.md) — Built-in themes, custom palettes/CSS, background images, LaTeX math, and environment themes.
-- [Custom frontends on desktop](./custom-frontends.md) — Hot reload a worktree or use your own build with your existing environments.
+- [Appearance and themes](./appearance.md) — Built-in themes, custom palettes/CSS, background images, LaTeX math, and computer themes.
+- [Custom frontends on desktop](./custom-frontends.md) — Hot reload a folder copy or use your own build with your existing computers.
 - [Keybindings](./keybindings.md) — Shortcuts, `keybindings.json` syntax, `when` conditions, and hardware keyboards.
 - [Keyboard focus](./keyboard-focus.md) — Full keyboard workspace navigation (`F6`, sidebar, and settings).
 
@@ -104,7 +108,7 @@ Fox is an open-source control plane for coding agents. It gives the coding agent
 
 ### Remote, mobile & integrations
 
-- [Remote access](./remote-access.md) — T3 Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked environments.
+- [Remote access](./remote-access.md) — T3 Connect, LAN/Tailscale pairing, desktop SSH, multi-route failover, load balancing, and linked computers.
 - [T3 Connect troubleshooting](./t3-connect-troubleshooting.md) — Diagnosing tunnel, port 7844, DNS, clock, and account errors.
 - [Mobile notifications](./mobile-notifications.md) — Push alerts, iOS Live Activities/widgets, and Android Live Updates.
 - [Home Screen widgets](./home-screen-widgets.md) — Phone widgets that agents build from your data, refreshed by scheduled tasks.

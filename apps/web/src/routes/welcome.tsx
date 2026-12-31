@@ -14,7 +14,9 @@ import * as Option from "effect/Option";
 
 import { NoProjectsHero } from "../components/NoProjectsHero";
 import { WelcomePage } from "../components/onboarding/WelcomePage";
+import { openCommandPalette } from "../commandPaletteBus";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
+import { useScratchProject } from "../hooks/useScratchProject";
 import {
   useEnvironmentCatalogReady,
   useEnvironmentIdentities,
@@ -71,6 +73,7 @@ function WelcomeRouteView() {
   const isWelcomeRoute = useLocation({ select: ({ pathname }) => /^\/welcome\/?$/.test(pathname) });
   const [dismissed, setDismissed] = useState(false);
   const openNewThread = useNewThreadHandler();
+  const { startScratchThread } = useScratchProject();
   if (waitingForCatalog) return null;
   if (environmentId === null || !isWelcomeRoute || dismissed) return <NoProjectsHero />;
   return (
@@ -86,8 +89,22 @@ function WelcomeRouteView() {
             ? () => router.history.back()
             : undefined
       }
-      onDone={async (projectRef) => {
+      onDone={async (target) => {
         setDismissed(true);
+        if (target === "without-folder") {
+          await startScratchThread(environmentId);
+          // Where no chat could open, the home page offers what is left.
+          if (router.latestLocation.pathname.startsWith("/welcome")) {
+            await navigate({ to: "/", replace: true });
+          }
+          return;
+        }
+        if (target === "clone") {
+          await navigate({ to: "/", replace: true });
+          openCommandPalette({ open: "add-project" });
+          return;
+        }
+        const projectRef = target;
         if (projectRef !== undefined) {
           await openNewThread(projectRef, { replace: true }).catch(() =>
             navigate({ to: "/", replace: true }),

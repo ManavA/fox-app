@@ -23,7 +23,7 @@ describe("PR agent tasks", () => {
       "Settled chats",
     ]);
     expect(actions[2]?.subactions).toMatchObject([
-      { id: `ask:${settled.id}`, subtitle: "Settled chat" },
+      { id: `ask:${settled.id}`, subtitle: "Chat is done" },
     ]);
     expect(pullRequestAgentThreadActions([thread], "ask", false)).toMatchObject([
       { id: `ask:${thread.id}`, subtitle: "Continue chat" },

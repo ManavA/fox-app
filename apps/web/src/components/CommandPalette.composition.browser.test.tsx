@@ -310,10 +310,30 @@ it("names the folder that Add takes", async () => {
   await act(() => openCommandPalette({ open: "add-project" }));
   await page.getByText("Local folder", { exact: true }).click();
   await page.getByRole("combobox").fill("/workspace/missing");
-  await expect
-    .element(page.getByText("Create this new folder and add it as a project"))
-    .toBeVisible();
   await expect.element(page.getByText("/workspace/missing", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: /Make this new folder and add it/ }).click();
+  await vi.waitFor(() =>
+    expect(scopes.addProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({ workspaceRoot: "/workspace/missing" }),
+      }),
+    ),
+  );
+});
+
+it("opens the folder a half-typed name begins, and makes a new one only from its own row", async () => {
+  setup();
+  scopes.sourceControl = {
+    parentPath: "/workspace",
+    entries: [{ name: "notes", fullPath: "/workspace/notes" }],
+  } as never;
+  await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+  await act(() => openCommandPalette({ open: "add-project" }));
+  await page.getByText("Local folder", { exact: true }).click();
+  await page.getByRole("combobox").fill("/workspace/not");
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("combobox")).toHaveValue("/workspace/notes/");
+  expect(scopes.addProject).not.toHaveBeenCalled();
 });
 
 it.each([

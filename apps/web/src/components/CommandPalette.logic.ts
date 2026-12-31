@@ -1,4 +1,5 @@
 import { withFormerChatWords } from "@t3tools/shared/searchRanking";
+import { saysEverydayWords } from "./everydayWords";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import {
@@ -249,6 +250,8 @@ export interface CommandPaletteItem {
   /** For a command bound only inside a focused panel, the context its shortcut applies in. */
   readonly shortcutContext?: Partial<ShortcutMatchContext>;
   readonly secondary?: boolean;
+  /** Everyday names; typing one in full lists the item near the top. */
+  readonly everydayWords?: ReadonlyArray<string>;
 }
 
 export interface CommandPaletteActionItem extends CommandPaletteItem {
@@ -589,6 +592,9 @@ function rankPaletteItem(
   return match && item.secondary ? { ...match, groupQuality: 0 } : match;
 }
 
+/** Below an exact name, above a name that only holds the word. */
+const EVERYDAY_QUALITY = 1.45;
+
 function scorePaletteItem(
   item: PaletteItem,
   normalizedQuery: string,
@@ -604,6 +610,13 @@ function scorePaletteItem(
       ? [name, ...item.searchTerms]
       : item.searchTerms;
   const match = scoreSearchTerms(normalizedQuery, withFormerChatWords(terms), options);
+  if (
+    item.everydayWords &&
+    (match === null || match.quality < EVERYDAY_QUALITY) &&
+    saysEverydayWords(normalizedQuery, item.everydayWords)
+  ) {
+    return { score: EVERYDAY_QUALITY, quality: EVERYDAY_QUALITY, strong: true, ranges: [] };
+  }
   return match && (item.title === terms[0] ? match : { ...match, ranges: [] });
 }
 

@@ -433,6 +433,9 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { getProviderInstanceSummary } from "@t3tools/client-runtime/provider-status";
+import { useMemoryOffered } from "~/state/memory";
+import { askToRemember } from "../memory/rememberStore";
+import { offerRaceChooser } from "./raceChooser";
 import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
@@ -1715,7 +1718,20 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     Object.keys(terminalActions ?? {}) as ComposerSlashCommand[]
   ).filter((command) => terminalActions?.[command] !== undefined);
   const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
-  const raceCommands = canChooseRace ? (["race"] as const) : [];
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the chooser for the search field while this composer is mounted
+  useEffect(
+    () => (canChooseRace ? offerRaceChooser(() => setRacePickerOpen(true)) : undefined),
+    [canChooseRace],
+  );
+  const canRemember = useMemoryOffered(environmentId) && activeProjectId !== null;
+  const rememberNote = (text: string) => {
+    if (activeProjectId !== null)
+      askToRemember({ environmentId, projectId: activeProjectId }, text);
+  };
+  const directCommands = [
+    ...(canChooseRace ? (["race"] as const) : []),
+    ...(canRemember ? (["remember"] as const) : []),
+  ];
   const composerCommands = activePendingProgress
     ? undefined
     : terminalLook
@@ -1723,7 +1739,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ...terminalPanelCommands,
           ...(fileStagingLimit !== null ? (["attach"] as const) : []),
           ...(fileStagingLimit !== null && canPickLocalFolder ? (["attach-folder"] as const) : []),
-          ...raceCommands,
+          ...directCommands,
           ...(canOperateThread &&
           !hiddenThread &&
           environmentUnavailable === null &&
@@ -1736,7 +1752,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ? (["send"] as const)
             : []),
         ] as const)
-      : raceCommands;
+      : directCommands;
   const {
     items: composerMenuItems,
     settledTrigger: settledComposerTrigger,
@@ -2939,6 +2955,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return;
       }
+      if (item.command === "remember") {
+        const note =
+          snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(trigger.rangeEnd);
+        const applied = applyPromptReplacement(0, snapshot.value.length, "", {
+          expectedText: snapshot.value,
+          focusEditorAfterReplace: false,
+        });
+        if (applied) {
+          setComposerHighlightedItemId(null);
+          rememberNote(note);
+        }
+        return;
+      }
       if (item.command === "wrapped") {
         const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
           expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
@@ -3247,6 +3276,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   ) => {
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
+    const noteToKeep = canRemember
+      ? /^\/remember(?:\s+([\s\S]*))?$/u.exec(promptRef.current.trim())
+      : null;
+    if (noteToKeep) {
+      event?.preventDefault();
+      applyPromptReplacement(0, promptRef.current.length, "", { focusEditorAfterReplace: false });
+      rememberNote(noteToKeep[1] ?? "");
+      return false;
+    }
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       const queuedOwnerKey = attachmentTargetKey;

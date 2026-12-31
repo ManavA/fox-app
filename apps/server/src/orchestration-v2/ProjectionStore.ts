@@ -101,6 +101,7 @@ import {
   threadErrorSummary,
   usageLimitRunPresentedAsLatest,
 } from "@t3tools/shared/orchestrationV2ThreadError";
+import { keepShownNotes } from "../fox/shownNotes.ts";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
   anchorsModelSwitch,
@@ -4432,6 +4433,18 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               const payloadJson = encoded ?? (yield* encodeTurnItemPayload(event.payload));
               const updatedAt = yield* encodePayloadTimestamp(event.payload.updatedAt);
               const payload = encoded === undefined ? payloadJson : insertedPayload;
+              if (
+                event.payload.status === "completed" &&
+                (event.payload.type === "dynamic_tool" ||
+                  event.payload.type === "command_execution")
+              ) {
+                const shown = keepShownNotes(sql, {
+                  threadId: event.payload.threadId,
+                  output: payloadJson,
+                  at: updatedAt,
+                });
+                if (shown !== undefined) writes.push(shown);
+              }
               const insert = sql`
               INSERT INTO orchestration_v2_projection_turn_items (
                 turn_item_id,

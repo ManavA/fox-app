@@ -38,7 +38,7 @@ const state = vi.hoisted(() => ({
   dispatch: vi.fn(),
   alert: vi.fn(),
   navigationState: undefined as NavigationState | undefined,
-  environments: [{ environmentId: "environment", environmentLabel: "Environment" }],
+  environments: [{ environmentId: "environment", environmentLabel: "Computer" }],
 }));
 
 function loadRouters() {
@@ -354,8 +354,8 @@ describe("add project source environment", () => {
     state.scopes = new Set([AuthOrchestrationOperateScope]);
     state.dispatch.mockReset();
     state.environments = [
-      { environmentId: "environment", environmentLabel: "Environment" },
-      { environmentId: "another-environment", environmentLabel: "Another environment" },
+      { environmentId: "environment", environmentLabel: "Computer" },
+      { environmentId: "another-environment", environmentLabel: "Another computer" },
     ];
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const root = createRoot(document.createElement("div"));
@@ -396,7 +396,7 @@ describe("add project source environment", () => {
     } finally {
       await act(() => root.unmount());
       state.connectionStates = {};
-      state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
+      state.environments = [{ environmentId: "environment", environmentLabel: "Computer" }];
     }
   });
 
@@ -405,8 +405,8 @@ describe("add project source environment", () => {
     state.dispatch.mockReset();
     const navigation = mountProjectFlow(false, true, false, "AddProject");
     state.environments = [
-      { environmentId: "environment", environmentLabel: "Environment" },
-      { environmentId: "another-environment", environmentLabel: "Another environment" },
+      { environmentId: "environment", environmentLabel: "Computer" },
+      { environmentId: "another-environment", environmentLabel: "Another computer" },
     ];
     state.connectionStates = { environment: "connecting" };
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -435,7 +435,7 @@ describe("add project source environment", () => {
     } finally {
       await act(() => root.unmount());
       state.connectionStates = {};
-      state.environments = [{ environmentId: "environment", environmentLabel: "Environment" }];
+      state.environments = [{ environmentId: "environment", environmentLabel: "Computer" }];
     }
   });
 });

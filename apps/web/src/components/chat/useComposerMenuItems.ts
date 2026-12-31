@@ -59,6 +59,12 @@ import {
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
 
+/** `app-6a31…:coupon-codes` as `coupon-codes`: the part a person can read. */
+const shortSkillName = (skill: Parameters<typeof formatProviderSkillDisplayName>[0]) => {
+  const name = formatProviderSkillDisplayName(skill);
+  return name.slice(name.lastIndexOf(":") + 1) || name;
+};
+
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
 // React Compiler will not cache `items` around inline gt`` calls, which re-rendered every row per keypress.
@@ -76,6 +82,7 @@ const COMPOSER_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | 
   shell: msg("Shell"),
   panel: msg("Panel"),
   race: msg("Race this task"),
+  remember: msg("Save a note that every later chat can use"),
 };
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
@@ -400,7 +407,7 @@ export function useComposerMenuItems({
         type: "skill" as const,
         provider: selectedProvider,
         skill,
-        label: `/skill:${skill.name}`,
+        label: shortSkillName(skill),
         description:
           skill.shortDescription ??
           skill.description ??

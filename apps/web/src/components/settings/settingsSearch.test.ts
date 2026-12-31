@@ -270,40 +270,36 @@ describe("searchSettings", () => {
 });
 
 describe("settingsNavGroups", () => {
-  it("shows the pages most people need and folds the rest under Advanced", () => {
-    const groups = settingsNavGroups(true);
-    const labels = (advanced: boolean) =>
-      groups
-        .filter((group) => (group.advanced ?? false) === advanced)
-        .flatMap((group) => group.paths.map((path) => mSource(SETTINGS_NAV_LABELS[path])));
-    expect(labels(false)).toEqual([
-      "General",
-      "Appearance",
-      "Chat",
-      "Keyboard shortcuts",
-      "Voice",
-      "Providers",
-      "Agent defaults",
-      "Tools",
-      "Learning",
-      "Local models",
-      "Decision engine",
-      "Computer control",
-      "Projects",
-      "Source control & issues",
-      "Environments",
-      "Sharing & access",
-      "Archived chats",
-      "About",
-    ]);
-    expect(labels(true)).toEqual([
-      "Browser & devices",
-      "Scheduled tasks",
-      "Snapshots",
-      "Worktrees",
-      "Secrets",
-      "Maintenance",
-      "Labs",
+  it("sorts the pages into four titled groups and folds rare ones under Advanced", () => {
+    const groups = settingsNavGroups(true).map((group) => ({
+      title: mSource(group.heading),
+      pages: group.paths.map((path) => mSource(SETTINGS_NAV_LABELS[path])),
+    }));
+    expect(groups).toEqual([
+      {
+        title: "You",
+        pages: ["General", "Appearance", "Chat", "Keyboard shortcuts", "Voice"],
+      },
+      { title: "Agents", pages: ["Providers", "Agent defaults", "Tools"] },
+      { title: "Fox", pages: ["Projects", "Source control & issues", "Archived chats", "About"] },
+      {
+        title: "This computer",
+        pages: ["Computers", "Sharing & access", "Browser & devices"],
+      },
+      {
+        title: "Advanced",
+        pages: [
+          "Learning",
+          "Local models",
+          "Decision engine",
+          "Computer control",
+          "Snapshots",
+          "Folder copies",
+          "Secrets",
+          "Maintenance",
+          "Labs",
+        ],
+      },
     ]);
   });
 });

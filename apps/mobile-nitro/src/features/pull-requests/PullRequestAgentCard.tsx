@@ -54,7 +54,7 @@ export function PullRequestAgentCard(props: {
                 thread.archivedAt
                   ? m(msg("Archived chat"))
                   : thread.settled
-                    ? m(msg("Settled chat"))
+                    ? m(msg("Chat is done"))
                     : m(msg("Linked chat"))
               }
               onPress={() => agent.openThread(thread)}

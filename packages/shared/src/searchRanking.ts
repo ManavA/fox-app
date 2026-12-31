@@ -39,9 +39,14 @@ const FORMER_CHAT_WORDS: ReadonlyArray<readonly [RegExp, string]> = [
   [/チャット/gu, "スレッド"],
   [/채팅/gu, "스레드"],
   [/聊天/gu, "线程 会话"],
+  [/folder cop(?:y|ies)/giu, "worktree"],
+  [/computer/giu, "environment"],
+  [/computer/giu, "machine"],
+  [/folder(?! cop)/giu, "checkout"],
+  [/\bdone\b/giu, "settled"],
 ];
 
-/** `terms`, then their copies with the word each language had for a chat before it was called one. */
+/** `terms`, then their copies with the words Fox used before for the same things. */
 export function withFormerChatWords(terms: ReadonlyArray<string>): ReadonlyArray<string> {
   return [
     ...terms,

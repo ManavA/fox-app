@@ -556,7 +556,7 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
-      {activeProject && !activeProject.isScratch && canReadFiles ? (
+      {isServerThread && activeProject && !activeProject.isScratch && canReadFiles ? (
         <SharedTooltipTrigger
           render={
             <Toggle

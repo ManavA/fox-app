@@ -8,7 +8,7 @@ import {
 import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
 import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { getProviderOptionCurrentLabel } from "@t3tools/shared/model";
-import { mSource, msg, T, useGT, useMessages } from "gt-react";
+import { mSource, msg, T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon, WorkflowIcon } from "lucide-react";
 import { type KeyboardEvent, type MouseEvent, type ReactNode, use, useRef, useState } from "react";
 
@@ -824,15 +824,17 @@ function EffortCost(props: {
   const value = traits.selectValue(control.descriptor);
   const index = choices.findIndex((option) => option.id === value);
   if (index < 0 || choices.length < 2) return null;
-  const middle = (choices.length - 1) / 2;
+  const previous = choices[index - 1]?.label;
   return (
     <p className="text-xs text-muted-foreground">
-      {index + 1 < middle ? (
-        <T>Answers sooner and uses less of your limit.</T>
-      ) : index <= middle - 0.5 ? (
-        <T>Balances response time and usage.</T>
+      {previous === undefined ? (
+        <T>Answers soonest and uses the least of your limit.</T>
+      ) : index === choices.length - 1 ? (
+        <T>Thinks longest and uses the most of your limit.</T>
       ) : (
-        <T>Takes more time and uses more of your limit.</T>
+        <T>
+          Thinks longer than <Var>{previous}</Var> and uses more of your limit.
+        </T>
       )}
     </p>
   );

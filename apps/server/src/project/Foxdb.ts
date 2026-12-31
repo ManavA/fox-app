@@ -14,6 +14,8 @@ import * as ProcessRunner from "../processRunner.ts";
 
 export class FoxdbIndexError extends Schema.TaggedError<FoxdbIndexError>()("FoxdbIndexError", {
   reason: Schema.Literals(["missing-executables", "project-not-found", "project-lookup", "index"]),
+  /** What fox itself said, for the person who asked for the index. */
+  detail: Schema.optional(Schema.String),
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
@@ -25,10 +27,13 @@ export class FoxdbIndexError extends Schema.TaggedError<FoxdbIndexError>()("Foxd
       case "project-lookup":
         return "Could not look up the project.";
       case "index":
-        return "FoxDB could not index the project.";
+        return this.detail || "FoxDB could not index the project.";
     }
   }
 }
+
+const lastLine = (output: string) =>
+  output.trimEnd().split("\n").at(-1)?.trim().slice(0, 300) ?? "";
 
 class FoxdbExecutableLookupError extends Schema.TaggedError<FoxdbExecutableLookupError>()(
   "FoxdbExecutableLookupError",
@@ -278,7 +283,11 @@ const make = Effect.gen(function* () {
       })
       .pipe(Effect.mapError((cause) => new FoxdbIndexError({ reason: "index", cause })));
     if (result.code !== 0) {
-      return yield* new FoxdbIndexError({ reason: "index", cause: result.code });
+      return yield* new FoxdbIndexError({
+        reason: "index",
+        detail: lastLine(result.stderr) || lastLine(result.stdout),
+        cause: result.code,
+      });
     }
   });
   return Foxdb.of({

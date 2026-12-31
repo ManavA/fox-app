@@ -14,7 +14,7 @@ it("can be used where one machine can, and names the others", () => {
   expect(use("available")).toEqual({ canUse: true, without: [], reason: undefined });
   expect(use("available", "windows", undefined)).toEqual({
     canUse: true,
-    without: ["Machine 2", "Machine 3"],
+    without: ["Computer 2", "Computer 3"],
     reason: undefined,
   });
 });

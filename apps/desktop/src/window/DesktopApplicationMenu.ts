@@ -265,6 +265,9 @@ export const make = Effect.gen(function* () {
     const settingsClick = () => {
       runMenuEffect("open-settings", dispatchMenuAction("open-settings"));
     };
+    const helpClick = () => {
+      runMenuEffect("open-help", dispatchMenuAction("open-help"));
+    };
     const pasteAsTextClick = (
       _item: Electron.MenuItem,
       _window: Electron.BaseWindow | undefined,
@@ -491,7 +494,13 @@ export const make = Effect.gen(function* () {
       {
         role: "help",
         label: m(msg({ context: "menu bar title" })`Help`),
-        submenu: [{ label: m(msg("Check for Updates...")), click: checkForUpdatesClick }],
+        submenu: [
+          {
+            label: m(msg({ context: "menu item, opens the user guide" })`Fox Help`),
+            click: helpClick,
+          },
+          { label: m(msg("Check for Updates...")), click: checkForUpdatesClick },
+        ],
       },
     );
 

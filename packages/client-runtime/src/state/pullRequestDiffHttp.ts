@@ -37,9 +37,7 @@ export class PullRequestDiffCredentialRejectedError extends Schema.TaggedError<P
       ];
     }
     if (this.cause.credentialFailureReason === "session_revoked") {
-      return [
-        msg("This environment session was revoked. Pair this device again to restore access."),
-      ];
+      return [msg("This computer session was revoked. Pair this device again to restore access.")];
     }
     return [
       msg(

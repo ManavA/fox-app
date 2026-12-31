@@ -18,7 +18,7 @@ type UndoNotice = {
 };
 
 const MESSAGES: Record<UndoNotice["action"], string> = {
-  Settled: msg("Settled chat"),
+  Settled: msg("Chat is done"),
   Snoozed: msg("Snoozed chat"),
   Unpinned: msg("Unpinned chat"),
 };
@@ -30,8 +30,8 @@ function noticeMessage(action: UndoNotice["action"], count: number): string {
       msg`${plural(
         { count },
         {
-          one: part`Settled ${{ count }} chat`,
-          other: part`Settled ${{ count }} chats`,
+          one: part`${{ count }} chat is done`,
+          other: part`${{ count }} chats are done`,
         },
       )}`,
     );

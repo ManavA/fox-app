@@ -43,12 +43,24 @@ it("offers another build of the installed version, and says that the store may c
   await expect.element(screen.getByText(/\/home\/me\/\.foxdb\/backup\/now/)).toBeVisible();
 });
 
-it("shows the install command only for a server without a bundled foxdb", async () => {
-  await using bundled = await render(<FoxdbInstallText bundled />);
+it("installs with one button, and shows the command only where it may not run one", async () => {
+  await using bundled = await render(
+    <FoxdbInstallText bundled onInstall={null} onCheck={() => {}} />,
+  );
   await expect.element(bundled.getByText(/Restart Fox/)).toBeVisible();
   await expect.element(bundled.getByText(/curl/)).not.toBeInTheDocument();
-  await using remote = await render(<FoxdbInstallText bundled={false} />);
+  await using remote = await render(
+    <FoxdbInstallText bundled={false} onInstall={null} onCheck={() => {}} />,
+  );
   await expect.element(remote.getByText(/curl/)).toBeVisible();
+  const onInstall = vi.fn();
+  const onCheck = vi.fn();
+  await using here = await render(
+    <FoxdbInstallText bundled={false} onInstall={onInstall} onCheck={onCheck} />,
+  );
+  await here.getByRole("button", { name: "Install FoxDB" }).click();
+  await here.getByRole("button", { name: "Check again" }).click();
+  expect([onInstall, onCheck].map((call) => call.mock.calls.length)).toEqual([1, 1]);
 });
 
 it("names the drive that turned foxdb off, and looks for it again", async () => {

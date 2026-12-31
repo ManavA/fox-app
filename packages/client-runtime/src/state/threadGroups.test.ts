@@ -41,7 +41,7 @@ describe("threadGroupDestinations", () => {
         [local, "web"],
         [remote, "web"],
       ]).map((destination) => `${destination.projectLabel} on ${destination.environmentLabel}`),
-    ).toEqual(["Project web on Machine local", "Project web on Machine remote"]);
+    ).toEqual(["Project web on Computer local", "Project web on Computer remote"]);
   });
 
   it("keeps a group's destinations while they stay the same", () => {

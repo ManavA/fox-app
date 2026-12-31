@@ -66,15 +66,16 @@ it("lets the person choose between Fox skills and another pack", async () => {
 
 it("says what to do when agents get no FoxDB or no Fox skills, and nothing when they do", async () => {
   const agent = { instanceId: id("codex"), foxdb: "fox", skills: "fox" } as const;
-  await using fine = await render(<FoxProblemText agents={[agent]} bundled />);
+  await using fine = await render(<FoxProblemText agents={[agent]} install="install" />);
   await expect.element(fine.locator).toBeEmptyDOMElement();
   for (const foxdb of ["missing", "broken"] as const) {
-    await using screen = await render(<FoxProblemText agents={[{ ...agent, foxdb }]} bundled />);
-    await expect.element(screen.getByText(/agents work without it/)).toBeVisible();
-    await expect.element(screen.getByText(/Restart Fox/)).toBeVisible();
+    await using screen = await render(
+      <FoxProblemText agents={[{ ...agent, foxdb }]} install="install" />,
+    );
+    await expect.element(screen.getByText("install")).toBeVisible();
   }
   await using skills = await render(
-    <FoxProblemText agents={[{ ...agent, skills: "unsupported" }]} bundled />,
+    <FoxProblemText agents={[{ ...agent, skills: "unsupported" }]} install="install" />,
   );
   await expect.element(skills.getByText(/agents work without Fox skills/)).toBeVisible();
 });

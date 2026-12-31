@@ -450,8 +450,20 @@ export function changeDraftProject(
   return { ...unbindDraftFromThread(draft), projectId, baseRef: "", existingWorktreePath: "" };
 }
 
+export function currentProjectFirst<TTask extends { readonly projectId: ProjectId }>(
+  tasks: ReadonlyArray<TTask>,
+  environmentId: EnvironmentId,
+  current: { readonly environmentId: EnvironmentId; readonly projectId: ProjectId } | null,
+): ReadonlyArray<TTask> {
+  if (current?.environmentId !== environmentId) return tasks;
+  return tasks.toSorted(
+    (left, right) =>
+      Number(right.projectId === current.projectId) - Number(left.projectId === current.projectId),
+  );
+}
+
 /**
- * A new task's project: a pinned open project, then any open one. An archived
+ * A new task's project: the one on screen, a pinned open project, then any open one. An archived
  * project only when Settings is scoped to it, so that scope can still save.
  */
 export function defaultScheduledTaskProjectId<
@@ -460,11 +472,16 @@ export function defaultScheduledTaskProjectId<
     readonly pinnedAt?: string | null | undefined;
     readonly archivedAt?: string | null | undefined;
   },
->(scopedProjects: ReadonlyArray<TProject>, scope: ResolvedSettingsScope): ProjectId | "" {
+>(
+  scopedProjects: ReadonlyArray<TProject>,
+  scope: ResolvedSettingsScope,
+  currentProjectId?: ProjectId,
+): ProjectId | "" {
   const open = scopedProjects.filter((project) => project.archivedAt == null);
   const scopedToProject = scope.kind === "project" || scope.kind === "checkout";
   return (
     (
+      open.find((project) => project.id === currentProjectId) ??
       open.find((project) => project.pinnedAt != null) ??
       open[0] ??
       (scopedToProject ? scopedProjects[0] : undefined)

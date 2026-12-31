@@ -722,6 +722,8 @@ type MessagesTimelineRowContent =
       message: ChatMessage;
       projectedItem?: OrchestrationV2ProjectedTurnItem;
       showAssistantMeta: boolean;
+      /** Its run was stopped, so this is as far as it got and no answer. */
+      stopped?: boolean;
       /** The footer moved to an assistant-meta row below this run's trailing rows. */
       assistantMetaBelow?: boolean;
       showAssistantCopyButton: boolean;
@@ -1166,6 +1168,26 @@ function failedTimelineRunIds(
     if (runId) failed.add(runId);
   }
   return failed;
+}
+
+/** Runs that a person stopped: their last message is unfinished. */
+function stoppedTimelineRunIds(
+  entries: ReadonlyArray<TimelineEntry>,
+  latestRun: TimelineLatestRun | null,
+) {
+  const stopped = new Set<RunId>();
+  if (latestRun?.status === "interrupted") stopped.add(latestRun.runId);
+  for (const entry of entries) {
+    if (entry.kind !== "event") continue;
+    const { item } = entry.projectedItem;
+    if (
+      item.runId !== null &&
+      (item.type === "run_interrupt_request" || item.type === "run_interrupt_result")
+    ) {
+      stopped.add(item.runId);
+    }
+  }
+  return stopped;
 }
 
 function isBlankSettledReply(message: ChatMessage): boolean {
@@ -2117,6 +2139,7 @@ export function deriveMessagesTimelineRows(
   const pendingSecrets: MessagesTimelineRow[] = [];
   const terminalAssistantMessageIds = deriveTerminalAssistantMessageIds(timelineEntries);
   const failedRunIds = failedTimelineRunIds(timelineEntries, input.latestRun ?? null);
+  const stoppedRunIds = stoppedTimelineRunIds(timelineEntries, input.latestRun ?? null);
   const liveSubagentEntryIds = liveSubagentCardEntryIds(timelineEntries);
   const retainedAssistantReplyIds = retainedAssistantReplyEntryIds(timelineEntries);
   const supersededFoldsByAnchorEntryId = deriveSupersededAttemptFolds(
@@ -2996,6 +3019,11 @@ export function deriveMessagesTimelineRows(
         ? {}
         : { projectedItem: timelineEntry.projectedItem }),
       showAssistantMeta,
+      ...(showAssistantMeta &&
+      timelineEntry.message.runId != null &&
+      stoppedRunIds.has(timelineEntry.message.runId)
+        ? { stopped: true }
+        : {}),
       showAssistantCopyButton: showAssistantMeta,
       assistantCopyStreaming: timelineEntry.message.streaming || assistantResponseStillInProgress,
       revertTurnCount:
@@ -3781,6 +3809,7 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.message === bm.message &&
         a.projectedItem === bm.projectedItem &&
         a.showAssistantMeta === bm.showAssistantMeta &&
+        a.stopped === bm.stopped &&
         a.assistantMetaBelow === bm.assistantMetaBelow &&
         a.showAssistantCopyButton === bm.showAssistantCopyButton &&
         a.assistantCopyStreaming === bm.assistantCopyStreaming &&

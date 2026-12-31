@@ -72,6 +72,7 @@ import {
   SnapShotAttachmentDetails,
 } from "./SnapShotAttachmentDetails";
 import { GuestMessageName, guestBubbleClassName } from "./guestMessageStyle";
+import { RememberButton } from "../memory/RememberButton";
 import { MessageCopyButton } from "./MessageCopyButton";
 import { promptLinkFor } from "../promptLinks/copyPromptLink";
 import { PierreEntryIcon } from "./PierreEntryIcon";
@@ -584,7 +585,7 @@ function AutomationMessageRow({
           <div className="flex shrink-0 items-center gap-2">
             {scheduledTaskId ? (
               <Link
-                to="/settings/scheduled-tasks"
+                to="/scheduled-tasks"
                 search={{ environmentId: ctx.activeThreadEnvironmentId, taskId: scheduledTaskId }}
                 className="rounded-sm text-xs text-muted-foreground hover:underline focus-visible:outline-2 focus-visible:outline-ring"
               >
@@ -1169,6 +1170,7 @@ function UserTimelineRow({
             variant="ghost"
           />
         )}
+        <RememberButton threadRef={ctx.threadRef} text={plainText} />
         {promptLink !== null && (
           <MessageCopyButton
             text={promptLink}

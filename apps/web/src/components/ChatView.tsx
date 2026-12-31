@@ -4647,7 +4647,9 @@ export default function ChatView(props: ChatViewProps) {
     />
   );
   const composerContextToolbar =
-    showComposerContextStrip && activeProject ? (
+    showComposerContextStrip && !isServerThread ? (
+      contextToolbar()
+    ) : showComposerContextStrip && activeProject ? (
       <ProjectScriptsControl
         environmentId={openInEnvironmentId}
         scripts={activeProjectScripts}

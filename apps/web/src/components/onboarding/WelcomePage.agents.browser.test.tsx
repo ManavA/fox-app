@@ -237,6 +237,18 @@ function screenInput(label: string) {
   return found;
 }
 
+async function setUpEach() {
+  const count = [...document.querySelectorAll("button")].filter((item) =>
+    item.textContent?.trim().startsWith("Set up"),
+  ).length;
+  for (let index = 0; index < count; index += 1) {
+    const next = [...document.querySelectorAll("button")].find((item) =>
+      item.textContent?.trim().startsWith("Set up"),
+    );
+    if (next) await act(async () => next.click());
+  }
+}
+
 async function click(label: string) {
   const target = button(label);
   expect(target.disabled).toBe(false);
@@ -396,7 +408,7 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   expect(state.startProviderInstall).not.toHaveBeenCalled();
 
-  await click("Set up all");
+  await setUpEach();
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(3));
   expect(pageText()).toContain("Install Claude Code");
   expect(pageText()).toContain("Step 1 of 2");
@@ -410,7 +422,7 @@ it("starts with three closed rows, then installs every agent at once and opens t
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   // Installs go on while another step is open.
   await click("Skip this step");
-  expect(pageText()).toContain("Bring your work");
+  expect(pageText()).toContain("Open a folder");
   await click("Back");
   expect(pageText()).toContain("Installing · 96 of 160 MB");
   expect(state.cancelProviderInstall).not.toHaveBeenCalled();
@@ -506,7 +518,7 @@ it("opens the next agent once one is ready: a device code for Codex", async () =
   signInsStartWith({ claudeAgent: claudeBrowser(true), codex: codexDeviceCode });
   await using _screen = await mountWelcome();
 
-  await click("Set up all");
+  await setUpEach();
   await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
   expect(pageText()).toContain("Installed · up next");
   expect(state.startProviderAuth).toHaveBeenCalledOnce();
@@ -702,8 +714,8 @@ it("keeps a sign-in handed to a terminal from starting again by itself", async (
   await vi.waitFor(() => expect(pageText()).toContain("Sign-in stopped."));
   expect(state.startProviderAuth).not.toHaveBeenCalled();
   button("Start again");
-  // Set up all queues Codex behind it; Claude Code's sign-in still waits for a click.
-  await click("Set up all");
+  // Setting up Codex queues it behind it; Claude Code's sign-in still waits for a click.
+  await setUpEach();
   expect(pageText()).toContain("Sign-in stopped.");
   expect(state.startProviderAuth).not.toHaveBeenCalled();
 });
@@ -717,7 +729,7 @@ it("offers Set up again for a finished agent whose status changes, keeping the o
   signInsStartWith({ claudeAgent: claudeBrowser(true), codex: codexDeviceCode });
   await using _screen = await mountWelcome();
 
-  await click("Set up all");
+  await setUpEach();
   await vi.waitFor(() => expect(pageText()).toContain("Sign in at claude.ai"));
   await act(async () =>
     setProviders([

@@ -189,6 +189,7 @@ import { useScratchProject } from "../hooks/useScratchProject";
 import { useStartTriage } from "../hooks/useStartTriage";
 import { pickTriageEnvironment } from "@t3tools/client-runtime/state/triage-target";
 import { useNewProject } from "../hooks/useNewProject";
+import { useHelpItems } from "./help/useHelpItems";
 import { useSetEnvironmentPinned } from "../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../hooks/useOrderWhileOpen";
 import { reportProjectFailure, useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -326,6 +327,8 @@ import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
 } from "./CommandPaletteThreadItems";
+import { useCommandPaletteEverydayItems } from "./CommandPaletteEverydayItems";
+import { withEverydayWords } from "./everydayWords";
 import { useCommandPaletteSettingsItems } from "./CommandPaletteSettingsItems";
 import { previewHighlightedTheme, useCommandPaletteThemeItems } from "./CommandPaletteThemeItems";
 import {
@@ -2574,6 +2577,9 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
+  actionItems.push(...useCommandPaletteEverydayItems(runAfterCommandPalette));
+  const wordedActionItems = actionItems.map((item) => withEverydayWords(item, item.value));
+
   const [mutedWorkspaceTabs] = useLocalStorage(WORKSPACE_MUTED_KEY, [], workspaceTargetKeys);
   const activeWorkspaceSpace = workspaceLayout.spaces.find(
     ({ project }) => scopedProjectKey(project) === workspaceLayout.activeSpace,
@@ -2638,7 +2644,9 @@ function OpenCommandPaletteDialog(props: {
 
   const rootGroups = buildRootGroups(
     {
-      actionItems: deferredQuery.trim() ? [...actionItems, ...workspaceTabItems] : actionItems,
+      actionItems: deferredQuery.trim()
+        ? [...wordedActionItems, ...workspaceTabItems]
+        : wordedActionItems,
       recentThreadItems,
     },
     messages,
@@ -2730,23 +2738,30 @@ function OpenCommandPaletteDialog(props: {
     },
     messages,
   );
-  // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
-  const filteredGroups = [...searchedGroups, ...(terminalResults ? [terminalResults] : [])].map(
-    (group) => {
-      if (group.value !== NEW_THREAD_IN_GROUP) return group;
-      const jumpItems = new Map(
-        enumerateCommandPaletteItems(
-          group.items.filter(
-            (item): item is CommandPaletteActionItem =>
-              item.kind === "action" &&
-              item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
-              item.value !== addProjectAction.value,
-          ),
-        ).map((item) => [item.value, item] as const),
-      );
-      return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
-    },
+  const helpItems = useHelpItems(
+    currentView === null && !isBrowsing && !isLinkedThreadSearch ? deferredQuery : "",
   );
+  const helpGroups =
+    helpItems.length > 0 ? [{ value: "help", label: gt`Help`, items: helpItems }] : [];
+  // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
+  const filteredGroups = [
+    ...searchedGroups,
+    ...(terminalResults ? [terminalResults] : []),
+    ...helpGroups,
+  ].map((group) => {
+    if (group.value !== NEW_THREAD_IN_GROUP) return group;
+    const jumpItems = new Map(
+      enumerateCommandPaletteItems(
+        group.items.filter(
+          (item): item is CommandPaletteActionItem =>
+            item.kind === "action" &&
+            item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
+            item.value !== addProjectAction.value,
+        ),
+      ).map((item) => [item.value, item] as const),
+    );
+    return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
+  });
 
   function captureProjectViewCurrent(): () => boolean {
     const palette = useCommandPaletteStore.getState();
@@ -3632,18 +3647,29 @@ function OpenCommandPaletteDialog(props: {
     query.trim().length > 0 &&
     !hasHighlightedBrowseItem &&
     (hasTrailingPathSeparator(query) ? !browseResult : exactBrowseEntry === null);
+  // A half-typed name stands for the folder it begins, not for a new one.
+  const typedMatch =
+    addProjectCloneFlow === null && browsePath.filterQuery.length > 0 && exactBrowseEntry === null
+      ? (visibleBrowseEntries[0] ?? null)
+      : null;
+  const submitTypedFolder = () => {
+    if (typedMatch !== null) void browseTo(typedMatch.name);
+    else void submitBrowseFolder(resolvedAddProjectPath);
+  };
   const useMetaForMod = isMacPlatform(navigator.platform);
   const submitModifierLabel = useMetaForMod ? "\u2318" : "Ctrl";
   const submitActionLabel =
-    workspaceFolder !== null
-      ? gt`Use folder`
-      : isCloneDestinationStep
-        ? willCreateProjectPath
-          ? gt`Create & Clone`
-          : gt`Clone`
-        : willCreateProjectPath
-          ? gt`Create & Add`
-          : gt`Add`;
+    typedMatch !== null
+      ? gt`Open`
+      : workspaceFolder !== null
+        ? gt`Use folder`
+        : isCloneDestinationStep
+          ? willCreateProjectPath
+            ? gt`Create & Clone`
+            : gt`Clone`
+          : willCreateProjectPath
+            ? gt`Create & Add`
+            : gt`Add`;
   const addShortcutLabel = hasHighlightedBrowseItem ? `${submitModifierLabel} Enter` : "Enter";
   const hasHighlightedNewProjectItem = useStore(
     highlight,
@@ -3819,7 +3845,7 @@ function OpenCommandPaletteDialog(props: {
       if (isCloneDestinationStep) {
         void submitAddProjectCloneFlow(resolvedAddProjectPath);
       } else {
-        void submitBrowseFolder(resolvedAddProjectPath);
+        submitTypedFolder();
       }
       return;
     }
@@ -4127,7 +4153,7 @@ function OpenCommandPaletteDialog(props: {
           if (isCloneDestinationStep) {
             void submitAddProjectCloneFlow(resolvedAddProjectPath);
           } else {
-            void submitBrowseFolder(resolvedAddProjectPath);
+            submitTypedFolder();
           }
         }}
       />
@@ -4244,7 +4270,11 @@ function OpenCommandPaletteDialog(props: {
       workspaceFolder === null &&
       browseAccessError === null &&
       !isBrowsePending ? (
-        <LocalFolderSummary path={resolvedAddProjectPath} creates={willCreateProjectPath} />
+        <LocalFolderSummary
+          path={resolvedAddProjectPath}
+          creates={typedMatch !== null || willCreateProjectPath}
+          onAdd={() => void submitBrowseFolder(resolvedAddProjectPath)}
+        />
       ) : null}
       {addProjectCloneFlow?.step === "confirm" ? (
         <RemoteRepositorySummary

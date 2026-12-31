@@ -8,6 +8,7 @@ import { openAttentionItem } from "../../lib/openAttention";
 import { attentionItemsAtom, type AttentionItem } from "../../state/attention";
 import { attentionReasonLabel } from "../../state/attention.logic";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { useSidebarMobile } from "../ui/sidebar";
 import { SHOW_ATTENTION_LIST } from "./attentionListNavigation";
 
 export function AttentionListRow({
@@ -50,6 +51,7 @@ export function SidebarAttention() {
   const router = useRouter();
   const items = useAtomValue(attentionItemsAtom);
   const [open, setOpen] = useState(false);
+  const { setOpenMobile } = useSidebarMobile();
   const show = useStableCallback(() => {
     if (window.desktopBridge) return;
     if (items.length === 1 && items[0]) void openAttentionItem(router, items[0]);
@@ -70,6 +72,7 @@ export function SidebarAttention() {
   )}`;
   const openItem = (item: AttentionItem) => {
     setOpen(false);
+    setOpenMobile(false);
     void openAttentionItem(router, item);
   };
   const className =

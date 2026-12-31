@@ -402,7 +402,12 @@ useRightPanelStore.subscribe((next, previous) => {
               ? current
               : { ...current, focusedPane: "beside" };
           }
-          const opened = setWorkspaceSecondPane(current, { kind: "panel", thread: current.thread });
+          // Changes alone need no row of tabs above them.
+          const alone = surface?.kind === "diff" && state.surfaces.length === 1;
+          const opened = setWorkspaceSecondPane(current, {
+            kind: alone ? "changes" : "panel",
+            thread: current.thread,
+          });
           if (opened === current) blocked = true;
           return opened;
         });

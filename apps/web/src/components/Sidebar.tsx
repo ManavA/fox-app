@@ -180,6 +180,7 @@ import {
   readThreadShells,
   useAllEnvironmentProjectSnapshotsReady,
   useDelegatedUnderParent,
+  useAllEnvironmentShellsBootstrapped,
   useProjects,
   useServerConfigEnvironmentIds,
   useQuietThreadShells,
@@ -332,6 +333,10 @@ import {
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
 } from "./sidebar/SidebarListMarkers";
+
+// Roughly one row, and what stands above and below the list.
+const FOLDER_ROW_HEIGHT = 38;
+const SIDEBAR_FIXED_HEIGHT = 260;
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -747,6 +752,11 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
+  // Nothing is worth hiding while the list has room for all of it.
+  const allFit =
+    folderGroups !== null &&
+    (activeThreads.length + folderGroups.length) * FOLDER_ROW_HEIGHT <
+      window.innerHeight - SIDEBAR_FIXED_HEIGHT;
   const projectFolders =
     folderGroups === null
       ? null
@@ -757,7 +767,7 @@ function useSidebarThreads(input: {
           );
           const showAll = !collapsed && showAllFolderKeys.has(folder.group.projectKey);
           // A closed folder previews nothing; either way the open thread stays listed.
-          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
+          const previewCount = collapsed ? 0 : allFit ? Infinity : PROJECT_FOLDER_PREVIEW_COUNT;
           const tail = folder.threads.slice(previewCount);
           const visibleInTail = tail.filter((thread) => {
             const key = threadShellKey(thread);
@@ -1151,6 +1161,7 @@ export default function Sidebar({
     projectDisplayNameByKey,
     projectIconFallbacksByKey,
   } = useSidebarLookups(excludedEnvironmentIds);
+  const allShellsBootstrapped = useAllEnvironmentShellsBootstrapped();
   const delegatedUnderParent = useDelegatedUnderParent();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebarMobile();
@@ -3082,9 +3093,10 @@ export default function Sidebar({
           settlingThreadKeysRef.current.add(activeKey);
           const navigateAfterSettle = planForwardNavigation(activeKey);
           if (navigateAfterSettle) departRouteThread(activeKey);
-          const settled = await run(settleThread(threadRef), gt`Failed to settle chat`).finally(
-            () => settlingThreadKeysRef.current.delete(activeKey),
-          );
+          const settled = await run(
+            settleThread(threadRef),
+            gt`Could not mark the chat as done`,
+          ).finally(() => settlingThreadKeysRef.current.delete(activeKey));
           if (
             settled &&
             shouldNavigateAfterThreadPark({
@@ -4211,7 +4223,9 @@ export default function Sidebar({
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground">
-              {projects.length === 0 ? (
+              {projects.length === 0 && !allShellsBootstrapped ? (
+                <span role="status">{gt`Loading chats…`}</span>
+              ) : projects.length === 0 ? (
                 <T>No projects yet</T>
               ) : scopedProjectGroups.length > 0 ? (
                 <>

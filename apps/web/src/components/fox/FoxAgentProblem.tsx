@@ -3,18 +3,19 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { FoxAgent } from "@t3tools/contracts/fox";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
+import type { ReactNode } from "react";
 
 import { foxAgents, foxdbStatus } from "../../state/projects";
-import { FoxdbInstallText, FoxdbMissingFolder } from "./FoxdbInstallation";
+import { FoxdbInstallHelp, FoxdbMissingFolder } from "./FoxdbInstallation";
 import { FoxNotice } from "./FoxNotice";
 
 /** What to do when agents get no FoxDB or no Fox skills. Nothing when all is well. */
 export function FoxProblemText({
   agents,
-  bundled,
+  install,
 }: {
   readonly agents: ReadonlyArray<FoxAgent>;
-  readonly bundled: boolean;
+  readonly install: ReactNode;
 }) {
   const gt = useGT();
   const noFoxdb = agents.some(({ foxdb }) => foxdb === "missing" || foxdb === "broken");
@@ -22,12 +23,7 @@ export function FoxProblemText({
   if (!noFoxdb && !noSkills) return null;
   return (
     <FoxNotice>
-      {noFoxdb ? (
-        <>
-          <p>{gt`FoxDB does not run on this computer, so agents work without it.`}</p>
-          <FoxdbInstallText bundled={bundled} />
-        </>
-      ) : null}
+      {noFoxdb ? install : null}
       {noSkills ? (
         <p>{gt`Fox could not save its skills, so agents work without Fox skills. Check that this computer has free disk space, then restart Fox.`}</p>
       ) : null}
@@ -53,6 +49,9 @@ export function FoxAgentProblem({ environmentId }: { readonly environmentId: Env
       }}
     />
   ) : (
-    <FoxProblemText agents={agents} bundled={selection !== null} />
+    <FoxProblemText
+      agents={agents}
+      install={<FoxdbInstallHelp environmentId={environmentId} onCheck={refreshAgents} />}
+    />
   );
 }

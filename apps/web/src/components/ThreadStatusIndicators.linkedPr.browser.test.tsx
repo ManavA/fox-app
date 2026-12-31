@@ -101,7 +101,7 @@ it.each(["fox-red-green-safe", "fox-blue-yellow-safe"])(
           />
         </AppAtomRegistryProvider>,
       );
-      const marks = ["Pending Approval", "Completed", "Failed"].map(
+      const marks = ["Pending Approval", "New result", "Failed"].map(
         (name) => screen.getByRole("img", { name }).element().querySelector("svg")?.innerHTML,
       );
       expect(marks.every(Boolean)).toBe(true);

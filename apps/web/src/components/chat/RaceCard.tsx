@@ -1,6 +1,6 @@
 import { AgentInlineMarkdown } from "./AgentInlineMarkdown";
 import type { RaceAction, Swarm, SwarmWorker } from "@t3tools/contracts/swarm";
-import { T, useGT } from "gt-react";
+import { part, plural, T, useGT } from "gt-react";
 import { CheckIcon } from "lucide-react";
 import { Button } from "../ui/button";
 
@@ -26,7 +26,7 @@ export function RaceCard({
     queued: gt`Waiting`,
     working: gt`Working`,
     blocked: gt`Needs a reply`,
-    done: gt`Done`,
+    done: gt`Finished`,
     failed: gt`Failed`,
     stopped: gt`Stopped`,
   };
@@ -179,9 +179,19 @@ export function RaceCard({
                             : gt`Could not run tests`}
                   </span>
                   <span>
-                    {evidence.files === 1
-                      ? gt`1 file, ${{ lines: evidence.lines }} lines changed`
-                      : gt`${{ files: evidence.files }} files, ${{ lines: evidence.lines }} lines changed`}
+                    {gt`${plural(
+                      { count: evidence.files },
+                      {
+                        one: part`${{ count: evidence.files }} file`,
+                        other: part`${{ count: evidence.files }} files`,
+                      },
+                    )}, ${plural(
+                      { lines: evidence.lines },
+                      {
+                        one: part`${{ lines: evidence.lines }} line changed`,
+                        other: part`${{ lines: evidence.lines }} lines changed`,
+                      },
+                    )}`}
                   </span>
                   {!evidence.callers ? null : (
                     <span>{gt`${{ callers: evidence.callers }} callers missed`}</span>

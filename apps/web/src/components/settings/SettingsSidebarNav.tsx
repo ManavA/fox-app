@@ -40,11 +40,14 @@ import {
   MousePointerClickIcon,
   WrenchIcon,
   XIcon,
+  CircleHelpIcon,
 } from "lucide-react";
 import { resolveEventKeys } from "@t3tools/shared/keybindings";
 import { useLocation, useNavigate } from "@tanstack/react-router";
+
+import { useOpenHelp } from "../help/useHelpItems";
 import { useAtomValue } from "@effect/atom-react";
-import { T, useGT, useMessages, part, plural } from "gt-react";
+import { mSource, T, useGT, useMessages, part, plural } from "gt-react";
 
 import { mcpFailuresByEnvironmentAtom } from "../../state/presentation";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -165,6 +168,7 @@ export function SettingsSidebarNav({
   const m = useMessages();
   const navArea = workspaceAreaProps("settings-nav", 0, gt`Settings sections`);
   const navigate = useNavigate();
+  const openHelp = useOpenHelp();
   const preloadSection = useSettingsSectionPrefetch();
   const currentHash = useLocation({ select: (location) => location.hash });
   const activePath = SETTINGS_DETAIL_PAGE_PARENTS[pathname] ?? pathname;
@@ -482,7 +486,7 @@ export function SettingsSidebarNav({
                     );
                   })}
                   {navGroups.map((group, index) => (
-                    <div key={group.heading} className="flex flex-col gap-1">
+                    <div key={mSource(group.heading)} className="flex flex-col gap-1">
                       {group.advanced ? (
                         <SidebarMenu>
                           <SidebarMenuItem>
@@ -505,10 +509,7 @@ export function SettingsSidebarNav({
                       ) : (
                         <h3
                           id={`settings-nav-group-${index}`}
-                          className={cn(
-                            "px-2 text-xs font-medium text-sidebar-muted-foreground",
-                            group.headingHidden && "sr-only",
-                          )}
+                          className="px-2 text-xs font-medium text-sidebar-muted-foreground"
                         >
                           {m(group.heading)}
                         </h3>
@@ -553,6 +554,16 @@ export function SettingsSidebarNav({
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton onClick={() => void openHelp()}>
+              <CircleHelpIcon />
+              <span className="truncate">
+                <T>Help</T>
+              </span>
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
         <Suspense fallback={null}>
           <T3ConnectSidebarSignIn />
         </Suspense>

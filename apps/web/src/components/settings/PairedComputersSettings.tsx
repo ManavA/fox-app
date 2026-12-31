@@ -23,7 +23,7 @@ import {
 } from "@t3tools/contracts/pairing";
 import * as Schema from "effect/Schema";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -98,15 +98,19 @@ export function PairedComputersSettings({
   environmentId,
   environmentLabel,
   isSearchTarget,
+  pairing,
+  onPairingChange,
 }: {
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string | null;
   readonly isSearchTarget: boolean;
+  /** The page asked to pair a computer with this one. */
+  readonly pairing: boolean;
+  readonly onPairingChange: (open: boolean) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
   const search = useSearchableSetting()("paired-computers");
-  const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<EnvironmentId | null>(null);
   const state = useEnvironmentQuery(pairingEnvironment.state({ environmentId, input: {} }), m);
   useLinksFollowPairing(environmentId, state.data?.computers);
@@ -137,6 +141,16 @@ export function PairedComputersSettings({
     );
   };
 
+  const lastStep = state.data?.step.step;
+  const startPairing = useEffectEvent(() => {
+    // What the last pairing ended with is not where a new one starts.
+    if (lastStep === "paired" || lastStep === "failed") void cancel({ environmentId, input: {} });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- clears the finished pairing on the server when a new one begins
+  useEffect(() => {
+    if (pairing) startPairing();
+  }, [pairing]);
+
   return (
     <SettingsSection
       {...(isSearchTarget ? { id: search.id } : {})}
@@ -150,19 +164,6 @@ export function PairedComputersSettings({
             <span dir={textDirection(environmentLabel)}>{environmentLabel}</span>
           </>
         )
-      }
-      headerAction={
-        <Button
-          size="xs"
-          onClick={() => {
-            const step = state.data?.step.step;
-            // What the last pairing ended with is not where a new one starts.
-            if (step === "paired" || step === "failed") void cancel({ environmentId, input: {} });
-            setOpen(true);
-          }}
-        >
-          <T>Pair a computer</T>
-        </Button>
       }
     >
       {state.error ? (
@@ -207,11 +208,11 @@ export function PairedComputersSettings({
       {computers.length === 0 || state.data?.relay === undefined ? null : (
         <PairingRelaySettings environmentId={environmentId} relay={state.data.relay} />
       )}
-      {open ? (
+      {pairing ? (
         <PairingDialog
           environmentId={environmentId}
           step={state.data?.step ?? { step: "idle" }}
-          onClose={() => setOpen(false)}
+          onClose={() => onPairingChange(false)}
         />
       ) : null}
     </SettingsSection>
