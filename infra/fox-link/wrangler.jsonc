@@ -24,6 +24,14 @@
     // invite they count by address, with one by invite and address.
     { "name": "PER_ADDRESS", "namespace_id": "3101", "simple": { "limit": 60, "period": 60 } },
     { "name": "PER_INVITE", "namespace_id": "3102", "simple": { "limit": 120, "period": 60 } },
+    // A browser that a computer vouches for has no invite. It counts by its key and address, so that
+    // strangers behind the same address do not shut it out; the second one bounds invented keys.
+    { "name": "PER_GUEST", "namespace_id": "3104", "simple": { "limit": 60, "period": 60 } },
+    {
+      "name": "PER_GUEST_ADDRESS",
+      "namespace_id": "3105",
+      "simple": { "limit": 600, "period": 60 },
+    },
     { "name": "PER_REGISTRATION", "namespace_id": "3103", "simple": { "limit": 10, "period": 60 } },
   ],
   "vars": {

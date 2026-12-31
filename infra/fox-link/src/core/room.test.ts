@@ -134,6 +134,64 @@ describe("Room", () => {
       expect(await place.open(guest(relay))).toEqual({ reason: "refused" });
     });
 
+    it("spends from the day of the computer that vouched for it", async () => {
+      const relay = makeRelay({ limits: limits("registered", { messages: PORTION.messages * 2 }) });
+      const registration = { expiresAt: relay.clock.now + DAY_MS };
+      const chat = async (phone: string) => {
+        const place = relay.makeRoom();
+        const own = { ...host(relay), invite: null, registration, roomId: phone };
+        const computer = await place.open(own);
+        if ("reason" in computer) return computer;
+        const opened = await place.open({ ...guest(relay), key: phone, roomId: phone });
+        if ("reason" in opened) return opened;
+        for (let sent = 0; sent < PORTION.messages; sent++) place.room.message(opened, bytes(1));
+        return opened;
+      };
+      expect(await chat("one")).toHaveProperty("got");
+      expect(await counted(relay, "key:computer")).toMatchObject({ messages: PORTION.messages });
+      expect(await chat("two")).toHaveProperty("got");
+      expect(await counted(relay, "key:two")).toMatchObject({ messages: PORTION.messages });
+      expect(await chat("three")).toMatchObject({ reason: "limit", what: "messages" });
+    });
+
+    it.each(["a message", "a new connection"])(
+      "lets the computer notice the end of its lease at %s of the browser",
+      async (how) => {
+        const relay = makeRelay();
+        const place = relay.makeRoom();
+        const expiresAt = relay.clock.now + 60_000;
+        const own = () => ({ ...host(relay), invite: null });
+        const computer = (await place.open({
+          ...own(),
+          registration: { expiresAt },
+        })) as FakeSocket;
+        const phone = (await place.open(guest(relay))) as FakeSocket;
+        relay.clock.now = expiresAt;
+        if (how === "a message") place.room.message(phone, bytes(1));
+        else expect(await place.open(guest(relay))).toEqual({ reason: "refused" });
+        expect(computer.closed?.code).toBe(LINK_CLOSE.refused);
+        await place.open({ ...own(), registration: { expiresAt: expiresAt + DAY_MS } });
+        expect(await place.open(guest(relay))).toHaveProperty("got");
+      },
+    );
+
+    it("comes in by one room for all codes of a day, each in place of the one before", async () => {
+      const relay = makeRelay();
+      const place = relay.makeRoom();
+      const door = { code: "door" } as never;
+      const computer = (await place.open(host(relay, door))) as FakeSocket;
+      const first = (await place.open(guest(relay, door))) as FakeSocket;
+      relay.clock.now += 60 * 60_000;
+      const second = (await place.open({ ...guest(relay, door), key: "tablet" })) as FakeSocket;
+      expect(first.closed?.code).toBe(LINK_CLOSE.replaced);
+      place.room.message(second, bytes(3));
+      expect((computer.got.at(-1) as ArrayBuffer).byteLength).toBe(3);
+      expect(computer.closed).toBeNull();
+      expect(await counted(relay, "key:computer")).toMatchObject({ rooms: 1 });
+      relay.clock.now += DAY_MS;
+      expect(await place.open(guest(relay, door))).toEqual({ reason: "ended" });
+    });
+
     it("has no longer than a registered computer", async () => {
       const relay = makeRelay();
       const place = relay.makeRoom();
@@ -360,6 +418,37 @@ describe("Room", () => {
       .toMatchObject({ connections: 0, messages: 4, bytes: 400 });
   });
 
+  it("counts a line once when it comes back within ten minutes, but not without end", async () => {
+    const relay = makeRelay();
+    const place = relay.makeRoom();
+    const caller = () => ({
+      ...relay.caller("computer", COMPUTER),
+      registration: { expiresAt: relay.clock.now + DAY_MS },
+    });
+    const drop = async (minutes: number) => {
+      const line = (await place.open(caller())) as FakeSocket;
+      // It was up for long before it was lost.
+      relay.clock.now += 60 * 60_000;
+      line.close(1006, "");
+      place.room.gone(line);
+      relay.clock.now += minutes * 60_000;
+    };
+    await drop(1);
+    await drop(1);
+    await drop(11);
+    await drop(1);
+    expect(await counted(relay, "key:computer")).toMatchObject({ connections: 2 });
+    expect(await counted(relay, "all")).toMatchObject({ connections: 4 });
+    let last: unknown;
+    let dials = 4;
+    do {
+      last = await place.open(caller());
+      dials++;
+    } while (!("reason" in (last as object)));
+    expect(last).toMatchObject({ reason: "limit", what: "connections" });
+    expect(dials).toBe(1_001);
+  });
+
   it("lets a code's room take next to nothing of the day", async () => {
     const relay = makeRelay();
     const place = relay.makeRoom();
@@ -369,9 +458,9 @@ describe("Room", () => {
       last = await place.open(relay.caller("guest", { code: "code" }));
       connects++;
     } while (!("reason" in (last as object)));
-    expect(connects).toBe(21);
+    expect(connects).toBe(101);
     expect(last).toMatchObject({ what: "connections" });
-    expect(await counted(relay, "all")).toMatchObject({ connections: 20, messages: 0 });
+    expect(await counted(relay, "all")).toMatchObject({ connections: 100, messages: 0 });
   });
 
   it("keeps connecting a pair it knows when newcomers have used up their part", async () => {

@@ -197,6 +197,12 @@ export const inviteOf = (request: GateRequest, settings: GateSettings) =>
     ? null
     : findInvite(settings, readClaim(partsOf(request)[0] ?? "")?.invite);
 
+/** Whose key a guest claims, before its signature is looked at. Null for any other request. */
+export const guestOf = (request: GateRequest) => {
+  const claim = readClaim(partsOf(request)[0] ?? "");
+  return claim?.guest === true ? claim.key : null;
+};
+
 /** The body the caller signed; null when it is another one or too long. Reads no more than allowed. */
 export const readBody = async (
   stream: ReadableStream<Uint8Array> | null,

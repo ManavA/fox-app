@@ -403,6 +403,24 @@ describe("the relay in Cloudflare's local runtime", () => {
     await computer.until("alone");
   });
 
+  it("keeps a browser with a computer that vouches for it when strangers share its address", async () => {
+    const word = "a-long-enough-word-for-laptop";
+    await using worker = await startWorker({ ACCESS: "invite", INVITE_LAPTOP: word });
+    let last = 0;
+    for (let tries = 0; tries <= 60; tries++) {
+      last = (await platform.post(`${worker.url}/v1/link`, { authorization: "", body: "" })).status;
+    }
+    expect(last).toBe(429);
+    const pair = makePair();
+    using computer = connect(worker, pair.computer, pair.computerRoom, {
+      invite: word,
+      vouch: true,
+    });
+    await computer.until("alone");
+    using phone = connect(worker, pair.phone, pair.phoneRoom, { guest: true });
+    await phone.until("ready");
+  });
+
   it("grants relay access to the signed device only when registration is on", async () => {
     await using worker = await startWorker({ ACCESS: "invite" });
     const pair = makePair();

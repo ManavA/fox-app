@@ -11,6 +11,7 @@ import { networkOf, siteOf } from "./core/address.ts";
 import { Budget as DayBudget, type Spend } from "./core/budget.ts";
 import {
   admit,
+  guestOf,
   inviteOf,
   readBody,
   readRegistration,
@@ -38,6 +39,8 @@ interface Env {
   readonly DAILY_REGISTRATIONS_PER_SITE?: string;
   readonly PER_ADDRESS: RateLimit;
   readonly PER_INVITE: RateLimit;
+  readonly PER_GUEST: RateLimit;
+  readonly PER_GUEST_ADDRESS: RateLimit;
   readonly DAILY_CONNECTIONS: string;
   readonly DAILY_MESSAGES: string;
   readonly APNS_KEY?: string;
@@ -316,10 +319,15 @@ export default {
     }
     // Strangers behind the same shared address must not use up the tries of somebody invited.
     const invite = inviteOf(head, settings);
+    const guest = invite === null ? guestOf(head) : null;
     const { success } =
-      invite === null
-        ? await env.PER_ADDRESS.limit({ key: network })
-        : await env.PER_INVITE.limit({ key: `${invite} ${network}` });
+      invite !== null
+        ? await env.PER_INVITE.limit({ key: `${invite} ${network}` })
+        : guest === null
+          ? await env.PER_ADDRESS.limit({ key: network })
+          : await env.PER_GUEST.limit({ key: `${guest} ${network}` }).then((own) =>
+              own.success ? env.PER_GUEST_ADDRESS.limit({ key: network }) : own,
+            );
     if (!success) return refuse({ reason: "limit", until: now() + 60_000 }, socket);
     const caller = await admit(
       head,

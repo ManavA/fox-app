@@ -4,7 +4,10 @@ import type { Refusal } from "./gate.ts";
 import { NEWCOMER_SHARE, dayOf, nextDayAt, UTC_DAY_MS } from "./limits.ts";
 import type { Store } from "./store.ts";
 
-const ADMISSIONS = { key: 200, network: 300, site: 600, global: 5_000 };
+/** Every try counts here. How many lines a key may have is up to the budget. */
+const ADMISSIONS = { key: 600, network: 600, site: 600, global: 5_000 };
+/** A renewal costs no more than an admission, and new keys must not be able to use up its share. */
+const RENEWALS_PER_NEW_KEY = 10;
 
 export type RegistrationDecision = Refusal | { readonly expiresAt: number };
 
@@ -61,9 +64,14 @@ export class Registration {
       return { reason: "refused" };
     }
     if (previous?.day === day) return { expiresAt: previous.expires };
+    const renews = previous !== undefined && previous.expires > now;
+    const times = renews ? RENEWALS_PER_NEW_KEY : 1;
     const subjects = [
-      ["all", limits.global],
-      ...this.#networks(day, network, "grant", limits),
+      [renews ? "renewals" : "all", limits.global * times],
+      ...this.#networks(day, network, renews ? "renew" : "grant", {
+        network: limits.network * times,
+        site: limits.site * times,
+      }),
     ] as const;
     if (subjects.some(([subject, limit]) => this.#used(day, subject) >= limit)) {
       return { reason: "limit", until: nextDayAt(now) };
@@ -95,7 +103,7 @@ export class Registration {
   #networks(
     day: number,
     network: string,
-    use: "admit" | "grant",
+    use: "admit" | "grant" | "renew",
     limits: { readonly network: number; readonly site: number },
   ) {
     const named = (kind: string, address: string) =>

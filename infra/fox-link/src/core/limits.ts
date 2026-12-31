@@ -72,7 +72,7 @@ export const DAILY_LIMITS: DailyLimits = {
     bytes: 5 * GIB,
     alerts: 200,
   },
-  codeRoom: { connections: 20, rooms: 1, ends: 0, messages: 1_000, bytes: 4 * MIB, alerts: 0 },
+  codeRoom: { connections: 100, rooms: 1, ends: 0, messages: 1_000, bytes: 4 * MIB, alerts: 0 },
   key: {
     connections: 1_800,
     rooms: 10,
@@ -92,6 +92,8 @@ export const DAILY_LIMITS: DailyLimits = {
   address: NETWORK,
   site: NETWORK,
 };
+/** Every try of a key without an invite, with those of its guests and the ones after a short break. */
+export const DIALS_PER_KEY = 1_000;
 /** Of `all`, for pairs that are new today. The rest is kept for pairs that were here before. */
 export const NEWCOMER_SHARE = 0.7;
 
@@ -111,6 +113,10 @@ export const MAX_HELD_BYTES = 96 * MIB;
 
 export const UTC_DAY_MS = 86_400_000;
 export const CODE_ROOM_LIFE_MS = 10 * 60_000;
+/** A computer that vouches uses one room for all codes of a day. */
+export const DOOR_LIFE_MS = UTC_DAY_MS;
+/** A device that comes back within this time is on the same line as before. */
+export const SAME_LINE_MS = 10 * 60_000;
 export const UNUSED_ROOM_LIFE_MS = 30 * UTC_DAY_MS;
 export const ENDED_ROOM_LIFE_MS = 30 * UTC_DAY_MS;
 
