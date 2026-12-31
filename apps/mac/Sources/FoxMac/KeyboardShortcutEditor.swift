@@ -28,8 +28,8 @@ extension Settings {
       if new { self?.keyboardNewDraft = nil } else { self?.keyboardDraft = nil }
       self?.filterShortcuts()
     }
-    dismiss.setAccessibilityLabel(new ? "Cancel new keybinding" : "Cancel")
-    let save = keyboardButton(keyboardWriting ? "Saving" : "Save", bordered: true) { [weak self, weak draft] in
+    dismiss.setAccessibilityLabel(new ? "Cancel new shortcut" : "Cancel")
+    let save = keyboardButton(NativeStrings.text(keyboardWriting ? "Saving" : "Save"), bordered: true) { [weak self, weak draft] in
       guard let draft else { return }
       self?.saveKeyboardDraft(draft)
     }
@@ -50,14 +50,14 @@ extension Settings {
       }
       command.isEnabled = active
       command.shownTitle = selected
-      command.useSettingsStyle(s, general: true)
+      command.useSettingsStyle(s)
       editor.put(command, 16, 12, commandWidth, 30)
     } else {
-      editor.put(s.label(draft.original?.label ?? "", 0, s.text, .medium), 16, 12, commandWidth, 26)
+      editor.put(s.label(NativeStrings.text(draft.original?.label ?? ""), -2, s.text, .medium), 16, 12, commandWidth, 26)
     }
 
     let recorder = KeyboardRecorder(style: s, draft: draft) { [weak self] in self?.filterShortcuts() }
-    recorder.setAccessibilityLabel(new ? "Keybinding" : "Keybinding for " + (draft.original?.label ?? ""))
+    recorder.setAccessibilityLabel(new ? "Shortcut" : "Shortcut for " + (draft.original?.label ?? ""))
     recorder.isEnabled = active
     let recorderX: CGFloat = compact ? 16 : width - 321
     editor.put(recorder, recorderX, controlsY, min(176, width - 145 - recorderX), 30)
@@ -65,19 +65,20 @@ extension Settings {
     dismiss.isEnabled = !keyboardWriting
     editor.put(dismiss, width - 45, controlsY, 28, 30)
 
-    let condition = keyboardButton(draft.when.isEmpty ? "Always" : draft.when, "chevron.down", trailing: true) {}
-    condition.font = s.font(-3, .regular, mono: true)
+    let condition = keyboardButton(keyboardWhenTitle(draft), "chevron.down", trailing: true) {}
     condition.setAccessibilityLabel("Edit when clause")
     condition.isEnabled = active
     condition.run = { [weak self, weak condition] in
       guard let self, let condition else { return }
       showKeyboardWhen(draft, anchor: condition) {
-        condition.title = draft.when.isEmpty ? "Always" : draft.when
+        condition.title = self.keyboardWhenTitle(draft)
         validate()
       }
     }
-    editor.put(s.label("When", -2, s.muted), 16, conditionY, 36, 23)
-    editor.put(condition, 53, conditionY, min(width - 70, max(90, condition.intrinsicContentSize.width + 20)), 23)
+    let word = s.label(NativeStrings.text("Works"), -2, s.muted)
+    let wordWidth = ceil(word.intrinsicContentSize.width) + 6
+    editor.put(word, 16, conditionY + 3, wordWidth, 18)
+    editor.put(condition, 18 + wordWidth, conditionY, min(width - 70, max(90, condition.intrinsicContentSize.width + 20)), 23)
     let rows = KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut, search: "").flatMap(\.rows)
     let conflicts = KeyboardShortcutRows.conflictLabels(for: draft.key,
       when: KeyboardWhenExpression.parse(draft.when)?.expression ?? "", excluding: draft.original, rows: rows)
@@ -96,6 +97,10 @@ extension Settings {
       }
     }
     return height
+  }
+
+  private func keyboardWhenTitle(_ draft: KeyboardShortcutDraft) -> String {
+    draft.when.isEmpty ? NativeStrings.text("everywhere") : KeyboardWhenExpression.parse(draft.when)?.words ?? draft.when
   }
 
   private func showKeyboardWhen(_ draft: KeyboardShortcutDraft, anchor: NSView, changed: @escaping () -> Void) {
@@ -119,7 +124,7 @@ extension Settings {
     let when = KeyboardWhenExpression.parse(draft.when)?.expression
     let target = SettingsKeybindings.Target(command: draft.command, key: draft.key, when: when)
     let replace = draft.original?.rule?.target
-    writeKeyboardChanges("Unable to save keybinding", closing: draft) { server in
+    writeKeyboardChanges("Unable to save the shortcut", closing: draft) { server in
       try await server.saveSettingsKeybinding(target, replacing: replace)
     }
   }
@@ -129,16 +134,16 @@ extension Settings {
     switch action {
     case "Reset to default":
       guard let baseline = row.defaultRule?.target else { return }
-      writeKeyboardChanges("Unable to save keybinding") { server in
+      writeKeyboardChanges("Unable to save the shortcut") { server in
         try await server.saveSettingsKeybinding(baseline, replacing: old)
       }
     case "Unassign":
       let target = SettingsKeybindings.Target(command: old.command, key: old.key, when: "false")
-      writeKeyboardChanges("Unable to save keybinding") { server in
+      writeKeyboardChanges("Unable to save the shortcut") { server in
         try await server.saveSettingsKeybinding(target, replacing: old)
       }
     default:
-      writeKeyboardChanges("Unable to remove keybinding") { server in
+      writeKeyboardChanges("Unable to remove the shortcut") { server in
         try await server.removeSettingsKeybinding(old)
       }
     }
@@ -200,7 +205,7 @@ extension Settings {
     keyboardMutation = Task { [weak self] in
       do { try await server.openSettingsKeybindings(path, editor: editor) }
       catch {
-        self?.keybindingsError = "Unable to open keybindings file. " + error.localizedDescription
+        self?.keybindingsError = "Unable to open the shortcuts file. " + error.localizedDescription
         self?.filterShortcuts()
       }
     }
@@ -221,7 +226,7 @@ extension Settings {
         for await (id, config) in group {
           guard let self, !Task.isCancelled, self.page == .keyboard else { return }
           if let config { self.acceptKeyboardConfig(config, id: id) }
-          else { self.keybindingsError = "Couldn’t load computer keybindings." }
+          else { self.keybindingsError = "Couldn’t load the shortcuts of this computer." }
         }
       }
       guard let self, !Task.isCancelled, page == .keyboard else { return }
@@ -254,16 +259,16 @@ final class KeyboardRecorder: ActionButton {
     self.updated = updated
     super.init(frame: .zero)
     isBordered = false
-    paint(style.canvas, style.corner(8), style.windowLine)
+    paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     setChromeFocus(style.accent)
     font = style.font(-2, .regular, mono: true)
-    title = draft.recording ? "Press shortcut" : draft.key.isEmpty ? "Unassigned" : draft.key
+    title = draft.recording ? NativeStrings.text("Press shortcut") : draft.key.isEmpty ? NativeStrings.text("Unassigned") : draft.key
     target = self
     action = #selector(invoke)
     run = { [weak self] in
       guard let self else { return }
       draft.recording = true
-      title = "Press shortcut"
+      title = NativeStrings.text("Press shortcut")
       window?.makeFirstResponder(self)
     }
   }
@@ -273,7 +278,7 @@ final class KeyboardRecorder: ActionButton {
   override func resignFirstResponder() -> Bool {
     if draft.recording {
       draft.recording = false
-      title = draft.key.isEmpty ? "Unassigned" : draft.key
+      title = draft.key.isEmpty ? NativeStrings.text("Unassigned") : draft.key
     }
     return super.resignFirstResponder()
   }

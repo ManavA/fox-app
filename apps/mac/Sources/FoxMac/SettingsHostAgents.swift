@@ -14,13 +14,13 @@ func settingsDate(_ value: String?) -> Date? {
   return format.date(from: value)
 }
 
-func settingsRelativeDate(_ value: String?, now: Date = .now) -> String? {
+@MainActor func settingsRelativeDate(_ value: String?, now: Date = .now) -> String? {
   guard let date = settingsDate(value) else { return nil }
   let seconds = max(0, now.timeIntervalSince(date))
-  if seconds < 60 { return "just now" }
-  if seconds < 3600 { return "\(Int(seconds / 60))m ago" }
-  if seconds < 86_400 { return "\(Int(seconds / 3600))h ago" }
-  if seconds < 86_400 * 7 { return "\(Int(seconds / 86_400))d ago" }
+  if seconds < 60 { return NativeStrings.text("just now") }
+  if seconds < 3600 { return NativeStrings.format("%dm ago", Int(seconds / 60)) }
+  if seconds < 86_400 { return NativeStrings.format("%dh ago", Int(seconds / 3600)) }
+  if seconds < 86_400 * 7 { return NativeStrings.format("%dd ago", Int(seconds / 86_400)) }
   return date.formatted(date: .abbreviated, time: .omitted)
 }
 
@@ -85,23 +85,23 @@ extension Settings {
     let everywhere = scope.group == nil
     if everywhere {
       rows.section("New projects")
-      host.text(setting: "addProjectBaseDirectory", "Add project starts in",
+      host.text(setting: "addProjectBaseDirectory", "New projects start in",
         "Leave empty to use \"~/\" when the Add Project browser opens.", placeholder: "~/")
-      scope.toggle("ghqCloneLayout", "Clone into host folders",
+      scope.toggle("ghqCloneLayout", "Sort clones by website and owner",
         "Clones go to github.com/owner/repo under the folder above, like ghq.")
     }
     rows.section("New chats")
     sourceModel(scope, key: "defaultModelSelection", title: "Model",
       description: everywhere ? "Default model for new chats. Projects can override it."
         : "Model for new chats in this project.", agentsOnly: true, empty: "Automatic")
-    sourceModel(scope, key: "fallbackModelSelection", title: "Fallback model",
+    sourceModel(scope, key: "fallbackModelSelection", title: "Model when the limit is reached",
       description: "Used for new chats when the default model's provider is out of usage.",
       agentsOnly: true, empty: "None")
     scope.choice("defaultRuntimeMode", "Permissions",
       everywhere ? "Default permissions for new chats. Projects can override them."
         : "Permissions for new chats in this project.",
       choices: (Self.permissionModes + [("Full access", "full-access")]).map { ($0.0, .string($0.1)) }, default: .string("full-access"))
-    scope.choice("defaultThreadEnvMode", "Workspace",
+    scope.choice("defaultThreadEnvMode", "Where a chat works",
       everywhere ? "Where new chats start. Projects and their t3.json can override it."
         : "Where new chats in this project start.",
       choices: [("Project folder", .string("local")), ("New folder copy", .string("worktree"))],
@@ -146,21 +146,21 @@ extension Settings {
       host.number(setting: "sidebarAutoSettleAfterDays", "Quiet days before a chat is done",
         "Any new activity brings a chat back.", range: 1...90, default: 7)
     }
-    scope.toggle("sidebarAutoSettleKeepPullRequests", "Keep chats with a PR",
+    scope.toggle("sidebarAutoSettleKeepPullRequests", "Keep chats with an open pull request",
       "Quiet chats with a pull request stay. Merging or closing it marks them as done.")
     rows.section("Text generation")
-    sourceModel(scope, key: "textGenerationModelSelection", title: "Text generation model",
+    sourceModel(scope, key: "textGenerationModelSelection", title: "Model for titles and short texts",
       description: "For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
       agentsOnly: false, empty: "Automatic")
-    scope.toggle("promptSuggestionsEnabled", "Suggest next prompt",
+    scope.toggle("promptSuggestionsEnabled", "Suggest the next message",
       "Show a predicted next message in the empty composer after a turn, for providers that support it.", default: true)
-    host.fold("Advanced", targets: ["Chat title instructions", "Response streaming"]) {
+    host.fold("Advanced", targets: ["Chat title instructions", "Show answers"]) {
       sourceInstructions(scope, key: "threadTitleInstructions", title: "Chat title instructions",
         description: "Appended to the prompt for new and regenerated chat titles.",
         example: "Keep titles to a few words. Lead with the main subject.")
       if everywhere {
         let turn = scope.values("responseStreamingMode", default: .string("paragraph")).first == .string("turn")
-        scope.choice("responseStreamingMode", "Response streaming",
+        scope.choice("responseStreamingMode", "Show answers",
           turn ? "Text appears once the agent finishes its turn."
             : "Each paragraph or code block appears as soon as it is complete.",
           choices: [("Wait for the full response", .string("turn")), ("Show finished paragraphs", .string("paragraph"))],

@@ -458,7 +458,7 @@ import FoxKit
             }
           }
         } catch {
-          if !Task.isCancelled { self?.workspace.report("Unable to follow changes to keybindings.") }
+          if !Task.isCancelled { self?.workspace.report("Unable to follow changes to shortcuts.") }
         }
       }
     }

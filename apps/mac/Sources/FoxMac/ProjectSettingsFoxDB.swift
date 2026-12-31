@@ -107,7 +107,7 @@ extension Settings {
         controls.append(SettingsSwitch("Fox skills for " + title,
           on: preference != .bool(false) && value["skills"] != .string("off"), enabled: writable) { set(.bool($0)) })
       }
-      rows.item(title, fox + " · " + skills, controls: controls,
+      rows.item(title, NativeStrings.parts(fox + " · " + skills), controls: controls,
         status: policy?.locks("foxSkillsByAgent") == true ? policy.map { "Managed by \($0.organization)." } : nil)
     }
   }

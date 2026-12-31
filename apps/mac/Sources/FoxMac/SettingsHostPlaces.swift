@@ -48,7 +48,8 @@ extension Settings {
         controls.append(field)
       }
       let version = environment?["serverVersion"]?.string.map { "Fox " + $0 }
-      rows.item(name, [home ? "This window" : nil, target.address, version].compactMap { $0 }.joined(separator: " · "),
+      rows.item(name, [home ? NativeStrings.text("This window") : nil, target.address, version].compactMap { $0 }.joined(separator: " · "),
+        image: ComputerKind(system: environment?["platform"]?["os"]?.string, name: name).image(workspace.s),
         controls: controls, status: target.host == nil ? peer?.label ?? "Offline" : nil)
     }
   }
@@ -74,13 +75,14 @@ extension Settings {
       case "on": "On"
       case "removed": "It no longer knows this computer. Pair again."
       case "other_version": "The two Fox versions do not match. Update both."
-      default: seen.map { "Off. Last seen " + $0 } ?? "Off"
+      default: seen.map { NativeStrings.format("Off. Last seen %@", $0) } ?? "Off"
       }
       let was = computer["pairedAs"]?.string
       let current = computer["access"]?.string
-      rows.item(name, ([status, system] + [computer["version"]?.string.map { "Fox " + $0 }]).compactMap { $0 }.joined(separator: " · "),
-        details: [was != nil && was != name ? "You paired it as \(was ?? "")." : nil, Self.pairAccessText("Here, " + name, current),
-          Self.pairAccessText("On \(name), this computer", computer["theirAccess"]?.string)]
+      rows.item(name, ([NativeStrings.text(status), system] + [computer["version"]?.string.map { "Fox " + $0 }]).compactMap { $0 }.joined(separator: " · "),
+        image: ComputerKind(system: computer["os"]?.string, name: name).image(workspace.s),
+        details: [was != nil && was != name ? NativeStrings.format("You paired it as %@.", was ?? "") : nil, Self.pairAccessText(current, here: name),
+          Self.pairAccessText(computer["theirAccess"]?.string, there: name)]
           .compactMap { $0 },
         controls: [
           host.button("Remove", for: name, enabled: editable, destructive: true) {
@@ -96,11 +98,11 @@ extension Settings {
             }
           },
         ])
-      host.toggle("My work may go to \(name)", on: computer["sendsWork"]?.bool == true, enabled: editable) {
+      host.toggle(NativeStrings.format("My work may go to %@", name), on: computer["sendsWork"]?.bool == true, enabled: editable) {
         host.call("pairing.setSendsWork", ["environmentId": id, "sendsWork": .bool($0)])
       }
       if current != "memory", let answers = computer["answersWork"]?.bool {
-        host.toggle("\(name) may answer for the workers it starts here", on: answers, enabled: editable) {
+        host.toggle(NativeStrings.format("%@ may answer for the workers it starts here", name), on: answers, enabled: editable) {
           host.call("pairing.setAnswersWork", ["environmentId": id, "answersWork": .bool($0)])
         }
       }
@@ -110,11 +112,20 @@ extension Settings {
     memoryRows(host, computers: computers)
   }
 
-  static func pairAccessText(_ who: String, _ access: String?) -> String? {
+  static func pairAccessText(_ access: String?, here name: String) -> String? {
     switch access {
-    case "memory": who + " can share memory, but cannot start workers."
-    case "workers": who + " can share memory and start workers."
-    case "full-access": who + " has full access."
+    case "memory": NativeStrings.format("Here, %@ can share memory, but cannot start workers.", name)
+    case "workers": NativeStrings.format("Here, %@ can share memory and start workers.", name)
+    case "full-access": NativeStrings.format("Here, %@ has full access.", name)
+    default: nil
+    }
+  }
+
+  static func pairAccessText(_ access: String?, there name: String) -> String? {
+    switch access {
+    case "memory": NativeStrings.format("On %@, this computer can share memory, but cannot start workers.", name)
+    case "workers": NativeStrings.format("On %@, this computer can share memory and start workers.", name)
+    case "full-access": NativeStrings.format("On %@, this computer has full access.", name)
     default: nil
     }
   }
@@ -127,10 +138,10 @@ extension Settings {
     rows.section("Shared memory")
     rows.item("Shared memory", "Keeps the notes of the projects you choose the same on your computers.",
       status: memory["problem"]?.string != nil ? "FoxDB on this computer cannot share notes."
-        : shared == 0 ? "No project is shared." : "\(shared) of \(projects.count) projects shared.")
+        : shared == 0 ? "No project is shared." : NativeStrings.format("%1$d of %2$d projects shared.", shared, projects.count))
     for project in projects {
       let held = Int(project["heldBack"]?.number ?? 0)
-      host.toggle(project["title"]?.string ?? "Project", held > 0 ? "Notes that look private and stay here: \(held)" : "",
+      host.toggle(project["title"]?.string ?? "Project", held > 0 ? NativeStrings.format("Notes that look private and stay here: %d", held) : "",
         on: project["on"]?.bool == true, enabled: editable) {
         host.call("pairing.memory.set", ["projectId": project["projectId"] ?? .null, "on": .bool($0)])
       }
@@ -144,7 +155,7 @@ extension Settings {
       let id = computer["environmentId"] ?? .null
       let name = computers.first { $0["environmentId"] == id }?["label"]?.string ?? "Paired computer"
       let syncing = computer["syncing"]?.bool == true
-      let last = settingsRelativeDate(computer["lastSyncAt"]?.string).map { "Last sync " + $0 } ?? "Not synced yet"
+      let last = settingsRelativeDate(computer["lastSyncAt"]?.string).map { NativeStrings.format("Last sync %@", $0) } ?? "Not synced yet"
       rows.item(name, syncing ? "Syncing…" : last, controls: syncing ? [] : [
         host.button("Sync now", for: name, enabled: editable) {
           host.call("pairing.memory.syncNow", ["environmentId": id])
@@ -244,7 +255,7 @@ extension Settings {
         },
       ])
     }
-    host.toggle("Preview tunnel",
+    host.toggle("Open local pages on other devices",
       "Lets other devices open this computer's local servers. Off: browser tabs stream from this computer.",
       on: host.settings["enablePreviewTunnel"]?.bool ?? true, enabled: host.can() && !host.settings.isEmpty) {
       host.patch(["enablePreviewTunnel": .bool($0)])
@@ -350,14 +361,26 @@ extension Settings {
         guard let server else { return }
         hostMutation(rows) { try await server.send(action) }
       }
-      let when = settingsRelativeDate(chat["archivedAt"]?.string).map { "Archived " + $0 }
-      rows.item(title, [projects[chat["projectId"]?.string ?? ""], when].compactMap { $0 }.joined(separator: " · "), controls: [
-        host.button("Delete", for: title, enabled: editable, destructive: true) { [weak self] in
-          if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
-          else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
-        },
-        host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) },
-      ])
+      let when = settingsRelativeDate(chat["archivedAt"]?.string).map { NativeStrings.format("Archived %@", $0) }
+      let detail = [projects[chat["projectId"]?.string ?? ""], when].compactMap { $0 }.joined(separator: " · ")
+      let window = windowID(id, on: host.target)
+      let open = { [weak self] in
+        guard let self else { return }
+        workspace.owner?.root.archivedPaletteChats[window] = title
+        workspace.open(window)
+      }
+      let menu = NSMenu()
+      menu.appearance = workspace.appearance
+      menu.chatAction(NativeStrings.text("Open"), run: open)
+      menu.chatAction(NativeStrings.text("Restore"), enabled: editable) { send(.unarchive(id)) }
+      menu.addItem(.separator())
+      menu.chatAction(NativeStrings.text("Delete…"), enabled: editable) { [weak self] in
+        if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
+        else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
+      }
+      let back = host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) }
+      rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail, back: back, menu: menu, open: open),
+        height: SettingsMeasures.tallRow, target: title)
     }
     if hostState.archivedLimit < found.count {
       rows.item("Showing \(hostState.archivedLimit) of \(found.count)", controls: [
@@ -387,11 +410,12 @@ extension Settings {
         switch updater.state {
         case .available: action = host.button("Download", for: "update") { updater.download() }
         case .ready: action = host.button("Update now", for: "Fox") { updater.apply(force: true) }
+        case .failed: action = host.button("Try again", for: "update") { updater.retry() }
         default:
           action = host.button("Check now", for: "updates",
             enabled: ![.checking, .downloading, .installing].contains(updater.state)) { updater.check() }
         }
-        rows.item("Software update", updater.state.text, controls: [action])
+        rows.item("Software update", updater.text, controls: [action])
         host.toggle("Automatic downloads", on: updater.automatic) { updater.automatic = $0 }
         rows.item("Update channel", controls: [
           host.choice("Update channel", [("Stable", "Stable"), ("Beta", "Beta")], selected: updater.channel.title) {
@@ -402,7 +426,7 @@ extension Settings {
         rows.item("Software update", "Automatic updates are not available in this build.")
       }
       rows.item("What’s new", controls: [
-        host.button("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) },
+        host.button("Open", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) },
       ])
       if let app = workspace.owner?.root, app.localSetup != nil {
         rows.item("Welcome page", "Choose a look, set up agents and import projects.", controls: [
@@ -746,7 +770,7 @@ extension Settings {
     let everywhere = scope.group == nil
     rows.section("Updates")
     if everywhere {
-      scope.toggle("enableProviderUpdateChecks", "Provider update checks",
+      scope.toggle("enableProviderUpdateChecks", "Look for agent updates",
         "Check installed provider CLIs for newer versions and fetch model catalog updates.", default: true)
     }
     scope.toggle("continueThreadsAfterServerUpdate", "Continue chats after restarts",
@@ -770,9 +794,9 @@ extension Settings {
       "Closing a laptop lid still puts the computer to sleep.", default: true)
     rows.section("Artifacts and logs")
     let cleanup = CleanupRules(host)
-    cleanup.days("browserArtifactsAfterDays", "Delete old browser artifacts",
+    cleanup.days("browserArtifactsAfterDays", "Delete old browser pictures",
       "Delete saved browser captures after this many days. Older capture links will no longer open.")
-    cleanup.days("logsAfterDays", "Delete old rotated logs",
+    cleanup.days("logsAfterDays", "Delete old logs",
       "Delete inactive rotated log files after this many days. Current logs are kept.")
     rows.section("Cleanup")
     let rules = host.settings["storageCleanup"]?.fields ?? [:]
@@ -850,7 +874,7 @@ extension Settings {
           "How many skipped workflow runs stay in the history.", range: 0...10_000, default: 500)
       }
     }
-    scope.toggle("backgroundCompactionEnabled", "Background compaction",
+    scope.toggle("backgroundCompactionEnabled", "Shorten chats in the background",
       "Prepare context while the agent works with Codex, Claude, Pi, OpenCode 1.x.")
     if scope.group == nil {
       scope.toggle("fastWorktreeCheckout", "Fast folder copies",
@@ -905,8 +929,8 @@ extension Settings {
       controls: [host.button("Sound settings", for: "microphone") {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
       }])
-    host.fold("Advanced", targets: ["Cleanup model", "Shared dictionary", "Unload model", "Hardware"]) {
-      sourceModel(scope, key: "speechPostProcessingModelSelection", title: "Cleanup model",
+    host.fold("Advanced", targets: ["Model that tidies dictated text", "Shared dictionary", "Free the memory", "Run speech on"]) {
+      sourceModel(scope, key: "speechPostProcessingModelSelection", title: "Model that tidies dictated text",
         description: "Model for transcript cleanup, such as a cheaper or faster one.", agentsOnly: false)
       let words = host.settings["speechProjectCustomWords"]?.elements ?? []
       let field = host.field("Add words to the shared dictionary", value: "", placeholder: "Add words",
@@ -927,13 +951,13 @@ extension Settings {
           },
         ])
       }
-      scope.choice("speechModelUnloadTimeout", "Unload model",
+      scope.choice("speechModelUnloadTimeout", "Free the memory",
         "Release the model’s memory on the computer after it sits idle.",
         choices: [("Never", .string("never")), ("Immediately", .string("immediately")), ("After 2 minutes", .string("min_2")),
           ("After 5 minutes", .string("min_5")), ("After 10 minutes", .string("min_10")), ("After 15 minutes", .string("min_15")),
           ("After 1 hour", .string("hour_1"))], default: .string("min_15"))
       let hardware = scope.values("speechAcceleration", default: .string("auto")).first?.string
-      scope.choice("speechAcceleration", "Hardware", "Auto uses the computer’s GPU when it has one.",
+      scope.choice("speechAcceleration", "Run speech on", "Auto uses the computer’s GPU when it has one.",
         choices: [("Auto", .string("auto")), ("CPU", .string("cpu"))]
           + (hardware?.hasPrefix("gpu:") == true ? [("Selected GPU", .string(hardware ?? ""))] : []), default: .string("auto"))
       for model in models where model["active"]?.bool != true { show(model) }
@@ -1106,21 +1130,21 @@ struct SettingsClientRow {
   let id, name, detail: String
   let current: Bool
 
-  static func all(_ sessions: [JSONValue], now: Date = .now) -> [Self] {
+  @MainActor static func all(_ sessions: [JSONValue], now: Date = .now) -> [Self] {
     sessions.map { session in
       let client = session["client"]
       let os = client?["os"]?.string, browser = client?["browser"]?.string
       let kind = client?["deviceType"]?.string ?? "unknown"
       let system = [os, browser].compactMap { $0 }.joined(separator: " · ")
       let current = session["current"]?.bool == true
-      let used = session["connected"]?.bool == true ? "Now"
-        : settingsRelativeDate(session["lastConnectedAt"]?.string, now: now).map { "Last used " + $0 } ?? "Never used"
+      let used = session["connected"]?.bool == true ? NativeStrings.text("Now")
+        : settingsRelativeDate(session["lastConnectedAt"]?.string, now: now).map { NativeStrings.format("Last used %@", $0) } ?? NativeStrings.text("Never used")
       let signed = settingsDate(session["issuedAt"]?.string).map {
-        "Added " + $0.formatted(date: .abbreviated, time: .shortened)
+        NativeStrings.format("Added %@", $0.formatted(date: .abbreviated, time: .shortened))
       }
       let address = client?["ipAddress"]?.string
       let label = client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
-      return (session["sessionId"]?.string ?? "", label, [current ? "This device" : nil, system.isEmpty ? nil : system,
+      return (session["sessionId"]?.string ?? "", label, [current ? NativeStrings.text("This device") : nil, system.isEmpty ? nil : system,
         address, used, signed].compactMap { $0 }.joined(separator: " · "), current)
     }.map { Self(id: $0.0, name: $0.1, detail: $0.2, current: $0.3) }
       .sorted { $0.current && !$1.current }

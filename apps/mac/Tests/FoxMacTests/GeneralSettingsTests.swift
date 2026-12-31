@@ -24,13 +24,13 @@ struct GeneralSettingsTests {
     let settings = Settings(workspace)
     settings.select(.general)
     for (label, key, on) in [
-      ("Fox Connect join requests", "hostRequestNotificationsEnabled", false),
-      ("Project grouping", "sidebarProjectGroupingMode", false),
-      ("Show usage consumed", "usageLimitsShowUsed", true),
+      ("When a computer asks to join", "hostRequestNotificationsEnabled", false),
+      ("Combine the same project from all computers", "sidebarProjectGroupingMode", false),
+      ("Usage bars show what is used", "usageLimitsShowUsed", true),
       ("Confirm chat unpinning", "confirmThreadUnpin", true),
       ("Confirm chat archiving", "confirmThreadArchive", true),
       ("Confirm chat deletion", "confirmThreadDelete", false),
-      ("Working section", "sidebarWorkingShelfEnabled", false),
+      ("Own section for working chats", "sidebarWorkingShelfEnabled", false),
     ] {
       let toggle = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
         .first { $0.accessibilityLabel() == label })
@@ -54,17 +54,32 @@ struct GeneralSettingsTests {
 }
 
 extension GeneralSettingsTests {
+  @Test func theChatThatWaitsLongestIsFirst() {
+    func chat(_ id: String, _ status: ChatStatus, _ time: Double, asked: Double? = nil) -> Chat {
+      var chat = Chat(id: id, projectID: "p", title: id, status: status, updatedAt: Date(timeIntervalSince1970: time))
+      chat.requestAt = asked.map(Date.init(timeIntervalSince1970:))
+      return chat
+    }
+    var preferences = Preferences()
+    preferences.sidebarAgentsByState = true
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+    let chats = [chat("new", .needsYou, 40, asked: 40), chat("old", .needsYou, 50, asked: 10), chat("idle-b", .idle, 30), chat("idle-a", .idle, 20)]
+    let sections = workspace.sidebar.settingsInboxSections(chats)
+    #expect(sections.first { $0.title == ChatStatus.needsYou.title }?.chats.map(\.id) == ["old", "new"])
+    #expect(sections.first { $0.title == ChatStatus.idle.title }?.chats.map(\.id) == ["idle-b", "idle-a"])
+  }
+
   @Test func generalChoicesUseShippedValues() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
     settings.select(.general)
     for (label, key, options) in [
-      ("Needs you", "needsYouAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
-      ("New result", "doneAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
-      ("Failed", "failedAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
+      ("When an agent needs you", "needsYouAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
+      ("When there is a new result", "doneAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
+      ("When an agent fails", "failedAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
       ("Project order", "sidebarProjectSortOrder", [("Last user message", "updated_at"),
         ("Created at", "created_at"), ("Manual", "manual")]),
-      ("Quit shortcut", "confirmQuit", [("Direct", "direct"), ("Hold", "hold"), ("Double press", "double-click")]),
+      ("Quit with ⌘Q", "confirmQuit", [("Direct", "direct"), ("Hold", "hold"), ("Double press", "double-click")]),
       ("Language", "language", [("System default", "system"), ("English", "en")]),
       ("Time format", "timestampFormat", [("System default", "locale"), ("12-hour", "12-hour"), ("24-hour", "24-hour")]),
     ] {
@@ -79,11 +94,11 @@ extension GeneralSettingsTests {
       }
     }
     let panel = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
-      .first { $0.accessibilityLabel() == "Alert panel" })
+      .first { $0.accessibilityLabel() == "Alerts in the menu bar" })
     panel.state = .off
     panel.change?()
     #expect(workspace.p.attentionPanelEnabled == false)
-    #expect(!controls(settings).contains { $0.accessibilityLabel() == "Alert panel shortcut" })
+    #expect(!controls(settings).contains { $0.accessibilityLabel() == "Shortcut for alerts" })
   }
 
   @Test func usageDirectionAndRepositoryGroupingAffectWorkspace() throws {
@@ -295,7 +310,7 @@ extension GeneralSettingsTests {
     workspace.apply(preferences)
     let settings = Settings(workspace)
     let reset = try #require(controls(settings).compactMap { $0 as? ActionButton }
-      .first { $0.accessibilityLabel() == "Reset project grouping to default" })
+      .first { $0.accessibilityLabel() == "Combine the same project from all computers: Reset to default" })
     reset.performClick(nil)
     #expect(workspace.p.sidebarProjectGroupingMode == .repository)
     #expect(workspace.p.lastEnabledProjectGroupingMode == .repositoryPath)
@@ -320,13 +335,13 @@ extension GeneralSettingsTests {
     }
     #expect(bars().map(\.reading) == ["70% remaining", "77% remaining"])
     let toggle = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
-      .first { $0.accessibilityLabel() == "Show usage consumed" })
+      .first { $0.accessibilityLabel() == "Usage bars show what is used" })
     toggle.state = .on
     toggle.change?()
     #expect(bars().map(\.reading) == ["30% used", "23% used"])
     #expect(bars().map(\.fillWidth) == [30, 23])
     let reset = try #require(controls(settings).compactMap { $0 as? ActionButton }
-      .first { $0.accessibilityLabel() == "Reset usage limit bar direction to default" })
+      .first { $0.accessibilityLabel() == "Usage bars show what is used: Reset to default" })
     reset.performClick(nil)
     #expect(workspace.p.usageLimitsShowUsed == false)
     #expect(bars().map(\.reading) == ["70% remaining", "77% remaining"])
@@ -403,7 +418,7 @@ extension GeneralSettingsTests {
     select.choose?(french)
     #expect(workspace.p.language == "fr")
     let fields = controls(settings).compactMap { ($0 as? NSTextField)?.stringValue }
-    #expect(!fields.contains("Working section"))
+    #expect(!fields.contains("Own section for working chats"))
     #expect(!fields.contains("Privacy & telemetry"))
     let labels = controls(settings.selection).compactMap { $0.accessibilityLabel() }
     #expect(labels.contains("Général"))
@@ -679,7 +694,7 @@ extension GeneralSettingsTests {
     }
     let firstSheet = try show()
     #expect(controls(firstSheet).compactMap { $0 as? NSTextField }.contains {
-      $0.stringValue == "This will reset: Navigation entries, Follow system, Time format, Archive confirmation."
+      $0.stringValue == "This will reset: Links in the side list, Light or dark, Time format, Ask before archiving."
     })
     let cancel = try #require(controls(firstSheet).compactMap { $0 as? ActionButton }
       .first { $0.title == "Cancel" })
@@ -926,7 +941,7 @@ extension GeneralSettingsTests {
     }
     func toggle(_ value: Bool) throws {
       let setting = try #require(controls(settings).compactMap { $0 as? SettingsSwitch }
-        .first { $0.accessibilityLabel() == "Fox Connect join requests" })
+        .first { $0.accessibilityLabel() == "When a computer asks to join" })
       setting.state = value ? .on : .off
       #expect(setting.sendAction(setting.action, to: setting.target))
     }
@@ -967,7 +982,7 @@ extension GeneralSettingsTests {
     let app = Application(server: FixtureServer(), live: false, window: main)
     let settings = Settings(app.workspace)
     let quitChoice = try #require(controls(settings).compactMap { $0 as? Choice }
-      .first { $0.accessibilityLabel() == "Quit shortcut" })
+      .first { $0.accessibilityLabel() == "Quit with ⌘Q" })
     quitChoice.selectItem(withTitle: "Hold")
     quitChoice.change()
     let monitor = QuitShortcutMonitor()

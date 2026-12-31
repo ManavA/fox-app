@@ -92,12 +92,12 @@ struct SettingsShellTests {
     let settings = fixture.settings
     settings.select(.general)
     settings.layoutSubtreeIfNeeded()
-    let toggle = try #require(fixture.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Alert panel" })
+    let toggle = try #require(fixture.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Alerts in the menu bar" })
     let row = try #require(toggle.superview), card = try #require(row.superview)
     #expect(row.frame.height == SettingsMeasures.row)
     #expect(card.layer?.borderWidth == 0)
     let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Alerts" })
-    let name = try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Alert panel" })
+    let name = try #require(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Alerts in the menu bar" })
     #expect(abs(settings.convert(title.bounds, from: title).minX - settings.convert(name.bounds, from: name).minX) <= 2)
   }
 

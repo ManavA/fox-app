@@ -23,6 +23,14 @@ enum AttentionKind: String, CaseIterable {
     }
   }
 
+  var settingTitle: String {
+    switch self {
+    case .request: "When an agent needs you"
+    case .finished: "When there is a new result"
+    case .failed: "When an agent fails"
+    }
+  }
+
   var symbol: String {
     switch self {
     case .request: "bell"

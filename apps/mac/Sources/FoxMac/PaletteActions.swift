@@ -358,7 +358,7 @@ extension Workspace {
   }
 
   var conversationLookActions: [Command] {
-    let amount = p.chatDetail ?? .normal, style = p.appLook ?? .standard
+    let amount = p.chatDetail ?? .brief, style = p.appLook ?? .standard
     let amounts: [(ChatDetail, String, String)] = [
       (.brief, "Answer first", "Steps folded in one line"), (.normal, "Every step", "Everything in order, open"),
       (.everything, "Full output", "Steps, thinking and terminal output"),

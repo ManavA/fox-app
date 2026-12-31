@@ -99,6 +99,7 @@ struct AppearanceSettingsPictures {
       border.paint(style.canvas, 12, style.line.withAlphaComponent(0.65))
       border.layer?.masksToBounds = true
       border.put(settings, 1, 1, 1078, 758)
+      settings.appearanceGalleryOpen = true
       settings.select(.appearance)
       scene.layoutSubtreeIfNeeded()
       let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
@@ -110,7 +111,7 @@ struct AppearanceSettingsPictures {
       #endif
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       let targetOffsets: [(String, CGFloat)] = [
-        ("Contrast", 263), ("Sidebar chat rows", -5),
+        ("Contrast", 263), ("Chat rows in the side list", -5),
         ("Code colors", 287), ("Readable terminal colors", 26),
       ]
       let gallery = try #require(settings.themeGallery())

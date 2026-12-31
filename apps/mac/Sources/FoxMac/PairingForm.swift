@@ -155,7 +155,7 @@ final class PairingForm {
     }
     let waiting = step["confirmed"]?.bool == true
     picker.isEnabled = !waiting
-    picker.useSettingsStyle(style, general: true)
+    picker.useSettingsStyle(style)
     let row = Surface()
     row.put(picker, 0, 0, dialog.contentWidth, 28)
     dialog.add(row, height: 28)

@@ -417,7 +417,7 @@ struct ProjectSettingsTests {
       ])]),
     ])
     #expect(settings.workspace.newProjectChatDefaults(settings.workspace.shell.projects[0]).worktree)
-    let resetWorkspace = try #require(control(ActionButton.self, "Reset Workspace to default", in: settings))
+    let resetWorkspace = try #require(control(ActionButton.self, "Reset Where a chat works to default", in: settings))
     resetWorkspace.invoke()
     await settings.projectSettings.operation?.value
     #expect(!settings.workspace.newProjectChatDefaults(settings.workspace.shell.projects[0]).worktree)

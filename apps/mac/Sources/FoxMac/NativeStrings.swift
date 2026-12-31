@@ -47,6 +47,14 @@ enum NativeStrings {
 
   static func text(_ source: String) -> String { text(source, language: choice) }
 
+  static func parts(_ source: String) -> String {
+    source.components(separatedBy: " · ").map { text($0) }.joined(separator: " · ")
+  }
+
+  static func format(_ source: String, _ values: CVarArg...) -> String {
+    String(format: text(source), arguments: values)
+  }
+
   static func text(_ source: String, language: String?) -> String {
     catalog?.strings[source]?.localizations?[resolvedLanguage(for: language)]?.stringUnit.value ?? source
   }

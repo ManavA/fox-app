@@ -9,7 +9,7 @@ extension Inspector {
       let hosts = try await server.offeredSourceHosts()
       guard let self, let window, cwd == root, workspace?.facts(for: chat).connected == true, window.attachedSheet == nil else { return }
       let sheet = ProjectSettingsSheet("Publish repository", "Choose a source control provider.", style: s)
-      if hosts.isEmpty { sheet.note("Turn on a provider in Source control & issues to publish.") }
+      if hosts.isEmpty { sheet.note("Turn on a provider in Git and issues to publish.") }
       for (kind, label) in hosts {
         sheet.action(label) { [weak self, weak sheet, weak window] in
           sheet?.dismiss()

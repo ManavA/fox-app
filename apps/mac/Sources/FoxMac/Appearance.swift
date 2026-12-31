@@ -170,6 +170,7 @@ struct Preferences: Codable {
   var attentionPanelShortcut: AttentionShortcut?
   var wide: Bool?
   var chatWidth: ChatWidth?
+  var accentColor: AccentColor?
   var appearanceContrast: Int?
   var glassOpacity: Int?
   var sharedPanelWidth: Bool?
@@ -305,6 +306,7 @@ struct Preferences: Codable {
       || terminalCursorStyle != other.terminalCursorStyle || terminalCursorBlink != other.terminalCursorBlink
       || terminalLook != other.terminalLook || terminalOptionAsAlt != other.terminalOptionAsAlt
       || confirmTerminalPaste != other.confirmTerminalPaste
+      || accentColor != other.accentColor
       || chatWidth != other.chatWidth || interfaceFont != other.interfaceFont
       || diffColors != other.diffColors || showTabs != other.showTabs
       || confirmThreadUnpin != other.confirmThreadUnpin
@@ -404,6 +406,7 @@ extension NSColor {
   let fontSmoothing: Bool
   let htmlPreviewWidth: String
   let column: CGFloat
+  let compactList: Bool
   let size: CGFloat
   let interfaceFont, monospaceFont: String?
   let monospaceSize: CGFloat
@@ -411,7 +414,6 @@ extension NSColor {
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
-  let compactList: Bool
   let browserZoom: Double
   let browserAppearance: String?
   let browserSearchEngine: BrowserSearchEngine
@@ -425,7 +427,7 @@ extension NSColor {
 
   init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil, sidebarState: Bool? = nil) {
     htmlPreviewWidth = p.htmlPreviewWidth ?? "chat"
-    column = p.chatWidth?.column ?? (p.wide == false ? Measures.narrowColumn : Measures.column)
+    column = p.chatWidth?.column ?? (p.wide == true ? Measures.column : Measures.narrowColumn)
     size = CGFloat(p.fontSizeInterface ?? p.size)
     interfaceFont = p.fontFamilySans ?? p.interfaceFont
     monospaceFont = p.fontFamilyCode ?? p.terminalFont
@@ -515,11 +517,11 @@ extension NSColor {
     composerBottom = dark && !contrast
       ? composerBase.mixed(toward: canvas, amount: look == .oled ? 0.18 : 0.08)
         .withAlphaComponent(composerOpacity) : nil
-    settingsControlAccent = NSColor(rgb: colors.accent)
+    settingsControlAccent = NSColor(rgb: p.accentColor?.rgb ?? colors.accent)
     accent = settingsControlAccent.readable(on: backgrounds)
-    onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
-    messageAction = NSColor(rgb: colors.accent)
-    messageActionForeground = NSColor(rgb: colors.onAccent)
+    onAccent = (p.accentColor == nil ? NSColor(rgb: colors.onAccent) : NSColor(rgb: 0xffffff)).readable(on: [accent])
+    messageAction = settingsControlAccent
+    messageActionForeground = p.accentColor == nil ? NSColor(rgb: colors.onAccent) : NSColor(rgb: 0xffffff)
     messageActionHover = messageAction.mixed(toward: canvas, amount: 0.12)
       .readable(on: [messageActionForeground])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
@@ -827,7 +829,7 @@ class Choice: NSPopUpButton {
   var shownTitle: String?
   var settingsSwatches = [NSColor]()
   var titleWidth: CGFloat {
-    let title = (shownTitle ?? titleOfSelectedItem ?? "") as NSString
+    let title = (shownTitle ?? selectedItem?.attributedTitle?.string ?? titleOfSelectedItem ?? "") as NSString
     return ceil(title.size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14)]).width)
       + CGFloat(settingsSwatches.count) * 12 + 40
   }
@@ -851,18 +853,17 @@ class Choice: NSPopUpButton {
     else { choose?(item.title) }
   }
 
-  func useSettingsStyle(_ style: Style, general: Bool = false) {
+  func useSettingsStyle(_ style: Style) {
     guard chevron == nil else { return }
     isBordered = false
     alignment = .left
     font = style.settingsRowFont
     settingsTextColor = isEnabled ? style.text : style.muted
-    if general {
-      for item in itemArray {
-        item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
-          .font: style.settingsRowFont, .foregroundColor: isEnabled ? style.text : style.muted,
-        ])
-      }
+    shownTitle = shownTitle.map(NativeStrings.text)
+    for item in itemArray where item.attributedTitle == nil {
+      item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
+        .font: style.settingsRowFont, .foregroundColor: isEnabled ? style.text : style.muted,
+      ])
     }
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
     paint(style.settingsControlFill, style.corner(13), style.settingsContrastEdge)
@@ -876,10 +877,11 @@ class Choice: NSPopUpButton {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard let shownTitle, let font else { super.draw(dirtyRect); return }
+    let title = shownTitle ?? (chevron != nil && selectedItem?.image == nil ? selectedItem?.attributedTitle?.string : nil)
+    guard let title, let font else { super.draw(dirtyRect); return }
     let attrs: [NSAttributedString.Key: Any] = [.font: font,
       .foregroundColor: settingsTextColor ?? NSColor.labelColor]
-    let height = (shownTitle as NSString).size(withAttributes: attrs).height
+    let height = (title as NSString).size(withAttributes: attrs).height
     var x: CGFloat = 12
     for color in settingsSwatches {
       color.setFill()
@@ -888,7 +890,7 @@ class Choice: NSPopUpButton {
     }
     NSGraphicsContext.saveGraphicsState()
     NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 23), height: bounds.height)).addClip()
-    NSAttributedString(string: shownTitle, attributes: attrs).draw(
+    NSAttributedString(string: title, attributes: attrs).draw(
       with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 23), height: height),
       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     NSGraphicsContext.restoreGraphicsState()

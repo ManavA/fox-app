@@ -3,133 +3,133 @@ import FoxKit
 
 enum KeyboardShortcutDefaults {
   static let catalog = """
-    commandPalette.toggle|Command Palette: Toggle
-    editor.openFavorite|Editor: Open Favorite
-    filePicker.toggle|File Picker: Toggle
-    navigation.back|Navigation: Back
-    navigation.forward|Navigation: Forward
-    projectSearch.toggle|Project Search: Toggle
-    rightPanel.close|Right Panel: Close
-    rightPanel.new|Right Panel: New
-    rightPanel.toggle|Right Panel: Toggle
-    rightPanel.toggleMaximized|Right Panel: Toggle Maximized
-    sidebar.toggle|Sidebar: Toggle
-    chat.checkAndSearch|Check & search
-    chat.citeSelection|Chat: Cite Selection
-    chat.cycleDetail|Chat: Change Detail
-    chat.find|Chat: Find
-    chat.new|Chat: New
-    chat.newLocal|Chat: New Local
-    chat.newWithoutProject|Chat: New Without Project
-    pullRequest.copyNumber|Pull Request: Copy Number
-    thread.copyReference|Copy Link: Right Panel or Chat
-    thread.editQueuedMessage|Queue: Edit Last Queued Message
-    thread.jump.1|Chat: Jump: 1
-    thread.jump.2|Chat: Jump: 2
-    thread.jump.3|Chat: Jump: 3
-    thread.jump.4|Chat: Jump: 4
-    thread.jump.5|Chat: Jump: 5
-    thread.jump.6|Chat: Jump: 6
-    thread.jump.7|Chat: Jump: 7
-    thread.jump.8|Chat: Jump: 8
-    thread.jump.9|Chat: Jump: 9
-    thread.next|Chat: Next
-    thread.nextTurn|Chat: Next Turn
-    thread.pin|Chat: Pin
-    thread.popout|Chat: Pop Out into Window
-    thread.previous|Chat: Previous
-    thread.previousTurn|Chat: Previous Turn
-    thread.recent.next|Recent Chats: Next
-    thread.recent.previous|Recent Chats: Previous
-    thread.regenerateTitle|Chat: Regenerate Title
-    thread.saveAsSkill|Chat: Save as Skill
-    thread.settle|Chat: Settle
-    thread.steerQueuedMessage|Queue: Send First Queued Message
-    thread.stop|Chat: Stop
-    thread.toggleRead|Chat: Toggle Read/Unread
-    thread.undo|Chat: Undo
-    composer.branch|Composer: Branch
-    composer.cycleHost|Composer: Cycle Host
-    composer.decreaseEffort|Composer: Decrease Effort
-    composer.dictation|Composer: Start or Finish Dictation
-    composer.effort|Composer: Effort
-    composer.host|Composer: Host
-    composer.increaseEffort|Composer: Increase Effort
-    composer.mode|Composer: Mode
-    composer.previousWorktree|Composer: Previous Worktree
-    composer.sendAlternate|Composer: Opposite Queue or Steer Action
-    composer.sendAndNewThread|Composer: Send and Start New Chat
-    composer.sendAndNextThread|Composer: Send and Go to Next Chat
-    composer.sendBackground|Composer: Start in Background
-    composer.stash|Composer: Stash
-    composer.workspace|Composer: Workspace
-    modelPicker.jump.1|Model Picker: Jump: 1
-    modelPicker.jump.2|Model Picker: Jump: 2
-    modelPicker.jump.3|Model Picker: Jump: 3
-    modelPicker.jump.4|Model Picker: Jump: 4
-    modelPicker.jump.5|Model Picker: Jump: 5
-    modelPicker.jump.6|Model Picker: Jump: 6
-    modelPicker.jump.7|Model Picker: Jump: 7
-    modelPicker.jump.8|Model Picker: Jump: 8
-    modelPicker.jump.9|Model Picker: Jump: 9
-    modelPicker.nextProvider|Model Picker: Next Provider
-    modelPicker.previousProvider|Model Picker: Previous Provider
-    modelPicker.toggle|Model Picker: Toggle
-    terminal.balancePanes|Make panes equal
-    terminal.clear|Terminal: Clear screen and history
-    terminal.close|Terminal: Close
-    terminal.find|Terminal: Find
-    terminal.focusDown|Focus pane down
-    terminal.focusLeft|Focus pane left
-    terminal.focusRight|Focus pane right
-    terminal.focusUp|Focus pane up
-    terminal.movePaneToTab|Move pane to new tab
-    terminal.new|Terminal: New
-    terminal.next|Terminal: Next
-    terminal.nextCommand|Terminal: Next command
-    terminal.previous|Terminal: Previous
-    terminal.previousCommand|Terminal: Previous command
-    terminal.rename|Terminal: Rename
-    terminal.scrollToBottom|Terminal: Jump to latest
-    terminal.selectAll|Terminal: Select all
-    terminal.split|Terminal: Split right
-    terminal.splitVertical|Terminal: Split down
-    terminal.swapPane|Swap with next pane
-    terminal.toggle|Terminal: Toggle
-    terminal.writeMessage|Terminal: Write message
-    terminal.zoom|Terminal: Full-size pane on or off
-    diff.toggle|Diff: Toggle
-    preview.find|Preview: Find on Page
-    preview.focusUrl|Preview: Focus URL
-    preview.refresh|Preview: Refresh
-    preview.resetZoom|Preview: Reset Zoom
-    preview.toggle|Preview: Toggle
-    preview.zoomIn|Preview: Zoom In
-    preview.zoomOut|Preview: Zoom Out
-    appearance.cycle|Appearance: Cycle
-    theme.select|Theme: Select
-    themeEditor.toggle|Theme Editor: Toggle
-    agent.nextNeedsYou|Agent: Next That Needs You
-    agent.peekNextNeedsYou|Agent: Peek at Next That Needs You
-    threadPanel.toggle|Chat Panel: Toggle
-    usage.open|Usage: Toggle
-    usage.cost|Usage: Cost
-    usage.tokens|Usage: Tokens
-    usage.limits|Usage: Limits
-    usage.period.day|Usage: Period: Past 24h
-    usage.period.week|Usage: Period: 7 days
-    usage.period.month|Usage: Period: 30 days
-    usage.period.quarter|Usage: Period: 90 days
-    view.reopenClosed|Reopen Closed Tab
+    commandPalette.toggle|Search
+    editor.openFavorite|Open in editor
+    filePicker.toggle|Find a file
+    navigation.back|Back
+    navigation.forward|Forward
+    projectSearch.toggle|Search in project
+    rightPanel.close|Close panel
+    rightPanel.new|New panel
+    rightPanel.toggle|Show or hide panel
+    rightPanel.toggleMaximized|Make panel large or small
+    sidebar.toggle|Show or hide side list
+    chat.checkAndSearch|Check and search code
+    chat.citeSelection|Quote the selected text
+    chat.cycleDetail|Show more or less text in the chat
+    chat.find|Find in chat
+    chat.new|New chat
+    chat.newLocal|New chat in the project folder
+    chat.newWithoutProject|New chat without a project
+    pullRequest.copyNumber|Copy pull request number
+    thread.copyReference|Copy link to panel or chat
+    thread.editQueuedMessage|Edit the last waiting message
+    thread.jump.1|Go to chat 1
+    thread.jump.2|Go to chat 2
+    thread.jump.3|Go to chat 3
+    thread.jump.4|Go to chat 4
+    thread.jump.5|Go to chat 5
+    thread.jump.6|Go to chat 6
+    thread.jump.7|Go to chat 7
+    thread.jump.8|Go to chat 8
+    thread.jump.9|Go to chat 9
+    thread.next|Next chat
+    thread.nextTurn|Next message
+    thread.pin|Pin chat
+    thread.popout|Open chat in its own window
+    thread.previous|Previous chat
+    thread.previousTurn|Previous message
+    thread.recent.next|Next recent chat
+    thread.recent.previous|Previous recent chat
+    thread.regenerateTitle|Write a new chat title
+    thread.saveAsSkill|Save chat as a skill
+    thread.settle|Mark chat done
+    thread.steerQueuedMessage|Send the first waiting message now
+    thread.stop|Stop the agent
+    thread.toggleRead|Mark chat read or unread
+    thread.undo|Undo in chat
+    composer.branch|Choose branch
+    composer.cycleHost|Next computer for this message
+    composer.decreaseEffort|Think less
+    composer.dictation|Start or finish dictation
+    composer.effort|Choose thinking
+    composer.host|Choose computer
+    composer.increaseEffort|Think more
+    composer.mode|Choose mode
+    composer.previousWorktree|Use the previous folder copy
+    composer.sendAlternate|Send the other way
+    composer.sendAndNewThread|Send and start a new chat
+    composer.sendAndNextThread|Send and go to the next chat
+    composer.sendBackground|Send and stay in this chat
+    composer.stash|Put the draft aside
+    composer.workspace|Choose folder
+    modelPicker.jump.1|Choose model 1
+    modelPicker.jump.2|Choose model 2
+    modelPicker.jump.3|Choose model 3
+    modelPicker.jump.4|Choose model 4
+    modelPicker.jump.5|Choose model 5
+    modelPicker.jump.6|Choose model 6
+    modelPicker.jump.7|Choose model 7
+    modelPicker.jump.8|Choose model 8
+    modelPicker.jump.9|Choose model 9
+    modelPicker.nextProvider|Next provider in the model list
+    modelPicker.previousProvider|Previous provider in the model list
+    modelPicker.toggle|Choose model
+    terminal.balancePanes|Make terminals equal in size
+    terminal.clear|Clear terminal
+    terminal.close|Close terminal
+    terminal.find|Find in terminal
+    terminal.focusDown|Go to the terminal below
+    terminal.focusLeft|Go to the terminal on the left
+    terminal.focusRight|Go to the terminal on the right
+    terminal.focusUp|Go to the terminal above
+    terminal.movePaneToTab|Move terminal to a new tab
+    terminal.new|New terminal
+    terminal.next|Next terminal
+    terminal.nextCommand|Next command in terminal
+    terminal.previous|Previous terminal
+    terminal.previousCommand|Previous command in terminal
+    terminal.rename|Rename terminal
+    terminal.scrollToBottom|Go to the end of the terminal
+    terminal.selectAll|Select all in terminal
+    terminal.split|Split terminal to the right
+    terminal.splitVertical|Split terminal downwards
+    terminal.swapPane|Swap with the next terminal
+    terminal.toggle|Show or hide terminal
+    terminal.writeMessage|Write a message in the terminal
+    terminal.zoom|Make terminal large or small
+    diff.toggle|Show or hide changes
+    preview.find|Find on page
+    preview.focusUrl|Go to the address field
+    preview.refresh|Reload page
+    preview.resetZoom|Page at normal size
+    preview.toggle|Show or hide browser
+    preview.zoomIn|Make page larger
+    preview.zoomOut|Make page smaller
+    appearance.cycle|Switch between light and dark
+    theme.select|Choose theme
+    themeEditor.toggle|Show or hide theme editor
+    agent.nextNeedsYou|Next agent that needs you
+    agent.peekNextNeedsYou|Look at the next agent that needs you
+    threadPanel.toggle|Show or hide chat panel
+    usage.open|Show or hide usage
+    usage.cost|Usage by cost
+    usage.tokens|Usage by tokens
+    usage.limits|Usage limits
+    usage.period.day|Usage in the past 24 hours
+    usage.period.week|Usage in 7 days
+    usage.period.month|Usage in 30 days
+    usage.period.quarter|Usage in 90 days
+    view.reopenClosed|Open the closed tab again
     workspace.closeOtherTabs|Close other tabs
     workspace.closeTab|Close tab
     workspace.closeUnusedTabs|Close unused tabs
-    workspace.focusNext|Focus Next Workspace Area
-    workspace.focusPrevious|Focus Previous Workspace Area
-    workspace.markTabUnread|Mark as unread
+    workspace.focusNext|Go to the next part of the window
+    workspace.focusPrevious|Go to the previous part of the window
+    workspace.markTabUnread|Mark tab unread
     workspace.muteTab|Mute tab
     workspace.renameTab|Rename tab
-    workspace.split|Split workspace
+    workspace.split|Split window
     """.split(separator: "\n").map { line in
       let parts = line.split(separator: "|", maxSplits: 1)
       return (command: String(parts[0]), label: String(parts[1]))

@@ -15,14 +15,14 @@ final class Settings: Surface, NSSearchFieldDelegate {
     case browser = "Browser & devices"
     case secrets = "Secrets"
     case labs = "Labs"
-    case about = "About"
+    case about = "About Fox"
     case permissions = "Computer control"
     case learning = "Learning"
     case localModels = "Local models"
     case decisionEngine = "Decision engine"
     case computers = "Computers"
     case tools = "Tools"
-    case sourceControl = "Source control & issues"
+    case sourceControl = "Git and issues"
     case threads = "Agent defaults"
     case projects = "Projects"
     case maintenance = "Maintenance"
@@ -59,6 +59,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var keyboardWriting = false
   var keyboardNewDraft: KeyboardShortcutDraft?
   var keyboardDraft: KeyboardShortcutDraft?
+  var keyboardFill: Task<Void, Never>?
   var keyboardWhenPopover: NSPopover?
 
   var shortcutsScroll: NSScrollView?
@@ -69,6 +70,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
   lazy var appearanceGhosttyLook = workspace.live ? GhosttyLook.local() : nil
   var themeGallerySlot: Mode = .system
   var themeQuery = ""
+  var appearanceGalleryOpen = false
+  weak var appearanceStrip: FirstRunThemeStrip?
   var appearanceInterfaceAdvanced = false
   var appearanceTypographyAdvanced = false
   var appearanceTerminalAdvanced = false
@@ -179,14 +182,16 @@ final class Settings: Surface, NSSearchFieldDelegate {
       keyboardWhenPopover?.close()
     }
     page = item
+    if target == "Show skills in the / menu" { composerAdvancedExpanded = true }
     if item == .appearance {
-      if ["Animations", "Computer identification"].contains(target ?? "") {
+      if ["Themes", "Search themes"].contains(target ?? "") { appearanceGalleryOpen = true }
+      if ["Animations", "Mark each computer"].contains(target ?? "") {
         appearanceInterfaceAdvanced = true
       }
-      if ["Separate fonts", "Font smoothing", "Prompt font", "Code font", "Terminal font"].contains(target ?? "") {
+      if ["Separate fonts", "Font smoothing", "Message font", "Code font", "Terminal font"].contains(target ?? "") {
         appearanceTypographyAdvanced = true
       }
-      if ["Prompt font", "Code font", "Terminal font"].contains(target ?? ""), workspace.p.separateFonts != true {
+      if ["Message font", "Code font", "Terminal font"].contains(target ?? ""), workspace.p.separateFonts != true {
         change { $0.separateFonts = true }
       }
       if workspace.live { refreshAppearanceTerminalHosts() }
@@ -310,8 +315,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       name: NSApplication.didBecomeActiveNotification, object: nil)
     NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
       name: NSWindow.didBecomeKeyNotification, object: nil)
-    shortcutSearch.placeholderString = NativeStrings.text("Search keybindings")
-    shortcutSearch.setAccessibilityLabel(NativeStrings.text("Search keybindings"))
+    shortcutSearch.placeholderString = NativeStrings.text("Search shortcuts")
+    shortcutSearch.setAccessibilityLabel(NativeStrings.text("Search shortcuts"))
     shortcutSearch.delegate = self
     render()
   }
@@ -324,7 +329,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    window?.tintTitleBar(workspace.s.sidebar)
+    window?.tintTitleBar(workspace.s.settingsGround)
     window?.title = NativeStrings.text(page.rawValue)
     if window == nil { endAppearancePreview() }
   }
@@ -427,7 +432,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       action: @escaping () -> Void
     ) {
       let title = server ? title : NativeStrings.text(title)
-      let button = SettingsSidebarButton(title: "", target: nil, action: nil)
+      let button = SettingsSidebarButton()
+      button.title = ""
       button.isBordered = false
       button.target = button
       button.action = #selector(ActionButton.invoke)
@@ -593,8 +599,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     sourceControl.redraw = nil
     let s = workspace.s
     appearance = workspace.appearance
-    paint(s.sidebar)
-    window?.tintTitleBar(s.sidebar)
+    paint(s.settingsGround)
+    window?.tintTitleBar(s.settingsGround)
     renderSelection()
     let frame: [NSView] = [navigation, navigationFade, navigationTopFade, header, sidebarHead, search, searchHint,
       clearSearch, pane]
@@ -617,7 +623,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     title.lineBreakMode = .byTruncatingTail
     title.setAccessibilitySubrole(.init(rawValue: "AXHeading"))
     historyButtons.show(s, canGoBack: historyIndex > 0, canGoForward: historyIndex < history.count - 1)
-    pane.paint(s.canvas, s.corner(SettingsMeasures.paneCorner),
+    pane.paint(s.settingsPane, s.corner(SettingsMeasures.paneCorner),
       s.settingsContrastEdge ?? (s.terminal || s.canvas.contrast(with: s.sidebar) < 1.02 ? s.softLine : nil))
     addSubview(pane, positioned: .below, relativeTo: nil)
     search.placeholderString = NativeStrings.text("Search")

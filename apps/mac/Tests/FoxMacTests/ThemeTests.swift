@@ -286,6 +286,7 @@ struct NativeThemeTests {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
     settings.page = .appearance
+    settings.appearanceGalleryOpen = true
     settings.render()
     func controls(_ view: NSView) -> [NSView] {
       [view] + view.subviews.flatMap(controls)
@@ -295,18 +296,21 @@ struct NativeThemeTests {
         $0.accessibilityLabel() == name
       })
     }
+    func mode(_ name: String) throws -> AppearanceCard {
+      try #require(controls(settings).compactMap { $0 as? AppearanceCard }.first { $0.accessibilityLabel() == name })
+    }
     #expect(try card(Look.fox.label).state == .on)
     let paper = try card(Look.paper.label)
     #expect(paper.isEnabled)
     paper.performClick(nil)
     #expect(workspace.p.look == .paper)
     #expect(try card(Look.paper.label).state == .on)
-    #expect(try card("System").state == .on)
-    #expect(try card("Dark").isEnabled)
-    try card("Dark").performClick(nil)
+    #expect(try mode("System").accessibilityValue() as? Int == 1)
+    #expect(try mode("Dark").isEnabled)
+    try mode("Dark").performClick(nil)
     #expect(workspace.p.mode == .dark)
     #expect(!workspace.s.dark)
-    #expect(try card("Dark").state == .on)
+    #expect(try mode("Dark").accessibilityValue() as? Int == 1)
   }
 
 }

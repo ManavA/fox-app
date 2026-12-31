@@ -412,7 +412,7 @@ extension Settings {
           }
           rows.block(ProjectListEntry(s, member: member, title: title, image: group.lazy.compactMap { state.images[$0.key] }.first,
             detail: Self.projectListDescription(group, includeMachines: nameCounts[title, default: 0] > 1), open: open,
-            remove: projectCanEdit(group) ? projectButton("Remove " + title, icon: "trash", destructive: true) {
+            remove: projectCanEdit(group) ? projectButton(NativeStrings.format("Remove %@", title), icon: "trash", destructive: true) {
               [weak self] in
               guard let self else { return }
               confirmProjectRemoval(group, all: groups.first { $0.first.map(grouping) == key } ?? group)
@@ -449,6 +449,7 @@ extension Settings {
     destructive: Bool = false, _ action: @escaping () -> Void
   ) -> ActionButton {
     let s = workspace.s
+    let title = NativeStrings.text(title)
     let button = s.button(title, icon, action)
     if let icon {
       button.image = icon == "folder.badge.plus" ? ProjectLucideArtwork.image("folder-plus", size: 14)
@@ -464,7 +465,7 @@ extension Settings {
     ])
     button.isEnabled = enabled
     button.alphaValue = enabled ? 1 : 0.55
-    button.paint(s.panel, s.corner(8), (destructive ? s.red : s.muted).withAlphaComponent(0.7))
+    button.paint(s.settingsControlFill, s.corner(13), s.settingsContrastEdge)
     return button
   }
 

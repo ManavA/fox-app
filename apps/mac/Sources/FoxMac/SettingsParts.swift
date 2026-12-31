@@ -20,11 +20,14 @@ enum SettingsMeasures {
   static let titleGap: CGFloat = 9
   static let groupGap: CGFloat = 28
   static let picture: CGFloat = 64
-  static let themePicture: CGFloat = 58
+  static let themePicture: CGFloat = 70
   static let ground = [0x3f66b4, 0x2a4684, 0x182a57]
 }
 
 extension Style {
+  /// The side list and the page stand on the same two paints as in the main window.
+  var settingsGround: NSColor { sidebar }
+  var settingsPane: NSColor { canvas }
   var settingsRowFont: NSFont { font(-2) }
   var settingsControlFill: NSColor { text.withAlphaComponent(dark ? 0.09 : 0.07) }
   var settingsContrastEdge: NSColor? { sidebarSelectionEdge }
@@ -244,6 +247,54 @@ extension Surface {
         layer.add(fade, forKey: "light")
       }
       layer.backgroundColor = NSColor.clear.cgColor
+    }
+  }
+}
+
+extension Style {
+  func resetButton(_ setting: String, _ action: @escaping () -> Void) -> ActionButton {
+    let words = NativeStrings.text("Reset to default")
+    let button = button("", "arrow.counterclockwise", action)
+    button.setAccessibilityLabel(NativeStrings.text(setting) + ": " + words)
+    button.toolTip = words
+    return button
+  }
+}
+
+enum ComputerKind {
+  case laptop, desktop, server, pc, phone, browser
+
+  init(system: String?, name: String = "", browser: String? = nil) {
+    let system = (system ?? "").lowercased(), name = name.lowercased()
+    self = if ["ios", "ipados", "android"].contains(system) || name.contains("phone") { .phone }
+      else if browser != nil { .browser }
+      else if name.contains("book") || name.contains("laptop") { .laptop }
+      else if system == "linux" { .server }
+      else if system.hasPrefix("win") { .pc }
+      else { .desktop }
+  }
+
+  private var symbol: String {
+    switch self {
+    case .laptop: "laptopcomputer"
+    case .desktop: "desktopcomputer"
+    case .server: "server.rack"
+    case .pc: "pc"
+    case .phone: "iphone"
+    case .browser: "macwindow"
+    }
+  }
+
+  @MainActor func image(_ style: Style) -> NSImage? {
+    guard let symbol = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 14, weight: .regular).applying(.init(paletteColors: [style.text]))) else { return nil }
+    let fill = style.settingsControlFill, corner = style.corner(8)
+    return NSImage(size: NSSize(width: 28, height: 28), flipped: false) { frame in
+      fill.setFill()
+      NSBezierPath(roundedRect: frame, xRadius: corner, yRadius: corner).fill()
+      let size = symbol.size
+      symbol.draw(in: NSRect(x: (28 - size.width) / 2, y: (28 - size.height) / 2, width: size.width, height: size.height))
+      return true
     }
   }
 }

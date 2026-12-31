@@ -93,7 +93,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
         reference.stringValue = ""
         changed()
       }
-      picker.useSettingsStyle(style, general: true)
+      picker.useSettingsStyle(style)
       picker.isEnabled = writable
       self.picker = picker
       addSubview(picker)

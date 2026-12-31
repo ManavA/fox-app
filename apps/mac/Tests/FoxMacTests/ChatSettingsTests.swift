@@ -14,22 +14,22 @@ struct ChatSettingsTests {
     settings.layoutSubtreeIfNeeded()
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     let titles = [
-      "Rich text composer", "Send shortcut", "Resize image attachments", "Advanced",
-      "Follow-up behavior", "Open subagents and side chats in", "Open file links in",
-      "Tabs", "Pin a pane", "Open chats at your last message", "Chat detail", "Tool calls in chat",
-      "Diff layout", "Hide whitespace changes", "Default diff file state", "Diff colors",
-      "Open subagents, pull requests, and changes panels proactively",
-      "Open pull requests and issues in Fox", "Screen reader announcements", "Screen reader window title",
+      "Show formatting while you type", "Send with", "Make large pictures smaller", "Message field Advanced",
+      "Messages while an agent works", "Open subagents and side chats in", "Open file links in",
+      "Tabs", "Always show a pane", "Open chats at your last message", "How much text to show", "Agent steps in chats",
+      "Show changes", "Ignore spaces in changes", "Files in changes start", "Colors for changes",
+      "Open side panels by themselves",
+      "Open pull requests and issues in Fox", "Screen reader announcements", "Chat state in the window title",
     ]
     let offsets = try titles.map { title in try #require(rows.scrollOffset(for: title), Comment(rawValue: title)) }
     #expect(offsets == offsets.sorted())
-    #expect(rows.scrollOffset(for: "Show skills in slash menu") == nil)
-    settings.select(.chat, target: "Show skills in slash menu")
+    #expect(rows.scrollOffset(for: "Show skills in the / menu") == nil)
+    settings.select(.chat, target: "Show skills in the / menu")
     let expanded = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-    #expect(expanded.scrollOffset(for: "Show skills in slash menu") != nil)
+    #expect(expanded.scrollOffset(for: "Show skills in the / menu") != nil)
     settings.change { $0.showTabs = false }
     let classic = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-    #expect(classic.scrollOffset(for: "Pin a pane") == nil)
+    #expect(classic.scrollOffset(for: "Always show a pane") == nil)
   }
 }
 
@@ -57,7 +57,7 @@ extension ChatSettingsTests {
   @Test func chatControlsSaveEveryValueAndResetDeviceDefaultsWhileDisconnected() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
-    settings.select(.chat, target: "Show skills in slash menu")
+    settings.select(.chat, target: "Show skills in the / menu")
 
     func find<T: NSView>(_ type: T.Type, label: String, in view: NSView) -> T? {
       if let control = view as? T, control.accessibilityLabel() == label { return control }
@@ -75,32 +75,32 @@ extension ChatSettingsTests {
       control.change()
     }
 
-    try set("Rich text composer", false)
-    try choose("Send shortcut", "⌘ + Enter for multiline prompts")
+    try set("Show formatting while you type", false)
+    try choose("Send with", "⌘ + Enter for multiline prompts")
     #expect(workspace.p.effectiveSendShortcut == .multiline)
     #expect(FollowUpBehavior.help(for: workspace.p.effectiveSendShortcut).contains("for multiline prompts"))
-    try choose("Send shortcut", "⌘ + Enter always")
-    try set("Resize image attachments", false)
-    try set("Show skills in slash menu", false)
-    try choose("Follow-up behavior", "Queue")
+    try choose("Send with", "⌘ + Enter always")
+    try set("Make large pictures smaller", false)
+    try set("Show skills in the / menu", false)
+    try choose("Messages while an agent works", "Queue")
     try choose("Open subagents and side chats in", "Main view")
     try choose("Open file links in", "Side panel")
     for pane in PinnedChatPane.allCases {
-      try choose("Pin a pane", pane.title)
+      try choose("Always show a pane", pane.title)
       #expect(workspace.p.pinnedWorkspacePane == pane)
     }
     try set("Tabs", false)
     try set("Open chats at your last message", true)
-    try choose("Chat detail", "Full output")
-    try choose("Tool calls in chat", "Zen")
-    try choose("Diff layout", DiffLayoutPreference.split.title)
-    try set("Hide whitespace changes by default", false)
-    try choose("Default diff file state", "Expanded")
-    try choose("Diff colors", "Blue & orange")
-    try set("Open subagents, pull requests, and changes panels proactively", true)
+    try choose("How much text to show", "Every step")
+    try choose("Agent steps in chats", "Zen")
+    try choose("Show changes", DiffLayoutPreference.split.title)
+    try set("Ignore spaces in changes", false)
+    try choose("Files in changes start", "Expanded")
+    try choose("Colors for changes", "Blue & orange")
+    try set("Open side panels by themselves", true)
     try set("Open pull requests and issues in Fox", false)
     try choose("Screen reader announcements", "Everything")
-    try set("Screen reader window title", true)
+    try set("Chat state in the window title", true)
 
     let data = try JSONEncoder().encode(workspace.p)
     let saved = try JSONDecoder().decode(Preferences.self, from: data)
@@ -113,7 +113,7 @@ extension ChatSettingsTests {
     #expect(saved.fileLinkOpenTarget == .panel)
     #expect(saved.showTabs == false && saved.pinnedWorkspacePane == .plan)
     #expect(saved.openChatAtLastMessage == true)
-    #expect(saved.chatDetail == .everything)
+    #expect(saved.chatDetail == .normal)
     #expect(saved.toolCallVisibility == .zen)
     #expect(saved.diffLayout == .split && saved.diffIgnoreWhitespace == false)
     #expect(saved.diffFilesCollapsed == false && saved.diffColors == .blueOrange)
@@ -121,14 +121,14 @@ extension ChatSettingsTests {
     #expect(saved.screenReaderAnnouncements == .everything && saved.screenReaderWindowTitle == true)
 
     let resetLabels = [
-      "rich text composer", "send shortcut", "image attachment resizing", "skills in slash menu",
-      "follow-up behavior", "where subagents and side chats open", "where file links open",
-      "open chats at your last message", "chat detail", "tool calls in chat", "diff layout",
-      "diff whitespace changes", "default diff file state", "diff colors", "proactive panels",
-      "open pull requests and issues in Fox", "screen reader announcements", "screen reader window title",
+      "Show formatting while you type", "Send with", "Make large pictures smaller", "Show skills in the / menu",
+      "Messages while an agent works", "Open subagents and side chats in", "Open file links in",
+      "Open chats at your last message", "How much text to show", "Agent steps in chats", "Show changes",
+      "Ignore spaces in changes", "Files in changes start", "Colors for changes", "Open side panels by themselves",
+      "Open pull requests and issues in Fox", "Screen reader announcements", "Chat state in the window title",
     ]
     for name in resetLabels {
-      let label = "Reset " + name + " to default"
+      let label = name + ": Reset to default"
       let button = try #require(find(ActionButton.self, label: label, in: settings))
       button.run?()
       #expect(find(ActionButton.self, label: label, in: settings) == nil)
@@ -382,7 +382,7 @@ extension ChatSettingsTests {
       [view] + view.subviews.flatMap(descendants)
     }
     let views = descendants(settings)
-    let send = try #require(views.compactMap { $0 as? ChatSettingsChoice }.first { $0.accessibilityLabel() == "Send shortcut" })
+    let send = try #require(views.compactMap { $0 as? ChatSettingsChoice }.first { $0.accessibilityLabel() == "Send with" })
     #expect(send.frame.width >= 240)
     let menu = send.choices()
     #expect(menu.visibleTitles == SendShortcut.allCases.map(\.title))
@@ -390,10 +390,10 @@ extension ChatSettingsTests {
     enter.run?()
     #expect(settings.workspace.p.effectiveSendShortcut == .enter)
     settings.layoutSubtreeIfNeeded()
-    let name = "Open subagents, pull requests, and changes panels proactively"
-    let title = try #require(views.compactMap { $0 as? NSTextField }.first { $0.stringValue == name })
-    #expect(title.frame.height >= 30)
-    let advanced = try #require(descendants(settings).compactMap { $0 as? SidebarAction }.first { $0.accessibilityLabel() == "Advanced" })
+    let name = "Open side panels by themselves"
+    let title = try #require(descendants(settings).compactMap { $0 as? NSTextField }.first { $0.stringValue == name })
+    #expect(title.frame.width >= title.intrinsicContentSize.width || title.frame.height >= 30)
+    let advanced = try #require(descendants(settings).compactMap { $0 as? SettingsFold }.first)
     #expect(advanced.frame.width >= 300)
     advanced.run?()
     #expect(settings.composerAdvancedExpanded)
@@ -678,10 +678,10 @@ extension ChatSettingsTests {
     func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     let views = descendants(settings)
     let text = views.compactMap { ($0 as? NSTextField)?.stringValue }
-    #expect(text.contains(NativeStrings.text("Rich text composer", language: "fr")))
+    #expect(text.contains(NativeStrings.text("Show formatting while you type", language: "fr")))
     #expect(text.contains("Affiche le Markdown mis en forme pendant la saisie."))
     let picker = try #require(views.compactMap { $0 as? ChatSettingsChoice }.first {
-      $0.accessibilityLabel() == NativeStrings.text("Diff layout", language: "fr")
+      $0.accessibilityLabel() == NativeStrings.text("Show changes", language: "fr")
     })
     #expect(picker.shownTitle == NativeStrings.text("Split", language: "fr"))
     #expect(picker.shownTitle != "Split")
@@ -760,14 +760,13 @@ extension ChatSettingsTests {
     }
     let original = try rows()
     let send = try #require(descendants(original).compactMap { $0 as? ChatSettingsChoice }
-      .first { $0.accessibilityLabel() == "Send shortcut" })
+      .first { $0.accessibilityLabel() == "Send with" })
     let width = (SendShortcut.multiline.title as NSString).size(withAttributes: [.font: try #require(send.font)]).width
     #expect(send.frame.width >= width + 32)
     original.contentView.scroll(to: NSPoint(x: 0, y: 163))
     original.reflectScrolledClipView(original.contentView)
     for expanded in [true, false] {
-      let advanced = try #require(descendants(try rows()).compactMap { $0 as? SidebarAction }
-        .first { $0.accessibilityLabel() == "Advanced" })
+      let advanced = try #require(descendants(try rows()).compactMap { $0 as? SettingsFold }.first)
       advanced.performClick(nil)
       settings.layoutSubtreeIfNeeded()
       #expect(settings.composerAdvancedExpanded == expanded)

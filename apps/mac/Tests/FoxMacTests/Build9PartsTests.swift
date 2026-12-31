@@ -301,10 +301,10 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
 }
 
 @Test @MainActor func bothSidesOfAPairSayWhatTheyMayDo() {
-  #expect(Settings.pairAccessText("Here, Laptop", "workers") == "Here, Laptop can share memory and start workers.")
-  #expect(Settings.pairAccessText("On Laptop, this computer", "memory")
+  #expect(Settings.pairAccessText("workers", here: "Laptop") == "Here, Laptop can share memory and start workers.")
+  #expect(Settings.pairAccessText("memory", there: "Laptop")
     == "On Laptop, this computer can share memory, but cannot start workers.")
-  #expect(Settings.pairAccessText("Here, Laptop", nil) == nil)
+  #expect(Settings.pairAccessText(nil, here: "Laptop") == nil)
 }
 
 @Test @MainActor func searchShowsNewChatInAProjectOnce() throws {
@@ -332,7 +332,7 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
     let fixture = try SettingsPagesFixture(preferences, changes: changes)
     await fixture.open(.appearance)
     #expect(fixture.texts.contains("Loading…"))
-    let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Highlight terminal input" })
+    let title = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Color what you type" })
     let status = try #require(title.superview?.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Loading…" })
     #expect(status.frame.minY >= title.frame.maxY + 2)
     let blink = try #require(fixture.views(NSTextField.self).first { $0.stringValue == "Blink" })
@@ -349,7 +349,7 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
     return fixture
   }
   let answered = try await open([:])
-  let control = try #require(answered.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Highlight terminal input" })
+  let control = try #require(answered.views(SettingsSwitch.self).first { $0.accessibilityLabel() == "Color what you type" })
   #expect(control.isEnabled)
   let refused = try await open(["terminalFailure": .string("The computer did not answer.")], .terminal)
   #expect(refused.texts.filter { $0 == "The computer did not answer." }.count == 3)

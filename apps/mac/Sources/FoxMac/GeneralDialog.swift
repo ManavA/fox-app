@@ -154,7 +154,7 @@ final class GeneralDialog {
     stack.addArrangedSubview(control)
     control.widthAnchor.constraint(equalToConstant: controlWidth ?? contentWidth).isActive = true
     control.heightAnchor.constraint(equalToConstant: height).isActive = true
-    (control as? Choice)?.useSettingsStyle(style, general: true)
+    (control as? Choice)?.useSettingsStyle(style)
     (control as? SettingsSwitch)?.useTheme(style)
   }
 

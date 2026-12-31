@@ -17,9 +17,9 @@ import AppKit
     setButtonType(.momentaryChange)
     setAccessibilityRole(.radioButton)
     state = selected ? .on : .off
-    setAccessibilityLabel(label)
+    setAccessibilityLabel(NativeStrings.text(label))
     setAccessibilityValue(selected ? 1 : 0)
-    toolTip = label
+    toolTip = NativeStrings.text(label)
     target = self
     self.action = #selector(invoke)
     run = action
@@ -293,7 +293,7 @@ import AppKit
   }
 }
 
-/// Look and colour scheme side by side, or one above the other when the page is narrow.
+/// Light or dark and the style, side by side, or one above the other when the page is narrow.
 @MainActor final class AppearanceFront: Surface, Fitted {
   private let titles: [NSTextField]
   private let looks: SettingsLookCards
@@ -302,12 +302,12 @@ import AppKit
   private static let sideBySide: CGFloat = 600
 
   init(_ style: Style, looks: SettingsLookCards, modes: AppearanceModeCards) {
-    titles = ["Style", "Light or dark"].map { style.label(NativeStrings.text($0), -3, style.muted, .semibold) }
+    titles = ["Light or dark", "Style"].map { style.label(NativeStrings.text($0), -3, style.muted, .semibold) }
     self.looks = looks
     self.modes = modes
     super.init(frame: .zero)
     rule.paint(style.settingsContrastEdge ?? style.softLine)
-    subviews = titles + [looks, modes, rule]
+    subviews = titles + [modes, looks, rule]
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -326,9 +326,9 @@ import AppKit
     let tall = modes.intrinsicContentSize.height
     let x = stacked ? 0 : width + gap, y = stacked ? caption + tall + 18 : 0
     put(titles[0], 0, 0, width - 6, caption - 5)
-    put(looks, -AppearanceCard.edge, caption, width + AppearanceCard.edge * 2, tall)
+    put(modes, -AppearanceCard.edge, caption, width + AppearanceCard.edge * 2, tall)
     put(titles[1], x, y, width - 6, caption - 5)
-    put(modes, x - AppearanceCard.edge, y + caption, width + AppearanceCard.edge * 2, tall)
+    put(looks, x - AppearanceCard.edge, y + caption, width + AppearanceCard.edge * 2, tall)
     rule.isHidden = stacked
     put(rule, floor(bounds.width / 2), 0, 1, bounds.height)
   }
@@ -349,31 +349,9 @@ import AppKit
   private static let picture = SettingsMeasures.themePicture
 
   private static func draw(_ rect: NSRect, colors: Style, style: Style) {
-    let shape = NSBezierPath(roundedRect: rect, xRadius: style.corner(10), yRadius: style.corner(10))
     NSGraphicsContext.saveGraphicsState()
-    shape.addClip()
-    colors.canvas.setFill()
-    rect.fill()
-    let side = floor(rect.width * 0.24)
-    colors.sidebar.setFill()
-    NSRect(x: rect.minX, y: rect.minY, width: side, height: rect.height).fill()
-    for row in 0..<4 {
-      AppearanceWindowPicture.bar(rect.minX + 7, rect.minY + 10 + CGFloat(row) * 10, side - 14, 4,
-        row == 1 ? colors.accent : colors.sidebarText.withAlphaComponent(0.28), style: colors)
-    }
-    let x = rect.minX + side + 10
-    let letters = NSMutableAttributedString(string: "Aa", attributes: [
-      .font: NSFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: colors.text,
-    ])
-    letters.addAttribute(.foregroundColor, value: colors.accent, range: NSRange(location: 1, length: 1))
-    letters.draw(at: NSPoint(x: x, y: rect.minY + 8))
-    AppearanceWindowPicture.bar(rect.maxX - 38, rect.minY + 13, 28, 10,
-      colors.message.mixed(toward: colors.text, amount: 0.06), style: colors)
-    let palette = colors.terminalTheme.ansi ?? []
-    for (index, entry) in [1, 3, 2, 4, 5, 6].enumerated() where palette.indices.contains(entry) {
-      NSColor(rgb: Int(palette[entry])).setFill()
-      NSBezierPath(ovalIn: NSRect(x: x + CGFloat(index) * 11, y: rect.maxY - 18, width: 7, height: 7)).fill()
-    }
+    NSBezierPath(roundedRect: rect, xRadius: style.corner(10), yRadius: style.corner(10)).addClip()
+    FirstRunLookArt.theme(colors, rect)
     NSGraphicsContext.restoreGraphicsState()
     let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: style.corner(9.5), yRadius: style.corner(9.5))
     style.text.withAlphaComponent(0.14).setStroke()
@@ -437,7 +415,7 @@ import AppKit
     let groups = Dictionary(grouping: matches, by: \.group)
     for id in ["fox", "t3-code", "classics", "vivid", "terminal", "accessible"] {
       guard let looks = groups[id] else { continue }
-      let title = style.label(names[id] ?? id, -3, style.muted, .semibold)
+      let title = style.label(NativeStrings.text(names[id] ?? id), -3, style.muted, .semibold)
       let heading = NSStackView(views: [title])
       heading.edgeInsets.left = AppearanceCard.edge - 2
       if let previous = content.arrangedSubviews.last {
@@ -463,7 +441,8 @@ import AppKit
         row.widthAnchor.constraint(equalTo: content.widthAnchor, constant: 0).isActive = true
       }
       if id == "terminal" && terminalNote && query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-        let note = "Your terminal: no Ghostty look was found on this computer. You can import an iTerm2 color file instead."
+        let note = NativeStrings.text(
+          "Your terminal: no Ghostty look was found on this computer. You can import an iTerm2 color file instead.")
         content.addArrangedSubview(style.label(note, -3, style.muted))
       }
     }
