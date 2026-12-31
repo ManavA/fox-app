@@ -10,9 +10,9 @@ final class ChatMenuItem: NSMenuItem {
 }
 
 extension NSMenu {
-  func chatAction(_ title: String, enabled: Bool = true, run: @escaping () -> Void) {
+  @MainActor func chatAction(_ title: String, enabled: Bool = true, run: @escaping () -> Void) {
     let item = ChatMenuItem(
-      title: title, action: #selector(ChatMenuItem.invokeChatAction), keyEquivalent: "")
+      title: NativeStrings.text(title), action: #selector(ChatMenuItem.invokeChatAction), keyEquivalent: "")
     autoenablesItems = false
     item.target = item
     item.run = run
@@ -110,12 +110,9 @@ extension NSMenu {
     func confirmChat(_ title: String, _ detail: String, action: String, _ run: @escaping () -> Void)
     {
       guard let window else { return }
-      let alert = NSAlert()
-      alert.messageText = title
-      alert.informativeText = detail
-      alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: action)
-      alert.beginSheetModal(for: window) { if $0 == .alertSecondButtonReturn { run() } }
+      GeneralDialog.ask(s, title: title, message: detail, buttons: [("Cancel", .cancel), (action, .danger)]) {
+        if $0 == 1 { run() }
+      }.present(on: window)
     }
 
     func implement(_ plan: ChatMessage) { implementComposerPlan(plan) }

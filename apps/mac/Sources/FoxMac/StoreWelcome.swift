@@ -12,6 +12,7 @@
     enum Page { case welcome, connect }
 
     private let s: Style
+    var style: Style { s }
     private let fox, tile: SoftPicture
     private let card: Surface
     private let dots = Surface()
@@ -51,7 +52,7 @@
       sample = SoftButton(text("Try a sample project"), .plain, style: s) {}
       again = SoftButton(text("Try again"), style: s, height: 24) {}
       cancel = SoftButton(text("Cancel"), style: s) {}
-      policy = SoftButton(text("Privacy Policy"), .plain, style: s, height: 24) { StoreWelcome.privacy() }
+      policy = SoftButton(text("Privacy Policy"), .plain, style: s, height: 24) { StoreWelcome.privacy(s) }
       back = SoftBackButton(s, label: text("Back")) {}
       super.init(frame: .zero)
       appearance = s.appearance
@@ -103,24 +104,26 @@
       window?.makeFirstResponder(page == .welcome ? start : address.isHidden ? secret : address)
     }
 
-    static func privacy() {
+    static func privacy(_ style: Style) {
       guard let window = NSApp.keyWindow,
         let url = Bundle.main.url(forResource: "privacy-page", withExtension: "txt"),
         let policy = try? String(contentsOf: url, encoding: .utf8)
       else { return }
-      let alert = NSAlert()
-      alert.messageText = "Privacy Policy"
+      let dialog = GeneralDialog(style)
+      dialog.note("Privacy Policy", heading: true)
       let scroll = NSTextView.scrollableTextView()
-      scroll.frame = NSRect(x: 0, y: 0, width: 420, height: 320)
+      scroll.drawsBackground = false
       if let text = scroll.documentView as? NSTextView {
         text.isEditable = false
-        text.font = .systemFont(ofSize: 14)
-        text.textContainerInset = NSSize(width: 8, height: 8)
+        text.drawsBackground = false
+        text.font = style.soft(14)
+        text.textColor = style.text
+        text.textContainerInset = NSSize(width: 0, height: 8)
         text.string = policy
       }
-      alert.accessoryView = scroll
-      alert.addButton(withTitle: "Done")
-      alert.beginSheetModal(for: window)
+      dialog.add(scroll, height: 320)
+      dialog.button("Done", primary: true, footer: true) { [weak dialog] in dialog?.close() }
+      dialog.present(on: window)
     }
 
     func reset(_ list: [Destination]) {

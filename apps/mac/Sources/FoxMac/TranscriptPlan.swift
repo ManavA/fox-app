@@ -81,26 +81,13 @@ extension MessageRow {
 
   private func showPlanPath(_ markdown: String) {
     guard let window, let savePlan else { return }
-    let alert = NSAlert()
-    alert.messageText = "Save plan to workspace"
-    alert.informativeText =
-      "Enter a relative path in this chat’s workspace. Saving replaces a file at that path."
-    let path = LiteralTextField(string: "plan.md")
-    path.setAccessibilityLabel("Workspace path")
-    path.frame.size = NSSize(width: 350, height: 26)
-    alert.accessoryView = path
-    alert.window.initialFirstResponder = path
-    alert.addButton(withTitle: "Save")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertFirstButtonReturn else { return }
-      guard let value = TranscriptPlan.path(path.stringValue) else {
-        let problem = NSAlert()
-        problem.messageText = "Enter a workspace-relative file path"
-        problem.beginSheetModal(for: window) { _ in self?.showPlanPath(markdown) }
-        return
-      }
+    let form = SettingsForm(window.dialogStyle, title: "Save plan to workspace")
+    form.note("Enter a relative path in this chat’s workspace. Saving replaces a file at that path.")
+    let path = form.field("Workspace path", value: "plan.md")
+    form.present(on: window) {
+      guard let value = TranscriptPlan.path(path.stringValue) else { return "Enter a workspace-relative file path" }
       savePlan(value, markdown)
+      return nil
     }
   }
 }

@@ -345,7 +345,7 @@ import Testing
   #expect(workspace.tabs.unreadTabs.isEmpty)
 }
 
-@Test func windowFrameWaitingRowsDescribeThePendingRequest() throws {
+@Test @MainActor func windowFrameWaitingRowsDescribeThePendingRequest() throws {
   let decoder = JSONDecoder()
   for (kind, summary, detail, reason) in [
     ("user_input", "Which units?", "Asks: Which units?", "Trail map has a question"),

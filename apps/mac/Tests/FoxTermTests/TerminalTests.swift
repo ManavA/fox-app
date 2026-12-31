@@ -454,19 +454,6 @@ private actor MessageTerminalFixture: TerminalMessageSession {
   #expect(!FileManager.default.fileExists(atPath: try #require(uploaded).path))
 }
 
-@Test @MainActor func multilinePastePreviewCanScrollToTheLastLine() throws {
-  let text = (1...34).map { "line \($0): trail-map" }.joined(separator: "\n")
-  let preview = TerminalView.pastePreviewView(text)
-  let content = try #require(preview.documentView as? NSTextView)
-  let container = try #require(content.textContainer)
-  content.layoutManager?.ensureLayout(for: container)
-  let end = NSRange(location: text.utf16.count - 1, length: 1)
-  content.scrollRangeToVisible(end)
-  #expect(content.string == text)
-  #expect(preview.hasVerticalScroller && !content.isEditable)
-  #expect(preview.contentView.bounds.minY > 0)
-}
-
 @Test(.timeLimit(.minutes(1))) @MainActor func sameHostDropInsertsOriginalFileAndFolderPaths() async throws {
   let session = MessageTerminalFixture()
   let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 420, height: 240))

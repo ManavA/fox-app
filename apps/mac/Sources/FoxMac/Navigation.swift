@@ -48,20 +48,20 @@ extension Chat {
     }
   }
 
-  var sidebarRequestDetail: String? {
+  @MainActor var sidebarRequestDetail: String? {
     let summary = pendingSummary?.trimmingCharacters(in: .whitespacesAndNewlines)
     let text = summary.flatMap { $0.isEmpty ? nil : $0 }
     switch pendingRequestKind {
-    case "user_input": return text.map { "Asks: \($0)" } ?? "Asks a question"
+    case "user_input": return text.map { said("Asks: %1$@", $0) } ?? NativeStrings.text("Asks a question")
     case "command":
-      guard let text else { return "Wants to run a command" }
+      guard let text else { return NativeStrings.text("Wants to run a command") }
       let command = ChatMessage.shellCommand(text)
-      return command.readsAsTitle ? command : "Wants to run \(command)"
-    case "file-change": return text.map { "Needs approval: \($0)" } ?? "Wants to change files"
-    case "file-read": return text.map { "Needs approval: \($0)" } ?? "Wants to read a file"
+      return command.readsAsTitle ? command : said("Wants to run %1$@", command)
+    case "file-change": return text.map { said("Needs approval: %1$@", $0) } ?? NativeStrings.text("Wants to change files")
+    case "file-read": return text.map { said("Needs approval: %1$@", $0) } ?? NativeStrings.text("Wants to read a file")
     case "auth_refresh": return nil
     case nil: return nil
-    default: return text.map { "Needs approval: \($0)" } ?? "Needs approval"
+    default: return text.map { said("Needs approval: %1$@", $0) } ?? NativeStrings.text("Needs approval")
     }
   }
 }
@@ -183,7 +183,7 @@ final class SidebarAction: ActionButton {
   static let iconX = Measures.rowInset
   static let labelX = iconX + Measures.standardSymbol + 2
   static let projectLabelX: CGFloat = 36
-  let icon = NSImageView()
+  let icon = MarkView()
   let label: NSTextField
   var trailingInset: CGFloat = 26
   var leadingIconX = SidebarAction.iconX
@@ -768,13 +768,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     if !pin, !confirmed, s.confirmThreadUnpin {
       if sharedPin == nil, confirmSettingsUnpin(chat) { return }
       if sharedPin != nil, let window {
-        let alert = NSAlert()
-        alert.messageText = "Unpin “" + chat.title + "”?"
-        alert.addButton(withTitle: "Unpin")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] result in
-          if result == .alertFirstButtonReturn { self?.togglePin(chat, confirmed: true) }
-        }
+        GeneralDialog.ask(s, title: NativeStrings.format("Unpin “%@”?", chat.title), symbol: "pin.slash",
+          buttons: [("Cancel", .cancel), ("Unpin", .primary)]) { [weak self] pressed in
+          if pressed == 1 { self?.togglePin(chat, confirmed: true) }
+        }.present(on: window)
         return
       }
     }
@@ -1019,7 +1016,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         let more = max(0, rows.count - visibleSettledLimit) + unloaded
         if more > 0 {
           let label = olderSettledLoading ? "Loading" : olderSettledFailed ? "Could not load older chats. Retry"
-            : "Show \(min(6, more)) more"
+            : said("Show %1$@ more", String(min(6, more)))
           entries.append(Entry(name: label, quickAction: { [weak self] in
             guard let self, !olderSettledLoading else { return }
             if rows.count > visibleSettledLimit {
@@ -1054,7 +1051,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       for chat in shown { appendChat(chat, underProject: folder) }
       if limited {
         entries.append(Entry(
-          name: shown.count == rows.count ? "Show less" : "Show \(rows.count - shown.count) more",
+          name: shown.count == rows.count ? "Show less" : said("Show %1$@ more", String(rows.count - shown.count)),
           fold: key))
       }
     }
@@ -1126,8 +1123,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       entries.removeAll()
     }
     if query.isEmpty && filter == .all, !scopeNames.isEmpty, ordinary.isEmpty, snoozed.isEmpty {
-      let scopeLabel = scopeNames.count == 1 ? scopeNames[0] : "these projects"
-      let title = settled.isEmpty && unloaded == 0 ? "No chats in \(scopeLabel) yet" : "No active chats in \(scopeLabel)"
+      let scopeLabel = scopeNames.count == 1 ? scopeNames[0] : NativeStrings.text("these projects")
+      let title = settled.isEmpty && unloaded == 0 ? said("No chats in %1$@ yet", scopeLabel) : said("No active chats in %1$@", scopeLabel)
       entries.removeAll { !$0.shelf && $0.chat == nil && $0.fold == nil && $0.quickAction == nil && !$0.bareProject }
       entries.insert(contentsOf: [
         Entry(name: title, scopedEmpty: true),
@@ -1255,7 +1252,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     let w = tableColumn?.width ?? 250
     let cell = ChatCell(frame: NSRect(x: 0, y: 0, width: w, height: h + e.gapAbove))
     if let action = e.quickAction {
-      let button = SidebarAction(e.name, e.quickActionSymbol ?? (e.recentSearch && e.name != "Clear search history" ? "clock" : nil), s, action)
+      let button = SidebarAction(NativeStrings.text(e.name), e.quickActionSymbol ?? (e.recentSearch && e.name != "Clear search history" ? "clock" : nil), s, action)
       button.label.font = s.font(-2)
       button.leadingLabelX = button.icon.image == nil ? Measures.rowInset : SidebarAction.projectLabelX
       button.label.textColor = s.sidebarMuted
@@ -1332,7 +1329,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let disclosure = open ? "chevron.down" : "chevron.right"
       let section = e.shelf || e.agentSection
       let high = section ? Self.headingHeight : h
-      let button = SidebarAction(e.title, section ? nil : folder ? "square.dashed" : disclosure, s) { [weak self] in
+      let button = SidebarAction(section || folder ? NativeStrings.text(e.title) : e.title, section ? nil : folder ? "square.dashed" : disclosure, s) { [weak self] in
         guard let self else { return }
         if let group = e.group {
           toggleFold(foldKey("group:" + group.id))
@@ -1371,10 +1368,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         button.put(chevron, w - end + 4, (high - 10) / 2, 10, 10)
       }
       if next {
-        let control = s.button("Next") { [weak self] in self?.nextAttention?() }
+        let control = s.button(NativeStrings.text("Next")) { [weak self] in self?.nextAttention?() }
         control.font = s.font(-4)
         control.contentTintColor = s.sidebarMuted
-        control.toolTip = "Open the next agent that needs you"
+        control.toolTip = NativeStrings.text("Open the next agent that needs you")
         control.setInteraction(hover: s.hover, pressed: s.pressed)
         cell.put(control, w - 43, 1, 37, high - 2)
       }
@@ -1401,7 +1398,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       b.label.font = s.font(-2)
       b.dragged = { [weak self] in self?.dragProject(project.id, with: $0) }
       b.setAccessibilityLabel(e.accessibilityName)
-      b.setAccessibilityHelp(e.bareProject ? "Start a chat in this project" : open ? "Collapse project" : "Expand project")
+      b.setAccessibilityHelp(NativeStrings.text(e.bareProject ? "Start a chat in this project" : open ? "Collapse project" : "Expand project"))
       b.autoresizingMask = [.width]
       cell.put(b, 0, 0, w, h)
       let badge = NSImageView(image: ProjectMark.image(project, style: s))
@@ -2134,17 +2131,18 @@ extension SourceList: NSMenuDelegate {
   }
   private func populate(_ menu: NSMenu, _ entry: Entry) {
     func add(_ title: String, to menu: NSMenu, enabled: Bool = true) {
-      let item = menu.addItem(withTitle: title, action: #selector(contextAction), keyEquivalent: "")
+      let item = menu.addItem(withTitle: NativeStrings.text(title), action: #selector(contextAction), keyEquivalent: "")
+      item.identifier = .init(title)
       item.target = self
       item.representedObject = entry
       item.isEnabled = enabled
     }
 
     func addSubmenu(_ title: String, _ commands: [String], to menu: NSMenu) {
-      let submenu = NSMenu(title: title)
+      let submenu = NSMenu(title: NativeStrings.text(title))
       submenu.autoenablesItems = false
       for command in commands { add(command, to: submenu) }
-      let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      let item = NSMenuItem(title: NativeStrings.text(title), action: nil, keyEquivalent: "")
       item.submenu = submenu
       menu.addItem(item)
     }
@@ -2156,7 +2154,7 @@ extension SourceList: NSMenuDelegate {
       if snooze != nil || sidebarAction != nil {
         if Filter.snoozed.includes(chat) { add("Wake", to: menu, enabled: canWrite) }
         else {
-          let submenu = NSMenu(title: "Snooze")
+          let submenu = NSMenu(title: NativeStrings.text("Snooze"))
           let targets = selectedChats.contains { $0.id == chat.id } ? selectedChats : [chat]
           for preset in snoozeChoices() {
             submenu.chatAction(preset.label, enabled: canWrite) { [weak self] in
@@ -2166,7 +2164,7 @@ extension SourceList: NSMenuDelegate {
           }
           if !submenu.items.isEmpty { submenu.addItem(.separator()) }
           add("Custom…", to: submenu, enabled: canWrite)
-          let item = NSMenuItem(title: "Snooze", action: nil, keyEquivalent: "")
+          let item = NSMenuItem(title: NativeStrings.text("Snooze"), action: nil, keyEquivalent: "")
           item.submenu = submenu
           item.isEnabled = canWrite
           menu.addItem(item)
@@ -2178,7 +2176,7 @@ extension SourceList: NSMenuDelegate {
       add("Rename…", to: menu, enabled: canWrite)
       add("Archive", to: menu, enabled: canWrite && !running)
       menu.addItem(.separator())
-      let more = NSMenu(title: "More")
+      let more = NSMenu(title: NativeStrings.text("More"))
       more.autoenablesItems = false
       let hasResult = !running && (chat.resultID != nil || chat.status == .done)
       if hasResult { add("Mark unread", to: more, enabled: canWrite) }
@@ -2208,7 +2206,7 @@ extension SourceList: NSMenuDelegate {
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"], to: more)
       more.addItem(.separator())
       add(confirmDelete ? "Delete…" : "Delete", to: more, enabled: canWrite)
-      let item = NSMenuItem(title: "More", action: nil, keyEquivalent: "")
+      let item = NSMenuItem(title: NativeStrings.text("More"), action: nil, keyEquivalent: "")
       item.submenu = more
       menu.addItem(item)
     } else if entry.project != nil {
@@ -2222,12 +2220,13 @@ extension SourceList: NSMenuDelegate {
   }
   @objc private func contextAction(_ sender: NSMenuItem) {
     guard let entry = sender.representedObject as? Entry else { return }
+    let command = sender.identifier?.rawValue ?? sender.title
     let selection = selectedChats
     if let chat = entry.chat {
       let target = selection.contains { $0.id == chat.id } ? selection : [chat]
-      switch sender.title {
+      switch command {
       case "Chat ID": Self.copy(chat.id)
-      case "Branch", "Path": copyChatLocation?(chat, sender.title == "Branch")
+      case "Branch", "Path": copyChatLocation?(chat, command == "Branch")
       case "Pop out into window": popOut?(chat)
       case "Return to main window": returnToMainWindow?(chat)
       case "Share with guest…": guestShare?(chat)
@@ -2237,17 +2236,17 @@ extension SourceList: NSMenuDelegate {
       case "Rename…": rename?(chat)
       case "Mark done", "Not done":
         if target.count == 1, let settle { settle(chat) }
-        else { sidebarAction?(sender.title, target, chat.namedGroup) }
+        else { sidebarAction?(command, target, chat.namedGroup) }
       case "Wake", "In 1 hour":
         if target.count == 1, let snooze { snooze(chat) }
-        else { sidebarAction?(sender.title, target, chat.namedGroup) }
-      default: sidebarAction?(sender.title, target, chat.namedGroup)
+        else { sidebarAction?(command, target, chat.namedGroup) }
+      default: sidebarAction?(command, target, chat.namedGroup)
       }
     } else if let project = entry.project {
-      if sender.title == "Copy path" { Self.copy(project.path) }
+      if command == "Copy path" { Self.copy(project.path) }
       else { create?(project) }
     } else if let group = entry.group {
-      sidebarAction?(sender.title, shell.chats.filter { $0.namedGroup?.id == group.id }, group)
+      sidebarAction?(command, shell.chats.filter { $0.namedGroup?.id == group.id }, group)
     }
   }
 

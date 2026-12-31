@@ -953,20 +953,23 @@ enum FirstRunMeasures {
         try? await server.closePhonePairingLink(link.id)
         return
       }
-      let alert = NSAlert()
-      alert.messageText = "Phone pairing"
-      alert.addButton(withTitle: "Done")
-      alert.addButton(withTitle: "Back")
-      alert.accessoryView = PhonePairingCard(style: style, url: link.url)
-      let answer = await alert.beginSheetModal(for: app.main)
+      let dialog = GeneralDialog(style, width: 496)
+      dialog.add(PhonePairingCard(style: style, url: link.url), height: 475)
+      var back = false
+      dialog.button("Back", footer: true) { [weak dialog] in
+        back = true
+        dialog?.close()
+      }
+      dialog.button("Done", primary: true, footer: true) { [weak dialog] in dialog?.close() }
+      await withCheckedContinuation { closed in dialog.present(on: app.main) { closed.resume() } }
       try? await server.closePhonePairingLink(link.id)
-      if answer == .alertSecondButtonReturn { pairPhone(showRoutes: true) }
+      if back { pairPhone(showRoutes: true) }
     }
 
     private func showPhoneError(_ error: Error) {
       guard let app, app.firstRun === self, app.main.attachedSheet == nil else { return }
-      let alert = NSAlert(error: error)
-      alert.beginSheetModal(for: app.main, completionHandler: nil)
+      GeneralDialog.ask(style, title: "Could not pair the phone", message: error.localizedDescription,
+        symbol: "exclamationmark.triangle", hue: .orange, buttons: [("OK", .primary)]) { _ in }.present(on: app.main)
     }
 
   #endif

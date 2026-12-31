@@ -340,7 +340,7 @@ import Testing
   }
 
   @Test func requestRowsNameOnlyRealCommandsAsRuns() {
-    func detail(_ text: String) -> String? {
+    @MainActor func detail(_ text: String) -> String? {
       Chat(id: "a", projectID: "p", title: "Trail", status: .needsYou, updatedAt: .now, pendingSummary: text,
         pendingRequestKind: "command").sidebarRequestDetail
     }

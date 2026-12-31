@@ -17,6 +17,7 @@
 
     func makeNSView(context: Context) -> TerminalView {
       let view = TerminalView(frame: .zero)
+      view.asksPaste { [weak view] in view?.window?.dialogStyle ?? Style(Preferences()) }
       if let server = model.server, let row = model.focused, let flow = model.auth?.flowId {
         let session = AuthTerminalSession(
           server: server, agent: row.id, flow: flow, id: interaction.id)

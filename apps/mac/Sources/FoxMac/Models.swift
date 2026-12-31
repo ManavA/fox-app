@@ -142,14 +142,14 @@ struct ModelPickerValue: Equatable {
       || ["standard", "normal", "default"].contains(label.lowercased())
   }
 
-  var thinkingDetail: String {
+  @MainActor var thinkingDetail: String {
     if let detail, !detail.isEmpty { return detail }
     switch rank {
-    case 0, 1, 2: return "Less time and lower usage for quick tasks."
-    case 3: return "Balances response time and usage."
-    case 4: return "Takes more time and uses more of your limit."
-    case 5, 6, 7: return "Allows more time and increases usage for harder tasks."
-    default: return "Response time and usage vary with the task."
+    case 0, 1, 2: return NativeStrings.text("Less time and lower usage for quick tasks.")
+    case 3: return NativeStrings.text("Balances response time and usage.")
+    case 4: return NativeStrings.text("Takes more time and uses more of your limit.")
+    case 5, 6, 7: return NativeStrings.text("Allows more time and increases usage for harder tasks.")
+    default: return NativeStrings.text("Response time and usage vary with the task.")
     }
   }
 

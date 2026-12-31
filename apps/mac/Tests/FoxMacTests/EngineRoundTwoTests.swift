@@ -276,17 +276,12 @@
         return model
       }
 
-      for (name, alert) in [
-        ("control-approval", EngineComputerChannel.approvalPrompt(superAgent: false)),
-        ("super-agent-approval", EngineComputerChannel.approvalPrompt(superAgent: true)),
-        ("control-permissions", EngineSetup.missingPermissionsPrompt()),
+      for (name, dialog) in [
+        ("control-approval", EngineComputerChannel.approvalPrompt(style, superAgent: false) { _ in }),
+        ("super-agent-approval", EngineComputerChannel.approvalPrompt(style, superAgent: true) { _ in }),
+        ("control-permissions", EngineSetup.missingPermissionsPrompt(style) {}),
       ] {
-        alert.icon = NSImage(contentsOfFile: icon)
-        alert.window.appearance = appearance
-        alert.layout()
-        let body = try #require(alert.window.contentView)
-        body.paint(dark ? NSColor(calibratedWhite: 0.16, alpha: 1) : .white)
-        try writePicture(name, view: body)
+        try writePicture(name, view: try #require(dialog.panel.contentView))
       }
 
       let grid = Screen(cols: 88, rows: 17)

@@ -93,7 +93,7 @@ final class Workspace: Surface {
     return field
   }()
   private lazy var sidebarSearchIcon = s.button("Search chats") { [weak self] in self?.focusSidebarSearch() }
-  private lazy var sidebarPlaceholder = s.label("Search", -1, s.sidebarMuted)
+  private lazy var sidebarPlaceholder = s.label(NativeStrings.text("Search"), -1, s.sidebarMuted)
   private lazy var sidebarClear = s.button("Clear chat search", "xmark") { [weak self] in
     guard let self else { return }
     clearSidebarSearch()
@@ -476,13 +476,13 @@ final class Workspace: Surface {
   var defaultModel: FoxModel? {
     homeFacts.defaultModel(root.p)
   }
-  lazy var add = SidebarAction("Add project", nil, s) { [weak self] in
+  lazy var add = SidebarAction(NativeStrings.text("Add project"), nil, s) { [weak self] in
     self?.addProject()
   }
   lazy var start = s.button("New Chat", "square.and.pencil") { [weak self] in self?.newChat() }
   private let emptyProjectActions = Surface()
-  private lazy var emptyHeading = s.label("Add a project", 15, nil, .semibold)
-  private lazy var emptyAdd = s.button("Add project", "plus") { [weak self] in
+  private lazy var emptyHeading = s.label(NativeStrings.text("Add a project"), 15, nil, .semibold)
+  private lazy var emptyAdd = s.button(NativeStrings.text("Add project"), "plus") { [weak self] in
     self?.addProject()
   }
   #if !FOX_STORE
@@ -594,7 +594,7 @@ final class Workspace: Surface {
     s.button("Usage") { [weak self] in self?.openUsage() },
   ]
   var navigationPopover: NSPopover?
-  lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
+  lazy var newChatAction = SidebarAction(NativeStrings.text("New chat"), "square.and.pencil", s) { [weak self] in
     self?.startNewChat()
   }
   var overlayInspector: Inspector?

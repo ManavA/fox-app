@@ -1,6 +1,7 @@
 import AppKit
 @testable import FoxKit
 import Testing
+import FoxTerm
 
 @testable import FoxMac
 
@@ -125,6 +126,32 @@ private actor GroupServer: GroupStopper {
     #expect(row.detail.frame.maxX == 458 && row.detail.frame.minX > row.title.frame.maxX + 40)
   }
 
+  @Test func anAddressClonesWithOneReturn() async throws {
+    var cloned: [String] = []
+    let dialog = panel {
+      $0.clone = { url, path, _ in cloned += [url, path]; return Project(id: "a", name: "a", path: path) }
+    }
+    await type("https://example.com/a/trail.git", in: dialog)
+    #expect(dialog.rowTitles == ["Clone “https://example.com/a/trail.git”", "Clone to another folder…"])
+    let rows = pageViews(dialog).compactMap { $0 as? OverlayAction }
+    rows[0].invoke()
+    try await settle { cloned.count == 2 }
+    #expect(cloned.last?.hasSuffix("/trail") == true)
+    let other = panel { $0.clone = { _, _, _ in cloned.append("again"); throw FoxClientError.rejected("No") } }
+    await type("https://example.com/a/ridge.git", in: other)
+    pageViews(other).compactMap { $0 as? OverlayAction }.first { $0.row.title.stringValue == "Clone to another folder…" }?.invoke()
+    #expect(other.step == .destination("https://example.com/a/ridge.git") && cloned.count == 2)
+  }
+
+  @Test func onlyPinnedProjectsAndTheRowInHandShowAPin() throws {
+    let rows = ["a", "b", "c"].map { DraftProjectRow(id: $0, title: $0, path: "/" + $0, computer: "Mac", pinned: $0 == "b") }
+    let picker = DraftProjectPicker(Style(Preferences()), rows: rows, selected: "c", select: { _ in }, pin: { _ in nil },
+      create: { _ in }, open: {}, scratch: nil)
+    _ = picker.view
+    let shown = picker.visibleRows.indices.filter { picker.marks[$0]?.pin.alphaValue == 1 }.map { picker.visibleRows[$0].id }
+    #expect(shown == ["c", "b"])
+  }
+
   @Test func aRunningCloneStaysOpenAndEscapeStopsIt() async throws {
     let (stops, stop) = AsyncStream.makeStream(of: Void.self)
     var picked = 0, closed = false
@@ -153,14 +180,25 @@ private actor GroupServer: GroupStopper {
   @Test func anAddressOffersToCloneAndWordsFilter() async {
     let dialog = panel(machines: ["This computer", "Studio"])
     await type("https://github.com/sample/field-notes", in: dialog)
-    #expect(dialog.rowTitles == ["Clone “https://github.com/sample/field-notes”"])
-    enter(dialog)
+    #expect(dialog.rowTitles == ["Clone “https://github.com/sample/field-notes”", "Clone to another folder…"])
+    dialog.choosePlace(for: dialog.field.stringValue)
     #expect(dialog.field.stringValue == "/Users/sam/code/field-notes")
     dialog.goBack()
     dialog.goBack()
     #expect(dialog.step == .start)
     await type("another", in: dialog)
     #expect(dialog.rowTitles == ["On another computer…", "New project “another”"])
+  }
+
+  @Test func aChosenRowPutsAPlateBehindTheProjectMark() {
+    let style = Style(Preferences(), offscreen: true)
+    let row = SidebarAction("field-notes", nil, style) {}
+    let mark = ProjectMark.image("field-notes", style: style)
+    row.icon.image = mark
+    row.lightOverlay(true, style: style)
+    #expect(row.icon.plate == style.overlaySurface && row.icon.image !== mark)
+    row.lightOverlay(false, style: style)
+    #expect(row.icon.plate == nil && row.icon.image === mark)
   }
 
   @Test func kindsOfInput() {
@@ -239,6 +277,73 @@ private actor GroupServer: GroupStopper {
     #expect(try !picker(11).showsSearch)
     #expect(try picker(12).showsSearch)
     #expect(try picker(12).initialHeight >= 8 * 28 + 100)
+  }
+
+  @Test func aQuestionAnswersOnceWithThePressedButton() throws {
+    let style = Style(Preferences())
+    var answers: [Int?] = []
+    func ask() -> GeneralDialog {
+      GeneralDialog.ask(style, title: "Close 2 terminals?", buttons: [("Cancel", .cancel), ("Keep", .plain), ("Close", .danger)]) {
+        answers.append($0)
+      }
+    }
+    let dialog = ask()
+    #expect(dialog.answers.map(\.keyEquivalent) == ["\u{1b}", "", ""])
+    dialog.answers[2].invoke()
+    dialog.answers[1].invoke()
+    ask().close()
+    #expect(answers == [2, nil])
+  }
+
+  @Test func noKeyAllowsAccess() throws {
+    let style = Style(Preferences())
+    var answers: [Bool] = []
+    for dialog in [
+      GeneralDialog.consent(style, title: "Connect to studio?", message: "http://studio:3773", allow: "Allow and Connect") { answers.append($0) },
+      EngineAnswers.approval(style) { answers.append($0) },
+    ].compactMap({ $0 }) {
+      #expect(dialog.answers.map(\.keyEquivalent) == ["\u{1b}", ""])
+      dialog.answers[0].invoke()
+    }
+    #expect(answers.allSatisfy { !$0 } && !answers.isEmpty)
+    let allowed = GeneralDialog.consent(style, title: "Connect to studio?", message: "", allow: "Allow and Connect") { answers.append($0) }
+    allowed.answers[1].invoke()
+    #expect(answers.last == true)
+  }
+
+  @Test func aRiskyPasteAsksBeforeItRuns() throws {
+    var answers: [TerminalView.PasteAnswer] = []
+    let text = (1...34).map { "line \($0): trail-map" }.joined(separator: "\n")
+    for index in 0..<3 {
+      let dialog = GeneralDialog.paste(Style(Preferences()), text: text, canEdit: true) { answers.append($0) }
+      let content = try #require(dialog.panel.contentView)
+      let preview = try #require(pageViews(content).compactMap { $0 as? NSTextView }.first { $0.string == text })
+      #expect(!preview.isEditable && preview.enclosingScrollView?.hasVerticalScroller == true)
+      dialog.answers[index].invoke()
+    }
+    #expect(answers == [.cancel, .edit, .paste])
+  }
+
+  @Test func noSystemAlertIsLeft() throws {
+    let folder = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../Sources")
+    let files = try #require(FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }
+      .filter { $0.pathExtension == "swift" }
+    #expect(files.count > 100)
+    for file in files { #expect(try !String(contentsOf: file, encoding: .utf8).contains("NSAlert("), "\(file.lastPathComponent)") }
+  }
+
+  @Test func aTranslatedChatMenuStillActs() throws {
+    NativeStrings.choice = "de"
+    defer { NativeStrings.choice = nil }
+    let list = SourceList(Style(Preferences()))
+    let chat = Chat(id: "a", projectID: "trail", title: "Trail", status: .idle, updatedAt: .now)
+    var renamed: String?
+    list.rename = { renamed = $0.id }
+    list.update(ShellState(projects: [project], chats: [chat]), nil)
+    let row = try #require(list.entries.firstIndex { $0.chat?.id == "a" })
+    let item = try #require(list.contextMenu(row).items.first { $0.title == "Umbenennen …" })
+    _ = item.target?.perform(item.action, with: item)
+    #expect(renamed == "a")
   }
 
   @Test func questionsAnswerReturnAndEscape() throws {
@@ -571,3 +676,13 @@ private actor GroupServer: GroupStopper {
     }
   }
 #endif
+
+@MainActor enum EngineAnswers {
+  static func approval(_ style: Style, _ answer: @escaping (Bool) -> Void) -> GeneralDialog? {
+    #if FOX_STORE
+      nil
+    #else
+      EngineComputerChannel.approvalPrompt(style, superAgent: false, answer: answer)
+    #endif
+  }
+}

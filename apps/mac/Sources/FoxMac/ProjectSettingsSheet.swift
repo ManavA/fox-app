@@ -206,12 +206,8 @@ final class ProjectSettingsSheet: NSObject {
   }
 
   func confirm(_ title: String, _ message: String, run: @escaping () -> Void) {
-    let alert = NSAlert()
-    alert.messageText = title
-    alert.informativeText = message
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Delete action").hasDestructiveAction = true
-    alert.beginSheetModal(for: panel) { if $0 == .alertSecondButtonReturn { run() } }
+    GeneralDialog.ask(panel.sheetParent?.dialogStyle ?? panel.dialogStyle, title: title, message: message, symbol: "trash", hue: .red,
+      buttons: [("Cancel", .cancel), ("Delete action", .danger)]) { if $0 == 1 { run() } }.present(on: panel)
   }
 
   func beginSave() {

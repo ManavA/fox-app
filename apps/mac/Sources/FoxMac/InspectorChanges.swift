@@ -36,20 +36,14 @@
           status.stringValue = "No other local branches."
           return
         }
-        let alert = NSAlert()
-        alert.messageText = "Switch branch"
-        alert.informativeText = root
         let choice = Choice("Branch", alternatives, first) { _ in }
-        choice.frame = NSRect(x: 0, y: 0, width: 330, height: 28)
-        alert.accessoryView = choice
-        alert.addButton(withTitle: "Switch")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-          guard response == .alertFirstButtonReturn, let name = choice.titleOfSelectedItem else {
-            return
-          }
+        let dialog = GeneralDialog.ask(window.dialogStyle, title: "Switch branch", message: root, symbol: "arrow.triangle.branch",
+          buttons: [("Cancel", .cancel), ("Switch", .primary)]) { [weak self] pressed in
+          guard pressed == 1, let name = choice.titleOfSelectedItem else { return }
           self?.runBranchAction { try await server.switchChangeBranch(name, in: root) }
         }
+        dialog.add(choice, height: 30)
+        dialog.present(on: window)
       }
     }
 

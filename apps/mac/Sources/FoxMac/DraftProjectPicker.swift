@@ -152,7 +152,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     let lit = highlight == index, row = visibleRows[index]
     let ink = lit ? style.overlayChosenInk : style.overlayMuted
     mark.pin.contentTintColor = ink
-    mark.pin.alphaValue = lit || row.pinned || row.id == selected ? 1 : 0.35
+    mark.pin.alphaValue = lit || row.pinned ? 1 : 0
     mark.computer?.textColor = ink
   }
 

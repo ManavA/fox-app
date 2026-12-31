@@ -91,28 +91,15 @@
         let base = previous?.base ?? (try? Destination.origin(link))
       else { return }
       main.makeKeyAndOrderFront(nil)
-      let alert = NSAlert()
-      alert.messageText = "Connect to \(base.host ?? "")?"
-      alert.informativeText = """
-        \(base.absoluteString)
-
-        Only connect to a server you trust. It receives your pairing code, messages, selected file contents and terminal input. It can share project data and messages with the AI providers you choose there. Commands run on that server.
-        """
-      if base.scheme == "http" {
-        alert.informativeText = """
-          \(PlainAddress.warning)
-
-          \(alert.informativeText)
-          """
-      }
-      alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: "Allow and Connect")
-      alert.beginSheetModal(for: main) { [weak self] response in
-        guard let self, response == .alertSecondButtonReturn else { return }
+      let trust = "Only connect to a server you trust. It receives your pairing code, messages, selected file contents and terminal input. It can share project data and messages with the AI providers you choose there. Commands run on that server."
+      let lines = (base.scheme == "http" ? [NativeStrings.text(PlainAddress.warning)] : []) + [base.absoluteString, NativeStrings.text(trust)]
+      GeneralDialog.consent(app?.workspace.s ?? welcome.style, title: said("Connect to %1$@?", base.host ?? ""),
+        message: lines.joined(separator: "\n\n"), allow: "Allow and Connect", symbol: "network") { [weak self] allowed in
+        guard let self, allowed else { return }
         PlainAddress.accept(base, in: defaults)
         showWelcome()
         connect(previous: previous, link: previous == nil ? link : nil)
-      }
+      }.present(on: main)
     }
 
     func showWelcome() {

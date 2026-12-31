@@ -51,14 +51,30 @@ extension Settings {
     let generation = hostGeneration
     let position = rows.contentView.bounds.minY
     let input: [String: JSONValue] = ["provider": .string("github"), "host": .string("github.com")]
-    let alert = NSAlert()
-    alert.messageText = NativeStrings.text("Sign in with GitHub")
-    alert.informativeText = NativeStrings.text("Starting…")
-    alert.addButton(withTitle: NativeStrings.text("Copy code & open GitHub")).isEnabled = false
-    alert.addButton(withTitle: NativeStrings.text("Copy code")).isEnabled = false
-    alert.addButton(withTitle: NativeStrings.text("Cancel"))
-    var prompt: GitHubSignIn?
+    let dialog = GeneralDialog(workspace.s, language: workspace.p.language)
     var wait: Task<Void, Never>?
+    var signedIn = false
+    func show(_ text: String, code: GitHubSignIn? = nil) {
+      dialog.clear()
+      dialog.icon("person.badge.key", .blue)
+      dialog.note("Sign in with GitHub", heading: true)
+      if let code { dialog.note(code.userCode, heading: true).isSelectable = true }
+      dialog.note(text)
+      dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
+      if let code {
+        let copy = {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(code.userCode, forType: .string)
+        }
+        dialog.button("Copy code", footer: true, copy)
+        dialog.button("Copy code & open GitHub", primary: true, footer: true) { [weak self] in
+          copy()
+          if let url = self?.sourceWebURL(code.verificationUri) { NSWorkspace.shared.open(url) }
+        }
+      }
+      dialog.layout()
+    }
+    show("Starting…")
     let flow = Task { [weak self] in
       do {
         let result = try await host.projectSettingsRequest("sourceControl.signInStart", input)
@@ -68,52 +84,33 @@ extension Settings {
           try? await host.cancelSourceSignIn(input)
           return
         }
-        prompt = decoded
         let expires = Date(timeIntervalSince1970: decoded.expiresAt / 1_000)
-        let expiry = settingsMoment(expires, day: .omitted)
-        alert.informativeText = decoded.userCode + "\n" + NativeStrings.text("Approve the app on GitHub to finish signing in.")
-          + "\n" + NativeStrings.format("The code expires at %@.", expiry)
-        alert.buttons[0].isEnabled = true
-        alert.buttons[1].isEnabled = true
-        alert.layout()
+        show(NativeStrings.text("Approve the app on GitHub to finish signing in.") + "\n"
+          + NativeStrings.format("The code expires at %@.", settingsMoment(expires, day: .omitted)), code: decoded)
         wait = Task { [weak self] in
           do {
             try await host.waitForSourceSignIn(input, expiresAt: expires)
             guard !Task.isCancelled else { return }
-            if let sheet = window.attachedSheet, sheet == alert.window { window.endSheet(sheet, returnCode: .OK) }
+            signedIn = true
+            dialog.close()
             guard let self, hostGeneration == generation else { return }
             reloadSourceControl(position)
           } catch {
             guard !Task.isCancelled else { return }
-            alert.informativeText = NativeStrings.text("Could not sign in. Close this dialog to try again.")
-            alert.buttons[0].isEnabled = false
-            alert.buttons[1].isEnabled = false
-            alert.layout()
+            show("Could not sign in. Close this dialog to try again.")
           }
         }
       } catch {
         guard !Task.isCancelled else { return }
-        alert.informativeText = NativeStrings.text("Could not start sign-in. Close this dialog to try again.")
-        alert.layout()
+        show("Could not start sign-in. Close this dialog to try again.")
       }
     }
-    func present() {
-      alert.beginSheetModal(for: window) { [weak self] response in
-        if (response == .alertFirstButtonReturn || response == .alertSecondButtonReturn), let prompt {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(prompt.userCode, forType: .string)
-          if response == .alertFirstButtonReturn, let url = self?.sourceWebURL(prompt.verificationUri) {
-            NSWorkspace.shared.open(url)
-          }
-          present()
-        } else if response != .OK {
-          flow.cancel()
-          wait?.cancel()
-          Task { try? await host.cancelSourceSignIn(input) }
-        }
-      }
+    dialog.present(on: window) {
+      guard !signedIn else { return }
+      flow.cancel()
+      wait?.cancel()
+      Task { try? await host.cancelSourceSignIn(input) }
     }
-    present()
   }
 
   func sourceHostAccounts(_ rows: SettingsRows, target: SourceTarget, label: String, kind: String,

@@ -51,8 +51,8 @@ final class ProjectIconChooser: Surface {
     help = style.label("", -2, style.overlayMuted)
     super.init(frame: .zero)
     heightAnchor.constraint(equalToConstant: 450).isActive = true
-    search.placeholderString = "Search all Lucide icons"
-    search.setAccessibilityLabel("Search Lucide icons")
+    search.placeholderString = NativeStrings.text("Search all Lucide icons")
+    search.setAccessibilityLabel(NativeStrings.text("Search Lucide icons"))
     for field in [input, search] {
       field.delegate = field
       field.font = style.font(-1)
@@ -94,10 +94,10 @@ final class ProjectIconChooser: Surface {
     }
   }
 
-  var validationMessage: String { kind == "emoji" ? "Paste an emoji" : "One or two letters or numbers." }
+  var validationMessage: String { NativeStrings.text(kind == "emoji" ? "Paste an emoji" : "One or two letters or numbers.") }
 
   private func button(_ title: String, selected: Bool = false, action: @escaping () -> Void) -> ActionButton {
-    let button = style.button(title, nil, action)
+    let button = style.button(NativeStrings.text(title), nil, action)
     button.paint(selected ? style.overlayChosen : .clear, style.corner(7))
     button.contentTintColor = selected ? style.overlayChosenInk : style.text
     if !selected { button.setInteraction(hover: style.hover, pressed: style.pressed) }
@@ -119,7 +119,7 @@ final class ProjectIconChooser: Surface {
     swatches.isHidden = kind == "emoji"
     if !swatches.isHidden {
       let palette = ProjectSettingsMark.palette(style)
-      swatches.put(style.label("Color", -2, style.overlayMuted), 0, 0, 100, 17)
+      swatches.put(style.label(NativeStrings.text("Color"), -2, style.overlayMuted), 0, 0, 100, 17)
       for (index, name) in Self.colors.enumerated() {
         let control = button("", selected: name == color) { [weak self] in self?.color = name; self?.render() }
         control.paint(palette[name] ?? style.overlayMuted, style.corner(8), name == color ? style.text : nil)
@@ -133,9 +133,9 @@ final class ProjectIconChooser: Surface {
     input.isHidden = kind == "lucide"
     help.isHidden = kind == "lucide"
     input.stringValue = kind == "monogram" ? letters : customEmojiText
-    input.placeholderString = kind == "monogram" ? "Letters" : "Paste an emoji"
-    input.setAccessibilityLabel(kind == "monogram" ? "Letters" : "Custom emoji")
-    help.stringValue = kind == "monogram" ? "One or two letters or numbers." : "Or paste any emoji"
+    input.placeholderString = NativeStrings.text(kind == "monogram" ? "Letters" : "Paste an emoji")
+    input.setAccessibilityLabel(NativeStrings.text(kind == "monogram" ? "Letters" : "Custom emoji"))
+    help.stringValue = NativeStrings.text(kind == "monogram" ? "One or two letters or numbers." : "Or paste any emoji")
     renderGrid()
     updatePreview()
     needsLayout = true
@@ -160,7 +160,7 @@ final class ProjectIconChooser: Surface {
     }
     var rows: [NSView] = []
     for (title, items) in groups {
-      rows.append(style.label(title, -2, style.overlayMuted, .medium))
+      rows.append(style.label(NativeStrings.text(title), -2, style.overlayMuted, .medium))
       for offset in stride(from: 0, to: items.count, by: 12) {
         let row = Surface()
         for (index, item) in items.dropFirst(offset).prefix(12).enumerated() {

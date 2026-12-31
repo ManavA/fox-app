@@ -241,28 +241,22 @@
       guard window.isVisible, window.attachedSheet == nil, window.sheetParent == nil else {
         return false
       }
-      let prompt = Self.approvalPrompt(superAgent: superAgent)
-      approvalSheet = prompt.window
       return await withCheckedContinuation { reply in
-        prompt.beginSheetModal(for: window) { [weak self] result in
+        let prompt = Self.approvalPrompt(main.dialogStyle, superAgent: superAgent) { [weak self] allowed in
           self?.approvalSheet = nil
-          reply.resume(returning: result == .alertSecondButtonReturn)
+          reply.resume(returning: allowed)
         }
+        approvalSheet = prompt.panel
+        prompt.present(on: window)
       }
     }
 
-    static func approvalPrompt(superAgent: Bool) -> NSAlert {
-      let prompt = NSAlert()
-      prompt.messageText =
-        superAgent ? "Allow Super Agent mode?" : "Allow agents to control this Mac?"
-      prompt.informativeText =
-        superAgent
-        ? "This gives agents broader control of apps on this Mac until you quit Fox."
-        : "Agents can see and operate apps on this Mac until you quit Fox. Fox shows a Stop button while an agent has control."
-      prompt.alertStyle = .warning
-      prompt.addButton(withTitle: "Don’t Allow")
-      prompt.addButton(withTitle: "Allow Until Quit").keyEquivalent = ""
-      return prompt
+    static func approvalPrompt(_ style: Style, superAgent: Bool, answer: @escaping (Bool) -> Void) -> GeneralDialog {
+      GeneralDialog.consent(style, title: superAgent ? "Allow Super Agent mode?" : "Allow agents to control this Mac?",
+        message: superAgent
+          ? "This gives agents broader control of apps on this Mac until you quit Fox."
+          : "Agents can see and operate apps on this Mac until you quit Fox. Fox shows a Stop button while an agent has control.",
+        allow: "Allow Until Quit", decline: "Don’t Allow", symbol: "cursorarrow.click.2", answer: answer)
     }
 
     private func send(_ event: [String: Any]) {

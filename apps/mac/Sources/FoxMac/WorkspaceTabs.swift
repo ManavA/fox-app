@@ -1031,16 +1031,12 @@ extension Workspace {
     if !confirmsTerminalClose { return true }
     if let confirm = sidebarTerminalConfirmation { return await confirm(labels) }
     guard let window, window.attachedSheet == nil, let first = labels.first else { return false }
-    let alert = NSAlert()
-    alert.alertStyle = .warning
-    alert.messageText = labels.count == 1 ? "Close terminal \"\(first)\"?" : "Close \(labels.count) terminals?"
-    alert.informativeText = labels.count == 1 ? "This stops the running process and clears its history."
-      : "This stops their running processes and clears their histories: "
-        + labels.map { "\"\($0)\"" }.joined(separator: ", ") + "."
-    alert.addButton(withTitle: "Close").hasDestructiveAction = true
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+    let title = labels.count == 1 ? said("Close terminal \"%1$@\"?", first) : said("Close %1$@ terminals?", String(labels.count))
+    let message = labels.count == 1 ? NativeStrings.text("This stops the running process and clears its history.")
+      : said("This stops their running processes and clears their histories: %1$@.", labels.map { "\"\($0)\"" }.joined(separator: ", "))
     return await withCheckedContinuation { continuation in
-      alert.beginSheetModal(for: window) { continuation.resume(returning: $0 == .alertFirstButtonReturn) }
+      GeneralDialog.ask(s, title: title, message: message, symbol: "terminal", hue: .red,
+        buttons: [("Cancel", .cancel), ("Close", .danger)]) { continuation.resume(returning: $0 == 1) }.present(on: window)
     }
   }
 

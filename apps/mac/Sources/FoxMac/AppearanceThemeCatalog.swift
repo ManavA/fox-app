@@ -430,14 +430,11 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
     _ entry: AppearanceThemeCatalog.Entry, updating: Bool, entries: [AppearanceThemeCatalog.Entry]
   ) {
     guard updating, let window else { install(entry, entries: entries); return }
-    let alert = NSAlert()
-    alert.messageText = NativeStrings.format("Update “%@”?", entry.title)
-    alert.informativeText = NativeStrings.text("This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed.")
-    alert.addButton(withTitle: NativeStrings.text("Update"))
-    alert.addButton(withTitle: NativeStrings.text("Cancel"))
-    alert.beginSheetModal(for: window) { [weak self] response in
-      if response == .alertFirstButtonReturn { self?.install(entry, entries: entries) }
-    }
+    GeneralDialog.ask(style, title: NativeStrings.format("Update “%@”?", entry.title),
+      message: "This replaces its installed variants, including any local edits. Variants no longer in the extension will be removed.",
+      symbol: "paintpalette", buttons: [("Cancel", .cancel), ("Update", .primary)]) { [weak self] pressed in
+      if pressed == 1 { self?.install(entry, entries: entries) }
+    }.present(on: window)
   }
 
   private func install(_ entry: AppearanceThemeCatalog.Entry, entries: [AppearanceThemeCatalog.Entry]) {

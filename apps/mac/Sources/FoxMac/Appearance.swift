@@ -274,6 +274,8 @@ struct Preferences: Codable {
   var lastDraftPermission: String?
   var lastComputer: String?
   var lastProjects: [String: String]?
+  /// The project copy that was used last, by repository.
+  var lastCopies: [String: String]?
   var favoriteModels: [String]?
   var rememberedModelOptions: [String: [ModelSetting]]?
   var draftWorktreeRepositories: [String: [String]]?
