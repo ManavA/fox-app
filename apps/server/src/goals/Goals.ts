@@ -54,6 +54,7 @@ import { WorktreeSetupTracker } from "../project/WorktreeSetupTracker.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as Swarms from "../swarm/Swarms.ts";
 import { makeRaceGit } from "../swarm/RaceGit.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import {
@@ -171,6 +172,7 @@ const make = Effect.gen(function* () {
   const setup = yield* WorktreeSetupTracker;
   const policy = yield* BackgroundPolicy.BackgroundPolicy;
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
+  const swarms = yield* Swarms.Swarms;
   const git = yield* GitVcsDriver.GitVcsDriver;
   const goalGit = yield* makeRaceGit;
   const fileState = yield* makeFileState;
@@ -344,6 +346,30 @@ const make = Effect.gen(function* () {
       },
       client: undefined,
     }) satisfies McpInvocationScope;
+
+  /** An ended worker would wake the chat, and its agent would go on without the goal. */
+  const stopWorkers = Effect.fnUntraced(function* (threadId: ThreadId) {
+    const scope: McpInvocationScope = {
+      environmentId: hereId,
+      capabilities: new Set(["orchestration"]),
+      issuedAt: 0,
+      requestNamespace: "goals",
+      thread: undefined,
+      client: undefined,
+    };
+    yield* Effect.forEach(
+      yield* store.openWorkers(threadId),
+      (workerId) =>
+        swarms
+          .stop(scope, { workerId })
+          .pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("A goal's worker could not be stopped", { workerId, error }),
+            ),
+          ),
+      { discard: true },
+    );
+  });
 
   /** Nobody answers for a reviewer: whatever it asks for goes beyond reading. */
   const refuseRequests = Effect.fnUntraced(function* (childThreadId: ThreadId) {
@@ -571,10 +597,13 @@ const make = Effect.gen(function* () {
       yield* changeGoal(goalId, { status: "working", needsYou, held: false });
       return;
     }
-    if (yield* store.hasOpenWorkers(threadId)) {
+    if ((yield* store.openWorkers(threadId)).length > 0) {
       workersSeen.set(threadId, now);
       yield* changeGoal(goalId, { status: "working", needsYou: false });
-      if (usedUpLimit(row, now) === "time") yield* end(goalId, "stopped", "time");
+      if (usedUpLimit(row, now) === "time") {
+        yield* stopWorkers(threadId);
+        yield* end(goalId, "stopped", "time");
+      }
       return;
     }
     if (now - (workersSeen.get(threadId) ?? -Infinity) < WORKERS_SETTLE_MS) return;
@@ -1020,15 +1049,21 @@ const make = Effect.gen(function* () {
                 goal: { ...current.goal, status: "paused", needsYou: false, held: false },
               }))
             : end(goalId, "stopped", "person");
-          if (shell != null && shell.activeRunId !== null) {
-            yield* threads.dispatch({
-              type: "run.interrupt",
-              commandId: CommandId.make(`goal-${action.type}:${goalId}:${shell.activeRunId}`),
-              threadId: goal.threadId,
-              runId: shell.activeRunId,
-              reason: action.type === "pause" ? "The goal was paused." : "The goal was stopped.",
-            });
-          }
+          const interrupt =
+            shell == null || shell.activeRunId === null
+              ? Effect.void
+              : threads.dispatch({
+                  type: "run.interrupt",
+                  commandId: CommandId.make(`goal-${action.type}:${goalId}:${shell.activeRunId}`),
+                  threadId: goal.threadId,
+                  runId: shell.activeRunId,
+                  reason:
+                    action.type === "pause" ? "The goal was paused." : "The goal was stopped.",
+                });
+          yield* Effect.all([stopWorkers(goal.threadId), interrupt], {
+            concurrency: "unbounded",
+            discard: true,
+          });
           return row?.goal ?? goal;
         }
         const row = yield* change(goalId, (current) => {
