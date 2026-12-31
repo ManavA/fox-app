@@ -1772,7 +1772,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const canRemember = useMemoryOffered(environmentId) && activeProjectId !== null;
   const rememberNote = (text: string) => {
     if (activeProjectId !== null)
-      askToRemember({ environmentId, projectId: activeProjectId }, text);
+      askToRemember({ environmentId, projectId: activeProjectId }, text, () => {
+        if (promptRef.current === text)
+          applyPromptReplacementStable(0, text.length, "", { focusEditorAfterReplace: false });
+      });
   };
   const directCommands = [
     ...(canChooseRace ? (["race"] as const) : []),
@@ -3009,8 +3012,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       if (item.command === "remember") {
         const note =
           snapshot.value.slice(0, trigger.rangeStart) + snapshot.value.slice(trigger.rangeEnd);
-        const applied = applyPromptReplacement(0, snapshot.value.length, "", {
-          expectedText: snapshot.value,
+        const applied = applyPromptReplacement(trigger.rangeStart, trigger.rangeEnd, "", {
+          expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd),
           focusEditorAfterReplace: false,
         });
         if (applied) {
@@ -3332,8 +3335,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : null;
     if (noteToKeep) {
       event?.preventDefault();
-      applyPromptReplacement(0, promptRef.current.length, "", { focusEditorAfterReplace: false });
-      rememberNote(noteToKeep[1] ?? "");
+      const note = noteToKeep[1] ?? "";
+      applyPromptReplacement(0, promptRef.current.length, note, { focusEditorAfterReplace: false });
+      rememberNote(note);
       return false;
     }
     if (voiceInputActive && !options?.afterDictation) {
