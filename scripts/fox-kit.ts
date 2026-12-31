@@ -354,7 +354,7 @@ export const generate = Effect.gen(function* () {
       record(
         "FileChange",
         { ...itemProperty("changes").anyOf![0]!.items, required: [] },
-        "operation",
+        "operation path",
         {
           operation: "String",
         },
