@@ -21,6 +21,7 @@ import { page } from "vite-plus/test/browser";
 import "~/components/ChatView";
 import "@fontsource-variable/inter";
 import "~/index.css";
+import { openPageChanges } from "~/components/pageChanges/usePageChanges";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { previewThemePalette } from "~/themePalette";
@@ -35,6 +36,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../test/fakeEnvironment";
+import { samplePageChanges, samplePicture } from "../test/pageChanges";
 import { layoutIssues } from "../test/layoutIssues";
 import { openApp } from "../test/openApp";
 import { contrastIssues, selectionIssues, takePicture } from "../test/themeAudit";
@@ -48,6 +50,12 @@ vi.mock("../../../packages/client-runtime/src/connection/driver.ts", async (impo
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Stored pictures need a server; these are drawn in the page.
+vi.mock(import("~/assets/assetUrls"), async (original) => ({
+  ...(await original()),
+  useAssetUrlState: (_environment, resource) => samplePicture(resource),
+}));
 
 const select = (
   id: string,
@@ -360,6 +368,19 @@ const SCENES: Record<string, Scene> = {
   },
 };
 
+SCENES["page changes"] = {
+  front: '[role="dialog"]',
+  path: chatPath,
+  ready: "Build complete",
+  open: async () => {
+    openPageChanges({ environmentId: ENVIRONMENT_ID, threadId: chat.id });
+    await button("Comment on change 1").click();
+    await expect
+      .element(page.getByRole("textbox", { name: "Comment for the agent" }))
+      .toBeVisible();
+  },
+};
+
 const only = import.meta.env.VITE_THEME_ONLY as string | undefined;
 const pictures = import.meta.env.VITE_THEME_PICTURES as string | undefined;
 const widths = pictures
@@ -399,6 +420,16 @@ it.each(Object.entries(SCENES))(
     using _attach = answerRpc(WS_METHODS.terminalAttach, (input: never) =>
       Stream.concat(
         Stream.make({ type: "snapshot" as const, snapshot: terminal(input) }),
+        Stream.never,
+      ),
+    );
+    using _pages = answerRpc(WS_METHODS.pageChangesSubscribe, () =>
+      Stream.concat(
+        Stream.make({
+          runs: [samplePageChanges(chat.id, runId)],
+          comparing: false,
+          start: null,
+        }),
         Stream.never,
       ),
     );

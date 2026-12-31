@@ -1,6 +1,7 @@
 import { formatContextWindowTokens } from "../../lib/contextWindow";
 import { formatWholeSecondsDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import type { RunId } from "@t3tools/contracts/baseSchemas";
+import { PageChangesRow } from "../pageChanges/PageChangesRow";
 import { AssistantTurnProof } from "../proof/ThreadProofs";
 import { htmlRenderCitation } from "@t3tools/client-runtime/html-render-citation";
 import { ReadAloudButton, toastReadAloudError } from "./ReadAloudButton";
@@ -160,6 +161,9 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
           />
         ) : null}
       </div>
+      {row.showAssistantMeta && ctx.threadRef && row.message.runId ? (
+        <PageChangesRow threadRef={ctx.threadRef} runId={row.message.runId} />
+      ) : null}
       {row.assistantMetaBelow ? null : <AssistantTurnProof messageId={row.message.id} />}
     </>
   );
@@ -277,6 +281,7 @@ export function AssistantMetaTimelineRow({
 }: {
   row: Extract<TimelineRow, { kind: "assistant-meta" }>;
 }) {
+  const { threadRef } = use(TimelineRowCtx);
   return (
     <div className="px-1">
       <AssistantMessageMeta
@@ -287,6 +292,9 @@ export function AssistantMetaTimelineRow({
         copyStreaming={row.assistantCopyStreaming}
         alwaysVisible
       />
+      {threadRef && row.message.runId ? (
+        <PageChangesRow threadRef={threadRef} runId={row.message.runId} />
+      ) : null}
       <AssistantTurnProof messageId={row.message.id} />
     </div>
   );

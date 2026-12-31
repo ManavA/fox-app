@@ -84,6 +84,7 @@ const descriptor = {
     threadStop: true,
     threadContinueInTerminal: true,
     activityLines: true,
+    pageChanges: true,
   },
 };
 const auth = {

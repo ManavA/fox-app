@@ -24,6 +24,19 @@ Configure defaults in **Settings → Browser & devices**:
 - **Element picker & annotations**: Pick elements or annotate regions on the page to attach them directly into the composer as inline context chips.
 - **Screen recordings**: Record browser interactions directly from the tab toolbar. Configure **Browser recording frame rate**, **Show key presses in recordings**, and **Show mouse presses in recordings** in **Settings → Browser & devices**.
 
+## See how pages looked before
+
+When a chat changes the look of a web project, Fox takes pictures of the pages before the first edit and after the run. It uses a phone width and a desktop width, in light and dark if the project has both.
+
+- **What it compares**: Local pages open in the preview, pages the agent names, and pages whose files changed, up to 12 pictures per run.
+- **See the changes**: Select **2 pages changed** under the answer, or **Show pages** in **Ready check**. Switch between **Side by side** and **Slider**. **Marks** shows the changed areas.
+- **Comment**: Select a marked area, write, and select **Add to message**. The agent gets your comment, the cut picture, and the element.
+- **No page was open**: Fox can build the earlier version from the commit the run started from. It needs the project action that has a preview address. **Ready check** shows its command; select **Allow this command and compare** once. Fox runs both versions on ports of their own and stops them afterward. A changed command needs your permission again.
+- **Could not compare**: Fox gives the reason, such as a start command that stopped. **Looks different on every load** means that a difference would prove nothing.
+- **Command palette**: **Show page changes** and **Compare pages now**.
+
+The pictures stay on the computer that runs Fox: the last 20 runs of a chat, 200 MB in all, and none after you delete the chat. The agent can open them, so your model provider receives those it opens.
+
 ## Agent browser access
 
 Agents can open tabs, navigate, click, type, inspect accessibility snapshots, and take screenshots using Fox's `preview_*` tools.

@@ -14,6 +14,7 @@ import { FoxRadarSection } from "./FoxRadarSection";
 import { FoxRefreshButton } from "./FoxRefreshButton";
 import { FoxAskAgent, FoxSection } from "./FoxSection";
 import { foxTarget, type FoxWorkspace } from "./foxWorkspace";
+import { PageChangesSection } from "../pageChanges/PageChangesRow";
 import { useReadyChecks } from "./runReadyChecks";
 import { useFoxQuery } from "./useFoxQuery";
 
@@ -34,21 +35,28 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
   };
   const refreshButton = <FoxRefreshButton isPending={query.isPending} onRefresh={refresh} />;
 
+  const pages = workspace.threadId === null ? null : <PageChangesSection threadRef={threadRef} />;
+
   if (query.failure !== null || query.error !== null || ready === null) {
-    return query.error !== null ? (
-      <FoxQueryProblem
-        environmentId={threadRef.environmentId}
-        projectId={project.id}
-        worktreePath={worktreePath}
-        failure={query.failure}
-        error={query.error}
-        onRetry={query.refresh}
-        onIndexWorktree={() => workspace.onRunCommand(gt`Index`, "fox index .")}
-      />
-    ) : (
-      <FoxNotice>
-        <p>{gt`Checking…`}</p>
-      </FoxNotice>
+    return (
+      <div className="flex flex-col gap-4">
+        {query.error !== null ? (
+          <FoxQueryProblem
+            environmentId={threadRef.environmentId}
+            projectId={project.id}
+            worktreePath={worktreePath}
+            failure={query.failure}
+            error={query.error}
+            onRetry={query.refresh}
+            onIndexWorktree={() => workspace.onRunCommand(gt`Index`, "fox index .")}
+          />
+        ) : (
+          <FoxNotice>
+            <p>{gt`Checking…`}</p>
+          </FoxNotice>
+        )}
+        {pages}
+      </div>
     );
   }
 
@@ -74,6 +82,7 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
           <NotesSection ready={ready} workspace={workspace} />
         </>
       )}
+      {pages}
       <FoxLimits
         label={gt`Limits of this check (${{ count: ready.coverage.notes.length }})`}
         notes={ready.coverage.notes}
