@@ -66,7 +66,10 @@ struct QuitWork: Equatable {
       lines.append(text("Keep agents and terminals running in the background, or end local work and shut down the local server."))
     }
     if work.controlsComputer { lines.append(text("Agents cannot control this computer while Fox is closed.")) }
-    lines.append(text("Fox remembers your answer. You can change it in Settings, General."))
+    lines.append(text("Fox remembers Keep working. You can change it in Settings, General."))
+    alert.showsSuppressionButton = true
+    alert.suppressionButton?.title = text("Do not ask again")
+    alert.suppressionButton?.state = .off
   }
   alert.informativeText = lines.joined(separator: "\n\n")
   for title in (stopping ? [] : ["Keep working"]) + ["Stop everything", "Cancel"] { alert.addButton(withTitle: text(title)) }
@@ -91,6 +94,17 @@ struct QuitWork: Equatable {
   main.layer?.backgroundColor = (stopping ? style.red.readable(on: [style.canvas]) : style.accent).cgColor
   main.layer?.cornerRadius = height / 2
   return alert
+}
+
+extension QuitAction {
+  /// Keeping work is safe to repeat. Stopping it is repeated only when the person ticked the box.
+  func remembered(ticked: Bool) -> QuitAction? {
+    switch self {
+    case .keep: .keep
+    case .stop: ticked ? .stop : nil
+    case .ask: nil
+    }
+  }
 }
 
 enum QuitStep: Equatable {

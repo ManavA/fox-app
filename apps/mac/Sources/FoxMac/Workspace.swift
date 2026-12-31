@@ -279,6 +279,14 @@ final class Workspace: Surface {
   var sidebarChangesRead: ((String) async throws -> Int?)?
   private var hostBranchChangesCount: Int?
   var changeCounts = [String: Int]()
+  /// The lines beside the message box, from the same answer as the count on the Changes button.
+  private(set) var changeLines = [String: BranchChanges]()
+
+  func keepChangeLines(_ changes: BranchChanges?, for chat: String) {
+    guard changeLines[chat] != changes else { return }
+    changeLines[chat] = changes
+    for case let view as Conversation in panes.values.map(\.content) where view.id == chat { view.needsLayout = true }
+  }
   var chromeChangesCount: Int? {
     didSet { if chromeChangesCount != oldValue { needsLayout = true } }
   }
@@ -305,7 +313,10 @@ final class Workspace: Surface {
           count = try await read(target)
         } else if let path = await reader.directory(target) {
           if let remote {
-            count = try await remote.branchChangesFileCount(path)
+            let changes = try await remote.branchChanges(path)
+            guard !Task.isCancelled else { return }
+            self?.keepChangeLines(changes, for: target)
+            count = changes?.files
           } else {
             let checkout = try await reader.checkout(path)
             count = checkout.workingTree.filesOmitted == true ? nil : checkout.workingTree.files.count

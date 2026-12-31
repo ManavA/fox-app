@@ -58,6 +58,11 @@ import Testing
   #expect(transcript.following)
   let secondary = try #require(workspace.secondary)
   let primary = try #require(workspace.primary)
+  #expect(!secondary.isHiddenOrHasHiddenAncestor && primary.isHiddenOrHasHiddenAncestor)
+  #expect(!workspace.switchPane.isHidden)
+  app.main.setContentSize(NSSize(width: 1300, height: 620))
+  workspace.layoutSubtreeIfNeeded()
+  #expect(!primary.isHiddenOrHasHiddenAncestor && workspace.switchPane.isHidden)
   #expect(
     primary.isHiddenOrHasHiddenAncestor || !secondary.convert(secondary.bounds, to: workspace).intersects(
       primary.convert(primary.bounds, to: workspace)))

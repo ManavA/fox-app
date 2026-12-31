@@ -1217,9 +1217,6 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     guard let chat = e.chat else {
       let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
       let label = s.label(e.title, -3, s.sidebarMuted)
-      if e.isEmptyNotice {
-        label.alignment = .center
-      }
       label.setAccessibilityLabel(e.accessibilityName)
       label.autoresizingMask = [.width]
       let height = Measures.sidebarMetaHeight

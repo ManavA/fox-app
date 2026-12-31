@@ -650,7 +650,7 @@ final class Welcome: Surface {
       stopping: everything)
     guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
       NSApp.activate()
-      switch quitChoice(alert.runModal(), everything: everything) {
+      switch quitChoice(alert.runModal(), of: alert, everything: everything) {
       case .keep:
         engine.detach()
         return .terminateNow
@@ -662,7 +662,7 @@ final class Welcome: Surface {
     }
     alert.beginSheetModal(for: main) { [weak self] answer in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
-      switch quitChoice(answer, everything: everything) {
+      switch quitChoice(answer, of: alert, everything: everything) {
       case .keep:
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
@@ -673,14 +673,14 @@ final class Welcome: Surface {
     return .terminateLater
   }
 
-  /// Nil when the person cancelled. The first answer is remembered; a single "Quit and Stop Everything" is not.
-  private func quitChoice(_ answer: NSApplication.ModalResponse, everything: Bool) -> QuitAction? {
+  /// Nil when the person cancelled. A single "Quit and Stop Everything" is never remembered.
+  private func quitChoice(_ answer: NSApplication.ModalResponse, of alert: NSAlert, everything: Bool) -> QuitAction? {
     let choice: QuitAction? = switch answer {
     case .alertFirstButtonReturn: everything ? .stop : .keep
     case .alertSecondButtonReturn: everything ? nil : .stop
     default: nil
     }
-    if let choice, !everything { app?.rememberQuit(choice) }
+    if !everything, let kept = choice?.remembered(ticked: alert.suppressionButton?.state == .on) { app?.rememberQuit(kept) }
     if choice == nil { permissionRestart = false }
     return choice
   }

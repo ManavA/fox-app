@@ -158,7 +158,10 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   private let disclosure, dismiss, place, planTitle: ActionButton
   let answerField = LiteralTextField()
   let previous, next: ActionButton
-  let approve, decline, more, implement, open: ActionButton
+  let decline, more, implement, open: ActionButton
+  private let approveFilled, approveCareful: ActionButton
+  /// With a warning, Approve looks like Decline.
+  var approve: ActionButton { warning.stringValue.isEmpty ? approveFilled : approveCareful }
   var onAnswer: ((ChatMessage, [String: QuestionAnswer]) -> Void)?
   var onDismiss: ((ChatMessage) -> Void)?
   var onApproval: ((ChatMessage, ApprovalDecision) -> Void)?
@@ -256,7 +259,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       button.keyEquivalent = ""
       return button
     }
-    approve = word("Approve", .primary)
+    approveFilled = word("Approve", .primary)
+    approveCareful = word("Approve", .second)
     decline = word("Decline", .second)
     implement = word("Implement", .primary)
     open = word("Open chat", .plain)
@@ -283,13 +287,15 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     planTitle.run = { [weak self] in if let self, let message { onShowPlan?(message) } }
     previous.run = { [weak self] in self?.stepBack() }
     next.run = { [weak self] in self?.advance() }
-    approve.run = { [weak self] in if !Self.secondClick { self?.approveRequest(.accept) } }
+    for button in [approveFilled, approveCareful] {
+      button.run = { [weak self] in if !Self.secondClick { self?.approveRequest(.accept) } }
+    }
     decline.run = { [weak self] in if !Self.secondClick { self?.approveRequest(.decline) } }
     more.run = { [weak self] in self?.showMore() }
     open.run = { [weak self] in self?.onOpen?() }
     implement.run = { [weak self] in self?.implementPlan() }
-    for button in [approve, decline, more, implement, open] { button.handlesFirstClick = true }
-    for button in [approve, implement] { button.paint(style.accent, style.corner(14)) }
+    for button in [approveFilled, approveCareful, decline, more, implement, open] { button.handlesFirstClick = true }
+    for button in [approveFilled, implement] { button.paint(style.accent, style.corner(14)) }
     more.setInteraction(hover: style.hover, pressed: style.pressed)
     optionScroll.documentView = optionDocument
     optionScroll.drawsBackground = false
@@ -516,7 +522,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     body.textColor = style.text
     body.maximumNumberOfLines = 0
     if case .approval(_, _, _, nil) = message?.detail, let path = message?.directory, !path.isEmpty {
-      folder.stringValue = "…/" + (path as NSString).lastPathComponent
+      folder.stringValue = NativeStrings.text("in %@")
+        .replacingOccurrences(of: "%@", with: (path as NSString).lastPathComponent)
       folder.toolTip = path
     }
     guard let message else { updateButtons(); return }
@@ -609,6 +616,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
 
   private func updateButtons() {
     let before = hasFooter
+    let spare = approve === approveFilled ? approveCareful : approveFilled
+    spare.isHidden = true
     for (decision, button) in [(ApprovalDecision.accept, approve), (.decline, decline)] {
       button.isHidden = !expanded || !offered.contains { $0.decision == decision }
       button.isEnabled = enabled
