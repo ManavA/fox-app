@@ -15766,6 +15766,7 @@
   "07399bf8c878399d": "Inne urządzenia nie mogą połączyć się z tym Fox. Uruchom jego serwer tak, aby był dostępny w sieci, albo udostępnij go przez Tailscale.",
   "050a37cb3c70179e": "Albo włącz „Dostęp do moich komputerów z każdego miejsca” w sekcji Udostępnianie i dostęp, co działa też z innych sieci.",
   "9f6dfc978561cf26": "Co to urządzenie może robić na tym komputerze?",
+  "ac6593006f1da562": "Jeśli to urządzenie jest już sparowane, ten wybór zastąpi jego dostęp do tego komputera.",
   "10e3e522f954ce79": "Połącz drugie urządzenie z siecią prywatną i zeskanuj ten kod.",
   "4725db909ca36520": "Zeskanuj ten kod na drugim urządzeniu.",
   "2ed03ed5b487e58a": "Otwórz na innym urządzeniu",

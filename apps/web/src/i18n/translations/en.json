@@ -14263,6 +14263,7 @@
   "07399bf8c878399d": "Other devices cannot reach this Fox. Start its server so that your network can reach it, or share it through Tailscale.",
   "050a37cb3c70179e": "Or switch on \"Reach my computers from anywhere\" in Sharing & access, which also works from other networks.",
   "9f6dfc978561cf26": "What can this device do on this computer?",
+  "ac6593006f1da562": "If this device is already paired, this choice replaces its access to this computer.",
   "10e3e522f954ce79": "Connect the other device to your private network, then scan this code.",
   "4725db909ca36520": "Scan this code on the other device.",
   "2ed03ed5b487e58a": "Open on another device",

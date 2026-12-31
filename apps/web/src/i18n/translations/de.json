@@ -15050,6 +15050,7 @@
   "07399bf8c878399d": "Andere Geräte können dieses Fox nicht erreichen. Starte den Server so, dass dein Netzwerk ihn erreicht, oder gib ihn über Tailscale frei.",
   "050a37cb3c70179e": "Oder schalte unter Freigabe und Zugriff „Meine Computer von überall erreichen“ ein. Das geht auch aus anderen Netzwerken.",
   "9f6dfc978561cf26": "Was darf dieses Gerät auf diesem Computer tun?",
+  "ac6593006f1da562": "Falls dieses Gerät schon gekoppelt ist, ersetzt diese Auswahl seinen Zugriff auf diesen Computer.",
   "10e3e522f954ce79": "Verbinde das andere Gerät mit deinem privaten Netzwerk und scanne dann diesen Code.",
   "4725db909ca36520": "Scanne diesen Code auf dem anderen Gerät.",
   "2ed03ed5b487e58a": "Auf anderem Gerät öffnen",
