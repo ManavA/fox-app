@@ -185,7 +185,7 @@ it("offers the sample once to a person who already uses Fox", async () => {
 
 it("leaves the open side menu of a phone free", async () => {
   await page.viewport(390, 800);
-  await using _app = await open("/help");
+  await using _app = await open("/");
   openSampleTour({ step: "memory", chat: chat.id, chats: [chat.id] });
   await expect.element(card.getByText("Save a note")).toBeVisible();
   await page
