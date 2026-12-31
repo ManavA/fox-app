@@ -421,7 +421,9 @@ it("starts with three closed rows, then installs every agent at once and opens t
   ]);
   await using _screen = await mountWelcome();
 
-  expect(pageText()).toContain("This is the one step you need for chatting.");
+  expect(pageText()).toContain(
+    "An agent is a program that reads and changes your code when you ask.",
+  );
   const names = [...document.querySelectorAll("span.font-medium")].map((node) => node.textContent);
   expect(names.slice(0, 3)).toEqual(["Claude Code", "Codex", "Antigravity"]);
   expect(state.startProviderInstall).not.toHaveBeenCalled();

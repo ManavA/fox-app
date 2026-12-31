@@ -57,7 +57,7 @@ const NOTES: Readonly<Record<string, string>> = {
   antigravity: msg("Runs Gemini models. Needs a Google account."),
   cursor: msg("Needs a Cursor account with a paid Grok Build plan."),
   githubCopilot: msg("Needs a GitHub account with a Copilot plan."),
-  opencode: msg("Has free models with a limit. Install OpenCode on this computer first."),
+  opencode: msg("Free models with a limit. Install it first."),
   kiro: msg("Needs a Kiro account."),
   pi: msg("Uses the models that you set up in Pi."),
 };

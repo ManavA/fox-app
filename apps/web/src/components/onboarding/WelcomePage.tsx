@@ -387,7 +387,7 @@ export function WelcomePage({
           )}`
         : gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account.`,
       drawing: offersPermissions ? null : (
-        <div className="[@media(max-height:740px)]:hidden">
+        <div className="max-md:hidden [@media(max-height:740px)]:hidden">
           <AgentsDrawing agents={firstClass} />
         </div>
       ),

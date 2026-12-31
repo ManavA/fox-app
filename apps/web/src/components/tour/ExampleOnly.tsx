@@ -17,7 +17,7 @@ export function ExampleOnly({
   readonly instanceId: ProviderInstanceId | undefined;
   readonly message: string | null;
 }) {
-  const { fix, note, other } = useExampleWords();
+  const { fix, note } = useExampleWords();
   const connectAgent = useConnectAgent();
   if (instanceId !== EXAMPLE_AGENT_INSTANCE_ID || message === null) return null;
   if ([fix, note].includes(message.trim())) return null;
@@ -26,7 +26,7 @@ export function ExampleOnly({
       role="status"
       className="pointer-events-auto mx-auto flex w-fit max-w-[calc(100%-2rem)] flex-wrap items-center gap-3 pt-3 text-sm"
     >
-      <span>{other}</span>
+      <T>Your own questions need an agent.</T>
       <Button size="xs" onClick={() => connectAgent(environmentId)}>
         <T>Connect an agent</T>
       </Button>

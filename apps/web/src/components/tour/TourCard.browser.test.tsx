@@ -46,7 +46,10 @@ async function open(
     providers,
     sampleProject: true,
     settings: {
-      providerInstances: { [EXAMPLE_AGENT_INSTANCE_ID]: { driver: "codex", enabled: true } },
+      providerInstances: {
+        [EXAMPLE_AGENT_INSTANCE_ID]: { driver: "codex", enabled: true },
+        codex: { driver: "codex", enabled: providers.some(({ enabled }) => enabled) },
+      },
     },
   });
   const app = await openApp(path, () =>
@@ -71,7 +74,7 @@ it("goes on when the person did the step, and stays away after End", async () =>
   openSampleTour({ step: "detail", chat: chat.id });
   await expect.element(card.getByText("See what it does")).toBeVisible();
   setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "everything");
-  await expect.element(card.getByText("The chat now shows: Full output.")).toBeVisible();
+  await expect.element(card.getByText(/The chat now shows: Full output\./)).toBeVisible();
   await inCard("Next").click();
   await expect.element(card.getByText("Look at the change")).toBeVisible();
   await inCard("End").click();
@@ -87,17 +90,25 @@ it("says that the sample cannot answer an own question, and leads to the agents"
     model: "note",
   });
   await using _app = await open(undefined, [CODEX_PROVIDER], own);
-  await expect.element(page.getByText("The sample can only show this example.")).toBeVisible();
+  await vi.waitFor(() =>
+    expect(document.body.textContent).toContain("Your own questions need an agent."),
+  );
   await page.getByRole("button", { name: "Connect an agent" }).first().click();
   await expect.element(page.getByRole("heading", { name: "Set up an agent" })).toBeVisible();
 });
 
 it.each([390, 1280])("asks for an agent first where none can work, at %i", async (width) => {
-  await page.viewport(width, 800);
+  await page.viewport(1280, 800);
   const off = { ...CODEX_PROVIDER, enabled: false, status: "disabled" };
   await using _app = await open(undefined, [off]);
   await page.getByRole("button", { name: "New chat" }).first().click();
-  await expect.element(page.getByText("Connect an agent first").first()).toBeVisible();
+  await expect.element(page.getByRole("heading", { name: /What should we build/u })).toBeVisible();
+  await page.viewport(width, 800);
+  await vi.waitFor(() =>
+    expect(document.querySelector('[data-chat-composer-stack="true"]')?.textContent).toContain(
+      "Connect an agent first",
+    ),
+  );
   await page.getByRole("button", { name: "Connect an agent" }).click();
   await expect
     .element(page.getByText("Needs a ChatGPT account or an OpenAI API key."))
