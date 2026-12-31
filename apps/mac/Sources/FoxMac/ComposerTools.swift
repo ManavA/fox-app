@@ -59,14 +59,13 @@ extension Conversation {
   func composerToolsMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    if draft.newChat != nil {
-      if canConfigureDraftRace {
-        let count = draft.newChat?.raceAgents?.count ?? 0
-        menu.chatAction(count > 0 ? "Race this task (\(count))" : "Race this task",
-          enabled: !draft.sending && !draft.pendingLaunch) { [weak self] in self?.showDraftRace() }
-      }
-      return menu
+    if canConfigureDraftRace {
+      let count = draft.raceAgents?.count ?? 0
+      menu.chatAction(NativeStrings.text("Race this task") + (count > 0 ? " (\(count))" : ""),
+        enabled: !draft.sending && !draft.pendingLaunch) { [weak self] in self?.showDraftRace() }
     }
+    if draft.newChat != nil { return menu }
+    if !menu.items.isEmpty { menu.addItem(.separator()) }
     let mode = draft.newChat?.interactionMode ?? existingCheckout?.interactionMode ?? "default"
     for (title, value) in [("Normal mode", "default"), ("Plan mode", "plan")] {
       menu.chatAction(title, enabled: online && !working && !draft.sending) { [weak self] in

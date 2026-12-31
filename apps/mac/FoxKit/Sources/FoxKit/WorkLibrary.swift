@@ -206,16 +206,11 @@ extension RemoteServer {
   }
 
   package func raceChat(
-    _ thread: String, task: String, agents: [FoxModel], attachments: [Attachment],
-    efforts: [RaceModelEffort?] = []
+    _ thread: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]
   ) async throws {
-    struct Racer: Encodable {
-      let instanceId, model: String
-      let effort: RaceModelEffort?
-    }
     struct Race: Encodable {
       let leadThreadId, task: String
-      let agents: [Racer]
+      let agents: [DraftRaceAgent]
       let attachments: [Attachment]
     }
     guard (2...4).contains(agents.count), !task.isEmpty else { throw FoxClientError.invalidFrame }
@@ -223,10 +218,7 @@ extension RemoteServer {
       "race.start",
       Race(
         leadThreadId: thread, task: task,
-        agents: agents.enumerated().map { index, agent in
-          Racer(instanceId: agent.instanceId, model: agent.model,
-            effort: efforts.indices.contains(index) ? efforts[index] : nil)
-        },
+        agents: agents,
         attachments: attachments))
   }
 
