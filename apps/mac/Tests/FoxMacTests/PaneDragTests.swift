@@ -726,7 +726,7 @@ extension FixtureServer: FolderCopyHost {
   }
 }
 
-@Test @MainActor func tabsKeepTheirWidthUnderThePointer() throws {
+@Test @MainActor func tabsGrowButDoNotShrinkUnderThePointer() throws {
   let stage = Stage()
   let place = Pointer.place
   defer { Pointer.place = place; stage.window.close() }
@@ -736,17 +736,22 @@ extension FixtureServer: FolderCopyHost {
   w.layoutSubtreeIfNeeded()
   #expect(w.tabs.ids.map(w.tabExtent) == plain)
   Pointer.place = { [weak w] _ in w?.convert(NSPoint(x: 500, y: 12), to: nil) ?? .zero }
-  let before = w.newTab.frame
-  w.update(.init(projects: w.shell.projects, chats: ["a", "b", "c", "d"].map {
-    Chat(id: $0, projectID: "trail", title: "A much longer name for chat " + $0, status: .idle, updatedAt: .now)
-  }))
-  w.rebuildStrip()
-  w.layoutSubtreeIfNeeded()
-  #expect(w.newTab.frame == before)
+  func name(_ title: String) {
+    w.update(.init(projects: w.shell.projects, chats: ["a", "b", "c", "d"].map {
+      Chat(id: $0, projectID: "trail", title: title + $0, status: .idle, updatedAt: .now)
+    }))
+    w.rebuildStrip()
+    w.layoutSubtreeIfNeeded()
+  }
+  name("A much longer name for chat ")
+  let wide = w.newTab.frame
+  #expect(w.tabs.ids.allSatisfy { w.tabExtent($0) > (plain.max() ?? 0) })
+  name("Chat ")
+  #expect(w.newTab.frame == wide)
   Pointer.place = { _ in NSPoint(x: 500, y: 100) }
   w.needsLayout = true
   w.layoutSubtreeIfNeeded()
-  #expect(w.newTab.frame.minX > before.minX)
+  #expect(w.newTab.frame.minX < wide.minX)
 }
 
 @Test @MainActor func aWindowForATerminalIsLowAndHasNoSideListButton() throws {

@@ -222,9 +222,12 @@ final class TerminalDock: Surface {
       emptyLabel.lineBreakMode = .byTruncatingTail
       empty.put(emptyLabel, 8, max(8, room.height / 2 - 28), max(0, room.width - 16), 20)
       emptyNew.imagePosition = .imageLeading
+      emptyNew.imageHugsTitle = true
+      emptyNew.contentTintColor = style.text
       emptyNew.isEnabled = allowed && !opening
       emptyNew.paint(style.panel, style.corner(8), style.line)
-      empty.put(emptyNew, max(0, (room.width - 120) / 2), max(30, room.height / 2), 120, 28)
+      let width = ceil(emptyNew.intrinsicContentSize.width) + 24
+      empty.put(emptyNew, max(0, (room.width - width) / 2), max(30, room.height / 2), width, 28)
     }
     return room
   }

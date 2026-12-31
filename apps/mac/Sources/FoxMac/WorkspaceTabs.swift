@@ -414,11 +414,12 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   var preferredWidth: CGFloat {
     let symbol: CGFloat = (mark.isHidden ? 0 : 20) + (computerMark.isHidden ? 0 : 22)
     let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: widestFont ?? NSFont.systemFont(ofSize: 12)]).width
-    let badge = (count.isHidden ? 0 : 32) + CGFloat(paneMarks.count) * 15
-    let decorated = symbol + badge > 0 || !muteMark.isHidden
+    let badge: CGFloat = count.isHidden ? 0 : 32
+    let marks = CGFloat(paneMarks.count) * 15
+    let decorated = symbol + badge + marks > 0 || !muteMark.isHidden
     return max(decorated ? 96 : Measures.tabMinimumWidth, min(title.font?.isFixedPitch == true ? Measures.tabMaximumMonoWidth : Measures.tabMaximumWidth,
       ceil(labelWidth) + 20 + Measures.tabCloseSlot + Measures.tabCloseGap
-        + symbol + badge + (muteMark.isHidden ? 0 : 20)))
+        + symbol + badge + (muteMark.isHidden ? 0 : 20)) + marks)
   }
 
   private func fadeTitle(until end: CGFloat) {
@@ -701,7 +702,7 @@ extension Workspace {
     tabWidth = heldTabWidth ?? dragSession?.width ?? (whole > budget || count == 0 ? fit : floor(whole / CGFloat(count)))
     if dragSession == nil && heldTabWidth == nil {
       let next = Dictionary(uniqueKeysWithValues: zip(tabs.ids, ideals.map { min(fit, $0) }))
-      let steady = next.merging(tabSizes) { $1 }.filter { next[$0.key] != nil }
+      let steady = next.merging(tabSizes, uniquingKeysWith: max).filter { next[$0.key] != nil }
       let holds = titleWatch.pointerInside && steady.values.reduce(0, +) <= budget
       tabSizes = holds ? steady : next
     }

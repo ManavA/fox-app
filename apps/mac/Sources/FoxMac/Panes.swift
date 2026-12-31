@@ -820,7 +820,7 @@ extension Workspace {
       mount()
     }
   }
-  private func openMounted(_ ref: TerminalRef, chat: String, folder: Project) async {
+  func openMounted(_ ref: TerminalRef, chat: String, folder: Project) async {
     let draft = drafts[chat]?.newChat
     let known = draft.map { $0.worktreePath ?? folder.path }
     let remote = hereServer as? RemoteServer
@@ -991,11 +991,7 @@ extension Workspace {
   private func closeExitedTerminal(_ pane: Pane) {
     guard let ref = pane.terminalRef, let tab = tabs.containing(pane), let layout = tabs.layouts[tab] else { return }
     if tab == tabs.active {
-      if layout.leaves.filter({ $0.terminalRef != nil }) == [pane],
-        layout.leaves.contains(where: { if case .chat = $0 { return true }; return false })
-      { tabs.emptyTerminalDocks.insert(tab) }
       removeTerminalPane(pane)
-      if leaves.contains(where: { $0.terminalRef != nil }) { tabs.emptyTerminalDocks.remove(tab) }
     } else if let tree = layout.removing(pane) {
       tabs.replace(tab, with: tree)
       displayTab()
@@ -1058,6 +1054,7 @@ extension Workspace {
         host?.terminalTitle(title == id || title.isEmpty ? program : title)
       }
       view.onError = { [weak host] error in
+        if (error as? FoxClientError) == .rejected("RPC"), host?.workspace?.reopenLostShell(key) == true { return }
         if ref.agent == nil, (error as? FoxClientError) != .rejected("Terminal startup") {
           host?.workspace?.report(error.localizedDescription)
           return
@@ -1295,7 +1292,7 @@ extension Workspace {
     let length = down ? rect.height : rect.width
     let fraction: CGFloat
     if let dock = rightDock(in: trailing, beside: leading, down: down), length > 0 {
-      let proposed = tabs.dockWidths[dock.rawValue] ?? 480
+      let proposed = tabs.dockWidths[dock.rawValue] ?? min(480, length / 2)
       let width = min(max(0, length - leading.least(down: down)), proposed)
       fraction = ((length - width) / length).nextUp
     } else {
@@ -1326,6 +1323,22 @@ extension Workspace {
     arrangePanes(next)
     needsLayout = true
     changed?()
+  }
+
+  /// A window that gets too narrow for the columns keeps the chat and hides the panel.
+  private func yieldRoom(to chat: Pane, in tab: String) {
+    let hadKeys = selected.flatMap { panes[$0] }.map { host in
+      (window?.firstResponder as? NSView)?.isDescendant(of: host) == true
+    } == true
+    tabs.remember(chat, in: tab)
+    for (key, view) in panes { view.focused = key == chat }
+    Task { [weak self] in
+      guard let self, tabs.active == tab, selected == chat else { return }
+      updateSidebar()
+      rebuildStrip()
+      if hadKeys { focus(chat) }
+      changed?()
+    }
   }
 
   func layoutPanes() {
@@ -1429,7 +1442,14 @@ extension Workspace {
       ?? normalTree?.leaves.first(where: { $0.terminalRef != nil }).flatMap { normalTree?.terminalGroup(containing: $0) }
     let tree = hiddenTerminal ? nil : (expanded ? terminalTree ?? normalTree : normalTree)
     let sized = tree.map { presentedRatios($0, in: canvas.bounds) }
-    let shown = sized?.presentation(in: canvas.bounds, focused: selected)
+    var shown = sized?.presentation(in: canvas.bounds, focused: selected)
+    if sized != shown, let id = tabs.active, let sized, let former = roomyLayout, former.tab == id, former.leaves == sized.leaves,
+      selected?.isConversation == false, let chat = sized.leaves.first(where: \.isConversation)
+    {
+      yieldRoom(to: chat, in: id)
+      shown = sized.presentation(in: canvas.bounds, focused: chat)
+    }
+    roomyLayout = sized == shown ? tabs.active.flatMap { id in sized.map { (id, $0.leaves) } } : nil
     let collapsed = sized != shown
     let front = collapsed ? shown?.leaves.last : nil
     switchPane.isHidden = front == nil
@@ -1451,21 +1471,10 @@ extension Workspace {
       terminalDocks[key] = dock
       usedDocks.insert(key)
       _ = dock.place(in: room, terminals: [])
-    } else if let tab = tabs.active, tabs.emptyTerminalDocks.contains(tab),
-      let chat = contextChat?.id ?? primary?.id, let shown
-    {
-      let key = Pane.chat(chat)
-      let dock = terminalDocks[key] ?? TerminalDock(self)
-      terminalDocks[key] = dock
-      usedDocks.insert(key)
-      let width = min(tabs.dockWidths[WorkspaceSplitSurface.terminal.rawValue] ?? 480, room.width * 0.6)
-      let division = room.divided(atDistance: width, from: .maxXEdge)
-      place(shown, division.remainder)
-      _ = dock.place(in: division.slice, terminals: [])
     } else if let shown { place(shown, room) }
     placeTerminalCloseOffer()
     placeMoveNotice()
-    let several = leaves.count > 1 || tabs.active.map(tabs.emptyTerminalDocks.contains) == true
+    let several = leaves.count > 1
     for (key, host) in panes where visible.contains(key) {
       host.headerShown = usesWorkspaceTabs && several && emptyStandaloneTerminal == nil
       host.framed = cards

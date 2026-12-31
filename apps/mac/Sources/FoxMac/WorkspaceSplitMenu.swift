@@ -333,6 +333,24 @@ extension Workspace {
     holder.changed?()
   }
 
+  /// The server forgot this shell. A new one starts in the pane, below the saved text.
+  func reopenLostShell(_ pane: Pane) -> Bool {
+    guard here.connected, allowsWorkspaceOperation("terminal:operate"), let ref = pane.terminalRef, ref.agent == nil,
+      tabs.containing(pane) != nil
+    else { return false }
+    let project = (drafts[ref.chatID] ?? owner?.root.workspace.drafts[ref.chatID])?.newChat?.projectID
+      ?? shell.chats.first { $0.id == ref.chatID }?.projectID
+    guard reopenedShells.insert(ref).inserted, let folder = shell.projects.first(where: { $0.id == project }) else {
+      offerTerminalRecovery(pane, message: FoxClientError.rejected("Terminal startup").localizedDescription)
+      return tabs.terminalLaunchFailures[pane] != nil
+    }
+    openingTerminals.insert(ref)
+    discardTerminalView(pane)
+    displayTab()
+    Task { await openMounted(ref, chat: ref.chatID, folder: folder) }
+    return true
+  }
+
   func offerTerminalRecovery(_ pane: Pane, message: String) {
     guard here.connected, let ref = pane.terminalRef,
       let tab = tabs.containing(pane), tabs.terminalLaunchFailures[pane] == nil
@@ -436,12 +454,12 @@ extension Workspace {
       tabs.emptyTerminalDirectories[tab] = nil
       updated = .pane(pane)
     } else {
-      tabs.emptyTerminalDocks.remove(tab)
+      let below = down ?? hasColumns
       let width = panes[anchor]?.bounds.width ?? canvas.bounds.width
       let dockWidth = tabs.dockWidths[WorkspaceSplitSurface.terminal.rawValue] ?? 480
       let divider = UUID()
-      updated = current.replacing(anchor, with: .split(divider, false,
-        max(0.4, 1 - dockWidth / max(1, width)), .pane(anchor), .pane(pane)))
+      updated = current.replacing(anchor, with: .split(divider, below,
+        below ? 0.6 : max(0.4, 1 - dockWidth / max(1, width)), .pane(anchor), .pane(pane)))
     }
     tabs.replace(tab, with: updated)
     tabs.remember(pane, in: tab)
@@ -640,11 +658,17 @@ extension Workspace {
     window?.makeFirstResponder(menuView)
   }
 
+  /// A tab with columns has no room for one more, so a terminal goes below.
+  var hasColumns: Bool {
+    let room = CGRect(x: 0, y: 0, width: 1000, height: 1000)
+    return leaves.contains { (tabs.layout?.frame(of: $0, in: room)?.width ?? room.width) < room.width }
+  }
+
   func isWorkspaceSplitOpen(_ surface: WorkspaceSplitSurface) -> Bool {
     switch surface {
     case .terminal:
       return tabs.active.map { !tabs.hiddenStandaloneTerminals.contains($0) } == true
-        && (leaves.contains { $0.terminalRef != nil } || tabs.active.map(tabs.emptyTerminalDocks.contains) == true)
+        && leaves.contains { $0.terminalRef != nil }
     case .preview: return leaves.contains(where: \.isBrowser)
     default: return leaves.contains { pane in
       if case .dock(let value, _) = pane { return value == surface }
@@ -671,7 +695,6 @@ extension Workspace {
       switch surface {
       case .terminal:
         guard let id = tabs.active, let layout = tabs.layout else { return }
-        if tabs.emptyTerminalDocks.remove(id) != nil { displayTab(); return }
         let terminals = layout.leaves.filter { if case .terminal = $0 { true } else { false } }
         if let remaining = terminals.reduce(Optional(layout), { tree, pane in tree?.removing(pane) }) {
           tabs.hiddenTerminalLayouts[id] = layout
@@ -702,13 +725,13 @@ extension Workspace {
           arrangePanes(saved)
         } else if let target = selected {
           for shell in shells where tabs.containing(shell) == nil {
-            remaining = remaining.adding(shell, beside: target, down: false)
+            remaining = remaining.adding(shell, beside: target, down: hasColumns)
           }
           arrangePanes(remaining)
         }
         if let restoredFocus, leaves.contains(restoredFocus) { focus(restoredFocus) }
       } else if let chat = contextChat, let pane = drawerPanes[chat.id] {
-        showPanel(pane)
+        showPanel(pane, down: hasColumns)
       } else {
         splitWorkspaceTerminal(split: false)
       }
