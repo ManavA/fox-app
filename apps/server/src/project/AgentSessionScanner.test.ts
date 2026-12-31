@@ -23,6 +23,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -144,6 +145,12 @@ const runScan = (input: ScannerTestInput) =>
   Effect.gen(function* () {
     const scanner = yield* AgentSessionScanner.AgentSessionScanner;
     return yield* scanner.scan;
+  }).pipe(Effect.provide(layerScannerTest(input)));
+
+const runScanPeriod = (input: ScannerTestInput) =>
+  Effect.gen(function* () {
+    const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+    return yield* scanner.scanPeriod({ days: null });
   }).pipe(Effect.provide(layerScannerTest(input)));
 
 const runRecentThreadOutcomes = (input: ScannerTestInput & { readonly workspaceRoot: string }) =>
@@ -999,6 +1006,22 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           yield* fileSystem.makeDirectory(folder, { recursive: true });
         }
         yield* fileSystem.symlink("/Volumes/Backup/linked", linked);
+        // Git files that send a reader from an open folder to a disk.
+        const worktree = path.join(home, "code", "worktree");
+        const linkedGit = path.join(home, "code", "linked-git");
+        yield* fileSystem.makeDirectory(path.join(open, ".git"));
+        yield* fileSystem.writeFileString(
+          path.join(open, ".git", "HEAD"),
+          "ref: refs/heads/main\n",
+        );
+        yield* fileSystem.writeFileString(path.join(open, ".git", "config"), "[core]\n");
+        yield* fileSystem.makeDirectory(worktree);
+        yield* fileSystem.writeFileString(
+          path.join(worktree, ".git"),
+          "gitdir: /Volumes/Backup/repo/.git/worktrees/one\n",
+        );
+        yield* fileSystem.makeDirectory(linkedGit);
+        yield* fileSystem.symlink("/Volumes/Backup/repo/.git", path.join(linkedGit, ".git"));
         const cwds = [
           open,
           documents,
@@ -1008,6 +1031,8 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           path.join(home, "Library", "Mobile Documents", "notes"),
           "/Volumes/Backup/site",
           "/System/Volumes/Data/Volumes/Backup/other",
+          worktree,
+          linkedGit,
         ];
         for (const [index, cwd] of cwds.entries()) {
           yield* writeTranscript({
@@ -1022,12 +1047,17 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           });
         }
 
+        const links = [linked, path.join(linkedGit, ".git")];
         const touched: Array<string> = [];
         const recorded = new Proxy(fileSystem, {
           get: (target, key, receiver) => {
             const member: unknown = Reflect.get(target, key, receiver);
             if (typeof member !== "function") return member;
             return (...args: ReadonlyArray<unknown>) => {
+              // Reading a link itself does not reach what it points to.
+              if (key === "readLink" && links.includes(String(args[0]))) {
+                return Reflect.apply(member, target, args);
+              }
               for (const arg of args) {
                 if (typeof arg === "string" && arg.startsWith("/")) touched.push(arg);
               }
@@ -1035,23 +1065,46 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             };
           },
         });
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const started: Array<string> = [];
+        const recordedSpawner = ChildProcessSpawner.make((command) => {
+          const words = JSON.stringify(
+            command._tag === "StandardCommand"
+              ? [command.command, command.args, command.options.cwd]
+              : command,
+          );
+          started.push(words);
+          touched.push(...(words.match(/\/[^"]*/g) ?? []));
+          return spawner.spawn(command);
+        });
         const isGuarded = (target: string) =>
           /^(\/System\/Volumes\/Data)?\/Volumes(\/|$)/.test(target) ||
-          target.startsWith(`${linked}/`) ||
-          guarded.some((folder) => target === folder || target.startsWith(`${folder}/`));
+          [...links, ...guarded].some(
+            (folder) => target === folder || target.startsWith(`${folder}/`),
+          );
         const input = { claudeHomePath, codexHomePath, importedWorkspaceRoots: [documents] };
         const onMac = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
           effect.pipe(
             Effect.provideService(FileSystem.FileSystem, recorded),
+            Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, recordedSpawner),
             Effect.provideService(HostProcess.HomeDirectory, home),
             Effect.provideService(HostProcess.Platform, "darwin"),
           );
 
+        yield* onMac(runScanPeriod(input));
+        expect(started.some((words) => words.includes(path.join(open, ".git")))).toBe(true);
+        expect(touched.filter(isGuarded)).toEqual([]);
+
+        touched.length = 0;
+        started.length = 0;
         const result = yield* onMac(runScan(input));
         expect(touched).toContain(open);
+        expect(started.some((words) => words.includes(path.join(open, ".git")))).toBe(true);
         expect(touched.filter(isGuarded)).toEqual([]);
         expect(result.candidates.map((candidate) => candidate.path)).toEqual(
-          cwds.filter((cwd) => !cwd.includes("Downloads")),
+          cwds
+            .filter((cwd) => !cwd.includes("Downloads"))
+            .map((cwd) => (cwd === worktree ? "/Volumes/Backup/repo" : cwd)),
         );
         expect(
           result.candidates.find((candidate) => candidate.path === documents)?.alreadyImported,
