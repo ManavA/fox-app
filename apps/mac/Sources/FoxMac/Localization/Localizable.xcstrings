@@ -28576,6 +28576,66 @@
     "Older models": { "localizations": {
       "ja": {"stringUnit": {"state": "translated", "value": "以前のモデル"}},
       "de": {"stringUnit": {"state": "translated", "value": "Ältere Modelle"}}
+    } },
+    "%d of %d": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "%1$d/%2$d"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$d/%2$d"}},
+      "de": {"stringUnit": {"state": "translated", "value": "%1$d von %2$d"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "%1$d из %2$d"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "%1$d z %2$d"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "%1$d sur %2$d"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "%1$d de %2$d"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$d/%2$d"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "%1$d av %2$d"}},
+      "es": {"stringUnit": {"state": "translated", "value": "%1$d de %2$d"}}
+    } },
+    "Move to new window": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "移到新窗口"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいウインドウに移動"}},
+      "de": {"stringUnit": {"state": "translated", "value": "In neues Fenster bewegen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Переместить в новое окно"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Przenieś do nowego okna"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Déplacer vers une nouvelle fenêtre"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mover para nova janela"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "새 윈도우로 이동"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Flytta till nytt fönster"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mover a una ventana nueva"}}
+    } },
+    "Move to main window": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "移到主窗口"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "メインウインドウに移動"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Ins Hauptfenster bewegen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Переместить в главное окно"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Przenieś do głównego okna"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Déplacer vers la fenêtre principale"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mover para a janela principal"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "기본 윈도우로 이동"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Flytta till huvudfönstret"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mover a la ventana principal"}}
+    } },
+    "Already open there": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "已在那里打开"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "そこで既に開いています"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Dort schon offen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Там уже открыто"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Już tam otwarte"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Déjà ouvert à cet endroit"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Já está aberto lá"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이미 그곳에 열려 있음"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Redan öppen där"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ya está abierto ahí"}}
+    } },
+    "No action for %@": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "%@ 没有对应操作"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ に対応する操作はありません"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Keine Aktion für %@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Нет действия для %@"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Brak akcji dla %@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Aucune action pour %@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Nenhuma ação para %@"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%@에 해당하는 동작 없음"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ingen åtgärd för %@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "No hay acción para %@"}}
     } }
   },
   "version": "1.0"

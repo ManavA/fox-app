@@ -31,10 +31,14 @@ import Testing
     w.layoutSubtreeIfNeeded()
   }
 
-  func send(_ type: NSEvent.EventType, _ point: NSPoint, flags: NSEvent.ModifierFlags = [], clicks: Int = 1) throws {
-    let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
+  func event(_ type: NSEvent.EventType, _ point: NSPoint, flags: NSEvent.ModifierFlags = [], clicks: Int = 1) throws -> NSEvent {
+    try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
       timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
       eventNumber: 0, clickCount: clicks, pressure: 1))
+  }
+
+  func send(_ type: NSEvent.EventType, _ point: NSPoint, flags: NSEvent.ModifierFlags = [], clicks: Int = 1) throws {
+    let event = try event(type, point, flags: flags, clicks: clicks)
     try #require(event.window === window)
     guard type == .leftMouseDown else { NSApp.sendEvent(event); return }
     // A window that is not on the screen takes no first click, so the view under the pointer gets it here.
@@ -390,4 +394,126 @@ private let sides = [PaneDrop.left, .right, .top, .bottom]
   host.configure(plain, Preferences())
   #expect(host.layer?.cornerRadius == plain.corner(10))
   #expect(host.layer?.borderWidth == 0)
+}
+
+@Test @MainActor func theDividerAndTheTitleBarFollowThePointerAfterADrag() throws {
+  let stage = Stage()
+  let place = Pointer.place
+  defer { Pointer.place = place; stage.window.close() }
+  let w = stage.w
+  let divider = try #require(w.handles.values.first)
+  let start = divider.convert(NSPoint(x: 4, y: 300), to: nil)
+  let away = NSPoint(x: start.x + 300, y: start.y)
+  Pointer.place = { _ in start }
+  divider.lookForPointer()
+  #expect(divider.highlighted)
+  Pointer.place = { _ in away }
+  divider.mouseDown(with: try stage.event(.leftMouseDown, start, clicks: 2))
+  w.layoutSubtreeIfNeeded()
+  #expect(!divider.highlighted)
+  Pointer.place = { _ in start }
+  divider.lookForPointer()
+  try stage.send(.leftMouseDown, try stage.header(stage.left))
+  try stage.send(.leftMouseDragged, try stage.point(.bottom, of: stage.right))
+  #expect(!divider.highlighted && !w.panes.values.contains { $0.close.alphaValue > 0 })
+  Pointer.place = { _ in away }
+  try stage.send(.leftMouseUp, try stage.point(.bottom, of: stage.right))
+  w.layoutSubtreeIfNeeded()
+  #expect(!Pointer.carries && !w.handles.values.contains(where: \.highlighted))
+}
+
+@Test @MainActor func theLabelStaysWhereItWasTaken() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let start = try stage.header(stage.left)
+  let end = try stage.point(.swap, of: stage.right)
+  try stage.send(.leftMouseDown, start)
+  try stage.send(.leftMouseDragged, end)
+  let pointer = w.dragPreview.convert(end, from: nil)
+  #expect(abs(pointer.x - 60) < 1 && abs(pointer.y - 14) < 1)
+  try stage.send(.leftMouseUp, end)
+}
+
+@Test @MainActor func theMoveNoticeSitsInsideTheActivePane() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  try stage.drag(try stage.header(stage.left), try stage.point(.right, of: stage.right))
+  let host = try #require(w.panes[stage.left])
+  #expect(w.moveNotice.superview != nil && host.frame.contains(w.moveNotice.frame))
+  #expect(abs(host.frame.maxY - 16 - w.moveNotice.frame.maxY) <= 1)
+  #expect(w.moveNotice.layer?.borderWidth == 0)
+}
+
+@Test @MainActor func aZoomedPaneSaysHowManyPanesThereAre() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  w.toggleZoom(stage.right)
+  w.layoutSubtreeIfNeeded()
+  let host = try #require(w.panes[stage.right])
+  host.layoutSubtreeIfNeeded()
+  #expect(!host.position.isHidden && host.position.stringValue == "2 of 2")
+  #expect(host.zoom.alphaValue == 1 && host.position.frame.maxX <= host.zoom.frame.minX)
+  w.toggleZoom(stage.right)
+  w.layoutSubtreeIfNeeded()
+  host.layoutSubtreeIfNeeded()
+  #expect(host.position.isHidden)
+}
+
+@Test @MainActor func aTerminalKeepsItsRowInTheSideListInsideASplit() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let shell = Pane.terminal("free-shell", "term-1")
+  let tab = w.tabs.insert(.pane(shell))
+  w.displayTab()
+  w.updateSidebar()
+  #expect(w.sidebar.entries.contains { $0.terminalTab == tab })
+  w.selectTab(stage.home)
+  w.recordMove(from: w.tabs.arrangement) { w.merge(tab, shell, .pane(shell), stage.home, stage.left, .bottom) }
+  w.layoutSubtreeIfNeeded()
+  let row = try #require(w.sidebar.entries.first { $0.terminalTab != nil })
+  #expect(row.terminalShown && w.listedTerminal == row.terminalTab)
+  w.selectTab(stage.other)
+  w.updateSidebar()
+  #expect(w.sidebar.entries.first { $0.terminalTab != nil }?.terminalShown == false)
+  w.openListedTerminal(try #require(row.terminalTab))
+  #expect(w.tabs.active == stage.home && w.selected == shell)
+}
+
+@Test @MainActor func aSignedOutAgentStaysInThePlusMenu() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  func agent(_ status: String, _ auth: String) throws -> Provider {
+    try JSONDecoder().decode(Provider.self, from: Data("""
+      {"instanceId":"codex","driver":"codex","displayName":"Codex","status":"\(status)","installed":true,
+      "enabled":true,"models":[],"auth":{"status":"\(auth)"}}
+      """.utf8))
+  }
+  w.connected = true
+  w.providers = [try agent("warning", "unauthenticated")]
+  let signIn = try #require(w.workspaceLaunchMenu().item(withTitle: "Codex"))
+  #expect(signIn.badge?.stringValue == "Sign in" && signIn.dragSource == nil)
+  w.providers = [try agent("error", "unknown")]
+  let codex = try #require(w.workspaceLaunchMenu().item(withTitle: "Codex"))
+  #expect(codex.badge == nil && codex.dragSource != nil)
+}
+
+@Test @MainActor func aMenuRowOpensWhereItIsDropped() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let source = try #require(w.workspaceLaunchMenu().item(withTitle: "Terminal")?.dragSource)
+  let start = NSPoint(x: 500, y: 700)
+  w.beginDrag(source, at: start)
+  let end = try stage.point(.bottom, of: stage.right)
+  w.trackDrag(at: NSPoint(x: 510, y: 690))
+  w.trackDrag(at: end)
+  w.endDrag(at: end)
+  w.layoutSubtreeIfNeeded()
+  let pane = try #require(w.leaves.first { $0.terminalRef != nil })
+  #expect(stage.neighbors(pane, stage.right) == .bottom && w.tabs.active == stage.home)
 }

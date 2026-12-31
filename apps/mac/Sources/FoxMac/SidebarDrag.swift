@@ -30,7 +30,7 @@ extension SourceList {
   }
 
   static func pictureFrame(_ picture: NSImage, at point: NSPoint, index: Int = 0) -> NSRect {
-    NSRect(x: point.x + 12, y: point.y + 13 + CGFloat(index) * 28, width: picture.size.width, height: picture.size.height)
+    NSRect(x: point.x - min(max(6, point.x - 8), picture.size.width - 6), y: point.y - 13 + CGFloat(index) * 28, width: picture.size.width, height: picture.size.height)
   }
 
   func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
@@ -45,6 +45,12 @@ extension SourceList {
       let picture = s.dragPicture(names[index])
       item.setDraggingFrame(Self.pictureFrame(picture, at: point, index: index), contents: picture)
     }
+  }
+
+  func tableView(_ tableView: NSTableView, draggingSession session: NSDraggingSession,
+    endedAt screenPoint: NSPoint, operation: NSDragOperation
+  ) {
+    (tableView.window?.contentView as? Workspace)?.rowDragEnded(session.draggingPasteboard, at: screenPoint, operation)
   }
 }
 

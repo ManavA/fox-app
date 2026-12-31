@@ -386,6 +386,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     endedAt screenPoint: NSPoint, operation: NSDragOperation
   ) {
     alphaValue = 1
+    (tableView.window?.contentView as? Workspace)?.rowDragEnded(session.draggingPasteboard, at: screenPoint, operation)
   }
 
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?

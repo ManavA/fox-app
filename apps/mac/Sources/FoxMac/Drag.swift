@@ -61,7 +61,7 @@ enum PaneDrop: Equatable {
 
 enum WorkspaceDrop: Equatable {
   case reorder, insert(Int), pane(String, Pane, PaneDrop), dock(Pane), window
-  case origin, refused(String)
+  case visit, origin, refused(String)
 
   var isTarget: Bool {
     switch self {
@@ -76,6 +76,8 @@ struct DragSource {
   let title: String
   let symbol: String
   var pane: Pane?
+  var count = 1
+  var blocked: String?
   let open: @MainActor () -> String?
 }
 
@@ -84,14 +86,20 @@ final class DragDecoration: Surface {
 }
 
 @MainActor final class WorkspaceDrag {
+  nonisolated static let middle = NSPoint(x: 24, y: 13)
   let tab: String
   let pane: Pane?
   let source: DragSource?
   let before: PaneArrangement
   /// The system draws the picture of a drag that began in a list.
   var pictured = false
+  /// The pointer belongs to a drag of another window.
+  var visiting = false
+  weak var guest: Workspace?
   var held: NSEvent?
   let start: NSPoint
+  /// The point of the label that stays under the pointer.
+  let grab: NSPoint
   let width: CGFloat
   let offset: CGFloat
   var order: [String]
@@ -103,13 +111,14 @@ final class DragDecoration: Surface {
   var timer: Timer?
 
   init(tab: String, pane: Pane?, source: DragSource? = nil, before: PaneArrangement, point: NSPoint,
-    width: CGFloat, offset: CGFloat, order: [String]
+    grab: NSPoint, width: CGFloat, offset: CGFloat, order: [String]
   ) {
     self.tab = tab
     self.pane = pane
     self.source = source
     self.before = before
     start = point
+    self.grab = grab
     self.point = point
     self.width = width
     self.offset = offset
@@ -170,8 +179,9 @@ extension Workspace {
         return nil
       }
       if takesMoveUndo(event) { return nil }
-      if (window?.firstResponder as? TerminalView)?.takesKey(event) == true { return event }
       let flags = event.modifierFlags.intersection([.control, .shift, .command, .option])
+      let switchesTab = event.keyCode == 48 && (flags == .control || flags == [.control, .shift])
+      if !switchesTab, (window?.firstResponder as? TerminalView)?.takesKey(event) == true { return event }
       if event.characters == "+", (flags == .command || flags == [.command, .shift]),
         window?.attachedSheet == nil
       {
@@ -184,8 +194,7 @@ extension Workspace {
         return event
       }
       if event.keyCode == 53, flags.isEmpty, handleEscape() { return nil }
-      if event.keyCode == 48, flags == .control || flags == [.control, .shift],
-        palette == nil, window?.attachedSheet == nil
+      if switchesTab, palette == nil, window?.attachedSheet == nil
       {
         let step = flags.contains(.shift) ? -1 : 1
         if tabs.ids.count == 1 && leaves.count > 1 {
@@ -241,12 +250,17 @@ extension Workspace {
     guard usesWorkspaceTabs else { return }
     cancelDrag()
     let offset = strip.convert(point, from: nil).x - (tabCells[tab]?.frame.minX ?? 0)
+    let held: NSView? = pane == nil ? tabCells[tab] : pane.flatMap { panes[$0]?.header }
+    let grab = held.flatMap { view -> NSPoint? in
+      let place = view.convert(point, from: nil)
+      return view.bounds.contains(place) ? place : nil
+    }
     dragSession = WorkspaceDrag(
-      tab: tab, pane: pane, before: tabs.arrangement, point: point, width: tabExtent(tab),
+      tab: tab, pane: pane, before: tabs.arrangement, point: point, grab: grab ?? WorkspaceDrag.middle, width: tabExtent(tab),
       offset: offset, order: tabs.ids)
   }
 
-  func beginDrag(_ source: DragSource, at point: NSPoint) {
+  func beginDrag(_ source: DragSource, at point: NSPoint, grab: NSPoint = WorkspaceDrag.middle) {
     if let pane = source.pane, let tab = tabs.containing(pane) {
       beginDrag(tab: tab, pane: pane, at: point)
       return
@@ -254,7 +268,7 @@ extension Workspace {
     guard usesWorkspaceTabs else { return }
     cancelDrag()
     dragSession = WorkspaceDrag(tab: "", pane: nil, source: source, before: tabs.arrangement, point: point,
-      width: tabWidth, offset: 0, order: tabs.ids)
+      grab: grab, width: tabWidth, offset: 0, order: tabs.ids)
   }
 
   func dragSource(chat id: String) -> DragSource? {
@@ -262,6 +276,11 @@ extension Workspace {
     let pane = Pane.chat(id)
     return DragSource(title: paneTitle(pane), symbol: pane.symbol, pane: pane) { [weak self] in
       guard let self else { return nil }
+      if let owner, let other = owner.holder(of: pane, besides: self), let tab = other.tabs.containing(pane) {
+        let moved = owner.transfer(tab, pane, from: other, to: self)
+        other.owner?.closeWhenEmpty()
+        return moved
+      }
       open(id)
       return tabs.containing(pane)
     }
@@ -278,6 +297,8 @@ extension Workspace {
 
   private func startMoving(_ drag: WorkspaceDrag) {
     drag.moving = true
+    Pointer.carries = true
+    settlePointer()
     if !drag.pictured { window?.disableCursorRects() }
     if let pane = drag.pane { panes[pane]?.content.alphaValue = 0.45 }
     if !compactTabs.isHidden {
@@ -303,7 +324,7 @@ extension Workspace {
     guard let drag = dragSession else { return }
     drag.point = point
     if !drag.moving {
-      guard drag.pictured || hypot(point.x - drag.start.x, point.y - drag.start.y) >= 4 else { return }
+      guard drag.pictured || drag.visiting || hypot(point.x - drag.start.x, point.y - drag.start.y) >= 4 else { return }
       startMoving(drag)
     }
     let local = convert(point, from: nil)
@@ -313,9 +334,10 @@ extension Workspace {
     let wasInStrip = drag.inStrip
     drag.inStrip = wholeTab && stripHit && bounds.contains(local)
     let previous = drag.drop
+    if bounds.contains(local) { leaveNeighbor(drag) }
     drag.drop = .refused(NativeStrings.text("Not here"))
     if !bounds.contains(local) {
-      if canLeave(drag) { drag.drop = .window }
+      if visitNeighbor(drag, at: point) { drag.drop = .visit } else if canLeave(drag) { drag.drop = .window }
     } else if page != nil || usageSheet != nil {
       drag.dwell = nil
     } else if drag.inStrip, let index = drag.order.firstIndex(of: drag.tab) {
@@ -368,6 +390,7 @@ extension Workspace {
         drag.drop = placement(drag, in: id, at: target, on: side)
       }
     }
+    if let reason = drag.source?.blocked { drag.drop = .refused(reason) }
     if !bar.frame.contains(local) { drag.dwell = nil }
     if !drag.inStrip && previous == .reorder { placeTabs(animated: true) }
     if !drag.inStrip, previous == nil { placeTabs() }
@@ -377,7 +400,7 @@ extension Workspace {
   }
 
   private func canLeave(_ drag: WorkspaceDrag) -> Bool {
-    owner != nil && !drag.pictured
+    owner != nil && !drag.pictured && !drag.visiting
   }
 
   private func staysAlone(_ drag: WorkspaceDrag, at index: Int) -> Bool {
@@ -411,7 +434,7 @@ extension Workspace {
     insertionMark.isHidden = true
     var note: String?
     if case .refused(let reason) = drag.drop { note = reason }
-    dragPreview.isHidden = drag.inStrip || (drag.pictured && note == nil)
+    dragPreview.isHidden = drag.inStrip || drag.drop == .visit || (drag.pictured && note == nil)
     if !dragPreview.isHidden {
       let pane = drag.pane ?? tabs.focused(in: drag.tab)
       let picture = s.dragPicture(drag.pictured ? "" : drag.source?.title ?? pane.map(paneTitle) ?? "Tab",
@@ -425,9 +448,10 @@ extension Workspace {
       dragPreview.layer?.zPosition = 5
       dragPreview.layer?.shadowOpacity = 0.27
       dragPreview.layer?.shadowRadius = 5
-      let below: CGFloat = drag.pictured ? 44 : 13
-      put(dragPreview, min(bounds.width - size.width, max(0, local.x + 12)),
-        max(0, min(bounds.height - size.height, local.y + below)), size.width, size.height)
+      let place = drag.pictured ? NSPoint(x: local.x + 12, y: local.y + 26) : NSPoint(
+        x: local.x - min(max(6, drag.grab.x), size.width - 6), y: local.y - min(max(4, drag.grab.y), size.height - 4))
+      put(dragPreview, min(bounds.width - size.width, max(0, place.x)),
+        max(0, min(bounds.height - size.height, place.y)), size.width, size.height)
     }
     var place: NSRect?
     var words = ""
@@ -491,19 +515,25 @@ extension Workspace {
     }
     if let pane = drag.pane { (panes[pane] ?? parked[pane])?.content.alphaValue = 1 }
     dragSession = nil
+    if drag.moving {
+      Pointer.carries = false
+      pointerSettles = true
+      needsLayout = true
+    }
     dropHighlight.removeFromSuperview()
     dragPreview.removeFromSuperview()
     insertionMark.removeFromSuperview()
     tabCells[drag.tab]?.button.highlight(false)
   }
 
-  private func returnHome(_ drag: WorkspaceDrag) {
+  func returnHome(_ drag: WorkspaceDrag) {
     guard let home = drag.before.active, home != tabs.active, tabs.layouts[home] != nil else { return }
     selectTab(home)
   }
 
   func cancelDrag() {
     guard let drag = dragSession else { return }
+    leaveNeighbor(drag)
     clearDrag(drag)
     returnHome(drag)
     placeTabs(animated: drag.moving)
@@ -521,6 +551,7 @@ extension Workspace {
       return
     }
     guard let drop = drag.drop, drop.isTarget else { returnHome(drag); return }
+    if drop == .visit { finishVisit(drag, at: point); return }
     if case .dock(let pane) = drop {
       let dock = terminalDocks.values.first { $0.acceptsPaneDrop(at: point) }
       recordMove(from: drag.before) { dock?.finishDrag(pane, at: point) }
@@ -558,6 +589,7 @@ extension Workspace {
       }
     case .window:
       if let window { owner?.detach(tab, drag.pane, at: window.convertPoint(toScreen: point)) }
+      if drag.source != nil { returnHome(drag) }
     default: break
     }
   }
@@ -567,7 +599,7 @@ extension Workspace {
     let moved = drag.pane.map { [$0] } ?? tabs.layouts[drag.tab]?.leaves ?? []
     guard !moved.contains(target) else { return .origin }
     let rest = original.leaves.filter { !moved.contains($0) && (side != .swap || $0 != target) }
-    let arriving = drag.source == nil ? moved.count : 1
+    let arriving = drag.source?.count ?? moved.count
     guard rest.count + arriving <= Layout.limit else {
       return .refused(String(format: NativeStrings.text("%d panes is the most"), Layout.limit))
     }
