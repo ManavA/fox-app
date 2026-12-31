@@ -14723,5 +14723,9 @@
   "dd9b051b6d704670": "Light over copied text",
   "dfcd18225b0b16dc": "Reset terminal movement to default",
   "efd5d0b81b7995f6": "Smooth scrolling",
-  "fdeb2ece20f58c6c": "Reset movement to default"
+  "fdeb2ece20f58c6c": "Reset movement to default",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Waits for: ", ["work"], ", working for ", ["time"]],
+  "6cd2f92e3421faa2": ["Waits for: ", ["work"], ", working for ", ["time"], ", and ", ["count"], " more"]
 }

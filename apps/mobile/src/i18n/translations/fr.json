@@ -8627,5 +8627,9 @@
   "b120ef6461271126": [["count", "plural", { "one": ["Tentative de transfert vers ", ["count"], " worktree"], "other": ["Tentative de transfert vers ", ["count"], " worktrees"] }]],
   "4f1819c14a3f6d80": "Attend ton action",
   "0484217642b48861": "Ordinateur injoignable",
-  "f39d879d3d5ea5b9": "Sur cet ordinateur"
+  "f39d879d3d5ea5b9": "Sur cet ordinateur",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Attend : ", ["work"], ", en cours depuis ", ["time"]],
+  "6cd2f92e3421faa2": ["Attend : ", ["work"], ", en cours depuis ", ["time"], ", et ", ["count"], " de plus"]
 }

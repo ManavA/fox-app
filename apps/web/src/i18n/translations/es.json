@@ -15300,5 +15300,9 @@
   "dd9b051b6d704670": "Luz sobre el texto copiado",
   "dfcd18225b0b16dc": "Restablecer el movimiento de la terminal predeterminado",
   "efd5d0b81b7995f6": "Desplazamiento suave",
-  "fdeb2ece20f58c6c": "Restablecer el movimiento predeterminado"
+  "fdeb2ece20f58c6c": "Restablecer el movimiento predeterminado",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Espera a: ", ["work"], ", lleva trabajando ", ["time"]],
+  "6cd2f92e3421faa2": ["Espera a: ", ["work"], ", lleva trabajando ", ["time"], ", y ", ["count"], " más"]
 }

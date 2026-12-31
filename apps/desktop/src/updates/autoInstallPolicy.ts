@@ -1,6 +1,8 @@
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 export const AUTO_INSTALL_COUNTDOWN = 10 * MINUTE;
+/** After the first countdown ran out over running work, in the gap that Fox then waited for. */
+export const GAP_COUNTDOWN = MINUTE;
 const POSTPONE_LIMIT = 24 * HOUR;
 /** How long the last part of an away wait shows as a countdown, for a person who only reads. */
 const AWAY_NOTICE = 5 * MINUTE;

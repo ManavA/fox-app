@@ -14,7 +14,8 @@ const HOUR = 60 * MINUTE;
 
 /** A computer with a person, work and a recording that a test can switch, and no release policy key. */
 const makeComputer = (options: UpdatesHarnessOptions = {}) => {
-  const computer = { idleSeconds: 0, working: false, recording: false };
+  const computer = { idleSeconds: 0, working: false, terminal: false, recording: false };
+  const asked: Array<"look" | "hold" | undefined> = [];
   let asleep: Deferred.Deferred<void> | undefined;
   const installed = Deferred.makeUnsafe<void>();
   const harness = makeHarness({
@@ -24,9 +25,10 @@ const makeComputer = (options: UpdatesHarnessOptions = {}) => {
         Effect.andThen(Effect.sync(() => computer.idleSeconds)),
       ),
     ),
-    whileIdle: (operation) =>
+    whileIdle: (operation, gap) =>
       Effect.gen(function* () {
-        if (computer.working) {
+        asked.push(gap);
+        if (computer.working || (computer.terminal && gap === undefined)) {
           return { outcome: "busy", blockers: [{ kind: "chat", title: "Work" }] } as const;
         }
         yield* operation;
@@ -64,7 +66,7 @@ const makeComputer = (options: UpdatesHarnessOptions = {}) => {
   });
   const run = <A, E>(test: Effect.Effect<A, E, DesktopUpdates.DesktopUpdates | Scope.Scope>) =>
     Effect.scoped(test).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  return { computer, harness, installed, offer, download, start, sleep, minutesLeft, run };
+  return { computer, asked, harness, installed, offer, download, start, sleep, minutesLeft, run };
 };
 
 const assertFreshCountdown = (minutes: number | undefined) => {
@@ -113,13 +115,61 @@ describe("when an update installs by itself", () => {
           computer.working = false;
           yield* TestClock.adjust("10 seconds");
           assert.equal(harness.quitAndInstalls(), 0);
-          assertFreshCountdown(yield* minutesLeft);
-          yield* TestClock.adjust(10 * MINUTE + 5_000);
+          assert.isAtMost((yield* minutesLeft)!, 1);
+          yield* TestClock.adjust(MINUTE + 5_000);
           yield* Deferred.await(installed);
         }),
       );
     },
   );
+
+  it.effect("in the first gap between turns once the day is over, while new turns wait", () => {
+    const { computer, asked, harness, installed, offer, download, start, minutesLeft, run } =
+      makeComputer();
+    return run(
+      Effect.gen(function* () {
+        const updates = yield* start;
+        yield* offer;
+        yield* download;
+        computer.working = true;
+        yield* TestClock.adjust(24 * HOUR + 5 * MINUTE);
+        assert.equal(asked.at(-1), "look");
+        assert.notInclude(asked, "hold");
+        yield* TestClock.adjust(6 * MINUTE);
+        assert.equal(asked.at(-1), "hold");
+        assert.deepEqual((yield* updates.getState).schedule?.blockers, [
+          { kind: "chat", title: "Work" },
+        ]);
+
+        computer.working = false;
+        yield* TestClock.adjust("5 seconds");
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.isAtMost((yield* minutesLeft)!, 1);
+        const before = asked.length;
+        yield* TestClock.adjust("50 seconds");
+        assert.deepEqual([...new Set(asked.slice(before))], ["hold"]);
+        yield* TestClock.adjust("15 seconds");
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect("over an open terminal once the day is over, but not before", () => {
+    const { computer, harness, installed, offer, download, start, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        computer.terminal = true;
+        computer.idleSeconds = 3600;
+        yield* TestClock.adjust(24 * HOUR);
+        assert.equal(harness.quitAndInstalls(), 0);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
 
   it.effect("after a new countdown when the computer slept through the first one", () => {
     const { harness, offer, download, start, sleep, minutesLeft, run } = makeComputer();
@@ -172,8 +222,9 @@ describe("when an update installs by itself", () => {
         assert.equal(harness.quitAndInstalls(), 0);
         computer.recording = false;
         yield* TestClock.adjust("10 seconds");
-        assertFreshCountdown(yield* minutesLeft);
-        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.isAtMost((yield* minutesLeft)!, 1);
+        yield* TestClock.adjust(MINUTE + 5_000);
         yield* Deferred.await(installed);
       }),
     );

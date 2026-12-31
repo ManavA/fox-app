@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES } from "@t3tools/contracts/chatAttachment";
 import {
+  DESKTOP_HANDOFF_GAP_PARAM,
   DESKTOP_HANDOFF_HEADER,
   DESKTOP_SERVICE_ACTIVITY_PATH,
   DesktopServiceActivity,
@@ -87,6 +88,7 @@ import {
 } from "./assets/AttachmentUpload.ts";
 import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as KeepAwake from "./background/KeepAwake.ts";
+import * as UpdateGap from "./orchestration-v2/UpdateGap.ts";
 import * as RunningWork from "./background/RunningWork.ts";
 import * as BrowserTraceCollector from "./observability/BrowserTraceCollector.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
@@ -818,9 +820,12 @@ export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
     const gate = yield* DesktopHandoff;
     if (!gate || !id || id.length > 64) return HttpServerResponse.empty({ status: 400 });
     let blockers: ReadonlyArray<RunningWork.RunningWork> = RunningWork.UNKNOWN_WORK;
+    const url = HttpServerRequest.toURL(request);
+    const gap = Option.isSome(url) ? url.value.searchParams.get(DESKTOP_HANDOFF_GAP_PARAM) : null;
+    if (gap === "hold") yield* gate.hold;
     const ready = yield* gate.prepare(
       id,
-      RunningWork.list.pipe(
+      (gap === null ? RunningWork.list : RunningWork.listTurns).pipe(
         Effect.timeout("1 second"),
         Effect.map((work) => {
           blockers = work;
@@ -829,7 +834,10 @@ export const layerPrepareDesktopHandoffRoute = HttpRouter.add(
         Effect.orElseSucceed(() => false),
       ),
     );
-    if (ready) return HttpServerResponse.empty({ status: 204 });
+    if (ready) {
+      if (gap === "hold") yield* UpdateGap.note;
+      return HttpServerResponse.empty({ status: 204 });
+    }
     return yield* encodeDesktopServiceActivity({ working: true, blockers }, { status: 409 });
   }),
 );
@@ -843,6 +851,7 @@ export const layerReleaseDesktopHandoffRoute = HttpRouter.add(
     const id = request.headers[DESKTOP_HANDOFF_HEADER];
     const gate = yield* DesktopHandoff;
     if (id && gate) yield* gate.release(id);
+    yield* UpdateGap.forget;
     return HttpServerResponse.empty({ status: 204 });
   }),
 );

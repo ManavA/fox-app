@@ -15046,5 +15046,9 @@
   "dd9b051b6d704670": "Ljus över kopierad text",
   "dfcd18225b0b16dc": "Återställ rörelse i terminalen till standard",
   "efd5d0b81b7995f6": "Mjuk rullning",
-  "fdeb2ece20f58c6c": "Återställ rörelse till standard"
+  "fdeb2ece20f58c6c": "Återställ rörelse till standard",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Väntar på: ", ["work"], ", har arbetat i ", ["time"]],
+  "6cd2f92e3421faa2": ["Väntar på: ", ["work"], ", har arbetat i ", ["time"], ", och ", ["count"], " till"]
 }

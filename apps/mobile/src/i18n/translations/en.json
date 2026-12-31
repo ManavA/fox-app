@@ -8063,5 +8063,9 @@
   "b120ef6461271126": [["count", "plural", { "one": ["Tried to hand off to ", ["count"], " folder copy"], "other": ["Tried to hand off to ", ["count"], " folder copies"] }]],
   "4f1819c14a3f6d80": "Needs you",
   "0484217642b48861": "Computer not reachable",
-  "f39d879d3d5ea5b9": "On this computer"
+  "f39d879d3d5ea5b9": "On this computer",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Waits for: ", ["work"], ", working for ", ["time"]],
+  "6cd2f92e3421faa2": ["Waits for: ", ["work"], ", working for ", ["time"], ", and ", ["count"], " more"]
 }

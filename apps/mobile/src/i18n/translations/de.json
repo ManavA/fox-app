@@ -8723,5 +8723,9 @@
   "b120ef6461271126": [["count", "plural", { "one": ["Versucht, an ", ["count"], " Worktree zu übergeben"], "other": ["Versucht, an ", ["count"], " Worktrees zu übergeben"] }]],
   "4f1819c14a3f6d80": "Braucht dich",
   "0484217642b48861": "Computer nicht erreichbar",
-  "f39d879d3d5ea5b9": "Auf diesem Computer"
+  "f39d879d3d5ea5b9": "Auf diesem Computer",
+  "3d799f1cb8173d21": [["minutes"], " Min."],
+  "f4685ba5586eedd2": [["hours"], " Std. ", ["minutes"], " Min."],
+  "951d1b193dc5cb01": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"]],
+  "6cd2f92e3421faa2": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"], ", und ", ["count"], " weitere"]
 }

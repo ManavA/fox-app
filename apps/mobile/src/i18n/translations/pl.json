@@ -9223,5 +9223,9 @@
   "b120ef6461271126": [["count", "plural", { "few": ["Próbowano przekazać do ", ["count"], " worktreeów"], "many": ["Próbowano przekazać do ", ["count"], " worktreeów"], "one": ["Próbowano przekazać do ", ["count"], " worktree"], "other": ["Próbowano przekazać do ", ["count"], " worktreeów"] }]],
   "4f1819c14a3f6d80": "Czeka na ciebie",
   "0484217642b48861": "Komputer nieosiągalny",
-  "f39d879d3d5ea5b9": "Na tym komputerze"
+  "f39d879d3d5ea5b9": "Na tym komputerze",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " godz. ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Czeka na: ", ["work"], ", pracuje od ", ["time"]],
+  "6cd2f92e3421faa2": ["Czeka na: ", ["work"], ", pracuje od ", ["time"], ", i jeszcze ", ["count"]]
 }

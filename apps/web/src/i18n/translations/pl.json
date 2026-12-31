@@ -16245,5 +16245,9 @@
   "dd9b051b6d704670": "Światło na skopiowanym tekście",
   "dfcd18225b0b16dc": "Przywróć domyślny ruch w terminalu",
   "efd5d0b81b7995f6": "Płynne przewijanie",
-  "fdeb2ece20f58c6c": "Przywróć domyślny ruch"
+  "fdeb2ece20f58c6c": "Przywróć domyślny ruch",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " godz. ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Czeka na: ", ["work"], ", pracuje od ", ["time"]],
+  "6cd2f92e3421faa2": ["Czeka na: ", ["work"], ", pracuje od ", ["time"], ", i jeszcze ", ["count"]]
 }

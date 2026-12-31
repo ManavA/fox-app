@@ -15301,5 +15301,9 @@
   "dd9b051b6d704670": "Luz sobre o texto copiado",
   "dfcd18225b0b16dc": "Redefinir movimento do terminal para o padrão",
   "efd5d0b81b7995f6": "Rolagem suave",
-  "fdeb2ece20f58c6c": "Redefinir movimento para o padrão"
+  "fdeb2ece20f58c6c": "Redefinir movimento para o padrão",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Aguarda: ", ["work"], ", trabalhando há ", ["time"]],
+  "6cd2f92e3421faa2": ["Aguarda: ", ["work"], ", trabalhando há ", ["time"], ", e mais ", ["count"]]
 }

@@ -15373,5 +15373,9 @@
   "dd9b051b6d704670": "Lumière sur le texte copié",
   "dfcd18225b0b16dc": "Rétablir le mouvement du terminal par défaut",
   "efd5d0b81b7995f6": "Défilement fluide",
-  "fdeb2ece20f58c6c": "Rétablir le mouvement par défaut"
+  "fdeb2ece20f58c6c": "Rétablir le mouvement par défaut",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Attend : ", ["work"], ", en cours depuis ", ["time"]],
+  "6cd2f92e3421faa2": ["Attend : ", ["work"], ", en cours depuis ", ["time"], ", et ", ["count"], " de plus"]
 }

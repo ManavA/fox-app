@@ -15510,5 +15510,9 @@
   "dd9b051b6d704670": "Licht über kopiertem Text",
   "dfcd18225b0b16dc": "Bewegung im Terminal auf Standard zurücksetzen",
   "efd5d0b81b7995f6": "Weiches Scrollen",
-  "fdeb2ece20f58c6c": "Bewegung auf Standard zurücksetzen"
+  "fdeb2ece20f58c6c": "Bewegung auf Standard zurücksetzen",
+  "3d799f1cb8173d21": [["minutes"], " Min."],
+  "f4685ba5586eedd2": [["hours"], " Std. ", ["minutes"], " Min."],
+  "951d1b193dc5cb01": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"]],
+  "6cd2f92e3421faa2": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"], ", und ", ["count"], " weitere"]
 }

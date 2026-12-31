@@ -8589,5 +8589,9 @@
   "b120ef6461271126": [["count", "plural", { "one": ["Intentó traspasar a ", ["count"], " worktree"], "other": ["Intentó traspasar a ", ["count"], " worktrees"] }]],
   "4f1819c14a3f6d80": "Te necesita",
   "0484217642b48861": "No se puede conectar con el ordenador",
-  "f39d879d3d5ea5b9": "En este equipo"
+  "f39d879d3d5ea5b9": "En este equipo",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Espera a: ", ["work"], ", lleva trabajando ", ["time"]],
+  "6cd2f92e3421faa2": ["Espera a: ", ["work"], ", lleva trabajando ", ["time"], ", y ", ["count"], " más"]
 }

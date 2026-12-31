@@ -60,7 +60,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
-  AUTO_INSTALL_COUNTDOWN,
+  GAP_COUNTDOWN,
   evaluateAutoInstall,
   getAutoInstallPostponeUntil,
 } from "./autoInstallPolicy.ts";
@@ -604,6 +604,7 @@ export const make = Effect.gen(function* () {
   let awakeSince = 0;
   let countdownUnseen = true;
   let workOutlastedCountdown = false;
+  let gapCountdown = false;
   let awayInstallAt: number | undefined;
   const scheduleMutex = yield* Semaphore.make(1);
   const updateStateRef = yield* Ref.make<DesktopUpdateState>(
@@ -1761,7 +1762,10 @@ export const make = Effect.gen(function* () {
           : whenIdle.action === "countdown" && !away
             ? whenIdle.installAt
             : countdownAt;
-        if (countdownUnseen) workOutlastedCountdown = false;
+        if (countdownUnseen || nextCountdownAt === undefined) {
+          workOutlastedCountdown = false;
+          gapCountdown = false;
+        }
         countdownUnseen = false;
         if (nextCountdownAt !== record.countdownAt) yield* setCountdown(nextCountdownAt);
 
@@ -1782,13 +1786,19 @@ export const make = Effect.gen(function* () {
                     const result = yield* installWithExpectedVersion(record.version);
                     installing = result.accepted && !result.failed;
                   }),
+                  nextCountdownAt === undefined
+                    ? undefined
+                    : canInstall || gapCountdown
+                      ? "hold"
+                      : "look",
                 );
         const free = attempt.outcome === "switched";
         if (canInstall && nextCountdownAt !== undefined) {
           if (!free) workOutlastedCountdown = true;
           else if (workOutlastedCountdown) {
             workOutlastedCountdown = false;
-            yield* setCountdown(now + AUTO_INSTALL_COUNTDOWN);
+            gapCountdown = true;
+            yield* setCountdown(now + GAP_COUNTDOWN);
           }
         }
         const nextAwayInstallAt = away && downloaded && free ? whenIdle.installAt : undefined;

@@ -8361,5 +8361,9 @@
   "b120ef6461271126": [["count", "plural", { "one": ["Försökte lämna över till ", ["count"], " worktree"], "other": ["Försökte lämna över till ", ["count"], " worktrees"] }]],
   "4f1819c14a3f6d80": "Behöver dig",
   "0484217642b48861": "Datorn kan inte nås",
-  "f39d879d3d5ea5b9": "På den här datorn"
+  "f39d879d3d5ea5b9": "På den här datorn",
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
+  "951d1b193dc5cb01": ["Väntar på: ", ["work"], ", har arbetat i ", ["time"]],
+  "6cd2f92e3421faa2": ["Väntar på: ", ["work"], ", har arbetat i ", ["time"], ", och ", ["count"], " till"]
 }
