@@ -249,10 +249,6 @@ export const generate = Effect.gen(function* () {
           modelSelection: "FoxModel",
           lineage: "WireLineage",
           pendingRuntimeRequest: "WirePending",
-          linkedPullRequest: "SidebarPullRequest",
-          pullRequests: "[SidebarPullRequest]",
-          branchPullRequest: "SidebarPullRequest",
-          issues: "[SidebarIssue]",
           group: "NamedChatGroup",
           settledOverride: "String",
           pendingBackgroundTasks: "[WireBackgroundTask]",
@@ -296,9 +292,14 @@ export const generate = Effect.gen(function* () {
           status: "String",
         },
       ),
-      record("ResponseCapability", runtimeRequest.properties!.responseCapability!, "type", {
-        type: "String",
-      }),
+      record(
+        "ResponseCapability",
+        runtimeRequest.properties!.responseCapability!,
+        "type supportsFeedback",
+        {
+          type: "String",
+        },
+      ).replace(": Codable, Sendable", ": Codable, Equatable, Sendable"),
       record("RuntimeRequest", runtimeRequest, "id responseCapability", {
         responseCapability: "WireResponseCapability",
       }),
@@ -351,9 +352,17 @@ export const generate = Effect.gen(function* () {
       record("ProviderRetry", document(o.OrchestrationV2ProviderRetry), "attempt maxAttempts"),
       record("ToolSource", itemProperty("toolSource"), "name"),
       record(
+        "FileChange",
+        { ...itemProperty("changes").anyOf![0]!.items, required: [] },
+        "operation",
+        {
+          operation: "String",
+        },
+      ),
+      record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown steps reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown steps reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments operation changes",
         {
           questions: "[WireQuestion]",
           status: "String",
@@ -369,6 +378,8 @@ export const generate = Effect.gen(function* () {
           failure: "JSONValue",
           retry: "WireProviderRetry",
           toolSource: "WireToolSource",
+          operation: "String",
+          changes: "[WireFileChange]",
           steps: "[PlanStep]",
           patterns: "[String]",
           attachments: "[Attachment]",
@@ -377,11 +388,17 @@ export const generate = Effect.gen(function* () {
       record(
         "History",
         shapes.History,
-        "history label sequence sessionGeneration incremental exitCode status cols rows pid supportsSubmit",
+        "history label sequence sessionGeneration incremental exitCode exitSignal status cols rows pid supportsSubmit",
       ),
-      record("Terminal", shapes.Terminal, "type snapshot sequence data exitCode cols rows", {
-        snapshot: "WireHistory",
-      }),
+      record(
+        "Terminal",
+        shapes.Terminal,
+        "type snapshot sequence data exitCode exitSignal cols rows",
+        {
+          snapshot: "WireHistory",
+        },
+      ),
+      "func shellExit(_ code: Int?, _ signal: Int?) -> Int {\n  if let signal, signal > 0 { return 128 + signal }\n  return code ?? 0\n}",
       record(
         "Attach",
         shapes.Attach,
