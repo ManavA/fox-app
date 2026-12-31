@@ -98,12 +98,19 @@ enum Mode: String, CaseIterable, Codable {
   case light = "Light"
   case dark = "Dark"
 }
+/// How close the rows of the side list stand.
+enum Density: String, CaseIterable, Codable {
+  case comfortable, compact
+
+  var title: String { self == .comfortable ? "Comfortable" : "Compact" }
+}
 enum DiffLayoutPreference: String, CaseIterable, Codable {
   case stacked, split
 
   var title: String { self == .stacked ? "Stacked" : "Split" }
 }
 struct Preferences: Codable {
+  var density: Density?
   var look = Look.fox
   var appLook: AppLook?
   var lightTheme: String?
@@ -300,6 +307,7 @@ struct Preferences: Codable {
       || hiddenNavigationEntries != other.hiddenNavigationEntries
       || sidebarProjectGroupingMode != other.sidebarProjectGroupingMode
       || usageLimitsShowUsed != other.usageLimitsShowUsed
+      || density != other.density
       || sidebarAgentsByState != other.sidebarAgentsByState
       || chatDetail != other.chatDetail
       || sidebarWorkingShelfEnabled != other.sidebarWorkingShelfEnabled || boringSidebarEnabled != other.boringSidebarEnabled
@@ -394,6 +402,7 @@ extension NSColor {
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
+  let compactList: Bool
   let browserZoom: Double
   let browserAppearance: String?
   let browserSearchEngine: BrowserSearchEngine
@@ -425,6 +434,7 @@ extension NSColor {
     confirmThreadUnpin = p.confirmThreadUnpin == true
     confirmThreadArchive = p.confirmThreadArchive == true
     timestampFormat = p.timestampFormat ?? .locale
+    compactList = p.density == .compact
     sidebarAgentsByState = sidebarState ?? (p.sidebarAgentsByState == true)
     sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled != false
     sidebarGroupChatsByProject = p.boringSidebarEnabled == true && sidebarState != true
@@ -448,7 +458,9 @@ extension NSColor {
     let sidebarBase = terminalLook ? terminalCanvas : NSColor(rgb: colors.sidebar)
     let grainOpacity = look.id == "t3-chat" ? Measures.t3ChatGrainOpacity : Measures.sidebarGrainOpacity
     sidebarGrainOpacity = grainOpacity
-    sidebar = sidebarBase
+    let lifted = canvas.mixed(toward: NSColor(rgb: colors.text), amount: 0.06)
+    sidebar = dark && !terminalLook && sidebarBase.contrast(with: NSColor(rgb: 0)) < lifted.contrast(with: NSColor(rgb: 0))
+      ? lifted : sidebarBase
     panel = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.05) : NSColor(rgb: colors.panel)
     raised = terminalLook ? panel : NSColor(rgb: colors.raised)
     message = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12) : NSColor(rgb: colors.message)
@@ -509,9 +521,10 @@ extension NSColor {
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
     fileInk = NSColor(rgb: dark ? 0x26a6bf : 0x007286).readable(on: [canvas])
+    let ground = sidebar
     let sidebarSurfaces = [sidebar, hover, pressed, sidebarSelected, sidebarAdditionalSelection]
       + [0, 0xffffff].map {
-        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
+        ground.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
       }
     sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
     sidebarMuted =
