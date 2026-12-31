@@ -814,7 +814,7 @@ class Choice: NSPopUpButton {
   var titleWidth: CGFloat {
     let title = (shownTitle ?? titleOfSelectedItem ?? "") as NSString
     return ceil(title.size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14)]).width)
-      + CGFloat(settingsSwatches.count) * 12 + 38
+      + CGFloat(settingsSwatches.count) * 12 + 40
   }
   var chooseItem: ((NSMenuItem) -> Void)?
   init(
@@ -840,21 +840,20 @@ class Choice: NSPopUpButton {
     guard chevron == nil else { return }
     isBordered = false
     alignment = .left
-    font = style.font(general ? -1 : -2)
+    font = style.settingsRowFont
     settingsTextColor = isEnabled ? style.text : style.muted
     if general {
       for item in itemArray {
         item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
-          .font: style.font(-1), .foregroundColor: isEnabled ? style.text : style.muted,
+          .font: style.settingsRowFont, .foregroundColor: isEnabled ? style.text : style.muted,
         ])
       }
     }
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-    let fill = self is NavigationEntriesChoice ? style.panel
-      : general && style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
-    paint(fill, style.corner(8), style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
+    paint(style.settingsControlFill, style.corner(13), style.settingsContrastEdge)
     let disclosure = ChoiceChevron()
-    disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+    disclosure.image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
     disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: isEnabled ? 0.55 : 0.12)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
@@ -866,23 +865,23 @@ class Choice: NSPopUpButton {
     let attrs: [NSAttributedString.Key: Any] = [.font: font,
       .foregroundColor: settingsTextColor ?? NSColor.labelColor]
     let height = (shownTitle as NSString).size(withAttributes: attrs).height
-    var x: CGFloat = 10
+    var x: CGFloat = 12
     for color in settingsSwatches {
       color.setFill()
       NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - 4, width: 8, height: 8)).fill()
       x += 12
     }
     NSGraphicsContext.saveGraphicsState()
-    NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 22), height: bounds.height)).addClip()
+    NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 23), height: bounds.height)).addClip()
     NSAttributedString(string: shownTitle, attributes: attrs).draw(
-      with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 22), height: height),
+      with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 23), height: height),
       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     NSGraphicsContext.restoreGraphicsState()
   }
 
   override func layout() {
     super.layout()
-    chevron?.frame = NSRect(x: bounds.width - 17, y: bounds.midY - 4, width: 9, height: 8)
+    chevron?.frame = NSRect(x: bounds.width - 20, y: bounds.midY - 6, width: 10, height: 12)
   }
 }
 

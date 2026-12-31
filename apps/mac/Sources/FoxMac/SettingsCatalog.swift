@@ -88,7 +88,7 @@ extension Settings {
     let pages: [Page]
   }
 
-  static let sidebarWidth: CGFloat = 240
+  static let sidebarWidth = SettingsMeasures.sidebar
   #if FOX_STORE
     private static let snapshotPages: [Page] = []
   #else

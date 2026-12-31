@@ -119,8 +119,8 @@ struct DailyPartTwoTests {
     frame.setContentSize(NSSize(width: 900, height: 600))
     frame.settings.layoutSubtreeIfNeeded()
     let settings = frame.settings
-    #expect(settings.title.stringValue == "Settings / General")
-    #expect(settings.header.frame.width == 660)
+    #expect(settings.title.stringValue == "General")
+    #expect(settings.header.frame.width == 642)
     #expect(settings.header.bounds.contains(settings.closeButton.frame))
     #expect(settings.navigation.frame.height > 500)
     settings.search.stringValue = "send shortcut"

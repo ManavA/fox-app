@@ -15,14 +15,20 @@ struct AppearanceSettingsTests {
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     rows.layoutSubtreeIfNeeded()
 
+    #expect(rows.scrollOffset(for: "Color scheme") == rows.scrollOffset(for: "Look"))
+    #expect(rows.scrollOffset(for: "Paste confirmation") == nil)
+    try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Terminal Advanced"
+    }).performClick(nil)
+    settings.layoutSubtreeIfNeeded()
     let titles = [
-      "Look", "Color scheme", "Search themes",
+      "Look", "Search themes",
       "Contrast", "Glass opacity", "Shared panel width", "Chat width", "HTML preview width",
       "Sidebar chat rows", "Effort display", "Render math", "Interface font", "Monospace font",
-      "Code colors", "Word wrap", "Terminal colors", "Readable terminal colors",
+      "Code colors", "Word wrap", "Terminal colors",
       "Terminal cursor", "Compact tool steps", "Command marks", "Highlight terminal input",
-      "Terminal history", "Paste confirmation", "Terminal close confirmation", "Option as Alt",
-      "Quick terminal",
+      "Terminal history", "Quick terminal", "Readable terminal colors", "Paste confirmation",
+      "Terminal close confirmation", "Option as Alt",
     ]
     var last: CGFloat = -1
     for title in titles {

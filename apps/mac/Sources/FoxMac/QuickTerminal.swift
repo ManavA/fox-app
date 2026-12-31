@@ -286,7 +286,6 @@ extension Settings {
     rows.item("Quick terminal",
       "A shortcut that drops a terminal over any app, in the project you have open. Press it again to hide the terminal. Off until you set a shortcut.",
       controls: [button], reset: reset, liveStatus: status)
-    button.paint(workspace.s.panel, workspace.s.corner(8), workspace.s.muted.withAlphaComponent(0.6))
     button.recordStatus = { [weak button, weak status, weak rows] message in
       let failed = message == "Could not set shortcut"
       let displayed = failed ? shortcutError ?? QuickTerminal.occupiedShortcut : message
