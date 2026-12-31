@@ -55,6 +55,7 @@
     "./managedPolicy": "./src/managedPolicy.ts",
     "./mcpApps": "./src/mcpApps.ts",
     "./memory": "./src/memory.ts",
+    "./sampleProject": "./src/sampleProject.ts",
     "./milestones": "./src/milestones.ts",
     "./model": "./src/model.ts",
     "./modelSelection": "./src/modelSelection.ts",

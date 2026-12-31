@@ -46,7 +46,7 @@ export function DiffFileUndo({
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger
-        render={<Button size="icon-xs" variant="ghost-muted" />}
+        render={<Button data-tour="undo" size="icon-xs" variant="ghost-muted" />}
         aria-label={gt`Undo changes in ${{ file: path }}`}
         disabled={undo.busy}
       >
@@ -222,6 +222,7 @@ export function UndoneChanges({ undo }: { readonly undo: DiffUndo | null }) {
         </DropdownMenu>
       ) : null}
       <Button
+        data-tour="restore"
         size="xs"
         variant="outline"
         disabled={undo.busy}

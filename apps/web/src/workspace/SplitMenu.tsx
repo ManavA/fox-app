@@ -54,6 +54,7 @@ export function WorkspacePaneShortcut({
       variant="ghost-muted"
       size="xs"
       aria-pressed={pressed}
+      data-tour={`pane-${kind}`}
       onClick={onClick}
       className="max-w-28"
     >
@@ -81,7 +82,7 @@ export function SplitMenu({
     <Menu>
       <MenuTrigger
         ref={triggerRef}
-        render={<Button type="button" variant="ghost-muted" size="xs" />}
+        render={<Button type="button" data-tour="split" variant="ghost-muted" size="xs" />}
       >
         <Columns2Icon />
         <span className="max-sm:sr-only">

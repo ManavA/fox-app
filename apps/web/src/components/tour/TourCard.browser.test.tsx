@@ -1,0 +1,151 @@
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
+import type * as Context from "effect/Context";
+import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
+
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import "~/components/ChatView";
+import { setChatDetail } from "~/chatDetailStore";
+import "~/index.css";
+import { __setClientSettingsForTests } from "~/hooks/useSettings";
+import {
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
+  type FakeDriver,
+  ENVIRONMENT_ID,
+  installFakeEnvironment,
+  threadWithHistory,
+} from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
+import { openSampleTour } from "../../../test/sampleTour";
+import { readTour, saveTour, tellTour } from "./tourStore";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- Stands in for the server connection.
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
+
+const chat = threadWithHistory("sample-chat", 1);
+const card = page.getByRole("region", { name: "Sample project tour" });
+const inCard = (name: string) => card.getByRole("button", { name, exact: true });
+
+async function open(
+  path = `/${ENVIRONMENT_ID}/${chat.id}`,
+  providers = [CODEX_PROVIDER],
+  shown = chat,
+) {
+  const environment = installFakeEnvironment([shown], {
+    providers,
+    sampleProject: true,
+    settings: {
+      providerInstances: { [EXAMPLE_AGENT_INSTANCE_ID]: { driver: "codex", enabled: true } },
+    },
+  });
+  const app = await openApp(path, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      windowLayout: "tabs",
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  );
+  return {
+    [Symbol.asyncDispose]: async () => {
+      saveTour(null);
+      await app[Symbol.asyncDispose]();
+      environment[Symbol.dispose]();
+    },
+  };
+}
+
+it("goes on when the person did the step, and stays away after End", async () => {
+  await page.viewport(1280, 800);
+  await using _app = await open();
+  openSampleTour({ step: "detail", chat: chat.id });
+  await expect.element(card.getByText("See what it does")).toBeVisible();
+  setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "everything");
+  await expect.element(card.getByText("Look at the change")).toBeVisible();
+  await inCard("End").click();
+  await expect.element(card).not.toBeInTheDocument();
+  tellTour("changes-shown");
+  expect(readTour()).toMatchObject({ step: "changes", part: 0, isOpen: false });
+});
+
+it.each([
+  ["one agent", [CODEX_PROVIDER], "Add an agent"],
+  ["two agents", [CODEX_PROVIDER, CLAUDE_PROVIDER], "Choose agents"],
+])("offers what is possible with %s", async (_name, providers, action) => {
+  await using _app = await open(undefined, providers);
+  openSampleTour({ step: "two", chat: chat.id, chats: [chat.id] });
+  await expect.element(inCard(action)).toBeVisible();
+});
+
+it("leads to a new project with an agent of the person, not the example", async () => {
+  await page.viewport(1280, 800);
+  const models = [{ ...CODEX_PROVIDER.models[0]!, slug: "note", name: "Example (use a note)" }];
+  const example = { ...CODEX_PROVIDER, instanceId: EXAMPLE_AGENT_INSTANCE_ID, models };
+  const played = threadWithHistory(chat.id, 1, {
+    instanceId: EXAMPLE_AGENT_INSTANCE_ID,
+    model: "note",
+  });
+  await using _app = await open(undefined, [example, CODEX_PROVIDER], played);
+  openSampleTour({ step: "more", chat: chat.id, chats: [chat.id] });
+  await inCard("Next: open your own project").click();
+  await expect.element(page.getByPlaceholder("Project name")).toBeVisible();
+  const composer = () => document.querySelector('[data-chat-composer-stack="true"]')?.textContent;
+  await vi.waitFor(() => expect(composer()).toContain("GPT-5.4"));
+  expect(composer()).not.toContain("Example");
+});
+
+it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async (width) => {
+  await page.viewport(width, 800);
+  await using _app = await open();
+  for (const [step, title] of [
+    ["detail", "See what it does"],
+    ["beside", "A terminal beside the chat"],
+    ["two", "One task, two agents"],
+    ["more", "That is the tour"],
+  ] as const) {
+    openSampleTour({ step, chat: chat.id, chats: [chat.id] });
+    await expect.element(card.getByText(title)).toBeVisible();
+    await vi.waitFor(() => {
+      const box = card.element().getBoundingClientRect();
+      expect(Math.min(box.left, box.top)).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(width);
+      expect(box.bottom).toBeLessThanOrEqual(800);
+      const composer = document.querySelector('[data-chat-composer-stack="true"]');
+      expect(composer).not.toBeNull();
+      const marked = document.querySelector("[data-tour-target]");
+      if (step === "detail" || step === "beside") expect(marked).not.toBeNull();
+      for (const element of [composer, marked, ...document.querySelectorAll("h1")]) {
+        const other = element?.getBoundingClientRect();
+        if (other === undefined || other.width === 0) continue;
+        expect(
+          box.right <= other.left ||
+            other.right <= box.left ||
+            box.bottom <= other.top ||
+            other.bottom <= box.top,
+          element!.outerHTML.slice(0, 80),
+        ).toBe(true);
+      }
+    });
+  }
+});
+
+it("offers the sample once to a person who already uses Fox", async () => {
+  await page.viewport(1280, 800);
+  const offer = page.getByRole("button", { name: "New: try the sample project" });
+  await using _app = await open();
+  await expect.element(offer).toBeVisible();
+  await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect.element(offer).not.toBeInTheDocument();
+  expect(localStorage.getItem("fox:sample-tour-offered:v1")).toBe("true");
+});

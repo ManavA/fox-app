@@ -546,7 +546,7 @@ export function AppSidebarLayout({
     <RunningWorkProvider>
       <PanelAnimationSuppressionProvider value={panelAnimationsSuppressed}>
         <SidebarProvider
-          className="h-dvh! min-h-0!"
+          className="h-[calc(100dvh-var(--tour-bar,0px))]! min-h-0!"
           ref={shell}
           data-window-fullscreen={isWindowFullscreen ? "" : undefined}
           storageKey="chat_thread_sidebar_open"

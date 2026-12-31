@@ -1,3 +1,4 @@
+import { EXAMPLE_AGENT_INSTANCE_ID } from "@t3tools/contracts/sampleProject";
 import {
   managedCapabilityDenial,
   type ManagedPolicySummary,
@@ -103,7 +104,9 @@ export function groupWelcomeAgents(
 ) {
   const found: Array<{ readonly provider: ServerProvider; readonly state: FoundState }> = [];
   const available: ServerProvider[] = [];
-  const allowed = (providers ?? []).filter(isAllowed);
+  const allowed = (providers ?? []).filter(
+    (provider) => provider.instanceId !== EXAMPLE_AGENT_INSTANCE_ID && isAllowed(provider),
+  );
   const firstClass = firstClassAgents(allowed);
   let checking = providers == null;
   let readyCount = 0;

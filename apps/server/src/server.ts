@@ -181,6 +181,7 @@ import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxFind from "./fox/FoxFind.ts";
 import * as FoxMemory from "./fox/FoxMemory.ts";
+import * as SampleProject from "./sample/SampleProject.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -1120,6 +1121,7 @@ const layerFoxProjectQueries = Layer.mergeAll(
   FoxFind.layer,
   FoxRead.layer,
   FoxMemory.layer,
+  SampleProject.layer,
   FoxCodeGraph.layer,
   FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),
 ).pipe(

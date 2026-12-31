@@ -31,6 +31,7 @@ function useSetupStepNames(): Record<SetupStep, string> {
   return {
     look: gt({ context: "setup step, how the app looks" })`Look`,
     agents: gt`Agents and permissions`,
+    try: gt`Sample project`,
     work: gt`Folder`,
   };
 }
@@ -71,6 +72,7 @@ export function SetupFrame({
   back,
   skip,
   main,
+  second,
   canClose,
   onClose,
   onEscape,
@@ -88,6 +90,8 @@ export function SetupFrame({
   readonly back: SetupAction | null;
   readonly skip: SetupAction | null;
   readonly main: SetupAction;
+  /** Another way on, beside the main one. */
+  readonly second?: SetupAction | undefined;
   /** Indexing goes on without the page, so it holds the steps but not the way out. */
   readonly canClose: boolean;
   /** Leaves setup, for a person who opened it again. */
@@ -201,8 +205,8 @@ export function SetupFrame({
             <div className={cn("w-full", STEP_FADE)}>{children}</div>
           </div>
         </div>
-        <footer className="flex h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
-          <div className="flex items-center gap-3">
+        <footer className="flex min-h-28 shrink-0 flex-col items-center gap-1 px-6 pt-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             {back === null ? null : (
               <Button
                 variant="outline"
@@ -222,6 +226,16 @@ export function SetupFrame({
             >
               {main.label}
             </Button>
+            {second === undefined ? null : (
+              <Button
+                variant="outline"
+                size="lg-pill"
+                disabled={busy || second.disabled}
+                onClick={second.onClick}
+              >
+                {second.label}
+              </Button>
+            )}
           </div>
           {skip === null ? null : (
             <Button

@@ -421,7 +421,9 @@ it("reads no agent history until asked, then imports it with one button and says
   expect(state.mutateProviderInstance).not.toHaveBeenCalled();
   expect(state.createProject).toHaveBeenCalledTimes(3);
   await expect.element(screen.getByText("1 chat could not be imported.")).toBeVisible();
-  await expect.element(screen.getByText("Could not import third.")).toBeVisible();
+  await expect
+    .element(screen.getByText("Could not import third. The folder is gone"))
+    .toBeVisible();
   await expect
     .element(screen.getByText("1 other project was found and not imported."))
     .toBeVisible();
@@ -583,7 +585,7 @@ it("checks an agent again once its install command finishes in the setup termina
   );
   appAtomRegistry.set(state.config as Atom.Writable<unknown>, {
     cwd: "/Users/dev",
-    environment: { platform: { os: "darwin" } },
+    environment: { platform: { os: "darwin" }, capabilities: {} },
     keybindings: [],
     settings: { providerInstances: {}, projectSettingsOverrides: {} },
   });

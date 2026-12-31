@@ -202,6 +202,7 @@ import * as FoxAgents from "./fox/FoxAgents.ts";
 import * as FoxFind from "./fox/FoxFind.ts";
 import { MemoryError } from "@t3tools/contracts/memory";
 import * as FoxMemory from "./fox/FoxMemory.ts";
+import * as SampleProject from "./sample/SampleProject.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -4016,6 +4017,7 @@ const layerWsRpc = (
         const decisionEngine = yield* DecisionEngine.DecisionEngine;
         const foxRead = yield* FoxRead.FoxRead;
         const foxMemory = yield* FoxMemory.FoxMemory;
+        const sampleProject = yield* SampleProject.SampleProject;
         const asPerson = <A, E>(memory: Effect.Effect<A, E>) =>
           EnvironmentAuth.isPersonsClient(currentSession)
             ? memory
@@ -4322,6 +4324,9 @@ const layerWsRpc = (
           [WS_METHODS.foxReady]: fox.ready,
           [WS_METHODS.memoryList]: () => asPerson(foxMemory.list),
           [WS_METHODS.memoryChange]: (input) => asPerson(foxMemory.change(input)),
+          [WS_METHODS.sampleStatus]: () => sampleProject.status,
+          [WS_METHODS.sampleCreate]: sampleProject.create,
+          [WS_METHODS.sampleRemove]: () => sampleProject.remove,
           [WS_METHODS.foxRadar]: fox.radar,
           [WS_METHODS.foxMap]: fox.map,
           [WS_METHODS.foxWhy]: fox.why,

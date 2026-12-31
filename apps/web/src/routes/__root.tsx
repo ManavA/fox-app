@@ -1,3 +1,4 @@
+import { TourHost } from "../components/tour/TourHost";
 import { useTrackFoxActivity } from "../components/proof/foxActivity";
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
@@ -256,6 +257,7 @@ function RootRouteBranch() {
       {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
       <RememberDialogHost />
+      <TourHost />
       <ImportDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}

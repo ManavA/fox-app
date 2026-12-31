@@ -27,6 +27,13 @@ import {
 import { ChatUsageError, ChatUsageInput, ChatUsageResult } from "./chatUsage.ts";
 import { MemoryChangeInput, MemoryChangeResult, MemoryError, MemoryListResult } from "./memory.ts";
 import {
+  SampleProject,
+  SampleProjectCreateInput,
+  SampleProjectError,
+  SampleProjectRemoveResult,
+  SampleProjectStatus,
+} from "./sampleProject.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -726,6 +733,9 @@ export const WS_METHODS = {
   foxReady: "fox.ready",
   memoryList: "memory.list",
   memoryChange: "memory.change",
+  sampleStatus: "sample.status",
+  sampleCreate: "sample.create",
+  sampleRemove: "sample.remove",
   foxRadar: "fox.radar",
   foxMap: "fox.map",
   foxWhy: "fox.why",
@@ -3839,6 +3849,24 @@ const WsMemoryChangeRpc = Rpc.make(WS_METHODS.memoryChange, {
   error: Schema.Union([MemoryError, EnvironmentAuthorizationError]),
 });
 
+const WsSampleStatusRpc = Rpc.make(WS_METHODS.sampleStatus, {
+  payload: Schema.Struct({}),
+  success: SampleProjectStatus,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
+});
+
+const WsSampleCreateRpc = Rpc.make(WS_METHODS.sampleCreate, {
+  payload: SampleProjectCreateInput,
+  success: SampleProject,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
+});
+
+const WsSampleRemoveRpc = Rpc.make(WS_METHODS.sampleRemove, {
+  payload: Schema.Struct({}),
+  success: SampleProjectRemoveResult,
+  error: Schema.Union([SampleProjectError, EnvironmentAuthorizationError]),
+});
+
 const WsFoxReadyRpc = Rpc.make(WS_METHODS.foxReady, {
   payload: FoxReadyInput,
   success: FoxReadyResult,
@@ -3876,6 +3904,9 @@ export const WsRpcGroup = RpcGroup.make(
   WsFoxReadyRpc,
   WsMemoryListRpc,
   WsMemoryChangeRpc,
+  WsSampleStatusRpc,
+  WsSampleCreateRpc,
+  WsSampleRemoveRpc,
   WsFoxRadarRpc,
   WsFoxMapRpc,
   WsFoxWhyRpc,
