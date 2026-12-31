@@ -21,10 +21,11 @@ const open = async (path: string) => {
 };
 const listed = (name: string) => page.getByRole("button", { name, exact: true });
 
+// oxlint-disable-next-line t3code/no-test-timeout-or-unreasoned-skip -- The first start compiles the settings route.
 it("starts settings on a phone with the named pages and leads there and back", async () => {
   using _environment = installFakeEnvironment([]);
   await using _app = await open("/settings");
-  await expect.element(listed("Appearance")).toBeVisible();
+  await expect.element(listed("Appearance"), { timeout: 40_000 }).toBeVisible();
   const name = listed("Appearance").element().querySelector("span")!;
   expect(name.getBoundingClientRect().width).toBeGreaterThan(40);
   await expect.element(page.getByRole("button", { name: "All settings" })).not.toBeInTheDocument();
@@ -37,7 +38,7 @@ it("starts settings on a phone with the named pages and leads there and back", a
   await page.getByRole("button", { name: "All settings" }).click();
   await expect.element(listed("Keyboard shortcuts")).toBeVisible();
   await expect.element(listed("Appearance")).toHaveFocus();
-});
+}, 60_000);
 
 it("opens a linked settings page itself on a phone", async () => {
   using _environment = installFakeEnvironment([]);
