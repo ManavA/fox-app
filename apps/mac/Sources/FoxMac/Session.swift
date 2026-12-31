@@ -7,6 +7,7 @@ struct Destination: Codable, Equatable {
   let base: URL
   let environmentID: String
   let local: Bool
+  var name: String { (base.host ?? base.absoluteString) + (base.port.map { ":\($0)" } ?? "") }
 
   static func origin(_ link: URL) throws -> URL {
     guard var parts = URLComponents(url: link, resolvingAgainstBaseURL: false),
@@ -55,7 +56,11 @@ struct Destination: Codable, Equatable {
   var key: String { "workspace." + savedBase.absoluteString + "#" + environmentID }
 }
 
-actor NativeKeychain: SessionStore {
+protocol WorkspaceKeyStore: SessionStore {
+  func workspaceKey(_ destination: Destination) async throws -> SymmetricKey
+}
+
+actor NativeKeychain: WorkspaceKeyStore {
   func workspaceKey(_ destination: Destination) throws -> SymmetricKey {
     let account = "drafts#" + destination.environmentID
     if let data = try load(base: destination.savedBase, environmentID: account) {

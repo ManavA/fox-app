@@ -8,7 +8,15 @@
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     let welcome = StoreWelcome()
-    let store = NativeKeychain()
+    let store: any WorkspaceKeyStore
+    private let defaults: UserDefaults
+
+    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
+      self.store = store
+      self.defaults = defaults
+      super.init()
+    }
+
     var app: Application?
     private let connectJoinNotices = ConnectJoinNotices()
     private var pendingPairedProject: String?
@@ -18,11 +26,11 @@
     private var launched = false
     private var recent: [Destination] {
       get {
-        UserDefaults.standard.data(forKey: "servers").flatMap {
+        defaults.data(forKey: "servers").flatMap {
           try? JSONDecoder().decode([Destination].self, from: $0)
         } ?? []
       }
-      set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "servers") }
+      set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "servers") }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -44,8 +52,20 @@
       showWelcome()
       main.makeKeyAndOrderFront(nil)
       launched = true
-      if let pending { confirm(pending) }
+      if let pending { confirm(pending) } else { resumeLast() }
       pending = nil
+    }
+
+    func resumeLast() {
+      guard let last = recent.first else { return }
+      welcome.showReconnecting(last)
+      connect(previous: last)
+    }
+
+    private func couldNotResume(_ destination: Destination) -> Bool {
+      guard welcome.reconnecting else { return false }
+      welcome.showUnreachable(destination, "\(destination.name) can’t be reached. Check that it is on and that this Mac is on its network.")
+      return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -199,6 +219,12 @@
               app.connection(state)
               continue
             }
+            if let previous, state != .connecting, couldNotResume(previous) {
+              if state == .needsPairing {
+                welcome.note.stringValue = "\(previous.name) needs a new pairing link. Create one on that server and paste it above."
+              }
+              return
+            }
             switch state {
             case .needsPairing:
               welcome.note.stringValue = "Create a fresh pairing link on this server and try again."
@@ -211,7 +237,7 @@
             }
           }
         } catch {
-          if !Task.isCancelled {
+          if !Task.isCancelled, previous.map(couldNotResume) != true {
             welcome.note.stringValue = "Couldn’t open the session. Unlock your Mac and try again."
           }
         }

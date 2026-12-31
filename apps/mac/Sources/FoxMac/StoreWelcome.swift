@@ -11,7 +11,8 @@
       action: nil)
     let address = LiteralTextField()
     let secret = NSSecureTextField()
-    let submit, sample, policy: ActionButton
+    let submit, sample, policy, again: ActionButton
+    private(set) var reconnecting = false
     let recent = NSPopUpButton(frame: .zero, pullsDown: false)
     var destinations = [Destination]()
     var pair: ((URL) -> Void)?
@@ -24,6 +25,7 @@
       note = NSTextField(wrappingLabelWithString: "")
       submit = s.button("Continue") {}
       sample = s.button("Try a sample project") {}
+      again = s.button("Try again") {}
       policy = s.button("Privacy Policy") { StoreWelcome.privacy() }
       super.init(frame: .zero)
       appearance = s.appearance
@@ -47,6 +49,8 @@
       submit.contentTintColor = s.canvas
       sample.paint(s.panel, 9, s.line)
       policy.contentTintColor = s.muted
+      again.paint(s.panel, 9, s.line)
+      again.isHidden = true
       recent.target = self
       recent.action = #selector(reconnect)
       recent.setAccessibilityLabel("Recent servers")
@@ -95,8 +99,26 @@
       recent.addItem(withTitle: "Recent servers")
       for item in list { recent.addItem(withTitle: item.base.absoluteString) }
       recent.isHidden = list.isEmpty
+      reconnecting = false
+      heading.stringValue = "Welcome to FoxApp"
+      again.isHidden = true
       method.selectedSegment = 0
       change()
+    }
+
+    func showReconnecting(_ destination: Destination) {
+      reconnecting = true
+      heading.stringValue = "Connecting to \(destination.name)…"
+      needsLayout = true
+    }
+
+    func showUnreachable(_ destination: Destination, _ reason: String) {
+      reconnecting = false
+      heading.stringValue = "Welcome to FoxApp"
+      note.stringValue = reason
+      again.isHidden = false
+      again.run = { [weak self] in self?.resume?(destination) }
+      needsLayout = true
     }
 
     @objc func reconnect() {
@@ -129,6 +151,14 @@
       var y = floor(bounds.midY - 267)
       put(logo, bounds.midX - 42, y, 84, 84)
       put(heading, x, y + 94, 352, 36)
+      for view in [instructions, method, secret, submit, note, sample, policy] { view.isHidden = reconnecting }
+      address.isHidden = reconnecting || method.selectedSegment == 0
+      recent.isHidden = reconnecting || destinations.isEmpty
+      if reconnecting {
+        heading.frame = NSRect(x: 12, y: bounds.midY + 10, width: bounds.width - 24, height: 36)
+        logo.frame.origin.y = bounds.midY - 84
+        return
+      }
       put(instructions, x - 22, y + 142, 396, 58)
       put(method, x, y + 202, 352, 30)
       y += 244
@@ -138,7 +168,8 @@
       if !address.isHidden { y += 40 }
       put(secret, x, y + fieldInset, 352, fieldHeight)
       put(submit, x, y + 46, 352, 40)
-      put(note, x - 34, y + 92, 420, 42)
+      put(note, x - 34, y + 92, again.isHidden ? 420 : 330, 42)
+      put(again, x + 302, y + 94, 84, 30)
       put(sample, x, y + 142, 352, 40)
       put(recent, x, y + 197, 352, 30)
       put(policy, x, y + (recent.isHidden ? 197 : 239), 352, 26)
