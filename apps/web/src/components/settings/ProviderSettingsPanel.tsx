@@ -1207,7 +1207,9 @@ function ProviderInstanceEntry({
       />
     ) : readOnly ? (
       keyRow
-    ) : liveProvider?.setup?.canInstall ? (
+    ) : liveProvider?.setup?.canInstall &&
+      // Installed, an OpenCode has no account row.
+      !(driver === "opencode" && liveProvider.installed) ? (
       // The server offers install only for the default command, so no binary path is custom here.
       <ProviderSetupSection {...setupProps} signInKey={signInKey} keyRow={keyRow} />
     ) : keyRow ? (
