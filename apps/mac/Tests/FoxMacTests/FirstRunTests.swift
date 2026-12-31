@@ -120,11 +120,16 @@ import SwiftUI
     func states() async -> [String: String] { granted }
   }
 
-  @MainActor private func setupPage(_ step: FirstRunProgress.Step) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
+  @MainActor private func setupPage(_ step: FirstRunProgress.Step, look: AppLook = .standard) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
     let progress = FirstRunProgress(defaults)
     progress.move(to: step)
     let app = Application(server: FixtureServer(), live: false)
+    if look != .standard {
+      var preferences = app.workspace.p
+      preferences.appLook = look
+      app.workspace.apply(preferences)
+    }
     return (FirstRunPage(app, progress: progress, preview: true), progress, defaults)
   }
 
@@ -224,12 +229,18 @@ import SwiftUI
     #expect(missed == [])
   }
 
-  @Test(arguments: ["de", "ja"]) @MainActor func translatedTextsFit(_ language: String) throws {
+  @Test(arguments: ["en", "de", "ja"], [AppLook.standard, .terminal])
+  @MainActor func textsFitInEveryLanguage(_ language: String, _ look: AppLook) throws {
     NativeStrings.choice = language
     defer { NativeStrings.choice = nil }
     for step in FirstRunProgress.Step.allCases {
-      let (page, _, _) = try setupPage(step)
+      let (page, _, _) = try setupPage(step, look: look)
       page.frame.size = NSSize(width: 900, height: 640)
+      if step == .permissions { page.showPermissionPreview(granted: ["accessibility"]) }
+      if step == .work {
+        page.showImportPreview(try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+          #"[{"path":"/a","title":"a","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8)))
+      }
       page.layoutSubtreeIfNeeded()
       for label in allViews(page).compactMap({ $0 as? NSTextField }) where !label.isHiddenOrHasHiddenAncestor {
         let room = label.frame.width

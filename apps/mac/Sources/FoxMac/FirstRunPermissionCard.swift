@@ -88,7 +88,7 @@
       note.stringValue = complete ? result ?? NativeStrings.text("Everything is allowed.")
         : NativeStrings.text(!on && rows.allSatisfy { states[$0.id] != "Granted" }
           ? "Turns on all five. macOS asks you about each one."
-          : "Turns on everything that is missing. macOS asks you about each one.")
+          : "Turns on the rest. macOS asks you about each one.")
     }
   }
 #endif

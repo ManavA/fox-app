@@ -14630,7 +14630,7 @@
       "ja": {"stringUnit": {"state": "translated", "value": "スマートフォンやタブレットからエージェントを確認し、返答できます。"}}
     } },
     "Fox copies the last 30 days. The originals stay.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Fox kopiert die letzten 30 Tage. Die Originale bleiben."}},
+      "de": {"stringUnit": {"state": "translated", "value": "Die letzten 30 Tage. Originale bleiben."}},
       "ja": {"stringUnit": {"state": "translated", "value": "直近 30 日分をコピーします。元のデータは残ります。"}}
     } },
     "Fox on a tablet and a phone": { "localizations": {
@@ -14642,7 +14642,7 @@
       "ja": {"stringUnit": {"state": "translated", "value": "Fox は利用データを送信しません。"}}
     } },
     "Fox tells you when an agent is done or needs you.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Fox sagt dir, wenn ein Agent fertig ist oder dich braucht."}},
+      "de": {"stringUnit": {"state": "translated", "value": "Fox sagt, wenn ein Agent fertig ist oder fragt."}},
       "ja": {"stringUnit": {"state": "translated", "value": "エージェントの完了時や確認が必要なときにお知らせします。"}}
     } },
     "Fox will run this command in a terminal on this Mac.": { "localizations": {
@@ -14766,7 +14766,7 @@
       "ja": {"stringUnit": {"state": "translated", "value": "ターミナルで実行"}}
     } },
     "Runs on Cursor. Needs a paid Grok Build plan.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Läuft über Cursor. Braucht einen bezahlten Grok-Build-Tarif."}},
+      "de": {"stringUnit": {"state": "translated", "value": "Über Cursor. Braucht bezahltes Grok Build."}},
       "ja": {"stringUnit": {"state": "translated", "value": "Cursor で動作します。Grok Build の有料プランが必要です。"}}
     } },
     "Save": { "localizations": {
@@ -14854,7 +14854,7 @@
       "ja": {"stringUnit": {"state": "translated", "value": "テーマ"}}
     } },
     "They see the screen and use your apps until you quit Fox.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Sie sehen den Bildschirm und bedienen Apps, bis du Fox beendest."}},
+      "de": {"stringUnit": {"state": "translated", "value": "Sie sehen und bedienen Apps, bis du Fox beendest."}},
       "ja": {"stringUnit": {"state": "translated", "value": "Fox を終了するまで画面を見てアプリを操作します。"}}
     } },
     "This theme has one appearance.": { "localizations": {
@@ -14878,11 +14878,11 @@
       "ja": {"stringUnit": {"state": "translated", "value": "オンにする"}}
     } },
     "Turns on all five. macOS asks you about each one.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Aktiviert alle fünf. macOS fragt jeweils nach."}},
+      "de": {"stringUnit": {"state": "translated", "value": "Aktiviert alle fünf. macOS fragt jeweils."}},
       "ja": {"stringUnit": {"state": "translated", "value": "5 つすべてをオンにします。macOS が 1 つずつ確認します。"}}
     } },
-    "Turns on everything that is missing. macOS asks you about each one.": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Aktiviert alles, was fehlt. macOS fragt jeweils nach."}},
+    "Turns on the rest. macOS asks you about each one.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktiviert, was fehlt. macOS fragt jeweils."}},
       "ja": {"stringUnit": {"state": "translated", "value": "残りをすべてオンにします。macOS が 1 つずつ確認します。"}}
     } },
     "Undo": { "localizations": {
@@ -15024,6 +15024,34 @@
     "1 chat": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "1 Chat"}},
       "ja": {"stringUnit": {"state": "translated", "value": "1 件のチャット"}}
+    } },
+    "%@ can’t be reached. Check that it is on and that this Mac is on its network.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%@ ist nicht erreichbar. Prüfe, ob der Computer an ist und dieser Mac in seinem Netz ist."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ に接続できません。電源が入っていて、この Mac が同じネットワークにあるか確認してください。"}}
+    } },
+    "%@ needs a new pairing link. Create one on that server and paste it above.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%@ braucht einen neuen Kopplungslink. Erstelle ihn auf dem Server und setze ihn oben ein."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ には新しいペアリングリンクが必要です。サーバで作成して上にペーストしてください。"}}
+    } },
+    "Create a fresh pairing link on this server and try again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erstelle auf dem Server einen neuen Kopplungslink und versuche es erneut."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サーバで新しいペアリングリンクを作成し、もう一度お試しください。"}}
+    } },
+    "Couldn’t connect. Check the address and pairing code.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Keine Verbindung. Prüfe Adresse und Kopplungscode."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "接続できませんでした。アドレスとペアリングコードを確認してください。"}}
+    } },
+    "Server unavailable. Retrying…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Server nicht erreichbar. Neuer Versuch…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サーバを利用できません。再試行しています…"}}
+    } },
+    "Couldn’t open the session. Unlock your Mac and try again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Sitzung ließ sich nicht öffnen. Entsperre deinen Mac und versuche es erneut."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "セッションを開けませんでした。Mac のロックを解除してもう一度お試しください。"}}
+    } },
+    "Connecting…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbindung wird hergestellt…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "接続しています…"}}
     } }
   },
   "version": "1.0"
