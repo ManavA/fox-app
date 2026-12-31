@@ -7,12 +7,17 @@ final class SourceControlPageState {
     let settings: [String: JSONValue]
     let managedPolicy: AppearanceTerminalPolicy?
     var providers: [Provider]?
+    var textGeneratorProviders: [Provider]?
     var environment: [String: JSONValue]?
   }
 
   var environment: String?
   var project: String?
   var checkout: String?
+  var trackerDrafts: [String: SourceTrackerDraft] = [:]
+  var tokenHosts: [String: String] = [:]
+  var inlineSaving = false
+  var inheritancePopover: NSPopover?
   var advanced = false
   var expanded: Set<String> = []
   var error: String?
@@ -33,6 +38,12 @@ extension Settings {
     let selected = targets.filter { sourceControl.environment == nil || sourceControl.environment == $0.id }
     let connected = selected.filter { $0.host != nil }
     let inspected = inspectSourceEnvironment(connected)
+    let repositoryTargets = sourceControl.project == nil ? [] : connected.filter { target in
+      target.id != inspected?.id && target.shell.projects.contains {
+        sourceProjectGroup(target, $0) == sourceControl.project
+          && (sourceControl.checkout == nil || sourceControl.checkout == "\(target.id):\($0.id)")
+      }
+    }
     renderSourceControl(rows, targets: targets, loadingDiscovery: !connected.isEmpty)
     guard !connected.isEmpty else { return }
     let generation = hostGeneration
@@ -40,12 +51,16 @@ extension Settings {
       guard let self, let rows else { return }
       async let scan = sourceQuery(inspected, "server.discoverSourceControl")
       async let trackers = sourceQuery(inspected, "issueTrackers.list")
+      async let peerDiscovery = sourceRepositoryDiscovery(repositoryTargets)
       var configurations: [String: SourceConfig] = [:]
       await withTaskGroup(of: (String, SourceConfig?).self) { group in
         for target in connected {
           group.addTask {
-            let result = try? await target.host?.projectSettingsRequest("server.getConfig", [:])
-            return (target.id, result?.decode(SourceConfig.self))
+            guard let host = target.host,
+              let result = try? await host.projectSettingsRequest("server.getConfig", [:]),
+              var config = result.decode(SourceConfig.self) else { return (target.id, nil) }
+            config.textGeneratorProviders = await Self.sourceTextGenerators(config.settings, host: host)
+            return (target.id, config)
           }
         }
         for await (id, config) in group { configurations[id] = config }
@@ -56,8 +71,9 @@ extension Settings {
       guard !Task.isCancelled, hostGeneration == generation else { return }
       renderSourceControl(rows, targets: targets, configurations: configurations, discovery: discovery, loadingTrackers: true)
       let issues = await trackers
+      let accounts = await peerDiscovery
       guard !Task.isCancelled, hostGeneration == generation else { return }
-      renderSourceControl(rows, targets: targets, configurations: configurations, discovery: discovery, issues: issues)
+      renderSourceControl(rows, targets: targets, configurations: configurations, discovery: discovery, issues: issues, repositoryDiscovery: accounts)
       revealSearchTarget(in: rows)
     }
   }
@@ -70,7 +86,7 @@ extension Settings {
   }
 
   func refreshSourceControlEnvironments() {
-    guard sourceControl.targetSignature != sourceTargetSignature(projectTargets),
+    guard !sourceControl.inlineSaving, sourceControl.targetSignature != sourceTargetSignature(projectTargets),
       let rows = subviews.compactMap({ $0 as? SettingsRows }).first, !rows.isHidden else { return }
     reloadSourceControl(rows.contentView.bounds.minY)
   }
@@ -79,6 +95,20 @@ extension Settings {
     guard let host = target?.host else { return nil }
     do { return .success(try await host.projectSettingsRequest(method, [:])) }
     catch { return .failure(error) }
+  }
+
+  private func sourceRepositoryDiscovery(_ targets: [SourceTarget]) async -> [String: JSONValue] {
+    await withTaskGroup(of: (String, JSONValue?).self) { group in
+      for target in targets {
+        group.addTask {
+          let value = try? await target.host?.projectSettingsRequest("server.discoverSourceControl", [:])
+          return (target.id, value)
+        }
+      }
+      var results: [String: JSONValue] = [:]
+      for await (id, value) in group { results[id] = value }
+      return results
+    }
   }
 
   private func inspectSourceEnvironment(_ targets: [SourceTarget]) -> SourceTarget? {
@@ -158,9 +188,11 @@ extension Settings {
   func renderSourceControl(
     _ rows: SettingsRows, targets: [SourceTarget], configurations: [String: SourceConfig] = [:],
     discovery: Result<JSONValue, Error>? = nil, issues: Result<JSONValue, Error>? = nil,
-    loadingDiscovery: Bool = false, loadingTrackers: Bool = false
+    repositoryDiscovery: [String: JSONValue] = [:], loadingDiscovery: Bool = false, loadingTrackers: Bool = false
   ) {
     let oldPosition = max(sourceControl.position, rows.contentView.bounds.minY)
+    sourceControl.inheritancePopover?.close()
+    sourceControl.inheritancePopover = nil
     rows.clear()
     sourceControl.position = oldPosition
     let selected = targets.filter { sourceControl.environment == nil || sourceControl.environment == $0.id }
@@ -197,8 +229,11 @@ extension Settings {
         names, icon: "", controls: [sourceRefresh(rows, label: "Retry")])
     }
     rows.section("Repositories")
-    if let host = inspected, let value = try? discovery?.get() {
-      sourceProjectAccounts(context, target: host, discovery: value)
+    if project != nil {
+      for target in active {
+        let value = target.id == inspected?.id ? try? discovery?.get() : repositoryDiscovery[target.id]
+        if let value { sourceProjectAccounts(context, target: target, discovery: value) }
+      }
     }
     context.toggle("defaultAutoPull", "Automatically pull", project == nil
       ? "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it."
@@ -223,7 +258,7 @@ extension Settings {
     sourceControl.redraw = { [weak self, weak rows] in
       guard let self, let rows else { return }
       renderSourceControl(rows, targets: targets, configurations: configurations, discovery: discovery, issues: issues,
-        loadingDiscovery: loadingDiscovery, loadingTrackers: loadingTrackers)
+        repositoryDiscovery: repositoryDiscovery, loadingDiscovery: loadingDiscovery, loadingTrackers: loadingTrackers)
     }
     rows.layoutSubtreeIfNeeded()
     rows.contentView.scroll(to: NSPoint(x: 0, y: oldPosition))
@@ -244,6 +279,7 @@ extension Settings {
   }
 
   func sourceMutation(_ rows: SettingsRows, _ run: @escaping () async throws -> Void) {
+    guard !sourceControl.inlineSaving, !rows.isHidden else { return }
     let generation = hostGeneration
     let position = rows.contentView.bounds.minY
     rows.isHidden = true
@@ -260,6 +296,41 @@ extension Settings {
         reloadSourceControl(position, error: "Check the connection and the values you entered, then try again.")
       }
       rows?.isHidden = false
+    }
+  }
+
+  func configureSourceField(_ input: NSTextField, _ label: String, enabled: Bool) {
+    input.setAccessibilityLabel(label)
+    input.font = workspace.s.font(-1)
+    input.textColor = workspace.s.text
+    input.backgroundColor = workspace.s.panel
+    input.isEnabled = enabled
+  }
+
+  func sourceInlineMutation(
+    _ rows: SettingsRows, controls: [NSControl], status: NSTextField,
+    run: @escaping () async throws -> Void, failure: @escaping (Error) -> String = { _ in "The request failed." },
+    saved: @escaping () -> Void = {}
+  ) {
+    guard !sourceControl.inlineSaving else { return }
+    sourceControl.inlineSaving = true
+    let enabledBeforeSave = controls.map { ($0, $0.isEnabled) }
+    for control in controls { control.isEnabled = false }
+    let generation = hostGeneration
+    status.stringValue = "Saving…"
+    rows.needsLayout = true
+    sourceControl.mutation = Task { [weak self, weak rows] in
+      defer { self?.sourceControl.inlineSaving = false }
+      do {
+        try await run()
+        saved()
+        guard let self, let rows, hostGeneration == generation else { return }
+        reloadSourceControl(rows.contentView.bounds.minY)
+      } catch {
+        status.stringValue = failure(error)
+        for (control, enabled) in enabledBeforeSave { control.isEnabled = enabled }
+        rows?.needsLayout = true
+      }
     }
   }
 
@@ -316,12 +387,25 @@ struct SourceControlScope {
     }
   }
 
-  func save(_ key: String, _ value: JSONValue?, inheritFields: [String] = []) {
+  func save(
+    _ key: String, _ value: JSONValue?, inheritFields: [String] = [],
+    eligible: ((Settings.SourceTarget, String?) -> Bool)? = nil,
+    clearing: [String: [String]]? = nil
+  ) {
     guard reason(key) == nil else { return }
     let operations = destinations.compactMap { target -> ((any ProjectSettingsHost), [String])? in
       guard let host = target.host else { return nil }
-      return (host, projects(target))
+      if let clearing {
+        guard let ids = clearing[target.id], !ids.isEmpty else { return nil }
+        return (host, ids)
+      }
+      if group == nil {
+        return eligible?(target, nil) == false ? nil : (host, [])
+      }
+      let ids = projects(target).filter { eligible?(target, $0) != false }
+      return ids.isEmpty ? nil : (host, ids)
     }
+    guard !operations.isEmpty else { return }
     page.sourceMutation(rows) {
       var failed = false
       for (server, ids) in operations {
@@ -381,7 +465,8 @@ struct SourceControlScope {
       }
     } else if let reset = reset(key, label, to: .bool(fallback)) { controls.append(reset) }
     controls.append(control)
-    rows.item(label, detail, icon: "", controls: controls, status: reason ?? (mixed ? "Mixed" : nil))
+    rows.item(label, detail, icon: "", controls: controls, status: reason ?? (mixed ? "Mixed" : nil),
+      reset: inheritance(key, title: label, field: field, fallback: .bool(fallback)) { $0 == .bool(true) ? "On" : "Off" })
   }
 
   func choice(
@@ -414,7 +499,10 @@ struct SourceControlScope {
       }
     }
     controls.append(control)
-    rows.item(label, detail, icon: "", controls: controls, status: reason)
+    rows.item(label, detail, icon: "", controls: controls, status: reason,
+      reset: inheritance(key, title: label, field: field, fallback: fallback, relatedFields: field == "mode" ? ["customInstructions"] : []) { value in
+        choices.first { $0.1 == value }?.0 ?? "Default"
+      })
   }
 }
 

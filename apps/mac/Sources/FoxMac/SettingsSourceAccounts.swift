@@ -137,12 +137,16 @@ extension Settings {
     rows.item("Accounts", "Choose which \(login.cli) login each \(label) host uses, or turn a host off.", icon: "", controls: [reveal])
     for domain in known {
       let entries = groups[domain] ?? []
-      let available = entries.filter { $0["authenticated"] == .bool(true) }.compactMap { $0["account"]?.string }
+      let available = SourceAccountRules.selectable(entries)
+      let active = entries.first {
+        $0["active"] == .bool(true) && $0["environmentVariable"]?.string == nil && $0["authenticated"] == .bool(true)
+      }?["account"]?.string ?? available.first
       let state = hosts[domain]?.fields ?? [:]
       let enabled = state["enabled"] != .bool(false)
       let pinned = state["account"]?.string
       let environment = entries.first { $0["environmentVariable"]?.string != nil }?["environmentVariable"]?.string
-      func save(_ patch: [String: JSONValue]) {
+      let save: ([String: JSONValue]) -> Void = { [weak self, weak rows] patch in
+        guard let self, let rows else { return }
         var updated = hosts
         var changed = state.merging(patch) { _, newest in newest }
         changed = changed.filter { $0.value != .null }
@@ -171,7 +175,7 @@ extension Settings {
         rows.item("The chosen login is no longer signed in, so the active \(login.cli) login is used.",
           icon: "", controls: [active], multilineTitle: true)
       }
-      for entry in entries where entry["authenticated"] != .bool(true) {
+      for entry in entries where entry["authenticated"] != .bool(true) && entry["environmentVariable"]?.string == nil {
         let name = revealed ? entry["account"]?.string ?? "Account" : "••••••"
         let problem = entry["error"]?.string ?? "\(login.cli) reports this login as invalid."
         rows.item(name + " can't be used: " + problem, icon: "", multilineTitle: true)
@@ -182,41 +186,59 @@ extension Settings {
       }
       let hasRules = !(state["owners"]?.fields ?? [:]).isEmpty || !(state["repositories"]?.fields ?? [:]).isEmpty
       if kind == "github", available.count > 1 || hasRules {
-        for (field, heading) in [("owners", "Repository owners"), ("repositories", "Repositories")] {
+        let groups = [("owners", "Repository owners"), ("repositories", "Repositories")]
+        let candidates = groups.map { field, title in
+          (field, title, SourceAccountRules.candidates(repositories: target.shell.projects.compactMap(\.repositoryKey),
+            host: domain, owners: field == "owners", rules: state[field]?.fields ?? [:]))
+        }
+        let add = rows.action("Add override", for: domain) {}
+        add.isEnabled = enabled && writable && available.count > 1 && candidates.contains { !$0.2.isEmpty }
+        add.run = { [weak add, weak rows] in
+          guard let add, let rows else { return }
+          let menu = NSMenu()
+          menu.autoenablesItems = false
+          var actions: [ActionButton] = []
+          for (field, title, names) in candidates where !names.isEmpty {
+            let heading = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            heading.isEnabled = false
+            menu.addItem(heading)
+            for name in names {
+              let action = rows.action(name, for: title) {
+                let owner = name.split(separator: "/").first.map(String.init) ?? name
+                let existing = [state["owners"]?.fields[owner]?.string, pinned, active]
+                  .compactMap { $0 }.first(where: available.contains)
+                guard let account = available.first(where: { $0 != existing }) else { return }
+                var updated = state[field]?.fields ?? [:]
+                updated[name] = .string(account)
+                save([field: .object(updated)])
+              }
+              let item = NSMenuItem(title: name, action: #selector(ActionButton.invoke), keyEquivalent: "")
+              item.target = action
+              menu.addItem(item)
+              actions.append(action)
+            }
+          }
+          _ = withExtendedLifetime(actions) { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: add.bounds.maxY), in: add) }
+        }
+        rows.item("Overrides", icon: "", controls: [add])
+        for (field, _) in groups {
           let rules = state[field]?.fields ?? [:]
           for name in rules.keys.sorted() {
             sourceAccountPicker(rows, title: name, defaultTitle: "Default account", accounts: available,
-              current: rules[name]?.string, enabled: enabled && writable, revealed: revealed) { value in
+              current: rules[name]?.string, enabled: enabled && writable, revealed: revealed,
+              detail: field == "owners" ? "All of this owner's repositories" : "") { value in
                 var updated = rules
                 updated[name] = value
                 save([field: .object(updated)])
               }
           }
-          let add = rows.action("Add override", for: heading) { [weak self] in
-            guard let self, let window else { return }
-            let form = SettingsForm(title: heading)
-            let input = form.field(field == "owners" ? "Repository owner" : "Repository")
-            let names = revealed ? available : available.indices.map { "Account \($0 + 1)" }
-            let picker = Choice("Account", names, names[0]) { _ in }
-            form.add("Account", picker, height: 28)
-            form.present(on: window) {
-              let name = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-              guard !name.isEmpty else { return "Enter a name first." }
-              var updated = rules
-              updated[name] = .string(available[picker.indexOfSelectedItem])
-              save([field: .object(updated)])
-              return nil
-            }
-          }
-          add.isEnabled = enabled && writable && !available.isEmpty
-          rows.item(heading, icon: "", controls: [add])
         }
       }
     }
   }
 
   private func sourceAccountPicker(_ rows: SettingsRows, title: String, defaultTitle: String, accounts: [String],
-    current: String?, enabled: Bool, revealed: Bool, showStale: Bool = true, change: @escaping (JSONValue?) -> Void) {
+    current: String?, enabled: Bool, revealed: Bool, showStale: Bool = true, canClear: Bool? = nil, leading: [NSView] = [], detail: String = "", change: @escaping (JSONValue?) -> Void) {
     let labels = distinctDisplayNames([defaultTitle] + (revealed ? accounts : accounts.indices.map { "Account \($0 + 1)" }))
     let index = accounts.firstIndex { $0 == current }.map { $0 + 1 } ?? 0
     let choice = SourceSettingsChoice(title, labels, labels[index], width: 224) { selected in
@@ -225,13 +247,13 @@ extension Settings {
     }
     choice.isEnabled = enabled && !accounts.isEmpty
     let stale = showStale && current != nil && index == 0
-    var controls: [NSView] = [choice]
+    var controls: [NSView] = leading + [choice]
     if stale {
       let clear = rows.action("Clear override", for: title) { change(nil) }
-      clear.isEnabled = enabled
+      clear.isEnabled = canClear ?? enabled
       controls.insert(clear, at: 0)
     }
-    rows.item(title, stale ? "The chosen login is no longer signed in, so the default account is used." : "",
+    rows.item(title, stale ? "The chosen login is no longer signed in, so the default account is used." : detail,
       icon: "", controls: controls)
   }
 
@@ -240,31 +262,72 @@ extension Settings {
       let github = discovery.fields["sourceControlProviders"]?.elements.first(where: { $0.fields["kind"] == .string("github") }),
       let config = scope.configs[target.id] else { return }
     let hosts = config.settings["sourceControlHosts"]?.fields["github"]?.fields["hosts"]?.fields ?? [:]
-    let accounts = github.fields["auth"]?.fields["accounts"]?.elements ?? []
+    let accounts = (github.fields["auth"]?.fields["accounts"]?.elements ?? []).map(\.fields)
     let selected = Set(scope.projects(target))
     for project in target.shell.projects where selected.contains(project.id) {
       guard let identity = project.repositoryKey?.split(separator: "/", maxSplits: 1),
         identity.count == 2 else { continue }
-      let domain = String(identity[0]), repository = identity[1].lowercased()
-      let available = accounts.filter {
-        $0.fields["host"]?.string == domain && $0.fields["authenticated"] == .bool(true)
-      }.compactMap { $0.fields["account"]?.string }
+      let domain = identity[0].lowercased(), repository = identity[1].lowercased()
+      guard repository.contains("/") else { continue }
+      let available = SourceAccountRules.selectable(accounts.filter { $0["host"]?.string?.lowercased() == domain })
       let state = hosts[domain]?.fields ?? [:]
       let rules = state["repositories"]?.fields ?? [:]
       let current = rules[repository]?.string
       guard available.count > 1 || current != nil else { continue }
-      sourceAccountPicker(scope.rows, title: "GitHub account", defaultTitle: "Default", accounts: available,
-        current: current, enabled: target.permissions.contains("settings:write")
-          && state["enabled"] != .bool(false) && config.managedPolicy?.locks("sourceControlHosts.github") != true,
-        revealed: false) { value in
+      let key = target.id + ":repository-account:" + domain + "/" + repository
+      let revealed = sourceControl.expanded.contains(key)
+      let rows = scope.rows
+      let reveal = rows.action(revealed ? "Hide GitHub accounts" : "Reveal GitHub accounts", for: repository) { [weak self, weak rows] in
+        guard let self, let rows else { return }
+        toggleSourceDisclosure(key, rows: rows)
+      }
+      let owner = repository.split(separator: "/").first.map(String.init) ?? ""
+      let active = accounts.first {
+        $0["host"]?.string?.lowercased() == domain && $0["environmentVariable"]?.string == nil
+          && $0["active"] == .bool(true) && $0["authenticated"] == .bool(true)
+      }?["account"]?.string ?? available.first
+      let inherited = [state["owners"]?.fields[owner]?.string, state["account"]?.string, active]
+        .compactMap { $0 }.first(where: available.contains)
+      let defaultTitle = inherited.map { "Default (" + (revealed ? $0 : "••••••") + ")" } ?? "Default"
+      let writable = target.permissions.contains("settings:write")
+        && config.managedPolicy?.locks("sourceControlHosts.github") != true
+      sourceAccountPicker(rows, title: "GitHub account", defaultTitle: defaultTitle, accounts: available,
+        current: current, enabled: writable && state["enabled"] != .bool(false),
+        revealed: revealed, canClear: writable, leading: [reveal], detail: repository + " · " + target.label) { [weak self, weak rows] value in
+          guard let self, let rows else { return }
           var rules = rules
           rules[repository] = value
           var state = state
           state["repositories"] = .object(rules)
           var hosts = hosts
-          hosts[domain] = .object(state)
-          self.patchSourceHost(scope.rows, target, "github", ["hosts": .object(hosts)])
+          if rules.isEmpty { state["repositories"] = nil }
+          if state["enabled"] != .bool(false) && state["account"] == nil && state["owners"]?.fields.isEmpty != false && rules.isEmpty {
+            hosts[domain] = nil
+          } else {
+            state["enabled"] = state["enabled"] ?? .bool(true)
+            hosts[domain] = .object(state)
+          }
+          patchSourceHost(rows, target, "github", ["hosts": .object(hosts)])
         }
+      return
     }
+  }
+}
+
+
+enum SourceAccountRules {
+  static func selectable(_ entries: [[String: JSONValue]]) -> [String] {
+    entries.filter { $0["environmentVariable"]?.string == nil && $0["authenticated"] == .bool(true) }
+      .compactMap { $0["account"]?.string }
+  }
+
+  static func candidates(repositories: [String], host: String, owners: Bool, rules: [String: JSONValue]) -> [String] {
+    let names = repositories.compactMap { key -> String? in
+      let parts = key.lowercased().split(separator: "/")
+      guard parts.count == 3, parts[0] == host else { return nil }
+      let name = owners ? String(parts[1]) : parts.dropFirst().joined(separator: "/")
+      return rules[name] == nil ? name : nil
+    }
+    return Set(names).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
   }
 }

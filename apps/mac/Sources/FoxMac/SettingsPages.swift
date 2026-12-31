@@ -363,7 +363,7 @@ import FoxKit
         if sourcePage, name == "Advanced" {
           separator.isHidden = !separated
           put(separator, 1, 0, width - 2, 0.5)
-          put(block.view, 13, 0, contentWidth - 26, height)
+          put(block.view, 8, 0, contentWidth - 16, height)
           return height
         }
         put(block.view, inset, compact || projectsPage || sourcePage ? 0 : 6, contentWidth, height)
@@ -396,6 +396,7 @@ import FoxKit
         else if sourcePage, control is SettingsSwitch { preferredWidth = 30 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
+        else if sourcePage, control is NSTextField { preferredWidth = 224 }
         else if control is NSTextField { preferredWidth = projectsPage ? 256 : general ? 64 : 220 }
         else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
         else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }

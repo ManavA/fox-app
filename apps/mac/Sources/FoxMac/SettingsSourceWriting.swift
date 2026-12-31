@@ -2,6 +2,33 @@ import AppKit
 import FoxKit
 
 extension Settings {
+  nonisolated static func sourceTextGenerators(_ settings: [String: JSONValue], host: any ProjectSettingsHost) async -> [Provider] {
+    let configured = settings["textGenerators"]?.fields ?? [:]
+    var providers: [Provider] = []
+    for id in configured.keys.sorted() {
+      guard !Task.isCancelled, let config = configured[id]?.fields, config["enabled"] != .bool(false),
+        let base = config["baseUrl"]?.string else { continue }
+      let result = try? await host.projectSettingsRequest("server.listTextGeneratorModels", ["id": .string(id)])
+      let models = (result?.fields["models"]?.elements ?? []).compactMap { item -> JSONValue? in
+        guard let id = item.fields["id"]?.string, let name = item.fields["name"]?.string else { return nil }
+        return .object(["slug": .string(id), "name": .string(name)])
+      }
+      let url = URL(string: base)
+      let domain = url?.host ?? ""
+      let driver: String
+      if config["kind"] == .string("anthropic") { driver = "anthropic" }
+      else if domain == "openrouter.ai" || domain.hasSuffix(".openrouter.ai") { driver = "openrouter" }
+      else if domain == "api.openai.com" { driver = "openai" }
+      else if url?.port == 11434 || domain.contains("ollama") { driver = "ollama" }
+      else { driver = "openaiCompatible" }
+      let name = config["label"]?.string ?? (domain.isEmpty ? base : domain)
+      let value: JSONValue = .object(["instanceId": .string(id), "driver": .string(driver),
+        "displayName": .string(name), "models": .array(models), "investigatesCheckout": .bool(false)])
+      if let provider = value.decode(Provider.self), !models.isEmpty { providers.append(provider) }
+    }
+    return providers
+  }
+
   func showSourceWriting(_ scope: SourceControlScope) {
     let rows = scope.rows
     rows.section("Commits & pull requests", gapAfter: 48)
@@ -99,7 +126,8 @@ extension Settings {
       : "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences."
     if field == nil {
       let reset = scope.reset(key, title, to: .string(""))
-      rows.item(title, description, icon: "", controls: [reset].compactMap { $0 }, status: reason)
+      rows.item(title, description, icon: "", controls: [reset].compactMap { $0 }, status: reason,
+        reset: scope.inheritance(key, title: title, fallback: .string("")) { $0.string.flatMap { $0.isEmpty ? nil : $0 } ?? "None" })
     }
     let generation = hostGeneration
     let editor = SourceInstructionEditor(style: workspace.s, title: title, value: text,
@@ -121,19 +149,56 @@ extension Settings {
     let values = scope.values(key, default: .null)
     let selected = values.first ?? .null
     let mixed = values.contains { $0 != selected }
-    let choices = scope.targets.map { target in
+    let choices = scope.targets.flatMap { target -> [(String, String?, [(provider: Provider, model: Provider.Model)])] in
       let config = scope.configs[target.id]
       let providers = config?.providers ?? (target.id == projectTargets.first?.id ? workspace.providers : [])
-      let available = providers.filter {
+      let generators = config?.settings["textGenerators"]?.fields ?? [:]
+      let available = providers.filter { generators[$0.instanceId] == nil }.filter {
         $0.availability != "unavailable" && $0.supportsTextGeneration != false
           && (!agentsOnly || $0.investigatesCheckout != false && $0.driver != "textGenerator")
       }
       let settings = config?.settings ?? [:]
       let projects: [String?] = scope.group == nil ? [nil] : scope.projects(target).map(Optional.some)
-      return projects.map { id in ProjectSettingsValues.models(providers: available, settings: settings, project: id) }
-    }.flatMap { $0 }
-    let models = (choices.first ?? []).filter { item in
-      choices.allSatisfy { $0.contains { $0.provider.instanceId == item.provider.instanceId && $0.model.slug == item.model.slug } }
+      return projects.map { id in
+        let agents = ProjectSettingsValues.models(providers: available, settings: settings, project: id)
+        let writers = agentsOnly ? [] : (config?.textGeneratorProviders ?? []).flatMap { provider in
+          provider.models.map { (provider: provider, model: $0) }
+        }
+        return (target.id, id, agents + writers)
+      }
+    }
+    func generator(_ environment: String, _ instance: String) -> [String: JSONValue]? {
+      scope.configs[environment]?.settings["textGenerators"]?.fields[instance]?.fields
+    }
+    var identifiers = Set<[String]>()
+    let models = choices.flatMap { environment, _, models in
+      models.map { (environment: environment, provider: $0.provider, model: $0.model) }
+    }.filter {
+      let api = generator($0.environment, $0.provider.instanceId)
+      let endpoint = [api?["kind"]?.string ?? "", api?["baseUrl"]?.string ?? ""]
+      return identifiers.insert([$0.provider.driver, $0.provider.instanceId, $0.model.slug] + endpoint).inserted
+    }
+    func saveModel(_ value: JSONValue, origin: String? = nil, driver: String? = nil) {
+      guard let instance = value.fields["instanceId"]?.string, let slug = value.fields["model"]?.string else {
+        scope.save(key, value)
+        return
+      }
+      let fallback = models.first { $0.provider.instanceId == instance && $0.model.slug == slug }
+      let source = (origin ?? fallback?.environment).flatMap { generator($0, instance) }
+      let expectedDriver = driver ?? fallback?.provider.driver
+      scope.save(key, value, eligible: { target, project in
+        let api = generator(target.id, instance)
+        if source != nil || api != nil {
+          return !agentsOnly && source != nil && api != nil && api?["enabled"] != .bool(false)
+            && source?["kind"] == api?["kind"] && source?["baseUrl"] == api?["baseUrl"]
+        }
+        return choices.contains { environment, id, models in
+          environment == target.id && id == project && models.contains {
+            $0.provider.instanceId == instance && $0.model.slug == slug
+              && (expectedDriver == nil || $0.provider.driver == expectedDriver)
+          }
+        }
+      })
     }
     let preferred = (agentsOnly ? scope.values("sourceControlWriterModelSelection", default: .null).first?.fields : nil)
       .flatMap { $0.isEmpty ? nil : $0 }
@@ -149,9 +214,9 @@ extension Settings {
           if preferred?["instanceId"] == value["instanceId"], preferred?["model"] == value["model"] {
             value["options"] = preferred?["options"]
           }
-          scope.save(key, .object(value))
+          saveModel(.object(value), origin: defaultModel.environment, driver: defaultModel.provider.driver)
         } else {
-          scope.save(key, .null)
+          saveModel(.null)
         }
       }
     var controls: [NSView] = []
@@ -165,7 +230,8 @@ extension Settings {
       let picker = SourceSettingsChoice(title, items, value, width: 224) { label in
         guard let index = labels.firstIndex(of: label) else { return }
         let choice = models[index]
-        scope.save(key, .object(["instanceId": .string(choice.provider.instanceId), "model": .string(choice.model.slug)]))
+        saveModel(.object(["instanceId": .string(choice.provider.instanceId), "model": .string(choice.model.slug)]),
+          origin: choice.environment, driver: choice.provider.driver)
       }
       for (index, label) in labels.enumerated() {
         picker.item(withTitle: label)?.image = models[index].provider.icon(workspace.s)
@@ -177,7 +243,10 @@ extension Settings {
     controls.append(toggle)
     let unavailable = scope.targets.isEmpty ? "Connect an environment to choose its \(title.lowercased())."
       : models.isEmpty ? "No text generation providers available." : nil
-    rows.item(title, description, icon: "", controls: controls, status: scope.reason(key) ?? unavailable)
+    rows.item(title, description, icon: "", controls: controls, status: scope.reason(key) ?? unavailable,
+      reset: scope.inheritance(key, title: title, fallback: .null, apply: { saveModel($0, origin: $1) }) { value in
+        value.fields["model"]?.string ?? "Off"
+      })
     if !mixed, let model = models.first(where: {
       $0.provider.instanceId == selected.fields["instanceId"]?.string && $0.model.slug == selected.fields["model"]?.string
     })?.model {
@@ -189,7 +258,7 @@ extension Settings {
           var model = selected.fields
           model["options"] = .array(saved.filter { $0.fields["id"]?.string != option.id }
             + [.object(["id": .string(option.id), "value": value])])
-          scope.save(key, .object(model))
+          saveModel(.object(model))
         }
         if let values = option.options, let first = values.first {
           let currentLabel = values.first { $0.id == current?.string }?.label ?? first.label

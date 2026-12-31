@@ -3,6 +3,7 @@ import FoxKit
 
 extension Settings {
   func toggleSourceDisclosure(_ key: String, rows: SettingsRows) {
+    guard !sourceControl.inlineSaving else { return }
     if sourceControl.expanded.remove(key) == nil { sourceControl.expanded.insert(key) }
     sourceControl.position = rows.contentView.bounds.minY
     sourceControl.redraw?()
@@ -39,7 +40,7 @@ extension Settings {
     _ scope: SourceControlScope, host: SourceTarget, result: Result<JSONValue, Error>?, suffix: String, pending: Bool
   ) {
     let rows = scope.rows
-    let rescan = workspace.s.button("", "arrow.clockwise") { [weak self, weak rows] in
+    let rescan = workspace.s.button("", "arrow.triangle.2.circlepath") { [weak self, weak rows] in
       guard let self, let rows else { return }
       reloadSourceControl(rows.contentView.bounds.minY)
     }
@@ -148,13 +149,15 @@ extension Settings {
         rows.item("Or use your own credentials", icon: "")
       }
       sourceHostTokens(rows, host: host, kind: kind, label: label, login: login, fields: fields, writable: writable,
-        secrets: config.settings["secretProviders"]?.fields ?? [:])
+        secrets: config.settings["secretProviders"]?.fields ?? [:],
+        canCheck: config.environment?["capabilities"]?.fields["secretSourceCheck"] == .bool(true))
       if available {
         sourceHostAccounts(rows, target: host, label: label, kind: kind, login: login, auth: auth, config: fields, writable: writable)
       }
     } else {
       sourceCredentialSettings(rows, host: host, kind: kind, label: label, fields: fields, writable: writable,
-        secrets: config.settings["secretProviders"]?.fields ?? [:])
+        secrets: config.settings["secretProviders"]?.fields ?? [:],
+        canCheck: config.environment?["capabilities"]?.fields["secretSourceCheck"] == .bool(true))
     }
   }
 
@@ -164,127 +167,119 @@ extension Settings {
     sourceHostPatch(rows, target, "sourceControlHosts", .object([kind: .object(fields)]))
   }
 
-  private func sourceSecretField(_ form: SettingsForm, _ label: String, saved: JSONValue?,
-    secrets: [String: JSONValue]) -> () -> JSONValue? {
-    let input = NSSecureTextField()
-    input.placeholderString = saved == nil || saved == .string("") ? nil : "Configured"
-    input.setAccessibilityLabel(label)
-    form.add(label, input, height: 26)
-    let names = secrets.keys.sorted()
-    guard !names.isEmpty else {
-      return {
-        let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : .string(text)
-      }
-    }
-    let plain = "Enter manually"
-    let labels = distinctDisplayNames([plain] + names.map { secrets[$0]?.fields["label"]?.string ?? $0 })
-    let selected = names.firstIndex { $0 == saved?.fields["provider"]?.string }.map { $0 + 1 } ?? 0
-    let picker = Choice("Secret source", labels, labels[selected]) { _ in }
-    picker.useSettingsStyle(workspace.s, general: true)
-    form.add("Secret source", picker, height: 28)
-    let reference = form.field("Secret reference", value: saved?.fields["reference"]?.string ?? "")
-    return {
-      if picker.indexOfSelectedItem > 0 {
-        let path = reference.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return path.isEmpty ? nil : .object(["provider": .string(names[picker.indexOfSelectedItem - 1]), "reference": .string(path)])
-      }
-      let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      return text.isEmpty ? nil : .string(text)
+  private func sourceHostTokens(_ rows: SettingsRows, host: SourceTarget, kind: String, label: String,
+    login: SourceHostLogin, fields: [String: JSONValue], writable: Bool, secrets: [String: JSONValue], canCheck: Bool
+  ) {
+    let tokens = fields["tokens"]?.fields ?? [:]
+    let savedHosts = tokens.keys.sorted().filter { SourceSecretRules.isSaved(tokens[$0]) }
+    let caption = savedHosts.isEmpty ? "No token saved; the server uses \(login.variable) or the \(login.cli) login."
+      : "Saved for \(savedHosts.joined(separator: ", "))."
+    let instructions = "A token saved here is used before \(login.variable) and the \(login.cli) login, so \(label) works without the \(login.cliLabel). Give it \(login.access)."
+    let editorKey = host.id + ":token-host:" + kind
+    let editor = SourceHostTokenEditor(style: workspace.s, login: login, tokens: tokens, secrets: secrets,
+      instructions: instructions, summary: caption, writable: writable, initialHost: sourceControl.tokenHosts[editorKey],
+      check: sourceSecretCheck(host, supported: canCheck), open: { [weak self] address in
+        if let url = self?.sourceWebURL("https://" + address + login.tokenPath) { NSWorkspace.shared.open(url) }
+      }, save: { [weak self, weak rows] address, value, controls, status in
+        guard let self, let rows else { return }
+        var updated = tokens
+        updated[address] = value
+        saveSourceCredentials(rows, host: host, kind: kind, patch: ["tokens": .object(updated)], controls: controls, status: status)
+      })
+    editor.onHostChange = { [weak self] in self?.sourceControl.tokenHosts[editorKey] = $0 }
+    rows.block(editor, height: 166, target: "Token")
+  }
+
+  private func sourceSecretCheck(
+    _ target: SourceTarget, supported: Bool
+  ) -> ((JSONValue) async -> String)? {
+    guard supported, let server = target.host else { return nil }
+    return { value in
+      guard target.permissions.contains("settings:write") else { return "You cannot check secrets on this environment" }
+      do {
+        let result = try await server.projectSettingsRequest("server.checkSecretSource", ["source": value]).fields
+        if result["_tag"] == .string("Resolved") { return "Secret resolved" }
+        return result["detail"]?.string ?? "Could not resolve the secret"
+      } catch { return "Could not reach the server" }
     }
   }
 
-  private func sourceHostTokens(_ rows: SettingsRows, host: SourceTarget, kind: String, label: String,
-    login: SourceHostLogin, fields: [String: JSONValue], writable: Bool, secrets: [String: JSONValue]) {
-    let tokens = fields["tokens"]?.fields ?? [:]
-    let hosts = tokens.keys.sorted().filter { tokens[$0] != .string("") }
-    let summary = hosts.isEmpty ? "No token saved; the server uses \(login.variable) or the \(login.cli) login."
-      : "Saved for \(hosts.joined(separator: ", "))."
-    let save = rows.action("Save", for: label + " token") { [weak self, weak rows] in
-      guard let self, let rows, let window else { return }
-      let form = SettingsForm(title: label + " token")
-      let hostField = form.field("Host", value: login.domain)
-      let readToken = sourceSecretField(form, "Token", saved: tokens[login.domain], secrets: secrets)
-      form.present(on: window) {
-        let address = hostField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !address.isEmpty, let value = readToken() else { return "Enter a host and token." }
-        var updated = tokens
-        updated[address] = value
-        self.patchSourceHost(rows, host, kind, ["tokens": .object(updated)])
-        return nil
-      }
+  private func saveSourceCredentials(
+    _ rows: SettingsRows, host: SourceTarget, kind: String, patch: [String: JSONValue],
+    controls: [NSControl], status: NSTextField
+  ) {
+    guard let server = host.host, host.permissions.contains("settings:write") else { return }
+    sourceInlineMutation(rows, controls: controls, status: status) {
+      _ = try await server.projectSettingsRequest("server.updateSettings", [
+        "patch": .object(["sourceControlHosts": .object([kind: .object(patch)])]),
+      ])
     }
-    save.isEnabled = writable
-    var buttons: [NSView] = [save]
-    if !hosts.isEmpty {
-      let remove = rows.action("Remove", for: label + " token") { [weak self, weak rows] in
-        guard let self, let rows, let window else { return }
-        let form = SettingsForm(title: "Remove \(label) token", verb: "Remove")
-        let choice = Choice("Host", hosts, hosts[0]) { _ in }
-        form.add("Host", choice, height: 28)
-        form.present(on: window) {
-          guard let address = choice.titleOfSelectedItem else { return nil }
-          var updated = tokens
-          updated[address] = .string("")
-          self.patchSourceHost(rows, host, kind, ["tokens": .object(updated)])
-          return nil
-        }
-      }
-      remove.isEnabled = writable
-      buttons.insert(remove, at: 0)
-    }
-    let url = sourceWebURL("https://" + login.domain + login.tokenPath)
-    let instructions = "A token saved here is used before \(login.variable) and the \(login.cli) login, so \(label) works without the \(login.cliLabel). Give it \(login.access)."
-    rows.item("", instructions + (url == nil ? "" : " Create a token"), icon: "",
-      link: url.map { ("Create a token", $0) })
-    rows.item("Token", summary, icon: "", controls: buttons,
-      status: writable ? nil : "This connection cannot change these settings.")
   }
 
   private func sourceCredentialSettings(_ rows: SettingsRows, host: SourceTarget, kind: String, label: String,
-    fields: [String: JSONValue], writable: Bool, secrets: [String: JSONValue]) {
-    let inputs: [(key: String, label: String, description: String, secret: Bool)]
+    fields: [String: JSONValue], writable: Bool, secrets: [String: JSONValue], canCheck: Bool
+  ) {
+    let inputs: [(key: String, label: String, description: String, placeholder: String?)]
     switch kind {
     case "bitbucket":
-      inputs = [("accessToken", "Access token", "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.", true),
-        ("email", "Atlassian account email", "With an API token instead of an access token.", false),
-        ("apiToken", "API token", "Reaches every repository your Atlassian account can.", true)]
+      inputs = [("accessToken", "Access token", "Scoped to one repository, project, or workspace. Create it in that item's Bitbucket settings.", nil),
+        ("email", "Atlassian account email", "With an API token instead of an access token.", "you@example.com"),
+        ("apiToken", "API token", "Reaches every repository your Atlassian account can.", nil)]
     case "bitbucket-data-center":
-      inputs = [("serverUrl", "Server URL", "The address you open Bitbucket at, including any path below the host.", false),
-        ("accessToken", "HTTP access token", "Create it in Bitbucket under Manage account → HTTP access tokens, with write access to repositories.", true)]
+      inputs = [("serverUrl", "Server URL", "The address you open Bitbucket at, including any path below the host.", "https://bitbucket.example.com"),
+        ("accessToken", "HTTP access token", "Create it in Bitbucket under Manage account → HTTP access tokens, with write access to repositories.", nil)]
     default:
-      inputs = [("token", "Token", "A git.cafe token, used before CAFE_TOKEN and the cafe login, so GitCafe works without the CLI signed in.", true)]
+      inputs = [("token", "Token", "A git.cafe token, used before CAFE_TOKEN and the cafe login, so GitCafe works without the CLI signed in.", nil)]
     }
     for input in inputs {
-      let edit = rows.action("Edit", for: input.label) { [weak self, weak rows] in
-        guard let self, let rows, let window else { return }
-        let form = SettingsForm(title: input.label)
-        form.note(input.description)
-        let read: () -> JSONValue?
-        if input.secret { read = sourceSecretField(form, input.label, saved: fields[input.key], secrets: secrets) }
-        else {
-          let field = form.field(input.label, value: fields[input.key]?.string ?? "")
-          read = { .string(field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) }
+      let status = NSTextField(wrappingLabelWithString: "")
+      status.textColor = workspace.s.muted
+      status.font = workspace.s.font(-2)
+      if let placeholder = input.placeholder {
+        let field = NSTextField(string: fields[input.key]?.string ?? "")
+        configureSourceField(field, input.label, enabled: writable)
+        field.placeholderString = placeholder
+        let commit = rows.action("Save", for: input.label) { [weak self, weak rows, weak field] in
+          guard let self, let rows, let field else { return }
+          let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+          saveSourceCredentials(rows, host: host, kind: kind, patch: [input.key: .string(text)], controls: [field], status: status)
         }
-        form.present(on: window) {
-          if let value = read() { self.patchSourceHost(rows, host, kind, [input.key: value]) }
-          return nil
-        }
-      }
-      edit.isEnabled = writable
-      var controls: [NSView] = [edit]
-      if let saved = fields[input.key], saved != .string("") {
-        let remove = rows.action("Remove", for: input.label) { [weak self, weak rows] in
+        commit.isEnabled = writable
+        field.target = commit
+        field.action = #selector(ActionButton.invoke)
+        rows.item(input.label, input.description, icon: "", controls: [field, commit], liveStatus: status)
+      } else {
+        let url = input.key == "apiToken" ? SourceSecretRules.bitbucketTokenURL : nil
+        let detail = input.description + (url == nil ? "" : " Create an API token")
+        let editor = SourceSecretEditor(style: workspace.s, label: input.label, saved: fields[input.key], secrets: secrets,
+          writable: writable, check: sourceSecretCheck(host, supported: canCheck)) { [weak self, weak rows] value, controls, feedback in
           guard let self, let rows else { return }
-          patchSourceHost(rows, host, kind, [input.key: .string("")])
+          saveSourceCredentials(rows, host: host, kind: kind, patch: [input.key: value], controls: controls, status: feedback)
         }
-        remove.isEnabled = writable
-        controls.insert(remove, at: 0)
+        var actions: [NSView] = []
+        if SourceSecretRules.isSaved(fields[input.key]) {
+          let clear = rows.action("Clear", for: input.label) { [weak self, weak rows, weak editor] in
+            guard let self, let rows, let editor else { return }
+            saveSourceCredentials(rows, host: host, kind: kind, patch: [input.key: .string("")],
+              controls: editor.controls, status: editor.feedback)
+          }
+          clear.isEnabled = writable
+          actions.append(clear)
+        }
+        rows.item(input.label, detail, icon: "", controls: actions, link: url.map { ("Create an API token", $0) })
+        rows.block(editor, height: 66, target: input.label + " credentials")
       }
-      rows.item(input.label, input.description, icon: "", controls: controls,
-        status: input.secret ? nil : fields[input.key]?.string)
+    }
+    if fields.values.contains(where: { SourceSecretRules.isSaved($0) }) {
+      let remove = rows.action("Remove", for: label) { [weak self, weak rows] in
+        guard let self, let rows else { return }
+        patchSourceHost(rows, host, kind, fields.mapValues { _ in .string("") })
+      }
+      remove.isEnabled = writable
+      rows.item("", icon: "", controls: [remove])
     }
   }
+
 }
 
 struct SourceHostLogin {

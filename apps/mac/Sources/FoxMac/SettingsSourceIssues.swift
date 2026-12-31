@@ -56,73 +56,109 @@ extension Settings {
         stateColor: workspace.s.muted.withAlphaComponent(0.8),
         headingDetail: tracker["workspace"]?.string, badge: connected && account == nil ? "Credential rejected" : nil)
       guard open else { continue }
-      let editable = host.permissions.contains("settings:write")
-      let edit = rows.action(connected ? "Edit" : "Connect", for: title) { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        editSourceTracker(rows, host: host, tracker: tracker, adding: false)
-      }
-      edit.isEnabled = editable
-      var controls: [NSView] = [edit]
-      if connected {
-        let clear = rows.action("Disconnect", for: title, destructive: true) { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          confirm("Disconnect \(title)?", message: "Projects bound to this account will be unbound.", action: "Disconnect") {
-            guard let server = host.host else { return }
-            var input: [String: JSONValue] = ["tracker": .string(kind), "token": .null]
-            input["accountId"] = accountID.map(JSONValue.string)
-            self.sourceMutation(rows) { _ = try await server.projectSettingsRequest("issueTrackers.connect", input) }
-          }
-        }
-        clear.isEnabled = editable
-        controls.append(clear)
-      }
-      let url = sourceWebURL(credential["helpUrl"]?.string)
-      rows.item(label, url == nil ? "Stored on the server." : "Stored on the server. Create one", icon: "",
-        controls: controls, link: url.map { ("Create one", $0) })
+      sourceTrackerCredentials(rows, host: host, tracker: tracker, key: key, adding: false)
       if connected, account != nil {
         sourceIssueBindings(rows, host: host, tracker: tracker, bindings: bindings)
       }
       if canAddAccounts && accountID == nil && (connected || accounts.contains { $0.fields["tracker"] == .string(kind) }) {
-        let add = rows.action("Add account", for: title) { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          editSourceTracker(rows, host: host, tracker: tracker, adding: true)
+        let addKey = key + ":add"
+        if sourceControl.expanded.contains(addKey) {
+          sourceTrackerCredentials(rows, host: host, tracker: tracker, key: addKey, adding: true)
+        } else {
+          let add = rows.action("Add account", for: title) { [weak self, weak rows] in
+            guard let self, let rows else { return }
+            toggleSourceDisclosure(addKey, rows: rows)
+          }
+          add.isEnabled = host.permissions.contains("settings:write")
+          rows.item("Another account", "Connect a second \(title) workspace or user.", icon: "", controls: [add])
         }
-        add.isEnabled = editable
-        rows.item("Another account", "Connect a second \(title) workspace or user.", icon: "", controls: [add])
       }
     }
   }
 
-  private func editSourceTracker(_ rows: SettingsRows, host: SourceTarget, tracker: [String: JSONValue], adding: Bool) {
-    guard let server = host.host, let kind = tracker["tracker"]?.string, let window else { return }
+  private func sourceTrackerCredentials(
+    _ rows: SettingsRows, host: SourceTarget, tracker: [String: JSONValue], key: String, adding: Bool
+  ) {
+    guard let server = host.host, let kind = tracker["tracker"]?.string else { return }
     let credential = tracker["credential"]?.fields ?? [:]
-    let form = SettingsForm(title: adding ? "Another account" : tracker["displayName"]?.string ?? kind, verb: "Connect")
-    let inputs = (credential["fields"]?.elements ?? []).compactMap { field -> (String, String, NSTextField)? in
-      guard let key = field.fields["key"]?.string, let label = field.fields["label"]?.string else { return nil }
-      let input = form.field(label, value: adding ? "" : tracker["fields"]?.fields[key]?.string ?? "")
-      input.placeholderString = field.fields["placeholder"]?.string
-      return (key, label, input)
-    }
-    let secret = NSSecureTextField()
+    let title = tracker["displayName"]?.string ?? kind
+    let connected = !adding && tracker["connected"] == .bool(true)
+    let editable = host.permissions.contains("settings:write")
     let label = credential["label"]?.string ?? "API token"
-    secret.setAccessibilityLabel(label)
-    form.add(label, secret, height: 26)
-    form.present(on: window) {
-      let token = secret.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !token.isEmpty else { return "Enter the \(label.lowercased()) first." }
-      var fields: [String: JSONValue] = [:]
-      for (key, label, field) in inputs {
-        let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return "Enter the \(label.lowercased()) first." }
-        fields[key] = .string(value)
+    let draft = sourceControl.trackerDrafts[key] ?? SourceTrackerDraft()
+    sourceControl.trackerDrafts[key] = draft
+    var inputs: [(key: String, label: String, field: NSTextField)] = []
+    for field in credential["fields"]?.elements ?? [] {
+      guard let name = field.fields["key"]?.string, let title = field.fields["label"]?.string else { continue }
+      let input = draft.fields[name] ?? NSTextField()
+      if draft.fields[name] == nil {
+        input.stringValue = adding ? "" : tracker["fields"]?.fields[name]?.string ?? ""
+        draft.fields[name] = input
       }
-      var input: [String: JSONValue] = ["tracker": .string(kind), "token": .string(token)]
+      input.placeholderString = field.fields["placeholder"]?.string
+      configureSourceField(input, title, enabled: editable)
+      inputs.append((name, title, input))
+      rows.item(title, icon: "", controls: [input])
+    }
+    let secret = draft.token
+    configureSourceField(secret, label, enabled: editable)
+    secret.placeholderString = connected ? "Saved, type to replace" : "Not set"
+    let status = draft.status
+    status.textColor = workspace.s.red
+    status.font = workspace.s.font(-2)
+    status.lineBreakMode = .byWordWrapping
+    status.maximumNumberOfLines = 0
+    var controls: [NSControl] = [secret]
+    let submit: (String?, SettingsRows) -> Void = { [weak self] token, rows in
+      guard let self, editable else { return }
+      let values = inputs.map { (key: $0.key, label: $0.label,
+        value: $0.field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)) }
+      if let token {
+        guard !token.isEmpty else { return }
+        if let missing = values.first(where: { $0.value.isEmpty }) {
+          status.stringValue = "Enter the \(missing.label.lowercased()) first."
+          rows.needsLayout = true
+          return
+        }
+      }
+      var input: [String: JSONValue] = ["tracker": .string(kind), "token": token.map(JSONValue.string) ?? .null]
       if adding { input["addAccount"] = .bool(true) }
       else { input["accountId"] = tracker["accountId"] }
-      if !fields.isEmpty { input["fields"] = .object(fields) }
-      self.sourceMutation(rows) { _ = try await server.projectSettingsRequest("issueTrackers.connect", input) }
-      return nil
+      if token != nil, !values.isEmpty {
+        input["fields"] = .object(Dictionary(uniqueKeysWithValues: values.map { ($0.key, .string($0.value)) }))
+      }
+      sourceInlineMutation(rows, controls: inputs.map(\.field) + [secret], status: status, run: {
+        _ = try await server.projectSettingsRequest("issueTrackers.connect", input)
+      }, failure: { error in
+        guard case FoxClientError.rejected(let detail) = error, detail != "RPC" else { return "The request failed." }
+        return values.map(\.value).filter { !$0.isEmpty }.reduce(
+          token.map { detail.replacingOccurrences(of: $0, with: "••••••") } ?? detail
+        ) { $0.replacingOccurrences(of: $1, with: "••••••") }
+      }, saved: { [weak self] in
+        guard let self else { return }
+        self.sourceControl.trackerDrafts[key] = nil
+        if adding { self.sourceControl.expanded.remove(key) }
+      })
     }
+    let save = rows.action("Save", for: title + " " + label) { [weak rows] in
+      guard let rows else { return }
+      submit(secret.stringValue.trimmingCharacters(in: .whitespacesAndNewlines), rows)
+    }
+    secret.target = save
+    secret.action = #selector(ActionButton.invoke)
+    (secret.cell as? NSTextFieldCell)?.sendsActionOnEndEditing = true
+    save.isEnabled = editable
+    controls.append(save)
+    if connected {
+      let clear = rows.action("Disconnect", for: title, destructive: true) { [weak rows] in
+        if let rows { submit(nil, rows) }
+      }
+      clear.isEnabled = editable
+      controls.append(clear)
+    }
+    let url = adding ? nil : sourceWebURL(credential["helpUrl"]?.string)
+    let detail = adding ? "For the new \(title) account." : url == nil ? "Stored on the server." : "Stored on the server. Create one"
+    rows.item(label, detail, icon: "", controls: controls, link: url.map { ("Create one", $0) }, liveStatus: status)
   }
 
   private func sourceIssueBindings(
@@ -145,35 +181,41 @@ extension Settings {
       let bound = binding["tracker"]?.string == kind && binding["accountId"]?.string == account
       let primary = bound ? binding["scope"]?.string : nil
       let selected = primary.map { [$0] + (binding["additionalScopes"]?.elements.compactMap(\.string) ?? []) } ?? []
-      let button = rows.action(selected.isEmpty ? "Not bound" : "\(selected.count) selected", for: project.name) { [weak self, weak rows] in
-        guard let self, let rows, let window else { return }
-        let form = SettingsForm(title: "\(title) \(noun) for \(project.name)")
-        let names = Dictionary(scopes, uniquingKeysWith: { first, _ in first })
-        let keys = scopes.map(\.0) + selected.filter { names[$0] == nil }
-        let view = NSScrollView()
-        let document = Surface()
-        let checks = keys.enumerated().map { index, key in
-          let check = NSButton(checkboxWithTitle: names[key] ?? key, target: nil, action: nil)
-          check.state = selected.contains(key) ? .on : .off
-          document.put(check, 0, CGFloat(index) * 25, 370, 25)
-          return check
-        }
-        document.frame.size = NSSize(width: 370, height: CGFloat(checks.count) * 25)
-        view.documentView = document
-        view.hasVerticalScroller = true
-        form.block(view, height: min(250, document.frame.height))
-        form.present(on: window) {
-          let checked = zip(keys, checks).compactMap { $1.state == .on ? $0 : nil }
-          guard checked.count <= 251 else { return "Choose up to 251 scopes." }
-          let input = SourceControlSettingsValues.binding(project: project.id, tracker: kind,
-            account: account, existing: selected, selected: checked)
-          self.sourceMutation(rows) { try await server.bindSourceIssueProject(input) }
-          return nil
-        }
-      }
+      let names = Dictionary(scopes, uniquingKeysWith: { first, _ in first })
+      let keys = scopes.map(\.0) + selected.filter { names[$0] == nil }
+      let summary = selected.map { names[$0] ?? $0 }.joined(separator: ", ")
+      let button = rows.action(summary.isEmpty ? "Not bound" : summary, for: project.name) {}
+      button.setAccessibilityLabel("\(title) \(noun) for \(project.name)")
       button.isEnabled = host.permissions.contains("settings:write")
-      rows.item(project.name, selected.compactMap { key in scopes.first { $0.0 == key }?.1 ?? key }.joined(separator: ", "),
-        icon: "", controls: [button])
+      button.run = { [weak self, weak rows, weak button] in
+        guard let self, let rows, let button else { return }
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let actions = keys.map { key in
+          let action = rows.action("\(names[key] ?? key) (\(key))", for: project.name) { [weak self, weak rows] in
+            guard let self, let rows else { return }
+            let next = selected.contains(key) ? selected.filter { $0 != key } : selected + [key]
+            let input = SourceControlSettingsValues.binding(project: project.id, tracker: kind,
+              account: account, existing: selected, selected: next)
+            self.sourceMutation(rows) { try await server.bindSourceIssueProject(input) }
+          }
+          let item = NSMenuItem(title: action.title, action: #selector(ActionButton.invoke), keyEquivalent: "")
+          item.target = action
+          item.state = selected.contains(key) ? .on : .off
+          item.isEnabled = selected.contains(key) || selected.count < 251
+          menu.addItem(item)
+          return action
+        }
+        _ = withExtendedLifetime(actions) { menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button) }
+      }
+      rows.item(project.name, icon: "", controls: [button])
     }
   }
+}
+
+@MainActor
+final class SourceTrackerDraft {
+  var fields: [String: NSTextField] = [:]
+  let token = NSSecureTextField()
+  let status = NSTextField(labelWithString: "")
 }

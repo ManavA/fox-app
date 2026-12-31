@@ -67,6 +67,7 @@ final class SettingsWindow: NSWindow {
   }
 
   override func close() {
+    settings.sourceControl.trackerDrafts.removeAll()
     settings.endAppearancePreview()
     settings.stopGeneralObservers()
     settings.appearanceTerminalLoad?.cancel()

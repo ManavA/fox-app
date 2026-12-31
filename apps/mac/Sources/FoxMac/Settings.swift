@@ -7,7 +7,8 @@ final class SettingsSwitch: NSSwitch {
   private let themeTrack = SettingsThemeSwitchTrack()
   var reportsAvailability = false
   func useTheme(_ style: Style, general: Bool = false) {
-    themeTrack.accent = general ? style.settingsControlAccent : style.accent
+    let accent = general ? style.settingsControlAccent : style.accent
+    themeTrack.accent = reportsAvailability ? style.panel.mixed(toward: accent, amount: 0.66) : accent
     themeTrack.thumb = general ? style.canvas : style.onAccent
     themeTrack.offColor = general ? style.panel.mixed(toward: style.text, amount: 0.5) : style.muted
     themeTrack.offThumb = general && style.dark ? style.muted : .white
@@ -53,7 +54,7 @@ final class SettingsSwitch: NSSwitch {
     themeTrack.isHidden = themeTrack.accent == nil
     themeTrack.on = state == .on
     themeTrack.enabled = isEnabled || reportsAvailability
-    themeTrack.alphaValue = reportsAvailability ? 0.66 : isEnabled || themeTrack.background != nil ? 1 : 0.6
+    themeTrack.alphaValue = reportsAvailability || isEnabled || themeTrack.background != nil ? 1 : 0.6
     themeTrack.needsDisplay = true
   }
   @objc private func invoke() { change?() }
@@ -236,6 +237,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
 
   func select(_ item: Page, target: String? = nil) {
+    if item != .sourceControl { sourceControl.trackerDrafts.removeAll() }
     page = item
     if item == .appearance {
       if ["Panel animations", "Environment identification"].contains(target ?? "") {
@@ -352,13 +354,16 @@ final class Settings: Surface, NSSearchFieldDelegate {
     #endif
     NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
       name: NSApplication.didBecomeActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(refreshSourceOnActivation),
+      name: NSWindow.didBecomeKeyNotification, object: nil)
     shortcutSearch.placeholderString = NativeStrings.text("Search keybindings")
     shortcutSearch.setAccessibilityLabel(NativeStrings.text("Search keybindings"))
     shortcutSearch.delegate = self
     render()
   }
-  @objc private func refreshSourceOnActivation() {
-    guard page == .sourceControl, window?.isVisible == true, window?.attachedSheet == nil,
+  @objc private func refreshSourceOnActivation(_ notification: Notification) {
+    if let activeWindow = notification.object as? NSWindow, activeWindow !== window { return }
+    guard !sourceControl.inlineSaving, page == .sourceControl, window?.isVisible == true, window?.attachedSheet == nil,
       let rows = subviews.compactMap({ $0 as? SettingsRows }).first, !rows.isHidden else { return }
     reloadSourceControl(rows.contentView.bounds.minY)
   }
@@ -542,6 +547,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
     openKeybindingsFile = nil
     hostTask?.cancel()
     hostGeneration += 1
+    sourceControl.inheritancePopover?.close()
+    sourceControl.inheritancePopover = nil
     sourceControl.redraw = nil
     scopeBar = nil
     #if !FOX_STORE

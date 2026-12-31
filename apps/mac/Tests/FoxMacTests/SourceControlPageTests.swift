@@ -295,3 +295,290 @@ extension SourceControlPageTests {
     #expect(visible.contains("The token expired."))
   }
 }
+
+extension SourceControlPageTests {
+  @Test func issueCredentialIsEditableInTheExpandedTrackerRow() async throws {
+    let fixture = try SourceSettingsFixture()
+    let workspace = Workspace(fixture.host, Preferences(), Tabs(), live: false)
+    workspace.update(fixture.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+    let toggle = try #require(descendants(settings).compactMap { $0 as? ActionButton }
+      .first { $0.accessibilityLabel() == "Toggle Linear details" })
+    toggle.invoke()
+    #expect(descendants(settings).contains { $0 is NSSecureTextField })
+  }
+}
+
+extension SourceControlPageTests {
+  @Test func jiraRejectionKeepsTheSiteEmailAndTokenForResubmission() async throws {
+    let fixture = try SourceSettingsFixture()
+    let workspace = Workspace(fixture.host, Preferences(), Tabs(), live: false)
+    workspace.update(fixture.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    let target = try #require(settings.projectTargets.first)
+    let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+    let data = try JSONDecoder().decode(JSONValue.self, from: Data("""
+      {"trackers":[{"tracker":"jira","displayName":"Jira","connected":false,
+      "credential":{"label":"API token","fields":[{"key":"site","label":"Site"},{"key":"email","label":"Email"}]}}]}
+      """.utf8))
+    settings.renderSourceControl(rows, targets: [target], issues: .success(data))
+    func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+    let expand = try #require(descendants(rows).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == "Toggle Jira details" })
+    expand.invoke()
+    let draft = try #require(settings.sourceControl.trackerDrafts[target.id + ":tracker:jira:"])
+    draft.fields["site"]?.stringValue = "https://trail-map.example"
+    draft.fields["email"]?.stringValue = "field-notes@example.com"
+    draft.token.stringValue = "sample-token"
+    let save = try #require(descendants(rows).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == "Save Jira API token" })
+    draft.fields["site"]?.stringValue = ""
+    save.invoke()
+    #expect(draft.status.stringValue == "Enter the site first.")
+    #expect(await fixture.host.requests("issueTrackers.connect").isEmpty)
+    draft.fields["site"]?.stringValue = "https://trail-map.example"
+    await fixture.host.failNext("issueTrackers.connect")
+    save.invoke()
+    await settings.sourceControl.mutation?.value
+    #expect(draft.status.stringValue == "Write failed")
+    #expect(draft.token.stringValue == "sample-token")
+    #expect(draft.fields["site"]?.stringValue == "https://trail-map.example")
+    #expect(draft.fields["email"]?.stringValue == "field-notes@example.com")
+    save.invoke()
+    await settings.sourceControl.mutation?.value
+    let calls = await fixture.host.requests("issueTrackers.connect")
+    #expect(calls.count == 2)
+    #expect(calls.first == calls.last)
+    #expect(calls.last?["fields"] == .object(["site": .string("https://trail-map.example"), "email": .string("field-notes@example.com")]))
+  }
+
+  @Test func issueTrackerFailureUsesTypedDetailAndIgnoresUnrelatedDefects() {
+    let failure = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"IssueTrackerConnectionError","detail":"Jira rejected the credential."}}]}}"#.utf8)
+    let defect = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"message":"Unrelated"}}]}}"#.utf8)
+    #expect(issueTrackerFailureDetail(failure) == "Jira rejected the credential.")
+    #expect(issueTrackerFailureDetail(defect) == nil)
+  }
+
+  @Test func sourceAccountsExcludeEnvironmentTokensAndFindUnruledRepositories() {
+    let entries: [[String: JSONValue]] = [
+      ["authenticated": .bool(true), "account": .string("trail-map")],
+      ["authenticated": .bool(true), "account": .string("field-notes"), "environmentVariable": .string("GH_TOKEN")],
+      ["authenticated": .bool(false), "account": .string("field-notes")],
+    ]
+    #expect(SourceAccountRules.selectable(entries) == ["trail-map"])
+    let repositories = ["github.com/sample/trail-map", "github.com/sample/field-notes", "other.example/sample/field-notes"]
+    #expect(SourceAccountRules.candidates(repositories: repositories, host: "github.com", owners: false,
+      rules: ["sample/trail-map": .string("trail-map")]) == ["sample/field-notes"])
+    #expect(SourceAccountRules.candidates(repositories: repositories, host: "github.com", owners: true, rules: [:]) == ["sample"])
+  }
+
+  @Test func githubTokenReferenceFollowsHostAndValidatesTheSelectedSecret() throws {
+    let style = Style(.init())
+    let login = try #require(SourceHostLogin("github"))
+    let reference: JSONValue = .object(["provider": .string("field-notes"), "reference": .string("op://trail-map/field-notes/token")])
+    var saves: [(String, JSONValue)] = []
+    var opened: [String] = []
+    let editor = SourceHostTokenEditor(style: style, login: login, tokens: [login.domain: reference],
+      secrets: ["field-notes": .object(["label": .string("Field Notes"), "kind": .string("one_password")])],
+      instructions: "", summary: "", writable: true, check: nil, open: { opened.append($0) },
+      save: { address, value, _, _ in saves.append((address, value)) })
+    let secret = try #require(editor.subviews.compactMap { $0 as? SourceSecretEditor }.first)
+    #expect(secret.value == reference)
+    editor.host.stringValue = " GITHUB.TRAIL-MAP.EXAMPLE "
+    editor.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: editor.host))
+    #expect(secret.value == nil)
+    let buttons = editor.subviews.compactMap { $0 as? ActionButton }
+    try #require(buttons.first { $0.title == "Create a token" }).invoke()
+    #expect(opened == ["github.trail-map.example"])
+    let picker = try #require(secret.subviews.compactMap { $0 as? Choice }.first)
+    picker.selectItem(at: 1)
+    _ = picker.sendAction(picker.action, to: picker.target)
+    secret.reference.stringValue = "not-a-reference"
+    secret.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: secret.reference))
+    #expect(secret.value == nil)
+    #expect(secret.feedback.stringValue == "Use a 1Password reference like op://vault/item/field.")
+    secret.reference.stringValue = "op://field-notes/trail-map/token"
+    secret.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: secret.reference))
+    try #require(buttons.first { $0.title == "Save" }).invoke()
+    #expect(saves.first?.0 == "github.trail-map.example")
+    #expect(saves.first?.1 == .object(["provider": .string("field-notes"), "reference": .string("op://field-notes/trail-map/token")]))
+  }
+}
+
+extension SourceControlPageTests {
+  @Test func dedicatedModelsOfferPartialAvailabilityAndWriteOnlyToEligibleHosts() async throws {
+    let local = try SourceSettingsFixture()
+    let peer = try SourceSettingsFixture()
+    let workspace = Workspace(local.host, Preferences(), Tabs(), live: false)
+    workspace.update(local.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    let first = try #require(settings.projectTargets.first)
+    let second = ProjectSettingsState.Target(id: "field-notes", label: "field-notes", shell: peer.shell,
+      host: peer.host, server: peer.host, permissions: ["settings:write"])
+    let codex: JSONValue = .object(["instanceId": .string("codex"), "model": .string("gpt-5.4")])
+    let claude: JSONValue = .object(["instanceId": .string("claude"), "model": .string("claude-sonnet")])
+    let keys = ["sourceControlWriterModelSelection", "reviewGuideModelSelection"]
+    let localSettings = Dictionary(uniqueKeysWithValues: keys.map { ($0, codex) } + [("reviewGuidesEnabled", .bool(true))])
+    let peerSettings = Dictionary(uniqueKeysWithValues: keys.map { ($0, claude) } + [("reviewGuidesEnabled", .bool(true))])
+    let collision = try JSONDecoder().decode(Provider.self, from: Data("""
+      {"instanceId":"claude","driver":"codex","displayName":"Codex","models":[{"slug":"claude-sonnet","name":"Claude Sonnet"}]}
+      """.utf8))
+
+    func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+    for (key, label) in zip(keys, ["Source control writer model", "Review guide model"]) {
+      let currentRows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+      settings.sourceControl.advanced = true
+      settings.renderSourceControl(currentRows, targets: [first, second], configurations: [
+        first.id: .init(settings: localSettings, managedPolicy: nil, providers: local.providers.filter { $0.instanceId == "codex" } + [collision]),
+        second.id: .init(settings: peerSettings, managedPolicy: nil, providers: peer.providers.filter { $0.instanceId == "claude" }),
+      ])
+      let picker = try #require(descendants(currentRows).compactMap { $0 as? SourceSettingsChoice }.first { $0.accessibilityLabel() == label })
+      #expect(picker.itemTitles.contains { $0.contains("Codex") })
+      let choice = try #require(picker.itemTitles.first { $0.hasPrefix("Claude ·") })
+      picker.choose?(choice)
+      await settings.sourceControl.mutation?.value
+      await settings.hostTask?.value
+      #expect(await local.host.requests("server.updateSettings").isEmpty)
+      #expect(await peer.host.requests("server.updateSettings").last?["patch"]?.fields[key] == claude)
+    }
+  }
+
+  @Test func clearingProjectOverridesLeavesTheEnvironmentAndOtherWritingFieldsIntact() async throws {
+    let fixture = try SourceSettingsFixture()
+    let workspace = Workspace(fixture.host, Preferences(), Tabs(), live: false)
+    workspace.update(fixture.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+    let target = try #require(settings.projectTargets.first)
+    let style: JSONValue = .object(["mode": .string("custom"), "customInstructions": .string("Use short subjects."),
+      "followChangeRequestTemplates": .bool(false)])
+    _ = try await fixture.host.projectSettingsRequest("server.updateSettings", ["patch": .object([
+      "sourceControlWritingStyle": .object(["followChangeRequestTemplates": .bool(true)]),
+      "projectSettingsOverrides": .object(["trail-map": .object(["sourceControlWritingStyle": style])]),
+    ])])
+    let config = try await fixture.host.projectSettingsRequest("server.getSettings", [:]).fields
+    let scope = SourceControlScope(page: settings, rows: rows, targets: [target],
+      configs: [target.id: .init(settings: config, managedPolicy: nil)], group: nil)
+    scope.save("sourceControlWritingStyle", nil, inheritFields: ["followChangeRequestTemplates"], clearing: [target.id: ["trail-map"]])
+    await settings.sourceControl.mutation?.value
+    await settings.hostTask?.value
+    let saved = try await fixture.host.projectSettingsRequest("server.getSettings", [:]).fields
+    let writing = ProjectSettingsValues.overrides("trail-map", in: saved)["sourceControlWritingStyle"]?.fields
+    #expect(writing?["followChangeRequestTemplates"] == .bool(true))
+    #expect(writing?["mode"] == .string("custom"))
+    #expect(writing?["customInstructions"] == .string("Use short subjects."))
+    #expect(saved["sourceControlWritingStyle"]?.fields["followChangeRequestTemplates"] == .bool(true))
+  }
+}
+
+extension SourceControlPageTests {
+  @Test func repositoryAccountRowsAreOnePerHostAndCanRevealTheLogins() async throws {
+    let fixture = try SourceSettingsFixture()
+    let workspace = Workspace(fixture.host, Preferences(), Tabs(), live: false)
+    workspace.update(fixture.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
+    let first = try #require(settings.projectTargets.first)
+    let group = settings.sourceProjectGroup(first, fixture.shell.projects[0])
+    let duplicateCheckout = try JSONDecoder().decode(ShellState.self, from: Data("""
+      {"projects":[{"id":"trail-map","name":"trail-map","path":"/sample/trail-map","repositoryKey":"github.com/sample/trail-map"},
+      {"id":"field-notes","name":"field-notes","path":"/sample/field-notes","repositoryKey":"github.com/sample/trail-map"}],
+      "chats":[],"groups":[],"stale":false}
+      """.utf8))
+    let second = ProjectSettingsState.Target(id: "field-notes", label: "field-notes", shell: duplicateCheckout,
+      host: fixture.host, server: fixture.host, permissions: ["settings:write"])
+    let discovery = try JSONDecoder().decode(JSONValue.self, from: Data("""
+      {"sourceControlProviders":[{"kind":"github","label":"GitHub","auth":{"accounts":[
+      {"account":"trail-map","authenticated":true,"active":true,"host":"github.com"},
+      {"account":"field-notes","authenticated":true,"host":"github.com"}]}}]}
+      """.utf8))
+    settings.sourceControl.project = group
+    settings.renderSourceControl(rows, targets: [first, second], configurations: [
+      first.id: .init(settings: [:], managedPolicy: nil), second.id: .init(settings: [:], managedPolicy: nil),
+    ], discovery: .success(discovery), repositoryDiscovery: [second.id: discovery])
+    func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+    func pickers() -> [SourceSettingsChoice] {
+      descendants(rows).compactMap { $0 as? SourceSettingsChoice }.filter { $0.accessibilityLabel() == "GitHub account" }
+    }
+    #expect(pickers().count == 2)
+    #expect(pickers().allSatisfy { $0.itemTitles.contains("Account 2") })
+    let reveal = try #require(descendants(rows).compactMap { $0 as? ActionButton }.first {
+      $0.accessibilityLabel() == "Reveal GitHub accounts sample/trail-map"
+    })
+    reveal.invoke()
+    #expect(pickers().filter { $0.itemTitles.contains("field-notes") }.count == 1)
+  }
+
+  @Test func sourceDiscoveryRefreshesWhenTheSettingsWindowReturns() async throws {
+    let fixture = try SourceSettingsFixture()
+    let workspace = Workspace(fixture.host, Preferences(), Tabs(), live: false)
+    workspace.update(fixture.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    let window = VisibleSourceTestWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    window.contentView = settings
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+    await settings.hostTask?.value
+    #expect(await fixture.host.requests("server.discoverSourceControl").count == 2)
+  }
+}
+
+private final class VisibleSourceTestWindow: NSWindow {
+  override var isVisible: Bool { true }
+}
+
+extension SourceControlPageTests {
+  @Test func independentWriterModelsLoadFromTheConfiguredEnvironment() async throws {
+    let fixture = try SourceSettingsFixture()
+    let generator: JSONValue = .object(["enabled": .bool(true), "kind": .string("openaiCompatible"),
+      "label": .string("Field Notes"), "baseUrl": .string("https://models.example")])
+    let host = ProjectSettingsTestHost(settings: ["textGenerators": .object(["field-notes": generator])],
+      configuration: ["server.discoverSourceControl": .object([:]),
+        "server.listTextGeneratorModels": .object(["models": .array([
+          .object(["id": .string("trail-map"), "name": .string("Trail Map")]),
+        ])])])
+    let workspace = Workspace(host, Preferences(), Tabs(), live: false)
+    workspace.update(fixture.shell)
+    workspace.connected = true
+    workspace.permissions = ["settings:write"]
+    let settings = Settings(workspace)
+    settings.sourceControl.advanced = true
+    settings.select(.sourceControl)
+    await settings.hostTask?.value
+    #expect(await host.requests("server.listTextGeneratorModels") == [["id": .string("field-notes")]])
+    func descendants(_ view: NSView) -> [NSView] { view.subviews + view.subviews.flatMap(descendants) }
+    let toggle = try #require(descendants(settings).compactMap { $0 as? SettingsSwitch }.first {
+      $0.accessibilityLabel() == "Use a separate source control writer model"
+    })
+    #expect(toggle.isEnabled)
+    toggle.state = .on
+    toggle.change?()
+    await settings.sourceControl.mutation?.value
+    await settings.hostTask?.value
+    #expect(await host.requests("server.updateSettings").last?["patch"]?.fields["sourceControlWriterModelSelection"]
+      == .object(["instanceId": .string("field-notes"), "model": .string("trail-map")]))
+  }
+}

@@ -16,6 +16,14 @@ private struct Frame: Decodable {
   let exit: Exit?
 }
 
+package func issueTrackerFailureDetail(_ data: Data) -> String? {
+  let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
+  let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
+  let detail = failure?.fields["error"]?.fields
+  guard detail?["_tag"] == .string("IssueTrackerConnectionError") else { return nil }
+  return detail?["detail"]?.string
+}
+
 private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) throws -> String {
   String(
     decoding: try JSONEncoder().encode(Request(id: id, tag: tag, payload: payload)), as: UTF8.self)
@@ -452,7 +460,7 @@ actor Link {
       if frame._tag == "Defect" { throw FoxClientError.disconnected }
       guard let id = frame.requestId else { continue }
       if frame._tag == "Exit" {
-        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
+        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected(issueTrackerFailureDetail(data) ?? "RPC")
         if let c = pending.removeValue(forKey: id) {
           firstChunk.remove(id)
           let result = lastChunk.removeValue(forKey: id) ?? data
