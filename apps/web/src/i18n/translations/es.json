@@ -8345,7 +8345,6 @@
   "93fbea9e08d34925": "Automático usa el idioma de tu Mac. La primera vez que se usa un idioma, se descarga.",
   "94097f426322e936": "Aceptar",
   "940e024e88ad5784": ["Este cliente necesita un servidor más reciente. Actualiza Fox en ", ["host"], " para conectarte."],
-  "9415847bb6dca558": [["error"], " El proyecto está en ", ["path"], "."],
   "9416462ae4b8f01c": "Bloqueado",
   "941b1f45b9de79b4": "Revisar",
   "942288093ef3e3ec": "Vista previa flotante",
@@ -11806,7 +11805,6 @@
   "e0d262aaa6054cbc": "Fox no instala actualizaciones en Linux. Descarga las nuevas versiones desde la página de lanzamientos.",
   "d13b02f1d40e3334": "Reabrir grupo",
   "0a2e8d4a4603cc16": "Finalizar grupo",
-  "d13cfe60eca8e859": ["Se creó ", ["name"], " sin un primer commit"],
   "d13f97c11d2f322b": "Restablecer todo",
   "d147da2eb1172649": ["Brillo de ", ["label"]],
   "d147f1131d17866e": "No se pudo desarchivar el proyecto",
@@ -15509,5 +15507,6 @@
   "7ed4a6190df7245c": "Esperando al ordenador",
   "fef427ce058b91b6": "¿Quitar la copia? Git ignora estos archivos: solo están ahí y desaparecen con ella:",
   "161f1ccfc0787c5d": "Este chat ya tiene un objetivo",
-  "1b27bb895d06a0b6": "Elige Editar en el objetivo para cambiarlo."
+  "1b27bb895d06a0b6": "Elige Editar en el objetivo para cambiarlo.",
+  "4a6c409cea3fd8b4": "Git necesita un nombre y un correo para tus commits. En una terminal, ejecuta git config --global user.name \"Tu nombre\" y git config --global user.email \"you@example.com\" y vuelve a hacer el commit."
 }

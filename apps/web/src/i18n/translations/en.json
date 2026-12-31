@@ -8153,7 +8153,6 @@
   "93fbea9e08d34925": "Automatic uses your Mac’s language. The first use of a language downloads it.",
   "94097f426322e936": "Accept",
   "940e024e88ad5784": ["This client requires a newer server. Update Fox on ", ["host"], " to connect."],
-  "9415847bb6dca558": [["error"], " The project is in ", ["path"], "."],
   "9416462ae4b8f01c": "Blocked",
   "941b1f45b9de79b4": "Review",
   "942288093ef3e3ec": "Floating preview",
@@ -11484,7 +11483,6 @@
   "e0d262aaa6054cbc": "Fox does not install updates on Linux. Get new versions from the release page.",
   "d13b02f1d40e3334": "Reopen group",
   "0a2e8d4a4603cc16": "Mark group as done",
-  "d13cfe60eca8e859": ["Created ", ["name"], " without a first commit"],
   "d13f97c11d2f322b": "Reset all",
   "d147da2eb1172649": [["label"], " brightness"],
   "d147f1131d17866e": "Failed to unarchive project",
@@ -14918,5 +14916,6 @@
   "7ed4a6190df7245c": "Waiting for the computer",
   "fef427ce058b91b6": "Remove the copy? Git ignores these files, so they are only there and go away with it:",
   "161f1ccfc0787c5d": "This chat already has a goal",
-  "1b27bb895d06a0b6": "Choose Edit on the goal to change it."
+  "1b27bb895d06a0b6": "Choose Edit on the goal to change it.",
+  "4a6c409cea3fd8b4": "Git needs a name and email for your commits. In a terminal, run git config --global user.name \"Your name\" and git config --global user.email \"you@example.com\", then commit again."
 }

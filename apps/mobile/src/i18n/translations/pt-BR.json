@@ -897,7 +897,6 @@
   "36ece9a6a959f73c": "Não foi possível iniciar a clonagem.",
   "d374555bd90eaa78": "Iniciando o clone…",
   "b32c7529737314e1": "Clonar projeto",
-  "f547f83be0bbe900": "Criado sem um primeiro commit",
   "9311d191093f2b50": ["Não foi possível criar o repositório no ", ["provider"]],
   "146f0153eea600a0": "Nome do projeto",
   "14bbcad4e392e8f7": ["Cria ", ["path"], " em ", ["environment"]],
@@ -8713,5 +8712,6 @@
       { "completed": "Pesquisou ferramentas do Fox", "declined": "Recusou-se a pesquisar ferramentas do Fox", "failed": "Falha ao pesquisar ferramentas do Fox", "inProgress": "Pesquisando ferramentas do Fox", "other": "Pesquisando ferramentas do Fox", "stopped": "Parou de pesquisar ferramentas do Fox" }
     ]
   ],
-  "09a0aa7f2856292b": ["Depois que você parar, ", ["environment"], " envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O Fox solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança."]
+  "09a0aa7f2856292b": ["Depois que você parar, ", ["environment"], " envia a gravação para o OpenRouter. O OpenRouter escolhe quem executa seu modelo. O Fox solicita retenção zero de dados; sua conta do OpenRouter pode permitir retenção por segurança."],
+  "4a6c409cea3fd8b4": "O Git precisa de um nome e um e-mail para seus commits. Em um terminal, execute git config --global user.name \"Seu nome\" e git config --global user.email \"you@example.com\" e faça o commit novamente."
 }

@@ -897,7 +897,6 @@
   "36ece9a6a959f73c": "복제를 시작할 수 없습니다.",
   "d374555bd90eaa78": "복제 시작하는 중…",
   "b32c7529737314e1": "프로젝트 복제",
-  "f547f83be0bbe900": "첫 커밋 없이 만들어짐",
   "9311d191093f2b50": [["provider"], " 저장소를 만들 수 없습니다"],
   "146f0153eea600a0": "프로젝트 이름",
   "14bbcad4e392e8f7": [["environment"], "에 ", ["path"], " 생성"],
@@ -7964,5 +7963,6 @@
   "5610d1ca33ce0313": "이 환경의 Fox 서버가 자신과 SSH 호스트에 사용할 기기 도구 버전을 결정합니다. 최신 도구 버전을 받으려면 해당 서버를 업데이트하세요. 브라우저나 모바일 앱만 업데이트해서는 원격 서버가 업데이트되지 않습니다.",
   "79251d601d53c582": [["status", "select", { "completed": "Fox 피드백 작성 완료", "declined": "Fox 피드백 작성 거부됨", "failed": "Fox 피드백 작성 실패", "inProgress": "Fox 피드백 작성 중", "other": "Fox 피드백 작성 중", "stopped": "Fox 피드백 작성 중지됨" }]],
   "805c1c628d3a4479": [["status", "select", { "completed": "Fox 도구 검색 완료", "declined": "Fox 도구 검색 거부됨", "failed": "Fox 도구 검색 실패", "inProgress": "Fox 도구 검색 중", "other": "Fox 도구 검색 중", "stopped": "Fox 도구 검색 중지됨" }]],
-  "09a0aa7f2856292b": ["녹음을 멈추면 ", ["environment"], "이(가) 녹음을 OpenRouter로 보냅니다. 모델을 실행할 곳은 OpenRouter가 정합니다. Fox는 데이터 보존 안 함을 요청하지만, OpenRouter 계정 설정에 따라 안전 목적 보존이 허용될 수 있습니다."]
+  "09a0aa7f2856292b": ["녹음을 멈추면 ", ["environment"], "이(가) 녹음을 OpenRouter로 보냅니다. 모델을 실행할 곳은 OpenRouter가 정합니다. Fox는 데이터 보존 안 함을 요청하지만, OpenRouter 계정 설정에 따라 안전 목적 보존이 허용될 수 있습니다."],
+  "4a6c409cea3fd8b4": "커밋하려면 Git에 이름과 이메일이 필요합니다. 터미널에서 git config --global user.name \"이름\" 및 git config --global user.email \"you@example.com\" 명령을 실행한 다음 다시 커밋하세요."
 }

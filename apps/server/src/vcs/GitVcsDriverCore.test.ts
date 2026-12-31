@@ -7445,6 +7445,21 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
+    it.effect("says how to give Git a name when a commit needs one", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(cwd, ["config", "user.name", ""]);
+        yield* writeTextFile(cwd, "README.md", "updated\n");
+
+        const error = yield* driver.commit(cwd, "Update", "", { stage: {} }).pipe(Effect.flip);
+
+        assert.deepInclude(error, { reason: "author_unknown" });
+        assert.include(error.message, "git config --global user.name");
+      }),
+    );
+
     it.effect("keeps commit message lines starting with a custom Git comment prefix", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();

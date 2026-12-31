@@ -882,6 +882,10 @@ const GIT_FAILURE_REASON_PATTERNS: ReadonlyArray<readonly [RegExp, GitCommandFai
   ],
   [/host key verification failed/i, "host_key_unverified"],
   [
+    /unable to auto-detect email address|no (?:name|email) was given|empty ident name/i,
+    "author_unknown",
+  ],
+  [
     /(?:could not read from remote repository|does not appear to be a git repository|repository .+ not found)/i,
     "remote_unreachable",
   ],
@@ -906,6 +910,8 @@ const GIT_FAILURE_REASON_PATTERNS: ReadonlyArray<readonly [RegExp, GitCommandFai
 
 // Reasons the user can act on get a sentence in place of the generic detail.
 const GIT_FAILURE_REASON_DETAILS: Partial<Record<GitCommandFailureReason, string>> = {
+  author_unknown:
+    'Git needs a name and email for your commits. In a terminal, run git config --global user.name "Your name" and git config --global user.email "you@example.com", then commit again.',
   push_rejected_by_remote:
     "The remote rejected the push. Push this branch from a terminal to see the server's message.",
   push_rejected_non_fast_forward:
@@ -6975,17 +6981,22 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           const submoduleSettings = yield* NestedRepositories.commitSubmoduleSettings((read) =>
             runGitStdout("GitVcsDriver.commit.submodules", cwd, read),
           );
-          const result = yield* executeGit("GitVcsDriver.commit.commit", cwd, args, {
-            env: gitConfigEntriesEnv(
-              yield* HostProcess.Environment,
-              submoduleSettings,
-              hostPlatform,
-            ),
-            maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
-            stdin: selection?.stdin,
-            ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
-            ...(progress ? { progress } : {}),
-          });
+          const result = yield* executeGitWithStableDiagnostics(
+            "GitVcsDriver.commit.commit",
+            cwd,
+            args,
+            {
+              env: gitConfigEntriesEnv(
+                yield* HostProcess.Environment,
+                submoduleSettings,
+                hostPlatform,
+              ),
+              maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES,
+              stdin: selection?.stdin,
+              ...(options?.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+              ...(progress ? { progress } : {}),
+            },
+          );
           return { selection, result };
         }).pipe(Effect.onError(() => snapshot?.restore ?? Effect.void));
       }),

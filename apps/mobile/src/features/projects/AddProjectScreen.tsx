@@ -1344,10 +1344,7 @@ export function AddProjectNewScreen(props: { readonly environmentId?: string | s
       setError(errorMessage(Cause.squash(result.cause), m));
       return;
     }
-    const { projectId, workspaceRoot, commitError } = result.value;
-    if (commitError !== undefined) {
-      Dialog.alert(m(msg("Created without a first commit")), commitError);
-    }
+    const { projectId, workspaceRoot } = result.value;
     if (publishes && publishTarget !== null) {
       void publishRepository({
         environmentId: environment.environmentId,

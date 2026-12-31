@@ -8469,7 +8469,6 @@
   "93fbea9e08d34925": "„Automatisch“ verwendet die Sprache deines Mac. Bei der ersten Verwendung einer Sprache wird sie geladen.",
   "94097f426322e936": "Annehmen",
   "940e024e88ad5784": ["Dieser Client benötigt einen neueren Server. Aktualisiere Fox auf ", ["host"], ", um dich zu verbinden."],
-  "9415847bb6dca558": [["error"], " Das Projekt liegt in ", ["path"], "."],
   "9416462ae4b8f01c": "Blockiert",
   "941b1f45b9de79b4": "Prüfen",
   "942288093ef3e3ec": "Schwebende Vorschau",
@@ -11961,7 +11960,6 @@
   "e0d262aaa6054cbc": "Fox installiert unter Linux keine Updates. Neue Versionen findest du auf der Release-Seite.",
   "d13b02f1d40e3334": "Gruppe wieder öffnen",
   "0a2e8d4a4603cc16": "Gruppe abschließen",
-  "d13cfe60eca8e859": [["name"], " ohne ersten Commit erstellt"],
   "d13f97c11d2f322b": "Alle zurücksetzen",
   "d147da2eb1172649": ["Helligkeit von ", ["label"]],
   "d147f1131d17866e": "Projekt konnte nicht aus dem Archiv geholt werden",
@@ -15703,5 +15701,6 @@
   "7ed4a6190df7245c": "Wartet auf den Computer",
   "fef427ce058b91b6": "Kopie entfernen? Git ignoriert diese Dateien. Es gibt sie nur dort, und sie verschwinden mit der Kopie:",
   "161f1ccfc0787c5d": "Dieser Chat hat bereits ein Ziel",
-  "1b27bb895d06a0b6": "Wähle beim Ziel „Bearbeiten“, um es zu ändern."
+  "1b27bb895d06a0b6": "Wähle beim Ziel „Bearbeiten“, um es zu ändern.",
+  "4a6c409cea3fd8b4": "Git braucht einen Namen und eine E-Mail-Adresse für deine Commits. Führe in einem Terminal git config --global user.name \"Dein Name\" und git config --global user.email \"you@example.com\" aus und committe dann erneut."
 }
