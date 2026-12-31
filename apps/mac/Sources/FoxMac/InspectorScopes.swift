@@ -54,9 +54,6 @@ extension Inspector {
       selectedCommitTitle = nil
     }
     saveChangesSelection()
-    #if !FOX_STORE
-      showStaged = scope == .staged
-    #endif
     if busy {
       forceLoadScope?.cancel()
       let task = loadTask
@@ -125,6 +122,10 @@ extension Inspector {
           reviewRepository = alternative?.path
         }
         cwd = root
+        let copy = await (remote as? any GitLander)?.threadWorktree(chat)
+        let project = workspace?.shell.chats.first { $0.id == chat }?.projectID
+        landingState.projectFolder = copy == nil || copy != root ? nil
+          : workspace?.shell.projects.first { $0.id == project }?.path
         #if !FOX_STORE
           await refreshIndex(checkout)
           guard revision == token, !Task.isCancelled else { return }
@@ -180,6 +181,90 @@ extension Inspector {
     }
   }
 
+  /// Waits until the changes settle, then takes in what moved.
+  func changesMoved() {
+    landingState.moved?.cancel()
+    landingState.moved = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(300))
+      guard !Task.isCancelled else { return }
+      await self?.refreshQuietly()
+    }
+  }
+
+  /// Reads the open scope again and swaps only the files whose patch changed. Place, folds and comments stay.
+  func refreshQuietly() async {
+    await previewTask?.value
+    guard showingChanges, landingState.task == nil, !busy, let remote = remote as? any ChangesReader,
+      proactiveTurnPatch == nil else { return }
+    guard changesScope != .staged, changesScope != .unstaged else { return reload() }
+    guard !cwd.isEmpty, workspace?.facts(for: chat).connected != false else { return }
+    let scope = changesScope, token = revision, whitespace = hidesWhitespace, root = cwd
+    let commit = selectedCommit, base = baseRef, turnWanted = selectedTurn
+    func current() -> Bool { revision == token && changesScope == scope && !Task.isCancelled }
+    guard let checkout = try? await remote.checkout(root), current() else { return }
+    #if !FOX_STORE
+      await refreshIndex(checkout)
+      guard current() else { return }
+    #endif
+    let stats = branchStats
+    render(checkout, populateFiles: false)
+    branchStats = stats
+    do {
+      if scope == .turn || scope == .chat {
+        let checkpoints = try await remote.reviewCheckpoints(chat: chat)
+        guard current(), let turn = checkpoints.first(where: { $0.appRunOrdinal == turnWanted })?.appRunOrdinal
+          ?? checkpoints.first?.appRunOrdinal else { return }
+        let result = try await remote.reviewTurnPatch(chat: chat, turn: turn, wholeChat: scope == .chat,
+          ignoreWhitespace: whitespace)
+        guard current() else { return }
+        reviewTurns = checkpoints
+        turnPatch = result
+        displayTurnRepositories()
+        return
+      }
+      guard scope != .commit else { return }
+      let source = try await remote.reviewPatch(cwd: root, base: base, commit: commit,
+        workingTree: scope == .uncommitted, ignoreWhitespace: whitespace)
+      guard current() else { return }
+      guard let source, let files = source.files, !files.isEmpty else {
+        reviewSource = source
+        reviewFiles = [:]
+        displayReviewPatch(source?.diff ?? "")
+        updateChangesStats()
+        return
+      }
+      let known = Set(files.map(\.path))
+      let open = files.filter { inlineDiff.patches[$0.path] != nil && !inlineDiff.collapsed.contains($0.path) }
+      let fresh = try await withThrowingTaskGroup(of: (String, String).self) { group in
+        var read = [String: String](), rest = open[...]
+        func next() {
+          guard let file = rest.popFirst() else { return }
+          group.addTask {
+            (file.path, try await remote.reviewFilePatch(cwd: root, source: source, file: file, ignoreWhitespace: whitespace))
+          }
+        }
+        for _ in 0..<6 { next() }
+        while let (path, patch) = try await group.next() { read[path] = patch; next() }
+        return read
+      }
+      guard current() else { return }
+      for path in inlineDiff.patches.keys where fresh[path] == nil { inlineDiff.patches[path] = nil }
+      for (path, patch) in fresh where inlineDiff.patches[path] != patch {
+        inlineDiff.patches[path] = patch
+        inlineDiff.context[path] = nil
+        inlineDiff.contextOpened[path] = nil
+      }
+      inlineDiff.patchErrors = inlineDiff.patchErrors.filter { known.contains($0.key) }
+      reviewSource = source
+      reviewFiles = Dictionary(files.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
+      inlineDiff.rawPatch = ""
+      inlineDiff.load = { [weak self] in self?.loadInlinePatch($0) }
+      inlineDiff.files = files.map { .init(path: $0.path, added: $0.additions, removed: $0.deletions) }
+      updateChangesStats()
+      needsLayout = true
+    } catch { return }
+  }
+
   func displayReviewPatch(_ patch: String) {
     inlineDiff.setPatch(patch)
     inlineDiff.rawPatch = inlineDiff.files.isEmpty ? patch : ""
@@ -228,7 +313,7 @@ extension Inspector {
     workspace.changed?()
   }
 
-  private func updateChangesStats() {
+  func updateChangesStats() {
     branchStats = inlineDiff.files.reduce(into: (added: 0, removed: 0)) {
       $0.added += $1.added
       $0.removed += $1.removed
