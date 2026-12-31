@@ -372,12 +372,13 @@ const make = Effect.gen(function* () {
     row: Stored,
     run: OrchestrationV2Run,
     reviewer: { readonly selection: ModelSelection; readonly sameModel: boolean },
-    attempt: number,
     task: string,
   ): Effect.fn.Return<GoalReview, never> {
     const { goalId } = row.goal;
     const scope = reviewerScope(goalId, run);
     const agent = agentName(reviewer.selection);
+    // The same run can be reviewed again after a pause or an edit.
+    const reviewId = yield* random.uuidV4();
     let taskId: NodeId | null = null;
     const unknown = (text: string, threadId: ThreadId | null = null): GoalReview => ({
       verdict: "unknown",
@@ -396,7 +397,7 @@ const make = Effect.gen(function* () {
         },
         isolation: "shared",
         runtimeMode: "approval-required",
-        clientRequestId: `review-${run.id}-${attempt}`,
+        clientRequestId: `review-${reviewId}`,
         quiet: true,
         afterParentRun: true,
       });
@@ -440,7 +441,7 @@ const make = Effect.gen(function* () {
           taskId === null
             ? Effect.void
             : orchestrator
-                .cancelTask(scope, { taskId, clientRequestId: `cancel-${run.id}-${attempt}` })
+                .cancelTask(scope, { taskId, clientRequestId: `cancel-${reviewId}` })
                 .pipe(Effect.ignore),
         ),
       ),
@@ -710,8 +711,8 @@ const make = Effect.gen(function* () {
     if (failed.length === 0) {
       row = (yield* changeGoal(goalId, { status: "reviewing" })) ?? row;
       const task = reviewPrompt({ goal: row.goal, results, base, changed: files });
-      for (const [attempt, reviewer] of (yield* reviewersFor(run, row.limited)).entries()) {
-        review = yield* askReviewer(row, run, reviewer, attempt, task);
+      for (const reviewer of yield* reviewersFor(run, row.limited)) {
+        review = yield* askReviewer(row, run, reviewer, task);
         if (review.verdict !== "unknown") break;
       }
       if (yield* outdated()) return yield* Effect.sync(() => void again.add(goalId));

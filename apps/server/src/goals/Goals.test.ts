@@ -361,6 +361,14 @@ const until = (ready: (list: GoalList & { readonly goal: Goal }) => boolean) =>
   }).pipe(Effect.scoped);
 const over = until(({ goal }) => isGoalOver(goal.status));
 
+/** Looks after each event, for what the scripted agents have seen. */
+const seen = (ready: () => boolean) =>
+  Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+    Stream.runHead(
+      Stream.filterEffect(orchestrator.streamDomainEventsFrom(0), () => Effect.sync(ready)),
+    ),
+  );
+
 const run = <E, R>(
   options: Parameters<typeof makeMachine>[0],
   test: (machine: Machine) => Effect.Effect<void, E, R | Goals.Goals | Orchestrator.OrchestratorV2>,
@@ -664,6 +672,28 @@ it.live(
         expect(machine.seen).toHaveLength(2);
       }).pipe(Effect.provide(machine.server()));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a review that a pause cut off is asked for again", () =>
+  run(
+    {
+      work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})),
+      review: (turn) => (turn.n === 1 ? Effect.succeed({ hang: true as const }) : agrees(turn)),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        const { goalId } = yield* begin(machine);
+        const goals = yield* Goals.Goals;
+        yield* seen(() => machine.reviews.length === 1);
+        yield* goals.act({ goalId, action: { type: "pause" } });
+        yield* goals.act({ goalId, action: { type: "resume" } });
+        expect((yield* over).goal).toMatchObject({
+          status: "reached",
+          review: { verdict: "reached", agent: "codex codex-test" },
+        });
+        expect(machine.reviews).toHaveLength(2);
+      }),
+  ),
 );
 
 it.live("the time limit ends a running turn and counts only working time", () =>
