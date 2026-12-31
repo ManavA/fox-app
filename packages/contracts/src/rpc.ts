@@ -654,6 +654,7 @@ import {
   SwarmSendResult,
   SwarmTask,
 } from "./swarm.ts";
+import { Goal, GoalAction, GoalError, GoalList, GoalProposal, GoalStart } from "./goal.ts";
 
 export const WS_METHODS = {
   foxRead: "fox.read",
@@ -671,6 +672,10 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
+  goalPropose: "goal.propose",
+  goalStart: "goal.start",
+  goalAction: "goal.action",
+  goalSubscribe: "goal.subscribe",
   swarmSubscribe: "swarm.subscribe",
   swarmStart: "swarm.start",
   raceStart: "race.start",
@@ -3184,6 +3189,29 @@ const SwarmTarget = {
   swarmId: Schema.optionalKey(TrimmedNonEmptyString),
   workerId: Schema.optionalKey(TrimmedNonEmptyString),
 };
+const GoalRpcError = Schema.Union([GoalError, EnvironmentAuthorizationError]);
+const WsGoalProposeRpc = Rpc.make(WS_METHODS.goalPropose, {
+  payload: Schema.Struct({ projectId: ProjectId, threadId: Schema.optionalKey(ThreadId) }),
+  success: GoalProposal,
+  error: GoalRpcError,
+});
+const WsGoalStartRpc = Rpc.make(WS_METHODS.goalStart, {
+  payload: GoalStart,
+  success: Goal,
+  error: GoalRpcError,
+});
+const WsGoalActionRpc = Rpc.make(WS_METHODS.goalAction, {
+  payload: GoalAction,
+  success: Goal,
+  error: GoalRpcError,
+});
+const WsGoalSubscribeRpc = Rpc.make(WS_METHODS.goalSubscribe, {
+  payload: Schema.Struct({ threadId: Schema.optionalKey(ThreadId) }),
+  success: GoalList,
+  error: GoalRpcError,
+  stream: true,
+});
+
 const WsSwarmSubscribeRpc = Rpc.make(WS_METHODS.swarmSubscribe, {
   payload: Schema.Struct({
     threadId: Schema.optionalKey(ThreadId),
@@ -3885,6 +3913,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribeActivityLinesRpc,
+  WsGoalProposeRpc,
+  WsGoalStartRpc,
+  WsGoalActionRpc,
+  WsGoalSubscribeRpc,
   WsSwarmSubscribeRpc,
   WsSwarmStartRpc,
   WsRaceStartRpc,

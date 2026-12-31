@@ -314,6 +314,7 @@ export const make = Effect.gen(function* () {
       storageCleanupRun: true,
       deleteOldToolCalls: true,
       databaseStorage: true,
+      goals: true,
       otlpEndpointCheck: true,
       textGeneratorUpdates: true,
       localTextGenerator: true,

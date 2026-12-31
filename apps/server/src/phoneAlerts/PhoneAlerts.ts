@@ -1,4 +1,4 @@
-import type { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { AuthSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { MilestoneEvent } from "@t3tools/contracts/milestones";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
@@ -136,6 +137,7 @@ const make = Effect.gen(function* () {
   const policy = yield* BackgroundPolicy.BackgroundPolicy;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const hub = yield* MilestoneHub.MilestoneHub;
+  const sql = yield* SqlClient.SqlClient;
   const http = yield* HttpClient.HttpClient;
   const random = yield* SecureRandom.SecureRandom;
   const phoneAddress = yield* PhoneAddress.PhoneAddress;
@@ -470,6 +472,21 @@ const make = Effect.gen(function* () {
     return alert("completed", options.showContents ? yield* answerOf(event) : undefined);
   });
 
+  /** A turn is not the end while Fox still works towards the chat's goal. */
+  const goalDecides = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
+    while (
+      (yield* sql`
+        SELECT 1 FROM fox_goals WHERE thread_id = ${threadId} AND open = 1
+          AND json_extract(goal_json, '$.goal.status') IN ('working', 'checking', 'reviewing')
+        LIMIT 1
+      `.pipe(Effect.orElseSucceed(() => []))).length > 0 &&
+      (yield* projections.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)))
+        ?.latestRunId === runId
+    ) {
+      yield* Effect.sleep("5 seconds");
+    }
+  });
+
   const handle: PhoneAlerts["Service"]["handle"] = Effect.fn("PhoneAlerts.handle")(
     function* (event) {
       if ((yield* current).phones.length === 0) return;
@@ -485,6 +502,12 @@ const make = Effect.gen(function* () {
         return;
       }
       yield* Effect.sleep(SETTLE_DELAY);
+      if (
+        event.type === "thread.run_settled" &&
+        event.outcome === "completed" &&
+        event.threadId !== null
+      )
+        yield* goalDecides(event.threadId, event.runId);
       const { options, phones, vapid } = yield* current;
       if (isQuietAt(options.quietHours, yield* DateTime.now)) return;
       const alert = yield* alertFor(event, options);

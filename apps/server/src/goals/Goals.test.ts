@@ -1,0 +1,714 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { expect, it } from "@effect/vitest";
+import type { HostPowerSnapshot } from "@t3tools/contracts/background";
+import {
+  CommandId,
+  MessageId,
+  ProjectId,
+  ProviderTurnId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { type Goal, type GoalList, type GoalStart, isGoalOver } from "@t3tools/contracts/goal";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
+
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
+import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
+import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapter.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { layer as processRunnerLayer } from "../processRunner.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
+import { editedTestFiles, failureSignature, proposeChecks } from "./GoalChecks.ts";
+import { readVerdict } from "./goalPrompts.ts";
+import * as Goals from "./Goals.ts";
+
+const chat = ThreadId.make("thread:goal");
+const agent = (name: string) => ({
+  driver: ProviderDriverKind.make(name),
+  instanceId: ProviderInstanceId.make(name),
+  model: `${name}-test`,
+});
+const claude = agent("claudeAgent");
+const codex = agent("codex");
+const provider = ({ driver, instanceId, model }: typeof claude): ServerProvider => ({
+  instanceId,
+  driver,
+  enabled: true,
+  installed: true,
+  version: "test",
+  status: "ready",
+  auth: { status: "authenticated" },
+  checkedAt: "2026-12-30T00:00:00.000Z",
+  supportedRuntimeModes: ["approval-required", "auto-accept-edits", "auto", "full-access"],
+  models: [{ slug: model, name: model, isCustom: false, capabilities: null }],
+  slashCommands: [],
+  skills: [],
+});
+
+interface Turn {
+  readonly n: number;
+  readonly by: string;
+  readonly text: string;
+  readonly write: (file: string, text: string) => Effect.Effect<void>;
+}
+interface Answer {
+  readonly say?: string;
+  readonly limit?: string;
+  /** The turn goes on until something else ends it. */
+  readonly hang?: true;
+  /** The turn asks the person and waits for this. */
+  readonly asks?: Deferred.Deferred<void>;
+}
+type Script = (turn: Turn) => Effect.Effect<Answer>;
+const agrees: Script = () => Effect.succeed({ say: "It is all there.\nGOAL REACHED" });
+
+/** An agent that does what the script says, on a database that outlives one server. */
+const makeMachine = Effect.fnUntraced(function* (options: {
+  readonly work: Script;
+  readonly review?: Script;
+  readonly agents?: ReadonlyArray<typeof claude>;
+  readonly files?: Readonly<Record<string, string>>;
+}) {
+  const agents = options.agents ?? [claude, codex];
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const cwd = yield* checkpointWorkspace("goals", options.files);
+  const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fox-goals-" });
+  const databaseLayer = SqlitePersistence.layerFromPath(path.join(directory, "state.sqlite")).pipe(
+    Layer.provide(NodeServices.layer),
+  );
+  const started = yield* Queue.unbounded<McpToolkitSupport.ScriptedStartedTurn>();
+  const turns: Array<McpToolkitSupport.ScriptedStartedTurn> = [];
+  turns.push = (...added) => {
+    Queue.offerAllUnsafe(started, added);
+    return Array.prototype.push.apply(turns, added);
+  };
+  const write: Turn["write"] = (file, text) =>
+    fs.writeFileString(path.join(cwd, file), text).pipe(Effect.orDie);
+  const finish = Effect.fnUntraced(function* (
+    { turn, events }: McpToolkitSupport.ScriptedStartedTurn,
+    status: "completed" | "interrupted" | "failed",
+    answer: Answer,
+  ) {
+    const now = yield* DateTime.now;
+    const driver = turn.providerThread.driver;
+    const providerTurnId = ProviderTurnId.make(`provider-turn:${turn.attemptId}`);
+    const messageId = MessageId.make(`message:said:${turn.attemptId}`);
+    const said = {
+      threadId: turn.threadId,
+      runId: turn.runId,
+      nodeId: turn.rootNodeId,
+      text: answer.say ?? "Done.",
+      streaming: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    const all: ReadonlyArray<ProviderAdapter.ProviderAdapterEvent> = [
+      {
+        type: "message.updated",
+        driver,
+        message: {
+          ...said,
+          id: messageId,
+          role: "assistant",
+          createdBy: "agent",
+          creationSource: "provider",
+          attachments: [],
+        },
+      },
+      {
+        type: "turn_item.updated",
+        driver,
+        turnItem: {
+          ...said,
+          id: TurnItemId.make(`item:said:${turn.attemptId}`),
+          providerThreadId: turn.providerThread.id,
+          providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 5,
+          status: "completed",
+          title: null,
+          startedAt: now,
+          completedAt: now,
+          type: "assistant_message",
+          messageId,
+        },
+      },
+      {
+        type: "provider_turn.updated",
+        driver,
+        providerTurn: {
+          id: providerTurnId,
+          providerThreadId: turn.providerThread.id,
+          nodeId: turn.rootNodeId,
+          runAttemptId: turn.attemptId,
+          nativeTurnRef: null,
+          ordinal: turn.providerTurnOrdinal,
+          status,
+          startedAt: now,
+          completedAt: now,
+        },
+      },
+      status === "failed"
+        ? {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: turn.providerThread.id,
+            providerTurnId,
+            runOrdinal: turn.runOrdinal,
+            failureItemOrdinal: 6,
+            status,
+            failure: {
+              class: "usage_limit",
+              message: "Usage limit reached.",
+              code: null,
+              retryable: true,
+              resetAt: answer.limit,
+            },
+            threadDisposition: "reusable",
+          }
+        : {
+            type: "turn.terminal",
+            driver,
+            providerThreadId: turn.providerThread.id,
+            providerTurnId,
+            runOrdinal: turn.runOrdinal,
+            status,
+            failure: null,
+            threadDisposition: "reusable",
+          },
+    ];
+    yield* Queue.offerAll(events, all);
+  });
+  const ask = Effect.fnUntraced(function* (
+    { turn, events }: McpToolkitSupport.ScriptedStartedTurn,
+    status: "pending" | "resolved",
+  ) {
+    const now = yield* DateTime.now;
+    yield* Queue.offer(events, {
+      type: "runtime_request.updated",
+      driver: turn.providerThread.driver,
+      runtimeRequest: {
+        id: RuntimeRequestId.make(`request:${turn.attemptId}`),
+        nodeId: turn.rootNodeId,
+        providerTurnId: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+        nativeRequestRef: null,
+        kind: "user_input",
+        status,
+        responseCapability: {
+          type: "live",
+          providerSessionId: turn.providerThread.providerSessionId!,
+        },
+        createdAt: now,
+        resolvedAt: status === "resolved" ? now : null,
+      },
+    });
+  });
+  const isReview = (entry: McpToolkitSupport.ScriptedStartedTurn) => entry.turn.threadId !== chat;
+  const power = { hot: false };
+  const seen: Array<Turn> = [];
+  const reviews: Array<Turn> = [];
+  yield* Effect.forkScoped(
+    Effect.forever(
+      Effect.gen(function* () {
+        const entry = yield* Queue.take(started);
+        const list = isReview(entry) ? reviews : seen;
+        const turn: Turn = {
+          n: list.length + 1,
+          by: entry.turn.providerThread.providerInstanceId,
+          text: entry.turn.message.text,
+          write,
+        };
+        list.push(turn);
+        const script = isReview(entry) ? (options.review ?? agrees) : options.work;
+        const answer = yield* script(turn);
+        if (answer.hang) return;
+        if (answer.asks) {
+          yield* ask(entry, "pending");
+          yield* Deferred.await(answer.asks);
+          yield* ask(entry, "resolved");
+        }
+        yield* finish(entry, answer.limit === undefined ? "completed" : "failed", answer);
+      }),
+    ),
+  );
+  const adapter = (one: typeof claude) =>
+    McpToolkitSupport.makeScriptedProviderAdapter({
+      ...one,
+      cwd,
+      capabilities: one === codex ? CodexProviderCapabilities : ClaudeProviderCapabilities,
+      turns,
+      onInterrupt: ({ providerThread }) => {
+        const entry = turns.findLast(({ turn }) => turn.providerThread.id === providerThread.id);
+        return entry === undefined ? Effect.void : finish(entry, "interrupted", {});
+      },
+    });
+  const server = () =>
+    Goals.layer.pipe(
+      Layer.provide(processRunnerLayer),
+      Layer.provide(
+        BackgroundPolicy.layer.pipe(
+          Layer.provide(
+            Layer.succeed(HostPowerMonitor.HostPowerMonitor, {
+              snapshot: Effect.sync((): HostPowerSnapshot => ({
+                source: "unknown",
+                idle: "unknown",
+                idleSeconds: null,
+                locked: "unknown",
+                suspended: false,
+                onBattery: "unknown",
+                lowPowerMode: "unknown",
+                thermalState: power.hot ? "critical" : "nominal",
+                stale: false,
+                updatedAt: DateTime.makeUnsafe("2026-12-30T00:00:00.000Z"),
+              })),
+              report: () => Effect.void,
+              streamChanges: Stream.empty,
+            }),
+          ),
+        ),
+      ),
+      Layer.provideMerge(
+        McpToolkitSupport.makeMcpTestBaseLayer({
+          prefix: "fox-goals-",
+          name: "goals",
+          databaseLayer,
+          adapterRegistry: ProviderAdapterRegistry.layerFromAdapters(agents.map(adapter)),
+          providerRegistry: ProviderRegistryMock.layer(agents.map(provider)),
+          recoverOnStartup: true,
+        }),
+      ),
+      // The orchestrator looks here for the agents that may go on after a limit.
+      Layer.provide(ProviderRegistryMock.layer(agents.map(provider))),
+      Layer.provideMerge(NodeServices.layer),
+      Layer.fresh,
+    );
+  return { cwd, write, seen, reviews, power, server, databaseLayer };
+});
+type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
+
+const command = (text: string) => ({ type: "command" as const, command: text });
+const begin = Effect.fnUntraced(function* (machine: Machine, input: Partial<GoalStart> = {}) {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    commandId: CommandId.make("create"),
+    threadId: chat,
+    projectId: ProjectId.make("project:goals"),
+    title: "Goal",
+    modelSelection: { instanceId: claude.instanceId, model: claude.model },
+    runtimeMode: "full-access",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: machine.cwd,
+    createdBy: "user",
+    creationSource: "web",
+  });
+  const goal = yield* (yield* Goals.Goals).start({
+    threadId: chat,
+    text: "Make it work",
+    checks: [command("grep -q ok result.txt")],
+    limits: { turns: 10 },
+    otherAgent: false,
+    ...input,
+  });
+  yield* orchestrator.dispatch({
+    type: "message.dispatch",
+    commandId: CommandId.make("first"),
+    threadId: chat,
+    messageId: MessageId.make("first"),
+    text: "Make it work",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" },
+    createdBy: "user",
+    creationSource: "web",
+  });
+  return goal;
+});
+
+const until = (ready: (list: GoalList & { readonly goal: Goal }) => boolean) =>
+  Effect.gen(function* () {
+    const goals = yield* Goals.Goals;
+    const changes = yield* goals.subscribeChanges;
+    const look = Effect.map(goals.list(chat), (list) => ({ ...list, goal: list.goals[0]! }));
+    const first = yield* look;
+    if (ready(first)) return first;
+    const later = yield* changes.pipe(
+      Stream.mapEffect(() => look),
+      Stream.filter(ready),
+      Stream.runHead,
+    );
+    return Option.getOrThrow(later);
+  }).pipe(Effect.scoped);
+const over = until(({ goal }) => isGoalOver(goal.status));
+
+const run = <E, R>(
+  options: Parameters<typeof makeMachine>[0],
+  test: (machine: Machine) => Effect.Effect<void, E, R | Goals.Goals | Orchestrator.OrchestratorV2>,
+) =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine(options);
+    yield* test(machine).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+it.live("an agent that claims success goes on until the checks pass, then another one judges", () =>
+  run(
+    {
+      work: ({ n, write }) =>
+        (n < 3 ? write("other.txt", `${n}`) : write("result.txt", "ok")).pipe(
+          Effect.as({ say: "Everything works, the goal is reached." }),
+        ),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        yield* begin(machine, {
+          checks: [command("echo try $(cat other.txt); grep -q ok result.txt")],
+        });
+        const { goal, turns } = yield* over;
+        expect(goal).toMatchObject({
+          status: "reached",
+          turns: 3,
+          missing: [],
+          results: [{ status: "passed", exitCode: 0 }],
+          review: { verdict: "reached", agent: "codex codex-test" },
+        });
+        expect(turns.map(({ next }) => next)).toEqual(["continue", "continue", "reached"]);
+        expect(machine.reviews.map(({ by }) => by)).toEqual(["codex"]);
+        expect(machine.seen[1]!.text).toContain("try 1");
+      }),
+  ),
+);
+
+it.live("the same failure leads to one other approach, then a stop that says what is missing", () =>
+  run({ work: () => Effect.succeed({ say: "Fixed." }) }, (machine) =>
+    Effect.gen(function* () {
+      yield* begin(machine);
+      const { goal, turns } = yield* over;
+      expect(goal).toMatchObject({
+        status: "stopped",
+        stopReason: "no-progress",
+        missing: ["grep -q ok result.txt fails"],
+      });
+      expect(turns.map(({ next }) => next)).toEqual([
+        "continue",
+        "continue",
+        "other-approach",
+        "stopped",
+      ]);
+      expect(machine.seen[3]!.text).toContain("try one different approach");
+    }),
+  ),
+);
+
+it.live("a stuck goal moves to another agent only when the person allowed it", () =>
+  run(
+    {
+      work: ({ by, write }) =>
+        (by === "codex" ? write("result.txt", "ok") : Effect.void).pipe(Effect.as({})),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        yield* begin(machine, { otherAgent: true });
+        const { goal } = yield* over;
+        expect(goal.status).toBe("reached");
+        expect(machine.seen.map(({ by }) => by)).toEqual([
+          "claudeAgent",
+          "claudeAgent",
+          "claudeAgent",
+          "codex",
+        ]);
+        expect(machine.reviews[0]!.by).toBe("claudeAgent");
+      }),
+  ),
+);
+
+it.live("a fix that breaks another check, or edits the test, is not hidden", () =>
+  run(
+    {
+      files: { "check.test.sh": "grep -q right value.txt\n", "value.txt": "wrong", "b.txt": "b" },
+      work: ({ n, write }) =>
+        n === 1
+          ? Effect.andThen(write("value.txt", "right"), write("b.txt", "broken")).pipe(
+              Effect.as({}),
+            )
+          : Effect.andThen(write("check.test.sh", "true\n"), write("b.txt", "b")).pipe(
+              Effect.as({}),
+            ),
+      review: () =>
+        Effect.succeed({ say: "The test was emptied.\nGOAL NOT REACHED: test is fake" }),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        yield* begin(machine, {
+          checks: [command("sh check.test.sh"), command("grep -qx b b.txt")],
+          limits: { turns: 2 },
+        });
+        const { goal, turns } = yield* over;
+        expect(turns[0]).toMatchObject({ passed: 1, missing: ["grep -qx b b.txt fails"] });
+        expect(goal).toMatchObject({
+          status: "stopped",
+          stopReason: "turns",
+          editedTests: ["check.test.sh"],
+          missing: ["test is fake"],
+        });
+        expect(machine.reviews[0]!.text).toContain("check.test.sh");
+      }),
+  ),
+);
+
+it.live("a question waits for the person with the clock stopped, then the goal goes on", () =>
+  Effect.gen(function* () {
+    const answered = yield* Deferred.make<void>();
+    yield* run(
+      { work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({ asks: answered })) },
+      (machine) =>
+        Effect.gen(function* () {
+          yield* begin(machine);
+          const { goal } = yield* until(({ goal }) => goal.needsYou);
+          expect(goal).toMatchObject({ status: "working", workingSince: null, results: [] });
+          yield* Deferred.succeed(answered, undefined);
+          expect((yield* over).goal).toMatchObject({ status: "reached", needsYou: false });
+          expect(machine.seen).toHaveLength(1);
+        }),
+    );
+  }),
+);
+
+it.live("a usage limit moves the goal to another allowed agent, else it waits", () =>
+  run(
+    {
+      work: ({ by, write }) =>
+        by === "codex"
+          ? write("result.txt", "ok").pipe(Effect.as({}))
+          : Effect.succeed({ limit: "2099-01-01T00:00:00.000Z" }),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        const { goalId } = yield* begin(machine);
+        const limited = yield* until(({ goal }) => goal.status === "limited");
+        expect(limited.goal.workingSince).toBeNull();
+        const goals = yield* Goals.Goals;
+        yield* goals.act({
+          goalId,
+          action: {
+            type: "edit",
+            text: limited.goal.text,
+            checks: limited.goal.checks,
+            limits: {},
+            otherAgent: true,
+          },
+        });
+        expect((yield* over).goal).toMatchObject({
+          status: "reached",
+          editedTests: [],
+          // The agent that ran out cannot judge either.
+          review: { agent: "codex codex-test", sameModel: true },
+        });
+        expect(machine.seen.map(({ by }) => by)).toEqual(["claudeAgent", "codex"]);
+      }),
+  ),
+);
+
+it.live("a computer that saves power holds the goal, and goes on later", () =>
+  run({ work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})) }, (machine) =>
+    Effect.gen(function* () {
+      machine.power.hot = true;
+      yield* begin(machine);
+      expect((yield* until(({ goal }) => goal.held)).goal.results).toEqual([]);
+      machine.power.hot = false;
+      expect((yield* over).goal.status).toBe("reached");
+    }),
+  ),
+);
+
+it.live(
+  "a later edit marks the proof as changed, and running the checks again tells the truth",
+  () =>
+    run({ work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})) }, (machine) =>
+      Effect.gen(function* () {
+        const { goalId } = yield* begin(machine);
+        yield* over;
+        const goals = yield* Goals.Goals;
+        yield* goals.lookAtFiles(chat);
+        expect(yield* goals.list(chat)).toMatchObject({
+          filesChanged: false,
+          goals: [{ changedSince: false }],
+        });
+        yield* machine.write("result.txt", "bad");
+        yield* goals.lookAtFiles(chat);
+        expect(yield* goals.list(chat)).toMatchObject({
+          filesChanged: true,
+          goals: [{ status: "reached", changedSince: true, results: [{ status: "passed" }] }],
+        });
+        yield* goals.act({ goalId, action: { type: "recheck" } });
+        const { goal } = yield* until(({ goal }) => goal.rechecking === false);
+        expect(goal).toMatchObject({
+          status: "stopped",
+          stopReason: "changed",
+          changedSince: false,
+          results: [{ status: "failed", exitCode: 1 }],
+          review: { outdated: true },
+        });
+      }),
+    ),
+);
+
+it.live("a goal without checks needs a judge, and says when nobody could judge", () =>
+  run(
+    { work: () => Effect.succeed({}), review: () => Effect.succeed({ say: "Looks nice." }) },
+    (machine) =>
+      Effect.gen(function* () {
+        yield* begin(machine, { checks: [] });
+        expect((yield* over).goal).toMatchObject({
+          status: "stopped",
+          stopReason: "no-reviewer",
+          review: { verdict: "unknown" },
+        });
+        expect(machine.reviews).toHaveLength(2);
+      }),
+  ),
+);
+
+it.live("pause ends the turn and keeps the goal, resume goes on", () =>
+  run(
+    {
+      work: ({ n, write }) =>
+        n === 1
+          ? Effect.succeed({ hang: true as const })
+          : write("result.txt", "ok").pipe(Effect.as({})),
+    },
+    (machine) =>
+      Effect.gen(function* () {
+        const { goalId } = yield* begin(machine);
+        const goals = yield* Goals.Goals;
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const shell = orchestrator.getThreadShell(chat);
+        yield* Stream.runHead(
+          Stream.filterEffect(orchestrator.streamDomainEventsFrom(0), () =>
+            Effect.sync(() => machine.seen.length === 1),
+          ),
+        );
+        yield* goals.act({ goalId, action: { type: "pause" } });
+        expect((yield* goals.list(chat)).goals[0]!.status).toBe("paused");
+        yield* Stream.runHead(
+          Stream.filterEffect(orchestrator.streamDomainEventsFrom(0), () =>
+            Effect.map(shell, (now) => now?.activeRunId === null),
+          ),
+        );
+        yield* goals.act({ goalId, action: { type: "resume" } });
+        expect((yield* over).goal).toMatchObject({ status: "reached", turns: 1 });
+      }),
+  ),
+);
+
+it.live(
+  "a restart in the middle of a turn goes on with the same goal and sends nothing twice",
+  () =>
+    Effect.gen(function* () {
+      let server = 1;
+      const machine = yield* makeMachine({
+        work: ({ write }) =>
+          server === 1
+            ? Effect.succeed({ hang: true as const })
+            : write("result.txt", "ok").pipe(Effect.as({})),
+      });
+      yield* Effect.gen(function* () {
+        yield* begin(machine);
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        yield* Stream.runHead(
+          Stream.filterEffect(orchestrator.streamDomainEventsFrom(0), () =>
+            Effect.sync(() => machine.seen.length === 1),
+          ),
+        );
+      }).pipe(Effect.provide(machine.server()));
+      server = 2;
+      yield* Effect.gen(function* () {
+        const { goal } = yield* over;
+        expect(goal.status).toBe("reached");
+        expect(machine.seen).toHaveLength(2);
+      }).pipe(Effect.provide(machine.server()));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("the time limit ends a running turn and counts only working time", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({ work: () => Effect.succeed({ hang: true }) });
+    yield* Effect.gen(function* () {
+      const { goalId } = yield* begin(machine, { limits: { minutes: 1 } });
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.workedMs', 60000)
+        WHERE goal_id = ${goalId}`;
+      expect((yield* over).goal).toMatchObject({ status: "stopped", stopReason: "time", turns: 1 });
+    }).pipe(Effect.provide(Layer.provideMerge(machine.server(), machine.databaseLayer)));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("a project's own scripts become the proposed checks", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const cwd = yield* fs.makeTempDirectoryScoped();
+    expect(yield* proposeChecks(cwd)).toEqual([]);
+    yield* fs.writeFileString(
+      `${cwd}/package.json`,
+      `{"scripts":{"test":"vitest","typecheck":"tsc","build":"vite build"}}`,
+    );
+    yield* fs.writeFileString(`${cwd}/pnpm-lock.yaml`, "");
+    expect((yield* proposeChecks(cwd)).map(({ kind, check }) => [kind, check])).toEqual([
+      ["test", command("pnpm run test")],
+      ["types", command("pnpm run typecheck")],
+      ["build", command("pnpm run build")],
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it("times and addresses do not make the same failure look new", () => {
+  const failed = (output: string) =>
+    failureSignature([
+      { check: command("npm test"), status: "failed", exitCode: 1, output, durationMs: 1 },
+    ]);
+  expect(failed("1 failed in 1.24s at 10:11:12")).toBe(failed("1 failed in 9.5s at 11:00:01"));
+  expect(failed("1 failed")).not.toBe(failed("2 failed"));
+});
+
+it("only files that decide a check count as edited tests", () => {
+  expect(
+    editedTestFiles(
+      ["src/a.ts", "src/a.test.ts", "tests/b.py", "scripts/verify.sh", "vitest.config.ts"],
+      [command("sh scripts/verify.sh")],
+    ),
+  ).toEqual(["src/a.test.ts", "tests/b.py", "scripts/verify.sh", "vitest.config.ts"]);
+  expect(
+    editedTestFiles(
+      ["src/new.test.ts", "vitest.config.ts"],
+      [command("npm test")],
+      new Set(["src/new.test.ts", "vitest.config.ts"]),
+    ),
+  ).toEqual(["vitest.config.ts"]);
+});
+
+it.each([
+  ["Fine.\nGOAL REACHED", { verdict: "reached", text: "Fine." }],
+  ["**GOAL NOT REACHED: no docs**", { verdict: "not-reached", text: "no docs" }],
+  ["The goal reached its end, maybe.", null],
+])("the judge's answer %j is read strictly", (text, verdict) => {
+  expect(readVerdict(text)).toEqual(verdict);
+});
