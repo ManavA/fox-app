@@ -308,14 +308,6 @@
       try capture("setup-terminal", view: terminalPane, width: 680, height: 390)
 
       try capture("setup", view: page(populated(), firstRun: true))
-      let workspace = Application(server: FixtureServer(), live: false)
-      workspace.workspace.apply(preferences)
-      let settings = Settings(workspace.workspace)
-      settings.page = .agents
-      settings.render()
-      let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-      settings.agentCards(rows, setupRows: agents)
-      try capture("agents-settings", view: settings, width: 720, height: 608)
       let install = populated()
       install.focused = agents[2]
       install.review = SetupCommand.install("antigravity")

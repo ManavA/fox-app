@@ -1,0 +1,1181 @@
+import AVFoundation
+import AppKit
+import FoxKit
+import UserNotifications
+
+extension Settings {
+  // MARK: Environments
+
+  func environmentsPage(_ host: HostPage) {
+    environmentList(host)
+    pairedComputers(host)
+  }
+
+  private func environmentList(_ host: HostPage) {
+    let rows = host.rows
+    rows.section("Environments")
+    let versions = host.environments.map { target -> (String, String?) in
+      let environment = host.answer("server.getConfig", on: target.id)?["environment"]
+      return (environment?["label"]?.string ?? target.label, environment?["serverVersion"]?.string)
+    }
+    for (index, target) in host.environments.enumerated() {
+      let (name, version) = versions[index]
+      let here = target.id == workspace.owner?.destination?.environmentID || index == 0
+      var controls: [NSView] = []
+      if target.host != nil, host.can("settings:write", on: target) {
+        let field = host.field("Name of \(name)", value: name) { text in
+          host.call("server.updateSettings", ["patch": .object(["environmentName": .string(text)])], on: target)
+        }
+        field.accepts = { !$0.isEmpty && $0.count <= 100 }
+        controls.append(field)
+      }
+      rows.item(name, [here ? "This window" : nil, target.address, version.map { "Fox " + $0 }]
+        .compactMap { $0 }.joined(separator: " · "), controls: controls,
+        status: target.host == nil ? "Offline" : nil)
+    }
+  }
+
+  private func pairedComputers(_ host: HostPage) {
+    let rows = host.rows
+    let snapshot = host.answer("pairing.subscribe")
+    let editable = host.can("access:write") && snapshot != nil
+    let computers = snapshot?["computers"]?.elements ?? []
+    rows.section("Paired computers", headerAction: host.button("Pair a computer", for: "this environment", enabled: editable) { [weak self] in
+      self?.presentPairing(host)
+    })
+    if snapshot == nil {
+      if host.failure("pairing.subscribe") != nil { host.unavailable("Could not load paired computers") }
+      else { rows.item("Reading paired computers…") }
+    } else if computers.isEmpty {
+      rows.item("No paired computers", "Pair your other computers to share memory and workers.")
+    }
+    let access = [("Memory only", "memory"), ("Memory and workers", "workers"), ("Full access", "full-access")]
+    for computer in computers {
+      let id = computer["environmentId"] ?? .null, name = computer["label"]?.string ?? "Computer"
+      let system = ["darwin": "macOS", "linux": "Linux", "windows": "Windows"][computer["os"]?.string ?? ""]
+      let seen = settingsRelativeDate(computer["lastSeenAt"]?.string)
+      let status = switch computer["status"]?.string {
+      case "on": "On"
+      case "removed": "It no longer knows this computer. Pair again."
+      case "other_version": "The two Fox versions do not match. Update both."
+      default: seen.map { "Off. Last seen " + $0 } ?? "Off"
+      }
+      let theirs = ["memory": "It shares memory with this computer. It takes no workers.",
+        "workers": "It lets this computer start workers there.", "full-access": "It gives this computer full access."]
+      let was = computer["pairedAs"]?.string
+      let current = computer["access"]?.string
+      rows.item(name, ([status, system] + [computer["version"]?.string.map { "Fox " + $0 }]).compactMap { $0 }.joined(separator: " · "),
+        details: [was != nil && was != name ? "You paired it as \(was ?? "")." : nil, theirs[computer["theirAccess"]?.string ?? ""]]
+          .compactMap { $0 },
+        controls: [
+          host.button("Remove", for: name, enabled: editable, destructive: true) {
+            host.confirm("Remove \(name)?", "Neither computer can use the other one afterwards. Its work here stops."
+              + (current == "full-access" ? " It had full access, so also check Sharing & access for devices it added." : ""), "Remove") {
+              host.call("pairing.remove", ["environmentId": id])
+            }
+          },
+          host.choice("What \(name) may do here", access, selected: current, enabled: editable) { value in
+            let label = access.first { $0.1 == value }?.0.lowercased() ?? value
+            host.confirm("Change access for \(name)?", "Allow \(label) on this computer.", "Change access", destructive: false) {
+              host.call("pairing.setAccess", ["environmentId": id, "access": .string(value)])
+            }
+          },
+        ])
+      host.toggle("My work may go to \(name)", on: computer["sendsWork"]?.bool == true, enabled: editable) {
+        host.call("pairing.setSendsWork", ["environmentId": id, "sendsWork": .bool($0)])
+      }
+      if current != "memory", let answers = computer["answersWork"]?.bool {
+        host.toggle("\(name) may answer for the workers it starts here", on: answers, enabled: editable) {
+          host.call("pairing.setAnswersWork", ["environmentId": id, "answersWork": .bool($0)])
+        }
+      }
+    }
+    if let form = pairingForm { form.update(snapshot?["step"] ?? .null) }
+    hostState.polls = pairingForm != nil
+    memoryRows(host, computers: computers)
+  }
+
+  private func memoryRows(_ host: HostPage, computers: [JSONValue]) {
+    guard let memory = host.answer("pairing.memory.subscribe") else { return }
+    let rows = host.rows, editable = host.can("access:write") && memory["problem"]?.string == nil
+    let projects = memory["projects"]?.elements ?? []
+    let shared = projects.filter { $0["on"]?.bool == true }.count
+    rows.section("Shared memory")
+    rows.item("Shared memory", "Keeps the notes of the projects you choose the same on your computers.",
+      status: memory["problem"]?.string != nil ? "FoxDB on this computer cannot share notes."
+        : shared == 0 ? "No project is shared." : "\(shared) of \(projects.count) projects shared.")
+    for project in projects {
+      let held = Int(project["heldBack"]?.number ?? 0)
+      host.toggle(project["title"]?.string ?? "Project", held > 0 ? "Notes that look private and stay here: \(held)" : "",
+        on: project["on"]?.bool == true, enabled: editable) {
+        host.call("pairing.memory.set", ["projectId": project["projectId"] ?? .null, "on": .bool($0)])
+      }
+    }
+    if !projects.isEmpty {
+      host.toggle("Notes that belong to no project", on: memory["allProjects"]?.bool == true, enabled: editable) {
+        host.call("pairing.memory.set", ["projectId": .null, "on": .bool($0)])
+      }
+    }
+    for computer in memory["computers"]?.elements ?? [] {
+      let id = computer["environmentId"] ?? .null
+      let name = computers.first { $0["environmentId"] == id }?["label"]?.string ?? "Paired computer"
+      let syncing = computer["syncing"]?.bool == true
+      let last = settingsRelativeDate(computer["lastSyncAt"]?.string).map { "Last sync " + $0 } ?? "Not synced yet"
+      rows.item(name, syncing ? "Syncing…" : last, controls: syncing ? [] : [
+        host.button("Sync now", for: name, enabled: editable) {
+          host.call("pairing.memory.syncNow", ["environmentId": id])
+        },
+      ], status: computer["problem"].flatMap { $0 == .null ? nil : "The last sync failed." })
+      for offer in computer["offers"]?.elements ?? [] {
+        let label = offer["label"]?.string ?? ""
+        rows.item("\(name) shares “\(label)”", "No project here has the same Git history. Choose the one it belongs to.", controls: [
+          host.choice("Connect \(label) to", projects.map { ($0["title"]?.string ?? "", $0["projectId"]?.string ?? "") },
+            selected: nil, enabled: editable) {
+            host.call("pairing.memory.connect", ["key": offer["key"] ?? .null, "projectId": .string($0)])
+          },
+        ])
+      }
+    }
+  }
+
+  private func presentPairing(_ host: HostPage) {
+    guard let window, pairingForm == nil else { return }
+    let form = PairingForm(workspace.s, language: workspace.p.language) { [weak self] method, input in
+      guard let self, let server = host.target?.host else { return }
+      do {
+        _ = try await server.projectSettingsRequest(method, input)
+        guard let rows = subviews.compactMap({ $0 as? SettingsRows }).first, page == .computers else { return }
+        loadHostPage(rows, forced: true)
+      }
+    }
+    pairingForm = form
+    form.present(on: window) { [weak self] in
+      self?.pairingForm = nil
+      host.call("pairing.cancel")
+    }
+    redrawHostPage()
+    loadHostPage(host.rows)
+  }
+
+  // MARK: Sharing & access
+
+  func sharingPage(_ host: HostPage) {
+    let rows = host.rows
+    let editable = host.can("access:write")
+    let base = host.target?.address.flatMap(URL.init)
+    let snapshot = host.answer("subscribeAuthAccess")?["payload"]
+    rows.section("Clients", subtitle: "Every device and browser that can connect, and when each environment last saw it.",
+      headerAction: SettingsActions([
+        host.button("Sign out others", for: "every client but this one",
+          enabled: editable && snapshot?["clientSessions"]?.elements.contains { $0["current"]?.bool != true } == true) {
+          host.confirm("Sign out all other clients?", "Each one must pair again. Paired computers stay.", "Sign out") {
+            let others = (snapshot?["clientSessions"]?.elements ?? []).filter {
+              $0["current"]?.bool != true && $0["pairedComputer"]?.bool != true
+            }
+            host.mutate { server in
+              for client in others {
+                _ = try await server.projectSettingsRequest("auth.revoke", ["sessionId": client["sessionId"] ?? .null])
+              }
+            }
+          }
+        },
+        host.button("Create link", for: "a new client", enabled: editable && base != nil) { [weak self] in
+          self?.createLink(host)
+        },
+      ]))
+    let clients = (snapshot?["clientSessions"]?.elements ?? []).filter { $0["pairedComputer"]?.bool != true }
+    if snapshot == nil {
+      if host.failure("subscribeAuthAccess") != nil { host.unavailable("Couldn't check who has access") }
+      else { rows.item("Checking who has access…") }
+    } else if clients.isEmpty { rows.item("No clients", "Devices appear here after pairing.") }
+    for client in SettingsClientRow.all(clients) {
+      rows.item(client.name, client.detail, controls: client.current ? [] : [
+        host.button("Revoke", for: client.name + ", " + client.detail, enabled: editable, destructive: true) {
+          host.confirm("Revoke access for \(client.name)?", "\(client.detail). It must pair again.", "Revoke") {
+            host.call("auth.revoke", ["sessionId": .string(client.id)])
+          }
+        },
+      ])
+    }
+    for link in snapshot?["pairingLinks"]?.elements ?? [] {
+      let name = link["label"]?.string ?? "Pairing link"
+      rows.item(name, settingsDate(link["expiresAt"]?.string).map {
+        "Expires " + $0.formatted(date: .omitted, time: .shortened)
+      } ?? "Not used yet")
+    }
+    let name = host.config["environment"]?["label"]?.string ?? host.target?.label ?? "This environment"
+    rows.section(name)
+    let version = host.config["environment"]?["serverVersion"]?.string
+    rows.item("Version", [version, host.target?.address].compactMap { $0 }.joined(separator: " · "))
+    if let phone = phoneServer(host) {
+      rows.item("Phone or tablet", "Scan a code to use Fox in the browser of your phone.", controls: [
+        host.button("Pair a phone or tablet", for: name, enabled: editable) { [weak self] in self?.pairPhone(phone) },
+      ])
+    }
+    if let mcp = base?.appending(path: "mcp") {
+      rows.item("MCP URL", "Give this URL to an agent running on this machine: " + mcp.absoluteString, controls: [
+        host.button("Copy", for: "MCP URL") {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(mcp.absoluteString, forType: .string)
+        },
+      ])
+    }
+    host.toggle("Preview tunnel",
+      "Lets other devices open this machine's local servers. Off: browser tabs stream from this machine.",
+      on: host.settings["enablePreviewTunnel"]?.bool ?? true, enabled: host.can() && !host.settings.isEmpty) {
+      host.patch(["enablePreviewTunnel": .bool($0)])
+    }
+    let shares = host.answer("guestShare.list")?["shares"]?.elements ?? []
+    guard !shares.isEmpty else { return }
+    rows.section("Shared chats")
+    for share in shares {
+      let title = share["title"]?.string ?? "Chat"
+      rows.item(title, share["guestName"]?.string ?? "Active link", controls: [
+        host.button("Open", for: title) { [weak self] in
+          guard let id = share["threadId"]?.string else { return }
+          self?.workspace.open(id)
+          self?.window?.close()
+        },
+        host.button("Stop sharing", for: title, enabled: host.can("orchestration:operate"), destructive: true) {
+          host.confirm("Stop sharing \(title)?", "The guest link will stop working.", "Stop sharing") {
+            host.call("orchestration.dispatchCommand", ["type": .string("thread.guest-share.close"),
+              "commandId": .string(UUID().uuidString), "threadId": share["threadId"] ?? .null, "shareId": share["shareId"] ?? .null])
+          }
+        },
+      ])
+    }
+  }
+
+  private func phoneServer(_ host: HostPage) -> (any GeneralHostAPI)? {
+    host.target?.id == projectTargets.first?.id ? generalAPI : host.target?.server as? any GeneralHostAPI
+  }
+
+  private func pairPhone(_ server: any GeneralHostAPI) {
+    guard let window, window.attachedSheet == nil else { return }
+    let dialog = GeneralPhoneDialog(settings: self, server: server)
+    generalPhoneDialog = dialog
+    dialog.present(on: window)
+  }
+
+  private func createLink(_ host: HostPage) {
+    guard let server = host.target?.host, let address = host.target?.address else { return }
+    let generation = hostGeneration
+    Task { [weak self] in
+      let token = try? await server.projectSettingsRequest("auth.pairingToken", [:]).string
+      guard let self, hostGeneration == generation, let window else { return }
+      guard let token, let url = try? storeLink(address, code: token) else {
+        notice.stringValue = NativeStrings.text("Couldn’t create a pairing link. Check your access.")
+        needsLayout = true
+        return
+      }
+      let form = SettingsForm(workspace.s, title: "Pairing link", verb: "Copy", language: workspace.p.language)
+      form.note("Open this link on the device you want to pair. It works once.")
+      form.field("Link", value: url.absoluteString).isEditable = false
+      form.present(on: window) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        return nil
+      }
+      if let rows = subviews.compactMap({ $0 as? SettingsRows }).first { loadHostPage(rows) }
+    }
+  }
+
+  // MARK: Archived chats
+
+  func archivedPage(_ host: HostPage) {
+    let rows = host.rows
+    let method = "orchestration.getArchivedShellSnapshot"
+    let input: [String: JSONValue] = ["compactShell": .bool(false), "compactIds": .bool(false)]
+    let answer = host.answer(method, input)
+    let chats = answer?["threads"]?.elements ?? []
+    rows.section("Archived chats")
+    if answer == nil {
+      if host.failure(method, input) != nil { host.unavailable("Could not load archived chats") }
+      else { rows.item("Loading archived chats") }
+      return
+    }
+    if chats.isEmpty {
+      rows.item("No archived chats", "Chats you archive stay here and can be restored at any time.")
+      rows.item("Archive a chat", "From its menu in the sidebar.")
+      rows.item("Settled chats", "Cleared from Settled.")
+      return
+    }
+    let query = hostState.archiveQuery.split(whereSeparator: \.isWhitespace)
+    if chats.count > 8 || !query.isEmpty {
+      rows.item("Search archived chats", controls: [
+        host.field("Search archived chats", value: hostState.archiveQuery, placeholder: "Title or project") { [weak self] text in
+          self?.hostState.archiveQuery = text
+          self?.hostState.archivedLimit = 100
+          self?.redrawHostPage()
+        },
+      ])
+    }
+    let projects = Dictionary((host.target?.shell.projects ?? []).map { ($0.id, $0.name) }) { first, _ in first }
+    let found = chats.filter { chat in
+      let text = (chat["title"]?.string ?? "") + " " + (projects[chat["projectId"]?.string ?? ""] ?? "")
+      return query.allSatisfy { text.localizedStandardContains(String($0)) }
+    }
+    if found.isEmpty { rows.item("No matching archived chats", "Try another title, project, or environment.") }
+    let editable = host.can("orchestration:operate")
+    let server = host.target?.server
+    for chat in found.prefix(hostState.archivedLimit) {
+      guard let id = chat["id"]?.string else { continue }
+      let title = chat["title"]?.string ?? "Untitled chat"
+      func send(_ action: FoxCommand) {
+        guard let server else { return }
+        hostMutation(rows) { try await server.send(action) }
+      }
+      let when = settingsRelativeDate(chat["archivedAt"]?.string).map { "Archived " + $0 }
+      rows.item(title, [projects[chat["projectId"]?.string ?? ""], when].compactMap { $0 }.joined(separator: " · "), controls: [
+        host.button("Delete", for: title, enabled: editable, destructive: true) { [weak self] in
+          if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
+          else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
+        },
+        host.button("Unarchive", for: title, enabled: editable) { send(.unarchive(id)) },
+      ])
+    }
+    if hostState.archivedLimit < found.count {
+      rows.item("Showing \(hostState.archivedLimit) of \(found.count)", controls: [
+        host.button("Show more", for: "archived chats") { [weak self] in
+          self?.hostState.archivedLimit += 100
+          self?.redrawHostPage()
+        },
+      ])
+    }
+  }
+
+  // MARK: About
+
+  func aboutPage(_ host: HostPage) {
+    let rows = host.rows
+    let info = Bundle.main.infoDictionary ?? [:]
+    let version = info["FoxReleaseVersion"] as? String ?? info["CFBundleShortVersionString"] as? String
+    let build = (info["CFBundleVersion"] as? String).map { "Build " + $0 }
+    let label = [version, build].compactMap { $0 }.joined(separator: ", ")
+    rows.section("App")
+    rows.item("Version", label.isEmpty ? "Development build" : label)
+    #if FOX_STORE
+      rows.item("Updates", "Delivered through the Mac App Store.")
+    #else
+      if let updater = workspace.updater {
+        let action: ActionButton
+        switch updater.state {
+        case .available: action = host.button("Download", for: "update") { updater.download() }
+        case .ready: action = host.button("Update now", for: "Fox") { updater.apply(force: true) }
+        default:
+          action = host.button("Check now", for: "updates",
+            enabled: ![.checking, .downloading, .installing].contains(updater.state)) { updater.check() }
+        }
+        rows.item("Software update", updater.state.text, controls: [action])
+        host.toggle("Automatic downloads", on: updater.automatic) { updater.automatic = $0 }
+        rows.item("Update channel", controls: [
+          host.choice("Update channel", [("Stable", "Stable"), ("Beta", "Beta")], selected: updater.channel.title) {
+            updater.channel = $0 == "Beta" ? .beta : .latest
+          },
+        ])
+      } else {
+        rows.item("Software update", "Automatic updates are not available in this build.")
+      }
+      rows.item("What’s new", controls: [
+        host.button("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) },
+      ])
+      if let app = workspace.owner?.root, app.localSetup != nil {
+        rows.item("Welcome page", "Choose a look, set up agents and import projects.", controls: [
+          host.button("Open", for: "welcome page") { [weak app] in app?.showFirstRun() },
+        ])
+      }
+    #endif
+    if let phone = phoneServer(host) {
+      rows.item("Mobile app", "Connect to your server from your phone or tablet.", controls: [
+        host.button("Pair a phone or tablet", for: "Fox", enabled: host.can("access:write")) { [weak self] in self?.pairPhone(phone) },
+      ])
+    }
+    rows.section("Legal")
+    rows.item("Usage data guide", "Fox sends no usage data unless you set that up.", controls: [
+      host.button("View guide", for: "usage data") {
+        if let url = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md") {
+          NSWorkspace.shared.open(url)
+        }
+      },
+    ])
+    rows.item("Open source licenses", "Notices for dependencies, assets, and optional tools used by Fox.", controls: [
+      host.button("View licenses", for: "open source software") { [weak self] in self?.select(.licenses) },
+    ])
+  }
+
+  func licensesPage(_ host: HostPage) {
+    var found = false
+    for (title, file) in [("Fox", "Fox-LICENSE"), ("Ghostty", "Ghostty-LICENSE")] {
+      guard let url = Bundle.main.url(forResource: file, withExtension: nil),
+        let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+      found = true
+      host.rows.section(title)
+      host.rows.item(text, multilineTitle: true)
+    }
+    if !found { host.rows.item("License files aren’t available in this build.") }
+  }
+
+  // MARK: Browser & devices
+
+  func browserPage(_ host: HostPage) {
+    let rows = host.rows, scope = host.scope
+    rows.section("Agent access")
+    scope.toggle("enableAgentBrowserAccess", "Agent browser access",
+      "Allow agents to use the shared browser. Projects can override it.", default: true)
+    #if !FOX_STORE
+      rows.section("Browsing")
+      let engines = BrowserSearchEngine.allCases
+      let engine = workspace.p.browserSearchEngine ?? .duckduckgo
+      rows.item("Search engine", "What the address bar searches when you type something that isn't a URL.", controls: [
+        host.choice("Search engine", engines.map { ($0.title, $0.rawValue) }, selected: engine.rawValue) { [weak self] value in
+          self?.change { $0.browserSearchEngine = BrowserSearchEngine(rawValue: value) }
+        },
+      ])
+      if engine == .custom {
+        let field = host.field("Custom search URL", value: workspace.p.browserCustomSearchUrl ?? "",
+          placeholder: "https://example.com/?q=%s", width: 280) { [weak self] text in
+          self?.change { $0.browserCustomSearchUrl = text }
+        }
+        field.accepts = {
+          $0.contains("%s") && webAddress($0.replacingOccurrences(of: "%s", with: "search")) != nil
+        }
+        rows.item("Custom search URL", "Use %s where the search terms should go.", controls: [field])
+      }
+      host.fold("Advanced", targets: ["Default browser zoom", "Default browser appearance"]) {
+        let zooms: [Double] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
+        rows.item("Default browser zoom", "Zoom for newly opened browser tabs.", controls: [
+          host.choice("Default browser zoom", zooms.map { ("\(Int(($0 * 100).rounded()))%", String($0)) },
+            selected: String(workspace.p.browserDefaultZoomFactor ?? 1), width: 112) { [weak self] value in
+            self?.change { $0.browserDefaultZoomFactor = Double(value) }
+          },
+        ])
+        rows.item("Default browser appearance", "Appearance for newly opened browser tabs.", controls: [
+          host.choice("Default browser appearance", [("System", "system"), ("Light", "light"), ("Dark", "dark")],
+            selected: workspace.p.browserDefaultAppearance ?? "system", width: 112) { [weak self] value in
+            self?.change { $0.browserDefaultAppearance = value }
+          },
+        ])
+      }
+    #endif
+    rows.section("Devices")
+    scope.toggle("enableDeviceSupport", "Use devices", "Open simulators and emulators from the environment's computer.")
+    scope.toggle("enableAgentDeviceAccess", "Agents can use devices", "New agent sessions can open and drive these devices.")
+  }
+
+  // MARK: Scheduled tasks
+
+  func schedulesPage(_ host: HostPage) {
+    let rows = host.rows
+    let answer = host.answer("scheduledTasks.subscribe")
+    let tasks = answer?["tasks"]?.elements ?? []
+    let projects = host.target?.shell.projects ?? []
+    let editable = host.can("orchestration:operate")
+    rows.section("Scheduled tasks", headerAction: host.button("New task", for: "schedule", enabled: editable && !projects.isEmpty) { [weak self] in
+      self?.editSchedule(host, task: nil, draft: nil)
+    })
+    if answer == nil {
+      if host.failure("scheduledTasks.subscribe") != nil { host.unavailable("Could not load scheduled tasks") }
+      else { rows.item("Loading scheduled tasks…") }
+      return
+    }
+    for task in tasks {
+      let title = task["title"]?.string ?? "Task", id = task["id"] ?? .null
+      let on = task["enabled"]?.bool == true
+      let last = settingsRelativeDate(task["lastRunAt"]?.string)
+      let state = ["running": "Running", "succeeded": "Succeeded", "failed": "Failed"][task["lastRunStatus"]?.string ?? ""]
+      let next = settingsDate(task["nextRunAt"]?.string)?.formatted(date: .abbreviated, time: .shortened)
+      let webhook = task["schedule"]?["type"]?.string == "webhook"
+      let project = projects.first { $0.id == task["projectId"]?.string }?.name
+      var controls: [NSView] = [
+        host.button("Delete", for: title, enabled: editable, destructive: true) {
+          host.confirm("Delete \"\(title)\"?", "This cannot be undone.", "Delete") {
+            host.call("scheduledTasks.delete", ["id": id])
+          }
+        },
+        host.button("Run now", for: title, enabled: editable) { host.call("scheduledTasks.runNow", ["id": id]) },
+      ]
+      if !webhook {
+        controls.append(host.button("Edit", for: title, enabled: editable) { [weak self] in
+          self?.editSchedule(host, task: task, draft: nil)
+        })
+      }
+      controls.append(SettingsSwitch("Enable \(title)", on: on, enabled: editable) {
+        host.call("scheduledTasks.setEnabled", ["id": id, "enabled": .bool($0)])
+      })
+      rows.item(title, [ScheduleText.timing(task["schedule"] ?? .null), project].compactMap { $0 }.joined(separator: " · "),
+        details: [!on ? "Paused" : webhook ? "Listening" : next.map { "Next run " + $0 } ?? "Not scheduled",
+          state.map { $0 + (last.map { " " + $0 } ?? "") } ?? "Never run",
+          task["blockedByPolicy"]?.string ?? task["lastRunError"]?.string].compactMap { $0 },
+        controls: controls)
+    }
+    guard tasks.isEmpty else { return }
+    rows.item("No scheduled tasks yet",
+      "A task runs a prompt on a schedule, and shows up in the sidebar as a chat when it runs.")
+    rows.section("Start from an example")
+    for example in ScheduleText.examples {
+      rows.item(example.title, example.prompt, details: [ScheduleText.timing(example.schedule)], controls: [
+        host.button("Use template", for: example.title, enabled: editable && !projects.isEmpty) { [weak self] in
+          self?.editSchedule(host, task: nil, draft: example)
+        },
+      ])
+    }
+    rows.section("How a run works")
+    rows.item("On schedule", "The task starts at its time as long as the environment is running.")
+    rows.item("In its workspace", "A project checkout or a fresh worktree, with the model you chose.")
+    rows.item("As a chat", "It lands in the sidebar as a chat, like any other run.")
+  }
+
+  private func editSchedule(_ host: HostPage, task: JSONValue?, draft: ScheduleText.Example?) {
+    guard let window, let target = host.target else { return }
+    let projects = target.shell.projects
+    let models = ProjectSettingsValues.models(
+      providers: hostState.configs[target.id]?.providers ?? [], settings: host.settings)
+    guard !projects.isEmpty, !models.isEmpty else {
+      host.confirm("No agent is ready", "Set up an agent under Providers, then add a task.", "Open Providers", destructive: false) {
+        [weak self] in self?.select(.agents)
+      }
+      return
+    }
+    let schedule = task?["schedule"] ?? draft?.schedule ?? .object(["type": .string("fixed_time"), "timeOfDay": .string("09:00")])
+    let kinds = [("At a time", "fixed_time"), ("Every interval", "interval"), ("Once", "once")]
+    let form = SettingsForm(workspace.s, title: task == nil ? "New task" : "Edit task",
+      verb: task == nil ? "Create task" : "Save task", language: workspace.p.language)
+    let name = form.field("Name", value: task?["title"]?.string ?? draft?.title ?? "")
+    let prompt = form.multiline("Prompt", value: task?["prompt"]?.string ?? draft?.prompt ?? "")
+    func picker(_ title: String, _ options: [String], _ index: Int?) -> Choice {
+      let titles = distinctDisplayNames(options)
+      let choice = Choice(title, titles, titles[index ?? 0]) { _ in }
+      form.add(title, choice, height: 28)
+      return choice
+    }
+    let project = picker("Project", projects.map(\.name), projects.firstIndex { $0.id == task?["projectId"]?.string })
+    let selection = task?["modelSelection"] ?? host.settings["defaultModelSelection"]
+    let model = picker("Model", models.map { $0.provider.title + " · " + $0.model.name }, models.firstIndex {
+      $0.provider.instanceId == selection?["instanceId"]?.string && $0.model.slug == selection?["model"]?.string
+    })
+    let strategy = task?["workspaceStrategy"]
+    let keeps = strategy != nil && !["root", "worktree"].contains(strategy?["type"]?.string)
+    let place = picker("Workspace", ["Use the project checkout", "Create a new worktree"] + (keeps ? ["Keep its checkout"] : []),
+      keeps ? 2 : strategy?["type"]?.string == "worktree" ? 1 : 0)
+    let kind = picker("Schedule", kinds.map(\.0), kinds.firstIndex { $0.1 == schedule["type"]?.string })
+    let days = picker("Days to run", ["Every day", "Weekdays", "Weekends"] + ScheduleText.days, ScheduleText.dayIndex(schedule))
+    let when = form.field("Time, minutes between runs, or date and time", value: ScheduleText.input(schedule))
+    form.note("Use 09:30 for a time, 60 for each hour, or 2027-01-31 09:30 to run once.")
+    form.present(on: window) {
+      let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      let text = prompt.string.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !title.isEmpty, !text.isEmpty else { return "Add a title, prompt, project, and model." }
+      guard let timing = ScheduleText.schedule(kinds[kind.indexOfSelectedItem].1, when.stringValue, day: days.indexOfSelectedItem) else {
+        return ["Enter a time such as 09:30.", "Enter an interval of at least one minute.", "Enter a date and time to come, such as 2027-01-31 09:30."][kind.indexOfSelectedItem]
+      }
+      let chosen = models[model.indexOfSelectedItem]
+      var input: [String: JSONValue] = [
+        "commandId": .string(UUID().uuidString), "title": .string(title), "prompt": .string(text),
+        "enabled": task?["enabled"] ?? .bool(true), "schedule": timing,
+        "projectId": .string(projects[project.indexOfSelectedItem].id),
+        "workspaceStrategy": place.indexOfSelectedItem == 2 ? strategy ?? .null
+          : place.indexOfSelectedItem == 1 && strategy?["type"]?.string == "worktree" ? strategy ?? .null
+          : .object(["type": .string("root")]),
+        "runtimeMode": task?["runtimeMode"] ?? host.settings["defaultRuntimeMode"].flatMap { $0 == .null ? nil : $0 } ?? .string("full-access"),
+        "interactionMode": task?["interactionMode"] ?? .string("default"),
+      ]
+      let same = selection?["instanceId"]?.string == chosen.provider.instanceId && selection?["model"]?.string == chosen.model.slug
+      input["modelSelection"] = same ? selection : .object([
+        "instanceId": .string(chosen.provider.instanceId), "model": .string(chosen.model.slug)])
+      if let id = task?["id"] {
+        input["id"] = id
+        input["requireExisting"] = .bool(true)
+      }
+      let folder = projects[project.indexOfSelectedItem].path
+      let branches = place.indexOfSelectedItem == 1 && strategy?["type"]?.string != "worktree"
+      let task = input
+      host.mutate { server in
+        var task = task
+        if branches {
+          let refs = try await server.projectSettingsRequest("vcs.listRefs", ["cwd": .string(folder)])["refs"]?.elements ?? []
+          task["workspaceStrategy"] = .object(["type": .string("worktree"), "baseRef": .string(ScheduleText.base(refs))])
+        }
+        _ = try await server.projectSettingsRequest("scheduledTasks.upsert", task)
+      }
+      return nil
+    }
+  }
+
+  // MARK: Worktrees
+
+  func worktreesPage(_ host: HostPage) {
+    let rows = host.rows, scope = host.scope
+    let everywhere = scope.group == nil
+    rows.section("Creation")
+    if everywhere {
+      host.text(setting: "worktreesDirectory", "Worktree location",
+        "Folder where new worktrees are created. Existing worktrees stay where they are.", placeholder: "Default")
+    }
+    scope.toggle("newWorktreesStartFromOrigin", "Start from remote",
+      "Uses the latest commit of the base branch’s tracked remote branch, or your local branch if that is missing.", default: true)
+    rows.section("Branches")
+    let mode = scope.values("branchNamingMode", default: .string("static"))
+    scope.choice("branchNamingMode", "Worktree branch naming",
+      "Choose how new worktree branches are named from your first message.",
+      choices: [("Static prefix", .string("static")), ("Semantic", .string("semantic")), ("Custom", .string("custom"))],
+      default: .string("static"))
+    if mode.contains(.string("static")) {
+      host.text(setting: "branchNamePrefix", "Branch prefix",
+        "For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.", placeholder: "No prefix", default: "t3")
+    }
+    if mode.contains(.string("custom")) {
+      sourceInstructions(scope, key: "branchNameInstructions", title: "Branch naming instructions",
+        description: "How the model names a branch from your first message.",
+        example: "Start with the ticket number, then two or three words.")
+    }
+    rows.section("Cleanup")
+    let cleanup = CleanupRules(host)
+    if !everywhere {
+      let modes = scope.values("worktreeCleanup", default: .null)
+      let current = modes.first?["mode"]?.string ?? "inherit"
+      let mixed = modes.contains { $0 != modes.first }
+      rows.item("Automatic worktree cleanup",
+        current == "off" ? "Keep this project's worktrees until you delete them manually."
+          : current == "custom" ? "Use these rules for this project." : "Use each machine's worktree cleanup settings.",
+        controls: [host.choice("Automatic worktree cleanup", [("Inherit", "inherit"), ("Off", "off"), ("Custom", "custom")],
+          selected: mixed ? nil : current, enabled: scope.reason("worktreeCleanup") == nil) { value in
+          scope.save("worktreeCleanup", value == "inherit" ? nil : value == "off" ? .object(["mode": .string("off")])
+            : .object(["mode": .string("custom"), "rules": .object([:])]))
+        }], status: mixed ? "Mixed" : scope.reason("worktreeCleanup"))
+      guard current == "custom", !mixed else { return }
+    }
+    cleanup.toggle("worktreeOnDelete", "Delete worktrees with deleted chats",
+      "Remove unused worktrees when active or archived chats are deleted. Worktrees with local changes are kept.")
+    cleanup.toggle("worktreeOnMerge", "Delete merged worktrees",
+      "Remove worktrees whose pull request is merged and whose commits are included in the default branch.")
+    cleanup.days("worktreeAfterDays", "Delete inactive worktrees",
+      "Remove worktrees after their chats have been inactive for this many days. Branches and chat history are kept.")
+    host.fold("Advanced", targets: ["Delete settled worktrees", "Delete unchanged worktrees", "Keep worktrees with local changes"]) {
+      cleanup.days("worktreeSettledAfterDays", "Delete settled worktrees",
+        "Remove worktrees this many days after their chat settles. Set 0 days to remove them at the next cleanup.", minimum: 0)
+      cleanup.toggle("worktreeUnchanged", "Delete unchanged worktrees",
+        "Remove worktrees with no commits beyond the default branch.")
+      let keep = cleanup.value("worktreeKeepWhen")?.string ?? "uncommitted-changes"
+      rows.item("Keep worktrees with local changes",
+        keep == "any-local-files" ? "Includes ignored files, except node_modules. Kept worktrees lose only node_modules."
+          : keep == "tracked-changes" ? "Deletes untracked and ignored files, including .env."
+          : "Keeps edits and untracked files. Deletes ignored files, including .env.",
+        controls: [host.choice("Keep worktrees with local changes",
+          [("Any local files", "any-local-files"), ("Uncommitted changes", "uncommitted-changes"),
+            ("Edited tracked files", "tracked-changes")], selected: cleanup.mixed("worktreeKeepWhen") ? nil : keep,
+          width: 208, enabled: cleanup.enabled) { cleanup.save("worktreeKeepWhen", .string($0)) }])
+    }
+  }
+
+  // MARK: Secrets
+
+  func secretsPage(_ host: HostPage) {
+    let rows = host.rows, editable = host.can("providers:manage")
+    let providers = host.settings["secretProviders"]?.fields ?? [:]
+    rows.section("Secret providers", headerAction: host.button("Add provider", for: "secrets", enabled: editable) { [weak self] in
+      self?.editSecretProvider(host, id: nil, entry: nil)
+    })
+    if providers.isEmpty {
+      rows.item(host.waiting ? "Reading secret providers…" : "No secret providers configured.",
+        host.waiting ? "" : "Add a 1Password account, then pick it as the source of a provider variable.")
+    }
+    for (id, entry) in providers.sorted(by: { ($0.value["label"]?.string ?? "") < ($1.value["label"]?.string ?? "") }) {
+      let name = entry["label"]?.string ?? id, known = entry["kind"]?.string == "one_password"
+      var controls: [NSView] = [host.button("Remove", for: name, enabled: editable, destructive: true) {
+        host.confirm("Remove \(name)?", "Provider variables that read from this account will be unset.", "Remove provider") {
+          host.patch(["secretProviders": .object([id: .null])])
+        }
+      }]
+      if known {
+        controls.append(host.button("Edit", for: name, enabled: editable) { [weak self] in
+          self?.editSecretProvider(host, id: id, entry: entry)
+        })
+      }
+      rows.item(name, known ? "1Password" : "Unsupported provider (\(entry["kind"]?.string ?? ""))", controls: controls)
+    }
+  }
+
+  private func editSecretProvider(_ host: HostPage, id: String?, entry: JSONValue?) {
+    guard let window else { return }
+    let form = SettingsForm(workspace.s, title: entry == nil ? "Add secret provider" : "Edit secret provider",
+      language: workspace.p.language)
+    let label = form.field("Name", value: entry?["label"]?.string ?? "")
+    let account = form.field("1Password account", value: entry?["config"]?["account"]?.string ?? "")
+    form.note("Enter the account shorthand or sign-in address recognized by the 1Password CLI on this environment.")
+    form.present(on: window) {
+      let name = label.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      let address = account.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard (1...64).contains(name.count), !address.isEmpty, !address.hasPrefix("-") else {
+        return "Enter an account and a name of up to 64 characters."
+      }
+      host.patch(["secretProviders": .object([id ?? UUID().uuidString.lowercased(): .object([
+        "kind": .string("one_password"), "label": .string(name), "config": .object(["account": .string(address)])])])])
+      return nil
+    }
+  }
+
+  // MARK: Maintenance
+
+  func maintenancePage(_ host: HostPage) {
+    let rows = host.rows, scope = host.scope
+    let everywhere = scope.group == nil
+    rows.section("Updates")
+    if everywhere {
+      scope.toggle("enableProviderUpdateChecks", "Provider update checks",
+        "Check installed provider CLIs for newer versions and fetch model catalog updates.", default: true)
+    }
+    scope.toggle("continueThreadsAfterServerUpdate", "Continue chats after restarts",
+      "Automatically resume interrupted chats after an update, crash, or machine restart.", default: true)
+    guard everywhere else { return }
+    scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
+      "Normal shells go on through an update or a crash of Fox. Affects only terminals you open afterwards.")
+    rows.section("Background activity")
+    let profiles = scope.values("backgroundActivity", field: "profile", default: .string("balanced"))
+    let mixed = profiles.contains { $0 != profiles.first }
+    let current = profiles.first?.string
+    let reason = scope.reason("backgroundActivity")
+    rows.item("Background activity", "Pauses probes for idle clients, locked hosts, or low power mode.", controls: [
+      host.choice("Background activity", [("Balanced", "balanced"), ("Performance", "performance"), ("Battery saver", "battery-saver")]
+        + (current == "custom" ? [("Advanced", "custom")] : []), selected: mixed ? nil : current, enabled: reason == nil) {
+        guard $0 != "custom" else { return }
+        scope.save("backgroundActivity", .object(["schemaVersion": .number(1), "profile": .string($0), "overrides": .object([:])]))
+      },
+    ], status: mixed ? "Mixed" : reason)
+    scope.toggle("keepAwakeWhileAgentsWork", "Keep awake while agents work",
+      "Closing a laptop lid still puts the computer to sleep.", default: true)
+    rows.section("Artifacts and logs")
+    let cleanup = CleanupRules(host)
+    cleanup.days("browserArtifactsAfterDays", "Delete old browser artifacts",
+      "Delete saved browser captures after this many days. Older capture links will no longer open.")
+    cleanup.days("logsAfterDays", "Delete old rotated logs",
+      "Delete inactive rotated log files after this many days. Current logs are kept.")
+    rows.section("Cleanup")
+    let rules = host.settings["storageCleanup"]?.fields ?? [:]
+    let active = rules.contains { $0.value == .bool(true) || $0.value.number != nil }
+    rows.item("Delete now", active ? "Apply the cleanup rules on \(host.target?.label ?? "this environment") now."
+      : "Turn on a cleanup rule to use this.", controls: [
+      host.button("Delete now", for: "old files", enabled: active && host.can(), destructive: true) {
+        host.confirm("Delete old files now?", "Fox applies the cleanup rules of this environment, including worktrees.", "Delete now") {
+          host.call("server.runStorageCleanup")
+        }
+      },
+    ])
+    let report = host.answer("server.getStorageCleanupReport")
+    let counts = report?["counts"]
+    func count(_ key: String) -> Int { Int(counts?[key]?.number ?? 0) }
+    let failed = count("failed")
+    rows.item("Last run", counts == nil ? (host.waiting ? "" : "Cleanup hasn't run yet.")
+      : "\(count("removed")) removed, \(count("kept")) kept" + (failed > 0 ? ", \(failed) failed" : ""),
+      details: [settingsRelativeDate(report?["finishedAt"]?.string)].compactMap { $0 })
+    rows.section("Diagnostics")
+    scope.choice("agentFeedback", "Agent feedback",
+      "You review reports you ask for before saving them. Reports are saved on the host.",
+      choices: [("Off", .string("off")), ("When I ask", .string("on-request")), ("Automatic", .string("auto"))],
+      field: "mode", default: .string("on-request"))
+    rows.item("Diagnostics", "Inspect processes, resource use, and logs on this environment.", controls: [
+      host.button("View diagnostics", for: "this environment") { [weak self] in self?.select(.diagnostics) },
+    ])
+  }
+
+  func diagnosticsPage(_ host: HostPage) {
+    let rows = host.rows
+    let input: [String: JSONValue] = ["windowMs": .number(300_000), "bucketMs": .number(30_000)]
+    let method = "server.getResourceTelemetryHistory"
+    let answer = host.answer(method, input)
+    rows.section("Resource monitor", headerAction: host.button("Refresh", for: "resource use") { [weak self] in self?.loadHostPage(rows, forced: true) })
+    if answer == nil {
+      if host.failure(method, input) != nil { host.unavailable("Could not read resource use") }
+      else { rows.item("Reading resource use…") }
+      return
+    }
+    let processes = answer?["topProcesses"]?.elements ?? []
+    func memory(_ bytes: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory) }
+    func percent(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) + "%" }
+    rows.item("Current use", processes.isEmpty ? "No samples yet. Processes appear once the server collects resource data."
+      : "\(percent(processes.reduce(0) { $0 + ($1["avgCpuPercent"]?.number ?? 0) })) CPU, \(memory(processes.reduce(0) { $0 + ($1["currentRssBytes"]?.number ?? 0) })) memory",
+      details: ["\(Int(answer?["retainedSampleCount"]?.number ?? 0)) samples in the last 5 minutes"])
+    guard !processes.isEmpty else { return }
+    rows.section("Processes")
+    for process in processes.prefix(12) {
+      rows.item(process["name"]?.string ?? "Process",
+        "\(percent(process["avgCpuPercent"]?.number ?? 0)) CPU on average, \(memory(process["currentRssBytes"]?.number ?? 0)) memory")
+    }
+  }
+
+  // MARK: Labs
+
+  func labsPage(_ host: HostPage) {
+    let rows = host.rows, scope = host.scope
+    rows.section("", gapAfter: 24)
+    rows.item("These are experimental features.", "Things here can break, change and disappear at any point.")
+    rows.section("Beta")
+    if scope.group == nil {
+      host.toggle("Agents by state", "List chats by what their agent is doing: Needs you, Done, Working, then Idle.",
+        on: workspace.p.sidebarAgentsByState == true) { [weak self] on in self?.change { $0.sidebarAgentsByState = on } }
+      host.toggle("Group chats by project", "Group sidebar chats into project folders. Pinned chats stay on top.",
+        on: workspace.p.boringSidebarEnabled == true) { [weak self] on in self?.change { $0.boringSidebarEnabled = on } }
+      scope.toggle("threadGroupsEnabled", "Chat groups",
+        "In the sidebar, choose Add to group… or Move to group… Forks and agent-started chats join automatically.")
+      scope.toggle("guestSharingEnabled", "Guest links",
+        "Share a chat with a guest who watches it live and sends messages you approve. Needs Fox Connect.")
+      scope.toggle("workflowsEnabled", "Workflows",
+        "Run multi-step workflows from files in the workflows folder. While off, nothing in that folder runs.")
+      if scope.values("workflowsEnabled", default: .bool(false)).contains(.bool(true)) {
+        host.number(setting: "workflowSkippedRunsKept", "Skipped runs kept",
+          "How many skipped workflow runs stay in the history.", range: 0...10_000, default: 500)
+      }
+    }
+    scope.toggle("backgroundCompactionEnabled", "Background compaction",
+      "Prepare context while the agent works with Codex, Claude, Pi, OpenCode 1.x.")
+    if scope.group == nil {
+      scope.toggle("fastWorktreeCheckout", "Fast worktree checkout",
+        "On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.")
+      scope.toggle("deleteOldToolCalls", "Delete old tool calls",
+        "Permanently delete old tool calls and reasoning. Messages and answers stay.")
+    }
+  }
+
+  // MARK: Voice
+
+  func voicePage(_ host: HostPage) {
+    let rows = host.rows, scope = host.scope, editable = host.can()
+    let answer = host.answer("voice.models")
+    let models = answer?["models"]?.elements ?? []
+    rows.section("Transcription")
+    rows.item("Dictation in this app", "Apple Speech on this Mac turns your voice into text.")
+    if answer == nil {
+      if host.failure("voice.models") != nil { host.unavailable("Could not load transcription models") }
+      else { rows.item("Reading transcription models…") }
+    }
+    func show(_ model: JSONValue, title: String? = nil) {
+      let name = model["name"]?.string ?? "", id = model["id"] ?? .null
+      let state = model["state"]?.string ?? "", active = model["active"]?.bool == true
+      let size = model["size"]?.number ?? 0, done = model["downloaded"]?.number ?? 0
+      func act(_ action: String) { host.call("voice.models", ["action": .string(action), "id": id]) }
+      var controls: [NSView] = []
+      switch state {
+      case "installed":
+        controls.append(host.button("Delete", for: name, enabled: editable, destructive: true) {
+          host.confirm("Delete \(name)?", "You can download it again.", "Delete") { act("remove") }
+        })
+        if !active { controls.append(host.button("Use model", for: name, enabled: editable) { act("select") }) }
+      case "downloading", "verifying": controls.append(host.button("Cancel", for: name + " download", enabled: editable) { act("cancel") })
+      default: controls.append(host.button("Download", for: name, enabled: editable) { act("download") })
+      }
+      let label = switch state {
+      case "installed": "Ready"
+      case "verifying": "Verifying download…"
+      case "downloading": "\(size > 0 ? min(100, Int(done / size * 100)) : 0)% downloaded"
+      default: "Not downloaded"
+      }
+      let bytes = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
+      rows.item(title ?? name, ([title == nil ? nil : name, bytes, label] + [model["supportsTranslation"]?.bool == true ? "Translate" : nil])
+        .compactMap { $0 }.joined(separator: " · "), controls: controls)
+    }
+    if let active = models.first(where: { $0["active"]?.bool == true }) {
+      show(active, title: "Model for browsers and phones")
+    }
+    hostState.polls = models.contains { ["downloading", "verifying"].contains($0["state"]?.string) }
+    rows.item("Microphone", workspace.live ? AVCaptureDevice.default(for: .audio)?.localizedName ?? "No input device available" : "System default",
+      controls: [host.button("Sound settings", for: "microphone") {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Sound-Settings.extension") { NSWorkspace.shared.open(url) }
+      }])
+    host.fold("Advanced", targets: ["Cleanup model", "Shared dictionary", "Unload model", "Hardware"]) {
+      sourceModel(scope, key: "speechPostProcessingModelSelection", title: "Cleanup model",
+        description: "Model for transcript cleanup, such as a cheaper or faster one.", agentsOnly: false)
+      let words = host.settings["speechProjectCustomWords"]?.elements ?? []
+      let field = host.field("Add words to the shared dictionary", value: "", placeholder: "Add words, separated by commas",
+        width: 240, enabled: editable) { text in
+        var known = Set(words.flatMap { [$0["term"]?.string ?? ""] + ($0["aliases"]?.elements.compactMap(\.string) ?? []) }.map { $0.lowercased() })
+        let added = text.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+          .filter { (1...50).contains($0.count) && known.insert($0.lowercased()).inserted }
+          .map { JSONValue.object(["term": .string($0), "aliases": .array([])]) }
+        host.patch(["speechProjectCustomWords": .array(Array((words + added).prefix(100)))])
+      }
+      rows.item("Shared dictionary", "Used by everyone who dictates on this environment.", controls: [field])
+      for word in words {
+        let term = word["term"]?.string ?? ""
+        let aliases = word["aliases"]?.elements.compactMap(\.string) ?? []
+        rows.item(term, aliases.isEmpty ? "" : "Also heard as " + aliases.joined(separator: ", "), controls: [
+          host.button("Remove", for: term, enabled: editable) {
+            host.patch(["speechProjectCustomWords": .array(words.filter { $0["term"]?.string != term })])
+          },
+        ])
+      }
+      scope.choice("speechModelUnloadTimeout", "Unload model",
+        "Release the model’s memory on the environment after it sits idle.",
+        choices: [("Never", .string("never")), ("Immediately", .string("immediately")), ("After 2 minutes", .string("min_2")),
+          ("After 5 minutes", .string("min_5")), ("After 10 minutes", .string("min_10")), ("After 15 minutes", .string("min_15")),
+          ("After 1 hour", .string("hour_1"))], default: .string("min_15"))
+      let hardware = scope.values("speechAcceleration", default: .string("auto")).first?.string
+      scope.choice("speechAcceleration", "Hardware", "Auto uses the environment’s GPU when it has one.",
+        choices: [("Auto", .string("auto")), ("CPU", .string("cpu"))]
+          + (hardware?.hasPrefix("gpu:") == true ? [("Selected GPU", .string(hardware ?? ""))] : []), default: .string("auto"))
+      for model in models where model["active"]?.bool != true { show(model) }
+    }
+  }
+
+  // MARK: Computer control
+
+  func computerControlPage(_ host: HostPage) {
+    let rows = host.rows
+    let editable = host.can()
+    let status = host.answer("computerControl.status")
+    let on = host.settings["enableComputerControl"]?.bool == true
+    let superAgent = host.config["superAgent"]?["on"]?.bool == true
+    func turnOn() { host.call("computerControl.turnOn") }
+    rows.section("")
+    host.toggle("Computer control",
+      "Agents with Full access can use the screen and apps. Use Stop on that computer to end access.",
+      on: on, enabled: editable && !host.settings.isEmpty,
+      status: on && status?["availability"]?.string == "no-desktop-app"
+        ? "Computer control needs the desktop app running on the computer that agents control." : nil) {
+      if $0 { turnOn() } else { host.patch(["enableComputerControl": .bool(false)]) }
+    }
+    if on || superAgent {
+      if status == nil, host.failure("computerControl.status") != nil { host.unavailable("Could not check permissions") }
+      if let status, status["approved"]?.bool != true, status["availability"]?.string == "ready" {
+        rows.section("Not on yet")
+        rows.item("Needs your answer in the desktop app",
+          "The setting is on, but nobody has allowed it on this environment's computer. Agents cannot use it until then.",
+          controls: [host.button("Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])
+      }
+      if let controller = status?["controller"], controller != .null {
+        rows.section("Now")
+        rows.item(controller["app"]?.string.map { "Fox is controlling " + $0 } ?? "Fox is controlling this computer",
+          controller["title"]?.string ?? "", controls: [
+            host.button("Stop", for: "computer control", enabled: host.can("orchestration:operate"), destructive: true) {
+              host.call("computerControl.stop")
+            },
+          ])
+      }
+      if status?["platform"]?.string == "darwin" {
+        let drivers = host.settings["ownComputerControl"]?.elements ?? []
+        let own = drivers.contains(.string("codex"))
+        rows.section("Agents with their own computer use")
+        rows.item("Codex", own ? "Codex uses its own computer control. Press Stop in the chat to stop it."
+          : "Codex uses Fox's computer control in chats with Full access.", controls: [
+            host.choice("Computer control for Codex", [("Fox", "fox"), ("Codex's own", "own")], selected: own ? "own" : "fox",
+              width: 144, enabled: editable) {
+              host.patch(["ownComputerControl": .array(drivers.filter { $0 != .string("codex") }
+                + ($0 == "own" ? [.string("codex")] : []))])
+            },
+          ])
+      }
+    }
+    #if !FOX_STORE
+      guard let setup = workspace.owner?.root.localSetup, host.target?.id == workspace.owner?.root.destination?.environmentID else { return }
+      permissionRows(host, answers: hostState.permissions, setup: setup)
+      refreshPermissions()
+    #endif
+  }
+
+  #if !FOX_STORE
+    func permissionRows(_ host: HostPage, answers: [String: String], setup: EngineSetup?) {
+      host.rows.section("Permissions", headerAction: host.button("Refresh", for: "macOS permissions") { [weak self] in
+        self?.refreshPermissions(again: true)
+      })
+      for row in EnginePermissions.rows() {
+        let state = answers[row.id]
+        let granted = state == "Granted"
+        host.rows.item(row.name, row.purpose, controls: state == nil || granted || setup == nil ? [] : [
+          host.button("Allow", for: row.name) { setup?.permissionCard(start: row.id) },
+        ], status: state == "Unknown" ? "Could not check" : state)
+      }
+    }
+
+    private func refreshPermissions(again: Bool = false) {
+      guard workspace.live, hostState.permissions.isEmpty || again, let setup = workspace.owner?.root.localSetup else { return }
+      Task { [weak self] in
+        let states = await setup.permissions.states()
+        guard let self, hostState.permissions != states else { return }
+        hostState.permissions = states
+        if page == .permissions { redrawHostPage() }
+      }
+    }
+
+    // MARK: Snapshots
+
+    func snapshotsPage(_ host: HostPage) {
+      let rows = host.rows, p = workspace.p
+      let enabled = p.snapShotEnabled == true
+      func toggle(_ title: String, _ detail: String, _ key: WritableKeyPath<Preferences, Bool?>, _ fallback: Bool, _ enabled: Bool) {
+        host.toggle(title, detail, on: p[keyPath: key] ?? fallback, enabled: enabled) { [weak self] on in
+          self?.change { $0[keyPath: key] = on }
+        }
+      }
+      rows.section("Snapshots")
+      toggle("Snapshots", "Capture a window and attach it to your current draft.", \.snapShotEnabled, false, true)
+      let allowed = workspace.live && CGPreflightScreenCaptureAccess()
+      rows.item("Screen Recording", allowed ? "Allowed" : "Allow Fox to capture windows in System Settings.", controls: allowed ? [] : [
+        host.button("Open System Settings", for: "Screen Recording") {
+          if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+            NSWorkspace.shared.open(url)
+          }
+        },
+      ])
+      rows.item("Shortcut", "Press both Shift keys together.")
+      toggle("Include app text in snapshots", "Include text and controls when the app makes them available.",
+        \.snapShotIncludeAccessibility, false, enabled)
+      rows.item("Capture sound", controls: [
+        host.choice("Capture sound", [("Off", "off"), ("Whoosh", "soft-pop"), ("Click", "click")],
+          selected: p.snapShotPlaySound == false ? "off" : p.snapShotSound == "click" ? "click" : "soft-pop", width: 128,
+          enabled: enabled) { [weak self] value in
+          self?.change {
+            $0.snapShotPlaySound = value != "off"
+            if value != "off" { $0.snapShotSound = value }
+          }
+        },
+      ])
+      toggle("Flash captured window", "Show a gentle cue on the captured window.", \.snapShotFlash, true, enabled)
+      toggle("Animate snapshots", "Fade the cue instead of cutting it.", \.snapShotAnimations, true, enabled)
+    }
+  #endif
+}
+
+@MainActor
+struct CleanupRules {
+  let host: HostPage
+  init(_ host: HostPage) { self.host = host }
+
+  private var project: Bool { host.scope.group != nil }
+  private var key: String { project ? "worktreeCleanup" : "storageCleanup" }
+  var enabled: Bool { host.scope.reason(key) == nil }
+
+  private func values(_ field: String) -> [JSONValue] {
+    guard project else { return host.scope.values(key, field: field, default: .null) }
+    let base = host.scope.targets.first.flatMap { host.scope.configs[$0.id]?.settings["storageCleanup"]?[field] } ?? .null
+    return host.scope.values(key, default: .null).map { $0["rules"]?[field] ?? base }
+  }
+
+  func value(_ field: String) -> JSONValue? { values(field).first }
+  func mixed(_ field: String) -> Bool { Set(values(field).map { "\($0)" }).count > 1 }
+
+  func save(_ field: String, _ value: JSONValue) {
+    guard project else { return host.scope.save(key, .object([field: value])) }
+    var rules = host.scope.values(key, default: .null).first?["rules"]?.fields ?? [:]
+    rules[field] = value
+    host.scope.save(key, .object(["mode": .string("custom"), "rules": .object(rules)]))
+  }
+
+  func toggle(_ field: String, _ title: String, _ detail: String) {
+    host.toggle(title, detail, on: !mixed(field) && value(field) == .bool(true), enabled: enabled,
+      status: mixed(field) ? "Mixed" : host.scope.reason(key)) { save(field, .bool($0)) }
+  }
+
+  func days(_ field: String, _ title: String, _ detail: String, minimum: Int = 1) {
+    let current = value(field)?.number.map { Int($0) }
+    var controls: [NSView] = []
+    if let current {
+      controls.append(host.number(title + " in days", value: mixed(field) ? nil : current, range: minimum...3650, enabled: enabled) {
+        save(field, .number(Double($0)))
+      })
+      controls.append(SettingsUnit("days", style: host.style))
+    }
+    controls.append(SettingsSwitch(title, on: current != nil, enabled: enabled) { save(field, $0 ? .number(30) : .null) })
+    host.rows.item(title, detail, controls: controls, status: mixed(field) ? "Mixed" : host.scope.reason(key))
+  }
+}
+
+struct SettingsClientRow {
+  let id, name, detail: String
+  let current: Bool
+
+  static func all(_ sessions: [JSONValue], now: Date = .now) -> [Self] {
+    sessions.map { session in
+      let client = session["client"]
+      let os = client?["os"]?.string, browser = client?["browser"]?.string
+      let kind = client?["deviceType"]?.string ?? "unknown"
+      let system = [os, browser].compactMap { $0 }.joined(separator: " · ")
+      let current = session["current"]?.bool == true
+      let used = session["connected"]?.bool == true ? "Now"
+        : settingsRelativeDate(session["lastConnectedAt"]?.string, now: now).map { "Last used " + $0 } ?? "Never used"
+      let signed = settingsDate(session["issuedAt"]?.string).map {
+        "Added " + $0.formatted(date: .abbreviated, time: .shortened)
+      }
+      let address = client?["ipAddress"]?.string
+      let label = client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
+      return (session["sessionId"]?.string ?? "", label, [current ? "This device" : nil, system.isEmpty ? nil : system,
+        address, used, signed].compactMap { $0 }.joined(separator: " · "), current)
+    }.map { Self(id: $0.0, name: $0.1, detail: $0.2, current: $0.3) }
+      .sorted { $0.current && !$1.current }
+  }
+}
+
+enum ScheduleText {
+  struct Example {
+    let title, prompt: String
+    let schedule: JSONValue
+  }
+  static let days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+    static let examples = [
+    Example(title: "Nightly dependency check", prompt: "Update outdated dependencies and open a PR if tests pass.",
+      schedule: .object(["type": .string("fixed_time"), "timeOfDay": .string("02:00")])),
+    Example(title: "Triage new issues", prompt: "Label and summarize issues opened since yesterday.",
+      schedule: .object(["type": .string("fixed_time"), "timeOfDay": .string("09:30"),
+        "weekdays": .array((1...5).map { .number(Double($0)) })])),
+    Example(title: "Watch flaky tests", prompt: "Rerun the flaky suite and report tests that failed twice.",
+      schedule: .object(["type": .string("interval"), "everyMs": .number(21_600_000)])),
+  ]
+
+  static func base(_ refs: [JSONValue]) -> String {
+    let names = refs.compactMap { $0["name"]?.string }
+    return refs.first { $0["isDefault"]?.bool == true }?["name"]?.string
+      ?? ["main", "master"].lazy.compactMap { name in names.first { $0 == name || $0 == "origin/" + name } }.first ?? "main"
+  }
+
+  private static func weekdays(_ schedule: JSONValue) -> [Int] {
+    Array(Set((schedule["weekdays"]?.elements ?? []).compactMap(\.number).map { Int($0) })).filter { (0...6).contains($0) }.sorted()
+  }
+
+  static func timing(_ schedule: JSONValue) -> String {
+    switch schedule["type"]?.string {
+    case "interval": return "Every " + Settings.duration(max(1, Int((schedule["everyMs"]?.number ?? 60_000) / 60_000)))
+    case "once": return settingsDate(schedule["runAt"]?.string).map { "Once, " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "Once"
+    case "webhook": return "On webhook"
+    default:
+      let time = schedule["timeOfDay"]?.string ?? "", chosen = weekdays(schedule)
+      let when = chosen.isEmpty || chosen.count == 7 ? "Daily" : chosen == [1, 2, 3, 4, 5] ? "Weekdays"
+        : chosen == [0, 6] ? "Weekends" : chosen.map { String(days[$0].prefix(3)) }.joined(separator: ", ")
+      return when + " at " + time
+    }
+  }
+
+  static func dayIndex(_ schedule: JSONValue) -> Int {
+    let chosen = weekdays(schedule)
+    return chosen == [1, 2, 3, 4, 5] ? 1 : chosen == [0, 6] ? 2 : chosen.count == 1 ? chosen[0] + 3 : 0
+  }
+
+  private static func moment() -> DateFormatter {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd HH:mm"
+    return format
+  }
+
+  static func input(_ schedule: JSONValue) -> String {
+    switch schedule["type"]?.string {
+    case "interval": String(Int((schedule["everyMs"]?.number ?? 3_600_000) / 60_000))
+    case "once": settingsDate(schedule["runAt"]?.string).map(moment().string) ?? ""
+    default: schedule["timeOfDay"]?.string ?? "09:00"
+    }
+  }
+
+  static func schedule(_ kind: String, _ input: String, day: Int, now: Date = .now) -> JSONValue? {
+    let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    switch kind {
+    case "interval":
+      guard let minutes = Int(text), (1...525_600).contains(minutes) else { return nil }
+      return .object(["type": .string(kind), "everyMs": .number(Double(minutes) * 60_000)])
+    case "once":
+      guard let date = moment().date(from: text), date > now else { return nil }
+      return .object(["type": .string(kind), "runAt": .string(ISO8601DateFormatter().string(from: date))])
+    default:
+      guard text.range(of: #"^([01]?\d|2[0-3]):[0-5]\d$"#, options: .regularExpression) != nil else { return nil }
+      var value: [String: JSONValue] = ["type": .string(kind), "timeOfDay": .string(text)]
+      let chosen = day == 0 ? [] : day == 1 ? [1, 2, 3, 4, 5] : day == 2 ? [0, 6] : [day - 3]
+      if !chosen.isEmpty { value["weekdays"] = .array(chosen.map { .number(Double($0)) }) }
+      return .object(value)
+    }
+  }
+}

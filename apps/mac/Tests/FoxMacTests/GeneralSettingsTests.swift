@@ -1068,7 +1068,7 @@ extension GeneralSettingsTests {
     #expect(controls(settings.selection).compactMap { $0 as? NSTextField }
       .contains { $0.stringValue == "Aucun paramètre trouvé" })
     let clear = try #require(controls(settings).compactMap { $0 as? ActionButton }
-      .first { $0 === settings.clearGeneralSearch })
+      .first { $0 === settings.clearSearch })
     clear.performClick(nil)
     #expect(settings.search.stringValue.isEmpty)
     #expect(!settings.searchHint.isHidden)

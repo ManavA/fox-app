@@ -85,9 +85,10 @@ import FoxKit
         if !section.title.stringValue.isEmpty {
           let inset: CGFloat = appearancePage && section.title.stringValue == "Look" ? 0 : 16
           let titleY = appearancePage && section.title.stringValue == "Look" ? y - 5 : y
-          body.put(section.title, left + inset, titleY, max(0, width - inset * 2 - (section.headerAction == nil ? 0 : 36)), 23)
+          body.put(section.title, left + inset, titleY, max(0, width - inset * 2 - (section.headerAction.map { headerWidth($0) + 10 } ?? 0)), 23)
           if let action = section.headerAction {
-            body.put(action, left + width - 41, y - 1, 26, 26)
+            let size = headerWidth(action)
+            body.put(action, left + width - 15 - size, y - 1, size, 26)
           }
           switch (appearancePage, section.title.stringValue) {
           case (true, "Look"): y += 22
@@ -124,6 +125,10 @@ import FoxKit
       if general && !embedded { fade.isHidden = clip.bounds.minY <= 0.5 }
     }
 
+    private func headerWidth(_ view: NSView) -> CGFloat {
+      max(26, (view as? ActionButton)?.title.isEmpty == false ? view.intrinsicContentSize.width + 14 : view.intrinsicContentSize.width)
+    }
+
     func filterSection(_ title: String, with terms: [Substring]) {
       guard let section = sections.first(where: { $0.title.stringValue == title }) else { return }
       for item in section.items {
@@ -144,6 +149,10 @@ import FoxKit
       }
       guard let row = sections.lazy.flatMap(\.items).first(where: { !$0.isHidden && $0.label == title }) else { return nil }
       return body.convert(row.bounds, from: row).minY
+    }
+
+    var placement: [String] {
+      sections.flatMap(\.items).map { "\($0.label) \(body.convert($0.bounds, from: $0))" }
     }
 
     func reveal(_ title: String) -> Bool {
@@ -272,9 +281,6 @@ import FoxKit
       sections[sections.count - 1].items.append(row)
       needsLayout = true
     }
-    #if !FOX_STORE
-    func preview(_ view: SettingsPreview) { block(view, height: 136) }
-    #endif
   }
 
   @MainActor
@@ -330,7 +336,7 @@ import FoxKit
         return field
       }
       let displayName = general || chatPage ? NativeStrings.text(name) : name
-      title = (multilineTitle || chatPage) ? NSTextField(wrappingLabelWithString: displayName) : style.label(displayName, -1)
+      title = (multilineTitle || chatPage) ? (general && !chatPage ? TranscriptLabel(wrappingLabelWithString: displayName) : NSTextField(wrappingLabelWithString: displayName)) : style.label(displayName, -1)
       title.font = style.font(-1)
       title.textColor = style.text
       title.toolTip = name
@@ -368,7 +374,7 @@ import FoxKit
       }
       self.controls = controls
       for control in controls {
-        (control as? SettingsSwitch)?.useTheme(style, general: general)
+        (control as? SettingsSwitch)?.useTheme(style)
         (control as? Choice)?.useSettingsStyle(style, general: general)
         if general, control is ShortcutButton, let button = control as? NSButton {
           button.isBordered = false
@@ -419,9 +425,10 @@ import FoxKit
           ?? (block.view as? AppearanceThemeToolbar)?.height(for: contentWidth)
           ?? (block.view as? ProjectDiagnosticEntry)?.height(for: contentWidth)
           ?? (block.view as? ProjectNotice)?.height(for: contentWidth)
+          ?? (block.view as? ProviderTabs)?.height(for: contentWidth)
           ?? block.view.intrinsicContentSize.height
         let height = max(0, block.height ?? contentHeight)
-        if sourcePage, name == "Advanced" {
+        if sourcePage, (block.view as? ActionButton)?.settingsImageInsets == true {
           separator.isHidden = !separated
           put(separator, 1, 0, width - 2, 0.5)
           put(block.view, 8, 0, contentWidth - 16, height)
@@ -453,7 +460,8 @@ import FoxKit
         default: choiceWidth = 160
         }
         let preferredWidth: CGFloat
-        if sourcePage, (control as? ActionButton)?.title.isEmpty == true { preferredWidth = 22 }
+        if let sized = control as? SettingsSized { preferredWidth = sized.settingsWidth }
+        else if sourcePage, (control as? ActionButton)?.title.isEmpty == true { preferredWidth = 22 }
         else if let mark = control as? ProjectSettingsMark { preferredWidth = mark.intrinsicContentSize.width }
         else if let sourceChoice = control as? SourceSettingsChoice { preferredWidth = sourceChoice.preferredWidth }
         else if let choice = control as? Choice, (name == NativeStrings.text("Send shortcut") || choice.accessibilityLabel() == "Send shortcut"),
@@ -462,7 +470,7 @@ import FoxKit
         }
         else if control is Choice { preferredWidth = choiceWidth }
         else if control is AppearancePanelAnimation { preferredWidth = 112 }
-        else if sourcePage, control is SettingsSwitch { preferredWidth = 30 }
+        else if sourcePage, control is SettingsSwitch { preferredWidth = 32 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
         else if sourcePage, control is NSTextField { preferredWidth = 224 }
@@ -471,18 +479,18 @@ import FoxKit
         else if general, (control as? ActionButton)?.toolTip == "Set up Phone" { preferredWidth = max(63, intrinsic + 6) }
         else if (control as? ActionButton)?.settingsImageInsets == true { preferredWidth = intrinsic }
         else { preferredWidth = intrinsic + (projectsPage ? 14 : 6) }
-        let idealWidth = max(sourcePage ? (control is SettingsSwitch ? 30 : 24) : control is ProjectSettingsMark ? 24 : 36, preferredWidth)
+        let idealWidth = max(sourcePage ? (control is SettingsSwitch ? 32 : 24) : control is ProjectSettingsMark ? 24 : 36, preferredWidth)
         let controlLimit = chatPage && name == NativeStrings.text("Send shortcut")
           ? width - left - 16 : floor(width * 0.40)
         let controlWidth = min(idealWidth, max(36, controlLimit))
         right -= controlWidth
-        let height = control is ProjectSettingsMark ? 24 : control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height)
+        let height = control is ProjectSettingsMark ? 24 : control is SettingsSwitch ? (general ? 22 : control.intrinsicContentSize.height)
           : control is AppearancePanelAnimation ? control.intrinsicContentSize.height : 28
-        let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
-        positions.append((control, right + controlWidth - controlContentWidth + (general && !sourcePage && control is NSSwitch ? 2 : 0), controlContentWidth, height, control is NSSwitch ? controlContentWidth : idealWidth))
+        let controlContentWidth = control is SettingsSwitch ? (general ? 34 : intrinsic) : controlWidth
+        positions.append((control, right + controlWidth - controlContentWidth + (general && !sourcePage && control is SettingsSwitch ? 2 : 0), controlContentWidth, height, control is SettingsSwitch ? controlContentWidth : idealWidth))
         if chatPage && width >= 544 && control is Choice { right -= 32 }
         else if projectsPage || sourcePage && control is SettingsSwitch { right -= 8 }
-        else { right -= control is NSSwitch && controls.contains(where: { $0 is NSTextField }) ? 6 : 12 }
+        else { right -= control is SettingsSwitch && controls.contains(where: { $0 is NSTextField }) ? 6 : 12 }
       }
       let wrapControls = !positions.isEmpty
         && (projectsPage && right - left < 170 || sourcePage && right - left < 120)
@@ -621,549 +629,3 @@ import FoxKit
     }
   }
 
-#if !FOX_STORE
-  extension Settings {
-    func showHostPage() {
-      let rows = SettingsRows(workspace.s)
-      addSubview(rows)
-      if page == .about {
-        let version =
-          (Bundle.main.object(forInfoDictionaryKey: "FoxReleaseVersion") as? String)
-          ?? (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
-        rows.section("App")
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
-        let versionLabel = [version, build.map { "Build " + $0 }].compactMap { $0 }
-        rows.item(
-          "Version", versionLabel.isEmpty ? "Development build" : versionLabel.joined(separator: ", "),
-          icon: "app.fill",
-          image: Bundle.main.bundleIdentifier == nil ? nil : NSApp.applicationIconImage)
-        rows.section("Updates")
-        if let updater = workspace.updater {
-          let action: ActionButton
-          switch updater.state {
-          case .available:
-            action = rows.action("Download", for: "update") { updater.download() }
-          case .ready:
-            action = rows.action("Update now", for: "Fox") { updater.apply(force: true) }
-          default:
-            action = rows.action("Check now", for: "updates") { updater.check() }
-            action.isEnabled = ![.checking, .downloading, .installing].contains(updater.state)
-          }
-          rows.item("Software update", updater.state.text, icon: "arrow.down.circle", controls: [action])
-          rows.toggle("Automatic downloads", state: "", icon: "arrow.down.to.line",
-            on: updater.automatic) { updater.automatic = $0 }
-          let choice = Choice("Update channel", ["Stable", "Beta"], updater.channel.title) {
-            updater.channel = $0 == "Beta" ? .beta : .latest
-          }
-          rows.picker("Update channel", choice, icon: "point.3.connected.trianglepath.dotted")
-        } else {
-          rows.item("Software update", "Automatic updates are not available in this build.", icon: "arrow.down.circle")
-        }
-        rows.item("What’s new", icon: "sparkles", controls: [
-          rows.action("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) }
-        ])
-        if let app = workspace.owner?.root, app.localSetup != nil {
-          let open = rows.action("Open", for: "welcome page") { [weak app] in
-            app?.showFirstRun()
-          }
-          rows.item("Welcome page", "Choose a look, set up agents and import projects.",
-            icon: "list.bullet", controls: [open])
-        }
-        rows.section("Legal")
-        let privacy = rows.action("View guide", for: "privacy policy") {
-          if let url = URL(string: "https://github.com/ManavA/fox-app/blob/main/docs/user/telemetry.md") {
-            NSWorkspace.shared.open(url)
-          }
-        }
-        rows.item("Privacy policy", "Fox sends no usage data unless you set that up.",
-          icon: "hand.raised", controls: [privacy])
-        let licence = rows.action("View licenses", for: "open-source licenses") { [weak self] in
-          self?.select(.licenses)
-        }
-        rows.item("Open-source licenses", "Notices for dependencies, assets, and optional tools used by Fox.",
-          icon: "doc.text", controls: [licence])
-        return
-      }
-      guard workspace.connected, let server = workspace.server as? RemoteServer else {
-        rows.section("Environment")
-        rows.item(
-          "Connection required", "Connect to an environment to load these settings.",
-          icon: "wifi.slash",
-          controls: [rows.action("Retry", for: "connection") { [weak self] in self?.render() }])
-        return
-      }
-      rows.text("Loading…")
-      let section = page
-      let generation = hostGeneration
-      hostTask = Task { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        do {
-          switch section {
-          case .maintenance:
-            async let prefs = try? server.hostPreferences()
-            async let database = server.settingsDatabase()
-            async let report = server.settingsCleanupReport()
-            let data = try await (database, report, prefs)
-            try Task.checkCancellation()
-            maintenance(rows, server, database: data.0, report: data.1)
-            if let prefs = data.2 {
-              restartPreferences(rows, server, prefs: prefs)
-            }
-            let open = rows.action("Open", for: "diagnostics") { [weak self] in self?.select(.diagnostics) }
-            rows.section("Diagnostics")
-            rows.item("Diagnostics", icon: "wrench.and.screwdriver", controls: [open])
-          case .learning:
-            async let learning = server.settingsLearning()
-            async let skills = server.settingsSkills()
-            let data = try await (learning, skills)
-            try Task.checkCancellation()
-            learningPage(rows, server, learning: data.0, skills: data.1)
-          case .computers:
-            async let computers = try? server.settingsComputers()
-            async let memory = try? server.settingsMemory()
-            let data = await (computers, memory)
-            try Task.checkCancellation()
-            rows.clear()
-            if let computers = data.0 {
-              environments(rows, server, computers: computers, memory: data.1)
-            } else {
-              rows.section("Paired computers")
-              rows.item("Environments", "Unavailable on this connection.", icon: "desktopcomputer")
-            }
-          case .access:
-            async let clients = try? server.settingsClients()
-            async let chats = try? server.settingsSharedChats()
-            let data = await (clients, chats)
-            try Task.checkCancellation()
-            rows.clear()
-            sharing(rows, server, clients: data.0, chats: data.1)
-          case .archived:
-            let chats = try await server.archivedChats()
-            try Task.checkCancellation()
-            showArchived(rows, chats: chats, server: server)
-          case .tools:
-            async let tools = server.settingsTools(project: scopedProjectIDs.first)
-            async let discovered = server.settingsAgentTools()
-            let configured = try await tools
-            let agents = try? await discovered
-            try Task.checkCancellation()
-            toolsPage(rows, server, configured: configured, discovered: agents)
-          case .worktrees:
-            let prefs = try await server.hostPreferences()
-            try Task.checkCancellation()
-            worktreePreferences(rows, server, prefs: prefs)
-          case .scheduling:
-            let schedules = try await server.schedules()
-            try Task.checkCancellation()
-            scheduling(rows, server, schedules: schedules)
-          case .diagnostics:
-            let data = try await server.hostDiagnostics()
-            try Task.checkCancellation()
-            diagnostics(rows, data: data)
-          default: break
-          }
-          revealSearchTarget(in: rows)
-        } catch {
-          guard !Task.isCancelled, hostGeneration == generation else { return }
-          rows.clear()
-          rows.item(
-            "Settings unavailable", "Check the connection and your access.", icon: "wifi.slash",
-            controls: [rows.action("Retry", for: "settings") { [weak self] in self?.render() }])
-        }
-      }
-    }
-
-    func toolsPage(
-      _ rows: SettingsRows, _ server: RemoteServer,
-      configured: SettingsTools, discovered: [SettingsAgentTool]?
-    ) {
-      rows.clear()
-      let projectServers = configured.mcpServers.filter { $0.definedBy == "project" }
-      if !projectServers.isEmpty {
-        rows.section("This project’s servers")
-        for tool in projectServers { rows.item(tool.name, tool.summary ?? "") }
-      }
-      rows.section("MCP servers")
-      let transport = Choice("Add server", ["Add server", "HTTP server", "Command server"], "Add server") {
-        [weak self, weak rows] title in
-        guard let self, let rows, title != "Add server" else { return }
-        editTool(rows, server, http: title == "HTTP server")
-      }
-      transport.item(at: 0)?.isEnabled = false
-      transport.isEnabled = scopedProject == nil && canWriteHostSettings("providers:manage")
-      rows.item("Server", "Address or command", controls: [transport])
-      for tool in configured.mcpServers where tool.definedBy == "settings" {
-        var controls: [NSView] = []
-        if scopedProject == nil {
-          controls.append(
-            rows.action("Remove", for: tool.name, destructive: true) {
-              [weak self, weak rows] in
-              guard let self, let rows else { return }
-              confirm(
-                "Remove \(tool.name)?",
-                message: "New agent sessions will stop using this MCP server.", action: "Remove"
-              ) {
-                self.hostAction(rows) { try await server.settingsRemoveTool(tool.name) }
-              }
-            })
-        }
-        let detail = [tool.summary, tool.enabled ? "On" : "Off"].compactMap { $0 }.joined(separator: " · ")
-        rows.item(tool.name, detail, icon: "server.rack", controls: controls)
-      }
-      rows.section("Found in your agents")
-      let sources = Set((discovered ?? []).flatMap { $0.sources.map(\.agent) }).sorted()
-      let all = "All agents"
-      let source = toolSource.flatMap { sources.contains($0) ? $0 : nil } ?? all
-      let filter = Choice("Show servers from", [all] + sources, source) { [weak self, weak rows] name in
-        guard let self, let rows else { return }
-        toolSource = name == all ? nil : name
-        toolsPage(rows, server, configured: configured, discovered: discovered)
-      }
-      filter.isEnabled = !sources.isEmpty
-      rows.item("Show servers from", "Servers from your agents’ own configs. Adding one copies it to Fox without changing their files.", controls: [filter])
-      for tool in discovered ?? [] where source == all || tool.sources.contains(where: { $0.agent == source }) {
-        let alreadyInFox = configured.mcpServers.contains { $0.name == tool.name }
-        let state =
-          alreadyInFox ? "Already in Fox." : tool.unsupported != nil
-          ? "Unsupported"
-          : tool.sources.allSatisfy({ $0.disabled == true }) ? "Off" : "Available"
-        let origin = tool.sources.map(\.agent).joined(separator: ", ")
-        rows.item(tool.name, [origin, state].filter { !$0.isEmpty }.joined(separator: " · "))
-      }
-      if discovered?.isEmpty != false {
-        rows.item(
-          "Agent configurations",
-          discovered == nil ? "Unavailable on this connection." : "No MCP servers found.",
-          icon: "server.rack",
-          controls: [
-            rows.action("Refresh", for: "agent configurations") { [weak self] in self?.render() }
-          ])
-      }
-      rows.section("FoxDB")
-      rows.item("Shared with the FoxDB on this computer")
-    }
-
-    func maintenance(
-      _ rows: SettingsRows, _ server: RemoteServer, database: SettingsStorage?,
-      report: SettingsCleanup?
-    ) {
-      rows.clear()
-      rows.section("Storage")
-      if let database {
-        rows.item(
-          "Database",
-          bytes(database.databaseBytes) + " used, " + bytes(database.reclaimableBytes)
-            + " reclaimable",
-          icon: "internaldrive")
-      }
-      let state =
-        report.map {
-          "\($0.counts.removed) removed, \(bytes($0.bytesFreed)) freed, \($0.counts.failed) failed"
-        } ?? "No cleanup recorded yet."
-      let clean = rows.action("Clean Up", for: "storage", destructive: true) {
-        [weak self, weak rows] in
-        guard let self, let rows else { return }
-        confirm(
-          "Clean up storage?", message: "Fox applies the retention rules on this environment.",
-          action: "Clean Up"
-        ) {
-          self.hostAction(rows) { _ = try await server.settingsRunCleanup() }
-        }
-      }
-      rows.item("Storage cleanup", state, icon: "trash", controls: [clean])
-    }
-
-    private func bytes(_ count: Int64) -> String {
-      ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
-    }
-
-    func learningPage(
-      _ rows: SettingsRows, _ server: RemoteServer, learning: SettingsLearning,
-      skills: [SettingsSkill]
-    ) {
-      rows.clear()
-      rows.toggle(
-        "Recursive learning and self-improvement", state: "", on: learning.mode != "off",
-        enabled: canWriteHostSettings()
-      ) { [weak self, weak rows] on in
-        guard let self, let rows else { return }
-        hostAction(rows) { try await server.settingsLearningMode(on ? "ask" : "off") }
-      }
-      let entries = learning.mode == "off" ? [] : learning.entries.filter { $0.status != "dismissed" }
-      if entries.isEmpty && learning.lessons?.isEmpty != false {
-        rows.section("", framed: false)
-        let style = workspace.s
-        rows.block(style.label("When a check fails, Fox suggests a rule here and waits for you.",
-          -1, style.muted), height: 23)
-        if learning.mode == "off" { return }
-      }
-      if !entries.isEmpty { rows.section("Rule changes") }
-      var seen = [String: Set<String>]()
-      for entry in entries {
-        let title = entry.summary ?? "Rule change"
-        var controls: [NSView] = []
-        switch entry.status {
-        case "ready", "waiting":
-          controls.append(ruleButton("Use", title, "keep", entry.id, rows, server))
-        case "kept":
-          if seen[entry.projectId, default: []].insert(entry.name).inserted {
-            controls.append(ruleButton("Undo", title, "undo", entry.id, rows, server))
-          }
-        default: break
-        }
-        var details = [entry.removed.map { "Before: " + $0 }, entry.added.map { "After: " + $0 }]
-          .compactMap { $0 }
-        if let baseline = entry.baseline, let candidate = entry.candidate {
-          let total = entry.total.map { " of " + String($0.formatted()) } ?? ""
-          details.append(
-            "Results: \(baseline.formatted())\(total) before, \(candidate.formatted())\(total) after"
-          )
-        }
-        rows.item(
-          title, entry.status.replacingOccurrences(of: "-", with: " ").capitalized,
-          icon: "text.badge.checkmark", details: details, controls: controls,
-          multilineTitle: true)
-      }
-      if let lessons = learning.lessons, !lessons.isEmpty {
-        rows.section("Learned rules")
-        for lesson in lessons {
-          let active = lesson.on == true && !lesson.disabled
-          var details: [String] = []
-          if let uses = lesson.uses {
-            details.append("With rule: \(uses.given - uses.givenFailures)/\(uses.given) passed")
-            details.append(
-              "Without rule: \(uses.heldOut - uses.heldOutFailures)/\(uses.heldOut) passed")
-          }
-          let control = ruleButton(
-            active ? "Undo" : "Use", lesson.text,
-            active ? "disable-lesson" : "use-lesson", lesson.id, rows, server)
-          rows.item(
-            lesson.text, lesson.project + (active ? " (Active)" : " (Off)"),
-            icon: "book", details: details, controls: [control], multilineTitle: true)
-        }
-      }
-      rows.section("Saved skills")
-      rows.item(
-        "New skill", "Save instructions an agent can reuse.", icon: "plus.circle",
-        controls: [
-          rows.action("Add", for: "skill") { [weak self, weak rows] in
-            guard let self, let rows else { return }
-            editSkill(rows, server, skill: nil)
-          }
-        ])
-      for skill in skills {
-        let edit = rows.action("Edit", for: skill.name) { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          editSkill(rows, server, skill: skill)
-        }
-        let remove = rows.action("Remove", for: skill.name, destructive: true) {
-          [weak self, weak rows] in
-          guard let self, let rows else { return }
-          confirm(
-            "Remove \(skill.name)?", message: "The skill will be removed from this environment.",
-            action: "Remove"
-          ) {
-            self.hostAction(rows) { try await server.settingsRemoveSkill(skill) }
-          }
-        }
-        rows.item(skill.name, skill.description, icon: "book", controls: [edit, remove])
-      }
-    }
-
-    private func ruleButton(
-      _ verb: String, _ name: String, _ action: String, _ id: String, _ rows: SettingsRows,
-      _ server: RemoteServer
-    ) -> ActionButton {
-      rows.action(verb, for: name, destructive: verb == "Undo") { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        if verb == "Undo" {
-          confirm("Undo rule change?", message: name, action: "Undo") {
-            self.hostAction(rows) { try await server.settingsLearningAction(action, id: id) }
-          }
-        } else {
-          hostAction(rows) { try await server.settingsLearningAction(action, id: id) }
-        }
-      }
-    }
-
-    func environments(
-      _ rows: SettingsRows, _ server: RemoteServer, computers: SettingsComputers,
-      memory: SettingsMemory?
-    ) {
-      rows.section("Paired computers")
-      for computer in computers.computers {
-        let access = [("Memory", "memory"), ("Workers", "workers"), ("Full access", "full-access")]
-        var controls: [NSView] = []
-        if let selected = access.first(where: { $0.1 == computer.access })?.0 {
-          controls.append(
-            Choice("Access for " + computer.label, access.map { $0.0 }, selected) {
-              [weak self, weak rows] label in
-              guard let self, let rows, let value = access.first(where: { $0.0 == label })?.1,
-                label != selected
-              else { return }
-              confirm(
-                "Change access for \(computer.label)?",
-                message: "Allow \(label.lowercased()) access to this computer.",
-                action: "Change Access"
-              ) {
-                self.hostAction(rows) {
-                  try await server.settingsComputerAccess(computer.environmentId, access: value)
-                }
-              }
-            })
-        }
-        controls.append(
-          rows.action("Remove", for: computer.label, destructive: true) {
-            [weak self, weak rows] in
-            guard let self, let rows else { return }
-            confirm(
-              "Remove \(computer.label)?",
-              message: "Work and memory will stop syncing with this computer.", action: "Remove"
-            ) {
-              self.hostAction(rows) {
-                try await server.settingsRemoveComputer(computer.environmentId)
-              }
-            }
-          })
-        let status =
-          computer.status == "on" ? "Connected" : computer.status?.capitalized ?? "Paired"
-        rows.item(computer.label, status, icon: "desktopcomputer", controls: controls)
-      }
-      pairing(rows, server, step: computers.step)
-      rows.section("FoxDB memory sync")
-      guard let memory, memory.problem == nil else {
-        rows.item("Project memory", "Unavailable on this connection.", icon: "externaldrive")
-        return
-      }
-      if memory.projects.isEmpty {
-        rows.item(
-          "Project memory", "Add a project to share its notes across computers.",
-          icon: "externaldrive")
-      }
-      for project in memory.projects {
-        let state =
-          project.heldBack > 0
-          ? "\(project.heldBack) private notes stay on this computer."
-          : project.on ? "Shared computers can edit these notes." : "Notes stay on this computer."
-        rows.toggle(project.title, state: state, on: project.on) { [weak self, weak rows] enabled in
-          guard let self, let rows else { return }
-          hostAction(rows) {
-            try await server.settingsSetMemory(project.projectId, enabled: enabled)
-          }
-        }
-      }
-      for computer in memory.computers {
-        let label =
-          computers.computers.first { $0.environmentId == computer.environmentId }?.label
-          ?? "Paired computer"
-        var actions: [NSView] = []
-        if !computer.syncing {
-          actions.append(
-            rows.action("Sync", for: label) { [weak self, weak rows] in
-              guard let self, let rows else { return }
-              hostAction(rows) { try await server.settingsSyncMemory(computer.environmentId) }
-            })
-        }
-        let state =
-          computer.syncing ? "Syncing" : computer.problem != nil ? "Sync failed" : "Available"
-        rows.item(label, state, icon: "arrow.triangle.2.circlepath", controls: actions)
-        for offer in computer.offers {
-          let projects = memory.projects.map { ($0.title, $0.projectId) }
-          let choice = Choice(
-            "Match \(offer.label) to a project",
-            ["Choose project…"] + projects.map { $0.0 }, "Choose project…"
-          ) {
-            [weak self, weak rows] title in
-            let matches = projects.filter { $0.0 == title }
-            guard let self, let rows, matches.count == 1, let id = matches.first?.1 else { return }
-            hostAction(rows) { try await server.settingsConnectMemory(offer.key, to: id) }
-          }
-          rows.item(offer.label, "Shared by " + label, icon: "folder", controls: [choice])
-        }
-      }
-    }
-
-    private func pairing(_ rows: SettingsRows, _ server: RemoteServer, step: SettingsComputers.Step)
-    {
-      let refresh = rows.action("Refresh", for: "pairing") { [weak self] in self?.render() }
-      let cancel = rows.action("Cancel", for: "pairing") { [weak self, weak rows] in
-        guard let self, let rows else { return }
-        hostAction(rows) { try await server.settingsCancelPairing() }
-      }
-      switch step.step {
-      case "code":
-        rows.item(
-          step.code.map { "Pairing code: " + $0 } ?? "Pairing code",
-          "Enter this code and the address on the other computer.", icon: "link",
-          details: step.addresses ?? [], controls: [refresh, cancel])
-      case "confirm":
-        let title = step.other?.label ?? "Other computer"
-        let waiting = step.confirmed == true || (step.showedCode == true && step.asked == nil)
-        let state =
-          waiting ? "Waiting for the other computer." : "Check the code on both computers."
-        var actions: [NSView] = [refresh, cancel]
-        var details = step.digits.map { ["Code: " + $0] } ?? []
-        if step.replaces == true || step.linked == true {
-          details.append("This computer already has a connection with that identity.")
-        }
-        if !waiting {
-          actions.append(
-            rows.action("Confirm", for: title) { [weak self, weak rows] in
-              guard let self, let rows, let window, workspace.live else { return }
-              let labels = ["Memory", "Workers", "Full access"]
-              let values = ["memory", "workers", "full-access"]
-              let selected = step.asked.flatMap { values.firstIndex(of: $0) } ?? 0
-              let access = Choice("Access", labels, labels[selected]) { _ in }
-              let form = SettingsForm(title: "Pair with \(title)?", verb: "Pair")
-              if let digits = step.digits {
-                form.note("Check that \(digits) appears on both computers.")
-              }
-              form.add("Access for the other computer", access, height: 26)
-              form.present(on: window) { [weak self, weak rows] in
-                guard let self, let rows, values.indices.contains(access.indexOfSelectedItem) else {
-                  return nil
-                }
-                let value = values[access.indexOfSelectedItem]
-                hostAction(rows) { try await server.settingsConfirmPairing(access: value) }
-                return nil
-              }
-            })
-        }
-        rows.item(title, state, icon: "link", details: details, controls: actions)
-      default:
-        let state =
-          step.step == "failed"
-          ? "Pairing failed. Check both computers and try again."
-          : step.step == "paired"
-            ? "Computer paired." : "Share work and memory with another computer."
-        let show = rows.action("Show Code", for: "pairing") { [weak self, weak rows] in
-          guard let self, let rows else { return }
-          hostAction(rows) { try await server.settingsShowPairingCode() }
-        }
-        let join = rows.action("Join", for: "computer") { [weak self, weak rows] in
-          guard let self, let rows, let window, workspace.live else { return }
-          let form = SettingsForm(title: "Join computer", verb: "Join")
-          let address = form.field("Computer address")
-          let code = NSSecureTextField()
-          code.setAccessibilityLabel("Pairing code")
-          form.add("Pairing code", code, height: 24)
-          form.present(on: window) { [weak self, weak rows] in
-            guard let self, let rows else { return nil }
-            let endpoint = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            let value = code.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard (1...64).contains(endpoint.count), (1...64).contains(value.count) else {
-              return "Enter a computer address and pairing code."
-            }
-            code.stringValue = ""
-            hostAction(rows) {
-              try await server.settingsJoinComputer(address: endpoint, code: value)
-            }
-            return nil
-          }
-        }
-        rows.item("Pair a computer", state, icon: "link", controls: [show, join])
-      }
-    }
-
-  }
-#endif

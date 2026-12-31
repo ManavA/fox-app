@@ -24,7 +24,6 @@ struct ChatSettingsTests {
     let offsets = try titles.map { title in try #require(rows.scrollOffset(for: title), Comment(rawValue: title)) }
     #expect(offsets == offsets.sorted())
     #expect(rows.scrollOffset(for: "Show skills in slash menu") == nil)
-    #expect(settings.fallback == nil)
     settings.select(.chat, target: "Show skills in slash menu")
     let expanded = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     #expect(expanded.scrollOffset(for: "Show skills in slash menu") != nil)
@@ -120,7 +119,6 @@ extension ChatSettingsTests {
     #expect(saved.diffFilesCollapsed == false && saved.diffColors == .blueOrange)
     #expect(saved.proactivePanelsEnabled == true && saved.pullRequestLinksOpenInApp == false)
     #expect(saved.screenReaderAnnouncements == .everything && saved.screenReaderWindowTitle == true)
-    #expect(settings.scopeBar == nil)
 
     let resetLabels = [
       "rich text composer", "send shortcut", "image attachment resizing", "skills in slash menu",

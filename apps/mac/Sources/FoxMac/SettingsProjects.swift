@@ -1,5 +1,6 @@
 import AppKit
 import FoxKit
+import SystemConfiguration
 
 @MainActor
 final class ProjectSettingsState {
@@ -52,14 +53,14 @@ extension Settings {
     let current = owner?.destination
     let id = current?.environmentID ?? "current"
     let local = ProjectSettingsState.Target(id: id,
-      label: current == nil ? (workspace.live ? "Connected environment" : "Studio Mac") : owner?.machine == "Server" ? current?.base.host ?? "Environment" : owner?.machine ?? "Environment",
+      label: current == nil ? (workspace.live ? "Connected environment" : "Studio Mac") : computerName(id, owner?.machine == "Server" ? current?.base.host : owner?.machine),
       shell: workspace.shell, host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
       server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
       address: current?.base.absoluteString)
     var known = [local]
     if let root, let destination = root.destination, destination.environmentID != id {
       let workspace = root.workspace
-      known.append(.init(id: destination.environmentID, label: root.machine, shell: workspace.shell,
+      known.append(.init(id: destination.environmentID, label: computerName(destination.environmentID, root.machine == "Server" ? destination.base.host : root.machine), shell: workspace.shell,
         host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
         server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
         address: destination.base.absoluteString))
@@ -69,10 +70,19 @@ extension Settings {
       let id = peer.environmentID
       let permissions = root?.pairedPermissions[id]
       let server = permissions == nil ? nil : root?.pairedServers[id]
-      return .init(id: id, label: peer.base.host ?? "Paired environment",
+      return .init(id: id, label: computerName(id, peer.base.host),
         shell: root?.workspace.pairedProjectShells[id]?.1 ?? ShellState(),
         host: server, server: server, permissions: permissions ?? [], address: peer.base.absoluteString)
     }
+  }
+
+  static let thisComputer = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "This Mac"
+
+  private func computerName(_ id: String, _ host: String?) -> String {
+    let settings = hostState.answers[HostQuery("server.getConfig").key(id)]
+    if let label = settings?["environment"]?["label"]?.string, !label.isEmpty { return label }
+    guard let host, !host.isEmpty else { return "Environment" }
+    return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) ? Self.thisComputer : host
   }
 
   private func grouping(_ member: ProjectSettingsState.Member) -> String {
@@ -106,46 +116,8 @@ extension Settings {
   }
 
   private func shareProjectSettingScope() {
-    let id = workspace.owner?.destination?.environmentID ?? "current"
-    let group = projectGroups.first { $0.first.map(grouping) == projectSettings.group } ?? []
-    let local = group.filter { $0.environment.id == id }
-    if projectSettings.environment == nil || projectSettings.environment == id {
-      scopeProjectID = local.first?.project.id
-      scopeCheckoutID = local.first { $0.key == projectSettings.checkout }?.project.id
-    } else {
-      scopeProjectID = nil
-      scopeCheckoutID = nil
-    }
-  }
-
-  func scopedProjectSettingsURL(base: URL, route: String) -> URL {
-    let url = base.appending(path: "settings/" + route)
-    guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-    var query = components.queryItems ?? []
-    let group = projectGroups.first { $0.first.map(grouping) == projectSettings.group }
-    if let member = group?.first, let key = projectSettings.group {
-      let projectKey = member.scratch ? "\0no-project"
-        : key == member.key ? Self.webCheckoutKey(member) : key
-      query.append(URLQueryItem(name: "project", value: projectKey))
-    }
-    if let environment = projectSettings.environment {
-      query.append(URLQueryItem(name: "machine", value: environment))
-    }
-    if let checkout = group?.first(where: { $0.key == projectSettings.checkout }) {
-      query.append(URLQueryItem(name: "checkout", value: Self.webCheckoutKey(checkout)))
-    }
-    if !query.isEmpty { components.queryItems = query }
-    return components.url ?? url
-  }
-
-  private static func webCheckoutKey(_ member: ProjectSettingsState.Member) -> String {
-    var path = member.project.path.trimmingCharacters(in: .whitespacesAndNewlines)
-    let windows = path.hasPrefix("\\\\") || path.hasPrefix("//") || path.dropFirst().hasPrefix(":")
-    if windows { path = path.replacingOccurrences(of: "/", with: "\\").lowercased() }
-    while path.count > 1, path.hasSuffix("/") || (windows && path.hasSuffix("\\") && !path.hasSuffix(":\\")) {
-      path.removeLast()
-    }
-    return member.environment.id + ":" + path
+    sourceControl.project = projectSettings.group
+    sourceControl.environment = projectSettings.environment
   }
 
   func redrawProjectSettings(at origin: NSPoint? = nil) {

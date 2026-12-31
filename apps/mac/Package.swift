@@ -22,6 +22,6 @@ let package = Package(
       resources: [.copy("Localization/Localizable.xcstrings"), .copy("ProjectArtwork")]),
     .executableTarget(name: "fox-kit-probe", dependencies: ["FoxKit"]),
     .testTarget(name: "FoxKitTests", dependencies: ["FoxKit"]),
-    .testTarget(name: "FoxMacTests", dependencies: ["FoxMac", "FoxKit", "FoxTerm", "TestShell"], exclude: ["setup-server.mjs"]),
+    .testTarget(name: "FoxMacTests", dependencies: ["FoxMac", "FoxKit", "FoxTerm", "TestShell"], exclude: ["setup-server.mjs", "settings-pages.json"]),
   ]
 )

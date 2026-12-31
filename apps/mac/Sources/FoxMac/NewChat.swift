@@ -97,12 +97,10 @@ enum DraftFeedback: Equatable {
 }
 
 extension Workspace {
-  var lastDraftPermission: String {
-    #if FOX_STORE
-      p.lastDraftPermission ?? "full-access"
-    #else
-      p.lastDraftPermission ?? p.threadPermissions ?? "full-access"
-    #endif
+  func newChatPermission(_ project: Project?) -> String {
+    let entry = project.map { ProjectSettingsValues.overrides($0.id, in: projectDefaults) } ?? [:]
+    return (entry["defaultRuntimeMode"] ?? projectDefaults["defaultRuntimeMode"])?.string
+      ?? p.lastDraftPermission ?? p.threadPermissions ?? "full-access"
   }
 
   func openProjectMenu() {

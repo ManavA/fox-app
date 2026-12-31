@@ -16,7 +16,6 @@ struct SourceControlPageTests {
     settings.select(.sourceControl)
     await settings.hostTask?.value
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-    #expect(settings.fallback == nil)
     settings.layoutSubtreeIfNeeded()
     let ordered = ["Repositories", "Automatically pull", "Remove agent credits when merging", "Default merge method",
       "Version Control", "Git", "Jujutsu", "Source control providers", "GitHub", "Cursor Origin", "GitLab", "GitCafe",

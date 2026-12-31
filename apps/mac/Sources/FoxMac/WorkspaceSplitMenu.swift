@@ -228,7 +228,7 @@ extension Workspace {
           directory: worktree ?? project.path, worktree: worktree, model: model, projectRoot: project.path)
       }
       let draft = Draft(p)
-      draft.newChat = NewChatChoices(projectID: project.id, permission: lastDraftPermission,
+      draft.newChat = NewChatChoices(projectID: project.id, permission: newChatPermission(project),
         branch: branch, worktree: worktree != nil, worktreePath: worktree)
       draft.selection = model
       drafts[id] = draft

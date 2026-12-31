@@ -331,7 +331,7 @@ private func saveWindow(_ window: NSWindow, named name: String, to directory: UR
               settings.settings.needsLayout = true
               settings.settings.layoutSubtreeIfNeeded()
               let root = settings.settings
-              settingsIssues += chromeIssues([root.search, root.searchHint, root.clearGeneralSearch], in: root)
+              settingsIssues += chromeIssues([root.search, root.searchHint, root.clearSearch], in: root)
                 .map { context + " " + $0 }
               settingsIssues += chromeIssues(root.header.subviews.filter { $0 is NSControl }, in: root)
                 .map { context + " " + $0 }

@@ -253,12 +253,7 @@ struct ProjectSettingsTests {
     settings.redrawProjectSettings()
     #expect(control(ProjectNameField.self, "Project name", in: settings)?.stringValue == "trail-map")
     #expect(control(Choice.self, "Project", in: settings)?.titleOfSelectedItem == "trail-map")
-    #expect(settings.scopeProjectID == "trail-map")
-    let base = try #require(URL(string: "https://studio.example"))
-    let url = settings.scopedProjectSettingsURL(base: base, route: "threads")
-    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
-    #expect(query == [.init(name: "project", value: "sample/trail-map"), .init(name: "machine", value: "current"),
-      .init(name: "checkout", value: "current:/sample/field-notes")])
+    #expect(settings.sourceControl.project == "sample/trail-map")
     var projects = settings.workspace.shell.projects
     projects[1].hasCustomTitle = true
     #expect(ProjectSettingsValues.groupName(projects, key: "sample/trail-map") == "field-notes")

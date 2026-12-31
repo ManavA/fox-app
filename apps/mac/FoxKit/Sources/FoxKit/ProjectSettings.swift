@@ -36,7 +36,23 @@ extension RemoteServer: ProjectSettingsHost {
   }
 
   package func projectSettingsRequest(_ method: String, _ input: [String: JSONValue]) async throws -> JSONValue {
-    try await read(method, input)
+    switch method {
+    case "subscribeAuthAccess", "pairing.subscribe", "pairing.memory.subscribe", "scheduledTasks.subscribe":
+      let data = try await link.snapshot(method, input)
+      guard let value = try JSONDecoder().decode(Chunk<JSONValue>.self, from: data).values.first else {
+        throw FoxClientError.invalidFrame
+      }
+      return value
+    case "auth.pairingToken": return .string(try await pairingToken())
+    case "auth.revoke":
+      guard let id = input["sessionId"]?.string else { throw FoxClientError.invalidFrame }
+      try await revoke(sessionID: id)
+      return .null
+    case "voice.models":
+      return try .encoded(await settingsVoiceModels(
+        action: input["action"]?.string.flatMap(VoiceModelAction.init), id: input["id"]?.string))
+    default: return try await read(method, input)
+    }
   }
 
   package func importProjectChatPeriod(_ input: [String: JSONValue]) -> AsyncThrowingStream<ProjectImportProgress, Error> {
@@ -74,6 +90,16 @@ extension JSONValue {
   package var fields: [String: Self] {
     if case .object(let value) = self { return value }
     return [:]
+  }
+
+  package var number: Double? {
+    if case .number(let value) = self { return value }
+    return nil
+  }
+
+  package var bool: Bool? {
+    if case .bool(let value) = self { return value }
+    return nil
   }
 
   package var elements: [Self] {

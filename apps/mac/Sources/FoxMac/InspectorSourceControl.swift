@@ -139,13 +139,13 @@ extension Inspector {
         status.stringValue = "Merging is unavailable for this pull request."
         return
       }
-      let form = SettingsForm(title: detail["title"]?.string ?? "Merge pull request",
+      let form = SettingsForm(s, title: detail["title"]?.string ?? "Merge pull request",
         verb: immediate ? "Merge" : "Enable auto-merge")
       let mode = Choice("Merge method", methods.map(\.1), selectedLabel) { _ in }
       mode.useSettingsStyle(s, general: true)
       form.add("Merge method", mode, height: 28)
       let auto = SettingsSwitch("Auto-merge", on: !immediate, enabled: automatic && immediate) { _ in }
-      auto.useTheme(s, general: true)
+      auto.useTheme(s)
       if automatic { form.add("Auto-merge", auto, height: 22) }
       form.present(on: window) { [weak self] in
         guard let self, let method = methods.first(where: { $0.1 == mode.titleOfSelectedItem })?.0 else { return nil }
@@ -182,7 +182,7 @@ extension Inspector {
       let guide = result["guide"]?.fields ?? [:]
       let run = result["run"]?.fields ?? [:]
       let running = run["_tag"] == .string("Running")
-      let form = SettingsForm(title: "Guide", verb: "Done")
+      let form = SettingsForm(workspace.s, title: "Guide", verb: "Done")
       if let text = run["detail"]?.string { form.note(text) }
       if running { form.note("Generating the review guide…") }
       if !guide.isEmpty, guide["headSha"] != result["currentHeadSha"] {

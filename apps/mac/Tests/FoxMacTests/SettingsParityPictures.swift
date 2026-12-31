@@ -8,7 +8,7 @@ import Testing
 @MainActor
 struct SettingsParityPictures {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETTINGS_PARITY_PICTURES"] != nil))
-  func captureSettingsAndPalette() async throws {
+  func capturePalette() async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let path = try #require(ProcessInfo.processInfo.environment["FOX_SETTINGS_PARITY_PICTURES"])
     let fixture = FixtureServer(sample: true)
@@ -24,81 +24,6 @@ struct SettingsParityPictures {
         SettingsKeybindings.self, from: Data(contentsOf: URL(filePath: path)))
     }
     let settings = Settings(workspace)
-    let server = try RemoteServer(
-      base: try #require(URL(string: "https://example.test")),
-      credential: .stored, model: FoxModel(instanceId: "codex", model: "gpt-5.4"))
-    func decode<T: Decodable>(_ json: String) throws -> T {
-      try JSONDecoder().decode(T.self, from: Data(json.utf8))
-    }
-    func populateVoice(_ rows: SettingsRows) throws {
-      rows.clear()
-      rows.section("Transcription")
-      let catalog: VoiceModelCatalog = try decode(
-        #"{"models":[{"id":"parakeet-unified-english","name":"Parakeet Unified English 0.6B","description":"English dictation","state":"downloadable","size":697000000,"active":true,"supportsTranslation":false}]}"#)
-      settings.voiceContent(rows, server, catalog: catalog, cleanup: nil)
-    }
-    #if !FOX_STORE
-      let preferences: HostPreferences = try decode(
-        """
-        {"continueThreadsAfterServerUpdate":true,"keepAwakeWhileAgentsWork":true,"terminalHost":false,
-         "enableProviderUpdateChecks":true,"autoUpdateProviders":false,"promptSuggestionsEnabled":true,
-         "defaultAutoPull":false,"removeAgentCreditsOnMerge":true,"pullRequestMergeMethod":"squash",
-         "sidebarAutoSettleAfterDays":7,"sidebarAutoSettleOnMerge":true,"sidebarAutoSettleKeepPullRequests":false,
-         "responseStreamingMode":"paragraph","newWorktreesStartFromOrigin":false,"worktreesDirectory":"",
-         "storageCleanup":{"worktreeOnMerge":false,"worktreeOnDelete":true,"worktreeUnchanged":false,
-          "worktreeAfterDays":30,"worktreeSettledAfterDays":null}}
-        """)
-      func populate(_ page: Settings.Page) throws -> Bool {
-        guard let rows = settings.subviews.compactMap({ $0 as? SettingsRows }).first else {
-          return false
-        }
-        let connected = workspace.connected
-        workspace.connected = true
-        defer { workspace.connected = connected }
-        switch page {
-        case .agents:
-          let statuses: [SetupAgent] = try decode(
-            """
-            [{"instanceId":"codex","displayName":"Codex","driver":"codex",
-             "version":"0.180.0","enabled":true,"installed":true,"auth":{"status":"authenticated"}},
-             {"instanceId":"claude","displayName":"Claude","driver":"claudeAgent",
-             "version":"2.1.358","enabled":true,"installed":true,"auth":{"status":"unauthenticated"},
-             "setup":{"canAuthenticate":true},"versionAdvisory":{"latestVersion":"2.1.359","canUpdate":true}}]
-            """)
-          settings.agentCards(rows, setupRows: statuses.map(SetupRow.init), statuses: statuses,
-            server: server, instanceSettings: try decode(
-              #"{"providerInstances":{"codex":{"config":{"binaryPath":"codex","homePath":"~/.codex"}}}}"#))
-        case .threads:
-          rows.clear()
-          settings.showNewProjectDefaults(rows, server: server, preferences: preferences)
-          settings.showLocalAgentDefaults(rows)
-          settings.showAutoSettle(rows, server, prefs: preferences)
-          rows.section("Prompts")
-          settings.showPromptSuggestions(rows, server, prefs: preferences)
-          settings.showResponseStreaming(rows, server, prefs: preferences)
-        case .tools:
-          rows.clear()
-          settings.toolsPage(
-            rows, server,
-            configured: try decode(#"{"mcpServers":[],"skills":[]}"#), discovered: [])
-        case .learning:
-          rows.clear()
-          settings.learningPage(
-            rows, server,
-            learning: try decode(#"{"mode":"off","entries":[],"lessons":[]}"#), skills: [])
-        case .voice:
-          try populateVoice(rows)
-        default: return false
-        }
-        return true
-      }
-    #else
-      func populate(_ page: Settings.Page) throws -> Bool {
-        guard page == .voice, let rows = settings.subviews.compactMap({ $0 as? SettingsRows }).first else { return false }
-        try populateVoice(rows)
-        return true
-      }
-    #endif
     let size = NSSize(width: 1440, height: 900)
     let window = NSWindow(
       contentRect: NSRect(origin: .zero, size: size),
@@ -152,15 +77,6 @@ struct SettingsParityPictures {
     let chrome = Surface()
     let origin = NSPoint(x: (size.width - settings.idealSize.width) / 2, y: 96)
     let inset = settings.idealSize
-    let common: [(Settings.Page, Int)] = [
-      (.general, 3), (.appearance, 7), (.chat, 4), (.keyboard, 19), (.voice, 2), (.agents, 3),
-    ]
-    #if FOX_STORE
-      let positions = Dictionary(uniqueKeysWithValues: common)
-      let pages = Settings.pages.map { ($0, positions[$0] ?? 1) }
-    #else
-      let pages = common + [(.threads, 4), (.tools, 1), (.learning, 1), (.permissions, 1)]
-    #endif
     for (mode, folderName): (Mode, String) in [(.light, "light"), (.dark, "dark")] {
       let folder = root.appending(path: folderName, directoryHint: .isDirectory)
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -180,24 +96,6 @@ struct SettingsParityPictures {
       chrome.paint(workspace.s.canvas, 12, workspace.s.line)
       chrome.layer?.masksToBounds = true
       chrome.put(settings, 1, 1, inset.width - 2, inset.height - 2)
-      for (page, positions) in pages {
-        settings.select(page)
-        let name = "settings-" + page.route
-        _ = try populate(page)
-        settings.layoutSubtreeIfNeeded()
-        let scroll = page == .keyboard
-          ? settings.subviews.compactMap { $0 as? OverlayScroll }.first
-          : settings.subviews.compactMap { $0 as? SettingsRows }.first
-        let available = max(0, (scroll?.documentView?.frame.height ?? 0) - (scroll?.contentSize.height ?? 0))
-        for position in 0..<positions {
-          if let scroll {
-            let offset = available * CGFloat(position) / CGFloat(max(1, positions - 1))
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
-            scroll.reflectScrolledClipView(scroll.contentView)
-          }
-          try capture(scene, position == 0 ? name : "\(name)-\(position + 1)", folder)
-        }
-      }
       settings.select(.general)
       let settingQuery = "theme"
       settings.search.stringValue = settingQuery

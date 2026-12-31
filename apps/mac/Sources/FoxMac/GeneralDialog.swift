@@ -144,7 +144,7 @@ final class GeneralDialog {
     control.widthAnchor.constraint(equalToConstant: controlWidth ?? width - 52).isActive = true
     control.heightAnchor.constraint(equalToConstant: height).isActive = true
     (control as? Choice)?.useSettingsStyle(style, general: true)
-    (control as? SettingsSwitch)?.useTheme(style, general: true)
+    (control as? SettingsSwitch)?.useTheme(style)
   }
 
   @discardableResult

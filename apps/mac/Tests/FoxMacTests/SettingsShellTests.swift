@@ -1,0 +1,118 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+@Suite(.serialized)
+@MainActor
+struct SettingsShellTests {
+  @Test func listAndSearchFieldKeepTheirPlaceOnEveryPage() throws {
+    let settings = try SettingsPagesFixture().settings
+    for size in [SettingsWindow.initialSize, SettingsWindow.minimumSize] {
+      settings.setFrameSize(size)
+      settings.advancedExpanded = true
+      settings.select(.general)
+      settings.layoutSubtreeIfNeeded()
+      func frames() -> [NSRect] {
+        [settings.navigation.frame, settings.search.frame, settings.header.frame, settings.headerLine.frame, settings.title.frame.origin.rect]
+          + settings.selection.subviews.map(\.frame)
+      }
+      let expected = frames()
+      for page in Settings.pages {
+        settings.select(page)
+        settings.layoutSubtreeIfNeeded()
+        #expect(frames() == expected, "\(page)")
+      }
+    }
+  }
+
+  @Test func selectedPageUsesTheSelectionOfTheChatList() throws {
+    for (look, mode): (Look, Mode) in [(.fox, .dark), (.fox, .light), (Look(rawValue: "fox-hacker")!, .dark), (.paper, .light)] {
+      var preferences = Preferences()
+      preferences.look = look
+      preferences.mode = mode
+      let settings = try SettingsPagesFixture(preferences).settings
+      settings.select(.agents)
+      let buttons = settings.selection.subviews.compactMap { $0 as? NSButton }
+      let marked = buttons.filter { $0.isAccessibilitySelected() }
+      #expect(marked.count == 1)
+      #expect(marked.first?.accessibilityLabel() == "Providers")
+      let fill = try #require(marked.first?.layer?.backgroundColor)
+      #expect(fill == settings.workspace.s.sidebarSelected.cgColor)
+    }
+  }
+
+  @Test func advancedOpensWhereItCanBeSeen() throws {
+    let settings = try SettingsPagesFixture().settings
+    settings.setFrameSize(SettingsWindow.initialSize)
+    settings.layoutSubtreeIfNeeded()
+    settings.toggleAdvanced()
+    let first = try #require(settings.selection.subviews.first { $0.accessibilityLabel() == "Browser & devices" })
+    #expect(settings.navigation.contentView.bounds.contains(first.frame))
+    #expect(settings.navigation.contentView.bounds.minY > 0)
+  }
+
+  @Test func arrowsMoveInTheList() throws {
+    let fixture = try SettingsPagesFixture()
+    let settings = fixture.settings
+    let window = NSWindow(contentRect: settings.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = settings
+    defer { window.close() }
+    settings.focusSidebar()
+    func press(_ code: UInt16) throws {
+      let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+        windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+      window.firstResponder?.keyDown(with: event)
+    }
+    try press(125)
+    #expect(settings.page == .appearance)
+    try press(125)
+    #expect(settings.page == .chat)
+    try press(126)
+    #expect(settings.page == .appearance)
+    #expect((window.firstResponder as? NSView)?.accessibilityLabel() == "Appearance")
+  }
+
+  @Test func switchDrawsItsOwnTrackInsideItsBounds() throws {
+    var preferences = Preferences()
+    preferences.mode = .dark
+    let style = Style(preferences, offscreen: true)
+    let control = SettingsSwitch("Keep awake", on: true) { _ in }
+    control.useTheme(style)
+    #expect(!(control as NSView is NSSwitch))
+    #expect(control.accessibilityRole() == .checkBox)
+    #expect(control.accessibilitySubrole() == .switch)
+    #expect(control.accessibilityLabel() == "Keep awake")
+    let size = control.intrinsicContentSize
+    control.frame = NSRect(origin: .zero, size: size)
+    let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32))
+    bitmap.size = size
+    control.cacheDisplay(in: control.bounds, to: bitmap)
+    for y in 0..<bitmap.pixelsHigh {
+      #expect((bitmap.colorAt(x: 0, y: y)?.alphaComponent ?? 0) < 0.6)
+      #expect((bitmap.colorAt(x: bitmap.pixelsWide - 1, y: y)?.alphaComponent ?? 0) < 0.6)
+    }
+  }
+
+  @Test func everyControlHasANameAndNoPageSendsPeopleToTheWeb() async throws {
+    let fixture = try SettingsPagesFixture()
+    for page in Settings.pages {
+      await fixture.open(page)
+      #expect(!fixture.texts.contains { $0.localizedCaseInsensitiveContains("Web Settings") }, "\(page)")
+      let titles = fixture.views(NSButton.self).map(\.title)
+      #expect(!titles.contains { $0.contains("Open in Fox") || $0.contains("Web Settings") }, "\(page)")
+      for control in fixture.views(NSControl.self) where !(control is NSTextField) && !control.isHiddenOrHasHiddenAncestor {
+        guard control is NSButton || control is NSPopUpButton else { continue }
+        #expect(!(control.accessibilityLabel() ?? "").isEmpty || !((control as? NSButton)?.title ?? "").isEmpty,
+          "\(page) \(type(of: control))")
+      }
+    }
+  }
+}
+
+private extension NSPoint {
+  var rect: NSRect { NSRect(origin: self, size: .zero) }
+}

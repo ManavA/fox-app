@@ -4,11 +4,14 @@ package enum VoiceModelAction: String, Sendable {
   case download, select, cancel, remove
 }
 
-package struct VoiceModelCatalog: Decodable, Sendable {
-  package struct Model: Decodable, Sendable {
+package struct VoiceModelCatalog: Codable, Sendable {
+  package struct Model: Codable, Sendable {
     package let id, name, description, state: String
     package let size: Double
     package let active, supportsTranslation: Bool
+    package var downloaded: Double?
+    package var languages: [String]?
+    package var supportsLanguageDetection: Bool?
   }
   package let models: [Model]
 }

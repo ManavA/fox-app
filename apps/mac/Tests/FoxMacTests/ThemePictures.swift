@@ -842,12 +842,7 @@ struct ThemePictures {
     let settings = Settings(workspace)
     settingsWindow.contentView = settings
     try await shot("13-notifications", in: settingsWindow)
-    #if FOX_STORE
-      settings.page = .keys
-      settings.render()
-    #else
-      settings.select(.keyboard)
-    #endif
+    settings.select(.keyboard)
     try await shot("14-shortcuts", in: settingsWindow)
 
     settings.shortcutSearch.stringValue = "Terminal"
@@ -857,11 +852,6 @@ struct ThemePictures {
     settings.page = .general
     settings.render()
     try await shot("21-language", in: settingsWindow)
-    #if FOX_STORE
-      settings.page = .terminal
-      settings.render()
-      try await shot("32-terminal-settings", in: settingsWindow)
-    #endif
 
     try key("j", 38, .command)
     try #require(workspace.leaves.count == 2)
