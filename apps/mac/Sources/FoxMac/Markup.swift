@@ -1268,6 +1268,7 @@ final class MessageRow: Surface {
         pictureRow = 0
       }
       let tile = PictureTile(file.name, style: s) { [weak self] in self?.saveAttachment(file, data: $0) }
+      tile.preview.fileDrag = fileDrag(file)
       box.put(tile, pictureX, y, size.width, size.height)
       pictureX += size.width + 8
       pictureRow = max(pictureRow, size.height)
@@ -1300,6 +1301,7 @@ final class MessageRow: Surface {
       let button = PreviewButton(file.name, style: s)
       button.setAccessibilityLabel(sending ? "Sending attachment" : "Preview " + file.name)
       button.isEnabled = !sending
+      if !sending { button.fileDrag = fileDrag(file) }
       let h: CGFloat = 34
       let download = s.button("Download " + file.name, "arrow.down.to.line") { [weak self, weak button] in
         guard let data = button?.data else { return }
@@ -1414,7 +1416,7 @@ final class MessageRow: Surface {
       if let proof, let toggleProof, !item.streaming {
         y += Measures.proofTopGap
         let card = proof.view(style: s, width: w, expanded: proofOpened, root: root,
-          openStep: { [openStep] in openStep?($0) }, openFile: { [openDiff] in openDiff?($0) }, toggle: toggleProof)
+          openStep: { [openStep] in openStep?($0) }, openFile: { [openDiff] in openDiff?($0) }, drag: { [weak self] in self?.fileDrag(path: $0) }, toggle: toggleProof)
         box.put(card, 0, y, w, card.frame.height)
         y += card.frame.height
       }

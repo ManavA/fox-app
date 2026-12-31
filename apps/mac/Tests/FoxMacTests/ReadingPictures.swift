@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import FoxKit
@@ -87,6 +88,45 @@ import Testing
             submodules: [], programs: []))
           let dialog = Conversation.question(chat.s, words.title, words.detail, choices: words.choices.map { ($0.rawValue, {}) })
           try shot("undo", try #require(dialog.panel.contentView))
+        }
+        if wants("edit") {
+          let rows = LookFixture.full()
+          chat.transcript.accept(.snapshot(rows))
+          chat.transcript.scrollToStart()
+          let edit = MessageEdit(rows[0], changed: 3, style: chat.s)
+          edit.ready(ChatRewind(scope: "s", checkpoint: "c", restore: .files, submodules: [], programs: []))
+          chat.transcript.editing = edit
+          chat.transcript.flush()
+          try shot("edit")
+          chat.transcript.editing = nil
+        }
+        if wants("picker") {
+          let models = ["GPT-6.2-Sol", "GPT-6.1-Sol", "GPT-6-Sol", "GPT-5.4", "GPT-5.4 Mini"].map {
+            Provider.Model(slug: $0.lowercased(), name: $0, capabilities: nil)
+          }
+          let provider = Provider(status: "ready", instanceId: "codex", driver: "codex", displayName: "Codex", models: models)
+          let chosen = [DraftRaceAgent(instanceId: "codex", model: "gpt-6-sol"), DraftRaceAgent(instanceId: "codex", model: "gpt-5.4")]
+          let picker = NSHostingView(rootView: DraftRacePicker(style: chat.s,
+            options: models.map { .init(provider: provider, model: $0) }, unavailable: [], width: 460, height: 400, task: nil,
+            selected: chosen, openSettings: {}, dismiss: {}, save: { _, _ in }, opened: chosen))
+          picker.frame = NSRect(x: 0, y: 0, width: 460, height: 400)
+          picker.appearance = chat.s.appearance
+          picker.layoutSubtreeIfNeeded()
+          try shot("picker", picker)
+        }
+        if wants("memory") {
+          let panel = try #require(workspace.inspector("FoxDB"))
+          let list = ["Keep the pinch point fixed", "Round the sum once", "Measure tiles in metres"].enumerated().map {
+            "{\"title\":\"\($1)\",\"handle\":\"d\($0)\",\"author\":\"Sample\",\"at\":\"2026-12-0\($0 + 1)T10:00:00Z\"}"
+          }.joined(separator: ",")
+          panel.loadTask?.cancel()
+          panel.show("")
+          for entry in try JSONDecoder().decode(Decisions.self, from: Data("{\"entries\":[\(list)]}".utf8)).entries {
+            panel.line(Inspector.memoryTitle(entry)) {}
+          }
+          panel.status.stringValue = "Saved decisions"
+          try shot("memory")
+          panel.dismiss()
         }
         if wants("workers") {
           var shell = workspace.shell

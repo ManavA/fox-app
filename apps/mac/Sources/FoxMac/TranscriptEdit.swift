@@ -105,6 +105,7 @@ struct TranscriptProof {
   /// The end of a turn in one line. It opens to its checks and files, and each of those leads to its place.
   @MainActor func view(style s: Style, width: CGFloat, expanded: Bool, root: String? = nil,
     openStep: @escaping (String) -> Void = { _ in }, openFile: @escaping (String) -> Void = { _ in },
+    drag: (String) -> FileDrag? = { _ in nil },
     toggle: @escaping () -> Void) -> Surface {
     let card = Surface()
     card.paint(s.softFill, s.corner(Measures.controlRadius))
@@ -132,6 +133,7 @@ struct TranscriptProof {
       for path in files.sorted() {
         let name = root.flatMap { path.hasPrefix($0 + "/") ? String(path.dropFirst($0.count + 1)) : nil } ?? path
         let row = ProofRow(s, icon: .squarePen, ink: s.muted, title: name, counts: fileCounts[path]) { openFile(path) }
+        row.fileDrag = drag(path)
         row.toolTip = path
         card.put(row, 0, y, width, 24)
         y += 24
@@ -147,6 +149,10 @@ final class ProofRow: ActionButton {
   private let icon: NSImageView
   private let name, detail, added, removed: NSTextField
   private let chevron: NSImageView?
+  var fileDrag: FileDrag?
+  override func mouseDown(with event: NSEvent) {
+    if fileDrag?.begin(from: self, event: event) != true { super.mouseDown(with: event) }
+  }
 
   init(_ s: Style, icon glyph: ChromeGlyph.Name, ink: NSColor, title: String, mono: Bool = false, detail: String = "",
     counts: (Int, Int)? = nil, fold: Bool? = nil, action: @escaping () -> Void) {

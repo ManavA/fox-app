@@ -116,6 +116,10 @@ final class PreviewButton: NSButton {
     popover?.appearance = effectiveAppearance
   }
   var external: URL?
+  var fileDrag: FileDrag?
+  override func mouseDown(with event: NSEvent) {
+    if fileDrag?.begin(from: self, event: event) != true { super.mouseDown(with: event) }
+  }
   private var player: AVAudioPlayer?
   var isAudio: Bool { player != nil }
   var data: Data?

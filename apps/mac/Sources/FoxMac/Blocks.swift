@@ -105,6 +105,7 @@ extension MessageRow {
         prose.openFile = openFileLink
         prose.openLink = openLink
         prose.fileActions = fileLinkActions
+        prose.fileDrag = { [weak self] in self?.fileDrag(path: $0.path) }
         let height = prose.bind(decorate(s.rich(segment, tableRule: 1, width: table ? measure : nil), in: prose, style: s), width: measure)
         if table, measure > room {
           let scroll = SidewaysScroll()

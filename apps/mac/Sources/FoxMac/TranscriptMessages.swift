@@ -95,13 +95,17 @@ extension Transcript {
 extension Transcript {
   func forkResponse(_ message: ChatMessage) {
     guard let conversation, let remote = conversation.server as? RemoteServer,
-      let run = message.runID, conversation.online
+      let run = message.runID, conversation.online, !copying
     else { return }
+    copying = true
+    conversation.report?(NativeStrings.text("Copying chat…"))
     let target = UUID().uuidString
     let chat = conversation.id
-    Task { [weak conversation] in
+    Task { [weak self, weak conversation] in
+      defer { self?.copying = false }
       do {
         try await remote.forkResponse(chat: chat, run: run, target: target)
+        conversation?.report?("")
         conversation?.workspace?.open(target)
       } catch { conversation?.report?(error.localizedDescription) }
     }

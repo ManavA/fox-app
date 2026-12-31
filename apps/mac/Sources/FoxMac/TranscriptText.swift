@@ -102,8 +102,18 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
   var openFile: ((TranscriptFileLink) -> Void)?
   var openLink: ((ChatLink, Bool) -> Void)?
   var fileActions: ((TranscriptFileLink) -> NSMenu?)?
+  var fileDrag: ((TranscriptFileLink) -> FileDrag?)?
+
+  override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 1, let file = file(at: event), fileDrag?(file)?.begin(from: self, event: event) == true { return }
+    super.mouseDown(with: event)
+  }
 
   override func menu(for event: NSEvent) -> NSMenu? {
+    file(at: event).flatMap { fileActions?($0) } ?? super.menu(for: event)
+  }
+
+  private func file(at event: NSEvent) -> TranscriptFileLink? {
     let point = convert(event.locationInWindow, from: nil)
     if let layoutManager, let textContainer, let textStorage {
       let origin = textContainerOrigin
@@ -116,10 +126,10 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
         let character = layoutManager.characterIndexForGlyph(at: index)
         if character < textStorage.length,
           let url = textStorage.attribute(.link, at: character, effectiveRange: nil) as? URL,
-          let file = TranscriptFileLink(url: url), let menu = fileActions?(file) { return menu }
+          let file = TranscriptFileLink(url: url) { return file }
       }
     }
-    return super.menu(for: event)
+    return nil
   }
 
   func bind(_ value: NSAttributedString, width: CGFloat) -> CGFloat {

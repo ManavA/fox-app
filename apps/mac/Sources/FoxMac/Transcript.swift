@@ -248,6 +248,12 @@ final class Transcript: OverlayScroll {
   }
   var rewind: ((ChatMessage) -> Void)?
   var edit: ((ChatMessage) -> Void)?
+  var copying = false {
+    didSet {
+      changed.formUnion(visible.keys)
+      refresh(follow: following)
+    }
+  }
   var editing: MessageEdit? {
     didSet {
       oldValue?.removeFromSuperview()
@@ -1282,7 +1288,7 @@ final class Transcript: OverlayScroll {
               row.extraActions.append(("Stop reading", "stop", { [weak self] in self?.speech.stop() }))
             }
             if item.runID != nil, conversation?.server is RemoteServer {
-              row.extraActions.append(("Fork from this response", "arrow.triangle.branch", { [weak self] in
+              row.extraActions.append((copying ? NativeStrings.text("Copying chat…") : "Fork from this response", "arrow.triangle.branch", { [weak self] in
                 self?.forkResponse(item)
               }))
             }

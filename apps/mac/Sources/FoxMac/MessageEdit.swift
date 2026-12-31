@@ -44,7 +44,7 @@ import FoxKit
     scroll.hasVerticalScroller = true
     files.isHidden = true
     files.font = s.font(-2)
-    files.contentTintColor = s.accent
+    files.attributedTitle = NSAttributedString(string: files.title, attributes: [.font: s.font(-2), .foregroundColor: s.text])
     send.run = { [weak self] in self?.submit() }
     send.isEnabled = false
     cancel.run = { [weak self] in self?.close?() }
