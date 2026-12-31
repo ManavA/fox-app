@@ -980,6 +980,90 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("reads nothing that macOS guards until a folder is imported", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-01-02T00:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const home = yield* fileSystem.realPath(yield* makeTempDir("t3code-quiet-home-"));
+        const claudeHomePath = path.join(home, ".claude-home");
+        const codexHomePath = path.join(home, ".codex-home");
+        const guarded = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents"].map(
+          (folder) => path.join(home, folder),
+        );
+        const open = path.join(home, "code", "open");
+        const documents = path.join(home, "Documents", "atlas");
+        const linked = path.join(home, "work", "linked");
+        for (const folder of [open, documents, ...guarded, path.join(home, "work")]) {
+          yield* fileSystem.makeDirectory(folder, { recursive: true });
+        }
+        yield* fileSystem.symlink("/Volumes/Backup/linked", linked);
+        const cwds = [
+          open,
+          documents,
+          linked,
+          path.join(home, "Desktop", "sketch"),
+          path.join(home, "Downloads", "archive"),
+          path.join(home, "Library", "Mobile Documents", "notes"),
+          "/Volumes/Backup/site",
+          "/System/Volumes/Data/Volumes/Backup/other",
+        ];
+        for (const [index, cwd] of cwds.entries()) {
+          yield* writeTranscript({
+            filePath: path.join(
+              claudeHomePath,
+              "projects",
+              `-slug-${index}`,
+              `quiet-${index}.jsonl`,
+            ),
+            contents: claudeTranscript(cwd, `quiet-${index}`),
+            mtimeMs: nowMs - index * 1000,
+          });
+        }
+
+        const touched: Array<string> = [];
+        const recorded = new Proxy(fileSystem, {
+          get: (target, key, receiver) => {
+            const member: unknown = Reflect.get(target, key, receiver);
+            if (typeof member !== "function") return member;
+            return (...args: ReadonlyArray<unknown>) => {
+              for (const arg of args) {
+                if (typeof arg === "string" && arg.startsWith("/")) touched.push(arg);
+              }
+              return Reflect.apply(member, target, args);
+            };
+          },
+        });
+        const isGuarded = (target: string) =>
+          /^(\/System\/Volumes\/Data)?\/Volumes(\/|$)/.test(target) ||
+          target.startsWith(`${linked}/`) ||
+          guarded.some((folder) => target === folder || target.startsWith(`${folder}/`));
+        const input = { claudeHomePath, codexHomePath, importedWorkspaceRoots: [documents] };
+        const onMac = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+          effect.pipe(
+            Effect.provideService(FileSystem.FileSystem, recorded),
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.provideService(HostProcess.Platform, "darwin"),
+          );
+
+        const result = yield* onMac(runScan(input));
+        expect(touched).toContain(open);
+        expect(touched.filter(isGuarded)).toEqual([]);
+        expect(result.candidates.map((candidate) => candidate.path)).toEqual(
+          cwds.filter((cwd) => !cwd.includes("Downloads")),
+        );
+        expect(
+          result.candidates.find((candidate) => candidate.path === documents)?.alreadyImported,
+        ).toBe(true);
+
+        touched.length = 0;
+        const threads = yield* onMac(runRecentThreads({ ...input, workspaceRoot: documents }));
+        expect(threads).toHaveLength(1);
+        expect(touched).toContain(documents);
+      }),
+    );
+
     it.effect("drops candidates whose directory no longer exists", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

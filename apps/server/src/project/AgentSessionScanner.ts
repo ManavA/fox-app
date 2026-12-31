@@ -50,6 +50,7 @@ import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server
 
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import { makeQuietFileSystem, QuietReads } from "./quietReads.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import { CLAUDE_COMPACTION_TITLE } from "../orchestration-v2/Adapters/claudePreparedCompaction.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
@@ -1744,7 +1745,7 @@ function sameTranscriptIdentity(left: TranscriptIdentity, right: TranscriptIdent
 
 /** @public */
 export const make = Effect.gen(function* () {
-  const fileSystem = yield* FileSystem.FileSystem;
+  const hostFileSystem = yield* FileSystem.FileSystem;
   const processRunner = yield* ProcessRunner.ProcessRunner;
   // Concurrent client imports must not hold multiple selected-history budgets.
   const importReadLock = yield* Semaphore.make(1);
@@ -1753,6 +1754,17 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+  const platform = yield* HostProcess.Platform;
+  const homeDir = yield* HostProcess.HomeDirectory;
+  const { fileSystem, isWithheld } = makeQuietFileSystem({
+    fileSystem: hostFileSystem,
+    path,
+    homes: [
+      homeDir,
+      yield* hostFileSystem.realPath(homeDir).pipe(Effect.orElseSucceed(() => homeDir)),
+    ],
+    isMac: platform === "darwin",
+  });
   const configuredT3Dirs = {
     baseDir: path.resolve(serverConfig.baseDir),
     worktreesDir: path.resolve(serverConfig.worktreesDir),
@@ -1764,11 +1776,9 @@ export const make = Effect.gen(function* () {
     baseDir: yield* realPathOf(configuredT3Dirs.baseDir),
     worktreesDir: yield* realPathOf(configuredT3Dirs.worktreesDir),
   };
-  const platform = yield* HostProcess.Platform;
   const isWindows = platform === "win32";
   const foldWorktreeCase = isWindows;
   const hostEnvironment = yield* HostProcess.Environment;
-  const homeDir = yield* HostProcess.HomeDirectory;
   // `/private/tmp` is what macOS reports for sessions started in `/tmp`.
   const excludedProjectRoots = new Set(
     [homeDir, NodeOS.tmpdir(), "/tmp", "/private/tmp"].map((directory) =>
@@ -1904,7 +1914,9 @@ export const make = Effect.gen(function* () {
   const readGitFiles = Effect.fn("AgentSessionScanner.readGitFiles")(function* (
     filePaths: ReadonlyArray<string>,
   ) {
-    const unique = Array.from(new Set(filePaths));
+    const unique = yield* Effect.filter(Array.from(new Set(filePaths)), (filePath) =>
+      Effect.map(isWithheld(filePath), (withheld) => !withheld),
+    );
     const now = yield* Clock.currentTimeMillis;
     const isBlocked = (filePath: string) => (blockedGitFilePaths.get(filePath) ?? 0) > now;
     const batched = new Map<string, string>();
@@ -2091,7 +2103,20 @@ export const make = Effect.gen(function* () {
       for (const [resolved, stats] of directories) {
         const gitIdentity = directoryGitIdentities.get(resolved);
         if (Option.isNone(stats) || gitIdentity === undefined) {
-          projects.set(resolved, null);
+          // A quiet scan offers a withheld folder by its recorded name; the import looks at it.
+          const isOffered =
+            !isExcludedProjectPath(resolved, explicitRoots) && (yield* isWithheld(resolved));
+          projects.set(
+            resolved,
+            isOffered
+              ? {
+                  key: `path:${normalizeProjectPathForComparison(resolved)}`,
+                  path: resolved,
+                  git: null,
+                  worktreeGitDir: null,
+                }
+              : null,
+          );
         } else if (gitIdentity._tag === "Worktree") {
           const { mainCheckout } = gitIdentity;
           const mainStats =
@@ -3141,8 +3166,13 @@ export const make = Effect.gen(function* () {
   const periodReadLock = yield* Semaphore.make(1);
   const collectAndCache = Effect.fnUntraced(function* (period: AgentSessionPeriod | undefined) {
     const collect = collectCandidates(period);
+    const found = yield* period === undefined ? collect : periodReadLock.withPermit(collect);
+    const homes = Array.from((yield* resolveHomes()).values()).flat();
+    const withheld = yield* Effect.forEach(homes, ({ homePath }) => isWithheld(homePath));
+    // An import must read a home that a quiet scan left out.
     const collected = {
-      ...(yield* period === undefined ? collect : periodReadLock.withPermit(collect)),
+      ...found,
+      metadataTruncated: found.metadataTruncated || withheld.includes(true),
       period,
     };
     cachedCandidates = collected;
@@ -3752,7 +3782,8 @@ export const make = Effect.gen(function* () {
       Effect.map(readNativeSession(input), (session) => session?.entries ?? null),
   );
   return AgentSessionScanner.of({
-    scan: scanWithin(),
+    // Clients start this scan by themselves, so it must not make macOS ask for a folder.
+    scan: Effect.suspend(() => scanWithin().pipe(Effect.provideService(QuietReads, new Map()))),
     scanPeriod,
     recentThreads,
     readNativeSession,
