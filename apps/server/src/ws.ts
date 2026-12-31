@@ -1468,6 +1468,40 @@ export const layerDecisionWsRpc = (session: EnvironmentAuth.AuthenticatedSession
     }),
   );
 
+const TAUGHT_TASKS_WS_RPC_TAGS = [
+  WS_METHODS.taughtTasksSubscribe,
+  WS_METHODS.taughtTasksRecord,
+  WS_METHODS.taughtTasksSave,
+  WS_METHODS.taughtTasksRun,
+  WS_METHODS.taughtTasksAnswer,
+] as const;
+const TaughtTasksWsRpcGroup = pickServerWsRpcGroup(TAUGHT_TASKS_WS_RPC_TAGS);
+export const layerTaughtTasksWsRpc = (currentSession: EnvironmentAuth.AuthenticatedSession) =>
+  TaughtTasksWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const taughtTasks = yield* TaughtTasks.TaughtTasks;
+      return TaughtTasksWsRpcGroup.of({
+        [WS_METHODS.taughtTasksSubscribe]: () =>
+          taughtTasks.states(
+            currentSession.subject === "desktop-bootstrap",
+            currentSession.scopes.includes(AuthOrchestrationOperateScope),
+          ),
+        [WS_METHODS.taughtTasksRecord]: ({ action }) =>
+          action !== "start" || currentSession.subject === "desktop-bootstrap"
+            ? taughtTasks.record(action)
+            : Effect.fail(
+                new TaughtTaskError({
+                  code: "elsewhere",
+                  message: "Open the Fox app on that computer to teach a task.",
+                }),
+              ),
+        [WS_METHODS.taughtTasksSave]: (input) => taughtTasks.save(input),
+        [WS_METHODS.taughtTasksRun]: (input) => taughtTasks.run(input),
+        [WS_METHODS.taughtTasksAnswer]: (input) => taughtTasks.answer(input),
+      });
+    }),
+  );
+
 const GOAL_WS_RPC_TAGS = [
   WS_METHODS.goalPropose,
   WS_METHODS.goalStart,
@@ -1506,6 +1540,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...TERMINAL_WS_RPC_TAGS,
   ...DECISION_WS_RPC_TAGS,
   ...GOAL_WS_RPC_TAGS,
+  ...TAUGHT_TASKS_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof RunStepsRpc.RUN_STEPS_WS_RPC_TAGS)[number]
@@ -1519,7 +1554,8 @@ type ExtractedWsRpcTag =
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
   | (typeof DECISION_WS_RPC_TAGS)[number]
-  | (typeof GOAL_WS_RPC_TAGS)[number];
+  | (typeof GOAL_WS_RPC_TAGS)[number]
+  | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3892,6 +3928,7 @@ const layerWsRpc = (
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerDecisionWsRpc(currentSession),
     layerGoalWsRpc,
+    layerTaughtTasksWsRpc(currentSession),
     RunStepsWsRpcGroup.toLayer(
       RunStepsRpc.runStepsHandlers(environmentId, currentSession.sessionId),
     ),
@@ -3987,7 +4024,6 @@ const layerWsRpc = (
           managesDevices: currentSession.scopes.includes(AuthAccessWriteScope),
         };
         const savedSkills = yield* SavedSkills.SavedSkills;
-        const taughtTasks = yield* TaughtTasks.TaughtTasks;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
         const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -5811,23 +5847,6 @@ const layerWsRpc = (
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
-          [WS_METHODS.taughtTasksSubscribe]: () =>
-            taughtTasks.states(
-              currentSession.subject === "desktop-bootstrap",
-              currentSession.scopes.includes(AuthOrchestrationOperateScope),
-            ),
-          [WS_METHODS.taughtTasksRecord]: ({ action }) =>
-            action !== "start" || currentSession.subject === "desktop-bootstrap"
-              ? taughtTasks.record(action)
-              : Effect.fail(
-                  new TaughtTaskError({
-                    code: "elsewhere",
-                    message: "Open the Fox app on that computer to teach a task.",
-                  }),
-                ),
-          [WS_METHODS.taughtTasksSave]: (input) => taughtTasks.save(input),
-          [WS_METHODS.taughtTasksRun]: (input) => taughtTasks.run(input),
-          [WS_METHODS.taughtTasksAnswer]: (input) => taughtTasks.answer(input),
           [WS_METHODS.skillLearningView]: () => skillLearning.view,
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,

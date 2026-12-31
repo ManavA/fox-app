@@ -63,8 +63,8 @@ const roleOf = ({ role }: TaskControl) => ROLES[role] ?? role;
 
 const nameOf = (control: TaskControl | undefined) => {
   if (control === undefined) return "";
-  if (control.role === "row" || (control.name === "" && control.row !== undefined)) {
-    const row = control.row?.cells.find((cell) => cell !== "") ?? control.name;
+  const row = control.row?.cells.find((cell) => cell !== "") ?? control.name;
+  if (row !== "" && (control.role === "row" || control.name === "")) {
     return control.role === "row" ? `the row "${row}"` : `the ${roleOf(control)} of "${row}"`;
   }
   return control.name === "" ? `the ${roleOf(control)}` : `"${control.name}"`;
@@ -140,6 +140,29 @@ export const stepWords = (
     }
   };
   return show(`${said()} in ${where}`);
+};
+
+/** The text of these is content, which can be what a person typed before. */
+const withoutContent = (control: TaskControl): TaskControl => {
+  const { row: _, ...rest } = control;
+  return ["row", "field", "text"].includes(control.role) ? { ...rest, name: "" } : rest;
+};
+
+/** A step of the task as it was saved, for someone who may not see what was typed. */
+export const stepWordsWithoutText = (step: TaskStep, system?: TaughtTask["system"]) => {
+  if (step.do === "set" || step.do === "type") return `Types text in ${step.app.name}`;
+  const { control, to } = step;
+  return stepWords(
+    {
+      ...step,
+      // A window is often named after its text.
+      window: "",
+      ...(control === undefined ? {} : { control: withoutContent(control) }),
+      ...(to === undefined ? {} : { to: withoutContent(to) }),
+    },
+    (text) => text.replaceAll(MARK, "…"),
+    system,
+  );
 };
 
 export const showMarks = (task: TaughtTask) => {

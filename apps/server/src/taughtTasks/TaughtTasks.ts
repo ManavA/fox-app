@@ -15,7 +15,7 @@ import {
   type TaughtTasksState,
 } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { stepWords } from "@t3tools/shared/taughtTaskWords";
+import { stepWords, stepWordsWithoutText } from "@t3tools/shared/taughtTaskWords";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -63,7 +63,7 @@ type Answer = TaughtTasksAnswerInput["answer"];
 export class TaughtTasks extends Context.Service<
   TaughtTasks,
   {
-    /** Without `seesTyped`, what the person typed while teaching is left out. */
+    /** Without `seesTyped`, what a person typed is left out of the recording, the draft and the run. */
     readonly states: (canRecord: boolean, seesTyped: boolean) => Stream.Stream<TaughtTasksState>;
     readonly record: (
       action: "start" | "pause" | "resume" | "stop" | "discard",
@@ -105,11 +105,21 @@ const isStopped = Schema.is(TaskStopped);
 const isSkillError = Schema.is(SavedSkillError);
 
 interface Running {
+  readonly task: TaughtTask;
   readonly caller: ComputerControl.ComputerCaller;
   state: TaskRun;
   answer: Deferred.Deferred<Exclude<Answer, "stop">> | undefined;
   fiber: Fiber.Fiber<unknown> | undefined;
 }
+
+/** The message and the candidates go too: they name windows and show what a field holds. */
+const withoutTyped = ({ task, state }: Running): TaskRun => {
+  const { words: _words, message: _message, candidates: _candidates, ...rest } = state;
+  const step = task.items
+    .flatMap((item) => (item.do === "each" ? item.steps : [item]))
+    .find(({ id }) => id === state.step);
+  return step === undefined ? rest : { ...rest, words: stepWordsWithoutText(step, task.system) };
+};
 
 const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
@@ -167,7 +177,7 @@ const make = Effect.gen(function* () {
               last: seesTyped ? lastWords(recording.items, now) : null,
             },
       draft: seesTyped ? draft : null,
-      run: running?.state ?? null,
+      run: running === undefined ? null : seesTyped ? running.state : withoutTyped(running),
       tasks: yield* tasks,
     } satisfies TaughtTasksState;
   });
@@ -345,6 +355,7 @@ const make = Effect.gen(function* () {
       latestUserAuthoredMessageAt: yield* DateTime.now,
     };
     const own: Running = {
+      task,
       caller,
       state: { id, name, status: "running", done: 0 },
       answer: undefined,
