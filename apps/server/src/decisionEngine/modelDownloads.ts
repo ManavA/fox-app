@@ -14,17 +14,8 @@ import { getLocalModel } from "./catalog.ts";
 import { findLocalModelProgram } from "./modelRunner.ts";
 import { installLocalModelRunner, type LocalModelRunnerBackend } from "./runnerInstaller.ts";
 
-const downloadHosts = new Set([
-  "huggingface.co",
-  "cdn-lfs.huggingface.co",
-  "cdn-lfs-us-1.huggingface.co",
-  "cdn-lfs-eu-1.huggingface.co",
-  "cdn-lfs.hf.co",
-  "cdn-lfs-us-1.hf.co",
-  "cdn-lfs-eu-1.hf.co",
-  "cas-bridge.xethub.hf.co",
-  "transfer.xethub.hf.co",
-]);
+// Hugging Face changes its download servers; the checksum of each file is what decides.
+const isDownloadHost = (host: string) => /(^|\.)(huggingface\.co|hf\.co)$/.test(host);
 
 interface DownloadJob {
   controller: AbortController;
@@ -400,7 +391,7 @@ export class LocalModelDownloads {
         url.port ||
         url.username ||
         url.password ||
-        !downloadHosts.has(url.hostname)
+        !isDownloadHost(url.hostname)
       ) {
         throw new Error("The model download host is not allowed.");
       }

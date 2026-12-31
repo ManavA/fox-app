@@ -4,7 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { test } from "vite-plus/test";
+import { onTestFinished, test } from "vite-plus/test";
 import { getLocalModel } from "./catalog.ts";
 import { LocalModelDownloads } from "./modelDownloads.ts";
 
@@ -128,6 +128,32 @@ test("a wrong hash is discarded and untrusted redirects are never fetched", asyn
     requests[0] ?? "",
     new RegExp(`/resolve/${fixtureModel.revision}/model\\.gguf$`),
   );
+});
+
+test.each([
+  ["us.aws.cdn.hf.co", true],
+  ["cas-bridge.xethub.hf.co", true],
+  ["cdn-lfs-us-1.huggingface.co", true],
+  ["evilhf.co", false],
+  ["hf.co.other.example", false],
+  ["fox.hf.space", false],
+])("follows a redirect to %s: %s", async (host, allowed) => {
+  const dataDir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "fox-model-host-"));
+  onTestFinished(() => NodeFSP.rm(dataDir, { recursive: true, force: true }));
+  const hosts: string[] = [];
+  const downloads = new LocalModelDownloads({
+    dataDir,
+    getModel: () => fixtureModel,
+    fetch: async (url) => {
+      hosts.push(new URL(String(url)).hostname);
+      return hosts.length === 1
+        ? new Response(null, { status: 302, headers: { Location: `https://${host}/weights` } })
+        : new Response("fake model");
+    },
+  });
+  await downloads.start(fixtureModel.id);
+  await downloads.waitForIdle(fixtureModel.id);
+  NodeAssert.equal(hosts.includes(host), allowed);
 });
 
 test("starting another model while one downloads leaves only one active transfer", async (context) => {
