@@ -245,4 +245,4 @@ On web and desktop, HTML and PDF files open rendered (HTML previews are sandboxe
 
 ## Choose the speed of the model
 
-The model picker has a **Speed** line under the thinking steps. It lists what the chosen model offers, such as **Standard**, **Fast** and **Ultrafast**. Standard is the default. When the agent reports what a faster speed costs, the text stands below the choice. A model with one speed says **Speed: Standard only**. Each chat keeps its own choice, and the model button shows **Fast** or **Ultrafast** while it is on. To get there by keyboard, press `Cmd/Ctrl+K` and type "speed".
+The model picker has a **Speed** line under the thinking steps. It lists what the chosen model offers, such as **Standard**, **Fast** and **Ultrafast**. Standard is the default. When the agent reports what a faster speed costs, the text stands below the choice. A model with one speed says **Speed: Standard only**. For Claude, Claude Code itself reports which models have Fast, which can cost extra. Each chat keeps its own choice, and the model button shows **Fast** or **Ultrafast** while it is on. To get there by keyboard, press `Cmd/Ctrl+K` and type "speed".
