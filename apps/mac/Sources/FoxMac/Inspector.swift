@@ -2,13 +2,26 @@ import AppKit
 import FoxKit
 
 extension Workspace {
+  /// A new chat that has a project, so the panes of the project can open beside it.
+  var draftWithProject: (id: String, project: Project)? {
+    guard contextChat == nil, let id = selected?.chatID ?? leaves.lazy.compactMap(\.chatID).first,
+      let project = shell.projects.first(where: { $0.id == drafts[id]?.newChat?.projectID }), !isScratch(project)
+    else { return nil }
+    return (id, project)
+  }
+
   func inspector(_ title: String, chatID: String? = nil) -> Inspector? {
-    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id,
+    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id ?? draftWithProject?.id,
       restoringInspector != nil || facts(for: chat).connected,
       let remote = server(for: chat) as? any ProjectReader
     else {
       if restoringInspector == nil { report("Connect and open a chat first.") }
       return nil
+    }
+    if let draft = drafts[chat]?.newChat, let remote = remote as? RemoteServer,
+      let folder = draft.worktreePath ?? shell.projects.first(where: { $0.id == draft.projectID })?.path
+    {
+      remote.draftFolders.withLock { $0[chat] = folder }
     }
     guard usesWorkspaceTabs, let surface = title == "FoxDB" ? .ready : WorkspaceSplitSurface(rawValue: title) else {
       overlayInspector?.dismiss()

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct FoxModel: Codable, Sendable, Equatable {
   public let instanceId, model: String
@@ -14,6 +15,8 @@ public final class RemoteServer: FoxServer {
   let link: ComputerRouter
   let routes = ComputerRoutes()
   let expectedID: String?
+  /// The folders of chats that wait for their first message. The server knows no folder for them yet.
+  package let draftFolders = OSAllocatedUnfairLock(initialState: [String: String]())
   private let origin: RemoteServer?
   init(link: Link, expectedID: String?) {
     self.link = ComputerRouter(link, routes: routes)

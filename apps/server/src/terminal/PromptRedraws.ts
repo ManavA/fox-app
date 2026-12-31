@@ -2,16 +2,41 @@ const PROMPT_MARK = /\u001b\]133;([ABCDP])[^\u0007\u001b]*(?:\u0007|\u001b\\)/gu
 const REDRAW_START = /\r(?:\r|\u001b\[[\d;]*[AmJK])*\u001b\[\d*[JK](?:\r|\u001b\[[\d;]*[AmJK])*$/u;
 
 const TYPED_LINE =
-  /(\u001b\]133;B[^\u0007\u001b]*(?:\u0007|\u001b\\))([^]*?)(?=\u001b\]133;([ABCDP]))/gu;
+  /(\u001b\]133;B[^\u0007\u001b]*(?:\u0007|\u001b\\))([^]*?)(?=\u001b\]133;([ABCDP])([^\u0007\u001b]*))/gu;
 const ROW_END = / \r(?=\u001b\[K|[^\u0000-\u001f])/gu;
+const ENTER = /(?:\u001b\[\?[\d;]*[hl])*\r*\n(?:\u001b\[\?[\d;]*[hl])*$/u;
+const CURSOR_MOVE = /\r|\u001b\[[\d;]*[ABCDGHf]/u;
+/** The shell integration cuts longer commands. */
+const MAX_REPORTED_BYTES = 512;
 
 /** Makes the prompts in the output of a shell fit a width other than the one they were drawn at. */
 export function fitPromptsToAnyWidth(history: string): string {
   if (!history.includes("\u001b]133;P")) return history;
-  return withoutPromptRedraws(history).replace(TYPED_LINE, (all, mark, typed: string, next) =>
-    // The shell goes to the next row with a space and a return. A wider row would lose its text.
-    next === "C" && rowsUp(typed) === 0 ? mark + typed.replace(ROW_END, "") : all,
+  return withoutPromptRedraws(history).replace(
+    TYPED_LINE,
+    (all, mark: string, typed: string, next: string, fields: string) => {
+      if (next !== "C") return all;
+      const enter = ENTER.exec(typed);
+      if (enter === null || !CURSOR_MOVE.test(typed.slice(0, enter.index))) return all;
+      const command = reportedLine(fields);
+      if (command !== null) return `${mark}\u001b[K${command}${enter[0]}`;
+      // The shell goes to the next row with a space and a return. A wider row would lose its text.
+      return rowsUp(typed) === 0 ? mark + typed.replace(ROW_END, "") : all;
+    },
   );
+}
+
+/** The command that the shell reports, when it is one whole line that a terminal shows as it is. */
+function reportedLine(fields: string): string | null {
+  const encoded = /;cmdline_url=([^;]*)/u.exec(fields)?.[1];
+  if (!encoded) return null;
+  try {
+    const command = decodeURIComponent(encoded);
+    const isWhole = Buffer.byteLength(command) < MAX_REPORTED_BYTES;
+    return isWhole && !/\p{Cc}/u.test(command) ? command : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

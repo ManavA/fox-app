@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 
 extension Workspace {
   func inspectFiles(path: String? = nil, line: Int? = nil, chat: String? = nil) {
-    let target = restoringInspector?.chatID ?? chat ?? contextChat?.id
+    let target = restoringInspector?.chatID ?? chat ?? contextChat?.id ?? draftWithProject?.id
     if restoringInspector == nil, inspector?.chat == target, let files = inspector?.files {
       files.reload(path: path, line: line)
       return

@@ -34,14 +34,20 @@ package struct Decisions: Decodable, Sendable {
 }
 extension RemoteServer {
   private struct Target: Encodable {
-    let projectId, threadId: String
+    let projectId: String
+    let threadId: String?
     let fresh = true
   }
+  /// `nil` for a new chat without a message. The server then reads the folder of the project.
+  private func startedChat(_ id: String) async -> String? {
+    guard draftFolders.withLock({ $0[id] }) != nil else { return id }
+    return await link.directory(id) == nil ? nil : id
+  }
   package func readiness(_ project: String, _ chat: String) async throws -> Readiness {
-    try await read("fox.ready", Target(projectId: project, threadId: chat))
+    try await read("fox.ready", Target(projectId: project, threadId: startedChat(chat)))
   }
   package func modules(_ project: String, _ chat: String) async throws -> ModuleMap {
-    try await read("fox.map", Target(projectId: project, threadId: chat))
+    try await read("fox.map", Target(projectId: project, threadId: startedChat(chat)))
   }
   package func decisions(
     _ project: String, query: String = "", cursor: Int? = nil, reference: String? = nil
