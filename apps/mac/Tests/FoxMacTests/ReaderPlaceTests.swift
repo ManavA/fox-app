@@ -51,7 +51,9 @@ import Testing
       try await Task.sleep(for: .milliseconds(30))
     }
     try await Task.sleep(for: .milliseconds(300))
-    #expect(view.contentView.bounds.minY < end, "\(view.contentView.bounds.minY) \(end)")
+    // AppKit moves a wheel step with the display, which stands still while the screen is locked.
+    #expect(view.contentView.bounds.minY <= end, "\(view.contentView.bounds.minY) \(end)")
+    #expect(!view.following && view.sheet.frame.height - view.contentView.bounds.maxY > 100)
     view.scrollToEnd()
     #expect(view.following)
   }
