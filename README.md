@@ -20,7 +20,7 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 ## Contents
 
-- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes)
+- **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes) · [Native Mac app](#native-mac-app)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
 - **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-5) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
@@ -170,6 +170,38 @@ Split a tab into up to four panes. Drag a pane to move it or drop it in the midd
 
 _Split the terminal, drag Git above the tests and expand the log. Sped up._
 
+### Native Mac app
+
+Fox-App is a native app for the Mac, written in Swift. It connects to a running Fox on this Mac or another computer. It is in testing on TestFlight, and Apple reviews version 1.0.0. Fox 2 beta 5 stays the full app and [the download](#install-beta-5).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
+  <img alt="The Fox-App window on a Mac. The sidebar groups chats by what they need. The open chat asks to approve a command." src="./docs/images/mac-window-light-1920.webp">
+</picture>
+
+_Fox-App with sample data._
+
+What works today:
+
+- **Your computers in one window.** One list shows the chats of all connected computers, and **Needs you** collects their questions and requests. When a computer goes offline, you can still read the chats you had open.
+- **Chats and terminals together.** Put a chat beside a terminal or a chat from another computer. Drag a tab to the side of a pane to split it.
+- **Clear requests.** A request shows the command in colour with its folder, then **Decline** and **Approve**.
+- **Looks.** Go from the standard look to a full terminal look with a fixed-width font and prompt signs.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-computers-dark-1440.webp">
+  <img alt="The sidebar lists chats from three computers, each with a small computer mark. Two chats from different computers are open side by side." src="./docs/images/mac-computers-light-1440.webp">
+</picture>
+
+_Two chats from two computers, side by side._
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-request-dark-1440.webp">
+  <img alt="A request shows the command in colour, its folder, and the buttons Decline and Approve." src="./docs/images/mac-request-light-1440.webp">
+</picture>
+
+_A request in a chat._
+
 ### Computer control
 
 On macOS 14 or later, open **Settings → Computer control** and grant the requested permissions. Set the chat to **Full access**. When an app exposes its accessibility controls, Fox can read fields and press buttons directly. Move the pointer to pause or click **Stop**. [Setup guide](./docs/user/computer-control.md)
@@ -237,7 +269,7 @@ Open a [pairing link](./docs/user/remote-access.md#pair-over-a-lan-or-private-ne
 
 _A chat and its test results fit a 400-pixel mobile browser._
 
-Fox-App, the native companion for Mac, iPhone and iPad, connects to a running Fox server. It is waiting for Apple’s review.
+A companion app for iPhone and iPad is in testing. On the Mac, see [Fox-App](#native-mac-app).
 
 ### Looks
 
