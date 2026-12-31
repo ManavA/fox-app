@@ -30,6 +30,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
+import { makeHomeGit } from "../home/homeGit.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -49,6 +50,7 @@ import {
 import { PageCamera, type PagePicture, type PageShot } from "./pictures.ts";
 
 const BEFORE_TIMEOUT = "45 seconds";
+const TREE_TIMEOUT = "30 seconds";
 const COMPARE_TIMEOUT = "4 minutes";
 const MAX_REMEMBERED_RUNS = 20;
 const MAX_FILES = 2_000;
@@ -64,6 +66,8 @@ interface Baseline {
   readonly threadId: ThreadId;
   readonly clock: number;
   readonly files: Files | null;
+  /** The commit or tree with these files. Null when only the last commit is known. */
+  readonly saved: string | null;
   readonly pictures: Map<string, PageShot>;
   readonly named: Set<string>;
   pages: ReadonlyArray<string>;
@@ -114,6 +118,7 @@ const make = Effect.gen(function* () {
   const browser = yield* ServerBrowser.ServerBrowser;
   const installedBrowser = yield* PreviewBrowser.PreviewBrowser;
   const git = yield* GitVcsDriver.GitVcsDriver;
+  const homeGit = yield* makeHomeGit;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { worktreesDir } = yield* ServerConfig.ServerConfig;
@@ -324,11 +329,23 @@ const make = Effect.gen(function* () {
     const workspace = yield* workspaceOf(threadId);
     if (workspace === null) return;
     const tabs = yield* openTabs(threadId);
+    const clock = yield* Clock.currentTimeMillis;
+    const files = yield* filesOf(workspace.cwd);
     const baseline: Baseline = {
       runId,
       threadId,
-      clock: yield* Clock.currentTimeMillis,
-      files: yield* filesOf(workspace.cwd),
+      clock,
+      files,
+      saved:
+        files === null || files.changed.size === 0
+          ? (files?.head ?? null)
+          : workspace.start === null
+            ? null
+            : yield* homeGit.treeOf(workspace.cwd).pipe(
+                Effect.timeout(TREE_TIMEOUT),
+                Effect.tapError((error) => Effect.logDebug("A run's first files not saved", error)),
+                Effect.orElseSucceed(() => null),
+              ),
       pictures: new Map(),
       named: new Set(),
       pages: tabs.map(({ url }) => url.href),
@@ -365,7 +382,10 @@ const make = Effect.gen(function* () {
       URL.parse(baseline.pages[0] ?? "")?.origin ??
       tabs[0]?.url.origin ??
       [...baseline.named].flatMap((page) => localPage(page)?.origin ?? [])[0];
-    const base = allowed && baseline.files !== null ? { commit: baseline.files.head, start } : null;
+    const base =
+      allowed && baseline.files !== null
+        ? { commit: baseline.saved ?? baseline.files.head, start }
+        : null;
     if (liveOrigin === undefined && base === null) {
       return yield* new PageChangesError({ reason: "No page of this project is open" });
     }
@@ -519,6 +539,7 @@ const make = Effect.gen(function* () {
         runId: baseline.runId,
         threadId: baseline.threadId,
         baseCommit: baseServer === null ? null : base!.commit,
+        ...(baseServer !== null && baseline.saved === null ? { fromLastCommit: true } : {}),
         views: sorted,
         changedPages: new Set(
           sorted.flatMap((view) =>
@@ -638,6 +659,7 @@ const make = Effect.gen(function* () {
       threadId,
       clock: yield* Clock.currentTimeMillis,
       files: files === null ? null : { head: files.head, changed: new Map() },
+      saved: null,
       pictures: new Map(),
       named: new Set(),
       pages: [],

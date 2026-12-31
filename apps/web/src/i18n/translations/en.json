@@ -10283,6 +10283,7 @@
   "bbf9419b8e6f5802": "Home",
   "fcb059c4dd992d04": "Add a project",
   "bbfee7d6375fc94b": [["position"], " of ", ["count"]],
+  "bc3854a7902a1329": "Compared with the last commit",
   "bc0c8d53701032db": "Source",
   "bc16a7ddd4f105fc": [["count", "plural", { "one": [["count"], " more change on GitHub"], "other": [["count"], " more changes on GitHub"] }]],
   "bc180ba81f137d59": "Update available",

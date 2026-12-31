@@ -10468,6 +10468,7 @@
   "bbf9419b8e6f5802": "Hem",
   "fcb059c4dd992d04": "Lägg till ett projekt",
   "bbfee7d6375fc94b": [["position"], " av ", ["count"]],
+  "bc3854a7902a1329": "Jämfört med senaste commit",
   "bc0c8d53701032db": "Källkod",
   "bc16a7ddd4f105fc": [["count", "plural", { "one": [["count"], " ändring till på GitHub"], "other": [["count"], " ändringar till på GitHub"] }]],
   "bc180ba81f137d59": "Uppdatering tillgänglig",

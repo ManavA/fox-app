@@ -11361,6 +11361,7 @@
   "bbf9419b8e6f5802": "Strona główna",
   "fcb059c4dd992d04": "Dodaj projekt",
   "bbfee7d6375fc94b": [["position"], " z ", ["count"]],
+  "bc3854a7902a1329": "Porównano z ostatnim commitem",
   "bc0c8d53701032db": "Źródło",
   "bc16a7ddd4f105fc": [["count", "plural", { "few": [["count"], " kolejne zmiany na GitHubie"], "many": [["count"], " kolejnych zmian na GitHubie"], "one": [["count"], " kolejna zmiana na GitHubie"], "other": [["count"], " kolejnych zmian na GitHubie"] }]],
   "bc180ba81f137d59": "Dostępna aktualizacja",

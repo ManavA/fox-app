@@ -9984,6 +9984,7 @@
   "bbf9419b8e6f5802": "首页",
   "fcb059c4dd992d04": "添加项目",
   "bbfee7d6375fc94b": ["第 ", ["position"], " 个，共 ", ["count"], " 个"],
+  "bc3854a7902a1329": "与上次提交的比较",
   "bc0c8d53701032db": "源码",
   "bc16a7ddd4f105fc": [["count", "plural", { "other": ["GitHub 上还有 ", ["count"], " 项更改"] }]],
   "bc180ba81f137d59": "有可用更新",

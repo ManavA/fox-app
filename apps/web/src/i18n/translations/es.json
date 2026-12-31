@@ -10584,6 +10584,7 @@
   "bbf9419b8e6f5802": "Inicio",
   "fcb059c4dd992d04": "Añadir un proyecto",
   "bbfee7d6375fc94b": [["position"], " de ", ["count"]],
+  "bc3854a7902a1329": "Comparado con el último commit",
   "bc0c8d53701032db": "Código fuente",
   "bc16a7ddd4f105fc": [["count", "plural", { "one": [["count"], " cambio más en GitHub"], "other": [["count"], " cambios más en GitHub"] }]],
   "bc180ba81f137d59": "Actualización disponible",
