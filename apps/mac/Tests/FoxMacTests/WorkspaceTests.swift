@@ -987,7 +987,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     _ = w.route(event)
     #expect(w.selected == pane)
     let subject = pane == second ? second : chat
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(chat))
     #expect(w.sidebar.active == subject.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }
@@ -1756,21 +1756,13 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let pane = Pane.terminal(ref.chatID, ref.terminalID)
   w.showPanel(pane)
   let terminal = try #require(w.panes[pane]?.content as? TerminalView)
-  var response: ((Bool) -> Void)?
-  w.terminalCloseConfirmation = { prompt, answer in
-    #expect(prompt.title == "Close terminal “Route check”?")
-    #expect(prompt.message == "This stops the running process and clears its history.")
-    response = answer
-  }
+  w.terminalCloseConfirmation = { _, _ in Issue.record("One terminal closes without a question") }
   _ = terminal.prefixAction?("x")
-  #expect(w.leaves.contains(pane))
-  let cancel = try #require(response)
-  cancel(false)
-  #expect(w.leaves.contains(pane))
+  #expect(!w.leaves.contains(pane))
+  #expect(w.terminalCloseOffer?.name == "Route check")
+  w.finishTerminalClose(undo: true)
+  #expect(w.leaves.contains(pane) && w.terminals.contains { $0.ref == ref })
   _ = terminal.prefixAction?("x")
-  let confirm = try #require(response)
-  confirm(true)
-  response = nil
   #expect(w.terminalCloseOffer?.count == 1)
   w.finishTerminalClose()
   #expect(try await sessions.next()?.isEmpty == true)

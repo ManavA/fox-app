@@ -102,6 +102,11 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   package var openFileLink: (([String]) -> Void)?
   package var onWebLink: ((URL, Bool) -> Void)?
   package var usesLocalDropPaths = false
+  let linkHover = LinkHover()
+  /// Rows of the place that holds this terminal, such as splitting and closing.
+  package var placeItems: (() -> [NSMenuItem])?
+  package var onFind: (() -> Void)?
+  package var menuWords: (String) -> String = { $0 }
   private var pressedWebLink: (url: URL, point: NSPoint, external: Bool)?
   package var resolveDroppedURL: ((URL) async throws -> String)?
   package var onDropStatus: ((String?, Bool, String?) -> Void)?
@@ -269,7 +274,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     registerForDraggedTypes([.fileURL])
     addTrackingArea(
       NSTrackingArea(
-        rect: .zero, options: [.mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self))
+        rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self))
     setAccessibilityElement(true)
     setAccessibilityRole(.textArea)
     setAccessibilityLabel("Terminal")
@@ -688,7 +693,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       selectAll(nil)
       return true
     case "g":
-      findNext()
+      findNext(older: false)
       return true
     case "v":
       paste(nil)
@@ -754,6 +759,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     interpretKeyEvents([event])
   }
   public override func flagsChanged(with event: NSEvent) {
+    if event.keyCode == 54 || event.keyCode == 55, let window {
+      hoverLink(at: window.mouseLocationOutsideOfEventStream, command: event.modifierFlags.contains(.command))
+    }
     guard !copyMode else { return }
     let flag: NSEvent.ModifierFlags
     switch event.keyCode {
@@ -1224,7 +1232,12 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
   }
 
   public func findNext(older: Bool = true) {
+    let place = copyMode ? viewport.caret : nil
     clearSelection()
+    if let place {
+      copyMode = true
+      viewport.caret = place
+    }
     let needle = searchText
     let source = engine
     searchTask?.cancel()
@@ -1244,7 +1257,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     guard source === engine, searchText == needle, !Task.isCancelled else { return }
     onFindStatus?(status.selected, status.total)
     viewport.selection = span
-    if let span { reveal(span.lowerBound) }
+    if let span {
+      if copyMode { viewport.caret = span.lowerBound }
+      reveal(span.lowerBound)
+    }
     invalidate()
   }
   private func reveal(_ index: Int) {
@@ -1289,6 +1305,13 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     case "G": next = last
     case "0": next -= old % cols
     case "$": next += cols - 1 - old % cols
+    case "w", "e": next = engine.access { $0.word(from: old, last: last, end: key == "e") }
+    case "/":
+      onFind?()
+      return
+    case "n", "N":
+      if !searchText.isEmpty { findNext(older: key == "N") }
+      return
     case "v", "b":
       viewport.block = key == "b"
       copyAnchor = copyAnchor == nil ? old : nil
@@ -1373,18 +1396,30 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     let menu = NSMenu()
     menu.autoenablesItems = false
     func item(_ label: String, _ action: Selector, enabled: Bool = true, text: Any? = nil) {
-      let entry = menu.addItem(withTitle: label, action: action, keyEquivalent: "")
+      let entry = menu.addItem(withTitle: menuWords(label), action: action, keyEquivalent: "")
       entry.target = self
       entry.isEnabled = enabled
       entry.representedObject = text
     }
-    if onAddToChat != nil {
-      item("Add to chat", #selector(addSelectionToChat(_:)), enabled: viewport.selection != nil)
-    }
-    item("Copy", #selector(copy(_:)), enabled: viewport.selection != nil)
     let clicked = cell(at: event)
-    if commandMarks, let command = engine.access({ $0.command(at: clicked) }) {
-      menu.addItem(.separator())
+    let link = engine.access { $0.screenLink(row: clicked / $0.size.cols - $0.top, column: clicked % $0.size.cols) }
+    if let link {
+      switch link.target {
+      case .web:
+        item("Open link", #selector(openClickedLink(_:)), text: link)
+        item("Open in browser", #selector(openClickedLink(_:)), text: link)
+        menu.items.last?.tag = 1
+        item("Copy link", #selector(copyClickedLink(_:)), text: link)
+        menu.addItem(.separator())
+      case .file where openFileLink != nil:
+        item("Open file", #selector(openClickedLink(_:)), text: link)
+        menu.addItem(.separator())
+      case .file: break
+      }
+    }
+    if commandMarks, let command = engine.access({ $0.command(at: clicked) }),
+      command.line == clicked / gridSize.cols + 1
+    {
       item("Copy command output", #selector(copyCommandOutput(_:)), enabled: !command.output.isEmpty,
         text: command.output)
       if onAddToChat != nil {
@@ -1394,19 +1429,21 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
       menu.addItem(.separator())
     }
-    item("Copy Mode", #selector(enterCopyMode(_:)))
-    item("Clear Screen", #selector(clearScreen(_:)), enabled: canWrite())
-    item("Clear History", #selector(clearHistory(_:)), enabled: canWrite())
-    if remoteGrid && gridSize != terminalSize { item("Use My Size", #selector(useMySize(_:))) }
-    item("Paste", #selector(paste(_:)), enabled: canWrite() && !exited)
-    item("Write message", #selector(writeMessage(_:)), enabled: (canWrite() && !exited) || hasRecoverableInput)
-    item("Select all", #selector(selectAll(_:)))
-    if commandMarks && !engine.access({ ft_alternate_screen($0.vt) }) {
-      item("Previous command", #selector(previousCommand))
-      item("Next command", #selector(nextCommand))
+    if onAddToChat != nil, viewport.selection != nil {
+      item("Add to chat", #selector(addSelectionToChat(_:)))
+      menu.addItem(.separator())
     }
-    item("Jump to latest", #selector(jumpToLatest(_:)))
-    item("Clear screen and history", #selector(clearScreenAndHistory(_:)), enabled: canWrite())
+    item("Copy", #selector(copy(_:)), enabled: viewport.selection != nil)
+    item("Paste", #selector(paste(_:)), enabled: canWrite() && !exited)
+    item("Select all", #selector(selectAll(_:)))
+    menu.addItem(.separator())
+    if onFind != nil { item("Find", #selector(openFind(_:))) }
+    item("Clear", #selector(clearHistory(_:)), enabled: canWrite())
+    if hasRecoverableInput { item("Write message", #selector(writeMessage(_:))) }
+    if let places = placeItems?(), !places.isEmpty {
+      menu.addItem(.separator())
+      places.forEach(menu.addItem)
+    }
     return menu
   }
   package func writeMessage(_ text: String, submit: Bool) {
@@ -1456,11 +1493,10 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     let cols = gridSize.cols
     pressedWebLink = nil
     let link = engine.access { $0.link(i - $0.top * cols) }
-    if event.clickCount == 1, !event.modifierFlags.contains(.option),
+    if event.clickCount == 1, event.modifierFlags.contains(.command), !event.modifierFlags.contains(.option),
       let link, ["http", "https"].contains(link.scheme?.lowercased() ?? "")
     {
-      let external = !event.modifierFlags.intersection([.command, .control]).isEmpty
-      pressedWebLink = (link, event.locationInWindow, external)
+      pressedWebLink = (link, event.locationInWindow, event.modifierFlags.contains(.shift))
     } else if event.modifierFlags.contains(.command) {
       if let openFileLink {
         let candidates = engine.access { $0.fileLinkCandidates(at: i) }
@@ -1468,10 +1504,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       }
     }
     let block = event.modifierFlags.contains(.option)
-    if !block && pressedWebLink?.external != true && report(event, 0, 1) {
-      pressedWebLink = nil
-      return
-    }
+    if !block && pressedWebLink == nil && report(event, 0, 1) { return }
     anchor = i
     if event.clickCount == 1 && !block && viewport.contains(i, width: 1, cols: cols) {
       draggingText = event.locationInWindow
@@ -1555,7 +1588,43 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     if anchor == nil { _ = report(event, 1, 1) }
     anchor = nil
   }
-  public override func mouseMoved(with event: NSEvent) { _ = report(event, 2, 0) }
+  public override func mouseMoved(with event: NSEvent) {
+    _ = report(event, 2, 0)
+    hoverLink(at: event.locationInWindow, command: event.modifierFlags.contains(.command))
+  }
+  public override func mouseExited(with event: NSEvent) { linkHover.clear() }
+
+  /// A web link shows itself under the pointer. A file name does so with Command, because most words with a dot are none.
+  func hoverLink(at point: NSPoint, command: Bool) {
+    let place = convert(point, from: nil)
+    guard bounds.contains(place), !copyMode else { linkHover.clear(); return }
+    let shift = CGFloat(viewport.offset) / 38 * cell.height
+    let column = Int(((place.x - commandGutterWidth) / cell.width).rounded(.down)) + viewport.panX
+    let row = Int(((place.y - shift) / cell.height).rounded(.down)) + viewport.panY
+    var link = engine.access { $0.screenLink(row: row, column: column) }
+    if case .file = link?.target, !command || openFileLink == nil { link = nil }
+    linkHover.show(link, in: self, cell: cell, origin: CGPoint(
+      x: commandGutterWidth - CGFloat(viewport.panX) * cell.width, y: shift - CGFloat(viewport.panY) * cell.height))
+  }
+
+  @objc private func openClickedLink(_ sender: NSMenuItem) {
+    guard let link = sender.representedObject as? ScreenLink else { return }
+    switch link.target {
+    case .web(let url):
+      if let onWebLink { onWebLink(url, sender.tag == 1) }
+      else if let onLink { onLink(url) }
+      else { NSWorkspace.shared.open(url) }
+    case .file(let paths): openFileLink?(paths)
+    }
+  }
+
+  @objc private func copyClickedLink(_ sender: NSMenuItem) {
+    guard let link = sender.representedObject as? ScreenLink else { return }
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.setString(link.target.words, forType: .string)
+  }
+
+  @objc private func openFind(_ sender: Any?) { onFind?() }
   public override func rightMouseDown(with event: NSEvent) {
     if !report(event, 0, 2), let menu = menu(for: event) {
       NSMenu.popUpContextMenu(menu, with: event, for: self)

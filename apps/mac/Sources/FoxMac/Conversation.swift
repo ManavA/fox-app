@@ -1484,6 +1484,14 @@ final class Conversation: Surface, NSTextViewDelegate {
         addSubview(suggestions, positioned: .above, relativeTo: composer)
       }
     }
+    if workspace?.moveNotice.superview != nil { workspace?.placeMoveNotice() }
+  }
+
+  /// Where a short notice may end without covering the message box, its rows or a question.
+  func noticeFloor(_ height: CGFloat) -> CGFloat {
+    guard isHero else { return max(height, transcript.frame.maxY - transcript.jumpRoom - 8) }
+    let used = subviews.filter { !$0.isHidden && $0 !== transcript && $0.frame.height > 0 }.map(\.frame.maxY).max() ?? 0
+    return bounds.height - used >= height + 24 ? bounds.height - 16 : height + 8
   }
 
   /// How much taller than at rest the box is, so that the text fits.

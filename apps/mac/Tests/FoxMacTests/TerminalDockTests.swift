@@ -667,7 +667,7 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   }
   (menu.item(withTitle: "Close to the right") as? ChatMenuItem)?.invokeChatAction()
   #expect(workspace.tabs.inactiveTerminalGroups == [other])
-  workspace.terminalCloseConfirmation = { _, complete in complete(true) }
+  workspace.terminalCloseConfirmation = { _, _ in Issue.record("One terminal closes without a question") }
   let cgClick = try #require(CGEvent(mouseEventSource: nil, mouseType: .otherMouseUp,
     mouseCursorPosition: .zero, mouseButton: .center))
   let middle = try #require(NSEvent(cgEvent: cgClick))
