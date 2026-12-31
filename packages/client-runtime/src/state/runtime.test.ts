@@ -54,6 +54,7 @@ import {
   createRuntimeCommand,
   squashAtomCommandFailure,
   type QueryAnswerHandler,
+  personAwayAtom,
 } from "./runtime.ts";
 
 const QUERY_ENVIRONMENT = new PrimaryConnectionTarget({
@@ -97,6 +98,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
   {
     refreshTrigger,
     refreshIntervalMs,
+    refreshWaitsForPerson,
     idleTtlMs,
     persistence,
     initialState,
@@ -106,6 +108,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
   }: {
     readonly refreshTrigger?: Atom.Atom<unknown>;
     readonly refreshIntervalMs?: number;
+    readonly refreshWaitsForPerson?: boolean;
     readonly onAnswer?: QueryAnswerHandler<undefined, A>;
     readonly isFinal?: (value: A) => boolean;
     readonly idleTtlMs?: number;
@@ -173,6 +176,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     execute: () => execute,
     ...(refreshTrigger === undefined ? {} : { refreshTrigger: () => refreshTrigger }),
     ...(refreshIntervalMs === undefined ? {} : { refreshIntervalMs }),
+    ...(refreshWaitsForPerson === undefined ? {} : { refreshWaitsForPerson }),
     ...(idleTtlMs === undefined ? {} : { idleTtlMs }),
     ...(isFinal === undefined ? {} : { isFinal }),
     ...(onAnswer === undefined ? {} : { onAnswer }),
@@ -2340,6 +2344,33 @@ describe("environment query lifecycle", () => {
       registry.set(trigger, 3);
       expect(executions).toBe(2);
 
+      expect(yield* read).toBe(3);
+    }),
+  );
+
+  it.effect("holds an interval refresh while nobody is there and runs it on their return", () =>
+    Effect.gen(function* () {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      yield* Effect.addFinalizer(() => Effect.sync(() => vi.useRealTimers()));
+      let executions = 0;
+      const harness = yield* makeEnvironmentQueryHarness(
+        Effect.sync(() => (executions += 1)),
+        { refreshIntervalMs: 1_000, refreshWaitsForPerson: true },
+      );
+      const registry = AtomRegistry.make();
+      yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+      const read = readEnvironmentQuery(registry, harness.atom);
+      const unmount = registry.mount(harness.atom);
+      yield* Effect.addFinalizer(() => Effect.sync(unmount));
+      expect(yield* read).toBe(1);
+
+      registry.set(personAwayAtom, true);
+      vi.advanceTimersByTime(10_000);
+      expect(yield* read).toBe(1);
+
+      registry.set(personAwayAtom, false);
+      expect(yield* read).toBe(2);
+      vi.advanceTimersByTime(1_000);
       expect(yield* read).toBe(3);
     }),
   );

@@ -111,8 +111,8 @@ const SETTLE_MS = 1_600;
 const IDLE_SECONDS = 10;
 const REST_CHATS = 30;
 const REST_TERMINALS = 6;
-/** Work that opening the chats started is over by then. */
-const REST_SETTLE_SECONDS = 60;
+/** The page repeats its own reads for six minutes after the last input. */
+const REST_SETTLE_SECONDS = 7 * 60;
 const REST_TRACE_SECONDS = 30;
 const REST_PROFILE_SECONDS = 60;
 

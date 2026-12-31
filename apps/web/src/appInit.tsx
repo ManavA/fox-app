@@ -70,6 +70,8 @@ import { isLocalEnvironmentDisabled } from "./localEnvironment";
 import { startProviderAuthDelivery } from "./providerAuthDelivery";
 import { getRouter, type AppRouter } from "./router";
 import { useThreadPopoutStore } from "./threadPopoutStore";
+import { watchPersonAway } from "./hooks/useLiveRefresh";
+import { personAwayAtom } from "@t3tools/client-runtime/state/runtime";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 import { environmentProjects } from "./state/projects";
 import { primaryRelayTracingAllowedAtom, primaryServerConfigAtom } from "./state/server";
@@ -334,6 +336,11 @@ export function startAppServices(): AppRouter {
   startWorkflowNotifications(appAtomRegistry, router);
   startTerminalNotifications(appAtomRegistry, router);
   startHostEnvironmentLookup();
+  watchPersonAway(
+    (away) => appAtomRegistry.set(personAwayAtom, away),
+    // A pop-out has its own document, whose input is not seen here.
+    () => useThreadPopoutStore.getState().popouts.length > 0,
+  );
   appAtomRegistry.subscribe(primaryRelayTracingAllowedAtom, setServerRelayTelemetry, {
     immediate: true,
   });

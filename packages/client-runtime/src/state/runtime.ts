@@ -117,6 +117,8 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
   readonly staleTimeMs?: number;
   readonly idleTtlMs?: number;
   readonly refreshIntervalMs?: number;
+  /** Holds an interval refresh while nobody uses the client, and runs it when somebody returns. */
+  readonly refreshWaitsForPerson?: boolean;
   /** Each change of the returned signal refreshes the query; `query` is the data it refreshes. */
   readonly refreshTrigger?: (
     target: {
@@ -641,8 +643,11 @@ const refreshOnSignalWhileRead =
     );
   };
 
+/** Whether nobody has used this client for some minutes. The client sets it; it starts as "no". */
+export const personAwayAtom = Atom.make(false).pipe(Atom.keepAlive);
+
 const refreshEveryUntilFinal =
-  <V>(intervalMs: number, isFinal: (value: V) => boolean) =>
+  <V>(intervalMs: number, isFinal: (value: V) => boolean, waitsForPerson: boolean) =>
   <A extends V>(self: Atom.Atom<A>): Atom.Atom<A> =>
     Atom.transform(
       self,
@@ -650,7 +655,14 @@ const refreshEveryUntilFinal =
         const value = get(self);
         if (!isFinal(value)) {
           // oxlint-disable-next-line effecttsgo/global-timers -- Mirrors `Atom.withRefresh`, outside an Effect runtime.
-          const handle = setTimeout(() => get.refresh(self), intervalMs);
+          const handle = setTimeout(() => {
+            if (!waitsForPerson || !get.registry.get(personAwayAtom)) return get.refresh(self);
+            get.addFinalizer(
+              get.registry.subscribe(personAwayAtom, (away) => {
+                if (!away) get.refresh(self);
+              }),
+            );
+          }, intervalMs);
           get.addFinalizer(() => clearTimeout(handle));
         }
         return value;
@@ -980,7 +992,13 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
       const intervalQuery =
         options.refreshIntervalMs === undefined
           ? cache
-          : cache.pipe(refreshEveryUntilFinal(options.refreshIntervalMs, isFinal));
+          : cache.pipe(
+              refreshEveryUntilFinal(
+                options.refreshIntervalMs,
+                isFinal,
+                options.refreshWaitsForPerson === true,
+              ),
+            );
       const refreshTrigger = options.refreshTrigger?.(target, cache);
       const active =
         refreshTrigger === undefined
@@ -1126,6 +1144,7 @@ export function createEnvironmentRpcQueryAtomFamily<
     readonly staleTimeMs?: number;
     readonly idleTtlMs?: number;
     readonly refreshIntervalMs?: number;
+    readonly refreshWaitsForPerson?: boolean;
     readonly refreshTrigger?: (target: {
       readonly environmentId: EnvironmentIdType;
       readonly input: EnvironmentRpcInput<TTag>;
@@ -1142,6 +1161,9 @@ export function createEnvironmentRpcQueryAtomFamily<
     ...(options.refreshIntervalMs === undefined
       ? {}
       : { refreshIntervalMs: options.refreshIntervalMs }),
+    ...(options.refreshWaitsForPerson === undefined
+      ? {}
+      : { refreshWaitsForPerson: options.refreshWaitsForPerson }),
     ...(options.refreshTrigger === undefined ? {} : { refreshTrigger: options.refreshTrigger }),
     ...(options.isFinal === undefined ? {} : { isFinal: options.isFinal }),
     ...(options.onAnswer === undefined ? {} : { onAnswer: options.onAnswer }),
