@@ -104,7 +104,7 @@ private final class ChatCell: NSTableCellView {
   }
 }
 
-final class SidebarSurface: Surface {
+final class SidebarSurface: FileDropSurface {
   static let grainOpacity = Measures.sidebarGrainOpacity
   private static let grain = makeGrain(size: 256, alpha: UInt8(grainOpacity * 255))
   private static let t3ChatGrain = makeGrain(size: 128, alpha: UInt8(Measures.t3ChatGrainOpacity * 255))
@@ -522,6 +522,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
+  var isReachable: ((String) -> Bool)?
   var scrolled: (() -> Void)?
   var showsAttention: Bool {
     let visible = contentView.bounds
@@ -536,8 +537,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     scrolled?()
   }
   var attentionChats: [Chat] {
-    shell.chats.filter { $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
-      .sorted { $0.updatedAt > $1.updatedAt }
+    shell.chats.filter {
+      $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) && isReachable?($0.id) != false
+    }.longestWaitFirst
   }
   var usesFolderList: Bool { s.sidebarGroupChatsByProject }
   private var dockedShelfRow: Int?

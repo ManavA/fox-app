@@ -181,7 +181,7 @@ import Testing
   workspace.needsAttention.invoke()
   #expect(workspace.current?.id == idle.id)
   let attention = workspace.sidebarAttentionMenu()
-  #expect(attention.items.map(\.title) == [alpha.title, beta.title])
+  #expect(attention.items.map(\.title) == [beta.title, alpha.title])
   try #require(attention.item(withTitle: beta.title) as? ChatMenuItem).invokeChatAction()
   #expect(workspace.current?.id == beta.id)
   workspace.open(idle.id)
@@ -399,16 +399,15 @@ import Testing
   #expect(workspace.tabMenu(id).item(withTitle: "Unmute") != nil)
 }
 
-@Test @MainActor func windowFrameNewChatUsesScopeOrAsksForAProject() throws {
+@Test @MainActor func windowFrameNewChatUsesTheScopeAndNeverAsks() throws {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
   let notes = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
   let chat = Chat(id: "chat", projectID: trail.id, title: "Fix the distance function", status: .idle, updatedAt: .now)
   workspace.update(.init(projects: [trail, notes], chats: [chat]))
   workspace.newChatAction.invoke()
-  #expect(workspace.palette != nil)
-  #expect(workspace.current?.id == chat.id)
-  workspace.hidePalette()
+  #expect(workspace.palette == nil)
+  #expect(workspace.focused?.draft.newChat?.projectID == trail.id)
   workspace.selectSidebarProject(notes.id, extending: false)
   workspace.newChatAction.invoke()
   #expect(workspace.focused?.draft.newChat?.projectID == notes.id)
@@ -444,7 +443,7 @@ import Testing
   await workspace.saveSidebarShelf("thread.snooze", chats: [chat], until: .now.addingTimeInterval(3600))
   #expect(workspace.sidebarUndoLabel == nil)
   await workspace.saveSidebarShelf("thread.settle", chats: [chat])
-  #expect(workspace.sidebarUndoLabel == "Settled, Undo")
+  #expect(workspace.sidebarUndoLabel == "Done, Undo")
   await workspace.undoSidebarAction()
   #expect(workspace.sidebarUndoLabel == nil)
   #expect(calls == ["thread.snooze:chat", "thread.settle:chat", "thread.unsettle:chat",
