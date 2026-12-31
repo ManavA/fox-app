@@ -228,7 +228,7 @@ export function useSystemComposerBanners(input: SystemComposerBannersInput) {
               ? hasMultipleRegisteredEnvironments
                 ? gt`Reconnecting to ${{ environment: activeEnvironmentUnavailableState.label }}`
                 : gt`Reconnecting`
-              : gt`${{ environment: activeEnvironmentUnavailableState.label }} is offline`,
+              : gt`Not connected to ${{ environment: activeEnvironmentUnavailableState.label }}`,
         description: awaitingApproval ? (
           (unavailableConnection.error ?? undefined)
         ) : signInMissing ? (

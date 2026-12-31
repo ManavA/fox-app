@@ -1,3 +1,4 @@
+import { showCommandFailure } from "~/lib/commandFailure";
 import type { SelectedLineRange } from "@pierre/diffs";
 import {
   nextOpenPart,
@@ -15,7 +16,7 @@ import type {
   ReviewOrderResult,
   ReviewPart,
 } from "@t3tools/contracts/reviewOrder";
-import { part as plurals, plural, useGT } from "gt-react";
+import { part as plurals, plural, useGT, useMessages } from "gt-react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -149,6 +150,7 @@ function OrderedParts({
   readonly refresh: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { environmentId, input } = props;
   const coarse = useMediaQuery({ pointer: "coarse" });
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -205,15 +207,11 @@ function OrderedParts({
     setMarks((current) => new Map(current).set(part.id, !looked));
     toastManager.add({ type: "error", title: gt`The mark was not saved` });
   };
-  const restore = async (undoId: string) => {
+  const restore = async (undoId: string, name: string) => {
     const result = await redoPart({ environmentId, input: { cwd: input.cwd, undoId } });
     refresh();
     if (result._tag === "Success") return;
-    toastManager.add({
-      type: "error",
-      title: gt`Not restored`,
-      description: gt`The file changed at this place. Nothing was written.`,
-    });
+    showCommandFailure(result, gt`Could not restore ${{ name }}`, m);
   };
   const undo = async (part: ReviewPart) => {
     if (!canEdit || !part.canUndo || undoing) return;
@@ -231,17 +229,13 @@ function OrderedParts({
           children: gt({ context: "verb, brings an undone change back" })`Restore`,
           onClick: () => {
             toastManager.close(notice);
-            void restore(result.value.undoId);
+            void restore(result.value.undoId, partName(part));
           },
         },
       });
       return;
     }
-    toastManager.add({
-      type: "error",
-      title: gt`Not undone`,
-      description: gt`The file changed at this place. Nothing was written.`,
-    });
+    showCommandFailure(result, gt`Could not undo ${{ name: partName(part) }}`, m);
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -337,7 +331,11 @@ function OrderedParts({
           )}
         >
           <PartList parts={parts} shownId={shown?.id ?? null} onChoose={choose} />
-          <UndoneParts order={order} canEdit={canEdit} onRestore={(id) => void restore(id)} />
+          <UndoneParts
+            order={order}
+            canEdit={canEdit}
+            onRestore={(id, name) => void restore(id, name)}
+          />
           <SkippedFiles order={order} />
         </nav>
         {shown === null ? (
@@ -575,7 +573,7 @@ function UndoneParts({
 }: {
   readonly order: ReviewOrderResult;
   readonly canEdit: boolean;
-  readonly onRestore: (undoId: string) => void;
+  readonly onRestore: (undoId: string, name: string) => void;
 }) {
   const gt = useGT();
   if (order.undone.length === 0) return null;
@@ -589,7 +587,11 @@ function UndoneParts({
               {entry.symbol ?? entry.path}
             </span>
             {canEdit ? (
-              <Button size="xs" variant="ghost" onClick={() => onRestore(entry.undoId)}>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={() => onRestore(entry.undoId, partName(entry))}
+              >
                 {gt({ context: "verb, brings an undone change back" })`Restore`}
               </Button>
             ) : null}
@@ -902,3 +904,6 @@ export function partRange(patch: string): SelectedLineRange | null {
     ? { start: first.line, side: first.side, end: last.line, endSide: last.side }
     : null;
 }
+
+const partName = ({ symbol, path }: { readonly symbol?: string | null; readonly path: string }) =>
+  symbol ?? path.slice(path.lastIndexOf("/") + 1);

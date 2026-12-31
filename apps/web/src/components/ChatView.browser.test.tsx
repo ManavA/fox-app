@@ -2385,9 +2385,12 @@ it.each([
   await expect.element(page.getByText(`Answer 0 for old-${kind}.`, { exact: true })).toBeVisible();
   await expect
     .element(
-      page.getByText(kind === "model" ? "Model unavailable" : "Provider unavailable", {
-        exact: true,
-      }),
+      page.getByText(
+        kind === "model"
+          ? "Codex does not list gpt-4-retired. Choose another model."
+          : "Provider unavailable",
+        { exact: true },
+      ),
     )
     .toBeVisible();
 });

@@ -1,4 +1,8 @@
 import {
+  approvalRequestLabel,
+  questionRequestLabel,
+} from "@t3tools/client-runtime/work-log/request-label";
+import {
   foldCommandApprovals,
   type CommandApprovalRow,
   type CommandApprovalOutcome,
@@ -528,7 +532,7 @@ function projectedWorkEntry(
     case "approval_request":
       return {
         ...common,
-        label: title ?? resolve(msg("Approval requested")),
+        label: title ?? approvalRequestLabel(item, resolve),
         detail: item.prompt ?? item.requestKind,
         toolData: item,
       };
@@ -539,7 +543,7 @@ function projectedWorkEntry(
           title ??
           (item.questionAnswer
             ? resolve(msg("Answered questions"))
-            : resolve(msg("Input requested"))),
+            : questionRequestLabel(item, resolve)),
         ...(item.questionAnswer ? { questionAnswer: item.questionAnswer } : {}),
         toolData: item,
       };

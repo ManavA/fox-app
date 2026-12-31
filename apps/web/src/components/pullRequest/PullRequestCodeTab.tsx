@@ -1,3 +1,5 @@
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
+import { showPullRequestFailure } from "./pullRequestFailure";
 import {
   EMPTY_PULL_REQUEST_DIFF_FOLDS,
   foldAllPullRequestDiffs,
@@ -140,7 +142,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/menu";
-import { toastManager } from "../ui/toast";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
   explainUnanchoredReviewSelection,
@@ -1348,13 +1349,16 @@ function PullRequestCodeTab({
   };
 
   const runThreadCommand = useStableCallback(
-    async (label: string, run: () => Promise<{ readonly _tag: string }>): Promise<boolean> => {
+    async (
+      label: string,
+      run: () => Promise<AtomCommandResult<unknown, unknown>>,
+    ): Promise<boolean> => {
       if (threadPending) return false;
       setThreadPending(true);
       const result = await run();
       setThreadPending(false);
       if (result._tag === "Failure") {
-        toastManager.add({ type: "error", title: label });
+        showPullRequestFailure(result, label, messages);
         return false;
       }
       onRefresh();
@@ -1387,10 +1391,11 @@ function PullRequestCodeTab({
           input: { ...reference, threadId: thread.id, cursor },
         });
         if (result._tag === "Failure") {
-          toastManager.add({
-            type: "error",
-            title: messages(msg("More comments could not be loaded")),
-          });
+          showPullRequestFailure(
+            result,
+            messages(msg("More comments could not be loaded")),
+            messages,
+          );
           return null;
         }
         return result.value;

@@ -231,6 +231,7 @@
     "./state/subagentRuntime": "./src/state/subagentRuntime.ts",
     "./state/thread-sort": "./src/state/threadSort.ts",
     "./state/attention-alerts": "./src/state/attentionAlerts.ts",
+    "./work-log/request-label": "./src/work-log/requestLabel.ts",
     "./state/agent-list": "./src/state/agentList.ts",
     "./state/thread-inbox": "./src/state/threadInbox.ts",
     "./state/workspace": "./src/state/workspace.ts",

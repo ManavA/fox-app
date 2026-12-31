@@ -5,6 +5,7 @@ import { useState } from "react";
 
 import {
   threadUndoLabel,
+  threadUndoNoticeSummary,
   undoLatestThreadAction,
   useThreadUndoNotice,
 } from "../../hooks/showThreadUndoNotice";
@@ -72,6 +73,7 @@ export function SidebarThreadUndoNotice() {
 
   return (
     <SidebarMenuItem
+      title={notice ? threadUndoNoticeSummary(notice, m) : undefined}
       className="@container flex min-w-0 flex-1"
       aria-hidden={!summary}
       inert={!summary}

@@ -172,13 +172,15 @@ actor Vault: SessionStore {
         if Task.isCancelled || current != generation { return }
         if !initial && ready && !sample && notifications {
           let previous = Set(state.chats.filter(\.needsYou).map(\.id))
-          if next.chats.contains(where: { $0.needsYou && !previous.contains($0.id) }) {
+          for chat in next.chats where chat.needsYou && !previous.contains(chat.id) {
             let content = UNMutableNotificationContent()
-            content.title = "FoxApp"
-            content.body = "A chat needs your attention."
+            content.title = chat.title
+            content.body = [
+              chat.pendingNotice, next.projects.first { $0.id == chat.projectID }?.name,
+            ].compactMap { $0 }.joined(separator: " · ")
             content.sound = .default
             try? await UNUserNotificationCenter.current().add(
-              .init(identifier: "attention", content: content, trigger: nil))
+              .init(identifier: "attention:" + chat.id, content: content, trigger: nil))
             if Task.isCancelled || current != generation { return }
           }
         }

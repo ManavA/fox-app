@@ -54,8 +54,22 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   public var model: FoxModel?
   public var activeRunID: String?
   public var pendingSummary: String?
+  public var pendingKind: String?
   public var unread = false
   public var needsYou: Bool { status == .needsYou }
+  /// What kind of thing is asked for. It can show on a lock screen, so it holds nothing of it.
+  public var pendingNotice: String {
+    switch pendingKind {
+    case "command": "Wants to run a command"
+    case "file-change": "Wants to change files"
+    case "file-read": "Wants to read files"
+    case "permission": "Wants more permissions"
+    case "mcp-elicitation": "An app asks for approval"
+    case "user_input": "Has a question"
+    case "auth_refresh": "Needs you to sign in"
+    default: "Needs your attention"
+    }
+  }
 }
 
 public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {

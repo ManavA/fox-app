@@ -1,10 +1,11 @@
+import { importFailures } from "./importFailures";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import type { ReactNode } from "react";
 
 import type { useProjectScans } from "../../../onboarding/useProjectScans";
 import { ImportCandidateList, useImportSourcesLabel } from "../../import/ImportCandidateList";
-import { ImportOutcomeText } from "../../import/importParts";
+import { ImportOutcomeText, useImportErrorText } from "../../import/importParts";
 import { Button } from "../../ui/button";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Spinner } from "../../ui/spinner";
@@ -85,6 +86,7 @@ function ImportResults({
   readonly onChoose: () => void;
 }) {
   const gt = useGT();
+  const errorText = useImportErrorText();
   const failed = results.filter((result) => result.failed);
   const sum = (count: (result: ProjectImportResult) => number) =>
     results.reduce((total, result) => total + count(result), 0);
@@ -117,9 +119,16 @@ function ImportResults({
           ))}
       </ul>
       {failed.length === 0 ? null : (
-        <p role="alert" className="text-sm text-destructive">
-          {gt`Could not import ${{ projects: failed.map(({ title }) => title).join(", ") }}.`}
-        </p>
+        <div role="alert" className="space-y-1 text-sm text-destructive wrap-anywhere">
+          {importFailures(failed, errorText).map(({ projects, chatsOnly, reason }) => (
+            <p key={projects}>
+              {chatsOnly
+                ? gt`Could not import chats from ${{ projects }}.`
+                : gt`Could not import ${{ projects }}.`}
+              {reason === null ? null : ` ${reason}`}
+            </p>
+          ))}
+        </div>
       )}
       {leftOut === 0 && failed.length === 0 ? null : (
         <Row

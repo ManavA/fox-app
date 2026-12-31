@@ -109,13 +109,35 @@ export function sanitizeApnsNotificationPayload(
   };
 }
 
+const ASKS: Readonly<Record<string, string>> = {
+  command: "Wants to run a command",
+  "file-change": "Wants to change files",
+  "file-read": "Wants to read files",
+  permission: "Wants more permissions",
+  app: "An app asks for approval",
+  question: "Has a question",
+};
+
+/** The second line of an alert. It names the kind of request, never the request. */
+export function alertBody(
+  row: Pick<RelayAgentActivityAggregateRow, "asks" | "phase" | "projectTitle" | "status">,
+): string {
+  if (row.phase === "waiting_for_approval") {
+    return `${ASKS[row.asks ?? ""] ?? "Needs approval"} · ${row.projectTitle}`;
+  }
+  if (row.phase === "waiting_for_input") {
+    return `${ASKS[row.asks ?? ""] ?? "Needs you"} · ${row.projectTitle}`;
+  }
+  return `${row.status}: ${row.projectTitle}`;
+}
+
 export function notificationForActivity(
   row: RelayAgentActivityAggregateRow,
 ): ApnsNotificationPayload {
   const activity = sanitizeAgentActivityAggregateRow(row);
   return sanitizeApnsNotificationPayload({
     title: activity.threadTitle,
-    body: `${activity.status}: ${activity.projectTitle}`,
+    body: alertBody(activity),
     environmentId: activity.environmentId,
     threadId: activity.threadId,
     deepLink: activity.deepLink,

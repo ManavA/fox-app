@@ -522,6 +522,7 @@ export function useThreadActions() {
     opts.onArchived?.();
     showThreadUndoNotice({
       action: "Archived",
+      name: thread.title,
       claim: action,
       undo: () => unarchiveThread(threadRef, { navigate: shouldNavigateToDraft }),
       failureTitle: msg("Failed to undo archive"),
@@ -1007,6 +1008,7 @@ export function useThreadActions() {
     if (result._tag === "Success" && action.isCurrent()) {
       showThreadUndoNotice({
         action: "Unpinned",
+        name: thread?.title,
         claim: action,
         undo: () => runUndoPlan(target, undoPlan),
         failureTitle: msg("Failed to undo unpin"),
@@ -1050,6 +1052,7 @@ export function useThreadActions() {
     }
     showThreadUndoNotice({
       action: "Settled",
+      name: readThreadShell(target)?.title,
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
       failureTitle: msg("Could not undo"),
@@ -1201,6 +1204,8 @@ export function useThreadActions() {
     }
     showThreadUndoNotice({
       action: "Snoozed",
+      name: resolved?.thread.title,
+      snoozedUntil,
       claim: action,
       undo: () => runUndoPlan(target, undoPlan),
       failureTitle:

@@ -49,6 +49,12 @@ export interface TurnItemSource {
   }) => Atom.Atom<AsyncResult.AsyncResult<CommandOutputView, unknown>>;
 }
 
+/** What a subagent of this chat asks the person. */
+export interface SubagentRequestNote {
+  readonly kind: "approval" | "user_input";
+  readonly summary: string | null;
+}
+
 export interface TimelineRowSharedState {
   pendingApprovals: ReadonlyMap<RuntimeRequestId, PendingApproval>;
   respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
@@ -96,7 +102,7 @@ export interface TimelineRowSharedState {
   renderHtmlRender: ((row: Extract<TimelineRow, { kind: "html-render" }>) => ReactNode) | undefined;
   /** Unset, expanded rows read detail and command output from the environment. */
   turnItemSource: TurnItemSource | undefined;
-  subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
+  subagentRequests?: ReadonlyMap<ThreadId, SubagentRequestNote> | undefined;
   onOpenThread: (
     threadId: OrchestrationV2TurnItem["threadId"],
     environmentId?: EnvironmentId,

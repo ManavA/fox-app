@@ -1,7 +1,9 @@
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  describeUnusableProvider,
   applyProviderInstanceSettings,
   deriveProviderInstanceEntries,
   getDefaultProviderInstanceModel,
@@ -388,4 +390,21 @@ describe("resolveProviderInstanceInitials", () => {
       "BA",
     ]);
   });
+});
+
+it("says why a provider cannot be used, unavailable before turned off", () => {
+  const say = (isAvailable: boolean, unavailableReason?: string) =>
+    describeUnusableProvider(
+      {
+        displayName: "Codex",
+        isAvailable,
+        snapshot: { unavailableReason },
+      } as unknown as Parameters<typeof describeUnusableProvider>[0],
+      mSource,
+    );
+  expect(say(true)).toBe("Codex is turned off");
+  expect(say(false)).toBe("Codex is unavailable");
+  expect(say(false, "Not supported here.\ndetails")).toBe(
+    "Codex is unavailable: Not supported here.",
+  );
 });

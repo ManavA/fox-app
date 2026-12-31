@@ -1,3 +1,4 @@
+import { describeUnusableProvider } from "../providerInstances";
 import { isTunnelUrl } from "../connection/computerTunnel";
 import { downloadMedia } from "./media/mediaContent";
 import { terminalRunSummaries } from "./chat/terminalSession.logic";
@@ -112,6 +113,8 @@ import {
   hasActiveFamilySubagents,
 } from "./chat/threadSubagentsPanel.logic";
 import { subagentRequest } from "@t3tools/client-runtime/state/threads";
+import { firstTextLine } from "@t3tools/client-runtime/state/agent-list";
+import type { SubagentRequestNote } from "./chat/timelineRowContext";
 import { usePendingThreadRequests } from "./chat/usePendingThreadRequests";
 import { createWorktreeWhileTyping } from "@t3tools/client-runtime/state/vcs";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
@@ -1853,16 +1856,18 @@ export default function ChatView(props: ChatViewProps) {
     currentThreadSelection === undefined ||
     currentThreadSelection.instanceId === NO_PROVIDER_MODEL_SELECTION.instanceId
       ? null
-      : !currentThreadProvider?.enabled || !currentThreadProvider.isAvailable
+      : !currentThreadProvider
         ? gt`Provider unavailable`
-        : currentThreadProvider.models.length > 0 &&
-            resolveSelectableModel(
-              currentThreadProvider.driverKind,
-              currentThreadSelection.model,
-              currentThreadProvider.models,
-            ) === null
-          ? gt`Model unavailable`
-          : null;
+        : !currentThreadProvider.isAvailable || !currentThreadProvider.enabled
+          ? describeUnusableProvider(currentThreadProvider, messages)
+          : currentThreadProvider.models.length > 0 &&
+              resolveSelectableModel(
+                currentThreadProvider.driverKind,
+                currentThreadSelection.model,
+                currentThreadProvider.models,
+              ) === null
+            ? gt`${{ provider: currentThreadProvider.displayName }} does not list ${{ model: currentThreadSelection.model }}. Choose another model.`
+            : null;
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
@@ -2619,21 +2624,28 @@ export default function ChatView(props: ChatViewProps) {
       }));
   // Built only from hook outputs that keep their identity, so the compiler reuses the map and
   // timeline rows skip a render each time this view does.
-  let subagentRequests: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
+  let subagentRequests: ReadonlyMap<ThreadId, SubagentRequestNote> | undefined;
   if (rawChildSubagentShells.length > 0) {
     const runs = serverProjection?.runs;
     const subagents = serverProjection?.subagents;
     const rolledBack = partitionProjectionSubagents(
       runs && subagents ? { runs, subagents } : null,
     ).rolledBackOnlyChildThreadIds;
-    const next = new Map<ThreadId, "approval" | "user_input">();
+    const next = new Map<ThreadId, SubagentRequestNote>();
     for (const shell of filterNonRolledBackSubagentShells(rawChildSubagentShells, rolledBack)) {
       const request = subagentRequest(shell);
-      if (request) next.set(shell.id, request);
+      if (request) {
+        next.set(shell.id, {
+          kind: request,
+          summary: firstTextLine(shell.pendingRuntimeRequest?.summary),
+        });
+      }
     }
     if (next.size > 0) subagentRequests = next;
   }
-  const subagentsTabStatus = [...(subagentRequests?.values() ?? [])].includes("approval")
+  const subagentsTabStatus = [...(subagentRequests?.values() ?? [])].some(
+    ({ kind }) => kind === "approval",
+  )
     ? ("approval" as const)
     : subagentRequests !== undefined
       ? ("user_input" as const)
@@ -3997,6 +4009,7 @@ export default function ChatView(props: ChatViewProps) {
     isRevertingCheckpoint,
     threadDetailLoading,
     activeEnvironmentUnavailable,
+    activeEnvironmentUnavailableState,
     isSendBusy,
     sendQueuesBehindSetup,
     isDraftHeroState,

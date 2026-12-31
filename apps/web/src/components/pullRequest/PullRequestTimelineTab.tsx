@@ -1,3 +1,4 @@
+import { showPullRequestFailure } from "./pullRequestFailure";
 import {
   parsePullRequestAnchor,
   pullRequestAnchorMatchesUrl,
@@ -46,7 +47,6 @@ import { RelativeTime } from "~/components/RelativeTime";
 import { Button } from "../ui/button";
 import { PullRequestEditButton } from "./PullRequestEditButton";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { toastManager } from "../ui/toast";
 import {
   buildPullRequestTimeline,
   groupPullRequestTimelineConversations,
@@ -298,7 +298,7 @@ function ConversationCard({
     });
     setSaving(false);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: m(msg("Could not save the comment")) });
+      showPullRequestFailure(result, m(msg("Could not save the comment")), m);
       return;
     }
     setEditing(false);

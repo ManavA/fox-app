@@ -6,6 +6,8 @@ public enum FoxClientError: Error, Equatable {
   case environmentChanged
   case disconnected
   case rejected(String)
+  /// The server said why, in words for people.
+  case refused(String)
   case invalidFrame, unsupportedEncoding
 }
 
@@ -292,6 +294,7 @@ extension FoxClientError: LocalizedError {
     case .incompatibleServer(let v): "This server uses unsupported protocol version \(v)."
     case .environmentChanged: "A different server answered at this address."
     case .disconnected: "The connection was lost. Check the result before trying again."
+    case .refused(let reason): reason
     case .rejected: "The server declined the request. Check your permissions and the chat status."
     case .invalidFrame: "The server sent a response Fox could not read."
     case .unsupportedEncoding: "Terminal input must be UTF-8."

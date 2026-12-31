@@ -8,7 +8,7 @@ import { CircleAlertIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import { openAttentionItem } from "../../lib/openAttention";
 import { attentionItemsAtom, type AttentionItem } from "../../state/attention";
-import { attentionReasonLabel } from "../../state/attention.logic";
+import { describeAttention } from "../../state/agentList";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { useSidebarMobile } from "../ui/sidebar";
 import { SHOW_ATTENTION_LIST } from "./attentionListNavigation";
@@ -40,9 +40,7 @@ export function AttentionListRow({
         {item.name}
       </span>
       <span className="block truncate text-xs text-muted-foreground" dir="auto">
-        {[item.project, attentionReasonLabel(item.reason, item.name, m, item.computer)]
-          .filter(Boolean)
-          .join(" · ")}
+        {[item.project, describeAttention(item, m)].filter(Boolean).join(" · ")}
       </span>
     </button>
   );

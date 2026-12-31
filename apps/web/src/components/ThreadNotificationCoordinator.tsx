@@ -1,3 +1,4 @@
+import { describeRequestKind } from "@t3tools/client-runtime/state/thread-requests";
 import { workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
 import { attentionItemsAtom } from "../state/attention";
 import { allGoalsAtom } from "./goal/threadGoals";
@@ -16,7 +17,7 @@ import { getMessages, msg, mSource } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import {
   type EnvironmentThreadShell,
-  type PendingSubagentRequest,
+  type SubagentRequest,
   presentThreadShell,
 } from "@t3tools/client-runtime/state/models";
 import { askedOnComputer, resolveAgentListState } from "@t3tools/client-runtime/state/agent-list";
@@ -85,7 +86,7 @@ const isApprovalDirectory = Schema.is(DesktopApprovalDirectory);
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
   readonly child: boolean;
-  readonly rolledUpRequest: PendingSubagentRequest | null;
+  readonly rolledUpRequest: SubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
   readonly status: ThreadListStatus;
 }
@@ -343,7 +344,14 @@ export function startThreadNotifications(
         .has(threadKey({ environmentId, threadId: thread.id }))
     )
       return;
-    const { inAppNotificationsEnabled } = getClientSettings();
+    const isInApp =
+      !clash &&
+      getClientSettings().inAppNotificationsEnabled &&
+      document.visibilityState === "visible" &&
+      document.hasFocus() &&
+      // The main window has only a placeholder for a popped-out thread.
+      (!isOnScreen(environmentId, thread) ||
+        isThreadPoppedOut({ environmentId, threadId: thread.id }));
     const alertKind =
       kind === "completion" ? "done" : status === "failed" && !clash ? "failed" : "needs-you";
     const mode = alertMode(getClientSettings(), alertKind);
@@ -355,14 +363,24 @@ export function startThreadNotifications(
     const projectFor = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
       projects.find((project) => project.environmentId === id && project.id === chat.projectId);
     const project = projectFor(environmentId, thread);
-    const context = (id: EnvironmentId, chat: EnvironmentThreadShell) =>
-      [
+    // A system notification can show on a lock screen, so it names the kind of request only.
+    const context = (id: EnvironmentId, chat: EnvironmentThreadShell) => {
+      const request = chat.source?.pendingRuntimeRequest;
+      const child = request == null ? chat.pendingSubagentAsk : undefined;
+      if (!isInApp) {
+        const kind = child?.kind ?? request?.kind;
+        return [projectFor(id, chat)?.title, child?.title, kind && m(describeRequestKind(kind))]
+          .filter(Boolean)
+          .join(" · ");
+      }
+      return [
         projectFor(id, chat)?.title,
-        chat.source?.pendingRuntimeRequest?.summary,
-        chat.source?.pendingRuntimeRequest == null ? chat.runtime?.lastError : null,
+        child ? `${child.title}: ${child.summary}` : request?.summary,
+        request == null && chat.pendingSubagentRequest == null ? chat.runtime?.lastError : null,
       ]
         .filter(Boolean)
         .join(" · ");
+    };
     const title = grouped
       ? m(msg`${{ count: group.length }} chats have updates`)
       : clash
@@ -413,14 +431,7 @@ export function startThreadNotifications(
           remaining,
         );
     };
-    if (
-      !clash &&
-      inAppNotificationsEnabled &&
-      document.visibilityState === "visible" &&
-      document.hasFocus() &&
-      // The main window has only a placeholder for a popped-out thread.
-      (!isOnScreen(environmentId, thread) || isThreadPoppedOut(threadRef))
-    ) {
+    if (isInApp) {
       const toastId: ToastId = toastManager.add({
         onRemove: (): void => {
           refreshToast.delete(toastId);
