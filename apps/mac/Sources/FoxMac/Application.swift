@@ -1198,7 +1198,7 @@ import FoxKit
       add("Pane", "Forward in Browser", "]") { _, w in w.focusedBrowser?.forward.performClick(nil) }
 
     #else
-      add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
+      add(clientName, "Privacy Policy…") { _, w in StoreWelcome.privacy(w.s) }
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
     add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }

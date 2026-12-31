@@ -187,37 +187,40 @@ extension Conversation {
     default: break
     }
   }
+  func questionDialog(_ question: Question, message: String = "", existing: [String] = [],
+    buttons: [(title: String, kind: GeneralDialog.Kind)], answer: @escaping (Int, [String], String) -> Void
+  ) -> GeneralDialog {
+    var chosen = Set(existing)
+    let field = LiteralTextField()
+    let dialog = GeneralDialog.ask(s, title: question.text, message: message, symbol: "questionmark.bubble", width: 480,
+      buttons: buttons) { pressed in
+      guard let pressed else { return }
+      answer(pressed, question.choices.map(\.value).filter(chosen.contains), field.stringValue)
+    }
+    for choice in question.choices {
+      dialog.option(choice.label, detail: nil, on: chosen.contains(choice.value)) { on in
+        if on { chosen.insert(choice.value) } else { chosen.remove(choice.value) }
+      }.toolTip = choice.description
+    }
+    if question.allowsText {
+      field.placeholderString = NativeStrings.text("Your answer")
+      let values = Set(question.choices.map(\.value))
+      field.stringValue = existing.first { !values.contains($0) } ?? (existing.isEmpty ? question.initialAnswer ?? "" : "")
+      dialog.well(field, label: question.text)
+      if question.choices.isEmpty { dialog.panel.initialFirstResponder = field }
+    }
+    return dialog
+  }
+
   private func collect(
     _ row: ChatMessage, _ request: String, _ remaining: ArraySlice<Question>,
     _ answers: [String: QuestionAnswer]
   ) {
     guard let window, let q = remaining.first else { return }
-    let panel = NSAlert()
-    panel.messageText = q.text
-    let stack = NSStackView()
-    stack.orientation = .vertical
-    stack.alignment = .leading
-    let field = LiteralTextField()
-    field.placeholderString = "Your answer"
-    field.setAccessibilityLabel(q.text)
-    let choices = q.choices.map { choice in
-      let button = NSButton(checkboxWithTitle: choice.label, target: nil, action: nil)
-      button.toolTip = choice.description
-      stack.addArrangedSubview(button)
-      return button
-    }
-    if q.allowsText {
-      stack.addArrangedSubview(field)
-      field.widthAnchor.constraint(equalToConstant: 340).isActive = true
-    }
-    stack.frame.size = stack.fittingSize
-    panel.accessoryView = stack
-    panel.addButton(withTitle: remaining.count == 1 ? "Submit" : "Next")
-    panel.addButton(withTitle: "Cancel")
-    panel.beginSheetModal(for: window) { [weak self] result in
-      guard let self, result == .alertFirstButtonReturn else { return }
-      var values = zip(choices, q.choices).compactMap { $0.state == .on ? $1.value : nil }
-      if !field.stringValue.isEmpty { values.append(field.stringValue) }
+    questionDialog(q, buttons: [("Cancel", .cancel), (remaining.count == 1 ? "Submit" : "Next", .primary)]) {
+      [weak self] pressed, choices, text in
+      guard let self, pressed == 1 else { return }
+      let values = choices + (text.isEmpty ? [] : [text])
       guard values.count >= (q.minSelections ?? (q.required == false ? 0 : 1)),
         q.multiple || values.count <= 1
       else {
@@ -231,7 +234,7 @@ extension Conversation {
       } else {
         collect(row, request, remaining.dropFirst(), next)
       }
-    }
+    }.present(on: window)
   }
   #if !FOX_STORE
     func collectQuestion(
@@ -240,67 +243,50 @@ extension Conversation {
     ) {
       guard let window, online, questions.indices.contains(index), draft.answers[row.id] == nil else { return }
       let question = questions[index]
-      let panel = NSAlert()
-      panel.messageText = question.text
-      panel.informativeText = [questions.count > 1 ? "Question \(index + 1) of \(questions.count)" : nil, warning]
-        .compactMap { $0 }.joined(separator: "\n")
-      let stack = NSStackView()
-      stack.orientation = .vertical
-      stack.alignment = .leading
       let existing: [String]
       switch answers[question.id] {
       case .text(let value): existing = [value]
       case .choices(let values): existing = values
       case nil: existing = []
       }
-      let field = LiteralTextField()
-      field.placeholderString = "Your answer"
-      field.setAccessibilityLabel(question.text)
-      let values = Set(question.choices.map(\.value))
-      field.stringValue = existing.first { !values.contains($0) } ?? (existing.isEmpty ? question.initialAnswer ?? "" : "")
-      let choices = question.choices.map { choice in
-        let button = NSButton(checkboxWithTitle: choice.label, target: nil, action: nil)
-        button.toolTip = choice.description
-        button.state = existing.contains(choice.value) ? .on : .off
-        stack.addArrangedSubview(button)
-        return button
-      }
-      if question.allowsText {
-        stack.addArrangedSubview(field)
-        field.widthAnchor.constraint(equalToConstant: 340).isActive = true
-      }
-      stack.frame.size = stack.fittingSize
-      panel.accessoryView = stack
-      panel.addButton(withTitle: index == questions.count - 1 ? "Submit" : "Next")
-      panel.addButton(withTitle: "Cancel")
-      if index > 0 { panel.addButton(withTitle: "Previous") }
+      enum Step { case cancel, dismiss, previous, next }
       let canDismiss = question.required == false && server is RemoteServer
-      if canDismiss { panel.addButton(withTitle: "Dismiss questions") }
-      panel.beginSheetModal(for: window) { [weak self] result in
-        guard let self else { return }
-        let selected = zip(choices, question.choices).compactMap { $0.state == .on ? $1.value : nil }
-        var next = answers
-        let value = Self.questionAnswer(question, choices: selected, input: field.stringValue)
-        if let value { next[question.id] = value }
-        if result == .alertThirdButtonReturn && index > 0 {
-          Task { @MainActor in collectQuestion(row, request, questions, at: index - 1, answers: next) }
-        } else if canDismiss, result.rawValue == NSApplication.ModalResponse.alertFirstButtonReturn.rawValue + (index > 0 ? 3 : 2),
-          let remote = server as? RemoteServer
-        {
-          changeChat { try await remote.dismissChatQuestion(self.id, request: request) }
-        } else if result == .alertFirstButtonReturn {
-          if value == nil {
-            Task { @MainActor in
-              collectQuestion(row, request, questions, at: index, answers: next,
-                warning: question.multiple ? "Select the required number of answers." : "Choose one answer.")
-            }
-          } else if index + 1 < questions.count {
-            Task { @MainActor in collectQuestion(row, request, questions, at: index + 1, answers: next) }
-          } else {
-            respond(row, "Answered", .respond(id, requestID: request, answers: next))
-          }
+      let steps: [Step] = [.cancel] + (canDismiss ? [.dismiss] : []) + (index > 0 ? [.previous] : []) + [.next]
+      let buttons = steps.map { step -> (title: String, kind: GeneralDialog.Kind) in
+        switch step {
+        case .cancel: ("Cancel", .cancel)
+        case .dismiss: ("Dismiss questions", .plain)
+        case .previous: ("Previous", .plain)
+        case .next: (index == questions.count - 1 ? "Submit" : "Next", .primary)
         }
       }
+      let message = [questions.count > 1 ? said("Question %1$@ of %2$@", String(index + 1), String(questions.count)) : nil,
+        warning.map { NativeStrings.text($0) }].compactMap { $0 }.joined(separator: "\n")
+      questionDialog(question, message: message, existing: existing, buttons: buttons) { [weak self] pressed, selected, text in
+        guard let self else { return }
+        var next = answers
+        let value = Self.questionAnswer(question, choices: selected, input: text)
+        if let value { next[question.id] = value }
+        let given = next
+        func show(_ index: Int, warning: String? = nil) {
+          Task { @MainActor in self.collectQuestion(row, request, questions, at: index, answers: given, warning: warning) }
+        }
+        switch steps[pressed] {
+        case .cancel: break
+        case .previous: show(index - 1)
+        case .dismiss:
+          guard let remote = server as? RemoteServer else { return }
+          changeChat { try await remote.dismissChatQuestion(self.id, request: request) }
+        case .next:
+          if value == nil {
+            show(index, warning: question.multiple ? "Select the required number of answers." : "Choose one answer.")
+          } else if index + 1 < questions.count {
+            show(index + 1)
+          } else {
+            respond(row, "Answered", .respond(id, requestID: request, answers: given))
+          }
+        }
+      }.present(on: window)
     }
 
     static func questionAnswer(_ question: Question, choices: [String], input: String) -> QuestionAnswer? {
@@ -353,14 +339,10 @@ func confirmApproval(_ choice: ApprovalChoice, in window: NSWindow?, run: @escap
     return
   }
   guard let window else { return }
-  let alert = NSAlert()
-  alert.messageText = NativeStrings.text(choice.label)
-  alert.informativeText = [choice.scope, warning].compactMap { $0 }.joined(separator: "\n")
-  alert.addButton(withTitle: NativeStrings.text("Cancel"))
-  alert.addButton(withTitle: NativeStrings.text(choice.label))
-  alert.beginSheetModal(for: window) { result in
-    if result == .alertSecondButtonReturn { run() }
-  }
+  GeneralDialog.consent(window.dialogStyle, title: choice.label,
+    message: [choice.scope, warning].compactMap { $0 }.map { NativeStrings.text($0) }.joined(separator: "\n"), allow: choice.label) {
+    if $0 { run() }
+  }.present(on: window)
 }
 
 extension String {

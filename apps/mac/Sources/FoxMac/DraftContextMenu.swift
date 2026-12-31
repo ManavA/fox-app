@@ -516,7 +516,8 @@ extension Conversation {
 
   func makeDraftPermissions() -> Surface {
     let modes = availableDraftPermissions
-    let width: CGFloat = s.monospaced ? 408 : 320
+    let longest = NewChatChoices.permissionLines.map { s.label(NativeStrings.text($0), -3).intrinsicContentSize.width }.max() ?? 0
+    let width = min(440, max(s.monospaced ? 408 : 320, ceil(longest) + 86))
     let list = PermissionList(frame: NSRect(x: 6, y: 32, width: width - 12, height: CGFloat(modes.count) * 44))
     let bottom = list.frame.maxY + 6
     let surface = draftMenuSurface(s, width: width, height: bottom + 72)
@@ -524,8 +525,8 @@ extension Conversation {
     surface.put(list, 6, 32, width - 12, list.frame.height)
     for index in modes {
       let denial = draftPermissionDenial(index)
-      let row = PermissionRow(NewChatChoices.permissionNames[index],
-        detail: denial ?? NewChatChoices.permissionLines[index], symbol: NewChatChoices.permissionSymbols[index],
+      let row = PermissionRow(NativeStrings.text(NewChatChoices.permissionNames[index]),
+        detail: denial ?? NativeStrings.text(NewChatChoices.permissionLines[index]), symbol: NewChatChoices.permissionSymbols[index],
         selected: index == draftPermissionIndex, style: s) { [weak self] in
           guard let self else { return }
           closeDraftFloatingMenu()
@@ -541,7 +542,7 @@ extension Conversation {
     rule.paint(s.overlayEdge)
     surface.put(rule, 12, bottom, width - 24, Measures.hairline(in: window))
     surface.put(s.label(NativeStrings.text("Super agent mode"), -1), 14, bottom + 8, 238, 20)
-    let help = TranscriptLabel(wrappingLabelWithString: superAgent.hint ?? SuperAgentState.summary)
+    let help = TranscriptLabel(wrappingLabelWithString: NativeStrings.text(superAgent.hint ?? SuperAgentState.summary))
     help.font = s.font(-3)
     help.textColor = s.overlayMuted
     surface.put(help, 14, bottom + 29, width - 74, 36)
@@ -564,7 +565,7 @@ extension Conversation {
             managed: mode.availability == "managed", asking: superAgent.asking, untilQuit: mode.untilQuit == true)
           toggle?.value = superAgent.on
           toggle?.isEnabled = superAgent.usable && !superAgent.asking
-          help?.stringValue = superAgent.hint ?? SuperAgentState.summary
+          help?.stringValue = NativeStrings.text(superAgent.hint ?? SuperAgentState.summary)
         }
       }
     #endif
@@ -585,17 +586,17 @@ extension Conversation {
   func draftManagedPermissionDenial(_ index: Int) -> String? {
     guard let policy = draftPermissionPolicy, let mode = policy.limits?.maxRuntimeMode,
       let ceiling = NewChatChoices.permissions.firstIndex(of: mode), index > ceiling else { return nil }
-    return "\(policy.organization) limits chats to \(NewChatChoices.permissionNames[ceiling])."
+    return said("%1$@ limits chats to %2$@.", policy.organization, NativeStrings.text(NewChatChoices.permissionNames[ceiling]))
   }
 
   func draftPermissionDenial(_ index: Int) -> String? {
     if let managed = draftManagedPermissionDenial(index) { return managed }
     let reason = draftPermissionLimits.first { $0.mode == NewChatChoices.permissions[index] }?.reason
     switch reason {
-    case "managed-settings": return "Your organization's Claude settings turn auto mode off."
-    case "user-settings": return "Your Claude settings turn auto mode off."
-    case "project-settings": return "This project's Claude settings turn auto mode off."
-    case "settings": return "Claude's settings turn auto mode off."
+    case "managed-settings": return NativeStrings.text("Your organization's Claude settings turn auto mode off.")
+    case "user-settings": return NativeStrings.text("Your Claude settings turn auto mode off.")
+    case "project-settings": return NativeStrings.text("This project's Claude settings turn auto mode off.")
+    case "settings": return NativeStrings.text("Claude's settings turn auto mode off.")
     default: return nil
     }
   }

@@ -62,7 +62,7 @@ final class WorkspaceNotice: Surface {
 
 extension Workspace {
   var noticeChat: String { focused?.id ?? contextChat?.id ?? "" }
-  var warning: String { connectionNotice.isEmpty ? chatNotices[noticeChat] ?? "" : connectionNotice }
+  var warning: String { NativeStrings.text(connectionNotice.isEmpty ? chatNotices[noticeChat] ?? "" : connectionNotice) }
 
   func report(_ value: String) { report(value, in: noticeChat) }
 

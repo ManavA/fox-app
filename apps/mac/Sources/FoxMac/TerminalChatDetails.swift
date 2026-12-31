@@ -371,21 +371,17 @@ final class TerminalChatDetails: NSScrollView {
   private func showUsageAccess(_ provider: Provider) {
     guard let workspace, let window, window.attachedSheet == nil,
       let remote = workspace.server(for: chat?.id) as? RemoteServer else { return }
-    let alert = NSAlert()
-    alert.messageText = "Show agent usage?"
-    alert.informativeText = "Fox reads these from each agent, system-wide."
-    alert.addButton(withTitle: "Allow")
-    alert.addButton(withTitle: "Don’t allow")
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard let self, response != .alertThirdButtonReturn else { return }
+    GeneralDialog.ask(workspace.s, title: "Show agent usage?", message: "Fox reads these from each agent, system-wide.",
+      symbol: "gauge.with.dots.needle.33percent", width: 460,
+      buttons: [("Cancel", .cancel), ("Don’t allow", .plain), ("Allow", .plain)]) { [weak self] pressed in
+      guard let self, let pressed, pressed > 0 else { return }
       runAction(scope: "providers:manage") {
         try await remote.setTerminalUsageAccess(instance: provider.instanceId, driver: provider.driver,
-          allow: response == .alertFirstButtonReturn)
+          allow: pressed == 2)
         workspace.setProviders(try await remote.providers(), for: self.chat?.id)
         workspace.needsLayout = true
       }
-    }
+    }.present(on: window)
   }
 
   private func openServer(_ server: TerminalDiscoveredServer, external: Bool = false, forwardOnly: Bool = false) {

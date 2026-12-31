@@ -4,20 +4,17 @@ import FoxKit
 extension Workspace {
   func restartPaletteAgent(_ chat: Chat, server: RemoteServer, project: Project?) {
     guard let window else { return }
-    let alert = NSAlert()
-    alert.messageText = "Restart the agent session?"
-    alert.informativeText = "Fox keeps this conversation. Your next message starts a new session."
-    alert.addButton(withTitle: "Restart session")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertFirstButtonReturn else { return }
+    GeneralDialog.ask(s, title: "Restart the agent session?",
+      message: "Fox keeps this conversation. Your next message starts a new session.", symbol: "arrow.clockwise",
+      buttons: [("Cancel", .cancel), ("Restart session", .primary)]) { [weak self] pressed in
+      guard pressed == 1 else { return }
       Task { [weak self] in
         do {
           try await server.restartPaletteSession(for: chat.id, provider: chat.model?.instanceId, path: project?.path)
           self?.report("Your next message will restart the agent.")
         } catch { self?.report(error.localizedDescription) }
       }
-    }
+    }.present(on: window)
   }
 
   func palettePromptLinkActions(_ conversation: Conversation, project: Project?) -> [Command] {

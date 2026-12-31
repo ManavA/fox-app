@@ -728,13 +728,13 @@ extension Settings {
     guard let window, projectCanEdit(members) else { return }
     projectOperation("Failed to read project chats") {
       let plan = try await Self.projectRemovalPlan(members, all: all)
-      let alert = NSAlert()
-      alert.messageText = plan.title
-      alert.informativeText = plan.message
-      alert.addButton(withTitle: NativeStrings.text("Cancel"))
-      alert.addButton(withTitle: NativeStrings.text(plan.partial ? "Remove folder" : "Remove project")).hasDestructiveAction = true
-      let response = await alert.beginSheetModal(for: window)
-      guard response == .alertSecondButtonReturn, self.projectMembersWritable(members) else { return }
+      let pressed = await withCheckedContinuation { answer in
+        GeneralDialog.ask(self.workspace.s, title: plan.title, message: plan.message, symbol: "trash", hue: .red, width: 480,
+          buttons: [("Cancel", .cancel), (plan.partial ? "Remove folder" : "Remove project", .danger)]) {
+          answer.resume(returning: $0)
+        }.present(on: window)
+      }
+      guard pressed == 1, self.projectMembersWritable(members) else { return }
       do {
         try await self.removeProjectCheckouts(plan.removals, all: all, sequences: plan.sequences)
       } catch {

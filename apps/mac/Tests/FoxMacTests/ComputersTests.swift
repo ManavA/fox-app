@@ -156,6 +156,11 @@ extension ComputersTests {
     try await b.ask("revoke")
     try await eventually("laptop offline") { !laptop.facts.connected }
     #expect(w.connected && w.shell.chats.contains { $0.id == far("chat-1") })
+    let away = try #require(w.newChatPlaces { _, _ in }.first { $0.group == "Laptop" })
+    #expect(away.title == "Laptop is not connected" && away.subtitle == "Connect")
+    w.connectPlace("computer-b", name: "Laptop", wait: .milliseconds(300)) { _, _ in Issue.record("Nothing was chosen") }
+    #expect(w.warning == "Connecting to Laptop…")
+    try await eventually("says why") { w.warning == "Laptop is not reachable. Is Fox open there?" }
     #expect(w.markStyle(for: far("chat-1"))?.connected == false)
     #expect((w.panes[.chat(far("chat-1"))]?.content as? Conversation)?.online == false)
     try await w.server.send(.message("chat-1", text: "Still here"))

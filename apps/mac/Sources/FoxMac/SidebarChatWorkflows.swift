@@ -25,21 +25,19 @@ extension Workspace {
     let scratch = shell.projects.contains { $0.id == chat.projectID && isScratch($0) }
     let targets = projects.map { (name: $0.name, project: Optional($0.id)) }
       + (scratch ? [] : [(name: "No project", project: nil)])
-    let alert = NSAlert()
-    alert.messageText = "Move to project"
-    alert.informativeText = targets.isEmpty ? "No other projects are available." : "Choose a project for this chat."
-    let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28))
-    picker.addItems(withTitles: targets.map(\.name))
-    alert.accessoryView = picker
-    alert.addButton(withTitle: "Move chat").isEnabled = !targets.isEmpty
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard let self, response == .alertFirstButtonReturn, targets.indices.contains(picker.indexOfSelectedItem) else { return }
+    let picker = Choice("Project", targets.map(\.name), targets.first?.name ?? "") { _ in }
+    let dialog = GeneralDialog.ask(s, title: "Move to project",
+      message: targets.isEmpty ? "No other projects are available." : "Choose a project for this chat.", symbol: "folder",
+      buttons: [("Cancel", .cancel), ("Move chat", .primary)]) { [weak self] pressed in
+      guard let self, pressed == 1, targets.indices.contains(picker.indexOfSelectedItem) else { return }
       runSidebarRequest {
         try await remote.moveSidebarChat(chat.id, to: targets[picker.indexOfSelectedItem].project)
         self.report("Chat workspace updated")
       }
     }
+    dialog.answers[1].isEnabled = !targets.isEmpty
+    if !targets.isEmpty { dialog.add(picker, height: 30) }
+    dialog.present(on: window)
   }
 
   func continueSidebarChat(_ chat: Chat, via remote: RemoteServer, preferring computer: String? = nil) {
@@ -129,48 +127,28 @@ extension Workspace {
 
   private func editSidebarSkill(_ skill: SidebarSkill, project: Project?, allProjects: Bool, via remote: RemoteServer) {
     guard let window else { return }
-    let form = NSStackView()
-    form.orientation = .vertical
-    form.alignment = .leading
-    form.spacing = 6
-    let name = LiteralTextField(string: skill.name)
-    let description = NSTextField(wrappingLabelWithString: skill.description)
-    let instructions = NSTextField(wrappingLabelWithString: skill.instructions)
-    for (label, field) in [("Name", name), ("When agents use it", description), ("Instructions", instructions)] {
-      form.addArrangedSubview(s.label(label, -1))
-      field.isEditable = true
-      field.isSelectable = true
-      field.isBezeled = true
-      field.drawsBackground = true
-      field.setAccessibilityLabel(label)
-      form.addArrangedSubview(field)
-      field.widthAnchor.constraint(equalToConstant: 460).isActive = true
-    }
-    let scope = NSPopUpButton()
+    let form = SettingsForm(s, title: "Save as skill", verb: "Save skill", language: p.language)
+    form.note("A skill tells agents how to do this kind of work again. Nothing is saved until you press Save skill.")
+    let name = form.field("Name", value: skill.name)
+    let description = form.multiline("When agents use it", value: skill.description)
+    let instructions = form.multiline("Instructions", value: skill.instructions)
+    var scope: Choice?
     if let project {
-      scope.addItems(withTitles: ["Only in " + project.name, "In all projects"])
-      scope.selectItem(at: allProjects ? 1 : 0)
-      scope.setAccessibilityLabel("Where agents find it")
-      form.addArrangedSubview(scope)
+      let places = [said("Only in %1$@", project.name), NativeStrings.text("In all projects")]
+      let choice = Choice(NativeStrings.text("Where agents find it"), places, places[allProjects ? 1 : 0]) { _ in }
+      form.add("Where agents find it", choice, height: 30)
+      scope = choice
     }
-    let alert = NSAlert()
-    alert.messageText = "Save as skill"
-    alert.informativeText = "A skill tells agents how to do this kind of work again. Nothing is saved until you press Save skill."
-    alert.accessoryView = form
-    alert.addButton(withTitle: "Save skill")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard let self, response == .alertFirstButtonReturn else { return }
+    form.present(on: window) { [weak self] in
       let clean = { (string: String) in string.trimmingCharacters(in: .whitespacesAndNewlines) }
-      let draft = SidebarSkill(name: clean(name.stringValue), description: clean(description.stringValue),
-        instructions: clean(instructions.stringValue))
-      let all = scope.indexOfSelectedItem == 1
+      let draft = SidebarSkill(name: clean(name.stringValue), description: clean(description.string),
+        instructions: clean(instructions.string))
       guard draft.isValid else {
-        report("Use lowercase letters a to z, numbers and hyphens, such as release-notes. Enter a description and instructions.")
-        editSidebarSkill(draft, project: project, allProjects: all, via: remote)
-        return
+        return "Use lowercase letters a to z, numbers and hyphens, such as release-notes. Enter a description and instructions."
       }
-      writeSidebarSkill(draft, project: all ? nil : project?.id, replacing: nil, via: remote)
+      let all = scope.map { $0.indexOfSelectedItem == 1 } ?? allProjects
+      self?.writeSidebarSkill(draft, project: all ? nil : project?.id, replacing: nil, via: remote)
+      return nil
     }
   }
 
@@ -180,17 +158,14 @@ extension Workspace {
       if result._tag == "Saved" {
         self.report("Skill saved")
       } else if let current = result.current, let window = self.window {
-        let alert = NSAlert()
-        alert.messageText = "Replace " + skill.name + "?"
-        alert.informativeText = "Currently saved:\n" + current.description + "\n" + current.instructions
-          + "\n\nReplacement:\n" + skill.description + "\n" + skill.instructions
-        alert.addButton(withTitle: "Replace")
-        alert.addButton(withTitle: "Cancel")
-        alert.beginSheetModal(for: window) { [weak self] response in
-          if response == .alertFirstButtonReturn {
-            self?.writeSidebarSkill(skill, project: project, replacing: current, via: remote)
-          }
-        }
+        GeneralDialog.ask(self.s, title: said("Replace %1$@?", skill.name),
+          message: said("Currently saved:\n%1$@\n\nReplacement:\n%2$@", current.description + "\n" + current.instructions,
+            skill.description + "\n" + skill.instructions),
+          symbol: "arrow.triangle.2.circlepath", width: 520,
+          buttons: [("Cancel", .cancel), ("Replace", .primary)]) { [weak self] pressed in
+          guard pressed == 1 else { return }
+          self?.writeSidebarSkill(skill, project: project, replacing: current, via: remote)
+        }.present(on: window)
       } else {
         self.report("A skill with this name already exists. Choose another name.")
         self.editSidebarSkill(skill, project: self.shell.projects.first { $0.id == project },

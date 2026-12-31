@@ -1,19 +1,22 @@
 import AppKit
 import FoxKit
 
-extension NSView {
-  private var dialogStyle: Style {
+extension NSWindow {
+  var dialogStyle: Style {
     func workspace(in view: NSView) -> Workspace? {
       (view as? Workspace) ?? view.subviews.lazy.compactMap(workspace).first
     }
-    return window?.contentView.flatMap(workspace)?.s ?? Style(Preferences())
+    return contentView.flatMap(workspace)?.s ?? Style(Preferences())
   }
+}
+
+extension NSView {
   func prompt(
     _ title: String, _ hint: String, _ initial: String = "", submit: String = "Save",
     done: @escaping (String) -> Void
   ) {
     guard let window else { return }
-    GeneralDialog.question(dialogStyle, title: title, message: hint, initial: initial, action: submit, done: done)
+    GeneralDialog.question(window.dialogStyle, title: title, message: hint, initial: initial, action: submit, done: done)
       .dialog.present(on: window)
   }
 }
@@ -274,14 +277,11 @@ extension Workspace {
       report("Select an agent group first.")
       return
     }
-    let alert = NSAlert()
-    alert.messageText = said("Stop “%1$@” and its workers?", lead.title)
-    alert.informativeText = team.dropFirst().map(\.title).joined(separator: "\n")
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Stop All")
-    alert.beginSheetModal(for: window) { [weak self] result in
-      guard let self, result == .alertSecondButtonReturn, here.connected else { return }
+    GeneralDialog.ask(s, title: said("Stop “%1$@” and its workers?", lead.title),
+      message: team.dropFirst().map(\.title).joined(separator: "\n"), symbol: "stop.fill", hue: .red,
+      buttons: [("Cancel", .cancel), ("Stop All", .danger)]) { [weak self] pressed in
+      guard let self, pressed == 1, here.connected else { return }
       Task { await self.stopTeam(team, via: self.server(for: lead.id)) }
-    }
+    }.present(on: window)
   }
 }

@@ -128,15 +128,14 @@
 
   extension Launcher {
     static func openCopyQuestion(sameVersion: Bool) async -> AppInstance.Choice {
-      let alert = NSAlert()
-      alert.messageText = "Fox is already open"
-      alert.informativeText = sameVersion
+      var choice = AppInstance.Choice.useOpen
+      let dialog = GeneralDialog.ask(Style(Preferences()), title: "Fox is already open", message: sameVersion
         ? "The open Fox does not answer. Both copies use the same chats."
-        : "Another version of Fox is open. Both copies use the same chats."
-      alert.addButton(withTitle: "Use the open Fox")
-      alert.addButton(withTitle: "Quit the other Fox and open this one")
+        : "Another version of Fox is open. Both copies use the same chats.", symbol: "macwindow.on.rectangle", width: 560,
+        buttons: [("Quit the other Fox and open this one", .plain), ("Use the open Fox", .primary)]) { if $0 == 0 { choice = .replace } }
       NSApp.activate(ignoringOtherApps: true)
-      return alert.runModal() == .alertFirstButtonReturn ? .useOpen : .replace
+      dialog.runAlone()
+      return choice
     }
 
     func takePlace() {

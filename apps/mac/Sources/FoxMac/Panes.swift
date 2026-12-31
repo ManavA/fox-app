@@ -205,6 +205,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize))
     term.messageSendOnReturn = prefs.sendReturn
     term.messageColors = (s.panel, s.text, s.line, s.muted)
+    term.asksPaste { s }
   }
 
   func configure(_ s: Style, _ prefs: Preferences) {

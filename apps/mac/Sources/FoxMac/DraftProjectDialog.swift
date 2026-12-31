@@ -325,8 +325,11 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       case .newProject: newProjectRows()
       case .repository:
         let address = Self.repositoryName(Self.normalizedCloneURL(input)) != nil
-        addRow(address ? text("Clone “%@”", input) : text("Clone"), detail: address ? "" : text("owner/name or an address"),
-          icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in self?.runPrimary() }
+        if address { cloneRows() } else {
+          addRow(text("Clone"), detail: text("owner/name or an address"), icon: "arrow.down.to.line", enabled: actions.canClone) {
+            [weak self] in self?.runPrimary()
+          }
+        }
         if !forges.isEmpty { section(text("Find a repository on")) }
         for forge in forges {
           addRow(forge.label, detail: forge.canRead ? "" : text("Sign in to %@", forge.label), icon: "folder",
@@ -379,12 +382,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     switch inputKind {
     case .folder: folderRows()
     case .address:
-      addRow(text("Clone “%@”", input), icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in
-        guard let self else { return }
-        let value = input
-        open(.repository, input: value)
-        runPrimary()
-      }
+      cloneRows()
     case .words:
       if input.isEmpty { section(machine ?? text("Add a project")) }
       func offers(_ title: String) -> Bool { input.isEmpty || title.localizedStandardContains(input) }
@@ -429,6 +427,22 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
         addRow(text("New project “%@”", name), icon: "plus.square") { [weak self] in self?.open(.newProject, input: name) }
       }
     }
+  }
+
+  private func cloneRows() {
+    let value = input
+    let place = cloneDestination(Self.normalizedCloneURL(value))
+    let enabled = actions.canClone && Self.repositoryName(Self.normalizedCloneURL(value)) != nil
+    addRow(text("Clone “%@”", value), detail: Self.shortPath(place), icon: "arrow.down.to.line", enabled: enabled, path: true) { [weak self] in
+      self?.choosePlace(for: value)
+      if !place.isEmpty { self?.runPrimary() }
+    }
+    if enabled, !place.isEmpty { addRow(text("Clone to another folder…"), icon: "folder") { [weak self] in self?.choosePlace(for: value) } }
+  }
+
+  func choosePlace(for address: String) {
+    open(.repository, input: address)
+    runPrimary()
   }
 
   private func folderRows() {

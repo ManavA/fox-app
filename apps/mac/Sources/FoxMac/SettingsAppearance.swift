@@ -538,26 +538,30 @@ extension Settings {
 
   private func showThemeMessage(_ text: String) {
     guard let window else { return }
-    let alert = NSAlert()
-    alert.messageText = text
-    alert.addButton(withTitle: "OK")
-    alert.beginSheetModal(for: window)
+    GeneralDialog.ask(workspace.s, title: text, symbol: "paintpalette", buttons: [("OK", .primary)]) { _ in }.present(on: window)
   }
 
   private func removeNativeThemes(_ group: AppearanceLibraryGroup) {
     guard let window else { return }
     let multiple = group.variants.count > 1
-    let alert = NSAlert()
-    alert.messageText = NativeStrings.format(multiple ? "Remove themes from “%@”?" : "Remove “%@”?", group.name)
-    alert.informativeText = NativeStrings.text(multiple
-      ? "Select the variants you want to remove. You can restore them by importing the extension again."
-      : "You can bring it back anytime by importing its JSON file.")
-    let remove = alert.addButton(withTitle: NativeStrings.text("Remove"))
-    alert.addButton(withTitle: NativeStrings.text("Cancel"))
     let choices = group.variants.map { variant in
       SettingsSwitch(variant.name, on: !multiple) { _ in }
     }
+    let dialog = GeneralDialog.ask(workspace.s,
+      title: NativeStrings.format(multiple ? "Remove themes from “%@”?" : "Remove “%@”?", group.name), message: multiple
+        ? "Select the variants you want to remove. You can restore them by importing the extension again."
+        : "You can bring it back anytime by importing its JSON file.",
+      symbol: "trash", hue: .red, width: 480, buttons: [("Cancel", .cancel), ("Remove", .danger)]) { [weak self] pressed in
+      guard pressed == 1 else { return }
+      let ids = Set(zip(group.variants, choices).compactMap { $1.state == .on ? $0.id : nil })
+      self?.change {
+        $0.customThemes?.removeAll { ids.contains($0.id) }
+        if let light = $0.lightTheme, ids.contains(light) { $0.lightTheme = nil }
+        if let dark = $0.darkTheme, ids.contains(dark) { $0.darkTheme = nil }
+      }
+    }
     if multiple {
+      let remove = dialog.answers[1]
       remove.isEnabled = false
       let height = CGFloat(choices.count) * 31
       let content = Surface(frame: NSRect(x: 0, y: 0, width: 350, height: height))
@@ -575,17 +579,9 @@ extension Settings {
         content.put(style.label(group.variants[index].name, -1, style.text), 4, y + 3, 298, 24)
         content.put(toggle, 306, y + 2, 34, 24)
       }
-      alert.accessoryView = scroll
+      dialog.add(scroll, height: min(height, 275))
     }
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertFirstButtonReturn else { return }
-      let ids = Set(zip(group.variants, choices).compactMap { $1.state == .on ? $0.id : nil })
-      self?.change {
-        $0.customThemes?.removeAll { ids.contains($0.id) }
-        if let light = $0.lightTheme, ids.contains(light) { $0.lightTheme = nil }
-        if let dark = $0.darkTheme, ids.contains(dark) { $0.darkTheme = nil }
-      }
-    }
+    dialog.present(on: window)
   }
 
   func editNativeTheme(_ existing: CustomTheme? = nil, creating: Bool = false) {
@@ -799,21 +795,16 @@ extension Settings {
   ) {
     guard let old = workspace.p.customThemes?.first(where: { $0.name.caseInsensitiveCompare(theme.name) == .orderedSame }),
       let window = parent ?? window else { installNativeTheme(theme, activate: activate); done(); return }
-    let alert = NSAlert()
-    alert.messageText = NativeStrings.text("Already installed")
-    alert.informativeText = theme.name
-    alert.addButton(withTitle: NativeStrings.text("Update existing"))
-    alert.addButton(withTitle: NativeStrings.text("Keep both"))
-    alert.addButton(withTitle: NativeStrings.text("Cancel"))
-    alert.beginSheetModal(for: window) { [weak self] result in
+    GeneralDialog.ask(workspace.s, title: "Already installed", message: theme.name, symbol: "paintpalette", width: 480,
+      buttons: [("Cancel", .cancel), ("Keep both", .plain), ("Update existing", .primary)]) { [weak self] pressed in
       defer { done() }
-      if result == .alertFirstButtonReturn {
+      if pressed == 2 {
         self?.installNativeTheme(CustomTheme(id: old.id, name: theme.name,
           light: theme.light ?? old.light, dark: theme.dark ?? old.dark, css: theme.css ?? old.css, collectionName: old.collectionName), activate: activate)
-      } else if result == .alertSecondButtonReturn {
+      } else if pressed == 1 {
         self?.installNativeTheme(CustomTheme(id: theme.id, name: theme.name + " copy", light: theme.light, dark: theme.dark, css: theme.css), activate: activate)
       }
-    }
+    }.present(on: window)
   }
 
 }

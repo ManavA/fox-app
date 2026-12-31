@@ -264,7 +264,9 @@ extension Workspace {
       let name = place.facts.name ?? "This computer"
       let target = place.id.flatMap { id in computers.first { $0.id == id } }
       guard mayOperate(ComputerID.join(place.id, "chat")) else {
-        return [Command(name, name + " is not connected", icon: "bolt.horizontal.circle") {}]
+        return [Command(name, said("%1$@ is not connected", name), icon: "bolt.horizontal.circle", subtitle: "Connect") { [weak self] in
+          self?.connectPlace(place.id, name: name, then: choose)
+        }]
       }
       let projects = orderedSettingsProjects.filter {
         ComputerID.computer($0.id) == place.id && $0.archivedAt == nil && !isScratch($0)
@@ -284,6 +286,23 @@ extension Workspace {
     }
   }
 
+  func connectPlace(_ computer: String?, name: String, wait: Duration = .seconds(12),
+    then choose: @escaping (Computer?, Project?) -> Void
+  ) {
+    guard let app = owner?.root else { return }
+    let mark = ComputerID.join(computer, "chat")
+    app.connectAgain(computer ?? app.homeID)
+    report(said("Connecting to %1$@…", name))
+    let end = ContinuousClock.now + wait
+    Task { [weak self] in
+      while let self, !mayOperate(mark), ContinuousClock.now < end { try? await Task.sleep(for: .milliseconds(200)) }
+      guard let self else { return }
+      guard mayOperate(mark) else { return report(said("%1$@ is not reachable. Is Fox open there?", name)) }
+      report("")
+      if palette == nil { showSidebarChoices(newChatPlaces(choose), title: "Where should this chat run?") }
+    }
+  }
+
   func askWhereToRun(group: NamedChatGroup? = nil) {
     showSidebarChoices(newChatPlaces { [weak self] computer, project in
       guard let self else { return }
@@ -299,7 +318,12 @@ extension Workspace {
     guard hasSeveralComputers else { return }
     let place = ComputerID.computer(chat) ?? ""
     root.p.lastComputer = place
-    if let project { root.p.lastProjects = (root.p.lastProjects ?? [:]).merging([place: project]) { $1 } }
+    if let project {
+      root.p.lastProjects = (root.p.lastProjects ?? [:]).merging([place: project]) { $1 }
+      if let key = shell.projects.first(where: { $0.id == project })?.repositoryKey {
+        root.p.lastCopies = (root.p.lastCopies ?? [:]).merging([key: project]) { $1 }
+      }
+    }
     owner?.root.saveDevicePreferences()
   }
 }
