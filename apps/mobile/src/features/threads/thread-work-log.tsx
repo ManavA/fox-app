@@ -1204,6 +1204,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
 ) {
   const { row, expanded } = props;
   const gt = useGT();
+  const [detailsOpen, setDetailsOpen] = useState(row.lifecycleStatus === "failed");
   const messages = useMessages();
   const serverIcon = useMcpServerIcon(row.workEntry.toolSource?.key);
   const openLinkedThread = useOpenLinkedThread();
@@ -1410,11 +1411,13 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           : gt`Loading output…`;
   const isRead = toolGroupAction(row.workEntry) === "read";
   const shownItem = fetchedItem ?? row.projectedItem.item;
+  // The row already says what a step on the computer did, so its script waits behind Details.
+  const computerStep = row.workEntry.computerStep !== undefined;
   const call =
     expanded && !isRead && shownItem.type === "command_execution"
       ? toolCallLines({ command: shownItem.input })
       : expanded && !isRead && shownItem.type === "dynamic_tool"
-        ? toolCallLines({ args: shownItem.input })
+        ? toolCallLines({ toolName: shownItem.toolName, args: shownItem.input })
         : expanded && shownItem.type === "file_search"
           ? toolCallLines({ args: { pattern: shownItem.pattern } })
           : expanded && shownItem.type === "web_search"
@@ -1753,119 +1756,140 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
               </View>
             ))}
           </FilePreviewGallery>
-          <ScrollView
-            nestedScrollEnabled
-            directionalLockEnabled
-            showsVerticalScrollIndicator
-            className="max-h-60"
-            contentContainerStyle={{ paddingRight: 8 }}
-          >
-            {reasoningText !== null ? (
-              <>
-                {reasoningText ? props.renderReasoning(reasoningText) : null}
-                {reasoningStatus ? (
-                  <Text className="mt-1 font-mono text-2xs leading-normal text-foreground-muted">
-                    {reasoningStatus}
-                  </Text>
-                ) : null}
-              </>
-            ) : call ? (
-              [
-                call.command ? (
-                  <CommandCodeText
-                    key="command"
-                    command={call.command}
-                    theme={props.themeAppearance}
-                  />
-                ) : null,
-                ...(call.args ?? []).map((argument) => {
-                  const { key, text, inlineJson } = argument;
-                  const language = toolArgumentLanguage(
-                    argument,
-                    shownItem.type === "dynamic_tool" ? shownItem : undefined,
-                  );
-                  const value = language ? (
-                    <ToolCodeText code={text} language={language} theme={props.themeAppearance} />
-                  ) : (
-                    text
-                  );
-                  return language && !inlineJson ? (
-                    <View key={key}>
-                      <Text className="font-mono text-2xs leading-normal text-foreground-muted">
-                        {key}
-                      </Text>
-                      {value}
-                    </View>
-                  ) : (
-                    <Text
-                      key={key}
-                      selectable
-                      className="font-mono text-2xs leading-normal text-foreground"
-                    >
-                      {key} {value}
+          {computerStep ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: detailsOpen }}
+              onPress={() => setDetailsOpen(!detailsOpen)}
+              className="min-h-[44px] justify-center active:opacity-70"
+            >
+              <Text className="text-xs text-foreground-muted">
+                {detailsOpen ? gt`Hide details` : gt`Details`}
+              </Text>
+            </Pressable>
+          ) : null}
+          {computerStep && !detailsOpen ? null : (
+            <ScrollView
+              nestedScrollEnabled
+              directionalLockEnabled
+              showsVerticalScrollIndicator
+              className="max-h-60"
+              contentContainerStyle={{ paddingRight: 8 }}
+            >
+              {reasoningText !== null ? (
+                <>
+                  {reasoningText ? props.renderReasoning(reasoningText) : null}
+                  {reasoningStatus ? (
+                    <Text className="mt-1 font-mono text-2xs leading-normal text-foreground-muted">
+                      {reasoningStatus}
                     </Text>
-                  );
-                }),
-                call.argsText,
-              ]
-                .filter((line) => Boolean(line))
-                .map(
-                  (line, index) =>
-                    /* oxlint-disable react/no-array-index-key -- Log lines are stateless positions within this output. */ typeof line ===
-                    "string" ? (
+                  ) : null}
+                </>
+              ) : call ? (
+                [
+                  call.command ? (
+                    <CommandCodeText
+                      key="command"
+                      command={call.command}
+                      theme={props.themeAppearance}
+                    />
+                  ) : null,
+                  ...(call.args ?? []).map((argument) => {
+                    const { key, text, inlineJson } = argument;
+                    const language = toolArgumentLanguage(
+                      argument,
+                      shownItem.type === "dynamic_tool" ? shownItem : undefined,
+                    );
+                    const value = language ? (
+                      <ToolCodeText code={text} language={language} theme={props.themeAppearance} />
+                    ) : (
+                      text
+                    );
+                    return language && !inlineJson ? (
+                      <View key={key}>
+                        <Text className="font-mono text-2xs leading-normal text-foreground-muted">
+                          {key}
+                        </Text>
+                        {value}
+                      </View>
+                    ) : (
                       <Text
-                        key={`${index}:${line}`}
+                        key={key}
                         selectable
                         className="font-mono text-2xs leading-normal text-foreground"
                       >
-                        {isJsonToolText(line) ? (
-                          <ToolCodeText code={line} language="json" theme={props.themeAppearance} />
-                        ) : (
-                          line
-                        )}
+                        {key} {value}
                       </Text>
-                    ) : (
-                      line
-                    ) /* oxlint-enable react/no-array-index-key */,
-                )
-            ) : fullDetail ? (
-              <Text selectable className="font-mono text-2xs leading-normal text-foreground-muted">
-                {isJsonToolText(fullDetail) ? (
-                  <ToolCodeText code={fullDetail} language="json" theme={props.themeAppearance} />
-                ) : (
-                  fullDetail
-                )}
-              </Text>
-            ) : null}
-            {actualOutput &&
-            (shownItem.type === "command_execution" || shownItem.type === "dynamic_tool") ? (
-              <ExpandedOutput
-                text={actualOutput}
-                command={shownItem.type === "command_execution" ? shownItem.input : undefined}
-                appearance={props.themeAppearance}
-                renderMarkdown={props.renderReasoning}
-              />
-            ) : fetchedOutput ? (
-              <Text
-                selectable
-                className={cn(
-                  "font-mono text-2xs leading-normal text-foreground-muted",
-                  (!call || call.command || call.args || call.argsText) && "mt-1.5",
-                )}
-              >
-                {isJsonToolText(fetchedOutput) ? (
-                  <ToolCodeText
-                    code={fetchedOutput}
-                    language="json"
-                    theme={props.themeAppearance}
-                  />
-                ) : (
-                  fetchedOutput
-                )}
-              </Text>
-            ) : null}
-            {streamsOutput ? null : exitLine}
-          </ScrollView>
+                    );
+                  }),
+                  call.argsText,
+                ]
+                  .filter((line) => Boolean(line))
+                  .map(
+                    (line, index) =>
+                      /* oxlint-disable react/no-array-index-key -- Log lines are stateless positions within this output. */ typeof line ===
+                      "string" ? (
+                        <Text
+                          key={`${index}:${line}`}
+                          selectable
+                          className="font-mono text-2xs leading-normal text-foreground"
+                        >
+                          {isJsonToolText(line) ? (
+                            <ToolCodeText
+                              code={line}
+                              language="json"
+                              theme={props.themeAppearance}
+                            />
+                          ) : (
+                            line
+                          )}
+                        </Text>
+                      ) : (
+                        line
+                      ) /* oxlint-enable react/no-array-index-key */,
+                  )
+              ) : fullDetail ? (
+                <Text
+                  selectable
+                  className="font-mono text-2xs leading-normal text-foreground-muted"
+                >
+                  {isJsonToolText(fullDetail) ? (
+                    <ToolCodeText code={fullDetail} language="json" theme={props.themeAppearance} />
+                  ) : (
+                    fullDetail
+                  )}
+                </Text>
+              ) : null}
+              {actualOutput &&
+              (shownItem.type === "command_execution" || shownItem.type === "dynamic_tool") ? (
+                <ExpandedOutput
+                  text={actualOutput}
+                  command={shownItem.type === "command_execution" ? shownItem.input : undefined}
+                  appearance={props.themeAppearance}
+                  renderMarkdown={props.renderReasoning}
+                />
+              ) : fetchedOutput ? (
+                <Text
+                  selectable
+                  className={cn(
+                    "font-mono text-2xs leading-normal text-foreground-muted",
+                    (!call || call.command || call.args || call.argsText) && "mt-1.5",
+                  )}
+                >
+                  {isJsonToolText(fetchedOutput) ? (
+                    <ToolCodeText
+                      code={fetchedOutput}
+                      language="json"
+                      theme={props.themeAppearance}
+                    />
+                  ) : (
+                    fetchedOutput
+                  )}
+                </Text>
+              ) : null}
+              {streamsOutput ? null : exitLine}
+            </ScrollView>
+          )}
           {!streamsOutput &&
           shownItem.type === "command_execution" &&
           shownItem.savedOutputPath !== undefined ? (

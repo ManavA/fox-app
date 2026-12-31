@@ -119,6 +119,8 @@ import { mSource, msg, plural, part, type M, type Msg } from "gt-i18n";
 import { notificationLabel, runStopReasonLabel, systemNoticeLabel } from "../contractLabels.ts";
 import { IDLE_COMPACTION_TITLES, IDLE_COMPACTING_LABELS } from "../userMessage.ts";
 
+import { computerStepWords, computerStepsOf, type ComputerStep } from "./computerSteps.ts";
+
 export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
 
@@ -450,6 +452,7 @@ const projectedEntriesCache = new WeakMap<
   {
     readonly attemptId: RunAttemptId | null;
     readonly locale: string | undefined;
+    readonly computerStep?: ComputerStep | undefined;
     readonly entries: ReadonlyArray<RawThreadFeedEntry>;
   }
 >();
@@ -1192,13 +1195,21 @@ function toFeedActivity(
   attemptId: RunAttemptId | null,
   resolve: M,
   locale: string | undefined,
+  computerStep: ComputerStep | undefined,
 ): ThreadFeedActivity {
   const item = row.item;
   const toolPresentation = itemToolPresentation(item, resolve);
-  const summary = itemSummary(item, toolPresentation, resolve, locale);
+  const computerWords =
+    computerStep === undefined
+      ? undefined
+      : computerStepWords(computerStep, itemLifecycleStatus(item), resolve);
+  const summary = computerWords ?? itemSummary(item, toolPresentation, resolve, locale);
   const detail = item.type === "notification" ? null : itemPreview(item, resolve, locale);
   const createdAt = DateTime.formatIso(item.startedAt ?? item.updatedAt);
-  const baseWorkEntry = toWorkLogEntry(item, createdAt, summary, detail, resolve);
+  const baseWorkEntry = {
+    ...toWorkLogEntry(item, createdAt, summary, detail, resolve),
+    ...(computerStep === undefined ? {} : { computerStep }),
+  };
   const workEntry = row.commandApproval
     ? { ...baseWorkEntry, commandApproval: row.commandApproval }
     : baseWorkEntry;
@@ -3689,6 +3700,7 @@ export function buildThreadFeed(
   const prefix = restart === null ? [] : previous!.feed.slice(0, restart.feedLength);
   const restarts = restart === null ? [] : previous!.restarts.slice(0, restartIndex + 1);
 
+  const computerSteps = computerStepsOf(visibleTurnItems);
   const entries: RawThreadFeedEntry[] = [];
   const entryRows: number[] = [];
   for (let index = restart?.row ?? 0; index < visibleTurnItems.length; index += 1) {
@@ -3724,7 +3736,12 @@ export function buildThreadFeed(
     }
     const attemptId = resolveAttemptId(item);
     const cached = projectedEntriesCache.get(row);
-    if (cached?.attemptId === attemptId && cached.locale === locale) {
+    const computerStep = computerSteps.get(item);
+    if (
+      cached?.attemptId === attemptId &&
+      cached.locale === locale &&
+      cached.computerStep === computerStep
+    ) {
       for (const entry of cached.entries) {
         entries.push(entry);
         entryRows.push(index);
@@ -3828,7 +3845,7 @@ export function buildThreadFeed(
       entryRows.push(index);
       continue;
     }
-    const activity = toFeedActivity(row, attemptId, resolve, locale);
+    const activity = toFeedActivity(row, attemptId, resolve, locale, computerStep);
     const rowEntries: RawThreadFeedEntry[] = [
       { type: "activity", id: activity.id, createdAt, runId: item.runId, activity },
     ];
@@ -3847,7 +3864,7 @@ export function buildThreadFeed(
         app,
       });
     }
-    projectedEntriesCache.set(row, { attemptId, locale, entries: rowEntries });
+    projectedEntriesCache.set(row, { attemptId, locale, computerStep, entries: rowEntries });
     for (const entry of rowEntries) {
       entries.push(entry);
       entryRows.push(index);

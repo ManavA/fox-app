@@ -64,6 +64,10 @@ import {
   type TurnDiffSummary,
 } from "./types";
 import type { MessageResolver } from "./i18n/messages";
+import {
+  computerStepsOf,
+  type ComputerStep,
+} from "@t3tools/client-runtime/work-log/computer-steps";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
@@ -96,6 +100,7 @@ export interface WorkLogEntry {
   readonly toolSurface?: ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
   readonly toolSource?: ToolActivitySource;
+  readonly computerStep?: ComputerStep;
   readonly sourceActivityKind?: string;
   readonly taskId?: string;
   readonly agentRole?: string;
@@ -1134,9 +1139,42 @@ function reusableWorkEntries(
   return byItem;
 }
 
+/** A step can speak of an app that an earlier step opened, so its words need the whole chat. */
+function withComputerSteps(
+  entries: TimelineEntry[],
+  rows: TimelineEntriesInput["visibleTurnItems"],
+): TimelineEntry[] {
+  const steps = computerStepsOf(rows);
+  if (steps.size === 0) return entries;
+  let changed = false;
+  const next = entries.map((entry): TimelineEntry => {
+    const item = entry.kind === "work" ? entry.entry.projectedItem?.item : undefined;
+    const computerStep = item === undefined ? undefined : steps.get(item);
+    if (
+      entry.kind !== "work" ||
+      computerStep === undefined ||
+      entry.entry.computerStep === computerStep
+    ) {
+      return entry;
+    }
+    changed = true;
+    return { ...entry, entry: { ...entry.entry, computerStep } };
+  });
+  return changed ? next : entries;
+}
+
 export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   input: TimelineEntriesInput,
   previous: TimelineEntriesProjection | null = null,
+): TimelineEntriesProjection {
+  const projection = deriveTimelineEntriesWithState(input, previous);
+  const entries = withComputerSteps(projection.entries, projection.input.visibleTurnItems);
+  return entries === projection.entries ? projection : { ...projection, entries };
+}
+
+function deriveTimelineEntriesWithState(
+  input: TimelineEntriesInput,
+  previous: TimelineEntriesProjection | null,
 ): TimelineEntriesProjection {
   const folded = withOneLinePerRestart(foldCommandApprovals(input.visibleTurnItems));
   if (folded !== input.visibleTurnItems) input = { ...input, visibleTurnItems: folded };

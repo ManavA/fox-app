@@ -167,6 +167,7 @@ export function stepInput(entry: TimelineWorkEntry): string | null {
   if (typeof item.input !== "object" || item.input === null || Array.isArray(item.input)) {
     return null;
   }
+  if (entry.computerStep !== undefined) return null;
   const text = Object.entries(item.input)
     .map(([name, value]) => `${name}: ${typeof value === "string" ? value : JSON.stringify(value)}`)
     .join(", ")

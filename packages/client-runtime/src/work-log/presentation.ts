@@ -16,7 +16,6 @@ import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveT3McpSummaryAction,
   resolveT3McpToolDefinition,
-  resolveT3McpToolId,
   type T3McpToolDefinition,
   type T3McpToolSummaryAction,
 } from "@t3tools/shared/t3McpToolPresentation";
@@ -36,7 +35,6 @@ import {
 import { compactDynamicToolOutput, toolOutputIndicatesFailure } from "@t3tools/shared/toolOutput";
 
 import {
-  computerToolSentence,
   summarizeT3ToolCalls,
   t3ToolOutcomeLabel,
   t3ToolResultIndicatesFailure,
@@ -45,15 +43,26 @@ import {
 import { mSource, msg, plural, part } from "gt-i18n";
 import { t3ToolSentence } from "./t3ToolSentences.ts";
 import type { M } from "gt-i18n";
+import {
+  computerStepActs,
+  computerStepOf,
+  computerStepWords,
+  withoutTypedInput,
+  type ComputerStep,
+} from "./computerSteps.ts";
 
 export type WorkLogToolLifecycleStatus = RuntimeItemStatus | "stopped" | "idle";
 
 export function toolItemForDisplay(item: OrchestrationV2TurnItem): OrchestrationV2TurnItem {
   switch (item.type) {
-    case "command_execution":
-    case "dynamic_tool": {
+    case "command_execution": {
       const { output: _output, ...displayItem } = item;
       return displayItem;
+    }
+    case "dynamic_tool": {
+      const { output: _output, ...displayItem } = item;
+      const input = withoutTypedInput(item.toolName, item.input);
+      return input === item.input ? displayItem : { ...displayItem, input };
     }
     case "file_change": {
       const { diffStr, oldStr: _oldStr, newStr: _newStr, ...displayItem } = item;
@@ -194,6 +203,8 @@ export interface WorkLogPresentationEntry {
   readonly toolSource?: ToolActivitySource;
   readonly toolSurface?: ToolActivitySurface;
   readonly toolIcon?: ToolActivityIcon;
+  /** What the step did, read together with the steps before it. */
+  readonly computerStep?: ComputerStep;
 }
 
 export type ToolGroupAction =
@@ -417,7 +428,10 @@ export function resolveWorkEntryToolPresentation(
   entry: Pick<
     WorkLogPresentationEntry,
     "label" | "toolTitle" | "toolData" | "toolLifecycleStatus" | "structuredPayload"
-  >,
+  > &
+    Partial<
+      Pick<WorkLogPresentationEntry, "computerStep" | "toolSurface" | "toolIcon" | "toolSource">
+    >,
   fallbackStatus?: "inProgress" | "completed",
   resolve: M = mSource,
 ) {
@@ -435,16 +449,41 @@ export function resolveWorkEntryToolPresentation(
     { input: workEntryToolInput(entry), output, outcome: "completed" },
     resolve,
   );
-  if (definition?.summaryAction !== "computer" || presentation === null) return presentation;
-  return {
-    ...presentation,
-    displayName: computerToolSentence(
-      resolveT3McpToolId(workEntryToolName(entry)) === "computer_act" ? "act" : "look",
-      t3ToolStatusKey(failed ? "failed" : status),
-      { input: workEntryToolInput(entry), output },
-      resolve,
-    ),
-  };
+  const step = workEntryComputerStep(entry);
+  // A browser step whose page is not known keeps the sentence of its tool.
+  const unplaced =
+    definition?.summaryAction === "browser" &&
+    step?.place === undefined &&
+    !step?.actions.some((action) => action.target !== undefined);
+  const displayName =
+    step === undefined || unplaced
+      ? undefined
+      : computerStepWords(step, failed ? "failed" : (status ?? "other"), resolve);
+  if (displayName === undefined) return presentation;
+  return presentation === null
+    ? { displayName, icon: undefined, action: undefined }
+    : { ...presentation, displayName };
+}
+
+/** What a step did on the computer or in a browser. */
+export function workEntryComputerStep(
+  entry: Pick<WorkLogPresentationEntry, "label" | "toolTitle" | "toolData" | "structuredPayload"> &
+    Partial<
+      Pick<WorkLogPresentationEntry, "computerStep" | "toolSurface" | "toolIcon" | "toolSource">
+    >,
+): ComputerStep | undefined {
+  if (entry.computerStep !== undefined) return entry.computerStep;
+  const item = entry.structuredPayload;
+  if (item !== undefined) return item.type === "dynamic_tool" ? computerStepOf(item) : undefined;
+  return computerStepOf({
+    toolName: workEntryToolName(entry) ?? null,
+    input: workEntryToolInput(entry),
+    output: workEntryToolOutput(entry),
+    title: entry.toolTitle ?? null,
+    ...(entry.toolSurface ? { toolSurface: entry.toolSurface } : {}),
+    ...(entry.toolIcon ? { toolIcon: entry.toolIcon } : {}),
+    ...(entry.toolSource ? { toolSource: entry.toolSource } : {}),
+  });
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -1129,6 +1168,54 @@ function summarizedSteps(
   return steps.length > 0 ? steps : entries;
 }
 
+const MAX_NAMED_PLACES = 3;
+
+/** "Used Notes and Safari, 12 steps", what failed, and the last step that changed something. */
+function summarizeComputerSteps(
+  entries: ReadonlyArray<WorkLogPresentationEntry>,
+  resolve: M,
+  locale?: string,
+): {
+  readonly entries: ReadonlySet<WorkLogPresentationEntry>;
+  readonly used?: string;
+  readonly usedWithSteps?: string | undefined;
+  readonly failed?: string;
+  readonly last?: string | undefined;
+  readonly hasFailure?: boolean;
+} {
+  const steps = entries.flatMap((entry) => {
+    const step = workEntryComputerStep(entry);
+    return step?.place === undefined ? [] : [{ entry, step }];
+  });
+  const found = new Set(steps.map(({ entry }) => entry));
+  if (steps.length === 0) return { entries: found };
+  const failed = steps.filter(({ entry }) => workEntryDisplayIndicatesToolFailure(entry));
+  const worked = steps.filter((step) => !failed.includes(step));
+  const last =
+    worked.findLast(({ step }) => computerStepActs(step)) ?? worked.at(-1) ?? steps.at(-1)!;
+  const hasFailure = failed.length > 0;
+  const lastWords = resolveWorkEntryToolPresentation(last.entry, "completed", resolve)?.displayName;
+  if (entries.length === 1) return { entries: found, usedWithSteps: lastWords, hasFailure };
+  const all = [...new Set(steps.flatMap(({ step }) => step.places.map((place) => place.name)))];
+  const shown = all.slice(0, MAX_NAMED_PLACES);
+  if (all.length > shown.length) {
+    shown.push(resolve(msg`${{ count: all.length - shown.length }} more`));
+  }
+  const names = joinClauses(shown, resolve, locale);
+  const count = steps.length;
+  return {
+    entries: found,
+    used: resolve(msg`Used ${{ names }}`),
+    usedWithSteps: resolve(
+      msg`${plural({ count }, { one: part`Used ${{ names }}, ${{ count }} step`, other: part`Used ${{ names }}, ${{ count }} steps` })}`,
+    ),
+    // "2 failed" already says it when no step worked.
+    ...(worked.length > 0 ? { last: lastWords } : {}),
+    hasFailure,
+    ...(hasFailure ? { failed: resolve(msg`${{ count: failed.length }} failed`) } : {}),
+  };
+}
+
 export function summarizeToolGroup(
   entries: ReadonlyArray<WorkLogPresentationEntry>,
   resolve: M = mSource,
@@ -1136,6 +1223,8 @@ export function summarizeToolGroup(
 ): {
   summary: string;
   hasFailure: boolean;
+  /** The summary already says how many steps there were. */
+  countsSteps?: boolean;
 } {
   const toolEntries = entries.filter((entry) => entry.itemType !== "reasoning");
   if (entries.length > 0 && toolEntries.length === 0) {
@@ -1157,7 +1246,9 @@ export function summarizeToolGroup(
     }
   >();
   const sources = new Map<string, ToolActivitySource>();
+  const computer = summarizeComputerSteps(entries, resolve, locale);
   for (const entry of entries) {
+    if (computer.entries.has(entry)) continue;
     const t3Action = resolveT3McpSummaryAction(
       workEntryToolName(entry),
       t3ToolSummaryCall(entry).input,
@@ -1204,19 +1295,21 @@ export function summarizeToolGroup(
               },
             )}`,
           )
-        : sourceValues.every((source) => source.kind === "computer")
-          ? // Only Codex names its own computer use as a source.
-            resolve(msg`Codex's own control used ${{ apps: names }}`)
-          : resolve(msg`Used ${{ names }}`),
+        : resolve(msg`Used ${{ names }}`),
     );
   }
+  if (computer.used !== undefined) labels.unshift(computer.used);
   const sourcedCount = entries.filter(
     (entry) =>
+      !computer.entries.has(entry) &&
       entry.toolSource !== undefined &&
       resolveT3McpToolDefinition(workEntryToolName(entry)) === null,
   ).length;
   const remainingCount =
-    entries.length - sourcedCount - selected.reduce((count, group) => count + group.count, 0);
+    entries.length -
+    computer.entries.size -
+    sourcedCount -
+    selected.reduce((count, group) => count + group.count, 0);
   if (remainingCount > 0) {
     labels.push(
       resolve(
@@ -1240,8 +1333,15 @@ export function summarizeToolGroup(
       ? label
       : label.charAt(0).toLowerCase() + label.slice(1),
   );
-  const summary = joinClauses(sentenceLabels, resolve, locale);
-  return { summary, hasFailure: summaries.some((group) => group.failedCount > 0) };
+  const mixed = joinClauses(sentenceLabels, resolve, locale);
+  const only = computer.entries.size === entries.length;
+  return {
+    summary: [only ? computer.usedWithSteps : mixed, computer.failed, computer.last]
+      .filter((text) => text !== undefined)
+      .join(" · "),
+    hasFailure: computer.hasFailure === true || summaries.some((group) => group.failedCount > 0),
+    ...(only && computer.usedWithSteps !== undefined ? { countsSteps: true } : {}),
+  };
 }
 
 export function toolGroupSummaryKind(

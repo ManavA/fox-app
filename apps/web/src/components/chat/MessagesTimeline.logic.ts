@@ -3265,7 +3265,7 @@ function groupConversationWork(
     if (!running) {
       const count = steps.length;
       const expandedByDefault = detail === "everything" || (detail === "normal" && count <= 5);
-      const summary = summarizeToolGroup(entries, resolve, locale).summary;
+      const { summary, countsSteps } = summarizeToolGroup(entries, resolve, locale);
       const end = entries.at(-1)?.projectedItem?.item;
       const elapsed = computeElapsedMs(
         first.createdAt,
@@ -3283,7 +3283,11 @@ function groupConversationWork(
         groupId,
         hiddenCount: count - visible.length,
         expanded: revealAll || expandedByDefault !== (toggledGroups?.has(groupId) ?? false),
-        summary: [stepCount, summary, elapsed ? formatWholeSecondsDuration(elapsed, resolve) : null]
+        summary: [
+          countsSteps ? null : stepCount,
+          summary,
+          elapsed ? formatWholeSecondsDuration(elapsed, resolve) : null,
+        ]
           .filter(Boolean)
           .join(" · "),
         summaryKind: toolGroupSummaryKind(entries),

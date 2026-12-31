@@ -82,7 +82,7 @@ function ActivityRow(props: {
     : shownItem.type === "command_execution"
       ? toolCallLines({ command: shownItem.input })
       : shownItem.type === "dynamic_tool"
-        ? toolCallLines({ args: shownItem.input })
+        ? toolCallLines({ toolName: shownItem.toolName, args: shownItem.input })
         : shownItem.type === "file_search"
           ? toolCallLines({ args: { pattern: shownItem.pattern } })
           : shownItem.type === "web_search"

@@ -24,7 +24,7 @@ import {
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { ExternalLinkIcon } from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon } from "lucide-react";
 import { memo, type ReactNode, Suspense, use } from "react";
 
 import { canOpenLinksInApp, resolveLinkTarget } from "../../browser/browserLinkTarget";
@@ -38,6 +38,8 @@ import { getSyntaxHighlighterPromise } from "../../lib/syntaxHighlighting";
 import { useTurnItemDetail } from "../../state/queries";
 import { Button } from "../ui/button";
 import ChatMarkdown from "../ChatMarkdown";
+import { computerStepOf } from "@t3tools/client-runtime/work-log/computer-steps";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { ChatMarkdownAssetImage } from "./ChatMarkdownMedia";
 import { RenderErrorBoundary } from "../RenderErrorBoundary";
 import { FileReadResult } from "./FileReadResult";
@@ -195,7 +197,7 @@ interface ToolOutputState {
   readonly onImageExpand?: ((preview: ExpandedImagePreview) => void) | undefined;
 }
 
-function ToolOutputImages(props: ToolOutputState) {
+function ToolOutputImages(props: ToolOutputState & { readonly maxHeightRem?: number }) {
   const gt = useGT();
   return props.images.map((resource) => (
     <ChatMarkdownAssetImage
@@ -203,7 +205,7 @@ function ToolOutputImages(props: ToolOutputState) {
       environmentId={props.environmentId}
       resource={resource}
       alt={gt`Tool output image`}
-      maxHeightRem={16}
+      maxHeightRem={props.maxHeightRem ?? 16}
       onImageExpand={props.onImageExpand}
     />
   ));
@@ -361,10 +363,9 @@ function ToolCallBody(
     readonly tool: Extract<OrchestrationV2TurnItem, { type: "dynamic_tool" }>;
   },
 ) {
-  const call = toolCallLines({ args: props.tool.input });
-  return (
-    <div className={cn("space-y-1.5", monoClassName)}>
-      <ToolOutputImages {...props} />
+  const call = toolCallLines({ toolName: props.tool.toolName, args: props.tool.input });
+  const body = (
+    <>
       {call.args ? (
         <div className="text-foreground/85">
           {call.args.map((argument) => {
@@ -385,6 +386,32 @@ function ToolCallBody(
       ) : null}
       {call.argsText ? <StructuredValue value={call.argsText} highlightJson /> : null}
       <ToolOutput {...props} />
+    </>
+  );
+  // The row already says what a step on the computer did, so its script waits behind Details.
+  if (computerStepOf(props.tool) !== undefined) {
+    return (
+      <div className={cn("space-y-1.5", monoClassName)}>
+        <ToolOutputImages {...props} maxHeightRem={10} />
+        <Collapsible defaultOpen={props.tool.status === "failed"}>
+          <CollapsibleTrigger className="group/details flex items-center gap-1 font-sans text-muted-foreground hover:text-foreground">
+            <ChevronRightIcon
+              aria-hidden
+              className="size-3 transition-transform motion-move group-data-panel-open/details:rotate-90"
+            />
+            <T>Details</T>
+          </CollapsibleTrigger>
+          <CollapsiblePanel>
+            <div className="space-y-1.5 pt-1.5">{body}</div>
+          </CollapsiblePanel>
+        </Collapsible>
+      </div>
+    );
+  }
+  return (
+    <div className={cn("space-y-1.5", monoClassName)}>
+      <ToolOutputImages {...props} />
+      {body}
     </div>
   );
 }

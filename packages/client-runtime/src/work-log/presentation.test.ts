@@ -384,36 +384,36 @@ describe("computer control rows", () => {
   const click = { steps: [{ do: "click", x: 1, y: 2 }] };
 
   it.each([
-    [entry("computer_act", "inProgress", { app: "Notes", ...click }), "Fox is controlling Notes"],
-    [entry("computer_act", "inProgress", click), "Fox is controlling this computer"],
+    [entry("computer_act", "inProgress", { app: "Notes", ...click }), "Clicking in Notes"],
+    [entry("computer_act", "inProgress", click), "Clicking on this computer"],
     [
       entry("computer_act", "completed", click, result({ window: { app: "RustDesk" } })),
-      "Fox controlled RustDesk",
+      "Clicked in RustDesk",
     ],
     [
       entry("computer_apps", "completed", {}, result({ apps: [], front: { app: "Mail" } })),
-      "Fox looked at Mail",
+      "Looked at the open apps",
     ],
     [
       entry("computer_act", "failed", { steps: [{ do: "open", app: "Music" }] }),
-      "Fox could not control Music",
+      "Failed · Opening Music",
     ],
-  ])("says who controls what", (row, text) => {
+  ])("says what is done and where", (row, text) => {
     expect(resolveWorkEntryToolPresentation(row)?.displayName).toBe(text);
   });
 
-  it("names the apps once in the summary, and tells Codex's own control apart", () => {
+  it("names the apps once in the summary", () => {
     const rows = [
       entry("computer_look", "completed", {}, result({ window: { app: "Notes" } })),
       entry("computer_act", "completed", click, result({ window: { app: "Notes" } })),
       entry("computer_act", "completed", click, result({ window: { app: "Mail" } })),
     ];
-    expect(summarizeToolGroup(rows).summary).toBe("Fox controlled Notes, Mail");
+    expect(summarizeToolGroup(rows).summary).toBe("Used Notes and Mail, 3 steps · Clicked in Mail");
     const own: WorkLogPresentationEntry = {
       ...entry("click", "completed", {}),
       toolData: { server: "computer-use", tool: "click" },
       toolSource: { key: "native-app-name:notes", name: "Notes", kind: "computer" },
     };
-    expect(summarizeToolGroup([own]).summary).toBe("Codex's own control used Notes");
+    expect(summarizeToolGroup([own]).summary).toBe("Clicked in Notes");
   });
 });
