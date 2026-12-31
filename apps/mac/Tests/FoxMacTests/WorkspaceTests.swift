@@ -1390,7 +1390,7 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let id = try #require(workspace.tabs.active)
   let menu = workspace.tabMenu(id)
   #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-    == ["Rename", "Mark as unread", "Mute", "Close", "Close others"])
+    == ["Rename", "Mark as unread", "Mute", "Move to new window", "Close", "Close others"])
   #expect(menu.items.last?.isEnabled == false)
 }
 
@@ -1604,7 +1604,7 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   w.showPanel(second)
   w.arrangePanes(.split(UUID(), false, 0.25, .pane(target), .pane(second)))
   w.focus(target)
-  app.main.setContentSize(NSSize(width: 760, height: 700))
+  app.main.setContentSize(NSSize(width: 750, height: 700))
   w.layoutSubtreeIfNeeded()
   #expect(!w.switchPane.isHidden)
   let host = try #require(w.panes[target])
@@ -1755,12 +1755,12 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
     #expect(prompt.message == "This stops the running process and clears its history.")
     response = answer
   }
-  terminal.prefixAction?("x")
+  _ = terminal.prefixAction?("x")
   #expect(w.leaves.contains(pane))
   let cancel = try #require(response)
   cancel(false)
   #expect(w.leaves.contains(pane))
-  terminal.prefixAction?("x")
+  _ = terminal.prefixAction?("x")
   let confirm = try #require(response)
   confirm(true)
   response = nil
@@ -1999,13 +1999,13 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let terminalTab = try #require(w.tabs.active)
   let pane = try #require(w.selected)
   let terminal = try #require(w.panes[pane]?.content as? TerminalView)
-  terminal.prefixAction?("c")
+  _ = terminal.prefixAction?("c")
   #expect(w.workspaceMenu != nil)
   w.workspaceMenu?.dismiss()
-  terminal.prefixAction?("n")
+  _ = terminal.prefixAction?("n")
   #expect(w.tabs.active == originalTab)
   w.selectTab(terminalTab)
-  terminal.prefixAction?("p")
+  _ = terminal.prefixAction?("p")
   #expect(w.tabs.active == originalTab)
   w.selectTab(terminalTab)
 
