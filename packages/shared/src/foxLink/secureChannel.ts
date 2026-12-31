@@ -243,7 +243,7 @@ export const makeBrowserKey = () =>
 export const browserIdentity = async ({
   publicKey,
   privateKey,
-}: CryptoKeyPair): Promise<LinkIdentity> => ({
+}: Awaited<ReturnType<typeof makeBrowserKey>>): Promise<LinkIdentity> => ({
   publicKey: new Uint8Array(await crypto.subtle.exportKey("raw", publicKey)),
   sign: async (data) =>
     new Uint8Array(

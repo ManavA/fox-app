@@ -19,6 +19,8 @@ during its final three days.
 Only a device holding the private key can produce new proofs. The proof must be
 within five minutes of the relay clock and on the same UTC day. Repeated valid proofs
 for one key on that day yield the same result and use one accepted registration.
+A browser does not register. The computer that showed it the code vouches for it, see
+[README.md](README.md), so a phone also works with `REGISTRATION=off`.
 The endpoint accepts eligible keys from any platform or operator. A bot can
 generate its own keys and networks can share a quota.
 
@@ -35,20 +37,25 @@ generate its own keys and networks can share a quota.
 - `DAILY_REGISTRATIONS` defaults to 100 and
   `DAILY_REGISTRATIONS_PER_NETWORK` defaults to 5. A value of 0 blocks new
   daily grants within that scope. Registration and renewal share these counts.
-  IPv6 uses a /64 and IPv4 uses the address from Cloudflare. A separate edge
-  limiter allows 10 registration attempts per network per minute per location.
+  IPv6 uses a /64 and IPv4 uses the address from Cloudflare.
+  `DAILY_REGISTRATIONS_PER_SITE` defaults to 10 and counts all networks of an
+  IPv6 /48 together. A separate edge limiter allows 10 registration attempts
+  per IPv4 address or /48 per minute per location.
 
 The registration object applies the key, network and global limits together in
 one transaction. Accepted grants have a hard UTC-day ceiling across locations.
-A separate admission budget allows 24 registered requests per key, 100 per
-network and 5,000 for the service per UTC day. It counts valid signed requests
-from registered devices before room decisions. A 429 reports when the
-admission or grant limit resets. Each registered socket permits at most 200
-application frames and 8 MiB of payload across both directions, and stops
-forwarding at UTC midnight.
-At most 5,000 such connections can admit 1 million application frames and
-about 39 GiB of payload in total per UTC day. The existing shared relay budgets
-apply separately and can stop traffic sooner. Monitor Worker requests, Durable Object
+A separate admission budget allows 200 registered requests per key, 300 per
+network, 600 per /48 and 5,000 for the service per UTC day. Keys that enrolled
+today share at most 70% of the 5,000, so a flood of new keys cannot lock out the
+others. It counts valid signed requests from registered devices before room
+decisions. A 429 reports when the admission or grant limit resets.
+
+A registered device is limited over time and not per connection: at most 4,000
+messages and 136 MiB in any minute, and 100,000 messages, 2 GiB and 200
+connections per UTC day. An open, idle phone uses about 3,000 messages a day.
+A connection stays open over midnight and ends with its lease. The shared relay
+budgets apply on top and can stop traffic sooner. [README.md](README.md) has all
+limits and the highest possible cost. Monitor Worker requests, Durable Object
 requests and duration, and refusal rates. The edge limiter and accepted-grant
 ceiling limit different things. A distributed flood can still consume requests
 with denials and device lookups. Disable registration if that traffic threatens

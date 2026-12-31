@@ -27,7 +27,7 @@ export type BrowserAnswer =
 
 /** Pictures, sound and other files of a chat. The signature in the address says what may be read. */
 export const RELAY_FILE_PATH = "/api/assets/";
-/** The largest answer to one request for such a file. Larger media comes in ranges. */
+/** The largest answer to one request for such a file, and the largest upload. Larger media comes in ranges. */
 export const RELAY_FILE_MAX_BYTES = 32 * 1024 * 1024;
 
 /** Parts of a socket's message start with one of these. */
@@ -246,8 +246,10 @@ export class ComputerTunnel {
       request.signal,
     );
     const sending = (async () => {
-      const reader = request.body?.getReader();
-      for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+      // Firefox has no `body` on a request.
+      const content = request.body ?? new Blob([await request.arrayBuffer()]).stream();
+      const reader = content.getReader();
+      for (let part = await reader.read(); part.value; part = await reader.read()) {
         await channel.send(part.value);
       }
       await channel.end();

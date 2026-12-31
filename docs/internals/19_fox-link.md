@@ -27,8 +27,13 @@ are no accounts, and it never holds a credential for an environment.
   hibernation. A row per message would use up the free plan first. A connection reports its use to the
   day's budget in portions, after the fact: a claim in advance let idle connections use up the day.
 - **No timers, no outgoing connections and no `accept()` in a room.** Each keeps the object awake and paid for.
-- **No automatic ping answers.** Cloudflare answers them without waking the room, so nobody could count
-  them. Computers use protocol pings, which are free; other clients send a counted `ping`.
+- **Pings are answered without waking the room.** Computers use protocol pings, browsers the text `ping`,
+  which Cloudflare answers. Neither is counted, as neither costs anything. A ping through the tunnel does
+  cost, so the app sends one only once a minute (`pingFor` in `runtime.ts`).
+- **A browser is a guest of its computer.** The computer's claim for a room says `vouch`, the browser's says
+  `guest`. The room lets the guest in only while the access of the computer that vouched is valid, and counts
+  it under the same invite. The vouching is part of the computer's signed claim and names the room, so there
+  is no pass that could be taken elsewhere.
 - **The relay has no back pressure.** The client's window per stream is what keeps its memory small. The
   relay also asks each reader every MiB to return a random mark, and cuts it off at 24 MiB without
   one. Other messages, such as a ping, prove nothing: a device can send while it does not read. What
@@ -97,7 +102,17 @@ app and pairing two computers by code do not use the relay yet.
 - **Requests reach the main server from no address,** so nothing takes them for this computer. Proxy
   headers are dropped. The host name is made from the computer's key, because the sign-in's key proof
   names it.
-- **`<img>`, `<audio>` and links do not go through the tunnel.** Only `fetch` and `WebSocket` of the app do.
+- **Pictures, sound and files come through a service worker.** [`sw-relay.js`](../../apps/web/public/sw-relay.js)
+  passes requests for `/api/assets/` of the computer to the page, and
+  [`relayFiles`](../../apps/web/src/connection/relayFiles.ts) fetches them over the tunnel. The signed address
+  decides what may be read, as without the relay. One answer is at most 32 MiB, checked on both sides. A
+  player gets ranges of 4 MiB. A link to such a file cannot be opened as a page; it is saved instead.
+- **One connection per browser.** All tabs have the same key and so the same seat in the room. The tab that
+  holds a Web Lock has the connection, and the others reach it over a `BroadcastChannel`
+  ([`browserTabs`](../../packages/shared/src/foxLink/browserTabs.ts)). When it closes, the next one takes over.
+  Without Web Locks, a tab that was sent away rests for a minute instead of dialing again at once.
+- **The page forgets the code at the first look.** `takeHostedPairingRequest` moves the token, the secret and
+  the chat out of the address. The person sees the computer's name before the token is sent.
 - **Offered only with a page.** `FOX_LINK_PAGE_URL` names the origin that serves the app to that browser.
   Without it no QR uses the relay. Whoever controls this page can read everything the browser sees, so it
   must not be the relay.

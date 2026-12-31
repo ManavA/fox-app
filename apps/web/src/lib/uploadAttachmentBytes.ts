@@ -1,16 +1,44 @@
 import { msg } from "gt-react";
+import { RELAY_FILE_MAX_BYTES } from "@t3tools/shared/foxLink/browserLink";
 import { translatableError } from "@t3tools/client-runtime/errors";
+
+import { isTunnelUrl, tunnelFetch } from "../connection/computerTunnel";
 
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
 
-export function uploadBytes(input: {
+interface Upload {
   readonly url: string;
   readonly file: File;
   readonly mimeType: string;
   readonly signal: AbortSignal;
   readonly onProgress: (progress: number) => void;
   readonly onTransportFailure: () => void;
-}): Promise<void> {
+}
+
+const rejected = (status: number) => translatableError(msg`Upload rejected (${{ status }})`);
+
+/** `XMLHttpRequest` cannot use the tunnel. */
+export async function uploadOverRelay(
+  input: Upload,
+  send: typeof fetch = tunnelFetch,
+): Promise<void> {
+  if (input.file.size > RELAY_FILE_MAX_BYTES) throw rejected(413);
+  const response = await send(input.url, {
+    method: "POST",
+    headers: { "Content-Type": input.mimeType },
+    body: input.file,
+    signal: AbortSignal.any([input.signal, AbortSignal.timeout(UPLOAD_STALL_TIMEOUT_MS)]),
+  }).catch(() => {
+    if (input.signal.aborted) throw translatableError(msg("Upload cancelled"));
+    input.onTransportFailure();
+    throw translatableError(msg("Upload failed"));
+  });
+  if (!response.ok) throw rejected(response.status);
+  input.onProgress(1);
+}
+
+export function uploadBytes(input: Upload): Promise<void> {
+  if (isTunnelUrl(input.url)) return uploadOverRelay(input);
   const xhr = new XMLHttpRequest();
   return new Promise<void>((resolve, reject) => {
     if (input.signal.aborted) {
@@ -33,7 +61,7 @@ export function uploadBytes(input: {
       if (xhr.status >= 200 && xhr.status < 300) {
         resolve();
       } else {
-        reject(translatableError(msg`Upload rejected (${{ status: xhr.status }})`));
+        reject(rejected(xhr.status));
       }
     });
     xhr.addEventListener("error", () => {

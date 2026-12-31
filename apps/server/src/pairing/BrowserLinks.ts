@@ -181,7 +181,10 @@ const make = Effect.gen(function* () {
       request.once("error", reject);
     });
     const sending = (async () => {
+      let sent = 0;
       for (let part = await channel.receive(); part !== null; part = await channel.receive()) {
+        sent += part.length;
+        if (sent > RELAY_FILE_MAX_BYTES) throw new Error("The upload is too large.");
         if (!request.write(part)) {
           await new Promise<void>((resolve) => void request.once("drain", resolve));
         }

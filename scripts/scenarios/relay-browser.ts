@@ -2,6 +2,7 @@ import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { setPairingTokenOnUrl, setRelayInvitationOnUrl } from "@t3tools/shared/remote";
 import type { Browser } from "@e2e-dev/web";
 import * as Effect from "effect/Effect";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
@@ -14,11 +15,14 @@ const encodeSession = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 /** The relay on this computer, and the link that the QR of a chat holds. */
 export const relayLinkFor = async (origin: string, threadId: string) => {
-  const worker = await startWorker();
+  // As the hosted relay: by invitation. Only the computer has the word.
+  const word = "two-devices-of-one-person-0417";
+  const worker = await startWorker({ ACCESS: "invite", INVITE_COMPUTER: word });
   const link = await runPromise(
     Effect.gen(function* () {
       const rpc = yield* rpcClient(T3_HOME, origin);
       yield* rpc["pairing.setRelay"]({ on: true, address: worker.url });
+      yield* rpc["pairing.setRelay"]({ word: Redacted.make(word) });
       const issued = yield* makeState(T3_HOME).cli(["auth", "session", "issue", "--token-only"]);
       const http = yield* HttpApiClient.make(EnvironmentHttpApi, { baseUrl: origin });
       const { id, credential } = yield* http.auth.pairingCredential({

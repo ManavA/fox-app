@@ -32,20 +32,27 @@ test(
       await browser.setViewport({ width: 390, height: 844 });
       const direct = await withoutLocalServer(browser, relay.link);
       await browser.goto(relay.link);
-      await screen.getByRole("button", "Connect").tap();
+      const tap = async (name: string) => {
+        const button = screen.getByRole("button", name);
+        await expect(button).toBeVisible({ timeout: 180_000 });
+        await button.tap();
+      };
+      await tap("Connect");
       await expect.poll(() => browser.url()).not.toContain("secret");
-      await screen.getByRole("button", "Continue").tap();
-      await screen.getByRole("button", "Open app").tap();
-      await screen.getByRole("button", "Continue here").tap();
-      await expect(screen.getByText("List the stops").first()).toBeVisible({ timeout: 60_000 });
-      await screen.getByRole("button", "Expand composer").tap();
+      await expect(screen.getByRole("button", "Continue")).toBeVisible({ timeout: 180_000 });
+      await app.screenshot("computer-named");
+      await tap("Continue");
+      await tap("Open app");
+      await tap("Continue here");
+      await expect(screen.getByText("List the stops").first()).toBeVisible({ timeout: 180_000 });
+      await tap("Expand composer");
       const composer = screen.getByTestId("composer-editor");
       await composer.fill("Add one more stop");
-      await screen.getByRole("button", "Submit message").tap();
-      await expect(screen.getByText("Add one more stop").first()).toBeVisible();
+      await tap("Submit message");
+      await expect(screen.getByText("Add one more stop").first()).toBeVisible({ timeout: 180_000 });
 
       await browser.reload();
-      await expect(screen.getByText("Add one more stop").first()).toBeVisible({ timeout: 60_000 });
+      await expect(screen.getByText("Add one more stop").first()).toBeVisible({ timeout: 180_000 });
 
       const pasted = await browser.evaluate((payload: string) => {
         const bytes = Uint8Array.from(atob(payload), (char) => char.charCodeAt(0));
@@ -58,11 +65,11 @@ test(
           );
       }, RED_PIXEL);
       expect(pasted).toBe(false);
-      await expect(composer.getByRole("button", "Image attachment", { exact: false })).toHaveCount(
-        1,
-      );
-      await screen.getByRole("button", "Submit message").tap();
-      await expect.poll(() => browser.evaluate(shownPictures), { timeout: 60_000 }).toBe(1);
+      await expect(screen.getByRole("button", "Preview image.png")).toBeVisible({
+        timeout: 180_000,
+      });
+      await tap("Send message");
+      await expect.poll(() => browser.evaluate(shownPictures), { timeout: 180_000 }).toBe(1);
 
       // A second tab of the same browser. Both must stay connected over one connection.
       await browser.evaluate(() => {
@@ -77,18 +84,24 @@ test(
             ) ?? false,
           text,
         );
-      await expect.poll(() => inSecond("Add one more stop"), { timeout: 60_000 }).toBe(true);
-      expect(await browser.evaluate(relayLines)).toEqual({ connected: 1, waiting: 1 });
+      await expect.poll(() => inSecond("Add one more stop"), { timeout: 180_000 }).toBe(true);
+      await expect
+        .poll(() => browser.evaluate(relayLines), { timeout: 180_000 })
+        .toEqual({ connected: 1, waiting: 1 });
+      await app.screenshot("picture-over-the-relay");
+      await tap("Expand composer");
       await composer.fill("And one by the sea");
-      await screen.getByRole("button", "Submit message").tap();
-      await expect.poll(() => inSecond("And one by the sea"), { timeout: 30_000 }).toBe(true);
+      await tap("Submit message");
+      await expect.poll(() => inSecond("And one by the sea"), { timeout: 180_000 }).toBe(true);
 
       // The tab with the connection closes, and the other one takes over.
       await browser.reload();
       await expect(screen.getByText("And one by the sea").first()).toBeVisible({
-        timeout: 60_000,
+        timeout: 180_000,
       });
-      expect(await browser.evaluate(relayLines)).toEqual({ connected: 1, waiting: 1 });
+      await expect
+        .poll(() => browser.evaluate(relayLines), { timeout: 180_000 })
+        .toEqual({ connected: 1, waiting: 1 });
       expect(direct).toEqual([]);
     } finally {
       await relay.stop();

@@ -54,6 +54,14 @@ const layerRoutes = Layer.mergeAll(
     ),
   ),
   HttpRouter.add(
+    "POST",
+    "/upload",
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      return HttpServerResponse.text(String((yield* request.arrayBuffer).byteLength));
+    }),
+  ),
+  HttpRouter.add(
     "GET",
     "/api/assets/:size",
     Effect.map(HttpRouter.params, ({ size }) =>
@@ -152,6 +160,14 @@ it.live.each(settings)("lets a browser in through %s", ([, access]) =>
     expect((yield* Effect.promise(() => picture.arrayBuffer())).byteLength).toBe(200_000);
     const tooLarge = yield* Effect.promise(() => get(`/api/assets/${RELAY_FILE_MAX_BYTES + 1}`));
     expect(tooLarge.status).toBe(413);
+    const upload = (size: number) =>
+      get("/upload", { method: "POST", body: new Uint8Array(size) }).then((sent) => sent.text());
+    expect(yield* Effect.promise(() => upload(200_000))).toBe("200000");
+    const refused = upload(RELAY_FILE_MAX_BYTES + 1).then(
+      () => false,
+      () => true,
+    );
+    expect(yield* Effect.promise(() => refused)).toBe(true);
 
     const events: Array<SocketEvent> = [];
     const socket = yield* Effect.promise(() => tunnel.socket("/ws", (event) => events.push(event)));

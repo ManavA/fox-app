@@ -42,10 +42,24 @@ export class OwnWay implements LinkWay {
   }
 }
 
-/** The parts of a browser that its tabs share. */
+interface TabChannel {
+  addEventListener(type: "message", listen: (event: { readonly data: unknown }) => void): void;
+  postMessage(message: unknown): void;
+  close(): void;
+}
+
+interface HoldOptions {
+  readonly steal?: boolean;
+  readonly signal?: AbortSignal;
+}
+
+/** The parts of a browser that its tabs share. The server compiles this too, without browser types. */
 export interface TabPlatform {
-  readonly locks: Pick<LockManager, "request">;
-  readonly channel: (name: string) => BroadcastChannel;
+  readonly locks: {
+    request(name: string, held: () => unknown): Promise<unknown>;
+    request(name: string, options: HoldOptions, held: () => unknown): Promise<unknown>;
+  };
+  readonly channel: (name: string) => TabChannel;
   readonly isVisible: () => boolean;
 }
 
@@ -203,7 +217,7 @@ export class TabWay implements LinkWay {
   readonly #makeOwn: () => LinkWay;
   readonly #tabs: TabPlatform;
   readonly #clock: StreamClock;
-  readonly #channel: BroadcastChannel;
+  readonly #channel: TabChannel;
   readonly #over = new AbortController();
   /** Streams of this tab over another one. */
   readonly #asked = new Map<string, Asked>();
@@ -285,7 +299,7 @@ export class TabWay implements LinkWay {
     this.#hold({ signal: queue.signal });
   }
 
-  #hold(options: LockOptions) {
+  #hold(options: HoldOptions) {
     this.#tabs.locks
       .request(this.#lock, options, () => {
         this.#lead();

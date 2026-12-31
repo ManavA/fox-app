@@ -26,14 +26,15 @@ The operator can also cut connections. It cannot add a device to a pair or pose 
 
 ## What is stored
 
-| What                                                      | Until                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------ |
-| Per pair: first and last day of use, whether it was ended | 30 days after the last use, or after it was removed    |
-| Per open connection: its network address and invite name  | The connection closes                                  |
-| Per pair: random numbers of the latest connections        | The next connection after 10 minutes, or with the pair |
-| Per pair: iPhone push token                               | Alerts turned off, pair removed, or Apple rejects it   |
-| Per pairing code: hashes of the two keys                  | 10 minutes                                             |
-| Per day: counts per pair, key hash, invite and hashed IP  | Midnight UTC                                           |
+| What                                                                   | Until                                                  |
+| ---------------------------------------------------------------------- | ------------------------------------------------------ |
+| Per pair: first and last day of use, whether it was ended              | 30 days after the last use, or after it was removed    |
+| Per open connection: its network address and invite name               | The connection closes                                  |
+| Per pair: random numbers of the latest connections                     | The next connection after 10 minutes, or with the pair |
+| Per pair: iPhone push token                                            | Alerts turned off, pair removed, or Apple rejects it   |
+| Per pairing code: hashes of the two keys                               | 10 minutes                                             |
+| Per pair: which device vouched for its browser, and under which invite | Its invite or registration ends, or with the pair      |
+| Per day: counts per pair, key hash, invite and hashed IP               | Midnight UTC                                           |
 
 In the day's counts, IP addresses are hashed with a random number that is deleted with them. Until then,
 someone with access to the Cloudflare account could test addresses against it. An open connection carries
@@ -65,6 +66,10 @@ one that tells you enough and others little. To take one back, for example for a
 ```sh
 npx wrangler secret delete INVITE_ANNA_PHONE
 ```
+
+A browser never gets a word. The computer that shows the code says in its own signed request that it
+vouches for the other device of that room. The browser is then let in under the computer's invite, only into
+that room, and only as long as the computer's own access lasts.
 
 The others keep working. An open connection that came with it ends at the next message of
 either device, before that message is passed on.
@@ -114,16 +119,21 @@ Then look in the dashboard that **Durable Objects** lists no `fox-link` and that
 
 Per UTC day, in `src/core/limits.ts`. The totals of connections and messages are also settings in `wrangler.jsonc`.
 
-|                       | Everybody | One invite | One pair | One code | One key | One network |
-| --------------------- | --------- | ---------- | -------- | -------- | ------- | ----------- |
-| Connections           | 6,000     | 2,000      | 1,200    | 20       | 1,800   | 3,000       |
-| New pairs or codes    | 500       | 50         | 1        | 1        | 10      | 20          |
-| Ends of unknown pairs | 200       | 50         | 1        | 0        | 10      | 20          |
-| Messages              | 1,000,000 | 300,000    | 200,000  | 1,000    | 300,000 | 500,000     |
-| Data                  | 50 GiB    | 15 GiB     | 5 GiB    | 4 MiB    | 10 GiB  | 20 GiB      |
-| Alerts                | 1,000     | 300        | 200      | 0        | 300     | 500         |
+|                       | Everybody | One invite | One pair | One code | One key | Registered key | One network |
+| --------------------- | --------- | ---------- | -------- | -------- | ------- | -------------- | ----------- |
+| Connections           | 6,000     | 2,000      | 1,200    | 20       | 1,800   | 200            | 3,000       |
+| New pairs or codes    | 500       | 50         | 1        | 1        | 10      | 10             | 20          |
+| Ends of unknown pairs | 200       | 50         | 1        | 0        | 10      | 10             | 20          |
+| Messages              | 1,000,000 | 300,000    | 200,000  | 1,000    | 300,000 | 100,000        | 500,000     |
+| Data                  | 50 GiB    | 15 GiB     | 5 GiB    | 4 MiB    | 10 GiB  | 2 GiB          | 20 GiB      |
+| Alerts                | 1,000     | 300        | 200      | 0        | 300     | 100            | 500         |
 
-A network is one IPv4 address or one IPv6 /64. Pairs that are new today can use at most 70% of the
+**Registered key** also covers a browser that its computer vouches for. Such a device may send 50 messages
+and 2 MiB a second, and 1,000 messages and 16 MiB at once: at most 4,000 messages and 136 MiB in any minute.
+The relay tells it this pace, and it keeps to it by itself.
+
+A network is one IPv4 address or one IPv6 /64. All networks of an IPv6 /48 together get the same amounts
+once more, so many /64 do not help. Pairs that are new today can use at most 70% of the
 connections, messages, data and alerts for everybody; the rest is kept for pairs from the days before.
 A connection reports what it used every 512 messages or 16 MiB and when it closes, so a total can be
 passed by that much per open connection. A code's room reports eight times as often.
@@ -171,6 +181,31 @@ takes one. The rest is assumed, for one person with two computers that are never
 The free plan's page does not say clearly that 20 messages count as one there too. If each counted
 fully, it would carry about 24 people on normal days and 2 on heavy ones. Check this on the usage page
 with the first testers. For 1,000 people, raise the two daily totals in `wrangler.jsonc`.
+
+### The most it can cost
+
+An idle phone sends a free ping to the relay, which Cloudflare answers while the relay sleeps. Once a minute
+it asks the computer itself. Question and answer pass the relay as about two messages, some 3,000 a day for a
+phone that is open all day. That is 3% of its daily amount and about 150 Durable Object requests.
+
+The hard stop is the row **Everybody**: 1,000,000 messages, 6,000 connections and 50 GiB a day. A connection
+reports after 512 messages, so in the worst case each of the 6,000 passes the total by that much: about
+4.1 million messages a day. On the paid plan, every day of a month at that worst case:
+
+| Part                    | Amount a month   | Over what is included | Price        |
+| ----------------------- | ---------------- | --------------------- | ------------ |
+| Durable Object requests | 7 million        | 6 million             | $0.90        |
+| Running time            | 80,000 GB-s      | none                  | $0           |
+| Worker requests         | under 1 million  | none                  | $0           |
+| Rows written            | under 10 million | none                  | $0           |
+| Subscription            |                  |                       | $5           |
+| **Relayed traffic**     |                  |                       | **about $6** |
+
+Allow $7. Running time assumes 5 ms a message, as above; it was not measured at Cloudflare.
+
+**Refused requests are not in this.** The relay cannot cap them, because Cloudflare counts a request before
+the relay sees it. A million that reach a Durable Object cost about $0.45. Only an edge rule and the
+spending limits above bound that.
 
 A normal server is the better choice once people send large files or live output through the relay all
 day, or once this bill passes the price of a server that is running anyway.
