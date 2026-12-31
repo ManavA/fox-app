@@ -191,3 +191,5 @@ vp run --filter @t3tools/fox-link test
 
 They need no account and no internet. `src/worker.test.ts` runs the bundle `wrangler deploy` would
 upload in Cloudflare's runtime on this computer, with a fake Apple server.
+
+[Self-service relay access](registration.md) covers enrollment, operating controls and costs.

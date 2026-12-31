@@ -1,5 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import { LINK_CLOSE, LINK_PROTOCOL, type LinkNotice } from "@t3tools/shared/foxLink/protocol";
+import {
+  LINK_CLOSE,
+  LINK_PROTOCOL,
+  LINK_REGISTRATION_PATH,
+  type LinkNotice,
+} from "@t3tools/shared/foxLink/protocol";
 
 import { makeAlertSender, type AlertSender } from "./core/apns.ts";
 import { networkOf } from "./core/address.ts";
@@ -8,18 +13,29 @@ import {
   admit,
   inviteOf,
   readBody,
+  readRegistration,
   readSettings,
   stillInvited,
   type Caller,
   type Refusal,
 } from "./core/gate.ts";
 import { DAILY_LIMITS, nextDayAt, type DailyLimits } from "./core/limits.ts";
+import {
+  Registration as RegistrationBook,
+  type RegistrationAdmission,
+  type RegistrationDecision,
+} from "./core/registration.ts";
 import { Room as LinkRoom, type Answer, type RoomSocket, type Seat } from "./core/room.ts";
 import type { Store } from "./core/store.ts";
 
 interface Env {
   readonly ROOMS: DurableObjectNamespace<Room>;
   readonly BUDGET: DurableObjectNamespace<Budget>;
+  readonly REGISTRATIONS: DurableObjectNamespace<Registrations>;
+  readonly PER_REGISTRATION: RateLimit;
+  readonly REGISTRATION?: string;
+  readonly DAILY_REGISTRATIONS?: string;
+  readonly DAILY_REGISTRATIONS_PER_NETWORK?: string;
   readonly PER_ADDRESS: RateLimit;
   readonly PER_INVITE: RateLimit;
   readonly DAILY_CONNECTIONS: string;
@@ -29,6 +45,9 @@ interface Env {
   readonly APNS_TEAM_ID?: string;
   readonly APNS_BUNDLE_ID?: string;
 }
+
+const registrationMode = ({ REGISTRATION }: Env) =>
+  REGISTRATION === "on" || REGISTRATION === "paused" ? REGISTRATION : "off";
 
 const CALLER_HEADER = "x-fox-caller";
 const NETWORK_HEADER = "x-fox-network";
@@ -83,6 +102,43 @@ export class Budget extends DurableObject<Env> {
   }
 }
 
+export class Registrations extends DurableObject<Env> {
+  readonly #registration: RegistrationBook;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    this.#registration = new RegistrationBook(storeOf(ctx.storage.sql));
+  }
+
+  admit(key: string, network: string): RegistrationAdmission {
+    if (registrationMode(this.env) === "off") return { reason: "off" };
+    return this.ctx.storage.transactionSync(() => this.#registration.admit(key, network, now()));
+  }
+
+  async grant(
+    claim: { readonly key: string; readonly at: number },
+    network: string,
+  ): Promise<RegistrationDecision> {
+    const mode = registrationMode(this.env);
+    if (mode === "off") return { reason: "off" };
+    if ((await this.ctx.storage.getAlarm()) === null) {
+      await this.ctx.storage.setAlarm(nextDayAt(now()));
+    }
+    return this.ctx.storage.transactionSync(() =>
+      this.#registration.grant(claim, network, now(), mode === "on", {
+        global: count(this.env.DAILY_REGISTRATIONS, 100),
+        network: count(this.env.DAILY_REGISTRATIONS_PER_NETWORK, 5),
+      }),
+    );
+  }
+
+  override async alarm() {
+    if (this.#registration.forgetBefore(now())) {
+      await this.ctx.storage.setAlarm(nextDayAt(now()));
+    }
+  }
+}
+
 export class Room extends DurableObject<Env> {
   readonly #room: LinkRoom;
   readonly #sockets = new WeakMap<WebSocket, RoomSocket>();
@@ -95,6 +151,7 @@ export class Room extends DurableObject<Env> {
       now,
       on: () => settings.on,
       invited: (invite) => stillInvited(settings, invite),
+      registrationOn: () => registrationMode(env) !== "off",
       sockets: () =>
         ctx
           .getWebSockets()
@@ -220,6 +277,20 @@ export default {
       credential: request.headers.get(socket ? "sec-websocket-protocol" : "authorization") ?? "",
     };
     const network = networkOf(request.headers.get("cf-connecting-ip") ?? "unknown");
+    const registration = registrationMode(env);
+    if (head.path === LINK_REGISTRATION_PATH) {
+      if (registration === "off") return refuse({ reason: "off" }, socket);
+      if (socket || head.method !== "POST") return refuse({ reason: "bad" }, socket);
+      const { success } = await env.PER_REGISTRATION.limit({ key: network });
+      if (!success) return refuse({ reason: "limit", until: now() + 60_000 }, false);
+      const claim = await readRegistration(head, now());
+      if ("reason" in claim) return refuse(claim, false);
+      if ((await readBody(request.body, { body: null })) === null) {
+        return refuse({ reason: "bad" }, false);
+      }
+      const decision = await env.REGISTRATIONS.getByName("registrations").grant(claim, network);
+      return "reason" in decision ? refuse(decision, false) : Response.json(decision);
+    }
     // Strangers behind the same shared address must not use up the tries of somebody invited.
     const invite = inviteOf(head, settings);
     const { success } =
@@ -227,7 +298,14 @@ export default {
         ? await env.PER_ADDRESS.limit({ key: network })
         : await env.PER_INVITE.limit({ key: `${invite} ${network}` });
     if (!success) return refuse({ reason: "limit", until: now() + 60_000 }, socket);
-    const caller = await admit(head, settings, now());
+    const caller = await admit(
+      head,
+      settings,
+      now(),
+      registration === "off"
+        ? undefined
+        : (key) => env.REGISTRATIONS.getByName("registrations").admit(key, network),
+    );
     if ("reason" in caller) return refuse(caller, socket);
     const body = await readBody(socket ? null : request.body, caller);
     if (body === null) return refuse({ reason: "bad" }, socket);

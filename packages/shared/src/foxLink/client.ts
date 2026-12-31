@@ -5,11 +5,14 @@ import {
   LINK_CLOSE,
   LINK_PATH,
   LINK_PROTOCOL,
+  LINK_REGISTRATION_PATH,
   encodeLinkClaim,
+  encodeLinkRegistration,
   fromBase64Url,
   linkBodyHash,
   linkKeyId,
   linkMarkAnswer,
+  linkRegistrationSigningInput,
   linkSigningInput,
   toBase64Url,
   type LinkAction,
@@ -123,8 +126,8 @@ const isTime = (value: unknown): value is number =>
 
 /** Null for anything a relay of this protocol does not say. */
 const readNotice = (text: string): LinkNotice | null => {
-  const { peer, mark, close, reason, now } = fieldsOf(parse(text));
-  if (typeof peer === "boolean") return { peer };
+  const { peer, mark, close, reason, now, expiresAt } = fieldsOf(parse(text));
+  if (typeof peer === "boolean") return isTime(expiresAt) ? { peer, expiresAt } : { peer };
   if (typeof mark === "string") return { mark };
   if (!Number.isInteger(close) || typeof reason !== "string" || !isTime(now)) return null;
   const waits = close === LINK_CLOSE.limit;
@@ -156,6 +159,7 @@ export class RelayLine {
   readonly #options: RelayOptions;
   readonly #onStream: ((stream: ByteStream) => void) | undefined;
   readonly #onState: ((state: RelayState) => void) | undefined;
+  readonly #onLease: ((expiresAt: number) => void) | undefined;
   readonly #side: 0 | 1;
   readonly #waiting = new Set<() => void>();
   #state: RelayState = { at: "connecting" };
@@ -179,6 +183,7 @@ export class RelayLine {
     options: RelayOptions & {
       readonly onStream?: (stream: ByteStream) => void;
       readonly onState?: (state: RelayState) => void;
+      readonly onLease?: (expiresAt: number) => void;
       /** Only with a code: the computer that shows it is `host`, the one that types it `guest`. */
       readonly role?: "host" | "guest";
     },
@@ -186,6 +191,7 @@ export class RelayLine {
     this.#options = options;
     this.#onStream = options.onStream;
     this.#onState = options.onState;
+    this.#onLease = options.onLease;
     const first =
       "peer" in options.room
         ? linkKeyId(options.identity.publicKey) < options.room.peer
@@ -350,6 +356,7 @@ export class RelayLine {
     if (notice === null) return this.#closed(1006, "");
     if ("mark" in notice) return socket.send(linkMarkAnswer(notice.mark));
     if ("close" in notice) return this.#closed(notice.close, notice.reason, notice.now);
+    if (notice.expiresAt !== undefined) this.#onLease?.(notice.expiresAt);
     this.#connectedAt ??= this.#options.platform.now();
     this.#streams?.failAll("The other device was away.");
     this.#set({ at: notice.peer ? "ready" : "alone" });
@@ -452,6 +459,49 @@ const ask = async (options: RelayOptions, action: LinkAction, input?: object) =>
     status,
     reason: String(answer.reason ?? answer.error ?? "unknown"),
   } satisfies RelayAnswer;
+};
+
+export type RegistrationAnswer =
+  | { readonly ok: true; readonly expiresAt: number }
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly reason: string;
+      readonly until?: number;
+    };
+
+export const registerLink = async ({
+  relay,
+  identity,
+  platform,
+}: Pick<RelayOptions, "relay" | "identity" | "platform">): Promise<RegistrationAnswer> => {
+  const url = new URL(LINK_REGISTRATION_PATH, relay);
+  const send = async (at: number) => {
+    const payload = encodeLinkRegistration({
+      host: url.host,
+      key: toBase64Url(identity.publicKey),
+      at,
+      nonce: toBase64Url(platform.random(16)),
+    });
+    const signature = await identity.sign(linkRegistrationSigningInput(payload));
+    const { status, text } = await platform.post(url.href, {
+      authorization: `Fox ${payload}.${toBase64Url(signature)}`,
+      body: "",
+    });
+    return { status, answer: fieldsOf(parse(text)) };
+  };
+  let { status, answer } = await send(platform.now());
+  if (answer.reason === "clock" && isTime(answer.now)) {
+    ({ status, answer } = await send(answer.now));
+  }
+  return status === 200 && isTime(answer.expiresAt)
+    ? { ok: true, expiresAt: answer.expiresAt }
+    : {
+        ok: false,
+        status,
+        reason: String(answer.reason ?? "unknown"),
+        ...(isTime(answer.until) ? { until: answer.until } : {}),
+      };
 };
 
 /** Ends the pair's room for both. Either device can, also for one that is lost. */

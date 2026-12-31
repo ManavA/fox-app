@@ -5,6 +5,7 @@ import {
   endRoom,
   type LinkIdentity,
   type LinkPlatform,
+  registerLink,
   RelayLine,
   type RelayOptions,
   type RelayState,
@@ -42,6 +43,8 @@ const POST_TIMEOUT = Duration.seconds(15);
 /** Between two tries to use a line that the relay refused. */
 const REFUSED_PAUSE = Duration.toMillis(Duration.minutes(1));
 const END_AGAIN = Duration.minutes(10);
+const RENEW_BEFORE = Duration.toMillis(Duration.days(3));
+const REGISTRATION_OFF_PAUSE = Duration.toMillis(Duration.hours(1));
 const LAST_WORDS = Duration.minutes(1);
 /** The relay itself forgets a pair that nobody used for so long. */
 const END_KEPT = Duration.toMillis(Duration.days(30));
@@ -80,6 +83,13 @@ type PairedKey = Pick<PairKeys.PairRow, "fingerprint" | "keyHash">;
 interface Line {
   readonly room: PairRoom;
   readonly relay: RelayLine;
+}
+
+interface RegistrationLease {
+  readonly address: string;
+  readonly expiresAt: number | undefined;
+  readonly probeAt?: number;
+  readonly retryAt: number;
 }
 
 export interface PairRelayHandler {
@@ -124,6 +134,8 @@ const make = Effect.gen(function* () {
   const runFork = Effect.runForkWith(context);
   const runPromise = Effect.runPromiseWith(context);
   const lock = yield* Semaphore.make(1);
+  const registrationLock = yield* Semaphore.make(1);
+  let registration: RegistrationLease | undefined;
   const lines = new Map<string, Line>();
   /** Rooms of removed computers whose last words are still on the way. */
   const leaving = new Set<string>();
@@ -216,13 +228,24 @@ const make = Effect.gen(function* () {
   };
   const start = Effect.fnUntraced(function* (room: PairRoom) {
     let at: RelayState["at"] = "connecting";
+    const options = yield* optionsFor(room);
+    const atStart = registration?.address === options.relay ? registration : undefined;
     const relay = new RelayLine({
-      ...(yield* optionsFor(room)),
+      ...options,
       onStream: (stream) => void runFork(handler.onStream(room.fingerprint, stream)),
+      onLease: (expiresAt) => {
+        if (!setup.on || setup.address !== options.relay || setup.word !== null) return;
+        if (registration?.address === options.relay && (registration.expiresAt ?? 0) >= expiresAt)
+          return;
+        rememberLease(options.relay, expiresAt, platform.now());
+      },
       onState: (state) => {
         if (state.at === at || (state.at === "over" && state.why === "stopped")) return;
         at = state.at;
         void runFork(handler.onState(room.fingerprint));
+        if (options.invite === undefined && state.at === "over" && state.why === "refused") {
+          void runFork(tryRegistration(options.relay, { atStart }).pipe(Effect.forkIn(scope)));
+        }
       },
     });
     lines.set(room.salt, { room, relay });
@@ -258,6 +281,65 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("The relay cannot be used", { cause })),
   );
 
+  const reopenRefused = Effect.fnUntraced(function* (address: string) {
+    if (!setup.on || setup.address !== address || setup.word !== null) return;
+    for (const line of lines.values()) {
+      if (line.relay.state.at === "over" && line.relay.state.why === "refused") stop(line);
+    }
+    yield* follow(followed);
+  }, lock.withPermits(1));
+
+  const rememberLease = (address: string, expiresAt: number, at: number) => {
+    registration = {
+      address,
+      expiresAt,
+      probeAt: at + Duration.toMillis(END_AGAIN),
+      retryAt: Math.max(at, expiresAt - RENEW_BEFORE),
+    };
+  };
+  const tryRegistration = Effect.fnUntraced(
+    function* (address: string, refusal?: { readonly atStart: RegistrationLease | undefined }) {
+      if (!setup.on || setup.address !== address || setup.word !== null || lines.size === 0) return;
+      const at = yield* Clock.currentTimeMillis;
+      const previous = registration?.address === address ? registration : undefined;
+      if (refusal !== undefined && previous?.probeAt !== undefined) {
+        if (previous !== refusal.atStart && (previous.expiresAt ?? 0) > at) {
+          yield* reopenRefused(address);
+          return;
+        }
+        if (previous.probeAt > at) return;
+      } else if (previous !== undefined && previous.retryAt > at) {
+        return;
+      }
+      const identity = linkIdentity(yield* keys.identity);
+      const answer = yield* Effect.tryPromise({
+        try: () => registerLink({ relay: address, identity, platform }),
+        catch: () => new PairClient.PairRequestError({ reason: "unreachable" }),
+      }).pipe(Effect.option);
+      if (!setup.on || setup.address !== address || setup.word !== null) return;
+      const now = yield* Clock.currentTimeMillis;
+      const later = now + Duration.toMillis(END_AGAIN);
+      const result = Option.getOrUndefined(answer);
+      if (result?.ok) {
+        rememberLease(address, result.expiresAt, now);
+        yield* reopenRefused(address);
+        return;
+      }
+      registration = {
+        address,
+        expiresAt: registration?.address === address ? registration.expiresAt : undefined,
+        retryAt:
+          result?.status === 429
+            ? Math.max(later, result.until ?? later)
+            : result === undefined || (result.status >= 500 && result.reason !== "off")
+              ? later
+              : now + REGISTRATION_OFF_PAUSE,
+      };
+    },
+    registrationLock.withPermits(1),
+    (effect) => Effect.ignore(effect),
+  );
+
   const settleLock = yield* Semaphore.make(1);
   /** Tells the relay of rooms that ended, as far as it answers. */
   const settle = Effect.gen(function* () {
@@ -282,7 +364,16 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("A pair's room could not be ended", { cause })),
     settleLock.withPermits(1),
   );
-  yield* forkParked(settle.pipe(Effect.repeat(Schedule.spaced(END_AGAIN))));
+  const refreshRegistration = Effect.suspend(() => {
+    if (registration === undefined) return Effect.void;
+    const refused = [...lines.values()].some(
+      ({ relay }) => relay.state.at === "over" && relay.state.why === "refused",
+    );
+    return tryRegistration(registration.address, refused ? { atStart: registration } : undefined);
+  });
+  yield* forkParked(
+    settle.pipe(Effect.andThen(refreshRegistration), Effect.repeat(Schedule.spaced(END_AGAIN))),
+  );
 
   const view = Effect.sync((): PairingRelay => {
     const { on, address, word } = setup;

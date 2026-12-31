@@ -7,6 +7,7 @@ import {
   linkKeyId,
   linkRoomId,
   linkSigningInput,
+  linkRegistrationSigningInput,
   type LinkAction,
   type LinkClaim,
   type LinkRefusalReason,
@@ -14,6 +15,7 @@ import {
 } from "@t3tools/shared/foxLink/protocol";
 
 import type { Allowance } from "./limits.ts";
+import type { RegistrationAdmission } from "./registration.ts";
 
 export interface GateSettings {
   readonly on: boolean;
@@ -66,6 +68,7 @@ export interface Caller {
   readonly invite: string | null;
   /** Hash of the body that was signed; null for none. */
   readonly body: string | null;
+  readonly registration?: { readonly expiresAt: number; readonly dayEndsAt: number };
 }
 
 const MAX_CREDENTIAL_LENGTH = 2_048;
@@ -88,7 +91,7 @@ const readRoom = (value: unknown): LinkRoom | null => {
   return isHash(peer) && isHash(salt) ? { peer, salt } : null;
 };
 
-const readClaim = (payload: string): LinkClaim | null => {
+const readPayload = (payload: string) => {
   const bytes = fromBase64Url(payload);
   if (bytes === null) return null;
   let value: unknown;
@@ -97,8 +100,11 @@ const readClaim = (payload: string): LinkClaim | null => {
   } catch {
     return null;
   }
-  if (typeof value !== "object" || value === null) return null;
-  const claim = value as Record<string, unknown>;
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+};
+const readClaim = (payload: string): LinkClaim | null => {
+  const claim = readPayload(payload);
+  if (claim === null) return null;
   const room = readRoom(claim.room);
   const nonce = typeof claim.nonce === "string" ? fromBase64Url(claim.nonce) : null;
   if (
@@ -116,18 +122,43 @@ const readClaim = (payload: string): LinkClaim | null => {
   return { ...(claim as unknown as LinkClaim), room };
 };
 
-const signedBy = async (publicKey: Uint8Array<ArrayBuffer>, signature: string, payload: string) => {
+export const readRegistration = async (
+  request: GateRequest,
+  now: number,
+): Promise<{ readonly key: string; readonly at: number } | Refusal> => {
+  const [payload = "", signature = "", ...rest] = partsOf(request);
+  const value = rest.length === 0 ? readPayload(payload) : null;
+  if (value === null) return { reason: "bad" };
+  const { host, key, at, nonce } = value;
+  const publicKey = typeof key === "string" ? fromBase64Url(key) : null;
+  if (
+    publicKey?.length !== 65 ||
+    typeof nonce !== "string" ||
+    fromBase64Url(nonce)?.length !== 16 ||
+    typeof host !== "string" ||
+    typeof at !== "number" ||
+    !Number.isSafeInteger(at)
+  )
+    return { reason: "bad" };
+  if (host !== request.host) return { reason: "refused" };
+  if (Math.abs(at - now) > LINK_CLOCK_WINDOW_MS) return { reason: "clock", until: now };
+  if (!(await signedBy(publicKey, signature, linkRegistrationSigningInput(payload)))) {
+    return { reason: "refused" };
+  }
+  return { key: linkKeyId(publicKey), at };
+};
+
+const signedBy = async (
+  publicKey: Uint8Array<ArrayBuffer>,
+  signature: string,
+  input: Uint8Array<ArrayBuffer>,
+) => {
   const bytes = fromBase64Url(signature);
   if (bytes?.length !== 64) return false;
   const algorithm = { name: "ECDSA", namedCurve: "P-256" };
   try {
     const key = await crypto.subtle.importKey("raw", publicKey, algorithm, false, ["verify"]);
-    return await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
-      key,
-      bytes,
-      linkSigningInput(payload),
-    );
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, bytes, input);
   } catch {
     // The point is not on the curve.
     return false;
@@ -164,7 +195,10 @@ export const inviteOf = (request: GateRequest, settings: GateSettings) =>
     : findInvite(settings, readClaim(partsOf(request)[0] ?? "")?.invite);
 
 /** The body the caller signed; null when it is another one or too long. Reads no more than allowed. */
-export const readBody = async (stream: ReadableStream<Uint8Array> | null, caller: Caller) => {
+export const readBody = async (
+  stream: ReadableStream<Uint8Array> | null,
+  caller: Pick<Caller, "body">,
+) => {
   const chunks: Array<Uint8Array> = [];
   let size = 0;
   if (stream !== null) {
@@ -189,6 +223,7 @@ export const admit = async (
   request: GateRequest,
   settings: GateSettings,
   now: number,
+  registered?: (key: string) => Promise<RegistrationAdmission>,
 ): Promise<Caller | Refusal> => {
   if (!settings.on) return { reason: "off" };
   if (request.path !== LINK_PATH || request.method !== (request.socket ? "GET" : "POST")) {
@@ -199,15 +234,24 @@ export const admit = async (
   if (claim === null || request.socket !== (claim.do === "open")) return { reason: "bad" };
   if (request.socket && claim.body !== undefined) return { reason: "bad" };
   const invite = settings.access === "open" ? null : findInvite(settings, claim.invite);
-  if (claim.host !== request.host || !stillInvited(settings, invite)) return { reason: "refused" };
+  const invited = stillInvited(settings, invite);
+  if (claim.host !== request.host || (!invited && registered === undefined)) {
+    return { reason: "refused" };
+  }
   if (Math.abs(claim.at - now) > LINK_CLOCK_WINDOW_MS) return { reason: "clock", until: now };
   const publicKey = fromBase64Url(claim.key);
-  if (publicKey?.length !== 65 || !(await signedBy(publicKey, signature, payload))) {
+  if (
+    publicKey?.length !== 65 ||
+    !(await signedBy(publicKey, signature, linkSigningInput(payload)))
+  ) {
     return { reason: "refused" };
   }
   const key = linkKeyId(publicKey);
   if ("peer" in claim.room && claim.room.peer === key) return { reason: "bad" };
+  const registration = invited ? undefined : await registered?.(key);
+  if (registration !== undefined && "reason" in registration) return registration;
   return {
+    ...(registration === undefined ? {} : { registration }),
     action: claim.do,
     key,
     roomId: linkRoomId(key, claim.room),

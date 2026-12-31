@@ -5,6 +5,7 @@ import {
   endRoom,
   openAlert,
   openToPeer,
+  registerLink,
   sealAlert,
   sendAlert,
   turnAlertsOn,
@@ -40,6 +41,7 @@ const connect = (
     readonly role?: "host" | "guest";
     readonly seen?: Array<Buffer | string>;
     readonly invite?: string;
+    readonly onLease?: (expiresAt: number) => void;
   } = {},
 ) => {
   const { seen, ...rest } = extra;
@@ -396,6 +398,108 @@ describe("the relay in Cloudflare's local runtime", () => {
       invite: "a-long-enough-word-for-laptop",
     });
     await computer.until("alone");
+  });
+
+  it("grants relay access to the signed device only when registration is on", async () => {
+    await using worker = await startWorker({ ACCESS: "invite" });
+    const pair = makePair();
+    const signed = async (signer: Device) => {
+      const payload = Buffer.from(
+        JSON.stringify({
+          host: worker.host,
+          key: Buffer.from(pair.computer.identity.publicKey).toString("base64url"),
+          at: platform.now(),
+          nonce: Buffer.from(platform.random(16)).toString("base64url"),
+        }),
+      ).toString("base64url");
+      const signature = await signer.identity.sign(
+        new TextEncoder().encode(`fox-link/1 register\n${payload}`),
+      );
+      return platform.post(`${worker.url}/v1/register`, {
+        authorization: `Fox ${payload}.${Buffer.from(signature).toString("base64url")}`,
+        body: "",
+      });
+    };
+    expect((await signed(pair.computer)).status).toBe(503);
+    await worker.change({ ACCESS: "invite", REGISTRATION: "on" });
+    expect((await signed(pair.phone)).status).toBe(403);
+    const enrolled = await signed(pair.computer);
+    expect(enrolled.status).toBe(200);
+    expect(JSON.parse(enrolled.text)).toMatchObject({ expiresAt: expect.any(Number) });
+    const lease = resolvers<number>();
+    using computer = connect(worker, pair.computer, pair.computerRoom, { onLease: lease.resolve });
+    await computer.until("alone");
+    expect(await lease.promise).toBe(JSON.parse(enrolled.text).expiresAt);
+    using phone = connect(worker, pair.phone, pair.phoneRoom);
+    expect(await phone.until("over")).toEqual({ at: "over", why: "refused" });
+  });
+
+  it("caps accepted registrations across concurrent requests and can pause or stop access", async () => {
+    const settings = {
+      ACCESS: "invite",
+      REGISTRATION: "on",
+      DAILY_REGISTRATIONS: "2",
+      DAILY_REGISTRATIONS_PER_NETWORK: "1",
+    };
+    await using worker = await startWorker(settings);
+    const [first, second, third] = [makePair(), makePair(), makePair()];
+    const register = (device: Device, network: string) =>
+      registerLink({
+        relay: worker.url,
+        identity: device.identity,
+        platform: {
+          ...platform,
+          post: async (url, { authorization, body }) => {
+            // oxlint-disable-next-line effecttsgo/global-fetch -- The local Worker uses the test network address.
+            const response = await fetch(url, {
+              method: "POST",
+              headers: { authorization, "cf-connecting-ip": network },
+              body,
+            });
+            return { status: response.status, text: await response.text() };
+          },
+        },
+      });
+    const results = await Promise.all([
+      register(first.computer, "2001:db8:1:2::1"),
+      register(second.computer, "2001:db8:1:2::2"),
+    ]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ reason: "limit", status: 429 });
+    const accepted = results[0]?.ok ? first : second;
+    const limited = accepted === first ? second : first;
+    expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
+      ok: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(await register(limited.computer, "192.0.2.1")).toMatchObject({
+      ok: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(await register(third.computer, "192.0.2.2")).toMatchObject({
+      reason: "limit",
+      status: 429,
+    });
+
+    await worker.change({ ...settings, REGISTRATION: "paused" });
+    expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
+      ok: true,
+      expiresAt: expect.any(Number),
+    });
+    expect(await register(third.computer, "192.0.2.2")).toMatchObject({
+      reason: "refused",
+      status: 403,
+    });
+    using computer = connect(worker, accepted.computer, accepted.computerRoom);
+    await computer.until("alone");
+
+    await worker.change({ ...settings, REGISTRATION: "off" });
+    expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
+      reason: "off",
+      status: 503,
+    });
+    using retry = connect(worker, accepted.computer, accepted.computerRoom);
+    expect(await retry.until("over")).toEqual({ at: "over", why: "refused" });
   });
 
   it("ends open connections when it is switched off", async () => {

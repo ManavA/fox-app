@@ -8,7 +8,7 @@ import { Room, type RoomHost, type RoomSocket, type Seat } from "../src/core/roo
 import type { AlertSender } from "../src/core/apns.ts";
 import type { Store } from "../src/core/store.ts";
 
-const memoryStore = (): Store & { readonly clear: () => void } => {
+export const memoryStore = (): Store & { readonly clear: () => void } => {
   let database = new NodeSqlite.DatabaseSync(":memory:");
   return {
     run: <Row>(sql: string, ...values: ReadonlyArray<string | number | null>) =>
@@ -53,6 +53,7 @@ export const makeRelay = (
       now: () => clock.now,
       on: () => service.on,
       invited: (invite) => invite === null || invite !== service.revoked,
+      registrationOn: () => true,
       sockets: () => [...sockets],
       leaving: () => [...leaving],
       restart: () => {

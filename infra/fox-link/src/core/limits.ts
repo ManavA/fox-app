@@ -11,6 +11,8 @@ export interface Allowance {
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
 
+export const REGISTERED_SOCKET_LIMIT = { messages: 200, bytes: 8 * MIB };
+
 /** Per UTC day. `all` is what keeps the whole service inside Cloudflare's free plan. */
 export interface DailyLimits {
   readonly all: Allowance;
@@ -82,10 +84,10 @@ export const REPLACED_COUNTS_MS = 3 * 60_000;
 /** Of the 128 MiB a room has. It starts anew before unread bytes of all connections fill that. */
 export const MAX_HELD_BYTES = 96 * MIB;
 
-const DAY_MS = 86_400_000;
+export const UTC_DAY_MS = 86_400_000;
 export const CODE_ROOM_LIFE_MS = 10 * 60_000;
-export const UNUSED_ROOM_LIFE_MS = 30 * DAY_MS;
-export const ENDED_ROOM_LIFE_MS = 30 * DAY_MS;
+export const UNUSED_ROOM_LIFE_MS = 30 * UTC_DAY_MS;
+export const ENDED_ROOM_LIFE_MS = 30 * UTC_DAY_MS;
 
-export const dayOf = (now: number) => Math.floor(now / DAY_MS);
-export const nextDayAt = (now: number) => (dayOf(now) + 1) * DAY_MS;
+export const dayOf = (now: number) => Math.floor(now / UTC_DAY_MS);
+export const nextDayAt = (now: number) => (dayOf(now) + 1) * UTC_DAY_MS;

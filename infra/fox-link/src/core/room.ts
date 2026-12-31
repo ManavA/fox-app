@@ -22,6 +22,7 @@ import {
   MAX_UNREAD_BYTES,
   MAX_UNREAD_IN_ALL_BYTES,
   PORTION,
+  REGISTERED_SOCKET_LIMIT,
   REPLACED_COUNTS_MS,
   UNUSED_ROOM_LIFE_MS,
   dayOf,
@@ -38,6 +39,12 @@ export interface Seat {
   readonly key: string;
   readonly code: boolean;
   readonly invite: string | null;
+  readonly registration?: {
+    readonly expiresAt: number;
+    readonly dayEndsAt: number;
+    messages: number;
+    bytes: number;
+  };
   /** Kept with the connection only, so that each day can count it under its own hash. */
   readonly network: string;
   /** Not yet reported to the budget. */
@@ -66,6 +73,7 @@ export interface RoomHost {
   readonly on: () => boolean;
   /** Whether a connection that came with this invite may go on. */
   readonly invited: (invite: string | null) => boolean;
+  readonly registrationOn?: () => boolean;
   readonly sockets: () => ReadonlyArray<RoomSocket>;
   /** Closed from here, but the device has not answered that. What it has not read is still in memory. */
   readonly leaving: () => ReadonlyArray<RoomSocket>;
@@ -159,6 +167,9 @@ export class Room {
         key: caller.key,
         code: "code" in caller.room,
         invite: caller.invite,
+        ...(caller.registration === undefined
+          ? {}
+          : { registration: { ...caller.registration, messages: 0, bytes: 0 } }),
         network,
         used: { messages: 0, bytes: 0 },
         burst: {
@@ -174,25 +185,36 @@ export class Room {
   }
 
   joined(socket: RoomSocket) {
+    if (!this.#keepRegistration(socket)) return;
     for (const other of this.#host.sockets()) {
-      if (other !== socket && other.seat.slot === socket.seat.slot) {
-        this.#leave(other, LINK_CLOSE.replaced, "replaced");
-      }
+      if (other === socket || !this.#keepRegistration(other)) continue;
+      if (other.seat.slot === socket.seat.slot) this.#leave(other, LINK_CLOSE.replaced, "replaced");
     }
     const partner = this.#partner(socket);
-    socket.send(JSON.stringify({ peer: partner !== undefined }));
+    const { registration } = socket.seat;
+    socket.send(
+      JSON.stringify({
+        peer: partner !== undefined,
+        ...(registration === undefined ? {} : { expiresAt: registration.expiresAt }),
+      }),
+    );
     partner?.send(JSON.stringify({ peer: true }));
   }
 
   message(socket: RoomSocket, data: string | ArrayBuffer) {
     if (!this.#host.on()) return this.#closeAll(LINK_CLOSE.off, "off");
+    if (!this.#keepRegistration(socket)) return;
     for (const each of this.#host.sockets()) {
-      if (!this.#host.invited(each.seat.invite)) this.#leave(each, LINK_CLOSE.refused, "refused");
+      if (each !== socket && !this.#keepRegistration(each)) continue;
+      if (each.seat.registration === undefined && !this.#host.invited(each.seat.invite)) {
+        this.#leave(each, LINK_CLOSE.refused, "refused");
+      }
     }
     const { seat } = socket;
-    if (!this.#host.invited(seat.invite)) return;
+    if (seat.registration === undefined && !this.#host.invited(seat.invite)) return;
     const size = typeof data === "string" ? data.length : data.byteLength;
     if (size > LINK_MAX_MESSAGE_BYTES) return this.#leave(socket, LINK_CLOSE.bad, "bad");
+    if (!this.#countRegistration(socket, size)) return;
     if (!this.#count(socket, size)) return;
     if (typeof data === "string") {
       if (data === "ping") return socket.send("pong");
@@ -206,6 +228,7 @@ export class Room {
     }
     const partner = this.#partner(socket);
     if (partner === undefined) return socket.send(JSON.stringify({ peer: false }));
+    if (!this.#countRegistration(partner, size)) return;
     const unreadOf = (all: ReadonlyArray<RoomSocket>) =>
       all.reduce((sum, { seat }) => sum + seat.unread, 0);
     const leaving = this.#host.leaving();
@@ -426,6 +449,35 @@ export class Room {
     return sent.reason === null
       ? answer(200)
       : answer(502, { error: "apple-refused", reason: sent.reason });
+  }
+
+  #countRegistration(socket: RoomSocket, size: number): boolean {
+    const { registration } = socket.seat;
+    if (registration === undefined) return true;
+    if (
+      registration.messages >= REGISTERED_SOCKET_LIMIT.messages ||
+      registration.bytes + size > REGISTERED_SOCKET_LIMIT.bytes
+    ) {
+      this.#leave(socket, LINK_CLOSE.limit, this.#soon());
+      return false;
+    }
+    registration.messages += 1;
+    registration.bytes += size;
+    return true;
+  }
+
+  #keepRegistration(socket: RoomSocket): boolean {
+    const { registration } = socket.seat;
+    if (registration === undefined) return true;
+    if (this.#host.registrationOn?.() !== true) {
+      this.#leave(socket, LINK_CLOSE.refused, "refused");
+      return false;
+    }
+    if (Math.min(registration.expiresAt, registration.dayEndsAt) <= this.#host.now()) {
+      this.#leave(socket, LINK_CLOSE.limit, this.#soon());
+      return false;
+    }
+    return true;
   }
 
   #partner(socket: RoomSocket) {

@@ -48,6 +48,32 @@ describe("Room", () => {
     expect(computer.got.at(-1)).toBe('{"peer":false}');
   });
 
+  it("stops a registered connection at its frame cap or UTC boundary", async () => {
+    const relay = makeRelay();
+    const place = relay.makeRoom();
+    const midnight = Date.UTC(2027, 0, 6);
+    const registration = { expiresAt: Date.UTC(2027, 1, 4), dayEndsAt: midnight };
+    const computer = (await place.open({
+      ...relay.caller("computer", COMPUTER),
+      registration,
+    })) as FakeSocket;
+    const phone = (await place.open(relay.caller("phone", PHONE))) as FakeSocket;
+    for (let sent = 0; sent < 200; sent++) place.room.message(computer, "ping");
+    expect(computer.closed).toBeNull();
+    place.room.message(computer, "ping");
+    expect(computer.closed?.code).toBe(LINK_CLOSE.limit);
+
+    const beforeMidnight = (await place.open({
+      ...relay.caller("computer", COMPUTER),
+      registration,
+    })) as FakeSocket;
+    relay.clock.now = midnight;
+    place.room.message(beforeMidnight, bytes(1));
+    expect(beforeMidnight.closed?.code).toBe(LINK_CLOSE.limit);
+    expect(phone.got.at(-1)).toEqual('{"peer":false}');
+    expect(phone.closed).toBeNull();
+  });
+
   it("takes a used claim no second time, and forgets it once its time has passed", async () => {
     const relay = makeRelay();
     const place = relay.makeRoom();

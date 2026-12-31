@@ -128,12 +128,15 @@ it.live("reaches a paired computer on another network once both people want that
   }),
 );
 
-it.live("Remove reaches the other computer over the relay and ends the room for both", () =>
+it.live("registers paired computers, reaches the environment and removes the pair", () =>
   Effect.gen(function* () {
-    const worker = yield* relayWorker();
-    const { a, b } = yield* twoComputers("memory");
+    const worker = yield* relayWorker({ ACCESS: "invite", REGISTRATION: "on" });
+    const { a, b } = yield* twoComputers("workers");
     for (const each of [a, b]) yield* each.pairs.setRelay({ on: true, address: worker.url });
     yield* a.until(({ computers }) => computers[0]?.status === "on");
+    const origin = pairOrigin((yield* a.keys.list)[0]!.fingerprint);
+    const http = Context.get(a.context, HttpClient.HttpClient);
+    expect((yield* http.get(`${origin}/.well-known/t3/environment`)).status).toBe(200);
     const room = yield* roomOf(a);
     expect((yield* a.pairs.remove(b.id)).toldThere).toBe(true);
     expect(yield* b.keys.list).toEqual([]);
