@@ -1149,12 +1149,12 @@ final class Transcript: OverlayScroll {
     refresh(follow: following)
   }
   @objc private func scrolled() {
-    let top = contentView.bounds.minY
+    let top = contentView.bounds.minY, former = formerTop
+    formerTop = top
     if followResize == nil && contentSize.width == lastWidth && contentSize.height == lastHeight {
       if !rendering {
-        if top < formerTop { leftEnd = true } else if top > formerTop, atEnd { leftEnd = false }
+        if top <= former - 1 { leftEnd = true } else if top > former, atEnd { leftEnd = false }
       }
-      formerTop = top
       refresh(follow: false)
     }
   }

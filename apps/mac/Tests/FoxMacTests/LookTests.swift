@@ -415,6 +415,21 @@ import Testing
     #expect(jump.isHiddenOrHasHiddenAncestor)
   }
 
+  @Test func roundingToAPixelKeepsTheEndOfTheChat() throws {
+    let (window, _, chat) = try make(520)
+    defer { window.close() }
+    load(chat, LookFixture.full())
+    let transcript = chat.transcript
+    transcript.scrollToEnd()
+    let clip = transcript.contentView, end = clip.bounds.minY
+    try #require(transcript.fillsView)
+    clip.setBoundsOrigin(NSPoint(x: 0, y: end - 0.25))
+    #expect(transcript.following)
+    #expect(try button("Scroll to end", in: transcript).isHiddenOrHasHiddenAncestor)
+    clip.setBoundsOrigin(NSPoint(x: 0, y: end - 3))
+    #expect(!transcript.following)
+  }
+
   @Test(arguments: [480.0, 1280]) func findLeavesRoomAtTheTop(_ width: Double) throws {
     let (window, _, chat) = try make(width)
     defer { window.close() }
