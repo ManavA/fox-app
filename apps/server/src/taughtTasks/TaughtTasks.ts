@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { stepWords, stepWordsWithoutText, taskWithoutTyped } from "@t3tools/shared/taughtTaskWords";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -36,6 +37,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
+import { addMemoryWork } from "../background/memoryWork.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as TaskRecorder from "../computerControl/TaskRecorder.ts";
 import * as ServerConfig from "../config.ts";
@@ -114,6 +116,9 @@ interface Recording {
   keep: boolean;
 }
 
+/** A forgotten draft must not hold back updates for ever. */
+const DRAFT_HOLDS_MS = 24 * 60 * 60_000;
+
 const isStopped = Schema.is(TaskStopped);
 const isSkillError = Schema.is(SavedSkillError);
 
@@ -152,6 +157,7 @@ const make = Effect.gen(function* () {
 
   let recording: Recording | undefined;
   let draft: TaughtTask | null = null;
+  let draftAt = 0;
   let running: Running | undefined;
   let runs = 0;
 
@@ -199,7 +205,10 @@ const make = Effect.gen(function* () {
 
   const ended = Effect.fnUntraced(function* (kept: Recording) {
     recording = undefined;
-    if (kept.keep) draft = readRecording(kept.items, yield* today, system);
+    if (kept.keep) {
+      draft = readRecording(kept.items, yield* today, system);
+      draftAt = yield* Clock.currentTimeMillis;
+    }
     yield* changed;
   });
 
@@ -360,7 +369,10 @@ const make = Effect.gen(function* () {
     if (problem !== undefined) return yield* refuse("invalid", problem);
 
     // The edited steps are the draft now, so nothing is lost and a trial can add to them.
-    if ("draft" in input.task) draft = input.task.draft;
+    if ("draft" in input.task) {
+      draft = input.task.draft;
+      draftAt = yield* Clock.currentTimeMillis;
+    }
     const id = `run${++runs}`;
     const name = saved?.name ?? "Trial";
     const caller = from ?? {
@@ -489,6 +501,15 @@ const make = Effect.gen(function* () {
     return own.state;
   });
 
+  yield* addMemoryWork(
+    Effect.map(Clock.currentTimeMillis, (now) =>
+      [
+        recording === undefined ? undefined : "Recording of a task",
+        running === undefined || ENDED.has(running.state.status) ? undefined : running.state.name,
+        draft === null || now - draftAt > DRAFT_HOLDS_MS ? undefined : "Unsaved task",
+      ].flatMap((title) => (title === undefined ? [] : [{ kind: "agent" as const, title }])),
+    ),
+  );
   yield* Effect.addFinalizer(() =>
     recording === undefined ? Effect.void : Effect.ignore(recorder.stop),
   );
