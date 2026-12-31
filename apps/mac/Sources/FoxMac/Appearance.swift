@@ -122,6 +122,7 @@ struct Preferences: Codable {
   var failedAlert: AlertMode?
   var confirmThreadDelete: Bool?
   var confirmTerminalClose: Bool?
+  var paneHeadersOnHover: Bool?
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
   var confirmQuit: QuitShortcut?

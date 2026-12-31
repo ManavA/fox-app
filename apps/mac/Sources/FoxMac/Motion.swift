@@ -245,7 +245,9 @@ enum MotionStyle: String, CaseIterable, Codable {
       scroll: clip?.bounds.origin ?? .zero)
   }
 
-  func land(_ views: [NSView], entering: [ObjectIdentifier: CGPoint] = [:], rigid: Set<ObjectIdentifier> = []) {
+  func land(_ views: [NSView], entering: [ObjectIdentifier: CGPoint] = [:], rigid: Set<ObjectIdentifier> = [],
+    still: Set<ObjectIdentifier> = []
+  ) {
     pieces = views.compactMap { view in
       guard let layer = view.layer, !view.isHidden else { return nil }
       let id = ObjectIdentifier(view)
@@ -257,7 +259,8 @@ enum MotionStyle: String, CaseIterable, Codable {
         ?? CGPoint(x: old.frame.minX - old.scroll.x + end.scroll.x, y: old.frame.minY - old.scroll.y + end.scroll.y)
       let growth = entering[id] == nil && !rigid.contains(id)
         ? CGSize(width: old.frame.width - end.frame.width, height: old.frame.height - end.frame.height) : .zero
-      let offset = CGPoint(x: from.x - end.frame.minX, y: from.y - end.frame.minY)
+      var offset = CGPoint(x: from.x - end.frame.minX, y: from.y - end.frame.minY)
+      if still.contains(id), hypot(offset.x, offset.y) <= PaneView.gap * 1.5 { offset = .zero }
       guard offset != .zero || growth != .zero else { return nil }
       return Piece(layer: layer, offset: offset, growth: growth, fades: false)
     }

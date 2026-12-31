@@ -795,7 +795,7 @@ import FoxKit
     add("Tab", "Move Tab to New Window") { a, w in if let tab = w.tabs.active { a.detach(tab, nil) }
     }
     add("Pane", "Move Pane to New Tab", "t", [.control, .option, .command]) { _, w in
-      if let tab = w.tabs.active { w.separate(tab, w.selected) }
+      if let pane = w.selected { w.movePaneToOwnTab(pane) }
     }
     add("Pane", "Move Pane to New Window") { a, w in
       if let tab = w.tabs.active { a.detach(tab, w.selected) }
@@ -1131,6 +1131,7 @@ import FoxKit
         w.arrangePanes(side.splitting(.pane(pane), beside: rest))
       }
     }
+    add("Pane", "Undo Pane Move") { _, w in w.undoMove() }
     add("Pane", "Equalize Pane Sizes", "=", [.control, .option, .command]) { _, w in
       w.sizePanes { $0.equalized() }
     }

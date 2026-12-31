@@ -644,6 +644,7 @@ final class Workspace: Surface {
       canvas, header, bar, split, notice, shade, rail, divider, toggle,
     ]
     configure()
+    registerForDraggedTypes([PaletteBackdrop.chatType, SourceList.projectType])
   }
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidChangeBackingProperties() {
@@ -1216,6 +1217,7 @@ final class Workspace: Surface {
   private func updateLayoutPreferences(_ value: Preferences) {
     let changedLayout = p.showTabs != value.showTabs
     let previousChat = current?.id ?? selected?.chatID
+    if p.paneHeadersOnHover != value.paneHeadersOnHover { needsLayout = true }
     p = value
     Motion.style = value.motion.flatMap(MotionStyle.init) ?? .snappy
     guard changedLayout else { return }
@@ -1629,6 +1631,11 @@ final class Workspace: Surface {
   var scrollActiveTab = true
   weak var workspaceMenu: WorkspaceMenuView?
   var dragSession: WorkspaceDrag?
+  var paneMoves = [PaneMove]()
+  var moveUndoArmed = false
+  var recordingMove = false
+  var moveNoticeTimer: Timer?
+  let moveNotice = Surface()
   let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
   let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }

@@ -321,19 +321,6 @@ private actor SizeServer: FoxServer {
   }
 }
 
-@Test @MainActor func fault18NarrowTerminalHeaderShowsOnlyTheSymbol() throws {
-  let (app, _) = try opened(width: 1100)
-  defer { app.main.close() }
-  let workspace = app.workspace
-  workspace.tabs.dockWidths[WorkspaceSplitSurface.terminal.rawValue] = 300
-  workspace.toggleWorkspaceSplit(.terminal)
-  workspace.layoutSubtreeIfNeeded()
-  let details = try #require(every(ActionButton.self, in: workspace.canvas).first {
-    $0.accessibilityLabel() == "Chat details" && $0.frame.width == 24
-  })
-  #expect(details.imagePosition == .imageOnly)
-}
-
 @Test @MainActor func fault20TheGapInLongOutputHasAMark() throws {
   let output = (1...71).map { "line \($0)" }.joined(separator: "\n")
   let card = MessageRow().outputCard(command: "make", output: output, style: Style(Preferences()),
