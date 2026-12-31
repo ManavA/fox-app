@@ -25,6 +25,7 @@ import { resolveOnboardingProviderLoginCommand } from "../../../onboarding/provi
 import {
   isBrokenVersion,
   welcomeGuidesSignIn,
+  welcomeAgentNote,
   welcomeAgentState,
 } from "../../../onboarding/welcomePage.logic";
 import { openSetupAgent, welcomeSetupStep } from "../../../onboarding/welcomeSetup.logic";
@@ -77,6 +78,7 @@ function terminalCommandFor(provider: ServerProvider, serverConfig: WelcomeServe
 }
 
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
+const OPENCODE_DRIVER_KIND = ProviderDriverKind.make("opencode");
 const ACP_REGISTRY_DRIVER_KIND = ProviderDriverKind.make("acpRegistry");
 
 /** The agents: one guided agent open at a time. */
@@ -94,8 +96,14 @@ export function AgentsStep({
   // The project scan only reads agents that are on, so turning one on can find more history.
   readonly onImportSourceEnabled: () => void;
 }) {
-  const { serverConfig, checking, readyCount, firstClass, found, available } =
+  const { serverConfig, checking, readyCount, firstClass, found, ...agents } =
     useWelcomeAgents(environmentId);
+  // The one with free models stands in view while the person has no agent.
+  const free =
+    readyCount === 0
+      ? agents.available.filter(({ driver }) => driver === OPENCODE_DRIVER_KIND)
+      : [];
+  const available = agents.available.filter((provider) => !free.includes(provider));
   const guided = [...firstClass, ...found.filter(welcomeGuidesSignIn)];
   const unguided = found.filter((provider) => !welcomeGuidesSignIn(provider));
   const gt = useGT();
@@ -112,7 +120,7 @@ export function AgentsStep({
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
   const everyVendor = new Set(
-    [...found, ...available].flatMap((provider) => provider.vendor ?? []),
+    [...found, ...free, ...available].flatMap((provider) => provider.vendor ?? []),
   );
   const [addingVendor, setAddingVendor] = useState<ModelVendorId | null>(null);
   const vendors = offeredModelVendors(serverConfig, managedPolicy).filter(
@@ -311,7 +319,7 @@ export function AgentsStep({
     );
   };
 
-  const everyAgent = [...firstClass, ...found, ...available];
+  const everyAgent = [...firstClass, ...found, ...free, ...available];
   // With rows above it, the fold only adds agents; alone, it is where setup starts.
   const listsAgents = firstClass.length > 0 || found.length > 0;
   const notes = [
@@ -354,7 +362,7 @@ export function AgentsStep({
             settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
           />
         ))}
-        {unguided.map((provider) => (
+        {[...unguided, ...free].map((provider) => (
           <AgentRow
             key={provider.instanceId}
             provider={provider}
@@ -596,22 +604,27 @@ function AgentRow({
   readonly provider: ServerProvider;
   readonly state: ReturnType<typeof welcomeAgentState>;
   readonly action?: ReactNode;
-  // A row in the "Add more agents" grid: the button carries the state, so no detail line.
+  // A row in the "Add more agents" grid: the button carries the state.
   readonly compact?: boolean;
 }) {
   const messages = useMessages();
   const brokenMessage = isBrokenVersion(provider)
     ? (provider.compatibilityAdvisory?.message ?? null)
     : null;
+  const note = welcomeAgentNote(provider.driver);
   const detail =
-    compact || state === "ready" || state === "checking"
+    state === "ready" || state === "checking"
       ? null
-      : state === "attention"
-        ? (provider.unavailableReason ??
-          brokenMessage ??
-          provider.message ??
-          getProviderSummary(provider, messages).headline)
-        : (brokenMessage ?? getProviderSummary(provider, messages).headline);
+      : note !== null && state !== "attention" && brokenMessage === null
+        ? messages(note)
+        : compact
+          ? null
+          : state === "attention"
+            ? (provider.unavailableReason ??
+              brokenMessage ??
+              provider.message ??
+              getProviderSummary(provider, messages).headline)
+            : (brokenMessage ?? getProviderSummary(provider, messages).headline);
   return (
     <AgentRowLayout
       provider={provider}

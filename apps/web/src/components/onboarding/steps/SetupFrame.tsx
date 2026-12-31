@@ -73,6 +73,7 @@ export function SetupFrame({
   skip,
   main,
   second,
+  note,
   canClose,
   onClose,
   onEscape,
@@ -92,6 +93,8 @@ export function SetupFrame({
   readonly main: SetupAction;
   /** Another way on, beside the main one. */
   readonly second?: SetupAction | undefined;
+  /** What skipping this step means. */
+  readonly note?: string | null | undefined;
   /** Indexing goes on without the page, so it holds the steps but not the way out. */
   readonly canClose: boolean;
   /** Leaves setup, for a person who opened it again. */
@@ -247,6 +250,7 @@ export function SetupFrame({
               {skip.label}
             </Button>
           )}
+          {note ? <p className="pb-2 text-center text-xs text-muted-foreground">{note}</p> : null}
         </footer>
       </div>
     </SidebarInset>

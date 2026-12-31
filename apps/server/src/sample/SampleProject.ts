@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts/providerInstance";
 import {
   EXAMPLE_AGENT_INSTANCE_ID,
+  ExampleWords,
   SampleProject as Sample,
   type SampleProjectCreateInput,
   SampleProjectError,
@@ -39,6 +40,7 @@ const Made = Schema.Struct({
   ...Sample.fields,
   files: Schema.Array(Schema.String),
   madeParent: Schema.Boolean,
+  exampleWords: Schema.optionalKey(ExampleWords),
 });
 const MadeJson = Schema.fromJsonString(Made);
 const decodeMade = Schema.decodeEffect(MadeJson);
@@ -89,7 +91,7 @@ const make = Effect.gen(function* () {
   const saveMade = (made: typeof Made.Type) =>
     encodeMade(made).pipe(Effect.flatMap((text) => fileSystem.writeFileString(madePath, text)));
 
-  const exampleAgent: ProviderInstanceConfig = {
+  const exampleAgent = (words: ExampleWords | undefined): ProviderInstanceConfig => ({
     driver: ProviderDriverKind.make("acpRegistry"),
     displayName: "Example",
     enabled: false,
@@ -97,16 +99,20 @@ const make = Effect.gen(function* () {
     config: {
       source: "local",
       commandPath: self.command,
-      commandArgs: selfInvocationArgs(self, ["__example-agent"]),
+      commandArgs: selfInvocationArgs(self, [
+        "__example-agent",
+        ...(words === undefined ? [] : [JSON.stringify(words)]),
+      ]),
     },
-  };
-  const addExampleAgent = Effect.fn("SampleProject.addExampleAgent")(function* (
-    projectId: ProjectId,
-  ) {
+  });
+  const addExampleAgent = Effect.fn("SampleProject.addExampleAgent")(function* ({
+    projectId,
+    exampleWords,
+  }: typeof Made.Type) {
     yield* settings.updateProviderInstance({
       operation: "upsert",
       instanceId: EXAMPLE_AGENT_INSTANCE_ID,
-      instance: exampleAgent,
+      instance: exampleAgent(exampleWords),
     });
     yield* settings.updateProjectSettingsOverrides(projectId, (current) => ({
       ...current,
@@ -209,7 +215,7 @@ const make = Effect.gen(function* () {
     const isThere = yield* fileSystem.exists(made.value.workspaceRoot);
     if (Option.isNone(project) || !isThere) return { sample: null, parentPath };
     // An update of Fox can move the program that plays the example.
-    if (yield* hasExampleAgent) yield* addExampleAgent(made.value.projectId);
+    if (yield* hasExampleAgent) yield* addExampleAgent(made.value);
     return { sample: sampleOf(made.value), parentPath };
   }).pipe(failedIn(defaultParent), one.withPermits(1), Effect.withSpan("SampleProject.status"));
 
@@ -240,15 +246,19 @@ const make = Effect.gen(function* () {
       const before = yield* readMade;
       const isThere =
         Option.isSome(before) && (yield* fileSystem.exists(before.value.workspaceRoot));
-      const made =
+      const found =
         Option.isSome(before) && isThere
           ? { ...before.value, projectId: yield* addProject(before.value.workspaceRoot) }
           : yield* makeNew(input.parentPath);
+      const made = {
+        ...found,
+        ...(input.exampleWords === undefined ? {} : { exampleWords: input.exampleWords }),
+      };
       yield* saveMade(made);
       if (isThere && input.putErrorBack) {
         yield* writeFile(made.workspaceRoot, TOTALS_FILE, SAMPLE_FILES[TOTALS_FILE]!);
       }
-      if (input.withExample) yield* addExampleAgent(made.projectId);
+      if (input.withExample) yield* addExampleAgent(made);
       return sampleOf(made);
     },
     (effect, input) => effect.pipe(failedIn(input.parentPath ?? defaultParent), one.withPermits(1)),

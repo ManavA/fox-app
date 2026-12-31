@@ -21,13 +21,12 @@ import {
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { useVisibleThreadShells } from "../../state/entities";
-import { foxdbIsMissing, memoryList } from "../../state/memory";
-import { useEnvironmentQuery } from "../../state/query";
 import { primaryServerKeybindingsAtom, providersIgnoringCheckedAtAtom } from "../../state/server";
 import { buildThreadRouteParams } from "../../threadRoutes";
 import { workspaceLayoutStore } from "../../workspaceLayoutStore";
@@ -35,7 +34,7 @@ import { CHAT_DETAIL_LABELS } from "../chat/chatDetailLabels";
 import { readRaceChooser } from "../chat/raceChooser";
 import { askToRemember } from "../memory/rememberStore";
 import { Button } from "../ui/button";
-import { type Box, placeCard, type TourStep } from "./tour.logic";
+import { type Box, isStepDone, placeCard, type TourStep } from "./tour.logic";
 import {
   askFirst,
   closeTour,
@@ -46,7 +45,8 @@ import {
   type Tour,
   useTour,
 } from "./tourStore";
-import { useReadyAgents, useSampleTour } from "./useSampleTour";
+import { useExampleWords } from "./useExampleWords";
+import { useSampleTour } from "./useSampleTour";
 
 const LOOK_AGAIN_MS = 250;
 /** The bar with the tabs and buttons. */
@@ -62,8 +62,6 @@ const TARGETS: Record<TourStep, ReadonlyArray<string>> = {
   find: [],
   more: [],
 };
-/** The first line that opens a step of the agent. */
-const STEP_LINE = '[data-timeline-row-kind="work-toggle"]';
 /** The heading, the message box and open menus: the card never lies on these. */
 const KEEP_FREE = [
   "h1",
@@ -98,31 +96,9 @@ const hasTerminalPane = () =>
       ),
     );
 
-/** The name and the changed lines of files that can be undone, as far as their pane shows them. */
-const changesInPane = (): ReadonlyArray<Box> =>
-  [...document.querySelectorAll("diffs-container")].flatMap((file) => {
-    const undo = file.querySelector('[data-tour="undo"]')?.getBoundingClientRect();
-    const pane = file.closest("[data-pane]")?.getBoundingClientRect();
-    if (undo === undefined || pane === undefined) return [];
-    const rows = [...(file.shadowRoot?.querySelectorAll('[data-line-type^="change-"]') ?? [])].map(
-      (row) => row.getBoundingClientRect(),
-    );
-    const spans = [
-      [undo.top, undo.bottom],
-      [Math.min(...rows.map(({ top }) => top)), Math.max(...rows.map(({ bottom }) => bottom))],
-    ] as const;
-    return spans
-      .map(([from, to]) => {
-        const top = Math.max(pane.top, from);
-        const height = Math.min(pane.bottom, to) - top;
-        return { left: pane.left, top, width: pane.width, height };
-      })
-      .filter(isShown);
-  });
-
 interface Seen {
   readonly target: Box | null;
-  /** Null shows a bar at the lower edge, because the card finds no free place. */
+  /** Null shows a bar at the lower edge. */
   readonly place: Pick<Box, "left" | "top"> | null;
   readonly isCovered: boolean;
 }
@@ -130,7 +106,8 @@ interface Seen {
 /** Follows the control that the step is about, and sees what opened on the page. */
 function useSeen(
   selector: string | undefined,
-  line: string | undefined,
+  /** An answer fills the page, so only a bar beside it covers nothing. */
+  staysBar: boolean,
   card: RefObject<HTMLElement | null>,
 ) {
   const [seen, setSeen] = useState<Seen | null>(null);
@@ -140,7 +117,7 @@ function useSeen(
     let place: Seen["place"] = null;
     // Things move while a pane opens, so one look without a free place says little.
     let looksWithoutPlace = 0;
-    let isBar = false;
+    let isBar = staysBar;
     const look = () => {
       const element = findTarget(selector);
       if (element !== marked) {
@@ -151,7 +128,6 @@ function useSeen(
       if (findTarget('[data-tour="undo"]')) tellTour("changes-shown");
       if (hasTerminalPane()) tellTour("terminal-shown");
       const target = element && boxOf(element);
-      const firstStep = findTarget(line);
       if (card.current === null) return;
       if (!isBar) {
         const free = placeCard(
@@ -163,10 +139,9 @@ function useSeen(
               .filter((other) => other !== element)
               .map(boxOf)
               .filter(isShown),
-            ...changesInPane(),
             { left: 0, top: 0, width: window.innerWidth, height: TOP_BAR },
-            ...(firstStep === null ? [] : [boxOf(firstStep)]),
           ],
+          place,
         );
         looksWithoutPlace = free === null ? looksWithoutPlace + 1 : 0;
         isBar = looksWithoutPlace > 2;
@@ -181,7 +156,7 @@ function useSeen(
       );
     };
     const lookAfresh = () => {
-      isBar = false;
+      isBar = staysBar;
       looksWithoutPlace = 0;
       look();
     };
@@ -194,7 +169,7 @@ function useSeen(
       marked?.removeAttribute("data-tour-target");
       document.documentElement.style.removeProperty("--tour-bar");
     };
-  }, [card, line, selector]);
+  }, [card, selector, staysBar]);
   return seen;
 }
 
@@ -244,6 +219,9 @@ interface Content {
   readonly other?: Action;
 }
 
+const tourChatKey = ({ environmentId, chat }: Tour) =>
+  chat === null ? "" : scopedThreadKey(scopeThreadRef(environmentId, chat));
+
 function useContent(
   tour: Tour,
   target: Box | null,
@@ -251,21 +229,18 @@ function useContent(
 ): Content {
   const gt = useGT();
   const m = useMessages();
+  const words = useExampleWords();
+  const isPhone = useMediaQuery("max-md");
+  const { detail } = useChatDetailPreference(tourChatKey(tour));
   const navigate = useNavigate();
   const { openMessage, openOwnProject, start, playExample } = useSampleTour();
   const route = useThreadRouteTarget();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const providers = useAtomValue(providersIgnoringCheckedAtAtom(tour.environmentId));
   const chat = useTourChat(tour);
-  const readyAgents = useReadyAgents(tour.environmentId);
   const draftId = route?.kind === "draft" ? route.draftId : null;
   const draftAgent = useComposerDraftStore((state) =>
     draftId === null ? null : (state.getComposerDraft(draftId)?.activeProvider ?? null),
-  );
-  const notes = useEnvironmentQuery(
-    tour.step === "memory" && tour.part === 0
-      ? memoryList({ environmentId: tour.environmentId, input: {} })
-      : null,
   );
   const project = scopeProjectRef(tour.environmentId, tour.projectId);
   const newChat = async (prompt: string) =>
@@ -294,6 +269,36 @@ function useContent(
       text: gt`Ask an agent first. Then there is something to look at.`,
       main: { label: gt`Ask an agent`, run: askFirst },
     };
+  }
+
+  if (isStepDone(tour) && !isAway) {
+    switch (tour.step) {
+      case "detail":
+        return {
+          title: gt`See what it does`,
+          text: gt`The chat now shows: ${{ amount: m(CHAT_DETAIL_LABELS[detail]) }}. Look around, then press Next.`,
+        };
+      case "changes":
+        return {
+          title: gt`The change is back`,
+          text: gt`You can undo and restore each change like this.`,
+        };
+      case "beside":
+        return {
+          title: gt`A terminal beside the chat`,
+          text: gt`Drag the line between the two to change their size.`,
+        };
+      case "two":
+        return {
+          title: gt`One task, two agents`,
+          text: gt`Both work now. When they are done, compare and keep one.`,
+        };
+      case "memory":
+        return {
+          title: gt`Ask for it in a new chat`,
+          text: gt`Read the answer, then press Next.`,
+        };
+    }
   }
 
   switch (tour.step) {
@@ -340,7 +345,7 @@ function useContent(
       if (tour.part === 1) {
         return {
           title: gt`Take the change back`,
-          text: gt`Press the arrow beside the file, then "Undo this file".`,
+          text: gt`This is only practice. Press the arrow beside the file, then "Undo this file".`,
           ...backToChat,
         };
       }
@@ -367,20 +372,11 @@ function useContent(
     case "beside":
       return {
         title: gt`A terminal beside the chat`,
-        text: isAway
-          ? null
-          : gt`Press the marked button and choose "Terminal". Drag the line between the two to change their size.`,
+        text: isAway ? null : gt`Press the marked button and choose "Terminal".`,
         ...backToChat,
       };
     case "two": {
       const title = gt`One task, two agents`;
-      if (tour.example || readyAgents < 2) {
-        return {
-          title,
-          text: gt`With two agents ready, Fox gives both the same task, each in its own copy, and you keep the better result.`,
-          main: { label: gt`Add an agent`, run: () => navigate({ to: "/settings/providers" }) },
-        };
-      }
       return {
         title,
         text: gt`Choose two agents and send. Each works in its own copy, with your own accounts, and uses about as much as one small task. Then compare and keep one.`,
@@ -405,7 +401,7 @@ function useContent(
             text: gt`A new chat knows nothing of the last one, only your notes.`,
             main: {
               label: gt`Open a new chat`,
-              run: () => newChat(gt`When do we send invoices? Look in your notes.`),
+              run: () => newChat(words.note),
             },
           };
         }
@@ -416,12 +412,8 @@ function useContent(
             : gt`Press send. This uses your own account again, about as much as one short question.`,
         };
       }
-      const title = gt`Save a note`;
-      if (foxdbIsMissing(notes.failure)) {
-        return { title, text: gt`Notes need FoxDB, which is not ready on this computer.` };
-      }
       return {
-        title,
+        title: gt`Save a note`,
         text: gt`Later chats in this project can use it.`,
         main: {
           label: gt`Write a note`,
@@ -434,15 +426,27 @@ function useContent(
       const keys = shortcutLabelForCommand(keybindings, "commandPalette.toggle") ?? "Ctrl+K";
       return {
         title: gt`Find everything`,
-        text: gt`Press ${{ keys }} and type what you want, for example "text size" or "help". The whole guide is in there too.`,
+        text: isPhone
+          ? gt`Type what you want, for example "text size" or "help". Later: open the menu at the top left, type in "Search" and press "Search all of Fox".`
+          : gt`Press ${{ keys }} and type what you want, for example "text size" or "help". The whole guide is in there too.`,
         main: { label: gt`Open search`, run: () => openCommandPalette() },
       };
     }
     case "more":
       return {
         title: gt`That is the tour`,
-        text: null,
-        main: { label: gt`Next: open your own project`, run: () => openOwnProject(tour) },
+        text: gt`Next: your own work.`,
+        main: { label: gt`New project`, run: () => openOwnProject(tour) },
+        other: {
+          label: gt`Open a folder`,
+          run: () => {
+            closeTour();
+            openCommandPalette({
+              open: "add-project",
+              browseEnvironmentId: tour.environmentId,
+            });
+          },
+        },
       };
   }
 }
@@ -478,15 +482,13 @@ function TourCard({ tour }: { readonly tour: Tour }) {
   const place = usePlace(tour);
   const seen = useSeen(
     place.isMissing ? undefined : TARGETS[tour.step][tour.part],
-    tour.step === "detail" ? STEP_LINE : undefined,
+    useThreadRouteTarget()?.kind === "server",
     card,
   );
   const content = useContent(tour, seen?.target ?? null, place);
   const { removeSample } = useSampleTour();
   const [isBusy, setIsBusy] = useState(false);
-  const { detail } = useChatDetailPreference(
-    tour.chat === null ? "" : scopedThreadKey(scopeThreadRef(tour.environmentId, tour.chat)),
-  );
+  const { detail } = useChatDetailPreference(tourChatKey(tour));
   const [firstDetail] = useState(detail);
   const isSearching = useCommandPaletteStore((state) => state.open);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- both change elsewhere in the app: a menu, a key or the search field
@@ -495,6 +497,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
     if (isSearching) tellTour("search-opened");
   }, [detail, firstDetail, isSearching]);
   const isLast = tour.step === "more";
+  const isDone = isStepDone(tour);
   const run = (action: () => unknown) => {
     setIsBusy(true);
     void Promise.resolve(action()).finally(() => setIsBusy(false));
@@ -539,7 +542,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
               <Button
                 key={action.label}
                 size="sm"
-                variant={index === 0 ? "default" : "ghost"}
+                variant={index === 0 ? "default" : isLast ? "outline" : "ghost"}
                 disabled={isBusy}
                 onClick={() => run(action.run)}
               >
@@ -548,8 +551,13 @@ function TourCard({ tour }: { readonly tour: Tour }) {
             ),
           )}
           {isLast ? null : (
-            <Button size="sm" variant="ghost" disabled={isBusy} onClick={skipTourStep}>
-              {tour.step === "detail" ? (
+            <Button
+              size="sm"
+              variant={isDone ? "default" : "ghost"}
+              disabled={isBusy}
+              onClick={skipTourStep}
+            >
+              {isDone || tour.step === "detail" ? (
                 <T context="button, goes to the next step of a tour">Next</T>
               ) : (
                 <T context="button, leaves out one step of a tour">Skip this</T>

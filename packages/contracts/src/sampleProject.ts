@@ -10,6 +10,14 @@ export const EXAMPLE_AGENT_INSTANCE_ID = ProviderInstanceId.make("foxExample");
 export const ExampleRun = Schema.Literals(["fix", "note"]);
 export type ExampleRun = typeof ExampleRun.Type;
 
+/** What a person sees in their own language: the messages of the tour, and the answer to any other. */
+export const ExampleWords = Schema.Struct({
+  fix: TrimmedNonEmptyString,
+  note: TrimmedNonEmptyString,
+  other: TrimmedNonEmptyString,
+});
+export type ExampleWords = typeof ExampleWords.Type;
+
 export const SampleProject = Schema.Struct({
   projectId: ProjectId,
   workspaceRoot: TrimmedNonEmptyString,
@@ -29,6 +37,7 @@ export const SampleProjectCreateInput = Schema.Struct({
   parentPath: Schema.optionalKey(TrimmedNonEmptyString),
   /** Adds the example agent, for a computer without a ready agent. */
   withExample: Schema.optionalKey(Schema.Boolean),
+  exampleWords: Schema.optionalKey(ExampleWords),
   /** Writes the file with the planted error again, in a sample that exists. */
   putErrorBack: Schema.optionalKey(Schema.Boolean),
 });

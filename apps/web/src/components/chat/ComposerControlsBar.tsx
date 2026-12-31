@@ -32,6 +32,7 @@ import type { EffortDisplay } from "@t3tools/contracts/settings";
 import { cn } from "~/lib/utils";
 import { resolveComposerTraitsInput } from "./composerProviderState";
 import { useApplyThreadModelPick } from "./useApplyThreadModelPick";
+import { useConnectAgent } from "../../hooks/useConnectAgent";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   ComposerEffortColumn,
@@ -161,6 +162,7 @@ export function ComposerControlsBar(props: {
   } = props;
   // Super agent mode always shows, since it is not what the thread is set to.
   const superAgentOn = useSuperAgentOn(environmentId);
+  const connectAgent = useConnectAgent();
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode && !superAgentOn;
   const {
     accessDisplay,
@@ -413,10 +415,11 @@ export function ComposerControlsBar(props: {
   return showProviderUnavailable ? (
     <ComposerControl
       type="button"
-      disabled={!providerSetupInstanceId}
       onClick={() => {
         if (providerSetupInstanceId) {
           onOpenProviderSetup(providerSetupInstanceId);
+        } else {
+          connectAgent(environmentId);
         }
       }}
       data-chat-provider-unavailable="true"
@@ -424,7 +427,7 @@ export function ComposerControlsBar(props: {
     >
       <CircleAlertIcon className="size-4 shrink-0" />
       <span className="truncate">
-        {providerSetupInstanceId ? gt`Open provider settings` : gt`No provider available`}
+        {providerSetupInstanceId ? gt`Open agent settings` : gt`Connect an agent`}
       </span>
     </ComposerControl>
   ) : terminalLook ? (

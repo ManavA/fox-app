@@ -10,7 +10,6 @@ import { setChatDetail } from "~/chatDetailStore";
 import "~/index.css";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
-  CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   type FakeDriver,
   ENVIRONMENT_ID,
@@ -72,6 +71,8 @@ it("goes on when the person did the step, and stays away after End", async () =>
   openSampleTour({ step: "detail", chat: chat.id });
   await expect.element(card.getByText("See what it does")).toBeVisible();
   setChatDetail(scopeThreadRef(ENVIRONMENT_ID, chat.id), "everything");
+  await expect.element(card.getByText("The chat now shows: Full output.")).toBeVisible();
+  await inCard("Next").click();
   await expect.element(card.getByText("Look at the change")).toBeVisible();
   await inCard("End").click();
   await expect.element(card).not.toBeInTheDocument();
@@ -79,13 +80,29 @@ it("goes on when the person did the step, and stays away after End", async () =>
   expect(readTour()).toMatchObject({ step: "changes", part: 0, isOpen: false });
 });
 
-it.each([
-  ["one agent", [CODEX_PROVIDER], "Add an agent"],
-  ["two agents", [CODEX_PROVIDER, CLAUDE_PROVIDER], "Choose agents"],
-])("offers what is possible with %s", async (_name, providers, action) => {
-  await using _app = await open(undefined, providers);
-  openSampleTour({ step: "two", chat: chat.id, chats: [chat.id] });
-  await expect.element(inCard(action)).toBeVisible();
+it("says that the sample cannot answer an own question, and leads to the agents", async () => {
+  await page.viewport(1280, 800);
+  const own = threadWithHistory(chat.id, 1, {
+    instanceId: EXAMPLE_AGENT_INSTANCE_ID,
+    model: "note",
+  });
+  await using _app = await open(undefined, [CODEX_PROVIDER], own);
+  await expect.element(page.getByText("The sample can only show this example.")).toBeVisible();
+  await page.getByRole("button", { name: "Connect an agent" }).first().click();
+  await expect.element(page.getByRole("heading", { name: "Set up an agent" })).toBeVisible();
+});
+
+it.each([390, 1280])("asks for an agent first where none can work, at %i", async (width) => {
+  await page.viewport(width, 800);
+  const off = { ...CODEX_PROVIDER, enabled: false, status: "disabled" };
+  await using _app = await open(undefined, [off]);
+  await page.getByRole("button", { name: "New chat" }).first().click();
+  await expect.element(page.getByText("Connect an agent first").first()).toBeVisible();
+  await page.getByRole("button", { name: "Connect an agent" }).click();
+  await expect
+    .element(page.getByText("Needs a ChatGPT account or an OpenAI API key."))
+    .toBeVisible();
+  expect(document.body.textContent).not.toMatch(/provider/i);
 });
 
 it("leads to a new project with an agent of the person, not the example", async () => {
@@ -98,7 +115,7 @@ it("leads to a new project with an agent of the person, not the example", async 
   });
   await using _app = await open(undefined, [example, CODEX_PROVIDER], played);
   openSampleTour({ step: "more", chat: chat.id, chats: [chat.id] });
-  await inCard("Next: open your own project").click();
+  await inCard("New project").click();
   await expect.element(page.getByPlaceholder("Project name")).toBeVisible();
   const composer = () => document.querySelector('[data-chat-composer-stack="true"]')?.textContent;
   await vi.waitFor(() => expect(composer()).toContain("GPT-5.4"));
@@ -125,7 +142,12 @@ it.each([390, 778, 1024, 1280, 1920])("covers nothing it is about at %i", async 
       expect(composer).not.toBeNull();
       const marked = document.querySelector("[data-tour-target]");
       if (step === "detail" || step === "beside") expect(marked).not.toBeNull();
-      for (const element of [composer, marked, ...document.querySelectorAll("h1")]) {
+      for (const element of [
+        composer,
+        marked,
+        document.querySelector("[data-timeline-root]")?.parentElement,
+        ...document.querySelectorAll("h1"),
+      ]) {
         const other = element?.getBoundingClientRect();
         if (other === undefined || other.width === 0) continue;
         expect(

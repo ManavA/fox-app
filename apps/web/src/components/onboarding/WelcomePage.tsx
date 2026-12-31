@@ -19,7 +19,7 @@ import {
   welcomeImportSelectionKey,
 } from "../../onboarding/welcomeState";
 import { useSampleOffered } from "../../state/sample";
-import { markTourOffered } from "../tour/tourStore";
+import { markTourOffered, useTour } from "../tour/tourStore";
 import { useSampleTour } from "../tour/useSampleTour";
 import { SampleFolder } from "./steps/SampleFolder";
 import type { SampleProject } from "@t3tools/contracts/sampleProject";
@@ -30,7 +30,7 @@ import { QuitActionSetting } from "../settings/QuitActionSetting";
 import { toastManager } from "../ui/toast";
 import { AgentsStep } from "./steps/AgentsStep";
 import { FolderChooser, type ChosenFolder } from "./steps/FolderChooser";
-import { PermissionChoice } from "./steps/PermissionChoice";
+import { PermissionChoice, usePermissionChoice } from "./steps/PermissionChoice";
 import { useOpenFolder } from "./steps/useOpenFolder";
 import { MacPermissionsTile, useOffersMacPermissions } from "./steps/MacPermissionsTile";
 import { LookStep } from "./steps/LookStep";
@@ -59,6 +59,7 @@ export function WelcomePage({
   onCancel,
   reviewProjects = false,
   setupInstanceId,
+  connectAgent = false,
 }: {
   readonly environmentId: EnvironmentId;
   /** Opens the project, a chat in a folder of its own, or the way to copy a project. */
@@ -70,6 +71,8 @@ export function WelcomePage({
   readonly reviewProjects?: boolean;
   // An agent to start setting up on arrival, such as from a chat banner's Set up button.
   readonly setupInstanceId?: ProviderInstanceId | undefined;
+  /** Shows the agents alone, for a person who has none yet. */
+  readonly connectAgent?: boolean;
 }) {
   const environments = useEnvironmentIdentities();
   const gt = useGT();
@@ -82,7 +85,13 @@ export function WelcomePage({
   // `fox-app` on PATH belongs to the primary computer, so only it offers that.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const offersPermissions = useOffersMacPermissions(environmentId, isPrimary);
-  const onlyStep = reviewProjects ? "work" : setupInstanceId === undefined ? null : "agents";
+  const onlyStep = reviewProjects
+    ? "work"
+    : setupInstanceId === undefined && !connectAgent
+      ? null
+      : "agents";
+  const { chosen: permission } = usePermissionChoice(environmentId);
+  const wasSampleTried = useTour() !== null;
   const ghostty = useGhosttyLook(onlyStep === null);
   const [storedStep, storeStep] = useLocalStorage(
     setupStepKey(environmentId),
@@ -356,7 +365,7 @@ export function WelcomePage({
   > = {
     look: {
       title: gt`Welcome to Fox`,
-      sentence: gt`Pick how it looks. You can change everything later in Settings.`,
+      sentence: gt`Tell an agent what to change in your code. See every change, keep it or undo it. First, pick how Fox looks.`,
       drawing: null,
       main: next,
       skip: { label: gt`Skip setup`, onClick: close ?? (() => leave()) },
@@ -376,7 +385,7 @@ export function WelcomePage({
               other: part`${{ count: readyCount }} agents are ready. You can add more now or later.`,
             },
           )}`
-        : gt`This is the one step you need for chatting. Fox works with the agents you already pay for.`,
+        : gt`An agent is a program that reads and changes your code when you ask. Connect one with your own account.`,
       drawing: offersPermissions ? null : (
         <div className="[@media(max-height:740px)]:hidden">
           <AgentsDrawing agents={firstClass} />
@@ -390,6 +399,14 @@ export function WelcomePage({
               onClick: close ?? (() => leave()),
               disabled: !agentReady,
             },
+      ...(agentReady || !sampleOffered || (onlyStep !== null && wasSampleTried)
+        ? {}
+        : {
+            second: {
+              label: gt`Try a sample first, no account needed`,
+              onClick: () => (onlyStep === null ? goTo("try") : void trySample()),
+            },
+          }),
       skip: agentReady
         ? null
         : onlyStep === null
@@ -450,6 +467,11 @@ export function WelcomePage({
       skip={view.skip}
       main={view.main}
       second={view.second}
+      note={
+        onlyStep === null && permission && (step === "look" || step === "agents") && view.skip
+          ? gt`What agents may do if you skip: ${{ mode: permission.label }}. ${{ meaning: permission.description }}`
+          : null
+      }
       canClose={!isImporting && !isFinishing}
       onClose={onlyStep === null ? close : undefined}
       // Skipping all of setup takes the button; Escape only ever leaves one step.
@@ -497,7 +519,7 @@ export function WelcomePage({
         <div
           hidden={step !== "agents"}
           className={
-            offersPermissions && onlyStep === null
+            onlyStep === null
               ? "grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_16rem]"
               : "mx-auto max-w-xl"
           }
@@ -510,13 +532,15 @@ export function WelcomePage({
               setupInstanceId={setupInstanceId}
               onImportSourceEnabled={() => scans[0]?.refresh()}
             />
-            {onlyStep === null ? <PermissionChoice environmentId={environmentId} /> : null}
             {isPrimary && onlyStep === null ? (
               <QuitActionSetting setupEnvironmentId={environmentId} />
             ) : null}
           </div>
-          {offersPermissions && onlyStep === null ? (
-            <MacPermissionsTile environmentId={environmentId} />
+          {onlyStep === null ? (
+            <div className="space-y-4 max-md:order-first">
+              <PermissionChoice environmentId={environmentId} />
+              {offersPermissions ? <MacPermissionsTile environmentId={environmentId} /> : null}
+            </div>
           ) : null}
         </div>
       )}

@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 
-import type { ExampleRun } from "@t3tools/contracts/sampleProject";
+import type { ExampleRun, ExampleWords } from "@t3tools/contracts/sampleProject";
 
 import { SAMPLE_FILES, TOTALS_ERROR, TOTALS_FILE, TOTALS_FIX } from "./sampleFiles.ts";
 
@@ -103,6 +103,9 @@ function* playNote(): Generator<Step> {
   );
 }
 
+const textOf = (prompt: unknown) =>
+  (prompt as ReadonlyArray<{ readonly text?: string }>).map(({ text }) => text ?? "").join("\n");
+
 const wordsOf = ({ update }: Step): ReadonlyArray<string> | null => {
   const content = update.content as { readonly text?: string } | undefined;
   return update.sessionUpdate === "agent_message_chunk"
@@ -111,7 +114,7 @@ const wordsOf = ({ update }: Step): ReadonlyArray<string> | null => {
 };
 
 /** Speaks the Agent Client Protocol on stdin and stdout, and plays what was recorded. */
-export function runExampleAgent(): void {
+export function runExampleAgent(words: ExampleWords | null): void {
   const sessions = new Map<string, { cwd: string; run: ExampleRun; stop: AbortController }>();
   const send = (message: Record<string, unknown>) =>
     process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
@@ -122,14 +125,20 @@ export function runExampleAgent(): void {
       signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
     });
 
-  const play = async (sessionId: string) => {
+  const play = async (sessionId: string, message: string) => {
     const session = sessions.get(sessionId);
     if (!session) throw new Error(`Unknown session ${sessionId}`);
     session.stop = new AbortController();
     const { signal } = session.stop;
     const update = (value: Record<string, unknown>) =>
       send({ method: "session/update", params: { sessionId, update: value } });
-    for (const step of session.run === "fix" ? playFix(session.cwd) : playNote()) {
+    const steps =
+      words !== null && !message.includes(words[session.run])
+        ? [say(words.other)]
+        : session.run === "fix"
+          ? playFix(session.cwd)
+          : playNote();
+    for (const step of steps) {
       await wait(step.afterMs, signal);
       if (signal.aborted) return { stopReason: "cancelled" };
       const words = wordsOf(step);
@@ -168,7 +177,7 @@ export function runExampleAgent(): void {
         return {};
       }
       case "session/prompt":
-        return play(String(params.sessionId));
+        return play(String(params.sessionId), textOf(params.prompt));
       case "authenticate":
       case "session/set_mode":
         return {};

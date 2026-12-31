@@ -9,7 +9,9 @@ Welcome to Fox. This guide explains how Fox works, what you need before starting
 
 ## How Fox works
 
-Fox is an open-source control plane for coding agents. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web** (`app.t3.codes` or local), and **mobile** (using the upstream T3 Code client).
+Tell an agent what to change in your code. See every change, keep it or undo it. An agent is a program that reads and changes your code when you ask.
+
+Fox is open source. It gives the coding agents already installed on your computer (or server) one fast, unified interface across **desktop**, **web** (`app.t3.codes` or local), and **mobile** (using the upstream T3 Code client).
 
 ![Desktop, web, and phone clients connect to the Fox server on your host, which drives the coding agents installed there; agents talk directly to your provider](./images/how-it-works.svg)
 

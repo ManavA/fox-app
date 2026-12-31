@@ -35,8 +35,12 @@ export const Route = createFileRoute("/welcome")({
     }
   },
   // `setup` names an agent to start setting up, as a chat banner's Set up button asks.
-  validateSearch: (raw: Record<string, unknown>): { setup?: ProviderInstanceId | undefined } => ({
+  // `connect` shows the agents alone, for a person who has none.
+  validateSearch: (
+    raw: Record<string, unknown>,
+  ): { setup?: ProviderInstanceId | undefined; connect?: true | undefined } => ({
     setup: Option.getOrUndefined(decodeProviderInstanceId(raw.setup)),
+    connect: raw.connect === true ? true : undefined,
   }),
   component: WelcomeRouteView,
 });
@@ -47,7 +51,7 @@ function WelcomeRouteView() {
   // False after a browser sign-in returns here: the entry before it is the sign-in site.
   const canGoBack = useCanGoBack();
   const hash = useLocation({ select: (location) => location.hash });
-  const { setup: setupInstanceId } = Route.useSearch();
+  const { setup: setupInstanceId, connect } = Route.useSearch();
   const reviewProjects = hash.startsWith("projects:");
   const resumeAgents = hash.startsWith("agents:");
   // Sign-in and project import shortcuts carry the computer they were opened for.
@@ -84,6 +88,7 @@ function WelcomeRouteView() {
       environmentId={environmentId}
       reviewProjects={reviewProjects}
       setupInstanceId={setupForEnvironment}
+      connectAgent={connect === true}
       onCancel={
         reviewProjects
           ? () => void navigate({ to: "/settings/projects", replace: true })
