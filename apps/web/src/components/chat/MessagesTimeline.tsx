@@ -937,7 +937,6 @@ const ConversationTimeline = memo(function ConversationTimeline({
     });
   }
   const insetSettling = insetShrink.rows === rows;
-  useScrollToStep(rows, stepEntryId, listRef);
   const readAloudSettings = useClientSettings((settings) => settings.readAloud);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Lends the read-aloud player a way back to a reply that virtualization unmounted.
   useEffect(
@@ -1032,6 +1031,8 @@ const ConversationTimeline = memo(function ConversationTimeline({
   // release follow where nothing listens.
   const [attachedViewport, setAttachedViewport] = useState<TimelineViewport | null>(null);
   const navigateTimeline = () => viewportRef.current?.navigate({ releasesFollow: true });
+  const leaveEnd = useStableCallback(navigateTimeline);
+  useScrollToStep(rows, stepEntryId, listRef, leaveEnd);
   const restoreReady = restoringThreadPosition && rows.length > 0;
   const reportLeftEnd = useStableCallback(() => onIsAtEndChange(false));
   const [heldRowTarget, setHeldRowTarget] = useState<{
@@ -2087,7 +2088,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         className={cn(
           "messages-timeline-row-frame",
           item.id === stepEntryId &&
-            "relative after:pointer-events-none after:absolute after:inset-0 after:rounded-md after:bg-primary/15",
+            "relative after:pointer-events-none after:absolute after:inset-y-0 after:start-0 after:w-1 after:rounded-full after:bg-primary",
         )}
         data-step-shown={item.id === stepEntryId ? "" : undefined}
         onPlayCapture={(event) => onAudioPlaybackChange(item.id, event)}

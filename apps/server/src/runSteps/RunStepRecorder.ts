@@ -359,7 +359,7 @@ export const make = Effect.fn("RunStepRecorder.make")(function* (
       }
       if (event.type !== "turn-item.updated") return;
       const item = event.payload;
-      if (item.runId === null || !RunStepStore.STEP_ITEM_TYPES.has(item.type)) return;
+      if (item.runId === null || !RunStepStore.isStep(item)) return;
       if (!ENDED.has(item.status) || !CHANGES_FILES.has(item.type)) {
         return yield* PubSub.publish(changed, event.threadId);
       }

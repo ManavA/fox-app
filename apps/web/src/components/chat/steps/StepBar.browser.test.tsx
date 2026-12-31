@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
@@ -5,6 +6,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/components/ChatView";
 import "~/index.css";
+import { useRightPanelStore } from "~/rightPanelStore";
 import {
   ENVIRONMENT_ID,
   type FakeDriver,
@@ -69,6 +71,11 @@ const expectShown = (text: string) =>
     expect(box.bottom).toBeLessThan(700);
   });
 
+const closeAll = () => {
+  closeSteps();
+  useRightPanelStore.getState().close(scopeThreadRef(ENVIRONMENT_ID, chat.id));
+};
+
 const openBar = async () => {
   await expect.element(page.getByText("Answer 0 for steps.")).toBeVisible();
   const button = page.getByRole("button", { name: "Go through the steps" }).first();
@@ -80,7 +87,7 @@ const openBar = async () => {
 it("shows no bar until it is asked for, and none on a server without steps", async () => {
   await page.viewport(1280, 900);
   using _answers = answerRunSteps(list);
-  using _closed = { [Symbol.dispose]: closeSteps };
+  using _closed = { [Symbol.dispose]: closeAll };
   using _environment = installFakeEnvironment([chat]);
   await using _app = await openApp(path);
   await expect.element(page.getByText("Answer 0 for steps.")).toBeVisible();
@@ -91,7 +98,7 @@ it("shows no bar until it is asked for, and none on a server without steps", asy
 it("goes through the steps by key, and the chat follows", async () => {
   await page.viewport(1280, 900);
   using _answers = answerRunSteps(list);
-  using _closed = { [Symbol.dispose]: closeSteps };
+  using _closed = { [Symbol.dispose]: closeAll };
   using _environment = installFakeEnvironment([chat], { runSteps: true });
   await using _app = await openApp(path);
   await openBar();
@@ -120,7 +127,7 @@ it("goes through the steps by key, and the chat follows", async () => {
 it("shows the changes of the step and the whole file as it was", async () => {
   await page.viewport(1280, 900);
   using answers = answerRunSteps(list);
-  using _closed = { [Symbol.dispose]: closeSteps };
+  using _closed = { [Symbol.dispose]: closeAll };
   using _environment = installFakeEnvironment([chat], { runSteps: true });
   await using _app = await openApp(path);
   await openBar();
@@ -144,7 +151,7 @@ it("shows the changes of the step and the whole file as it was", async () => {
 it("starts again from a step with the person's words, and names what stays", async () => {
   await page.viewport(390, 800);
   using answers = answerRunSteps(list);
-  using _closed = { [Symbol.dispose]: closeSteps };
+  using _closed = { [Symbol.dispose]: closeAll };
   using _environment = installFakeEnvironment([chat], { runSteps: true });
   await using _app = await openApp(path);
   await openBar();
@@ -171,7 +178,7 @@ it("runs a command to find the first bad step and goes there", async () => {
       { step: 0, result: "passed", exitCode: 0, durationMs: 380, output: "" },
     ],
   });
-  using _closed = { [Symbol.dispose]: closeSteps };
+  using _closed = { [Symbol.dispose]: closeAll };
   using _environment = installFakeEnvironment([chat], { runSteps: true });
   await using _app = await openApp(path);
   await openBar();

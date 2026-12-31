@@ -47,7 +47,7 @@ export default function StepBar({
     <section
       aria-label={gt`Steps`}
       data-step-bar
-      className="mb-2 flex flex-col gap-1 rounded-lg bg-muted px-2 py-1.5 text-xs"
+      className="mb-2 flex flex-col gap-1 rounded-lg bg-muted/60 px-2 py-1.5 text-xs"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();

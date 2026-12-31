@@ -30,6 +30,7 @@ export function useScrollToStep(
   rows: ReadonlyArray<MessagesTimelineRow>,
   entryId: string | undefined,
   listRef: RefObject<LegendListRef | null>,
+  leaveEnd: () => void,
 ) {
   const index =
     entryId === undefined
@@ -42,6 +43,7 @@ export function useScrollToStep(
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the list's DOM to the step the bar was moved to
   useEffect(() => {
     if (index === -1) return;
+    leaveEnd();
     let frame = 0;
     let lastTop: number | undefined;
     // Rows the fold just opened are measured after they are first laid out, which moves the target.
@@ -58,5 +60,5 @@ export function useScrollToStep(
     };
     settle(MAX_SCROLL_PASSES);
     return () => cancelAnimationFrame(frame);
-  }, [index, listRef]);
+  }, [index, listRef, leaveEnd]);
 }

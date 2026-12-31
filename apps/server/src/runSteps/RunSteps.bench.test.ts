@@ -34,6 +34,7 @@ it.live.skipIf(FILES === 0)(
       const library = yield* temporaryFolder;
       for (const repository of [library, cwd]) {
         gitIn(repository, "init", "-q", "-b", "main");
+        gitIn(repository, "config", "gc.auto", "0");
         gitIn(repository, "config", "user.name", "Test");
         gitIn(repository, "config", "user.email", "test@example.com");
       }

@@ -1,10 +1,14 @@
 import { type RunId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2Checkpoint } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import type { RunStep } from "@t3tools/contracts/runSteps";
 import { commandIndicatesFailure } from "@t3tools/shared/toolOutput";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { WORKSPACE_PREPARATION_INPUT } from "../orchestration-v2/threadHistoryPaging.ts";
 import { permanentEffect } from "./permanentEffect.ts";
 
 type SnapshotRef = OrchestrationV2Checkpoint["ref"];
@@ -51,7 +55,14 @@ const STEP_KINDS = {
   subagent: "agent",
   dynamic_tool: "tool",
 } as const satisfies Record<string, RunStep["kind"]>;
-export const STEP_ITEM_TYPES: ReadonlySet<string> = new Set(Object.keys(STEP_KINDS));
+const STEP_ITEM_TYPES: ReadonlySet<string> = new Set(Object.keys(STEP_KINDS));
+
+/** Fox reports its own preparation of the folder as a command of the turn. */
+const isPreparation = (item: OrchestrationV2TurnItem) =>
+  item.type === "command_execution" && item.input === WORKSPACE_PREPARATION_INPUT;
+
+export const isStep = (item: OrchestrationV2TurnItem) =>
+  STEP_ITEM_TYPES.has(item.type) && !isPreparation(item);
 
 const firstLine = (text: string) => {
   const line = text.trim().split("\n", 1)[0]!.trim();
@@ -197,6 +208,7 @@ export const make = Effect.gen(function* () {
       FROM orchestration_v2_projection_turn_items
       WHERE run_id = ${runId} AND thread_id = ${threadId}
         AND ${sql.in("type", [...STEP_ITEM_TYPES])}
+        AND NOT (type = 'command_execution' AND json_extract(payload_json, '$.input') = ${WORKSPACE_PREPARATION_INPUT})
       ORDER BY ordinal DESC, turn_item_id DESC
       LIMIT ${LISTED_STEPS}
     `;

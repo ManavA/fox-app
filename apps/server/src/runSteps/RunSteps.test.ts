@@ -180,6 +180,21 @@ describe("steps of a run", () => {
     ),
   );
 
+  it.live("leaves out how Fox prepared the folder", () =>
+    Effect.gen(function* () {
+      const { cwd, write } = yield* makeRepository;
+      const chat = yield* startRun("prepared", cwd);
+      yield* chat.step("Preparing workspace");
+      write("a.txt", "x\n");
+      yield* chat.step("x");
+      const { steps } = yield* (yield* RunSteps.RunSteps).list(chat);
+      assert.deepEqual(
+        steps.map((step) => [step.number, step.label]),
+        [[1, "x"]],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
+  );
+
   it.live("says so when a repository is too slow", () =>
     Effect.gen(function* () {
       const { cwd, write } = yield* makeRepository;
