@@ -273,7 +273,7 @@ final class Workspace: Surface {
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
-    (surface, s.button(surface.rawValue, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
+    (surface, s.button(surface.title, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
   })
   let projectChevron = NSImageView()
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
@@ -890,7 +890,7 @@ final class Workspace: Surface {
   var foxPanelOpen: Bool {
     if isWorkspaceSplitOpen(.ready) { return true }
     guard let title = inspector?.titleLabel.stringValue else { return false }
-    return title == NativeStrings.text("Memory")
+    return title == WorkspaceSplitSurface.ready.title
   }
 
   func toggleFoxPanel() {
@@ -1811,7 +1811,7 @@ final class Workspace: Surface {
       }
     }
     if contextChat != nil, canReadWorkspaceFiles {
-      choice("Memory", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
+      choice("FoxDB", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
@@ -2208,7 +2208,7 @@ final class Workspace: Surface {
     let quickActions = shortcuts.compactMap { surface -> (ActionButton, CGFloat, String)? in
       guard let button = workspaceShortcuts[surface] else { return nil }
       button.imagePosition = .imageLeading
-      return (button, min(128, button.intrinsicContentSize.width + 12), surface.rawValue)
+      return (button, min(128, button.intrinsicContentSize.width + 12), surface.title)
     }
     let changes = (rightPanel, pinVisible && pin == .changes ? 0 : changesWidth, rightPanel.title)
     let workspaceActions = showsPinned

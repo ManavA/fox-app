@@ -1147,7 +1147,7 @@ import FoxKit
       }
     }
     for surface in WorkspaceSplitSurface.allCases {
-      add("Pane", "Pin " + surface.rawValue + " to Toolbar") { _, w in
+      add("Pane", "Pin " + surface.title + " to Toolbar") { _, w in
         w.tabs.pinnedWorkspaceSurface = surface
         w.needsLayout = true
         w.changed?()

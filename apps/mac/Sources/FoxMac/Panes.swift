@@ -1025,7 +1025,7 @@ extension Workspace {
       host = PaneView(conversation(id), "Chat", s)
     case .dock(let surface, _):
       let content: NSView = mountedInspector(key, surface: surface) ?? s.label(waitingWords(for: key.chatID), -2, s.muted)
-      host = PaneView(content, surface.rawValue, s)
+      host = PaneView(content, surface.title, s)
     case .web, .browser:
       let browser = Browser(s)
       #if FOX_STORE

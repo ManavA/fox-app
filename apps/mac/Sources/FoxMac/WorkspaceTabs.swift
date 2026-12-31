@@ -533,7 +533,7 @@ extension Workspace {
         ?? (panes[pane] ?? parked[pane])?.program
         ?? TerminalRef(chatID: chat, terminalID: id).agent?.rawValue.capitalized
         ?? TerminalRef(chatID: chat, terminalID: id).shellNumber.map { "Terminal \($0)" } ?? "Shell"
-    case .dock(let surface, _): return surface.rawValue
+    case .dock(let surface, _): return surface.title
     case .web, .browser: return (panes[pane] ?? parked[pane])?.browserTitle ?? "Browser"
     }
   }

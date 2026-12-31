@@ -14506,18 +14506,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Köa uppföljningar medan agenten körs eller styr om den pågående körningen. Tryck ⌘ + Shift + Enter för att göra tvärtom för ett meddelande."}},
       "es": {"stringUnit": {"state": "translated", "value": "Pon en cola los seguimientos mientras el agente trabaja o redirige la ejecución actual. Pulsa ⌘ + Shift + Enter para hacer lo contrario con un mensaje."}}
     } },
-    "Ready check": { "localizations": {
-      "zh": {"stringUnit": {"state": "translated", "value": "就绪检查"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "準備状況"}},
-      "de": {"stringUnit": {"state": "translated", "value": "Bereitschaft prüfen"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Проверка готовности"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Sprawdź gotowość"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Vérifier la préparation"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Verificar preparação"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "준비 확인"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Kontrollera beredskap"}},
-      "es": {"stringUnit": {"state": "translated", "value": "Comprobar preparación"}}
-    } },
     "Red & green": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "红色与绿色"}},
       "ja": {"stringUnit": {"state": "translated", "value": "赤と緑"}},

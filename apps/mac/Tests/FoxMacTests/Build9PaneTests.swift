@@ -386,7 +386,7 @@ private final class ShownWindow: NSWindow {
   let offered = w.workspaceSplitSurfaces
   #expect(offered.contains(.changes) && offered.contains(.files) && offered.contains(.terminal))
   func entry(_ surface: WorkspaceSplitSurface) throws -> Command {
-    let entries = w.commandPaletteActions().filter { $0.group == "Actions" && $0.title == surface.rawValue }
+    let entries = w.commandPaletteActions().filter { $0.group == "Actions" && $0.title == surface.title }
     #expect(entries.count == 1)
     return try #require(entries.first)
   }
@@ -398,4 +398,34 @@ private final class ShownWindow: NSWindow {
   #expect(w.isWorkspaceSplitOpen(.files) && w.selected?.dockSurface == .files)
   try entry(.terminal).run()
   #expect(w.isWorkspaceSplitOpen(.terminal))
+}
+
+@Test @MainActor func theDatabasePaneHasOneNameEverywhere() throws {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  let w = app.workspace
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Fix the distance function", status: .idle, updatedAt: .now)]))
+  w.open("a")
+  w.connected = true
+  let entries = w.commandPaletteActions().filter {
+    ["FoxDB", "Ready check", "Open Fox", "Memory"].contains($0.title)
+  }
+  #expect(entries.map(\.title) == ["FoxDB"])
+  let terms = try #require(entries.first).searchTerms
+  for word in ["ready", "check", "callers", "tests", "graph", "memory", "fox"] { #expect(terms.contains(word), "\(word)") }
+  #expect(w.workspaceSplitMenu().items.map(\.title).contains("FoxDB"))
+  #expect(w.splitMenu().items.map(\.title).contains("FoxDB"))
+  #expect(w.workspaceShortcuts[.ready]?.title == "FoxDB")
+  #expect(PinnedChatPane.ready.title == "FoxDB")
+  #expect(w.commands.contains { $0.title == "Pin FoxDB to Toolbar" })
+  #expect(!w.foxPanelOpen)
+  w.inspectDatabase()
+  #expect(w.foxPanelOpen && w.inspector?.titleLabel.stringValue == "FoxDB")
+  let pane = Pane.dock(.ready, "a")
+  #expect(w.paneTitle(pane) == "FoxDB")
+}
+
+@Test func aSavedDatabasePaneStillOpens() throws {
+  #expect(try JSONDecoder().decode([WorkspaceSplitSurface].self, from: Data(#"["Ready check"]"#.utf8)) == [.ready])
 }

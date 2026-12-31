@@ -55,6 +55,9 @@ enum WorkspaceSplitSurface: String, CaseIterable, Codable {
   case output = "Live output"
   case plan = "Plan and tasks"
 
+  /// The word on the screen. The raw value stays as it is in saved layouts.
+  var title: String { self == .ready ? "FoxDB" : rawValue }
+
   var symbol: String {
     switch self {
     case .terminal: "terminal"
@@ -586,7 +589,7 @@ extension Workspace {
     let menu = NSMenu()
     menu.appearance = appearance
     for surface in workspaceSplitSurfaces {
-      menu.chatAction(surface.rawValue, enabled: canPresentWorkspaceSurface(surface)) { [weak self] in
+      menu.chatAction(surface.title, enabled: canPresentWorkspaceSurface(surface)) { [weak self] in
         self?.toggleWorkspaceSplit(surface)
       }
       let item = menu.items.last
@@ -740,7 +743,8 @@ extension Workspace {
   /// The panes for the search panel. One that is open gets the keys.
   func paneCommands(_ group: String) -> [Command] {
     workspaceSplitSurfaces.filter(canPresentWorkspaceSurface).map { surface in
-      Command(group, surface.rawValue, icon: surface.symbol, searchTerms: "open show pane panel split beside") { [weak self] in
+      Command(group, surface.title, icon: surface.symbol, searchTerms: "open show pane panel split beside"
+        + (surface == .ready ? " fox ready check callers tests code graph memory decisions index map" : "")) { [weak self] in
         guard let self else { return }
         let open = leaves.first { pane in
           switch surface {

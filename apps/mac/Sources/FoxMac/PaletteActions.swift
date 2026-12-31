@@ -309,12 +309,6 @@ extension Workspace {
           app?.openSettings(.projects, project: active.id)
         })
       }
-      if contextChat != nil, here.permissions.contains("filesystem:read"), hereServer is RemoteServer {
-        items.append(Command(group, "Open Fox", icon: "point.3.connected.trianglepath.dotted",
-          searchTerms: "foxdb ready callers tests code graph memory panel") { [weak self] in
-          self?.inspectDatabase()
-        })
-      }
       if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
         items.append(Command(group, "Show helpers", icon: "person.2", searchTerms: "subagents workers agents group") { [weak self] in
           self?.showSubagents(of: chat.id)

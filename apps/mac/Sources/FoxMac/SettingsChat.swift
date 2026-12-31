@@ -128,7 +128,7 @@ enum PinnedChatPane: String, Codable, CaseIterable {
 
   var title: String {
     switch self {
-    case .ready: "Memory"
+    case .ready: "FoxDB"
     case .output: "Live output"
     case .plan: "Plan and tasks"
     default: rawValue.capitalized

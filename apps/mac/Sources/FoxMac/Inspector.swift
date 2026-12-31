@@ -17,7 +17,7 @@ extension Workspace {
       if let name = shell.chats.first(where: { $0.id == chat })?.title, !name.isEmpty {
         panel.titleLabel.stringValue = title + " for " + name
       }
-      if title == "FoxDB" { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
+      if title == "FoxDB" { panel.titleLabel.stringValue = title }
       if title == "Subagents" { panel.titleLabel.stringValue = NativeStrings.text("Helpers") }
       motion.begin()
       defer { motion.end() }
@@ -28,7 +28,7 @@ extension Workspace {
     }
     let pane = Pane.dock(surface, chat)
     let panel = Inspector(surface.rawValue, chat, remote, self)
-    if surface == .ready { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
+    if surface == .ready { panel.titleLabel.stringValue = surface.title }
     panel.dockPane = pane
     pendingInspector = panel
     if restoringInspector == nil {
