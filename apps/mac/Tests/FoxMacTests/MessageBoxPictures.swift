@@ -90,6 +90,22 @@ import Testing
         try shot("race")
         box.chat.closeDraftFloatingMenu()
         box.type("")
+        let choice = box.chat.draft.selection
+        box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4").setting("serviceTier", to: .choice("fast"))
+        box.show()
+        box.chat.showModelMenu()
+        await pause()
+        await pause()
+        try shot("models")
+        box.chat.modelPopover?.close()
+        box.chat.draft.selection = choice
+        await pause()
+        var plan = ChatMessage(id: "plan", role: .assistant, text: "1. Rename the legend\n2. Test the labels", createdAt: .now, state: .completed)
+        plan.proposedPlan = true
+        box.chat.acceptChatUpdate(.upsert(plan))
+        box.chat.transcript.scrollToEnd()
+        try shot("plan")
+        box.chat.acceptChatUpdate(.remove("plan"))
         let sheet = ClashSheet(box.workspace.s, clash: MessageBox.clash, told: false) { _ in }
         sheet.panel.setContentSize(NSSize(width: min(1100, max(480, width - 80)), height: 300))
         try shot("clash-sheet", sheet.panel.contentView)

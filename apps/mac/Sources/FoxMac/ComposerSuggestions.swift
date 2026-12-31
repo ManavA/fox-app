@@ -227,11 +227,6 @@ extension Conversation {
 
   func handleEditorKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-    if modifiers == .command, [36, 76].contains(event.keyCode), planWaits, composerRequest.enabled, !event.isARepeat,
-      draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let plan = composerRequest.message {
-      composerRequest.onImplement?(plan)
-      return true
-    }
     if modifiers.isEmpty, !suggestions.values.isEmpty {
       switch event.keyCode {
       case 53:

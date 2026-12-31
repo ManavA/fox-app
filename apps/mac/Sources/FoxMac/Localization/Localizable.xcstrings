@@ -17631,30 +17631,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "%1$@ är redo igen"}},
       "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 可再次使用"}}
     } },
-    "%1$@ is used up until %2$@": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "%1$@ ist bis %2$@ aufgebraucht"}},
-      "es": {"stringUnit": {"state": "translated", "value": "%1$@ está agotado hasta %2$@"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "%1$@ est épuisé jusqu’à %2$@"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "%1$@は%2$@まで上限です"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "%1$@ 사용 한도 소진: %2$@까지"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "%1$@: limit wyczerpany do %2$@"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "%1$@ está esgotado até %2$@"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "%1$@: лимит исчерпан до %2$@"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "%1$@ är slut till %2$@"}},
-      "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 额度已用完，%2$@ 恢复"}}
-    } },
-    "%1$@ is used up": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "%1$@ ist aufgebraucht"}},
-      "es": {"stringUnit": {"state": "translated", "value": "%1$@ está agotado"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "%1$@ est épuisé"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "%1$@は上限に達しました"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "%1$@ 사용 한도 소진"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "%1$@: limit wyczerpany"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "%1$@ está esgotado"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "%1$@: лимит исчерпан"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "%1$@ är slut"}},
-      "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 额度已用完"}}
-    } },
     "Wait, then continue": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Warten, dann weiter"}},
       "es": {"stringUnit": {"state": "translated", "value": "Esperar y continuar"}},
@@ -18254,6 +18230,90 @@
       "ru": {"stringUnit": {"state": "translated", "value": "Папки можно прикреплять только к чатам на этом компьютере."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Mappar kan bara bifogas i chattar på den här datorn."}},
       "zh": {"stringUnit": {"state": "translated", "value": "文件夹只能附加到此电脑上的聊天。"}}
+    } },
+    "%1$@ limit reached, free again at %2$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Limit von %1$@ erreicht, wieder frei um %2$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Límite de %1$@ alcanzado, libre de nuevo a las %2$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Limite de %1$@ atteinte, de nouveau libre à %2$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@ の上限に達しました。%2$@ にまた使えます"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@ 한도에 도달했습니다. %2$@에 다시 쓸 수 있습니다"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Limit %1$@ wyczerpany, znów dostępny o %2$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Limite de %1$@ atingido, livre de novo às %2$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Лимит %1$@ исчерпан, снова доступен в %2$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Gränsen för %1$@ är nådd, ledig igen %2$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 已达上限，%2$@ 恢复可用"}}
+    } },
+    "%1$@ limit reached, free again on %2$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Limit von %1$@ erreicht, wieder frei am %2$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Límite de %1$@ alcanzado, libre de nuevo el %2$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Limite de %1$@ atteinte, de nouveau libre le %2$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@ の上限に達しました。%2$@ にまた使えます"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@ 한도에 도달했습니다. %2$@에 다시 쓸 수 있습니다"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Limit %1$@ wyczerpany, znów dostępny: %2$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Limite de %1$@ atingido, livre de novo em %2$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Лимит %1$@ исчерпан, снова доступен: %2$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Gränsen för %1$@ är nådd, ledig igen %2$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 已达上限，%2$@ 恢复可用"}}
+    } },
+    "%1$@ limit reached": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Limit von %1$@ erreicht"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Límite de %1$@ alcanzado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Limite de %1$@ atteinte"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@ の上限に達しました"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@ 한도에 도달했습니다"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Limit %1$@ wyczerpany"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Limite de %1$@ atingido"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Лимит %1$@ исчерпан"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Gränsen för %1$@ är nådd"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 已达上限"}}
+    } },
+    "Open there": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dort öffnen"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Abrir allí"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ouvrir là-bas"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "そちらで開く"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "그곳에서 열기"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Otwórz tam"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Abrir lá"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Открыть там"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Öppna där"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在那边打开"}}
+    } },
+    "%1$@ is not connected": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%1$@ ist nicht verbunden"}},
+      "es": {"stringUnit": {"state": "translated", "value": "%1$@ no está conectado"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "%1$@ n’est pas connecté"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%1$@ は接続されていません"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "%1$@이(가) 연결되어 있지 않습니다"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "%1$@ nie jest połączony"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "%1$@ não está conectado"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "%1$@ не подключён"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "%1$@ är inte ansluten"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "%1$@ 未连接"}}
+    } },
+    "Group not started: %1$@": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gruppe nicht gestartet: %1$@"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Grupo no iniciado: %1$@"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Groupe non démarré : %1$@"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "グループを開始できませんでした: %1$@"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "그룹을 시작하지 못했습니다: %1$@"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Nie uruchomiono grupy: %1$@"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Grupo não iniciado: %1$@"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Группа не запущена: %1$@"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Gruppen startade inte: %1$@"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "群组未启动：%1$@"}}
+    } },
+    "Lead this group. Each task below has its own worker in its own folder copy. Wait for the workers, then sum up their results.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Leite diese Gruppe. Jede Aufgabe unten hat einen eigenen Helfer in einer eigenen Ordnerkopie. Warte auf die Helfer und fasse dann ihre Ergebnisse zusammen."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Dirige este grupo. Cada tarea de abajo tiene su propio ayudante en su propia copia de la carpeta. Espera a los ayudantes y resume sus resultados."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Dirigez ce groupe. Chaque tâche ci-dessous a son propre assistant dans sa propre copie du dossier. Attendez les assistants, puis résumez leurs résultats."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このグループをまとめてください。下の各タスクには、それぞれ専用のフォルダのコピーで働く担当がいます。担当を待ってから、結果をまとめてください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 그룹을 이끌어 주세요. 아래의 각 작업에는 자체 폴더 사본에서 일하는 담당이 있습니다. 담당들을 기다린 뒤 결과를 요약하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Poprowadź tę grupę. Każde zadanie poniżej ma własnego pomocnika we własnej kopii folderu. Poczekaj na pomocników, a potem podsumuj ich wyniki."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Lidere este grupo. Cada tarefa abaixo tem seu próprio ajudante em sua própria cópia da pasta. Espere pelos ajudantes e depois resuma os resultados."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Веди эту группу. У каждой задачи ниже есть свой помощник в своей копии папки. Дождись помощников и подведи итог их результатам."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Led den här gruppen. Varje uppgift nedan har en egen medhjälpare i en egen mappkopia. Vänta på medhjälparna och sammanfatta sedan resultaten."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "请带领这个群组。下面每项任务都有自己的助手，在各自的文件夹副本中工作。等待助手完成，然后总结结果。"}}
     } }
   },
   "version": "1.0"

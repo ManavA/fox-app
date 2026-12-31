@@ -21,6 +21,7 @@ import UniformTypeIdentifiers
   var sending = false
   var sendHeld = false
   var notSent: String?
+  var group: HeldGroup?
   var heldAttachmentSend: (queue: Bool, delivery: Delivery?)?
   var keepFullHistory = false
   var queueEdit: QueuedPromptEdit?
@@ -1029,9 +1030,11 @@ final class Conversation: Surface, NSTextViewDelegate {
           draft.visible?.editor.edits.removeAllActions()
         }
         report?("")
+        if choices != nil, let group = draft.group { (draft.visible ?? self).launchGroup(group, fresh: true) }
         afterSend?()
       } catch {
         if let choices {
+          (draft.visible ?? self).returnGroup()
           let detail = if let path = choices.worktreePath {
             "Folder copy: \(path)\n" + error.localizedDescription
           } else if choices.worktree {
@@ -1100,10 +1103,11 @@ final class Conversation: Surface, NSTextViewDelegate {
     let typed = extraText != textGrowth
     if typed { flight = nil }
     textGrowth = extraText
-    let h = resting + extraText
+    let left = isLeftCopy
+    let h = left ? 0 : resting + extraText
     let noticeHeight = notice.height(for: w)
     let noticeSpace = noticeHeight == 0 ? 0 : noticeHeight + 6
-    let statusHeight: CGFloat = isHero ? 0 : Measures.composerStatusHeight
+    let statusHeight: CGFloat = isHero || left ? 0 : Measures.composerStatusHeight
     let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
     let heroTop = max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2))
     let base = isHero ? min(heroTop, max(118 + awayHeight, bounds.height - h - 70)) : bounds.height - h - Measures.composerBottomInset - statusHeight
@@ -1192,7 +1196,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     draftFolder.contentTintColor = s.muted
     draftFolder.image = ChromeGlyph.shared(.folder, size: Measures.compactSymbol)
     draftFolder.isEnabled = online && !draft.sending && !draft.pendingLaunch
-    if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
+    if left {
+      for view in [checkout, branch, draftFolder, draftMachineButton, draftRepositoryButton, draftRepositoryBaseLabel,
+        changeInsertions, changeDeletions, changesLink, requestLink, requestLabel] as [NSView] { view.isHidden = true }
+    } else if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
       let x = composerX
       let rowY = base + h + (isHero ? Measures.composerContextGap + 2 : 0)
       let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 26
@@ -1283,6 +1290,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)
+    composer.isHidden = left
     composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }

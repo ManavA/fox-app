@@ -34,7 +34,7 @@ import Testing
     #expect(box.chat.notice.isHidden)
     box.row { $0.limit = MessageBox.limit() }
     let time = box.workspace.s.timestampFormat.clock(MessageBox.reset)
-    #expect(box.chat.notice.notice?.text == "Codex is used up until \(time)")
+    #expect(box.chat.notice.notice?.text == "Codex limit reached, free again at \(time)")
     #expect(box.chat.notice.buttons.map(\.title) == ["Wait, then continue", "Continue with Claude", "…"])
     #expect(box.chat.notice.notice?.actions.last?.menu.map(\.0) == ["Continue with Cursor"])
     #expect(box.chat.notice.frame.maxY <= box.chat.composer.frame.minY)
@@ -129,10 +129,12 @@ import Testing
     #expect(!box.chat.editor.isEditable)
     move("departed")
     #expect(box.chat.notice.notice?.text == "This chat continues on Studio. This copy is read-only.")
-    #expect(box.chat.notice.buttons.isEmpty)
+    #expect(box.chat.notice.buttons.map(\.title) == ["Open there"])
+    #expect(box.chat.composer.isHidden && box.chat.branch.isHidden)
+    #expect(box.chat.notice.frame.maxY > box.chat.bounds.height - 40)
     move("failed", error: "Studio is offline")
     #expect(box.chat.notice.notice?.text == "Could not move to Studio: Studio is offline")
-    #expect(box.chat.editor.isEditable)
+    #expect(box.chat.editor.isEditable && !box.chat.composer.isHidden)
     move("pending")
     try box.press("Keep it here")
     #expect(box.chat.notice.isHidden)
@@ -279,8 +281,9 @@ import Testing
     box.chat.startGroup(tasks, from: box.chat.draft.text)
     await box.until { !box.chat.draft.sending }
     #expect(!box.chat.draft.text.isEmpty)
+    #expect(box.chat.notice.notice?.text.hasPrefix("Group not started: ") == true)
     await box.server.fail(false)
-    box.chat.startGroup(tasks, from: box.chat.draft.text)
+    try box.press("Try again")
     await box.until { box.chat.draft.text.isEmpty }
     #expect(await box.server.calls.last == "group Rename the legend@codex")
     box.type("Fix it")
@@ -343,5 +346,111 @@ import Testing
     #expect(box.chat.composerRequest.questionActive)
     #expect(end - box.chat.composerOverflow.frame.maxX < 90)
     #expect(button.isHidden || button.frame.width >= button.intrinsicContentSize.width)
+  }
+
+  @Test func aGroupInANewChatSendsTheFirstMessageAndThenStarts() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.workspace.permissions = ["orchestration:operate", "source-control:write"]
+    box.workspace.newChat("trail")
+    let fresh = try #require(box.workspace.focused)
+    box.show()
+    #expect(fresh.canStartTeam)
+    let tasks = [GroupTask(task: "Rename the legend"), GroupTask(task: "Test the labels")]
+    fresh.replaceComposerPrompt("Rename the legend\nTest the labels")
+    await box.server.failSend(true)
+    fresh.startGroup(tasks, from: fresh.draft.text)
+    #expect(fresh.draft.sending)
+    await box.until { !fresh.draft.sending }
+    #expect(await !box.server.calls.contains { $0.hasPrefix("group") })
+    await box.server.failSend(false)
+    await box.server.fail(true)
+    if fresh.draft.group == nil { fresh.startGroup(tasks, from: fresh.draft.text) } else { fresh.submit() }
+    await box.until { fresh.draft.newChat == nil && !fresh.draft.sending }
+    let first = try #require(await box.server.calls.last { $0.hasPrefix("first") })
+    #expect(first.contains("1. Rename the legend\n2. Test the labels"))
+    #expect(await !box.server.calls.contains { $0.hasPrefix("group") })
+    var lead = Chat(id: fresh.id, projectID: "trail", title: "Lead", status: .working, updatedAt: .now)
+    lead.activeRunID = "run"
+    box.state.chats.append(lead)
+    box.show()
+    await box.until { fresh.draft.group?.reason != nil }
+    fresh.refresh()
+    #expect(fresh.notice.notice?.kind == .group)
+    await box.server.fail(false)
+    try #require(fresh.notice.buttons.first).run?()
+    await box.until { await box.server.calls.last == "group Rename the legend@,Test the labels@" && fresh.draft.group == nil }
+    #expect(await box.server.calls.last == "group Rename the legend@,Test the labels@")
+    #expect(fresh.draft.group == nil)
+  }
+
+  @Test func commandReturnAcceptsThePlanOnlyWithAnEmptyBox() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    var plan = ChatMessage(id: "plan", role: .assistant, text: "1. Rename the legend", createdAt: .now, state: .completed)
+    plan.proposedPlan = true
+    box.chat.acceptChatUpdate(.snapshot(LookFixture.full() + [plan]))
+    box.settle()
+    var accepted = [String]()
+    box.chat.composerRequest.onImplement = { accepted.append($0.id) }
+    box.window.makeFirstResponder(box.chat.editor)
+    let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+      windowNumber: box.window.windowNumber, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+      isARepeat: false, keyCode: 36))
+    box.type("Keep the old name")
+    _ = box.window.performKeyEquivalent(with: key)
+    #expect(accepted.isEmpty)
+    box.type("")
+    #expect(box.window.performKeyEquivalent(with: key))
+    #expect(accepted == ["plan"])
+  }
+
+  @Test func theModelButtonNamesThinkingAndShowsFast() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    let model = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    box.chat.draft.selection = model
+    box.chat.refresh()
+    box.settle()
+    #expect(box.chat.modelControl.title == "GPT-5.4 Medium")
+    box.chat.draft.selection = model.setting("serviceTier", to: .choice("fast")).setting("reasoningEffort", to: .choice("high"))
+    box.chat.refresh()
+    box.settle()
+    #expect(box.chat.modelControl.title == "GPT-5.4 High \u{FFFC}")
+    #expect((box.chat.modelControl.accessibilityValue() as? String)?.hasSuffix("High · Fast") == true)
+    #expect(!box.chat.modelPicker().showsSearch)
+    try box.agents(more: (1...7).map { ",{\"slug\":\"m\($0)\",\"name\":\"Model \($0)\"}" }.joined())
+    #expect(box.chat.modelPicker().showsSearch)
+  }
+
+  @Test func theTeamPanelsAreAsTallAsTheirRows() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.workspace.permissions = ["orchestration:operate", "source-control:write"]
+    box.type("Fix it")
+    box.chat.showDraftRace()
+    let race = try #require(box.chat.draftFloatingMenu?.subviews.first)
+    #expect(race.frame.height > 200 && race.frame.height < 285)
+    box.chat.showGroup()
+    let group = try #require(box.chat.draftFloatingMenu?.subviews.first)
+    #expect(group.frame.height > 200 && group.frame.height < 285)
+  }
+
+  @Test func aUsedUpAgentCanWaitFromItsNotification() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.row { $0.limit = MessageBox.limit() }
+    let time = box.workspace.s.timestampFormat.clock(MessageBox.reset)
+    let words = Attention.words(box.state.chats[0], kind: .failed, rows: [], agent: "Codex", clock: box.workspace.s.timestampFormat)
+    #expect(words.body == "Codex limit reached, free again at \(time)" && words.category == "limit")
+    let app = Application(server: box.server, live: false)
+    defer { app.main.close() }
+    app.workspace.connected = true
+    app.workspace.update(ShellState(projects: box.state.projects, chats: box.state.chats))
+    let attention = Attention()
+    attention.app = app
+    attention.pending["n"] = .init(chat: box.state.chats[0], kind: .failed)
+    await attention.respond("n", "wait")
+    #expect(await box.server.calls.last == "wait run true")
   }
 }
