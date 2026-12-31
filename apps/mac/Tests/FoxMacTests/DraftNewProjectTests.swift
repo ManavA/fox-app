@@ -42,6 +42,27 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
   #expect(done())
 }
 
+@Test @MainActor func thePinAndTheComputerOfTheLitProjectCanBeRead() throws {
+  for mode in [Mode.light, .dark] {
+    var preferences = Preferences()
+    preferences.mode = mode
+    let style = Style(preferences)
+    let picker = DraftProjectPicker(style, rows: ["Mac", "Studio"].map {
+      .init(id: $0, title: $0, path: "/sample/" + $0, computer: $0, pinned: false)
+    }, selected: "Mac", select: { _ in }, pin: { _ in nil }, create: { _ in }, open: {}, scratch: nil)
+    picker.search("")
+    func inks(_ row: Int) throws -> [NSColor?] {
+      let mark = try #require(picker.marks[row])
+      return [mark.pin.contentTintColor, mark.computer?.textColor]
+    }
+    #expect(try inks(0) == [style.overlayChosenInk, style.overlayChosenInk])
+    #expect(try inks(1) == [style.overlayMuted, style.overlayMuted])
+    _ = picker.control(picker.query, textView: NSTextView(), doCommandBy: #selector(NSResponder.moveDown(_:)))
+    #expect(try inks(0) == [style.overlayMuted, style.overlayMuted])
+    #expect(try inks(1) == [style.overlayChosenInk, style.overlayChosenInk])
+  }
+}
+
 @Test @MainActor func theProjectMenuEndsWithNewOpenAndWithout() {
   var made: [String] = []
   var opened = 0

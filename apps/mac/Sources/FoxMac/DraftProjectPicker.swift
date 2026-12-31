@@ -26,6 +26,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
   private let footHeight: CGFloat
   private var buttons = [NSView]()
   private var choices = [SidebarAction]()
+  private(set) var marks = [Int: (pin: NSButton, computer: NSTextField?)]()
   private var highlight: Int?
   private(set) var visibleRows = [DraftProjectRow]()
   lazy var emptyLabel = style.label(NativeStrings.text("No matching projects."), -1, style.overlayMuted)
@@ -146,6 +147,15 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     search(query.stringValue)
   }
 
+  private func lightMarks(_ index: Int) {
+    guard let mark = marks[index] else { return }
+    let lit = highlight == index, row = visibleRows[index]
+    let ink = lit ? style.overlayChosenInk : style.overlayMuted
+    mark.pin.contentTintColor = ink
+    mark.pin.alphaValue = lit || row.pinned || row.id == selected ? 1 : 0.35
+    mark.computer?.textColor = ink
+  }
+
   private func render(_ text: String) {
     let term = text.trimmingCharacters(in: .whitespacesAndNewlines)
     visibleRows = rows.filter {
@@ -154,6 +164,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     buttons.forEach { $0.removeFromSuperview() }
     buttons.removeAll()
     choices.removeAll()
+    marks.removeAll()
     highlight = 0
     emptyLabel.removeFromSuperview()
     let width: CGFloat = 280
@@ -176,6 +187,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
           choices.forEach { $0.refreshInteraction() }
         }
         button.lightOverlay(highlight == index, selected: selected, style: style)
+        lightMarks(index)
       }
       button.refreshInteraction()
       (parent ?? content).put(button, 0, y, width, 28)
@@ -198,16 +210,18 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
         row.pinned ? "pin.fill" : "pin") { [weak self] in self?.togglePin(row) }
       pinButton.image = style.symbol(row.pinned ? "pin.fill" : "pin", size: 12)
       button.trailingInset = showComputers ? 106 : 29
-      pinButton.alphaValue = row.pinned || row.id == selected ? 1 : 0.35
       content.put(pinButton, width - 32, y + 2, 25, 24)
       buttons.append(pinButton)
+      marks[choices.count - 1] = (pinButton, nil)
       if showComputers {
         let badge = style.label(row.computer, -3, style.overlayMuted)
         badge.alignment = .right
         badge.toolTip = row.computer
         content.put(badge, width - 108, y + 6, 73, 19)
         buttons.append(badge)
+        marks[choices.count - 1]?.computer = badge
       }
+      lightMarks(choices.count - 1)
       y += 28
     }
     emptyLabel.isHidden = !visibleRows.isEmpty || term.isEmpty
