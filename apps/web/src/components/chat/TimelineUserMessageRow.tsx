@@ -550,7 +550,7 @@ function AutomationMessageRow({
       <UserMessageDeliveryMarker row={row} />
       <div
         className={cn(
-          "min-w-0 max-w-[80%] rounded-2xl bg-message text-message-foreground",
+          "min-w-0 max-w-[75%] rounded-2xl bg-message text-message-foreground",
           BUBBLE_CHIP_CLASS_NAME,
           expanded && "w-full",
         )}
@@ -581,7 +581,7 @@ function AutomationMessageRow({
       </div>
       {note ? <div className="flex max-w-full justify-end pe-1">{note}</div> : null}
       {expanded ? (
-        <div className={cn("flex w-full max-w-[80%] justify-end pe-1", ACTIONS_REVEAL_CLASS_NAME)}>
+        <div className={cn("flex w-full max-w-[75%] justify-end pe-1", ACTIONS_REVEAL_CLASS_NAME)}>
           <div className="flex shrink-0 items-center gap-2">
             {scheduledTaskId ? (
               <Link
@@ -1187,7 +1187,7 @@ function UserTimelineRow({
       <div
         className={cn(
           "flex justify-end",
-          note ? "max-w-full shrink-0" : "w-full max-w-[80%] pe-1",
+          note ? "max-w-full shrink-0" : "w-full max-w-[75%] pe-1",
           floatActions && "@min-[37rem]:hidden",
           ACTIONS_REVEAL_CLASS_NAME,
         )}
@@ -1217,7 +1217,7 @@ function UserTimelineRow({
       ) : null}
       <UserMessageDeliveryMarker row={row} />
       {mediaAboveText ? (
-        <div className="flex max-w-[80%] justify-end">
+        <div className="flex max-w-[75%] justify-end">
           {/* The heading leads the media so screen readers reach it before the images. */}
           <MessageAuthorHeading>{author}</MessageAuthorHeading>
           {mediaBlock}
@@ -1225,7 +1225,7 @@ function UserTimelineRow({
       ) : null}
       {filesAboveText ? (
         <div
-          className="flex max-w-[80%] flex-col items-end gap-1"
+          className="flex max-w-[75%] flex-col items-end gap-1"
           onCopyCapture={onBodyCopyCapture}
         >
           {mediaAboveText ? null : <MessageAuthorHeading>{author}</MessageAuthorHeading>}
@@ -1238,7 +1238,7 @@ function UserTimelineRow({
       ) : null}
       <div
         className={cn(
-          "relative min-w-0 max-w-[80%] rounded-2xl text-message-foreground terminal-view:max-w-full terminal-view:rounded-none terminal-view:border-s-2 terminal-view:border-primary terminal-view:bg-transparent terminal-view:py-0 terminal-view:text-foreground",
+          "relative min-w-0 max-w-[75%] rounded-2xl text-message-foreground terminal-view:max-w-full terminal-view:rounded-none terminal-view:border-s-2 terminal-view:border-primary terminal-view:bg-transparent terminal-view:py-0 terminal-view:text-foreground",
           (mediaAboveText || filesAboveText || row.groupedWithPrevious) && "rounded-tr-md",
           row.groupedWithNext && "rounded-br-md",
           BUBBLE_CHIP_CLASS_NAME,
@@ -1426,7 +1426,7 @@ function UserTimelineRow({
         {floatActions ? (
           <div
             className={cn(
-              "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(20cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
+              "absolute end-full top-1/2 me-2 hidden w-max max-w-[calc(25cqw-0.5rem)] -translate-y-1/2 @min-[37rem]:flex",
               ACTIONS_REVEAL_CLASS_NAME,
             )}
           >
@@ -1435,7 +1435,7 @@ function UserTimelineRow({
         ) : null}
       </div>
       {note ? (
-        <div className="flex w-full max-w-[80%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
+        <div className="flex w-full max-w-[75%] min-w-0 flex-wrap-reverse items-center justify-end gap-x-2 pe-1">
           {footerActions}
           {note}
         </div>

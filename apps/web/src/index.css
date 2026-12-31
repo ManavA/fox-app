@@ -3422,18 +3422,6 @@ code {
   color: var(--muted-foreground);
 }
 
-:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
-  [data-chat-canvas]
-  [data-chat-user-row] {
-  align-items: flex-start;
-}
-
-:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
-  [data-chat-canvas]
-  [data-user-message-bubble] {
-  max-inline-size: 100%;
-}
-
 @container chat (min-width: 640px) {
   :root:not([data-chat-width="comfortable"], [data-chat-width="full"], [data-app-look="terminal"])
     [data-chat-canvas]
