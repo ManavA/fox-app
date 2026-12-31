@@ -45,7 +45,15 @@ export function RememberDialog() {
       return;
     }
     finishRemembering();
-    toastManager.add({ type: "success", title: gt`Saved to memory` });
+    toastManager.add({
+      type: "success",
+      title:
+        scope === "all"
+          ? gt`Saved to memory for all projects`
+          : project
+            ? gt`Saved to memory of ${{ project: project.title }}`
+            : gt`Saved to memory`,
+    });
   };
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : finishRemembering())}>

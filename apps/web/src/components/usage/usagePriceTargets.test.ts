@@ -1,4 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { writeUsagePrices, type UsagePriceTarget } from "./usagePriceTargets";
@@ -36,5 +37,16 @@ describe("model price writes", () => {
       input: { patch: { usagePriceOverrides: { "new-model": price, example: null } } },
     });
     expect(onResult).toHaveBeenCalledWith("unchanged", { status: "saved" });
+  });
+
+  it("gives the reason a computer did not save them", async () => {
+    const onResult = vi.fn();
+    await writeUsagePrices({
+      targets: [target("full")],
+      changes: new Map([[EnvironmentId.make("full"), [{ model: "example", price: null }]]]),
+      write: async () => ({ _tag: "Failure", cause: Cause.fail(new Error("The disk is full.")) }),
+      onResult,
+    });
+    expect(onResult).toHaveBeenCalledWith("full", { status: "failed", error: "The disk is full." });
   });
 });

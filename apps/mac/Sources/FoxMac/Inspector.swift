@@ -186,7 +186,11 @@ final class Inspector: Surface {
   }
   func performGit(_ branch: String, _ message: String?, _ paths: [String]?) {
     guard let remote = remote as? RemoteServer, !busy, workspace?.connected == true else { return }
-    status.stringValue = "Working…"
+    let count = paths?.count ?? 0
+    status.stringValue =
+      message == nil
+      ? "Creating the pull request for \(branch)…"
+      : "Committing \(count) \(count == 1 ? "file" : "files") to \(branch)…"
     run { [self] in
       if let url = try await remote.git(cwd, branch: branch, message: message, paths: paths) {
         Self.openPR(url)
@@ -210,8 +214,14 @@ final class Inspector: Surface {
     let token = revision
     show("Loading " + path + "…")
     previewTask = Task {
-      let result = try? await remote.patch(cwd, path: path)
-      if revision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
+      do {
+        let result = try await remote.patch(cwd, path: path)
+        if revision == token { show(result.isEmpty ? "No preview for " + path : result) }
+      } catch {
+        if revision == token, !Task.isCancelled {
+          show("Could not load " + path + "\n\n" + error.localizedDescription)
+        }
+      }
     }
   }
   override func layout() {

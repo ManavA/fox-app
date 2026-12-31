@@ -153,6 +153,48 @@ it("offers one menu of pages and a switch for width and colors, also where nothi
   await expect.element(page.getByRole("button", { name: "Slider" })).not.toBeInTheDocument();
 });
 
+const unproven: FoxReadyResult = {
+  version: 1,
+  state: "unproven",
+  branch: "main",
+  head: null,
+  tree: null,
+  dirty: true,
+  base: null,
+  baseRef: null,
+  callers: { status: "passed", changed: 1, untouched: 0, guessed: 0, rows: [] },
+  radar: { status: "passed", checkouts: 0, conflicts: 0, risks: 0, rows: [] },
+  tests: { status: "not_run", selected: 1, certain: 1, complete: true, at: null },
+  notes: { status: "passed", stale: 0, rows: [] },
+  next: [],
+  coverage: { complete: true, notes: [] },
+};
+
+it("says why work is not proven, the next step, and what an empty comparison covered", async () => {
+  await page.viewport(1280, 900);
+  const thread = editingThread("pages-same");
+  const run = runOf(thread);
+  const views = run.views.map((view) => ({ ...view, state: "same" as const }));
+  const count = new Set(views.map((view) => view.path)).size;
+  using _pages = answer({ runs: [{ ...run, views, changedPages: 0 }] });
+  using _ready = answerRpc(WS_METHODS.foxReady, () =>
+    Effect.succeed({
+      ...unproven,
+      state: "blocked" as const,
+      callers: { ...unproven.callers, status: "failed" as const, untouched: 3 },
+      next: [{ why: "Update the callers of greet.", command: null }],
+    } as FoxReadyResult),
+  );
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "fox");
+  await expect.element(page.getByText("3 callers not updated")).toBeVisible();
+  await expect.element(page.getByText("Update the callers of greet.")).toBeVisible();
+  await expect
+    .element(page.getByText(new RegExp(`^No visible change on ${count} pages?, compared \\S`)))
+    .toBeVisible();
+});
+
 it("runs the start command only after the person allows exactly that command", async () => {
   await page.viewport(1280, 900);
   const thread = editingThread("pages-allow");
@@ -162,23 +204,7 @@ it("runs the start command only after the person allows exactly that command", a
     asked.push(input);
     return Effect.succeed({ ...runOf(thread), views: [], changedPages: 0 });
   });
-  const result: FoxReadyResult = {
-    version: 1,
-    state: "unproven",
-    branch: "main",
-    head: null,
-    tree: null,
-    dirty: true,
-    base: null,
-    baseRef: null,
-    callers: { status: "passed", changed: 1, untouched: 0, guessed: 0, rows: [] },
-    radar: { status: "passed", checkouts: 0, conflicts: 0, risks: 0, rows: [] },
-    tests: { status: "not_run", selected: 1, certain: 1, complete: true, at: null },
-    notes: { status: "passed", stale: 0, rows: [] },
-    next: [],
-    coverage: { complete: true, notes: [] },
-  };
-  using _ready = answerRpc(WS_METHODS.foxReady, () => Effect.succeed(result));
+  using _ready = answerRpc(WS_METHODS.foxReady, () => Effect.succeed(unproven));
   using _environment = installFakeEnvironment([thread], { acceptCommands: true });
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   useRightPanelStore.getState().open(scopeThreadRef(ENVIRONMENT_ID, thread.id), "fox");

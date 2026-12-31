@@ -207,8 +207,13 @@ html[data-app-look="terminal"] [data-command-prompt]::before {
   user-select: none;
 }
 
+html[data-app-look="terminal"] [data-chat-user-row] {
+  align-items: flex-start;
+}
+
 html[data-app-look="terminal"] [data-user-message-bubble] {
   position: relative;
+  max-inline-size: 100%;
   padding: 0;
   padding-inline-start: 3ch;
   border: 0;
