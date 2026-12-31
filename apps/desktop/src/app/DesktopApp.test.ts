@@ -176,9 +176,15 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           applySavedLanguage: Effect.void,
           configure: stub.record("menu"),
         }),
-        Effect.provideService(DesktopUpdates.DesktopUpdates, {
-          configure: Effect.void,
-        } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+        Effect.provide(
+          Layer.mock(DesktopUpdates.DesktopUpdates, {
+            noteStartup: Effect.void,
+            isInstallActive: Effect.succeed(false),
+            setRecordingCheck: () => Effect.void,
+            configure: Effect.void,
+            markStartupHealthy: Effect.void,
+          }),
+        ),
         Effect.provideService(DesktopLinuxUrlHandler.DesktopLinuxUrlHandler, {
           register: stub.registerLinuxUrlHandler,
         }),
@@ -219,6 +225,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           primary: Effect.succeed({
             start: stub.record("backend"),
             currentConfig: Effect.succeedSome({ preflightFailure: Option.none() }),
+            snapshot: Effect.succeed({ ready: true }),
           }),
           list: Effect.succeed(stub.backends ?? []),
         } as unknown as DesktopBackendPool.DesktopBackendPool["Service"]),
@@ -299,6 +306,7 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
           Layer.mock(AppleSpeech.AppleSpeech, {}),
           Layer.mock(LoopbackTunnel.LoopbackTunnel, {}),
           Layer.mock(PreviewManager.PreviewManager, {
+            hasActiveRecording: Effect.succeed(false),
             isBrowserPartition: () => {
               throw new Error("unexpected browser partition lookup");
             },
@@ -315,6 +323,13 @@ const runStubbedDesktop = (stub: StubbedDesktop) =>
       Effect.forkScoped,
     );
   });
+
+/** Waits for a step of the start, or shows why the app ended before it. */
+const reached = <A, E>(app: Fiber.Fiber<A, E>, step: Deferred.Deferred<void>) =>
+  Effect.raceFirst(
+    Deferred.await(step),
+    Fiber.join(app).pipe(Effect.andThen(Effect.die("the app ended before this step"))),
+  );
 
 it.effect.each([false])(
   "stops backends together before flushing history and cancels Linux registration, stop defect=%s",
@@ -367,9 +382,9 @@ it.effect.each([false])(
           Effect.asVoid,
         ),
       });
-      yield* Deferred.await(registrationStarted);
+      yield* reached(app, registrationStarted);
       // Window creation must not wait on capture shortcut registration.
-      yield* Deferred.await(windowStarted);
+      yield* reached(app, windowStarted);
       yield* Deferred.succeed(releaseSnapShot, undefined);
       yield* Deferred.await(tokenRequested);
       // The backend spawns before menus, and its token is minted without waiting for the renderer.
@@ -437,7 +452,7 @@ it.effect(
         windowStarted,
         registerLinuxUrlHandler: Effect.void,
       });
-      yield* Deferred.await(windowStarted);
+      yield* reached(app, windowStarted);
       yield* (yield* DesktopShutdown.DesktopShutdown).request;
       yield* Fiber.join(app);
 
@@ -489,7 +504,7 @@ it.effect.each(["Turn off and open", "Quit"])(
         windowStarted: yield* Deferred.make<void>(),
         registerLinuxUrlHandler: Effect.void,
       });
-      yield* Deferred.await(ready);
+      yield* reached(app, ready);
       yield* TestClock.adjust("1 minute");
       yield* (yield* DesktopShutdown.DesktopShutdown).request;
       yield* Fiber.join(app);
