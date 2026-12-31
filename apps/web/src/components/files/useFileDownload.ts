@@ -1,5 +1,6 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { fileBasename } from "@t3tools/shared/path";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 
 import { readHostEnvironmentId } from "~/state/primaryEnvironment";
@@ -17,6 +18,7 @@ export function useFileDownload(environmentId: EnvironmentId | null) {
     const files = [filePath].flat();
     const count = files.length;
     const failed: string[] = [];
+    const only = count === 1 && typeof files[0] === "string" ? fileBasename(files[0]) : null;
     let progressToast: string | undefined;
     const showProgress = () => {
       progressToast = toastManager.add({
@@ -24,7 +26,9 @@ export function useFileDownload(environmentId: EnvironmentId | null) {
         title:
           count > 1
             ? gt`${plural({ count }, { one: part`Downloading ${{ count }} file…`, other: part`Downloading ${{ count }} files…` })}`
-            : m(msg("Downloading file…")),
+            : only !== null
+              ? gt`Downloading ${{ file: only }}…`
+              : m(msg("Downloading file…")),
       });
     };
     // A file on this computer is usually done before a toast could be read.
@@ -56,7 +60,9 @@ export function useFileDownload(environmentId: EnvironmentId | null) {
           title:
             count > 1
               ? gt`Could not download ${{ name: failed.slice(0, 3).join(", ") + (failed.length > 3 ? "…" : "") }}`
-              : gt`Could not download file`,
+              : failed[0] !== undefined
+                ? gt`Could not download ${{ name: failed[0] }}`
+                : gt`Could not download file`,
           description: thrownErrorMessage(cause, m) ?? gt`Please try again.`,
         }),
       );

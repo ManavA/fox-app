@@ -66,6 +66,7 @@ const EMPTY_THREAD_SEARCH_ATOM = Atom.make<ThreadSearchResultsState>({
   matches: EMPTY_THREAD_SEARCH_MATCHES,
   isLoading: false,
   failed: false,
+  failedEnvironmentIds: [],
   rows: [],
 }).pipe(Atom.withLabel("mobile:thread-search:empty"));
 

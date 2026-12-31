@@ -6,9 +6,10 @@ import type {
   SkillImprovementView,
 } from "@t3tools/contracts/savedSkills";
 import { Link } from "@tanstack/react-router";
-import { T, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { skillLearningPage, type LearningGroup } from "@t3tools/client-runtime/state/saved-skills";
 
+import { bareReason } from "../../lib/bareReason";
 import { useEnvironmentQuery } from "../../state/query";
 import { skillLearningEnvironment } from "../../state/savedSkills";
 import { useEnvironmentScope } from "../../state/session";
@@ -20,6 +21,7 @@ import { SettingsLoadingNotice, SettingsRow, SettingsSection } from "./settingsL
 import { useSearchableSetting } from "./settingsSearch";
 
 export function SkillLearning({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
   const view = useEnvironmentQuery(skillLearningEnvironment.view({ environmentId, input: {} }));
   const setMode = useAtomCommand(skillLearningEnvironment.setMode);
   const act = useAtomCommand(skillLearningEnvironment.act);
@@ -28,9 +30,14 @@ export function SkillLearning({ environmentId }: { readonly environmentId: Envir
     return view.error === null ? (
       <SettingsLoadingNotice />
     ) : (
-      <p role="alert" className="text-sm text-muted-foreground">
-        <T>Fox could not load this page.</T>
-      </p>
+      <div className="flex flex-col items-start gap-2 text-sm text-muted-foreground">
+        <p role="alert">
+          {gt`Fox could not load this page: ${{ reason: bareReason(view.error) }}.`}
+        </p>
+        <Button size="sm" variant="outline" onClick={view.refresh}>
+          <T>Try again</T>
+        </Button>
+      </div>
     );
   }
 

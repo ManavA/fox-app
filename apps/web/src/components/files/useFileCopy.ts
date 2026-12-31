@@ -38,8 +38,10 @@ export async function copyFileToClipboard(
       toast = toastManager.add({ type: "loading", title: m(msg("Copying file…")) });
     }, 300);
   }
+  let name: string | null = null;
   try {
     const file = await source();
+    name = file.name;
     const result =
       copy === latestCopy
         ? await window.desktopBridge?.copyFile?.({ ...file, environmentId })
@@ -75,7 +77,8 @@ export async function copyFileToClipboard(
     toastManager.add({
       id: toast,
       type: "error",
-      title: m(msg("Could not copy file")),
+      title:
+        name === null ? m(msg("Could not copy file")) : m(msg`Could not copy ${{ file: name }}`),
       description: errorDisplayMessage(cause, m) ?? m(msg("Please try again.")),
     });
   }

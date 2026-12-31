@@ -21,6 +21,7 @@ import { useClientSettings } from "../../hooks/useSettings";
 import { accessConfig } from "../auth/ConnectAgentSurface";
 import { retryClerkLoad } from "../clerk/clerkLoadFailure";
 import { Button } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Input } from "../ui/input";
 import { formatAccessTimestamp } from "./ConnectionsSettings.logic";
 import { EnvironmentRow, EnvironmentTransportLabel } from "./EnvironmentRow";
@@ -337,11 +338,17 @@ function LinkButton({
         <span className="hidden truncate font-mono text-2xs text-muted-foreground lg:block">
           {peerLinkRoute(edge.link) === "paired" ? <T>Paired computer</T> : edge.link.urls[0]}
         </span>
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1.5",
-            attention ? healthTone(edge.health) : "text-muted-foreground",
-          )}
+        <SharedTooltipTrigger
+          label={healthDetail(edge.health)}
+          disabled={healthDetail(edge.health) === null}
+          render={
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1.5",
+                attention ? healthTone(edge.health) : "text-muted-foreground",
+              )}
+            />
+          }
         >
           <HealthGlyph health={edge.health} />
           {attention
@@ -352,11 +359,13 @@ function LinkButton({
                   timestampFormat,
                 ),
               }}`}
-        </span>
+        </SharedTooltipTrigger>
       </button>
     </li>
   );
 }
+
+const healthDetail = (health: PeerLinkHealth) => ("detail" in health ? health.detail : null);
 
 const MEMBER_ROW_HEIGHT = 28;
 const MEMBER_LIST_ROWS = 9;
@@ -580,15 +589,21 @@ function MemberButton({
       {worst === null ? (
         <span />
       ) : (
-        <span
-          className={cn(
-            "flex shrink-0 items-center gap-1.5",
-            attention ? healthTone(worst.health) : "text-muted-foreground",
-          )}
+        <SharedTooltipTrigger
+          label={healthDetail(worst.health)}
+          disabled={healthDetail(worst.health) === null}
+          render={
+            <span
+              className={cn(
+                "flex shrink-0 items-center gap-1.5",
+                attention ? healthTone(worst.health) : "text-muted-foreground",
+              )}
+            />
+          }
         >
           <HealthGlyph health={worst.health} />
           {healthLabel(worst.health, gt)}
-        </span>
+        </SharedTooltipTrigger>
       )}
     </button>
   );
