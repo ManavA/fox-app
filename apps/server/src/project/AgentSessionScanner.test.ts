@@ -1117,6 +1117,44 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect("reads an agent home that macOS guards once an import asks for it", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const nowMs = Date.parse("2026-01-02T00:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const fileSystem = yield* FileSystem.FileSystem;
+        const home = yield* fileSystem.realPath(yield* makeTempDir("t3code-quiet-home-"));
+        const claudeHomePath = path.join(home, ".claude-home");
+        const codexHomePath = path.join(home, ".codex-home");
+        const workspaceRoot = path.join(home, "code");
+        const guarded = path.join(home, "Documents", "claude");
+        for (const folder of [guarded, workspaceRoot])
+          yield* fileSystem.makeDirectory(folder, { recursive: true });
+        yield* fileSystem.symlink(guarded, claudeHomePath);
+        yield* writeTranscript({
+          filePath: path.join(guarded, "projects", "-code", "a.jsonl"),
+          contents: claudeTranscript(workspaceRoot, "a"),
+          mtimeMs: nowMs - 1000,
+        });
+        const period = { days: null };
+        const [scan, threads] = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          const scan = yield* scanner.scanPeriod(period);
+          const threads = scanner.recentThreads(workspaceRoot, [], {
+            period,
+            onTotal: () => Effect.void,
+          });
+          return [scan, Array.from(yield* Stream.runCollect(threads))] as const;
+        }).pipe(
+          Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })),
+          Effect.provideService(HostProcess.HomeDirectory, home),
+          Effect.provideService(HostProcess.Platform, "darwin"),
+        );
+        expect(scan).toMatchObject({ candidates: [], unreadHomes: [claudeHomePath] });
+        expect(threads).toHaveLength(1);
+      }),
+    );
+
     it.effect("drops candidates whose directory no longer exists", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

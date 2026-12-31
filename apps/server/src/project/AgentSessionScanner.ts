@@ -646,7 +646,7 @@ const emptyClaudeFields: ClaudeFields = {
 // Claude Code's model name for its own local errors, such as "Invalid API key".
 const CLAUDE_SYNTHETIC_MODEL = "<synthetic>";
 
-function claudeContextTokens(record: DecodedTranscriptRecord): number | null | undefined {
+function claudeContextTokens(record: DecodedTranscriptRecord): number | null {
   if (record.compactMetadata !== undefined) return record.compactMetadata.postTokens ?? null;
   const usage = record.message?.usage;
   // After an advisor call, the response totals can count the same context twice.
@@ -2224,7 +2224,7 @@ export const make = Effect.gen(function* () {
               selectedBytes = 0;
               return extractCwd(value, source);
             };
-            const scanChunk = (chunk: Uint8Array): string | false | null | undefined => {
+            const scanChunk = (chunk: Uint8Array): string | false | null => {
               let start = 0;
               while (start < chunk.byteLength) {
                 const newline = chunk.indexOf(10, start);
@@ -3164,6 +3164,7 @@ export const make = Effect.gen(function* () {
   let cachedCandidates:
     | (Effect.Success<ReturnType<typeof collectCandidates>> & {
         readonly period: AgentSessionPeriod | undefined;
+        readonly unreadHomes: ReadonlyArray<string>;
       })
     | null = null;
   // A period can hold years of history, so only one such read runs at a time.
@@ -3172,11 +3173,15 @@ export const make = Effect.gen(function* () {
     const collect = collectCandidates(period);
     const found = yield* period === undefined ? collect : periodReadLock.withPermit(collect);
     const homes = Array.from((yield* resolveHomes()).values()).flat();
-    const withheld = yield* Effect.forEach(homes, ({ homePath }) => isWithheld(homePath));
-    // An import must read a home that a quiet scan left out.
+    const unreadHomes = yield* Effect.filter(
+      new Set(homes.map(({ homePath }) => homePath)),
+      isWithheld,
+    );
     const collected = {
       ...found,
-      metadataTruncated: found.metadataTruncated || withheld.includes(true),
+      unreadHomes: unreadHomes.filter(
+        (home) => !unreadHomes.some((other) => home.startsWith(`${other}${path.sep}`)),
+      ),
       period,
     };
     cachedCandidates = collected;
@@ -3195,7 +3200,7 @@ export const make = Effect.gen(function* () {
 
   const scanWithin = Effect.fn("AgentSessionScanner.scan")(function* (period?: AgentSessionPeriod) {
     const { projects: importedProjects, roots: explicitRoots } = yield* listProjects();
-    const { candidates: raw, truncated } = yield* collectAndCache(period);
+    const { candidates: raw, truncated, unreadHomes } = yield* collectAndCache(period);
 
     const merged = new Map<
       string,
@@ -3298,6 +3303,7 @@ export const make = Effect.gen(function* () {
       scannedAt: DateTime.formatIso(yield* DateTime.now),
       ...(freeBytes === undefined ? {} : { freeBytes }),
       ...(truncated ? { truncated: true } : {}),
+      ...(unreadHomes.length === 0 ? {} : { unreadHomes }),
     };
   });
 
@@ -3347,6 +3353,8 @@ export const make = Effect.gen(function* () {
     let candidates: RawCandidate[];
     if (
       cached === null ||
+      // An import must read a home that a quiet scan left out.
+      cached.unreadHomes.length > 0 ||
       (period === undefined && cached.metadataTruncated) ||
       cached.period?.days !== period?.days ||
       (cached.period?.includeArchived === true) !== (period?.includeArchived === true)
