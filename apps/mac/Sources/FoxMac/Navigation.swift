@@ -472,6 +472,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   private var previousOlderShelf: OlderSettledShelf?
   private var visibleSettledLimit = 6
   var workspaceTerminalTabs: (() -> [(id: String, title: String)])?
+  var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
   var scrolled: (() -> Void)?
@@ -1042,6 +1043,12 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     if let terminal = e.terminalTab {
       let button = SidebarAction(e.name, "terminal", s) { [weak self] in self?.chooseTerminalTab?(terminal) }
+      if terminal == activeTerminalTab?() {
+        let selected = s.sidebarSelected
+        button.paint(selected, Measures.controlRadius)
+        button.interaction = { [weak button] _, _ in button?.paint(selected, Measures.controlRadius) }
+        button.setAccessibilityValue("Selected")
+      }
       cell.put(button, 0, 0, w, h)
       return cell
     }

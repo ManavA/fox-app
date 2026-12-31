@@ -7,11 +7,15 @@ struct ComputerFacts {
   var name: String?
   var destination: Destination?
   var connected = false
-  var permissions = Set<String>()
+  var permissions = Set<String>() { didSet { if !permissions.isEmpty { offeredPermissions = permissions } } }
+  var offeredPermissions = Set<String>()
   var serverInfo: ServerInfo?
   var providers = [Provider]()
   var launchSettings: WorkspaceLaunchSettings?
-  var workspaceCapabilities: WorkspaceCapabilities?
+  var workspaceCapabilities: WorkspaceCapabilities? {
+    didSet { if let workspaceCapabilities { offeredCapabilities = workspaceCapabilities } }
+  }
+  var offeredCapabilities: WorkspaceCapabilities?
   var projectDefaults: [String: JSONValue] = [:]
   var terminalAppearance = AppearanceTerminalSettings.defaults
   var scratchRoot: String?
@@ -71,6 +75,7 @@ struct ComputerRecord: Codable, Equatable {
   var facts = ComputerFacts()
   var state: ConnectionState = .connecting
   var paused = false
+  var asks = false
   var shell: ShellState?
   var receivedShell = false
   var terminals = [TerminalInfo]()
@@ -93,6 +98,7 @@ struct ComputerRecord: Codable, Equatable {
   var current: Bool { receivedShell && facts.connected && shell?.stale == false }
 
   var label: String {
+    if asks { return "Not encrypted, not connected" }
     if paused { return "Disconnected" }
     return switch state {
     case .ready: "Connected"
@@ -137,8 +143,8 @@ extension Workspace {
 
   var homeFacts: ComputerFacts {
     .init(name: owner?.root.homeName ?? serverInfo?.name, destination: owner?.root.destination,
-      connected: connected, permissions: permissions, serverInfo: serverInfo, providers: providers,
-      launchSettings: launchSettings, workspaceCapabilities: workspaceCapabilities,
+      connected: connected, permissions: permissions, offeredPermissions: offeredPermissions, serverInfo: serverInfo, providers: providers,
+      launchSettings: launchSettings, workspaceCapabilities: workspaceCapabilities, offeredCapabilities: offeredCapabilities,
       projectDefaults: projectDefaults, terminalAppearance: terminalAppearance, scratchRoot: scratchRoot,
       canStoreComposerSecret: canStoreComposerSecret)
   }

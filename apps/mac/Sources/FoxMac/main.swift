@@ -6,6 +6,11 @@ let began = DispatchTime.now().uptimeNanoseconds
 if CommandLine.arguments.dropFirst().first == "--fox-update-worker" {
   exit(UpdateSwap.installWorker(Array(CommandLine.arguments.dropFirst())))
 }
+if CommandLine.arguments.count == 5, CommandLine.arguments[1] == "--hidden-instance-check" {
+  NSApplication.shared.setActivationPolicy(.prohibited)
+  Task { @MainActor in await checkInstance(Array(CommandLine.arguments.dropFirst(2))) }
+  NSApplication.shared.run()
+}
 let replayPhase = CommandLine.arguments.dropFirst().first.flatMap(EngineReplayPhase.init)
 if CommandLine.arguments.contains("--check-engine") || replayPhase != nil {
   let clock = ContinuousClock()
@@ -60,17 +65,22 @@ if let index = CommandLine.arguments.firstIndex(of: "--engine-picture"),
 }
 #endif
 let app = NSApplication.shared
-#if FOX_STORE
 if CommandLine.arguments.contains("--hidden-self-test") {
   app.setActivationPolicy(.prohibited)
   Task { @MainActor in
-    do { try await checkStore(); exit(0) }
+    do {
+      #if FOX_STORE
+        try await checkStore()
+      #else
+        try await checkDirect()
+      #endif
+      exit(0)
+    }
     catch { print(error); exit(1) }
   }
   app.run()
   exit(1)
 }
-#endif
 if CommandLine.arguments.contains("--measure-welcome") {
   let initialized = DispatchTime.now().uptimeNanoseconds
   app.setActivationPolicy(.prohibited)

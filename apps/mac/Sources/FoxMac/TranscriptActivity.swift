@@ -90,7 +90,7 @@ extension ChatMessage {
       } ?? 0)
     let actions = [
       pending > 0 ? "Waiting on \(pending) command\(pending == 1 ? "" : "s")" : nil,
-      commands > 0 ? "Ran \(commands) command\(commands == 1 ? "" : "s")" : nil,
+      commands > 0 ? "ran \(commands) command\(commands == 1 ? "" : "s")" : nil,
       declined > 0 ? "declined \(declined) command\(declined == 1 ? "" : "s")" : nil,
       files > 0 ? "changed \(files) file\(files == 1 ? "" : "s")" : nil,
       tools > 0 ? "used \(tools) tool\(tools == 1 ? "" : "s")" : nil,
@@ -169,7 +169,8 @@ extension MessageRow {
     }
     let lines = output.components(separatedBy: "\n")
     let clipped = !state.raw && !state.allLines && lines.count > 22
-    let shown = clipped ? (lines.prefix(10) + lines.suffix(10)).joined(separator: "\n") : output
+    let shown = clipped
+      ? (lines.prefix(10) + ["\u{2026} \(lines.count - 20) more lines"] + lines.suffix(10)).joined(separator: "\n") : output
     let scroll = OverlayScroll.forText()
     let text = scroll.documentView as! NSTextView
     text.isEditable = false
@@ -184,12 +185,19 @@ extension MessageRow {
         state.raw
           ? NSAttributedString(string: shown.monospacedTextPresentation, attributes: attributes)
           : s.highlight(shown, language: "text"), in: text, style: s))
+    if clipped, let storage = text.textStorage,
+      let gap = storage.string.components(separatedBy: "\n").dropFirst(10).first
+    {
+      let start = storage.string.components(separatedBy: "\n").prefix(10).reduce(0) { $0 + $1.utf16.count + 1 }
+      storage.addAttributes([.foregroundColor: s.muted, .font: s.font(-2, mono: false)],
+        range: NSRange(location: start, length: gap.utf16.count))
+    }
     let face = s.font(-2, mono: true)
     let lineHeight = ceil(face.ascender - face.descender + face.leading)
     if let container = text.textContainer { text.layoutManager?.ensureLayout(for: container) }
     let renderedHeight = text.textContainer.map { text.layoutManager?.usedRect(for: $0).height ?? 0 } ?? 0
     let defaultHeight = min(380, max(40,
-      max(renderedHeight, CGFloat(clipped ? 20 : lines.count) * lineHeight)
+      max(renderedHeight, CGFloat(clipped ? 21 : lines.count) * lineHeight)
         + 2 * text.textContainerInset.height))
     let height = state.height ?? defaultHeight
     card.put(scroll, 6, y, width - 12, height)

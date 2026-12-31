@@ -676,7 +676,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   func buttons(_ view: NSView) -> [TerminalDockButton] {
     view.subviews.flatMap { ($0 as? TerminalDockButton).map { [$0] } ?? buttons($0) }
   }
-  let tab = try #require(buttons(dock).first { $0.accessibilityLabel() == "term-1" })
+  let tab = try #require(buttons(dock).first { $0.accessibilityLabel() == "Terminal 1" })
   let click = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
     timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
   let menu = try #require(tab.menu(for: click))

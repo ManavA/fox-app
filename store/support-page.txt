@@ -1,12 +1,12 @@
-Fox-App support for Mac (FoxApp)
-{{PUBLISHER}} · December 29, 2026
+Fox-App support for Mac
+Manav Agarwal · December 29, 2026
 Contact: enterprise@foxapp.us
 
 To explore without connecting, choose Try a sample project. Return with File → Connect to Server….
 
-To pair, open Settings → Access in Fox on the computer hosting your server. Choose your server and create a fresh pairing link. Paste it into FoxApp. Check the destination before confirming. Keep pairing links private.
+To pair, open Settings → Sharing & access in Fox on the computer hosting your server. Choose your server and create a fresh pairing link. Paste it into Fox-App. Check the destination before confirming. Keep pairing links private.
 
-If you cannot connect, check that your server is running. A localhost address works only on the same Mac. For a different computer, use an HTTPS address reachable from your Mac with a certificate it trusts. FoxApp also accepts HTTP on this Mac, for .local names and for addresses in 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 and fd00::/8. Anyone able to intercept unencrypted traffic could read or change it. Confirm only on a network you trust. For a local network connection, check System Settings → Privacy & Security → Local Network.
+If you cannot connect, check that your server is running. A localhost address works only on the same Mac. For a different computer, use an HTTPS address reachable from your Mac with a certificate it trusts. Fox-App also accepts HTTP on this Mac, for .local names and for addresses in 192.168.0.0/16, 10.0.0.0/8, 172.16.0.0/12, 100.64.0.0/10 and fd00::/8. Anyone able to intercept unencrypted traffic could read or change it. Confirm only on a network you trust. For a local network connection, check System Settings → Privacy & Security → Local Network.
 
 Use the paperclip, drag files into the editor or paste a picture. Keep each picture within 10 MiB, each file within 50 MiB and the total within 80 MiB. Click an attachment to preview it.
 

@@ -311,12 +311,20 @@ extension Conversation {
       $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == ComputerID.computer(id)
     }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
+    selectDraftProject(existing, id: existing?.id ?? ComputerID.join(ComputerID.computer(id), UUID().uuidString), folder: existing == nil ? path : nil)
+    workspace.recentDraftFolders.removeAll { $0 == path }
+    workspace.recentDraftFolders.insert(path, at: 0)
+    workspace.recentDraftFolders = Array(workspace.recentDraftFolders.prefix(8))
+  }
+
+  func selectDraftProject(_ existing: Project?, id: String, folder: String? = nil) {
+    guard let workspace else { return }
     draftFeedback = nil
     retryDraft = nil
     draft.registeredFolder = false
-    draft.newChat?.projectID = existing?.id ?? ComputerID.join(ComputerID.computer(id), UUID().uuidString)
+    draft.newChat?.projectID = id
     draft.newChat?.scratch = nil
-    draft.newChat?.folder = existing == nil ? path : nil
+    draft.newChat?.folder = folder
     draft.newChat?.repositories = nil
     draft.newChat?.pick(nil)
     let defaults = workspace.newProjectChatDefaults(existing)
@@ -324,9 +332,6 @@ extension Conversation {
     draft.worktreeManuallyChosen = false
     workspace.loadWorkspaceDefault(for: draft, project: existing)
     if let model = defaults.model { draft.selection = model }
-    workspace.recentDraftFolders.removeAll { $0 == path }
-    workspace.recentDraftFolders.insert(path, at: 0)
-    workspace.recentDraftFolders = Array(workspace.recentDraftFolders.prefix(8))
     workspace.needsLayout = true
     refresh()
   }

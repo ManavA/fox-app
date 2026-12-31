@@ -383,7 +383,7 @@ extension FoxClientError: LocalizedError {
     case .incompatibleServer(let v): "This server uses unsupported protocol version \(v)."
     case .environmentChanged: "A different server answered at this address."
     case .disconnected: "The connection was lost. Check the result before trying again."
-    case .rejected: "The server declined the request. Check your permissions and the chat status."
+    case .rejected: "The server refused this action. Open the chat again and retry. If it is refused again, check the access of this device in Settings > Sharing & access."
     case .invalidFrame: "The server sent a response Fox could not read."
     case .unsupportedEncoding: "Terminal input must be UTF-8."
     }

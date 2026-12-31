@@ -48,17 +48,7 @@ extension NSMenu {
         for (title, value) in Settings.permissionModes + [("Full access", "full-access")] {
           permissions.chatAction(title, enabled: online) { [weak self] in
             guard let self else { return }
-            let run = {
-              self.changeChat { try await server.configureChat(self.id, permissions: value) }
-            }
-            if value == "approval-required" {
-              run()
-            } else {
-              confirmChat(
-                "Change permissions to \(title.lowercased())?",
-                "This sets permissions for agent work in this chat.", action: "Change Permissions",
-                run)
-            }
+            changeChat { try await server.configureChat(self.id, permissions: value) }
           }
         }
         menu.addItem(withTitle: "Permissions", action: nil, keyEquivalent: "").submenu = permissions
@@ -129,7 +119,10 @@ extension NSMenu {
       chatActionPending = true
       Task {
         defer { chatActionPending = false }
-        do { try await action() } catch { report?(error.localizedDescription) }
+        do {
+          try await action()
+          report?("")
+        } catch { report?(error.localizedDescription) }
       }
     }
 

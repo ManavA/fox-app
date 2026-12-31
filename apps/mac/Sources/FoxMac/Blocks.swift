@@ -104,7 +104,7 @@ extension MessageRow {
         prose.openFile = openFileLink
         prose.openLink = openLink
         prose.fileActions = fileLinkActions
-        let height = prose.bind(decorate(s.rich(segment, tableRule: 1), in: prose, style: s), width: measure)
+        let height = prose.bind(decorate(s.rich(segment, tableRule: 1, width: table ? measure : nil), in: prose, style: s), width: measure)
         stack.put(prose, 0, y, measure, height)
         y += height
         if table {

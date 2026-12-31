@@ -12,7 +12,7 @@ extension Settings {
   func sourceMark(_ kind: String, ready: Bool) -> NSImage {
     let style = workspace.s
     let file = kind == "bitbucket-data-center" ? "bitbucket" : kind
-    let url = Bundle.module.url(forResource: file, withExtension: "svg", subdirectory: "ProjectArtwork/SourceControl")
+    let url = AppResources.url(file, "svg", in: "ProjectArtwork/SourceControl")
     let art = url.flatMap(NSImage.init(contentsOf:))
     let template = ["github", "cursor-origin", "tanstack-source", "linear", "jira"].contains(kind)
     return NSImage(size: NSSize(width: 22, height: 22), flipped: false) { _ in

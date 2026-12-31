@@ -251,7 +251,22 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   lazy var contextLabel = s.label("", -3, s.muted)
   let editor = Editor()
-  var followUpBehavior = FollowUpBehavior.steer
+  var followUpBehavior = FollowUpBehavior.steer { didSet { if oldValue != followUpBehavior { refresh() } } }
+  private(set) var reversesFollowUp = false
+  var sendQueues: Bool {
+    guard working else { return false }
+    if case .queue = followUpBehavior.delivery(runID: activeRunID, reversed: reversesFollowUp) { return true }
+    return false
+  }
+
+  override func flagsChanged(with event: NSEvent) {
+    let reversed = event.modifierFlags.contains(.command)
+    if reversed != reversesFollowUp {
+      reversesFollowUp = reversed
+      if working { refresh() }
+    }
+    super.flagsChanged(with: event)
+  }
   var resizeImageAttachments = true
   var showSkillsInSlashMenu = true
   var screenReaderAnnouncements = ScreenReaderAnnouncements.status
@@ -390,11 +405,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     didSet {
       guard oldValue != working else { return }
       stop.isHidden = !working
-      send.toolTip = working ? "Queue after current run" : "Send"
-      send.image = NSImage(
-        systemSymbolName: working ? "text.append" : "arrow.up",
-        accessibilityDescription: send.toolTip)
-      send.setAccessibilityLabel(send.toolTip)
       if working, !oldValue {
         workingSince = .now
         stopNotice = false
@@ -509,7 +519,11 @@ final class Conversation: Surface, NSTextViewDelegate {
       self?.paintSend(hovering: hovering, pressing: pressing)
     }
     send.setChromeFocus(s.accent)
-    send.run = { [weak self] in self?.submit() }
+    send.run = { [weak self] in
+      guard let self else { return }
+      let reversed = working && NSApp.currentEvent?.modifierFlags.contains(.command) == true
+      submit(delivery: reversed ? followUpBehavior.delivery(runID: activeRunID, reversed: true) : nil)
+    }
     stop.run = { [weak self] in self?.stopRun() }
     stop.contentTintColor = s.red
     stop.isHidden = true
@@ -749,13 +763,15 @@ final class Conversation: Surface, NSTextViewDelegate {
         || !draft.files.isEmpty || draft.loadingFiles > 0)
     let approval = composerRequest.canDecline
     if approval {
-      hint.stringValue = "Send feedback to decline this request"
+      hint.stringValue = composerRequest.message?.supportsFeedback == true
+        ? "Send feedback to decline this request" : "Send a message to decline and redirect the agent"
       send.isEnabled = composerRequest.enabled
         && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     let stopOnly = working && !draft.pendingLaunch
       && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.files.isEmpty
     send.isHidden = canResume || composerRequest.questionActive || stopOnly
+    stop.isHidden = !working || composerRequest.questionActive
     resumeButton.isHidden = !canResume || composerRequest.questionActive
     if composerRequest.questionActive { hint.isHidden = true }
     scroll.isHidden = composerRequest.questionActive
@@ -771,15 +787,20 @@ final class Conversation: Surface, NSTextViewDelegate {
     contextLabel.stringValue = contextUsage?.percent.map { "\($0)% context" } ?? ""
     contextLabel.isHidden = !s.terminal || contextLabel.stringValue.isEmpty || draft.freshContext
     let status = composerStatus ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
-    sendingStatus.stringValue = status ?? ""
-    sendingStatus.isHidden = status == nil
+    sendingStatus.stringValue = online ? status ?? "" : ""
+    sendingStatus.isHidden = sendingStatus.stringValue.isEmpty
     let draftSendStatus = draftSendBusy
       ? (draft.sendHeld || draft.heldAttachmentSend != nil ? "Sending when ready" : "Submitting message") : nil
     let action = draft.pendingLaunch ? "Retry first message"
-      : draft.queueEdit != nil ? "Update queued message" : working ? "Queue message"
+      : draft.queueEdit != nil ? "Update queued message" : sendQueues ? "Queue message" : working ? "Steer message"
       : draft.newChat != nil ? "Send message" : "Submit message"
-    send.setAccessibilityLabel(draftSendStatus ?? status ?? action)
-    send.toolTip = !draft.pendingLaunch ? send.accessibilityLabel() : draftRetry.toolTip
+    let label = draftSendStatus ?? status ?? (approval ? "Decline and send" : action)
+    send.setAccessibilityLabel(label)
+    let explains = working && label == action && draft.queueEdit == nil && !draft.pendingLaunch
+    send.toolTip = draft.pendingLaunch ? draftRetry.toolTip : !explains ? label
+      : followUpBehavior == .steer ? "Click to steer, \u{2318}-click to queue" : "Click to queue, \u{2318}-click to steer"
+    if draft.newChat == nil { send.image = s.symbol(sendQueues && !approval ? "text.append" : "arrow.up", size: 15)?
+      .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold)) }
     #if !FOX_STORE
       chatActions.isHidden = true
     #endif
@@ -842,6 +863,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     return Task {
       do {
         try await server.send(.stop(id))
+        report?("")
         stopNotice = true
       } catch { report?(error.localizedDescription) }
       stoppingRun = false
@@ -858,7 +880,10 @@ final class Conversation: Surface, NSTextViewDelegate {
       let run = transcript.items.first(where: { $0.state == .queued && $0.role == .user })?.runID
     else { return }
     Task {
-      do { try await server.send(.steerQueued(id, runID: run, targetRunID: target)) } catch {
+      do {
+        try await server.send(.steerQueued(id, runID: run, targetRunID: target))
+        report?("")
+      } catch {
         report?(error.localizedDescription)
       }
     }
@@ -873,7 +898,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if composerRequest.questionActive { composerRequest.advance(); return }
     guard send.isEnabled, !editor.hasMarkedText() else { return }
     if composerRequest.canDecline {
-      composerRequest.approveRequest(.decline)
+      declineWithDraft()
       return
     }
     if let edit = draft.queueEdit { submitQueueEdit(edit); return }
@@ -909,6 +934,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if case .queue = mode { enqueue = true } else { enqueue = false }
     draft.sending = true
     refresh()
+    if !enqueue { transcript.scrollToEnd() }
     Task {
       defer {
         draft.sending = false
@@ -948,6 +974,7 @@ final class Conversation: Surface, NSTextViewDelegate {
           draft.visible?.editor.string = ""
           draft.visible?.editor.edits.removeAllActions()
         }
+        report?("")
         afterSend?()
       } catch {
         if let choices {
@@ -1238,7 +1265,6 @@ final class Conversation: Surface, NSTextViewDelegate {
     #endif
     let trailing = overflowRight - Measures.composerOverflowWidth - 6
     composer.put(composerOverflow, trailing + 6, y, Measures.composerOverflowWidth, actionHeight)
-    composer.put(sendingStatus, 41, y + 5, max(0, trailing - 180), 19)
     let contextWidth = max(0, min(120, trailing - 155))
     composer.put(contextLabel, 43, y + 5, contextWidth, 19)
     if !sendingStatus.isHidden || contextWidth < 65 { contextLabel.isHidden = true }
@@ -1266,6 +1292,11 @@ final class Conversation: Surface, NSTextViewDelegate {
     let choiceWidth = max(0, min(modelSpace, choice.intrinsicContentSize.width + Measures.composerModelPadding))
     composer.put(chooseAgent, modelRight - choiceWidth, y, choiceWidth, actionHeight)
     composer.put(modelControl, modelRight - choiceWidth - (draft.newChat == nil ? 0 : 4), y, choiceWidth, actionHeight)
+    let statusWidth = max(0, choice.frame.minX - 47)
+    sendingStatus.lineBreakMode = .byTruncatingTail
+    sendingStatus.toolTip = sendingStatus.stringValue
+    sendingStatus.isHidden = sendingStatus.stringValue.isEmpty || statusWidth < 60
+    composer.put(sendingStatus, 41, y + 5, statusWidth, 19)
     if modelPopover?.isShown == true { modelPopover?.needsLayout = true }
     composer.put(stop, w - (activeSend ? 72 + extra : working && !send.isHidden ? 74 : 39), y, 28, actionHeight)
     composer.put(send, w - Measures.sendSize - Measures.composerActionInset - (activeSend ? extra : 0),

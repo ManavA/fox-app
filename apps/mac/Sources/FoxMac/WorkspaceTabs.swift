@@ -346,7 +346,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
     let badge: CGFloat = count.isHidden ? 0 : 23
     let decorated = symbol + badge > 0 || !muteMark.isHidden
-    return max(decorated ? 96 : Measures.tabMinimumWidth, min(Measures.tabMaximumWidth,
+    return max(decorated ? 96 : Measures.tabMinimumWidth, min(title.font?.isFixedPitch == true ? Measures.tabMaximumMonoWidth : Measures.tabMaximumWidth,
       ceil(labelWidth) + 20 + Measures.tabCloseSlot + Measures.tabCloseGap
         + symbol + badge + (muteMark.isHidden ? 0 : 20)))
   }
@@ -1049,6 +1049,10 @@ extension Workspace {
 
   func allowsWorkspaceOperation(_ scope: String) -> Bool {
     here.connected && (!live || here.permissions.contains(scope))
+  }
+
+  func offersWorkspaceOperation(_ scope: String) -> Bool {
+    !live || (here.connected ? here.permissions : here.offeredPermissions).contains(scope)
   }
 
   func isTabMuted(_ pane: Pane) -> Bool {

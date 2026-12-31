@@ -3,7 +3,7 @@ import CryptoKit
 import FoxKit
 
 #if FOX_STORE
-  let clientName = "FoxApp"
+  let clientName = "Fox-App"
 #else
   let clientName = "Fox"
 #endif
@@ -126,7 +126,8 @@ import FoxKit
   let destination: Destination?
 
   var pairedEnvironments: [Destination] = []
-  var pairedSessionStore: NativeKeychain?
+  var pairedSessionStore: (any WorkspaceKeyStore)?
+  var askPlain: @MainActor (URL, NSWindow, @escaping () -> Void) -> Void = PlainAddress.ask
   var pairedServers: [String: RemoteServer] = [:]
   var pairedPermissions: [String: Set<String>] = [:]
   var disconnect: (() -> Void)?
@@ -572,7 +573,7 @@ import FoxKit
       w.status.stringValue = homeName
       w.connectionLabel = "Connected"
       w.needsLayout = true
-      w.report("")
+      w.reportConnection("")
       refreshProviders()
     } else {
       w.connected = false
@@ -587,11 +588,11 @@ import FoxKit
       w.connectionLabel = state == .connecting ? "Connecting…" : "Offline"
       w.needsLayout = true
       switch state {
-      case .connecting: if w.warning.isEmpty, computers.isEmpty { w.report("Connecting…") }
-      case .waiting where !computers.isEmpty: w.report("")
-      case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")
-      case .needsPairing: w.report("Pair again from File → Connect to Server…")
-      case .failed(let message): w.report(message)
+      case .connecting: if w.connectionNotice.isEmpty, computers.isEmpty { w.reportConnection("Connecting…") }
+      case .waiting where !computers.isEmpty: w.reportConnection("")
+      case .waiting: w.reportConnection("Connection lost. Retrying… Your drafts are saved.")
+      case .needsPairing: w.reportConnection("Pair again from File → Connect to Server…")
+      case .failed(let message): w.reportConnection(message)
       case .ready: break
       }
     }
@@ -721,10 +722,12 @@ import FoxKit
     #if !FOX_STORE
       root.snapshots.configure(root)
     #endif
-    let bar = NSMenu()
+    let bar = AppMenu()
+    bar.allowsBareKeys = { [weak self] in self?.allowsBareMenuKeys ?? true }
     func menu(_ title: String) -> NSMenu {
       let displayedTitle = NativeStrings.text(title)
       let m = NSMenu(title: displayedTitle)
+      m.delegate = self
       bar.addItem(withTitle: displayedTitle, action: nil, keyEquivalent: "").submenu = m
       for (index, c) in workspace.commands.enumerated() where c.group == title {
         let item = m.addItem(
@@ -922,7 +925,7 @@ import FoxKit
     add("Pane", "Claude Code Terminal") { _, w in w.addTerminal(agent: .claude) }
     if workspace.usesWorkspaceTabs { add("File", "New Tab", "t") { _, w in w.newChat() } }
     add("File", workspace.usesWorkspaceTabs ? "Close Tab" : "Close", "w") { a, w in
-      if NSApp.currentEvent?.isARepeat == true { return }
+      if NSApp.currentEvent?.isKeyRepeat == true { return }
       if let key = NSApp.keyWindow, key !== a.main {
         key.performClose(nil)
       } else if w.palette != nil {

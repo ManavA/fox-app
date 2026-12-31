@@ -4,8 +4,8 @@
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
-  <key>CFBundleName</key><string>FoxApp</string>
-  <key>CFBundleDisplayName</key><string>FoxApp</string>
+  <key>CFBundleName</key><string>Fox-App</string>
+  <key>CFBundleDisplayName</key><string>Fox-App</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
@@ -22,7 +22,7 @@
   <key>FoxConnectOAuthClientID</key><string>$(FOX_CONNECT_OAUTH_CLIENT_ID)</string>
   <key>FoxConnectRelayURL</key><string>$(FOX_CONNECT_RELAY_URL)</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
-  <key>NSHumanReadableCopyright</key><string>© 2026 FoxApp</string>
+  <key>NSHumanReadableCopyright</key><string>© 2026 Fox-App</string>
   <key>ITSAppUsesNonExemptEncryption</key><false/>
   <key>NSLocalNetworkUsageDescription</key><string>Connect to the Fox server you choose on your local network to view chats, projects and terminals.</string>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

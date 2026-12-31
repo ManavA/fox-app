@@ -100,11 +100,9 @@ final class Welcome: Surface {
 
 #if !FOX_STORE
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
-  let main = NSWindow(
-    contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
-    styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+  let main: NSWindow
   let welcome = Welcome(Style(Preferences()))
-  let store = NativeKeychain()
+  let store: any WorkspaceKeyStore
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
   var pendingPromptLink: URL?
@@ -112,6 +110,9 @@ final class Welcome: Surface {
   lazy var engine = Engine()
   var localHost: Engine.Host?
   var retryCount = 0
+  var recovery = EngineRecovery()
+  var instance: AppInstance?
+  private var replacing = false
   private lazy var updater = Updater()
   private var updatePipe: Pipe?
   private var updateWorker: Process?
@@ -119,7 +120,6 @@ final class Welcome: Surface {
   private var permissionRestart = false
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
-  private var restoreTask: Task<Void, Never>?
   private var waitingApp: Application?
   private var resumePhonePairing = false
   private var paired: [Destination] {
@@ -134,16 +134,37 @@ final class Welcome: Surface {
       try? JSONDecoder().decode(Destination.self, from: $0)
     }
   }
-  func applicationDidFinishLaunching(_ notification: Notification) {
+  init(store: any WorkspaceKeyStore = NativeKeychain(), window: NSWindow? = nil) {
+    self.store = store
+    main = window ?? NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+    super.init()
+  }
+
+  func watchEngine() {
+    engine.onExit = { [weak self] in
+      guard self?.startingUpdate == false else { return }
+      self?.restartEngine()
+    }
+  }
+
+  func applicationDidFinishLaunching(_ notification: Notification) { takePlace() }
+
+  func openMain(lastScreen: Bool = true) {
     main.title = clientName
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 430)
     main.center()
-    if !showLastScreen() { main.contentView = welcome }
+    if waitingApp == nil, !lastScreen || !showLastScreen() { main.contentView = welcome }
     main.makeKeyAndOrderFront(nil)
     main.displayIfNeeded()
     CATransaction.flush()
     StartClock.drewFirstFrame()
+  }
+
+  func openFirstWindow() {
+    openMain()
     welcome.local.run = { [weak self] in
       guard let self else { return }
       engine.resetRetryLimit()
@@ -186,10 +207,7 @@ final class Welcome: Surface {
   }
   private func startAfterFirstWindow() {
     installWelcomeMenu()
-    engine.onExit = { [weak self] in
-      guard self?.startingUpdate == false else { return }
-      self?.restartEngine()
-    }
+    watchEngine()
     if Bundle.main.bundleIdentifier == "com.foxapp.desktop",
       !UserDefaults.standard.bool(forKey: "nativeDesktopSettingsImported") {
       let environment = ProcessInfo.processInfo.environment
@@ -220,9 +238,7 @@ final class Welcome: Surface {
     }
     connect(local: previous.local, previous: previous)
   }
-  func showWelcome() {
-    leaveLastScreen()
-    task?.cancel()
+  private func closeApplication() {
     app?.saveOpenWorkspaces()
     for child in app?.children ?? [] { child.main.close() }
     app?.closeQuickEntry()
@@ -231,6 +247,13 @@ final class Welcome: Surface {
     app?.preferences?.close()
     app?.localSetup?.close()
     app = nil
+  }
+
+  func showWelcome() {
+    leaveLastScreen()
+    task?.cancel()
+    replacing = false
+    closeApplication()
     localHost = nil
     welcome.showLog = false
     welcome.starting = false
@@ -280,8 +303,10 @@ final class Welcome: Surface {
     welcome.layoutSubtreeIfNeeded()
     main.makeFirstResponder(welcome.field)
   }
-  func connect(local: Bool, previous: Destination? = nil, link: URL? = nil, delay: Int = 0) {
+  func connect(local: Bool, previous: Destination? = nil, link: URL? = nil, delay: Int = 0,
+    replacing: Bool = false) {
     task?.cancel()
+    self.replacing = replacing
     welcome.showLog = false
     welcome.starting = local
     welcome.note.stringValue = local ? Welcome.introduction : "Connecting…"
@@ -311,8 +336,7 @@ final class Welcome: Surface {
         }
         for await state in server.connection() {
           try Task.checkCancellation()
-          if app == nil, let destination = opening(state, base: base, previous: previous, local: local) {
-            restoreTask?.cancel()
+          if app == nil || self.replacing, let destination = opening(state, base: base, previous: previous, local: local) {
             let key = try await store.workspaceKey(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
@@ -333,13 +357,19 @@ final class Welcome: Surface {
             if storage != nil || clientSettings != nil, defaults.data(forKey: "appearance") == nil {
               defaults.set(try? JSONEncoder().encode(handoff.preferences(Preferences())), forKey: "appearance")
             }
-            let place = waitingApp?.workspace.composerPlace
-            let screen = waitingApp?.workspace.lastScreen
+            let before = waitingApp ?? (self.replacing ? app : nil)
+            let place = before?.workspace.composerPlace
+            let screen = before?.workspace.lastScreen
+            let placed = before?.placed == true
             waitingApp?.save()
             waitingApp?.saveTask?.cancel()
+            if self.replacing {
+              self.replacing = false
+              closeApplication()
+            }
             let controller = Application(
               server: server, window: main, destination: destination, workspaceKey: key, lastScreen: screen)
-            controller.placed = waitingApp?.placed == true
+            controller.placed = placed
             waitingApp = nil
             if !local { paired = [destination] + paired.filter { $0.environmentID != destination.environmentID } }
             controller.connectJoinNotices = connectJoinNotices
@@ -417,6 +447,14 @@ final class Welcome: Surface {
             }
             continue
           }
+          if self.replacing {
+            switch state {
+            case .needsPairing, .failed:
+              restartEngine()
+              return
+            case .waiting, .connecting, .ready: continue
+            }
+          }
           if let app {
             app.connection(state)
             continue
@@ -440,7 +478,8 @@ final class Welcome: Surface {
         }
       } catch {
         guard !Task.isCancelled else { return }
-        if local { showEngineError(error.localizedDescription) }
+        if self.replacing { restartEngine() }
+        else if local { showEngineError(error.localizedDescription) }
         else { showConnectionError(error.localizedDescription) }
       }
     }
@@ -448,7 +487,7 @@ final class Welcome: Surface {
   /// One computer that does not answer must not keep the window with the others closed.
   private func opening(_ state: ConnectionState, base: URL, previous: Destination?, local: Bool) -> Destination? {
     if case .ready(let info) = state { return Destination(base: base, environmentID: info.environmentID, local: local) }
-    guard let previous, state != .connecting, paired.contains(where: { $0.environmentID != previous.environmentID })
+    guard !replacing, let previous, state != .connecting, paired.contains(where: { $0.environmentID != previous.environmentID })
     else { return nil }
     return previous
   }
@@ -492,6 +531,26 @@ final class Welcome: Surface {
   func restartEngine() {
     guard app?.destination?.local == true || localHost != nil else { return }
     let previous = saved
+    if let app {
+      task?.cancel()
+      app.connection(.waiting(retryAt: .now))
+      guard let pause = recovery.pause() else {
+        app.workspace.reportConnection("Fox’s server stopped three times in a minute.", actions: [
+          ("Start again", { [weak self] in
+            self?.recovery.reset()
+            self?.restartEngine()
+          }),
+          ("Show log", { [weak self] in
+            if let url = self?.engine.logURL { NSWorkspace.shared.open(url) }
+          }),
+        ])
+        return
+      }
+      app.workspace.reportConnection("Fox’s server stopped. Starting it again…")
+      engine.resetRetryLimit()
+      connect(local: true, previous: previous, delay: pause, replacing: true)
+      return
+    }
     showWelcome()
     retryCount += 1
     connect(local: true, previous: previous, delay: min(4_000, 250 << min(retryCount, 4)))

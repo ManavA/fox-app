@@ -229,8 +229,18 @@ extension Conversation {
       }
 
     }
+    if modifiers.isEmpty, let key = TranscriptKey(rawValue: event.keyCode) { return scrollTranscript(key) }
     guard modifiers.isEmpty, [125, 126].contains(event.keyCode) else { return false }
     return navigateHistory(event.keyCode == 126 ? -1 : 1)
+  }
+
+  private func scrollTranscript(_ key: TranscriptKey) -> Bool {
+    if key == .home || key == .end, !editor.string.isEmpty { return false }
+    let view = scroll.contentView.bounds
+    let bottom = max(0, (scroll.documentView?.frame.height ?? 0) - view.height)
+    guard key == .pageUp || key == .home ? view.minY <= 1 : view.minY >= bottom - 1 else { return false }
+    transcript.scroll(key)
+    return true
   }
 
   func navigateHistory(_ direction: Int) -> Bool {

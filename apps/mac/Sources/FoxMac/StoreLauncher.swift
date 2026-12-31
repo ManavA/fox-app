@@ -8,20 +8,29 @@
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     let welcome = StoreWelcome()
-    let store = NativeKeychain()
+    let store: any WorkspaceKeyStore
+    private let defaults: UserDefaults
+
+    init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
+      self.store = store
+      self.defaults = defaults
+      super.init()
+    }
+
     var app: Application?
     private let connectJoinNotices = ConnectJoinNotices()
     var pendingPromptLink: URL?
     var task: Task<Void, Never>?
     private var pending: URL?
     private var launched = false
+    lazy var ask: (URL, Destination?) -> Void = { [weak self] in self?.confirm($0, previous: $1) }
     private var recent: [Destination] {
       get {
-        UserDefaults.standard.data(forKey: "servers").flatMap {
+        defaults.data(forKey: "servers").flatMap {
           try? JSONDecoder().decode([Destination].self, from: $0)
         } ?? []
       }
-      set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "servers") }
+      set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "servers") }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,21 +39,36 @@
       main.center()
       welcome.sample.run = { [weak self] in self?.sample() }
       welcome.pair = { [weak self] in self?.confirm($0) }
+      welcome.cancel.run = { [weak self] in self?.showWelcome() }
       welcome.resume = { [weak self] destination in
         guard let parts = URLComponents(url: destination.base, resolvingAgainstBaseURL: false),
           Destination.allows(parts)
         else { return }
-        if parts.scheme == "http" {
-          self?.confirm(destination.base, previous: destination)
-        } else {
-          self?.connect(previous: destination)
-        }
+        self?.open(destination)
       }
       showWelcome()
       main.makeKeyAndOrderFront(nil)
       launched = true
-      if let pending { confirm(pending) }
+      if let pending { confirm(pending) } else { resumeLast() }
       pending = nil
+    }
+
+    func resumeLast() {
+      guard let last = recent.first else { return }
+      guard PlainAddress.accepted(last.base, in: defaults) else { ask(last.base, last); return }
+      welcome.showReconnecting(last)
+      connect(previous: last)
+    }
+
+    private func open(_ destination: Destination) {
+      if PlainAddress.accepted(destination.base, in: defaults) { connect(previous: destination) }
+      else { ask(destination.base, destination) }
+    }
+
+    private func couldNotResume(_ destination: Destination) -> Bool {
+      guard welcome.reconnecting else { return false }
+      welcome.showUnreachable(destination, "\(destination.name) can’t be reached. Check that it is on and that this Mac is on its network.")
+      return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -72,7 +96,7 @@
         """
       if base.scheme == "http" {
         alert.informativeText = """
-          The connection to this computer is not encrypted. Use it only in a network you trust.
+          \(PlainAddress.warning)
 
           \(alert.informativeText)
           """
@@ -81,6 +105,7 @@
       alert.addButton(withTitle: "Allow and Connect")
       alert.beginSheetModal(for: main) { [weak self] response in
         guard let self, response == .alertSecondButtonReturn else { return }
+        PlainAddress.accept(base, in: defaults)
         showWelcome()
         connect(previous: previous, link: previous == nil ? link : nil)
       }
@@ -181,7 +206,7 @@
               controller.computersPaired = { [weak self] in self?.recent = $0 }
               controller.openHome = { [weak self] peer in
                 self?.showWelcome()
-                self?.connect(previous: peer)
+                self?.open(peer)
               }
               controller.disconnect = { [weak self] in self?.showWelcome() }
               controller.signedOut = { [weak self] in
@@ -198,6 +223,12 @@
               app.connection(state)
               continue
             }
+            if let previous, state != .connecting, couldNotResume(previous) {
+              if state == .needsPairing {
+                welcome.note.stringValue = "\(previous.name) needs a new pairing link. Create one on that server and paste it above."
+              }
+              return
+            }
             switch state {
             case .needsPairing:
               welcome.note.stringValue = "Create a fresh pairing link on this server and try again."
@@ -210,7 +241,7 @@
             }
           }
         } catch {
-          if !Task.isCancelled {
+          if !Task.isCancelled, previous.map(couldNotResume) != true {
             welcome.note.stringValue = "Couldn’t open the session. Unlock your Mac and try again."
           }
         }

@@ -413,4 +413,43 @@ extension ComputersTests {
     #expect(moved.drafts["chat-1"]?.text == "Written before")
     #expect(moved.drafts[ComputerID.join("home", "chat-1")]?.text == "Home draft")
   }
+
+  private actor NoSessions: WorkspaceKeyStore {
+    func load(base: URL, environmentID: String) async throws -> Data? { nil }
+    func save(_ value: Data?, base: URL, environmentID: String) async throws {}
+    func workspaceKey(_ destination: Destination) async throws -> SymmetricKey { SymmetricKey(size: .bits256) }
+  }
+
+  @MainActor @Test func aComputerWithAPlainAddressWaitsForAnAnswerAndIsMarked() throws {
+    let suite = "FoxComputersTests." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let app = Application(server: FixtureServer(), live: false,
+      destination: Destination(base: try #require(URL(string: "https://home.example")), environmentID: "home", local: false), defaults: defaults)
+    let base = try #require(URL(string: "http://192.168.7.20:3773"))
+    app.pairedSessionStore = NoSessions()
+    app.pairedEnvironments = [Destination(base: base, environmentID: "laptop", local: false)]
+    var asked = [URL](), allow: (() -> Void)?
+    app.askPlain = { asked.append($0); _ = $1; allow = $2 }
+    app.startComputers()
+    var laptop = try #require(app.computers.first)
+    #expect(laptop.asks && laptop.paused && laptop.raw == nil && asked.isEmpty)
+    #expect(app.record(for: "laptop")?.paused != true)
+    app.connectAgain("laptop")
+    #expect(asked == [base] && app.computers.first?.raw == nil)
+    allow?()
+    laptop = try #require(app.computers.first)
+    #expect(!laptop.asks && !laptop.paused)
+    #expect(PlainAddress.accepted(base, in: defaults))
+    #expect(!PlainAddress.accepted(try #require(URL(string: "http://192.168.7.21:3773")), in: defaults))
+    let w = app.workspace
+    #expect(w.plainComputers.isEmpty)
+    laptop.facts.connected = true
+    w.frame = NSRect(x: 0, y: 0, width: 1203, height: 800)
+    w.needsLayout = true
+    w.layoutSubtreeIfNeeded()
+    #expect(!w.plainMark.isHidden && w.plainMark.stringValue == "Not encrypted: " + laptop.name)
+    #expect(w.plainMark.frame.maxY <= w.status.frame.minY + 1)
+    laptop.detach()
+  }
 }

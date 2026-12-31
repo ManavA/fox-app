@@ -23,8 +23,6 @@ import AppKit
   static let sidebarBrandHeight: CGFloat = 40
   static let sidebarBrandMinimumWidth: CGFloat = 180
   static let sidebarCountWidth: CGFloat = 24
-  static let toolbarWarningInset: CGFloat = 10
-  static let toolbarWarningHeight: CGFloat = 22
   static let toolbarProjectMaximum: CGFloat = 180
   static let toolbarProjectInset: CGFloat = 14
   static let toolbarChangesInset: CGFloat = 22
@@ -45,6 +43,7 @@ import AppKit
   static let tabGap: CGFloat = 4
   static let tabMinimumWidth: CGFloat = 72
   static let tabMaximumWidth: CGFloat = 220
+  static let tabMaximumMonoWidth: CGFloat = 310
   static let tabFade: CGFloat = 20
   static let toolbarGap: CGFloat = 4
   static let toolbarGroupGap: CGFloat = 16
@@ -109,6 +108,7 @@ import AppKit
   static let tableCellPadding: CGFloat = 12
   static let tableCopySpace: CGFloat = 28
   static let tableNaturalWidth: CGFloat = 320
+  static let tableWordWidth: CGFloat = 96
   static let messageBottomGap: CGFloat = 8
   static let conversationTopGap: CGFloat = 24
   static let composerTranscriptGap: CGFloat = 6

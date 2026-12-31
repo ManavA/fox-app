@@ -243,8 +243,9 @@ struct WireRun: Codable, Sendable {
   let completedAt: String?
 }
 
-struct WireResponseCapability: Codable, Sendable {
+struct WireResponseCapability: Codable, Equatable, Sendable {
   let type: String?
+  let supportsFeedback: Bool?
 }
 
 struct WireRuntimeRequest: Codable, Sendable {

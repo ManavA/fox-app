@@ -36,11 +36,13 @@ extension Application {
   func startComputers() {
     guard let store = pairedSessionStore else { return }
     for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
-      addComputer(peer) { try Self.connectComputer(peer, store) }
+      let asks = record(for: peer.environmentID)?.paused != true && !PlainAddress.accepted(peer.base, in: workspaceDefaults)
+      addComputer(peer, paused: asks ? true : nil) { try Self.connectComputer(peer, store) }?.asks = asks
+      if asks { refreshComputerMarks() }
     }
   }
 
-  private static func connectComputer(_ peer: Destination, _ store: NativeKeychain) throws -> RemoteServer {
+  private static func connectComputer(_ peer: Destination, _ store: any WorkspaceKeyStore) throws -> RemoteServer {
     try RemoteServer(base: peer.base, credential: .stored,
       model: FoxModel(instanceId: "codex", model: "default"),
       expectedEnvironmentID: peer.environmentID, store: store)
@@ -416,6 +418,15 @@ extension Application {
 
   func resumeComputer(_ id: String) {
     guard let computer = computers.first(where: { $0.id == id }) else { return }
+    guard PlainAddress.accepted(computer.destination.base, in: workspaceDefaults) else {
+      let base = computer.destination.base
+      askPlain(base, main) { [weak self] in
+        guard let self else { return }
+        PlainAddress.accept(base, in: workspaceDefaults)
+        resumeComputer(id)
+      }
+      return
+    }
     let peer = computer.destination, store = pairedSessionStore
     guard let connect = store.map({ store in { try Self.connectComputer(peer, store) } }) ?? computer.connect else { return }
     changeRecord(id) { $0.paused = nil }
@@ -525,12 +536,24 @@ extension Workspace {
         report("That is not a pairing link. Copy it again from the other computer.")
         return
       }
-      report("Connecting…")
-      Task {
-        do {
-          try await app.pairComputer(url)
-          self.report("")
-        } catch { self.report(error.localizedDescription) }
+      let pair = { [weak self] in
+        self?.report("Connecting…")
+        Task {
+          do {
+            try await app.pairComputer(url)
+            self?.report("")
+          } catch { self?.report(error.localizedDescription) }
+        }
+      }
+      guard let base = try? Destination.origin(url), !PlainAddress.accepted(base, in: app.workspaceDefaults) else {
+        _ = pair()
+        return
+      }
+      DispatchQueue.main.async {
+        app.askPlain(base, window) {
+          PlainAddress.accept(base, in: app.workspaceDefaults)
+          _ = pair()
+        }
       }
     }
   }

@@ -76,6 +76,7 @@
       return URL(string: "http://\(address):\(port)")
     }
     private var backgroundOwner: LocalOwner?
+    private var joinedExit: ProcessExitWatch?
     private var starts: [ContinuousClock.Instant] = []
     private var stopping = false
     var onExit: (() -> Void)?
@@ -104,6 +105,17 @@
       get throws {
         try LocalOwner.stateDirectory(home: home, override: override).standardizedFileURL
       }
+    }
+    var serverRuns: Bool { (try? ownerLockIsBusy(data)) == true }
+    func folder() throws -> URL { try prepare() }
+    func olderCopy() async -> Int32? {
+      guard serverRuns, let owner = try? await discover(nil) else { return nil }
+      var info = proc_bsdinfo()
+      let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+      guard proc_pidinfo(owner.pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+      let parent = Int32(info.pbi_ppid)
+      guard parent > 1, parent != getpid(), NSRunningApplication(processIdentifier: parent) != nil else { return nil }
+      return parent
     }
     var logURL: URL? { try? data.appending(path: "logs/native-engine.log") }
     var ownsRunningHost: Bool { child?.isRunning == true }
@@ -240,9 +252,20 @@
       }
       let credential = try await pairingCredential(owner)
       backgroundOwner = (try? nativeOwnerID(owner)) != nil ? owner : nil
+      watchJoined(owner.pid)
       return Host(
         base: owner.base, environmentID: owner.environmentID, pid: owner.pid,
         credential: .pairing(credential))
+    }
+
+    func watchJoined(_ pid: Int32) {
+      joinedExit?.cancel()
+      joinedExit = ProcessExitWatch(pid) { [weak self] in
+        guard let self, !stopping else { return }
+        joinedExit = nil
+        backgroundOwner = nil
+        onExit?()
+      }
     }
 
     private func pairingCredential(_ owner: LocalOwner) async throws -> String {
@@ -411,6 +434,8 @@
         for _ in 0..<100 {
           if try !ownerLockIsBusy(data) {
             backgroundOwner = nil
+            joinedExit?.cancel()
+            joinedExit = nil
             return
           }
           try? await Task.sleep(for: .milliseconds(100))
@@ -445,6 +470,8 @@
       computerChannel?.close()
       computerChannel = nil
       child?.terminationHandler = nil
+      joinedExit?.cancel()
+      joinedExit = nil
     }
     func resetRetryLimit() { starts.removeAll() }
     private nonisolated static func mac(_ secret: String, _ message: String) -> String {

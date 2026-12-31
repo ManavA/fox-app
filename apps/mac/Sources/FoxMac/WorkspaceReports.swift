@@ -280,7 +280,7 @@ final class WorkspaceReportView: Surface {
       rows.addArrangedSubview(access)
     }
     for (provider, buckets) in Dictionary(grouping: result.buckets, by: \.provider).sorted(by: { $0.key < $1.key }) {
-      let label = style.label(provider.capitalized, -1, style.text, .medium)
+      let label = style.label(Self.providerName(provider), -1, style.text, .medium)
       rows.addArrangedSubview(label)
       for (model, values) in Dictionary(grouping: buckets, by: \.model).sorted(by: { $0.key < $1.key }) {
         let tokens = values.reduce(0) { $0 + $1.totals.tokens }
@@ -289,6 +289,10 @@ final class WorkspaceReportView: Surface {
           "\(model) · " + usageDetail(tokens: tokens, cost: modelCost), -2, style.muted))
       }
     }
+  }
+
+  static func providerName(_ provider: String) -> String {
+    provider == "claudeAgent" ? "Claude" : provider.prefix(1).uppercased() + provider.dropFirst()
   }
 
   private func usageDetail(tokens: Int, cost: Double) -> String {

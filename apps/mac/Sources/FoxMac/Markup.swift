@@ -2,7 +2,8 @@ import AppKit
 import FoxKit
 
 extension Style {
-  func rich(_ message: ChatMessage, asMarkdown: Bool = false, tableRule: CGFloat = 1) -> NSAttributedString {
+  func rich(_ message: ChatMessage, asMarkdown: Bool = false, tableRule: CGFloat = 1,
+    width: CGFloat? = nil) -> NSAttributedString {
     if message.role == .diff { return highlight(message.text, language: "diff") }
     if message.isCommand == true || message.requestKind == "command" {
       return highlight(message.text, language: "shell")
@@ -54,7 +55,7 @@ extension Style {
           rows.append(cells)
           index += 1
         }
-        appendTable(rows, separators: separators, rule: tableRule, to: body)
+        appendTable(rows, separators: separators, rule: tableRule, width: width, to: body)
         gap = true
         continue
       }
@@ -223,7 +224,7 @@ extension Style {
   }
 
   private func appendTable(
-    _ rows: [[String]], separators: [String], rule: CGFloat, to body: NSMutableAttributedString
+    _ rows: [[String]], separators: [String], rule: CGFloat, width: CGFloat?, to body: NSMutableAttributedString
   ) {
     let table = NSTextTable()
     table.numberOfColumns = separators.count
@@ -242,8 +243,10 @@ extension Style {
           Self.numericCell.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
         } ? .right : .left
     }
-    let widths = columnWidths(rows, count: separators.count)
-    let narrow = widths.reduce(0, +) <= Measures.tableNaturalWidth
+    let natural = columnWidths(rows, count: separators.count)
+    let fitted = fittedWidths(natural, rows: rows, width: width)
+    let widths = fitted ?? natural
+    let narrow = fitted != nil || natural.reduce(0, +) <= Measures.tableNaturalWidth
     for (row, cells) in rows.enumerated() {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
@@ -325,6 +328,31 @@ extension Style {
     guard let header = rows.first else { return 0 }
     let widths = columnWidths([header] + rows.dropFirst(2), count: header.count)
     return widths.reduce(0, +) + CGFloat(widths.count - 1) * 2 * Measures.tableCellPadding + Measures.tableOuterPadding
+  }
+
+  private func fittedWidths(_ natural: [CGFloat], rows: [[String]], width: CGFloat?) -> [CGFloat]? {
+    guard let width else { return nil }
+    let room = width - CGFloat(natural.count - 1) * 2 * Measures.tableCellPadding - Measures.tableOuterPadding
+    let whole = natural.reduce(0, +)
+    let words = zip(natural, wordWidths(rows, count: natural.count)).map(min)
+    let needed = words.reduce(0, +)
+    guard whole > room, needed <= room, whole > needed else { return nil }
+    let share = (room - needed) / (whole - needed)
+    return zip(natural, words).map { floor($1 + ($0 - $1) * share) }
+  }
+
+  private func wordWidths(_ rows: [[String]], count: Int) -> [CGFloat] {
+    var widths = [CGFloat](repeating: 0, count: count)
+    for (index, row) in rows.enumerated() {
+      let face = font(-1, index == 0 ? .semibold : .regular)
+      for (column, cell) in row.enumerated() where column < count {
+        for word in cell.split(separator: " ") {
+          let width = ceil((String(word) as NSString).size(withAttributes: [.font: face]).width) + 4
+          widths[column] = max(widths[column], min(width, Measures.tableWordWidth))
+        }
+      }
+    }
+    return widths
   }
 
   private func columnWidths(_ rows: [[String]], count: Int) -> [CGFloat] {

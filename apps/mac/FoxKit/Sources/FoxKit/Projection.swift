@@ -448,7 +448,7 @@ struct Cursor {
   private(set) var queued: Set<String> = []
   private(set) var userRows: [String: ChatMessage] = [:]
   private var inputItems: [String: WireItem] = [:]
-  private var requestCapabilities: [String: String] = [:]
+  private var requestCapabilities: [String: WireResponseCapability] = [:]
   private var requests: [String: ChatMessage] = [:]
   private var attempts: [String: String] = [:]
   private var turns: [String: WireProviderTurn] = [:]
@@ -563,7 +563,7 @@ extension Cursor {
       hidden = Set((p.runs ?? []).filter { $0.status == "rolled_back" }.map(\.id))
       compactions = Set(p.turnItems.filter { $0.type == "compaction" }.compactMap(\.runId))
       for request in p.runtimeRequests ?? [] {
-        requestCapabilities[request.id] = request.responseCapability.type
+        requestCapabilities[request.id] = request.responseCapability
       }
       for turn in p.providerTurns ?? [] { recordUsage(turn) }
       for run in p.runs ?? [] {
@@ -622,9 +622,12 @@ extension Cursor {
       }
     }
     if let request = event.request {
-      requestCapabilities[request.id] = request.responseCapability.type
-      guard var row = requests[request.id], row.responseCapability != request.responseCapability.type else { return nil }
-      row.responseCapability = request.responseCapability.type
+      let capability = request.responseCapability
+      requestCapabilities[request.id] = capability
+      guard var row = requests[request.id], row.responseCapability != capability.type
+        || row.supportsFeedback != (capability.supportsFeedback == true) else { return nil }
+      row.responseCapability = capability.type
+      row.supportsFeedback = capability.supportsFeedback == true
       requests[request.id] = row
       return visible(row).map(ChatUpdate.upsert)
     }
@@ -668,7 +671,8 @@ extension Cursor {
   private mutating func visible(_ value: ChatMessage?) -> ChatMessage? {
     guard var row = value else { return nil }
     if let request = row.requestID, row.role == .question {
-      row.responseCapability = requestCapabilities[request]
+      row.responseCapability = requestCapabilities[request]?.type
+      row.supportsFeedback = requestCapabilities[request]?.supportsFeedback == true
       requests[request] = row
     }
     guard let run = row.runID else { return row }

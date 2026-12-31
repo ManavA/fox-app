@@ -394,7 +394,8 @@ extension Workspace {
         self?.newChat(project.id)
       }
     }
-    let results = local + titleResults + projects + settings
+    let actions = Set(local.map(\.title))
+    let results = Palette.ranked(local + titleResults + projects.filter { !actions.contains($0.title) } + settings, for: phrase)
     guard phrase.count >= 2, let search = historySearch(older: false) else {
       view.showResults(results, empty: "No matching results.")
       return
@@ -434,7 +435,8 @@ extension Workspace {
             self?.openPaletteChat(hit.threadId, archivedTitle: archivedTitle, message: hit.messageId)
           }
         }
-        view?.showResults(local + titleResults + messages + archivedResults + projects + settings,
+        view?.showResults(
+          Palette.ranked(local + titleResults + messages + archivedResults + projects + settings, for: phrase),
           empty: "No matching results.")
       } catch {
         guard !Task.isCancelled else { return }
@@ -466,7 +468,7 @@ extension Workspace {
           }
           if !shell.projects.contains(where: { $0.id == id }) { shell.projects.append(project) }
         }
-        newChat(id)
+        openAddedProject(id)
       } catch { report(error.localizedDescription) }
     }
   }

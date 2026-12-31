@@ -885,12 +885,14 @@ final class Inspector: Surface {
     automatic.font = s.font(-2)
     automatic.isHidden = changesScope != .branch
     automatic.isEnabled = !cwd.isEmpty && checkoutStatus?.isRepo == true
+    let detailsWidth: CGFloat = width < 365 ? 28 : 94
     let baseX = branchX + branchWidth + addedWidth + removedWidth + 6
-    put(automatic, baseX, 2, max(0, min(100, width - baseX - 157)), 28)
+    put(automatic, baseX, 2, max(0, min(100, width - baseX - detailsWidth - 74)), 28)
+    if automatic.frame.width < 60 { automatic.isHidden = true }
     chatDetails.title = "Chat details"
-    chatDetails.imagePosition = .imageLeading
+    chatDetails.imagePosition = width < 365 ? .imageOnly : .imageLeading
     chatDetails.font = s.font(-2)
-    put(chatDetails, width - 162, 2, 94, 28)
+    put(chatDetails, width - 68 - detailsWidth, 2, detailsWidth, 28)
     put(maximize, width - 66, 2, 28, 28)
     put(close, width - 36, 2, 28, 28)
     scopeButton.title = switch changesScope {

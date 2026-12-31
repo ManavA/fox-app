@@ -210,13 +210,13 @@
         guard answer == .OK, let folder = panel.url, let controller else { return }
         let workspace = controller.workspace
         if let existing = workspace.ownShell.projects.first(where: { $0.path == folder.path }) {
-          workspace.newChat(existing.id)
+          workspace.openAddedProject(existing.id)
           return
         }
         let id = UUID().uuidString
         workspace.dispatch(.newProject(id: id, title: folder.lastPathComponent, path: folder.path))
         {
-          workspace.newChat(id)
+          workspace.openAddedProject(id)
         }
       }
     }

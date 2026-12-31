@@ -2364,7 +2364,12 @@ private actor WorkspacePictureTerminal: TerminalSession {
 final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
   private let changesPage: Bool
 
-  init(changesPage: Bool = false) { self.changesPage = changesPage }
+  private let patches: [String: String]?
+
+  init(changesPage: Bool = false, patches: [String: String]? = nil) {
+    self.changesPage = changesPage
+    self.patches = patches
+  }
 
   let fixture = FixtureServer(sample: true)
   func connection() -> AsyncStream<ConnectionState> { fixture.connection() }
@@ -2377,13 +2382,24 @@ final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
   func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession { WorkspacePictureTerminal(1) }
   func directory(_ id: String) async -> String? { "/sample/trail-map" }
   func checkout(_ cwd: String) async throws -> Checkout {
-    try JSONDecoder().decode(Checkout.self, from: Data("""
+    if let patches {
+      let files = patches.keys.sorted().map { path in
+        let lines = (patches[path] ?? "").split(separator: "\n").drop { !$0.hasPrefix("@@") }
+        return ["path": path, "insertions": lines.filter { $0.hasPrefix("+") }.count,
+          "deletions": lines.filter { $0.hasPrefix("-") }.count] as [String: Any]
+      }
+      return try JSONDecoder().decode(Checkout.self, from: JSONSerialization.data(withJSONObject: [
+        "isRepo": true, "hasPrimaryRemote": true, "isDefaultRef": true, "refName": "main", "workingTree": ["files": files],
+      ]))
+    }
+    return try JSONDecoder().decode(Checkout.self, from: Data("""
       {"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[
       {"path":"distance.ts","insertions":2,"deletions":1},
       {"path":"preview.html","insertions":23,"deletions":0}]}}
       """.utf8))
   }
   func patch(_ cwd: String, path: String) async throws -> String {
+    if let patches { return patches[path] ?? "" }
     if changesPage, path == "preview.html" {
       let html = """
         <!doctype html>

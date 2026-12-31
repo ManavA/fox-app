@@ -14,11 +14,7 @@ enum NativeStrings {
   }
 
   private static let catalog: Catalog? = {
-    let name = "Localizable"
-    let ext = "xcstrings"
-    let url = Bundle.main.url(forResource: name, withExtension: ext)
-      ?? Bundle.module.url(forResource: name, withExtension: ext)
-    guard let url, let data = try? Data(contentsOf: url) else { return nil }
+    guard let url = AppResources.url("Localizable", "xcstrings"), let data = try? Data(contentsOf: url) else { return nil }
     return try? JSONDecoder().decode(Catalog.self, from: data)
   }()
 

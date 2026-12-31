@@ -259,8 +259,20 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       return terms.allSatisfy { index.localizedStandardContains(String($0)) }
     }
   }
+  static func ranked(_ commands: [Command], for query: String) -> [Command] {
+    let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !query.isEmpty else { return commands }
+    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    func rank(_ command: Command) -> Int {
+      guard let match = command.title.range(of: query, options: options.union(.anchored)) else { return 2 }
+      return match.upperBound == command.title.endIndex ? 0 : 1
+    }
+    let ranks = commands.map(rank)
+    return (0...2).flatMap { rank in zip(commands, ranks).filter { $0.1 == rank }.map(\.0) }
+  }
+
   func filter() {
-    showResults(matching(field.stringValue), empty: level.empty)
+    showResults(Self.ranked(matching(field.stringValue), for: field.stringValue), empty: level.empty)
   }
   private func changeLevel(query: String = "", selected: Int = 0) {
     field.stringValue = query

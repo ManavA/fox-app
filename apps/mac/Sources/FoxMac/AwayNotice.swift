@@ -50,7 +50,9 @@ extension Conversation {
     defer { if was != awayNotice.isHidden { needsLayout = true } }
     guard let name = awayName, !isHero else { awayNotice.show(nil, action: ""); return }
     let computer = workspace?.computer(for: id)
-    if computer?.state == .needsPairing, computer?.paused == false {
+    if computer?.asks == true {
+      awayNotice.show(name + " is not connected, because the connection is not encrypted.", action: "Connect…")
+    } else if computer?.state == .needsPairing, computer?.paused == false {
       awayNotice.show(name + " needs pairing again." + (hasSnapshot ? " You see the last state." : ""), action: "Pair again…")
     } else if computer?.state == .connecting, computer?.receivedShell == false, computer?.paused == false {
       awayNotice.show("Connecting to " + name + "…", action: "Connect again")

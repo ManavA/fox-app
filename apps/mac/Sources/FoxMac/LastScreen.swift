@@ -63,7 +63,7 @@ struct LastScreen: Codable {
   }
 
   // The key store may ask the person. The first frame does not wait for that.
-  static func load(_ destination: Destination, store: NativeKeychain, patience: DispatchTimeInterval = .milliseconds(150))
+  static func load(_ destination: Destination, store: any WorkspaceKeyStore, patience: DispatchTimeInterval = .milliseconds(150))
     -> (SymmetricKey, LastScreen)?
   {
     guard let folder else { return nil }

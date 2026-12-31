@@ -167,8 +167,8 @@ final class TerminalDock: Surface {
     split.isEnabled = allowed && !opening && source != nil
     new.isEnabled = allowed && !opening
     close.isEnabled = allowed && !opening
-    details.imagePosition = rect.width < 365 ? .imageOnly : .imageLeading
     details.title = "Chat details"
+    details.imagePosition = rect.width < 365 ? .imageOnly : .imageLeading
     details.setAccessibilityValue(showingDetails)
     list.setAccessibilityValue(showPinned)
     let controls: [(ActionButton, CGFloat)] = [
@@ -406,6 +406,7 @@ final class TerminalDock: Surface {
 
   private func dragButton(_ run: @escaping () -> Void) -> TerminalDockButton {
     let row = TerminalDockButton()
+    row.handlesFirstClick = true
     row.run = run
     row.target = row
     row.action = #selector(ActionButton.invoke)

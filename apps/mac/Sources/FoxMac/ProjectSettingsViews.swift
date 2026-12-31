@@ -366,8 +366,7 @@ final class ProjectSettingsMark: Surface {
 
 @MainActor enum ProjectLucideArtwork {
   static let shapes: [String: String] = {
-    load(Bundle.main.url(forResource: "Lucide", withExtension: "json", subdirectory: "ProjectArtwork")
-      ?? Bundle.module.url(forResource: "Lucide", withExtension: "json", subdirectory: "ProjectArtwork"))
+    load(AppResources.url("Lucide", "json", in: "ProjectArtwork"))
   }()
 
   static func load(_ url: URL?) -> [String: String] {
