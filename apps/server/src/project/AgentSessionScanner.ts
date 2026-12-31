@@ -2096,22 +2096,24 @@ export const make = Effect.gen(function* () {
         {
           readonly key: string;
           readonly path: string;
-          readonly git: AgentSessionProjectGit | null;
+          readonly git: AgentSessionProjectGit | null | undefined;
           readonly worktreeGitDir: string | null;
         } | null
       >();
       // A quiet scan offers a withheld folder by its recorded name; the import looks at it.
       const withheldProject = Effect.fnUntraced(function* (folder: string | undefined) {
-        return folder !== undefined &&
-          !isExcludedProjectPath(folder, explicitRoots) &&
-          (yield* isWithheld(folder))
-          ? {
-              key: `path:${normalizeProjectPathForComparison(folder)}`,
-              path: folder,
-              git: null,
+        if (folder === undefined || !(yield* isWithheld(folder))) return null;
+        // Claude's own copies lie here, so the name alone tells the project.
+        const main = /^(.+)[\\/]\.claude[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(folder)?.[1];
+        const project = main !== undefined && (yield* isWithheld(main)) ? main : folder;
+        return isExcludedProjectPath(project, explicitRoots)
+          ? null
+          : {
+              key: `path:${normalizeProjectPathForComparison(project)}`,
+              path: project,
+              git: undefined,
               worktreeGitDir: null,
-            }
-          : null;
+            };
       });
       for (const [resolved, stats] of directories) {
         const gitIdentity = directoryGitIdentities.get(resolved);
@@ -3164,6 +3166,7 @@ export const make = Effect.gen(function* () {
   let cachedCandidates:
     | (Effect.Success<ReturnType<typeof collectCandidates>> & {
         readonly period: AgentSessionPeriod | undefined;
+        readonly unreadHomes: ReadonlyArray<string>;
       })
     | null = null;
   // A period can hold years of history, so only one such read runs at a time.
@@ -3172,11 +3175,15 @@ export const make = Effect.gen(function* () {
     const collect = collectCandidates(period);
     const found = yield* period === undefined ? collect : periodReadLock.withPermit(collect);
     const homes = Array.from((yield* resolveHomes()).values()).flat();
-    const withheld = yield* Effect.forEach(homes, ({ homePath }) => isWithheld(homePath));
-    // An import must read a home that a quiet scan left out.
+    const unreadHomes = yield* Effect.filter(
+      new Set(homes.map(({ homePath }) => homePath)),
+      isWithheld,
+    );
     const collected = {
       ...found,
-      metadataTruncated: found.metadataTruncated || withheld.includes(true),
+      unreadHomes: unreadHomes.filter(
+        (home) => !unreadHomes.some((other) => home.startsWith(`${other}${path.sep}`)),
+      ),
       period,
     };
     cachedCandidates = collected;
@@ -3195,7 +3202,7 @@ export const make = Effect.gen(function* () {
 
   const scanWithin = Effect.fn("AgentSessionScanner.scan")(function* (period?: AgentSessionPeriod) {
     const { projects: importedProjects, roots: explicitRoots } = yield* listProjects();
-    const { candidates: raw, truncated } = yield* collectAndCache(period);
+    const { candidates: raw, truncated, unreadHomes } = yield* collectAndCache(period);
 
     const merged = new Map<
       string,
@@ -3205,7 +3212,7 @@ export const make = Effect.gen(function* () {
         threadCount: number;
         estimatedBytes: number;
         lastActiveAtMs: number | null;
-        git: AgentSessionProjectGit | null;
+        git: AgentSessionProjectGit | null | undefined;
       }
     >();
     const directoryProjects = yield* resolveDirectoryProjects(
@@ -3280,7 +3287,7 @@ export const make = Effect.gen(function* () {
             ? null
             : DateTime.formatIso(DateTime.makeUnsafe(entry.lastActiveAtMs)),
         alreadyImported: importedProject !== undefined,
-        git: entry.git,
+        ...(entry.git === undefined ? {} : { git: entry.git }),
         ...(period === undefined ? {} : { estimatedBytes: entry.estimatedBytes }),
       });
     }
@@ -3298,6 +3305,7 @@ export const make = Effect.gen(function* () {
       scannedAt: DateTime.formatIso(yield* DateTime.now),
       ...(freeBytes === undefined ? {} : { freeBytes }),
       ...(truncated ? { truncated: true } : {}),
+      ...(unreadHomes.length === 0 ? {} : { unreadHomes }),
     };
   });
 
@@ -3347,6 +3355,8 @@ export const make = Effect.gen(function* () {
     let candidates: RawCandidate[];
     if (
       cached === null ||
+      // An import must read a home that a quiet scan left out.
+      cached.unreadHomes.length > 0 ||
       (period === undefined && cached.metadataTruncated) ||
       cached.period?.days !== period?.days ||
       (cached.period?.includeArchived === true) !== (period?.includeArchived === true)

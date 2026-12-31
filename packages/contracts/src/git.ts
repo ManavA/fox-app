@@ -224,6 +224,8 @@ export const VcsWorktreeLoss = Schema.Struct({
   /** Commits on no branch, tag or remote. */
   lostCommits: Schema.Int,
   submoduleWork: Schema.Boolean,
+  /** Repositories made inside the copy, with all their commits. Each ends in a slash. */
+  nestedRepositories: Schema.optional(Schema.Array(Schema.String)),
   /** The branch that stays, or null when none is checked out. */
   branch: Schema.NullOr(Schema.String),
   /** Commits that stay on the branch but are on no remote. Not a loss. */

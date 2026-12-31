@@ -2493,6 +2493,7 @@ const raceAlternativesForKeepAndUndo = [
   "late-checkout",
   "program-running",
   "undo-new-run",
+  "winner-copy-gone",
   "local-files",
 ] as const;
 
@@ -2824,6 +2825,21 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             }
 
             expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+            if (alternative === "winner-copy-gone") {
+              expect((yield* groupOf(lead)).race?.canUndo).toBe(true);
+              yield* git.removeWorktree({ cwd: machine.cwd, path: selected!, force: true });
+              expect((yield* groupOf(lead)).race?.canUndo).toBe(false);
+              expect(
+                yield* Effect.result(
+                  service.raceAction(scope, { ...input, action: { type: "undo" } }),
+                ),
+              ).toMatchObject({
+                _tag: "Failure",
+                failure: { message: expect.stringContaining("only place with the result") },
+              });
+              expect(yield* fs.readFileString(path.join(machine.cwd, "fix.txt"))).toBe("fixed\n");
+              return;
+            }
             machine.programs.push(WATCH);
             const undoRace = { ...input, action: { type: "undo" } } as const;
             expect(yield* service.raceAction(scope, undoRace)).toEqual({

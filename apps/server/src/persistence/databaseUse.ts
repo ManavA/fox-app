@@ -51,13 +51,14 @@ const isoNow = Effect.map(DateTime.now, DateTime.formatIso);
 
 /** Notes a good start. The note helps an older Fox later, so its failure never matters now. */
 export const noteGoodStart = Effect.fn("databaseUse.noteGoodStart")(
-  function* (dbPath: string, migrationHead: number) {
-    const use = withGoodStart(readNote(dbPath), {
+  function* (dbPath: string, migrationHead: number, settled = true) {
+    const user = {
       version: packageJson.version,
       app: yield* appPlace,
       migrationHead,
       openedAt: yield* isoNow,
-    });
+    };
+    const use = withGoodStart(readNote(dbPath), user, settled);
     yield* writeFileStringAtomically({
       filePath: notePath(dbPath),
       contents: formatDatabaseUse(use),
@@ -65,6 +66,21 @@ export const noteGoodStart = Effect.fn("databaseUse.noteGoodStart")(
   },
   Effect.ignoreCause({ log: true }),
 );
+
+/** Until then the desktop app counts a stop as a failed start. */
+const STABLE_RUN = "30 seconds";
+
+/** For a server: an update counts as finished only once the server has kept running. */
+export const noteStart = (
+  dbPath: string,
+  migrationHead: number,
+  onReadyNoted: Effect.Effect<unknown> = Effect.void,
+) =>
+  noteGoodStart(dbPath, migrationHead, false).pipe(
+    Effect.andThen(onReadyNoted),
+    Effect.andThen(Effect.sleep(STABLE_RUN)),
+    Effect.andThen(noteGoodStart(dbPath, migrationHead)),
+  );
 
 export const noteUpgradeStarted = Effect.fn("databaseUse.noteUpgradeStarted")(
   function* (dbPath: string, from: number, migrationHead: number) {
@@ -113,7 +129,9 @@ export function describeNewerDatabase(input: {
   const { dbPath, databaseStep, buildHead, thisVersion } = input;
   const { last, unfinished } = readNote(dbPath);
   const failed =
-    unfinished !== undefined && compareSemverVersions(unfinished.version, thisVersion) > 0;
+    unfinished !== undefined &&
+    unfinished.version !== last?.version &&
+    compareSemverVersions(unfinished.version, thisVersion) > 0;
   // The last Fox may be one that knows as little as this one, when the newer one left no note.
   const user = failed ? unfinished : last && last.migrationHead > buildHead ? last : undefined;
   const copy = newestCopy(dbPath, (path) => input.canOpen(recordedMigrations(path)));

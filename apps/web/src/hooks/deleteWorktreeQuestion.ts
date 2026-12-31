@@ -69,6 +69,8 @@ export function deleteWorktreeQuestion(input: {
           : resolve(msg`Ignored by Git: ${{ names }}`),
       );
     }
+    for (const repository of loss.nestedRepositories ?? [])
+      add(resolve(msg`A repository of its own: ${{ name: repository }}`));
     if (loss.submoduleWork) add(resolve(msg("Work in submodules")));
     lines.push("");
   }

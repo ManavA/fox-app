@@ -12,6 +12,8 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import * as CopyStart from "../home/copyStart.ts";
+import { makeHomeStore } from "../home/homeStore.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
@@ -37,6 +39,7 @@ const layerProjectMetadata = ProjectEnrichmentService.layer.pipe(
   Layer.provideMerge(WorkspacePaths.layer),
 );
 const layerRestore = WorktreeRestore.layerThreadWorktreeRestore.pipe(
+  Layer.provideMerge(CopyStart.layer),
   Layer.provideMerge(RuntimeLayer.layerProjectService.pipe(Layer.provide(layerProjectMetadata))),
   Layer.provideMerge(
     TaskFolders.layer.pipe(
@@ -462,8 +465,12 @@ it.effect("keeps files written since a worktree removal was stopped", () =>
 
 it.effect("leaves setup pending when a task folder's own folder is recreated", () =>
   Effect.gen(function* () {
-    const { fs, path, workspaceRoot, worktreePath, restore, thread } = yield* fixture;
+    const { fs, path, workspaceRoot, worktreePath, git, restore, thread } = yield* fixture;
     const store = yield* TaskFolderStore.TaskFolderStore;
+    const starts = yield* makeHomeStore;
+    // What a copy began with before it went away: uncommitted files that its branch lacks.
+    const old = { threadId: thread.id, worktreePath, start: "old", base: "old", fit: null };
+    yield* starts.saveCopy(old);
     yield* store.put({
       root: worktreePath,
       projectId: thread.projectId,
@@ -476,6 +483,11 @@ it.effect("leaves setup pending when a task folder's own folder is recreated", (
     yield* restore.restore(thread);
     assert.isTrue(yield* fs.exists(path.join(worktreePath, ".git")));
     assert.equal((yield* restore.pendingSetup(thread))?.worktreePath, worktreePath);
+    const tree = yield* git(worktreePath, ["rev-parse", "HEAD^{tree}"]);
+    assert.deepEqual(yield* starts.copy(thread.id), { ...old, start: tree, base: tree });
+    yield* starts.saveCopy(old);
+    yield* restore.restore(thread);
+    assert.deepEqual(yield* starts.copy(thread.id), old);
   }).pipe(Effect.provide(layerTest)),
 );
 

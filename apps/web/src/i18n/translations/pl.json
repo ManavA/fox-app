@@ -14034,6 +14034,7 @@
   ],
   "ceec80c0a0135ff3": ["Ignorowane przez Git: ", ["names"], " i jeszcze ", ["count"]],
   "f94bd94bab8cbbfe": ["Ignorowane przez Git: ", ["names"]],
+  "cf10aae80cf61787": ["Osobne repozytorium: ", ["name"]],
   "453fbc1aefbe9f5c": "Praca w podmodułach",
   "970a9ff9d7864a7f": [
     [
@@ -14685,6 +14686,7 @@
   "f2d69af8bb8ab95f": "Zatrzymane",
   "f2d73578c953931c": "Pull request: Kopiuj numer",
   "f2d85a70b5ba187d": "Zachowaj czaty z projektów ChatGPT lub Claude w osobnych projektach",
+  "fb6711609431e32f": ["Fox nie zajrzał do ", ["folders"], ", bo macOS pyta Cię, zanim aplikacja może tam czytać. Może brakować czatów z tego miejsca."],
   "f2e0c3c599b75efd": "Ponowne łączenie podglądu…",
   "f2e105ed82b1ed6f": "Wczytywanie pominiętych elementów…",
   "f2e60853b738f9df": "Wyświetl listę symulatorów i emulatorów",

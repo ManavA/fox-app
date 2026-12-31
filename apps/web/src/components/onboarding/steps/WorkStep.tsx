@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import type { useProjectScans } from "../../../onboarding/useProjectScans";
 import { ImportCandidateList, useImportSourcesLabel } from "../../import/ImportCandidateList";
-import { ImportOutcomeText, useImportErrorText } from "../../import/importParts";
+import { ImportOutcomeText, UnreadHomesNote, useImportErrorText } from "../../import/importParts";
 import { Button } from "../../ui/button";
 import { ScrollArea } from "../../ui/scroll-area";
 import { Spinner } from "../../ui/spinner";
@@ -255,6 +255,7 @@ export function WorkStep({
             {m(SCAN_LIMIT_MESSAGE)}
           </p>
         ) : null}
+        <UnreadHomesNote homes={scan?.data?.unreadHomes} />
         {scan !== undefined && visibleImportError ? (
           <p className="pt-1 text-sm text-destructive">{m(visibleImportError)}</p>
         ) : null}

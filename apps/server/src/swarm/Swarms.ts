@@ -870,7 +870,11 @@ const make = Effect.gen(function* () {
       suggestion: settled ? suggestRaceWinner(measured.filter(({ files }) => files > 0)) : null,
       kept: undone ? null : (race.kept?.workerId ?? null),
       availableWorkerIds,
-      canUndo: added && lead !== null && lead.activeRunId === null,
+      canUndo:
+        added &&
+        lead !== null &&
+        lead.activeRunId === null &&
+        (yield* home.canTakeBack(homeId).pipe(Effect.orElseSucceed(() => false))),
       undone,
       cleanupPending: (race.kept?.cleanup.length ?? 0) > 0,
       ...(undone || race.kept?.keptFolders === undefined
