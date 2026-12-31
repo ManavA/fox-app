@@ -345,6 +345,7 @@ actor SignIn {
         pagedSettledChats: descriptor.capabilities?.shellOlderSettled == true
           && descriptor.capabilities?.shellThreadFamilies == true,
         commandOutputStreaming: descriptor.capabilities?.commandOutputStreaming == true,
+        activityLines: descriptor.capabilities?.activityLines == true,
         requiredWorktreeBootstrap: descriptor.capabilities?.requiredWorktreeBootstrap == true)
     )
   }
