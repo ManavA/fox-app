@@ -89,6 +89,48 @@ import Testing
           }
           chat.transcript.setChatDetail(.brief)
         }
+        if wants("steps") {
+          func step(_ id: String, _ at: Double, _ run: String, _ actions: [ComputerAction], _ app: String, state: RowState = .completed,
+            title: String? = nil, pictures: Int? = nil) -> ChatMessage {
+            var row = ChatMessage(id: id, role: .tool, text: "Computer use", createdAt: LookFixture.start.addingTimeInterval(at), duration: 1,
+              runID: run, state: state, detail: .tool(input: "const app = await cua.getApp('\(app)');\nawait app.click('Save');",
+                output: state == .failed ? "The window is closed." : "done", exitCode: nil), activityVerb: "Computer Use")
+            let place = ComputerPlace(app.contains(".") ? .site : .app, app)
+            row.computerStep = ComputerStep(title: title, actions: actions, place: place, places: [place])
+            row.stepPictures = pictures
+            return row
+          }
+          let notes = ComputerPlace(.app, "Notes"), site = ComputerPlace(.site, "foxapp.us")
+          func work(_ run: String, _ at: Double) -> [ChatMessage] {
+            [step(run + "1", at, run, [.init(.open, place: notes)], "Notes"),
+             step(run + "2", at + 1, run, [.init(.click, place: notes, target: "New Note"), .init(.type, place: notes, count: 24),
+               .init(.key, place: notes, keys: "Command-S")], "Notes", pictures: 1),
+             step(run + "3", at + 2, run, [.init(.open, place: site), .init(.click, place: site, target: "Buy")], "foxapp.us"),
+             step(run + "4", at + 3, run, [.init(.click, place: notes, target: "Save")], "Notes", state: .failed),
+             step(run + "5", at + 4, run, [], "Notes", title: "Saved the shopping list"),
+             step(run + "6", at + 5, run, [.init(.look, place: notes)], "Notes")]
+          }
+          var reply = ChatMessage(id: "s-answer", role: .assistant, text: "The list is saved.", createdAt: LookFixture.start.addingTimeInterval(9), runID: "s-run")
+          reply.runState = "completed"
+          reply.runCompletedAt = reply.createdAt
+          let rows = [LookFixture.user("s1", "Write the shopping list.", at: 0, run: "s-run")] + work("s-run", 1) + [reply,
+            LookFixture.user("s2", "Now check it.", at: 60, run: "s-now")] + work("s-now", 61)
+            + [step("s-live", 70, "s-now", [.init(.scroll, place: notes)], "Notes", state: .running)]
+          let thread = try #require(chat.transcript.thread)
+          for run in ["s-run", "s-now"] { _ = chat.transcript.pictures.store(LookFixture.picture, for: "\(thread)/\(run)2/0") }
+          workspace.sidebar.liveLines = Dictionary(uniqueKeysWithValues: workspace.shell.chats.filter { $0.id != chat.id }
+            .map { ($0.id, "Clicking Save in Notes") })
+          workspace.updateSidebar()
+          for level in ChatDetail.allCases {
+            chat.acceptChatUpdate(.snapshot(rows))
+            chat.transcript.setChatDetail(level)
+            chat.transcript.scrollToStart()
+            try shot("steps-" + level.rawValue)
+            chat.transcript.scrollToEnd()
+            try shot("steps-" + level.rawValue + "-end")
+          }
+          chat.transcript.setChatDetail(.brief)
+        }
         if wants("race") {
           for stage in ["running", "finished", "kept", "undone", "failed"] {
             chat.acceptChatUpdate(.snapshot([

@@ -23,6 +23,14 @@ struct TranscriptRun {
   }
 }
 
+/// The step that runs now.
+enum TranscriptActivity: Equatable {
+  case command(String), step(String)
+  var command: String? { if case .command(let text) = self { text } else { nil } }
+  var step: String? { if case .step(let text) = self { text } else { nil } }
+  var text: String { command ?? step ?? "" }
+}
+
 extension ChatMessage {
   var isAnswer: Bool {
     role == .assistant && proposedPlan != true
@@ -45,6 +53,7 @@ extension ChatMessage {
   }
 
   @MainActor var presentActivity: String {
+    if let words = words(as: .running) { return words }
     let title = activityTitle
     let subject = title.subject.map { String($0.prefix { !$0.isNewline }) } ?? ""
     switch detail {
@@ -62,7 +71,7 @@ extension ChatMessage {
   }
 
   var workFailed: Bool {
-    if role == .tool, state == .failed { return true }
+    if role == .tool, state == .failed || resultFailed == true { return true }
     if case .tool(_, _, let exit?) = detail { return exit != 0 }
     return false
   }
@@ -75,6 +84,7 @@ extension ChatMessage {
   var stepSymbol: ChromeGlyph.Name {
     if role == .diff { return .squarePen }
     if isCommand == true || resolvedCommandApproval != nil { return .terminal }
+    if let step = computerStep { return step.place?.kind == .site ? .globe : .screen }
     if case .thinking = detail { return .brain }
     if text.hasPrefix("<think>") { return .brain }
     switch activityVerb {
@@ -92,14 +102,16 @@ extension ChatMessage {
     return tools.allSatisfy { $0 == first } ? first : .hammer
   }
 
-  static func workSummary(_ steps: ArraySlice<Self>, declined ids: Set<String> = []) -> String {
+  @MainActor static func workSummary(_ steps: ArraySlice<Self>, declined ids: Set<String> = []) -> String {
     let count = steps.count
+    let computer = StepWords.group(Array(steps))
     let commands = steps.count { $0.isCommand == true && !$0.activityInProgress && !ids.contains($0.id) }
     let declined = steps.count { ids.contains($0.id) || $0.resolvedCommandApproval?.state == "Declined" }
     let pending = steps.count { $0.isCommand == true && $0.activityInProgress }
     let files = steps.filter { $0.role == .diff }.count
     let tools = steps.count {
       $0.isCommand != true && !$0.activityInProgress && $0.activityVerb != nil && $0.activityVerb != "Subagent"
+        && $0.computerStep?.place == nil
     }
     let agents = steps.filter { $0.activityVerb == "Subagent" && $0.activityInProgress }.count
     let elapsed = Int(
@@ -109,7 +121,14 @@ extension ChatMessage {
           $0.createdAt.timeIntervalSince(steps.first?.createdAt ?? $0.createdAt)
             + ($0.duration ?? 0))
       } ?? 0)
+    let time = activityTime(Double(elapsed))
+    if let computer, computer.count == count {
+      return (count == 1 ? [computer.last ?? computer.steps, time] : [computer.steps, computer.failed, computer.last, time])
+        .compactMap { $0 }.joined(separator: " · ")
+    }
+    let english = NativeStrings.resolvedLanguage == "en"
     let actions = [
+      computer.flatMap { english ? $0.used.prefix(1).lowercased() + $0.used.dropFirst() : nil },
       pending > 0 ? "Waiting on \(pending) command\(pending == 1 ? "" : "s")" : nil,
       commands > 0 ? "ran \(commands) command\(commands == 1 ? "" : "s")" : nil,
       declined > 0 ? "declined \(declined) command\(declined == 1 ? "" : "s")" : nil,
@@ -121,7 +140,7 @@ extension ChatMessage {
     let sentence = actions.count > 2
       ? actions.dropLast().joined(separator: ", ") + " and " + (actions.last ?? "") : actions.joined(separator: " and ")
     let summary = sentence.isEmpty ? nil : sentence.prefix(1).uppercased() + sentence.dropFirst()
-    return [headline, summary, active, activityTime(Double(elapsed))]
+    return [headline, english ? nil : computer?.used, summary, active, computer?.failed, computer?.last, time]
       .compactMap { $0 }.joined(separator: " · ")
   }
 }

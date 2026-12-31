@@ -4,6 +4,7 @@ import AppKit
   var raw = false
   var showCommand = false
   var allLines = false
+  var showsDetails = false
   fileprivate var actions: (() -> [(String, () -> Void)])?
 
   func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
@@ -27,7 +28,7 @@ extension MessageRow {
   func outputCard(
     command: String?, output: String, style s: Style,
     width: CGFloat, state: TranscriptOutputState, resize: @escaping () -> Void,
-    status: String? = nil
+    status: String? = nil, language: String = "shell"
   ) -> Surface {
     let card = Surface()
     let fill = s.terminal ? NSColor.clear : s.softFill
@@ -37,7 +38,7 @@ extension MessageRow {
     var y: CGFloat = s.terminal ? 0 : 6
     if state.showCommand, let command {
       let label = NSTextField(wrappingLabelWithString: "")
-      label.attributedStringValue = s.highlight(command, language: "shell", inlineShell: true)
+      label.attributedStringValue = s.highlight(command, language: language, inlineShell: language == "shell")
       label.isSelectable = true
       let height = ceil(label.cell!.cellSize(
         forBounds: NSRect(x: 0, y: 0, width: max(1, width - 2 * inset - 24), height: 1_000_000)).height)

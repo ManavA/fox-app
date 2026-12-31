@@ -225,6 +225,10 @@ final class PreviewButton: NSButton {
       vc.view = v
     }
     vc.view.frame.size = NSSize(width: 480, height: 320)
+    if let image, vc.view is NSImageView, let room = window?.contentView?.bounds.size {
+      let scale = min(1, room.width * 0.9 / image.size.width, room.height * 0.8 / image.size.height)
+      vc.view.frame.size = NSSize(width: max(240, image.size.width * scale), height: max(120, image.size.height * scale))
+    }
     pop.contentViewController = vc
     pop.behavior = .transient
     pop.appearance = effectiveAppearance

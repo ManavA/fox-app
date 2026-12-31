@@ -129,6 +129,7 @@ extension Application {
 
   private func stopComputer(_ computer: Computer) {
     computer.detach()
+    liveLines.stop(computer.id)
     pairedServers[computer.id] = nil
     pairedPermissions[computer.id] = nil
     (workspace.server as? RemoteServer)?.leave(computer.id)
@@ -157,6 +158,7 @@ extension Application {
       computer.facts.connected = true
       computer.facts.permissions = info.permissions
       computer.facts.serverInfo = info
+      followLines(of: marked, info, computer.id)
       computer.facts.name = record(for: computer.id)?.customName ?? info.name
       pairedPermissions[computer.id] = info.permissions
       changeRecord(computer.id) { $0.name = info.name }

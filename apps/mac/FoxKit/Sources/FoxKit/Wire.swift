@@ -43,6 +43,7 @@ struct WireShellCapabilities: Codable, Sendable {
   let shellOlderSettled: Bool?
   let shellThreadFamilies: Bool?
   let commandOutputStreaming: Bool?
+  let activityLines: Bool?
   let requiredWorktreeBootstrap: Bool?
 }
 
@@ -318,10 +319,14 @@ struct WireProviderRetry: Codable, Sendable {
 
 struct WireToolSource: Codable, Sendable {
   let name: String?
+  let kind: String?
+  let icon: WireToolIcon?
 }
 
 struct WireFileChange: Codable, Sendable {
   let operation: String?
+  let path: String?
+  let oldPath: String?
 }
 
 struct WireItem: Codable, Sendable {
@@ -377,6 +382,8 @@ struct WireItem: Codable, Sendable {
   let progress: String?
   let raceWorker: Bool?
   let toolSource: WireToolSource?
+  let toolSurface: String?
+  let toolIcon: WireToolIcon?
   let label: String?
   let acceptedLabel: String?
   let continuedAfterLimit: Bool?

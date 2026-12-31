@@ -704,6 +704,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var create: ((Project) -> Void)?
   var choose: ((Chat) -> Void)?
   var running = [String: String]()
+  /// What the working chats do that are not open here.
+  var liveLines = [String: String]()
   var pins = Set<String>()
   var sharedPin: ((Chat, Bool) async throws -> Void)?
   var didUnpin: ((Chat, Bool) -> Void)?
@@ -953,7 +955,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     func appendChat(_ chat: Chat, underProject: Bool = false, depth: Int = 0) {
       var summary = searchSnippets[chat.id] ?? chat.sidebarRequestDetail
         ?? chat.pendingSummary ?? (chat.failed == true ? "Failed" : nil)
-        ?? (chat.status == .working ? running[chat.id] : nil)
+        ?? (chat.status == .working ? running[chat.id] ?? liveLines[chat.id] : nil)
       if let path = projectsByID[chat.projectID]?.path {
         summary = summary?.replacingOccurrences(of: path + "/", with: "")
       }

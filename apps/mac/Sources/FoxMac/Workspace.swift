@@ -1584,10 +1584,11 @@ final class Workspace: Surface {
       }
     }
     view.transcript.setDetail(p.detail(of: id), terminal: terminalTranscriptChats.contains(id))
-    view.transcript.activity = { [weak self, weak view] command in
-      view?.runningCommand = command
+    view.transcript.activity = { [weak self, weak view] now in
+      view?.runningCommand = now?.command
+      view?.runningStep = now?.step
       guard let self else { return }
-      sidebar.running[id] = command
+      sidebar.running[id] = now?.text
       needsLayout = true
       updateSidebar()
     }

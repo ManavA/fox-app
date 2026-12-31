@@ -1,0 +1,2882 @@
+{
+  "chats": [
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await notes.click({element_index:'4'})",
+            "title": "Opening Settings in Notes"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opening Settings in Notes"],
+        "running": ["Opening Settings in Notes"],
+        "failed": ["Failed · Opening Settings in Notes"],
+        "interrupted": ["Stopped · Opening Settings in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "globalThis.notes = await cua.getApp('com.apple.Notes');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened Notes"],
+        "running": ["Opening Notes"],
+        "failed": ["Failed · Opening Notes"],
+        "interrupted": ["Stopped · Opening Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const app = await cua.getApp('Notes'); await app.getByRole('button', { name: 'Save' }).click();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked Save in Notes"],
+        "running": ["Clicking Save in Notes"],
+        "failed": ["Failed · Clicking Save in Notes"],
+        "interrupted": ["Stopped · Clicking Save in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', x: 412, y: 88});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Notes"],
+        "running": ["Clicking in Notes"],
+        "failed": ["Failed · Clicking in Notes"],
+        "interrupted": ["Stopped · Clicking in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', element_index:'14'});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Notes"],
+        "running": ["Clicking in Notes"],
+        "failed": ["Failed · Clicking in Notes"],
+        "interrupted": ["Stopped · Clicking in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.type_text({app:'Notes', text:'Buy oat milk and tea now'});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 24 characters in Notes"],
+        "running": ["Typing 24 characters in Notes"],
+        "failed": ["Failed · Typing 24 characters in Notes"],
+        "interrupted": ["Stopped · Typing 24 characters in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const line = 'four'; const app = await cua.getApp('Notes'); await app.typeText(line);"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 4 characters in Notes"],
+        "running": ["Typing 4 characters in Notes"],
+        "failed": ["Failed · Typing 4 characters in Notes"],
+        "interrupted": ["Stopped · Typing 4 characters in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const app = await cua.getApp('Mail'); await app.getByLabel('Password').fill('hunter22');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed in Mail"],
+        "running": ["Typing in Mail"],
+        "failed": ["Failed · Typing in Mail"],
+        "interrupted": ["Stopped · Typing in Mail"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.press_key({app:'Notes', key:'cmd+s'});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Pressed Command-S in Notes"],
+        "running": ["Pressing Command-S in Notes"],
+        "failed": ["Failed · Pressing Command-S in Notes"],
+        "interrupted": ["Stopped · Pressing Command-S in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.press_key({app:'Notes', key:'Return'});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Pressed Return in Notes"],
+        "running": ["Pressing Return in Notes"],
+        "failed": ["Failed · Pressing Return in Notes"],
+        "interrupted": ["Stopped · Pressing Return in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.press_key({app:'Notes', key:'h'});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Pressed a key in Notes"],
+        "running": ["Pressing a key in Notes"],
+        "failed": ["Failed · Pressing a key in Notes"],
+        "interrupted": ["Stopped · Pressing a key in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.press_key({app:'Notes', key:'ctrl-shift-F5'});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Pressed Control-Shift-F5 in Notes"],
+        "running": ["Pressing Control-Shift-F5 in Notes"],
+        "failed": ["Failed · Pressing Control-Shift-F5 in Notes"],
+        "interrupted": ["Stopped · Pressing Control-Shift-F5 in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.scroll({app:'com.apple.Safari', direction:'down', pages: 2});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Scrolled in Safari"],
+        "running": ["Scrolling in Safari"],
+        "failed": ["Failed · Scrolling in Safari"],
+        "interrupted": ["Stopped · Scrolling in Safari"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const app = await cua.getApp('Notes'); nodeRepl.emitImage(await app.screenshot());"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Looked at the screen of Notes"],
+        "running": ["Looking at the screen of Notes"],
+        "failed": ["Failed · Looking at the screen of Notes"],
+        "interrupted": ["Stopped · Looking at the screen of Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "console.log(await sky.get_app_state('Notes'));"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Read what Notes shows"],
+        "running": ["Reading what Notes shows"],
+        "failed": ["Failed · Reading what Notes shows"],
+        "interrupted": ["Stopped · Reading what Notes shows"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await notes.click({x:4,y:5}); await notes.screenshot();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          },
+          "toolIcon": {
+            "_tag": "native-app",
+            "app": {
+              "_tag": "app-id",
+              "appId": "com.apple.Notes"
+            }
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked and looked at Notes"],
+        "running": ["Clicking and looking at Notes"],
+        "failed": ["Failed · Clicking and looking at Notes"],
+        "interrupted": ["Stopped · Clicking and looking at Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.click('New Note'); await a.typeText('hello'); await a.pressKey('Return');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked New Note, typed 5 characters and pressed Return in Notes"],
+        "running": ["Clicking New Note, typing 5 characters and pressing Return in Notes"],
+        "failed": ["Failed · Clicking New Note, typing 5 characters and pressing Return in Notes"],
+        "interrupted": [
+          "Stopped · Clicking New Note, typing 5 characters and pressing Return in Notes"
+        ]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.click('One'); await a.typeText('hello'); await a.pressKey('Tab'); await a.click('Two'); await a.scroll({});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked One, typed 5 characters and 3 more in Notes"],
+        "running": ["Clicking One, typing 5 characters and 3 more in Notes"],
+        "failed": ["Failed · Clicking One, typing 5 characters and 3 more in Notes"],
+        "interrupted": ["Stopped · Clicking One, typing 5 characters and 3 more in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); const b = await cua.getApp('Safari'); await a.click('Copy'); await b.click('Search');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked Copy in Notes and clicked Search in Safari"],
+        "running": ["Clicking Copy in Notes and clicking Search in Safari"],
+        "failed": ["Failed · Clicking Copy in Notes and clicking Search in Safari"],
+        "interrupted": ["Stopped · Clicking Copy in Notes and clicking Search in Safari"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await target.click({element_index: 3});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          },
+          "toolIcon": {
+            "_tag": "native-app",
+            "app": {
+              "_tag": "app-id",
+              "appId": "com.apple.systempreferences"
+            }
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in System Settings"],
+        "running": ["Clicking in System Settings"],
+        "failed": ["Failed · Clicking in System Settings"],
+        "interrupted": ["Stopped · Clicking in System Settings"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await target.click({element_index: 3});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          },
+          "toolIcon": {
+            "_tag": "native-app",
+            "app": {
+              "_tag": "app-id",
+              "appId": "com.example.trail-planner.desktop"
+            }
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Trail planner"],
+        "running": ["Clicking in Trail planner"],
+        "failed": ["Failed · Clicking in Trail planner"],
+        "interrupted": ["Stopped · Clicking in Trail planner"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await target.click({element_index: 3});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          },
+          "toolIcon": {
+            "_tag": "native-app",
+            "app": {
+              "_tag": "app-id",
+              "appId": "com.example.TrailPlanner"
+            }
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Trail Planner"],
+        "running": ["Clicking in Trail Planner"],
+        "failed": ["Failed · Clicking in Trail Planner"],
+        "interrupted": ["Stopped · Clicking in Trail Planner"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await go();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          },
+          "toolIcon": {
+            "_tag": "native-app",
+            "app": {
+              "_tag": "app-id",
+              "appId": "com.apple.Notes"
+            }
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Used Notes"],
+        "running": ["Using Notes"],
+        "failed": ["Failed · Using Notes"],
+        "interrupted": ["Stopped · Using Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await go();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": [null],
+        "running": [null],
+        "failed": [null],
+        "interrupted": [null]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "// await app.click('No')\nconst a = await cua.getApp('Notes'); await a.scroll(\"app.click('No')\");"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Scrolled in Notes"],
+        "running": ["Scrolling in Notes"],
+        "failed": ["Failed · Scrolling in Notes"],
+        "interrupted": ["Stopped · Scrolling in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "/* a.click('No') */ const a = await cua.getApp('Notes'); await a.hover({x:1});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Moved the pointer in Notes"],
+        "running": ["Moving the pointer in Notes"],
+        "failed": ["Failed · Moving the pointer in Notes"],
+        "interrupted": ["Stopped · Moving the pointer in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "globalThis.tab = await cua.createBrowserTab(\"cdp\", \"https://www.foxapp.us/buy?token=abc#x\");"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened foxapp.us"],
+        "running": ["Opening foxapp.us"],
+        "failed": ["Failed · Opening foxapp.us"],
+        "interrupted": ["Stopped · Opening foxapp.us"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await tab.goto('https://foxapp.us'); await tab.getByText('Buy').click();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened foxapp.us and clicked Buy"],
+        "running": ["Opening foxapp.us and clicking Buy"],
+        "failed": ["Failed · Opening foxapp.us and clicking Buy"],
+        "interrupted": ["Stopped · Opening foxapp.us and clicking Buy"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await tab.goto('http://localhost:5173/a'); await tab.keyboard.press('Control+A');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened localhost:5173 and pressed Control-A"],
+        "running": ["Opening localhost:5173 and pressing Control-A"],
+        "failed": ["Failed · Opening localhost:5173 and pressing Control-A"],
+        "interrupted": ["Stopped · Opening localhost:5173 and pressing Control-A"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.locator('#save-button').click();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Notes"],
+        "running": ["Clicking in Notes"],
+        "failed": ["Failed · Clicking in Notes"],
+        "interrupted": ["Stopped · Clicking in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.locator('button:has-text(\"Send now\")').click();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked Send now in Notes"],
+        "running": ["Clicking Send now in Notes"],
+        "failed": ["Failed · Clicking Send now in Notes"],
+        "interrupted": ["Stopped · Clicking Send now in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('/Applications/Trail Atlas.app'); await a.selectMenuItem({path:['File','Export…']});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Chose File > Export… in Trail Atlas"],
+        "running": ["Choosing File > Export… in Trail Atlas"],
+        "failed": ["Failed · Choosing File > Export… in Trail Atlas"],
+        "interrupted": ["Stopped · Choosing File > Export… in Trail Atlas"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.type(`Hi ${name}`);"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed in Notes"],
+        "running": ["Typing in Notes"],
+        "failed": ["Failed · Typing in Notes"],
+        "interrupted": ["Stopped · Typing in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.type('one'); await a.type('two');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 6 characters in Notes"],
+        "running": ["Typing 6 characters in Notes"],
+        "failed": ["Failed · Typing 6 characters in Notes"],
+        "interrupted": ["Stopped · Typing 6 characters in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.type_text({app:'Maps', text:'Elm Street 9'});",
+            "title": "Typing Elm Street 9 in Maps"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 12 characters in Maps"],
+        "running": ["Typing 12 characters in Maps"],
+        "failed": ["Failed · Typing 12 characters in Maps"],
+        "interrupted": ["Stopped · Typing 12 characters in Maps"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.typeText('\\u{1F98A} caf\\u00e9\\n');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 7 characters in Notes"],
+        "running": ["Typing 7 characters in Notes"],
+        "failed": ["Failed · Typing 7 characters in Notes"],
+        "interrupted": ["Stopped · Typing 7 characters in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const a = await cua.getApp('Notes'); await a.click('a very long label that goes on and on until it no longer fits');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked a very long label that goes on and on u… in Notes"],
+        "running": ["Clicking a very long label that goes on and on u… in Notes"],
+        "failed": ["Failed · Clicking a very long label that goes on and on u… in Notes"],
+        "interrupted": ["Stopped · Clicking a very long label that goes on and on u… in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.drag({app:'Finder', from:[1,2], to:[3,4]});"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Dragged in Finder"],
+        "running": ["Dragging in Finder"],
+        "failed": ["Failed · Dragging in Finder"],
+        "interrupted": ["Stopped · Dragging in Finder"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.wait({app:'Finder'}); await sky.listApps();"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Waited in Finder"],
+        "running": ["Waiting in Finder"],
+        "failed": ["Failed · Waiting in Finder"],
+        "interrupted": ["Stopped · Waiting in Finder"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "((((("
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": [null],
+        "running": [null],
+        "failed": [null],
+        "interrupted": [null]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "a.click('"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked on this computer"],
+        "running": ["Clicking on this computer"],
+        "failed": ["Failed · Clicking on this computer"],
+        "interrupted": ["Stopped · Clicking on this computer"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "`${"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": [null],
+        "running": [null],
+        "failed": [null],
+        "interrupted": [null]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "node_repl.js",
+          "input": {
+            "code": "1 + 1"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["node_repl: js"],
+        "running": ["node_repl: js"],
+        "failed": ["node_repl: js"],
+        "interrupted": ["node_repl: js"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "node_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', label:'Save'})"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked Save in Notes"],
+        "running": ["Clicking Save in Notes"],
+        "failed": ["Failed · Clicking Save in Notes"],
+        "interrupted": ["Stopped · Clicking Save in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "computer-use.click",
+          "input": {
+            "app": "Notes",
+            "element_index": "7"
+          },
+          "toolSurface": "computer"
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Notes"],
+        "running": ["Clicking in Notes"],
+        "failed": ["Failed · Clicking in Notes"],
+        "interrupted": ["Stopped · Clicking in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "browser_navigate",
+          "input": {
+            "url": "https://foxapp.us/x"
+          },
+          "toolSurface": "browser"
+        }
+      ],
+      "words": {
+        "completed": ["Opened foxapp.us"],
+        "running": ["Opening foxapp.us"],
+        "failed": ["Failed · Opening foxapp.us"],
+        "interrupted": ["Stopped · Opening foxapp.us"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_act",
+          "input": {
+            "app": "Notes",
+            "steps": [
+              {
+                "do": "click",
+                "on": "button Save"
+              }
+            ]
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked Save in Notes"],
+        "running": ["Clicking Save in Notes"],
+        "failed": ["Failed · Clicking Save in Notes"],
+        "interrupted": ["Stopped · Clicking Save in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_act",
+          "input": {
+            "app": "Notes",
+            "steps": [
+              {
+                "do": "type",
+                "text": "[not recorded]"
+              }
+            ]
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed in Notes"],
+        "running": ["Typing in Notes"],
+        "failed": ["Failed · Typing in Notes"],
+        "interrupted": ["Stopped · Typing in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_act",
+          "input": {
+            "app": "Notes",
+            "steps": [
+              {
+                "do": "set",
+                "on": "field Title",
+                "text": "Plan"
+              }
+            ]
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 4 characters in Notes"],
+        "running": ["Typing 4 characters in Notes"],
+        "failed": ["Failed · Typing 4 characters in Notes"],
+        "interrupted": ["Stopped · Typing 4 characters in Notes"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_act",
+          "input": {
+            "steps": [
+              {
+                "do": "open",
+                "app": "Notes"
+              },
+              {
+                "do": "menu",
+                "path": ["File", "Save"]
+              },
+              {
+                "do": "wait",
+                "text": "Saved"
+              }
+            ]
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened Notes and chose File > Save"],
+        "running": ["Opening Notes and choosing File > Save"],
+        "failed": ["Failed · Opening Notes and choosing File > Save"],
+        "interrupted": ["Stopped · Opening Notes and choosing File > Save"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_look",
+          "input": {
+            "app": "Mail"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Read what Mail shows"],
+        "running": ["Reading what Mail shows"],
+        "failed": ["Failed · Reading what Mail shows"],
+        "interrupted": ["Stopped · Reading what Mail shows"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_look",
+          "input": {
+            "app": "Mail",
+            "picture": "colours"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Looked at the screen of Mail"],
+        "running": ["Looking at the screen of Mail"],
+        "failed": ["Failed · Looking at the screen of Mail"],
+        "interrupted": ["Stopped · Looking at the screen of Mail"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_apps",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["Looked at the open apps"],
+        "running": ["Looking at the open apps"],
+        "failed": ["Failed · Looking at the open apps"],
+        "interrupted": ["Stopped · Looking at the open apps"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__computer_act",
+          "input": {
+            "steps": [
+              {
+                "do": "click",
+                "x": 1,
+                "y": 2
+              }
+            ]
+          },
+          "output": [
+            {
+              "type": "text",
+              "text": "{\"window\":{\"app\":\"Maps\"}}"
+            }
+          ]
+        }
+      ],
+      "words": {
+        "completed": ["Clicked in Maps"],
+        "running": ["Clicking in Maps"],
+        "failed": ["Failed · Clicking in Maps"],
+        "interrupted": ["Stopped · Clicking in Maps"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_open",
+          "input": {
+            "url": "https://foxapp.us/a/b"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened foxapp.us"],
+        "running": ["Opening foxapp.us"],
+        "failed": ["Failed · Opening foxapp.us"],
+        "interrupted": ["Stopped · Opening foxapp.us"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_navigate",
+          "input": {
+            "target": {
+              "kind": "environment-port",
+              "port": 5173
+            }
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Opened localhost:5173"],
+        "running": ["Opening localhost:5173"],
+        "failed": ["Failed · Opening localhost:5173"],
+        "interrupted": ["Stopped · Opening localhost:5173"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_click",
+          "input": {
+            "locator": "role=button[name=\"Buy\"]"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Clicked Buy"],
+        "running": ["Clicking Buy"],
+        "failed": ["Failed · Clicking Buy"],
+        "interrupted": ["Stopped · Clicking Buy"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_act",
+          "input": {
+            "action": "press",
+            "key": "Enter"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Pressed a key in the preview browser"],
+        "running": ["Pressing a key in the preview browser"],
+        "failed": ["Failed to press a key in the preview browser"],
+        "interrupted": ["Stopped pressing a key in the preview browser"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_snapshot",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["Took a snapshot of the preview page"],
+        "running": ["Taking a snapshot of the preview page"],
+        "failed": ["Failed to take a snapshot of the preview page"],
+        "interrupted": ["Stopped taking a snapshot of the preview page"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_resize",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["Resized the preview browser"],
+        "running": ["Resizing the preview browser"],
+        "failed": ["Failed to resize the preview browser"],
+        "interrupted": ["Stopped resizing the preview browser"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__pull_request_merge",
+          "input": {
+            "number": 12
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Merged a pull request · #12"],
+        "running": ["Merging a pull request · #12"],
+        "failed": ["Failed to merge a pull request · #12"],
+        "interrupted": ["Stopped merging a pull request · #12"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__pull_request_read",
+          "input": {
+            "number": 3,
+            "repository": "acme/shop"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Read a pull request · acme/shop#3"],
+        "running": ["Reading a pull request · acme/shop#3"],
+        "failed": ["Failed to read a pull request · acme/shop#3"],
+        "interrupted": ["Stopped reading a pull request · acme/shop#3"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__pull_request_read",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["Read a pull request"],
+        "running": ["Reading a pull request"],
+        "failed": ["Failed to read a pull request"],
+        "interrupted": ["Stopped reading a pull request"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__ci_logs",
+          "input": {
+            "number": 12,
+            "check": "lint"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Read CI logs · #12 · lint"],
+        "running": ["Reading CI logs · #12 · lint"],
+        "failed": ["Failed to read CI logs · #12 · lint"],
+        "interrupted": ["Stopped reading CI logs · #12 · lint"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__t3_thread_launch",
+          "input": {
+            "title": "Fix login"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Launched a project chat · Fix login"],
+        "running": ["Launching a project chat · Fix login"],
+        "failed": ["Failed to launch a project chat · Fix login"],
+        "interrupted": ["Stopped launching a project chat · Fix login"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__create_threads",
+          "input": {
+            "threads": [
+              {
+                "title": "One"
+              },
+              {
+                "title": "Two"
+              }
+            ]
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Created Fox chats · One +1"],
+        "running": ["Creating Fox chats · One +1"],
+        "failed": ["Failed to create Fox chats · One +1"],
+        "interrupted": ["Stopped creating Fox chats · One +1"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__t3_thread_search",
+          "input": {
+            "query": "login"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Searched chat content · login"],
+        "running": ["Searching chat content · login"],
+        "failed": ["Failed to search chat content · login"],
+        "interrupted": ["Stopped searching chat content · login"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__read_issue",
+          "input": {
+            "url": "https://linear.app/acme/issue/FOX-12/login"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Read an issue · FOX-12"],
+        "running": ["Reading an issue · FOX-12"],
+        "failed": ["Failed to read an issue · FOX-12"],
+        "interrupted": ["Stopped reading an issue · FOX-12"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__request_secret",
+          "input": {
+            "label": "Webhook secret",
+            "value": "s3cr3t"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Asked for a secret · Webhook secret"],
+        "running": ["Asking for a secret · Webhook secret"],
+        "failed": ["Failed to ask for a secret · Webhook secret"],
+        "interrupted": ["Stopped asking for a secret · Webhook secret"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__link_pull_request",
+          "input": {
+            "number": 12
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Linked PR #12"],
+        "running": ["Linking PR #12"],
+        "failed": ["Failed to link PR #12"],
+        "interrupted": ["Stopped linking PR #12"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "web_search",
+          "patterns": ["rust sqlite wal", "sqlite journal"]
+        }
+      ],
+      "words": {
+        "completed": ["Searched the web for rust sqlite wal"],
+        "running": ["Searching the web for rust sqlite wal"],
+        "failed": ["Failed · Searching the web for rust sqlite wal"],
+        "interrupted": ["Stopped · Searching the web for rust sqlite wal"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "web_search",
+          "patterns": ["https://docs.rs/sqlx?token=abc"]
+        }
+      ],
+      "words": {
+        "completed": ["Opened docs.rs"],
+        "running": ["Opening docs.rs"],
+        "failed": ["Failed · Opening docs.rs"],
+        "interrupted": ["Stopped · Opening docs.rs"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "web_search",
+          "patterns": ["journal", "https://docs.rs/sqlx"]
+        }
+      ],
+      "words": {
+        "completed": ["Looked for journal on docs.rs"],
+        "running": ["Looking for journal on docs.rs"],
+        "failed": ["Failed · Looking for journal on docs.rs"],
+        "interrupted": ["Stopped · Looking for journal on docs.rs"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "file_change",
+          "fileName": "src/b.ts",
+          "changes": [
+            {
+              "operation": "delete",
+              "path": "src/b.ts"
+            }
+          ]
+        }
+      ],
+      "words": {
+        "completed": ["Deleted b.ts"],
+        "running": ["Deleting b.ts"],
+        "failed": ["Failed · Deleting b.ts"],
+        "interrupted": ["Stopped · Deleting b.ts"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "file_change",
+          "fileName": "src/b.ts",
+          "changes": [
+            {
+              "operation": "move",
+              "path": "src/b.ts",
+              "oldPath": "src/a.ts"
+            }
+          ]
+        }
+      ],
+      "words": {
+        "completed": ["Moved a.ts to b.ts"],
+        "running": ["Moving a.ts to b.ts"],
+        "failed": ["Failed · Moving a.ts to b.ts"],
+        "interrupted": ["Stopped · Moving a.ts to b.ts"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "file_change",
+          "fileName": "lib/a.ts",
+          "changes": [
+            {
+              "operation": "move",
+              "path": "lib/a.ts",
+              "oldPath": "src/a.ts"
+            }
+          ]
+        }
+      ],
+      "words": {
+        "completed": ["Moved a.ts to lib/a.ts"],
+        "running": ["Moving a.ts to lib/a.ts"],
+        "failed": ["Failed · Moving a.ts to lib/a.ts"],
+        "interrupted": ["Stopped · Moving a.ts to lib/a.ts"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "file_change",
+          "fileName": "src/b.ts",
+          "changes": [
+            {
+              "operation": "update",
+              "path": "src/b.ts",
+              "oldPath": "src/a.ts"
+            }
+          ]
+        }
+      ],
+      "words": {
+        "completed": ["Moved a.ts to b.ts"],
+        "running": ["Moving a.ts to b.ts"],
+        "failed": ["Failed · Moving a.ts to b.ts"],
+        "interrupted": ["Stopped · Moving a.ts to b.ts"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "Monitor",
+          "input": {
+            "description": "line monitor"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Set up a watch: line monitor"],
+        "running": ["Setting up a watch: line monitor"],
+        "failed": ["Failed · Setting up a watch: line monitor"],
+        "interrupted": ["Stopped · Setting up a watch: line monitor"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "ToolSearch",
+          "input": {
+            "query": "select:mcp__shop__buy"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Looked for tools: buy"],
+        "running": ["Looking for tools: buy"],
+        "failed": ["Failed · Looking for tools: buy"],
+        "interrupted": ["Stopped · Looking for tools: buy"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "SendMessage",
+          "input": {
+            "to": "reviewer",
+            "message": "private words"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Sent a message to reviewer"],
+        "running": ["Sending a message to reviewer"],
+        "failed": ["Failed · Sending a message to reviewer"],
+        "interrupted": ["Stopped · Sending a message to reviewer"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "SendMessage",
+          "input": {
+            "to": "a81f0c22d9e4b7713"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Sent a message to an agent"],
+        "running": ["Sending a message to an agent"],
+        "failed": ["Failed · Sending a message to an agent"],
+        "interrupted": ["Stopped · Sending a message to an agent"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "TaskStop",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["Stopped a background task"],
+        "running": ["Stopping a background task"],
+        "failed": ["Failed · Stopping a background task"],
+        "interrupted": ["Stopped · Stopping a background task"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "codex.imagegen",
+          "input": {
+            "prompt": "a fox"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Made an image"],
+        "running": ["Making an image"],
+        "failed": ["Failed · Making an image"],
+        "interrupted": ["Stopped · Making an image"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__foxdb__fox_find",
+          "input": {
+            "q": "parseRow",
+            "limit": 3
+          }
+        }
+      ],
+      "words": {
+        "completed": ["foxdb: fox find · parseRow"],
+        "running": ["foxdb: fox find · parseRow"],
+        "failed": ["foxdb: fox find · parseRow"],
+        "interrupted": ["foxdb: fox find · parseRow"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "foxdb.fox_find",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["foxdb: fox find"],
+        "running": ["foxdb: fox find"],
+        "failed": ["foxdb: fox find"],
+        "interrupted": ["foxdb: fox find"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__web__fetch",
+          "input": {
+            "url": "https://a.dev/x?key=1"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["web: fetch · a.dev"],
+        "running": ["web: fetch · a.dev"],
+        "failed": ["web: fetch · a.dev"],
+        "interrupted": ["web: fetch · a.dev"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "thread_created",
+          "title": "Fix the login page",
+          "targetThreadId": "th2"
+        }
+      ],
+      "words": {
+        "completed": ["Created chat: Fix the login page"],
+        "running": ["Created chat: Fix the login page"],
+        "failed": ["Created chat: Fix the login page"],
+        "interrupted": ["Created chat: Fix the login page"]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "globalThis.pad = await cua.getApp('com.apple.Notes'); globalThis.name = 'Safari';"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await pad.click('Save')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s2",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app: name, x: 1, y: 1})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s3",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await win.scroll({})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s4",
+          "runId": "b",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await win.scroll({})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s5",
+          "runId": "b",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await pad.screenshot()"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": [
+          "Opened Notes",
+          "Clicked Save in Notes",
+          "Clicked in Safari",
+          "Scrolled in Safari",
+          "Scrolled on this computer",
+          "Looked at the screen of Notes"
+        ],
+        "running": [
+          "Opening Notes",
+          "Clicking Save in Notes",
+          "Clicking in Safari",
+          "Scrolling in Safari",
+          "Scrolling on this computer",
+          "Looking at the screen of Notes"
+        ],
+        "failed": [
+          "Failed · Opening Notes",
+          "Failed · Clicking Save in Notes",
+          "Failed · Clicking in Safari",
+          "Failed · Scrolling in Safari",
+          "Failed · Scrolling on this computer",
+          "Failed · Looking at the screen of Notes"
+        ],
+        "interrupted": [
+          "Stopped · Opening Notes",
+          "Stopped · Clicking Save in Notes",
+          "Stopped · Clicking in Safari",
+          "Stopped · Scrolling in Safari",
+          "Stopped · Scrolling on this computer",
+          "Stopped · Looking at the screen of Notes"
+        ]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_open",
+          "input": {
+            "url": "https://foxapp.us"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_click",
+          "input": {
+            "locator": "text=Buy"
+          }
+        },
+        {
+          "id": "s2",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "mcp__t3-code__preview_snapshot",
+          "input": {}
+        }
+      ],
+      "words": {
+        "completed": ["Opened foxapp.us", "Clicked Buy on foxapp.us", "Looked at foxapp.us"],
+        "running": ["Opening foxapp.us", "Clicking Buy on foxapp.us", "Looking at foxapp.us"],
+        "failed": [
+          "Failed · Opening foxapp.us",
+          "Failed · Clicking Buy on foxapp.us",
+          "Failed · Looking at foxapp.us"
+        ],
+        "interrupted": [
+          "Stopped · Opening foxapp.us",
+          "Stopped · Clicking Buy on foxapp.us",
+          "Stopped · Looking at foxapp.us"
+        ]
+      }
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "const pad = await cua.getApp('Notes'); await pad.type('silver birch lane');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await pad.click('silver birch lane');"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": {
+        "completed": ["Typed 17 characters in Notes", "Clicked in Notes"],
+        "running": ["Typing 17 characters in Notes", "Clicking in Notes"],
+        "failed": ["Failed · Typing 17 characters in Notes", "Failed · Clicking in Notes"],
+        "interrupted": ["Stopped · Typing 17 characters in Notes", "Stopped · Clicking in Notes"]
+      }
+    }
+  ],
+  "groups": [
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.get_app_state('Safari')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', x:1, y:1})",
+            "title": "Saved the note"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s2",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.get_app_state('Safari')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": "Used Safari and Notes, 3 steps · Saved the note"
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', x:1, y:1})",
+            "title": "Saved the note"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "failed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.get_app_state('Safari')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s2",
+          "runId": "a",
+          "status": "failed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.get_app_state('Safari')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": "Used Notes and Safari, 3 steps · 2 failed · Saved the note"
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "failed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.get_app_state('Safari')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "failed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.get_app_state('Safari')"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": "Used Safari, 2 steps · 2 failed"
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', x:1, y:1})",
+            "title": "Saved the note"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', x:1, y:1})",
+            "title": "Saved the note"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": "Used Notes, 2 steps · Saved the note"
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', x:1, y:1})",
+            "title": "Saved the note"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": "Saved the note"
+    },
+    {
+      "rows": [
+        {
+          "id": "s0",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Notes', label:'Go'})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s1",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Maps', label:'Go'})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s2",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Mail', label:'Go'})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s3",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Music', label:'Go'})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        },
+        {
+          "id": "s4",
+          "runId": "a",
+          "status": "completed",
+          "type": "dynamic_tool",
+          "toolName": "cua_repl.js",
+          "input": {
+            "code": "await sky.click({app:'Books', label:'Go'})"
+          },
+          "title": "Computer use",
+          "toolSurface": "computer",
+          "toolSource": {
+            "key": "computer-use",
+            "name": "Computer Use",
+            "kind": "computer"
+          }
+        }
+      ],
+      "words": "Used Notes, Maps, Mail, and 2 more, 5 steps · Clicked Go in Books"
+    }
+  ],
+  "live": [
+    {
+      "step": {
+        "kind": "web",
+        "text": "rust sqlite wal"
+      },
+      "words": "Searching the web for rust sqlite wal"
+    },
+    {
+      "step": {
+        "kind": "web",
+        "place": "docs.rs"
+      },
+      "words": "Opening docs.rs"
+    },
+    {
+      "step": {
+        "kind": "web"
+      },
+      "words": "Searching the web"
+    },
+    {
+      "step": {
+        "kind": "read",
+        "text": "b.ts"
+      },
+      "words": "Reading b.ts"
+    },
+    {
+      "step": {
+        "kind": "search",
+        "text": "parseRow",
+        "place": "src"
+      },
+      "words": "Searching for parseRow in src"
+    },
+    {
+      "step": {
+        "kind": "skill",
+        "text": "review"
+      },
+      "words": "Skill: review"
+    },
+    {
+      "step": {
+        "kind": "tool",
+        "text": "foxdb: fox find · parseRow"
+      },
+      "words": "foxdb: fox find · parseRow"
+    },
+    {
+      "step": {
+        "kind": "computer",
+        "actions": [
+          {
+            "kind": "type",
+            "app": "Notes",
+            "count": 9
+          }
+        ],
+        "place": "Notes"
+      },
+      "words": "Typing 9 characters in Notes"
+    },
+    {
+      "step": {
+        "kind": "computer",
+        "actions": [
+          {
+            "kind": "click",
+            "app": "Notes",
+            "target": "Save"
+          }
+        ],
+        "text": "Saving the note",
+        "place": "Notes"
+      },
+      "words": "Saving the note"
+    },
+    {
+      "step": {
+        "kind": "computer",
+        "actions": [
+          {
+            "kind": "open",
+            "site": "foxapp.us"
+          }
+        ],
+        "place": "foxapp.us"
+      },
+      "words": "Opening foxapp.us"
+    },
+    {
+      "step": null,
+      "words": null
+    }
+  ],
+  "masks": [
+    {
+      "row": {
+        "id": "s",
+        "runId": "a",
+        "status": "completed",
+        "type": "dynamic_tool",
+        "toolName": "cua_repl.js",
+        "input": {
+          "code": "const word = 'open sesame'; await app.typeText(word); await app.fill('#x', \"it's me\");",
+          "title": "Typing open sesame"
+        },
+        "title": "Computer use",
+        "toolSurface": "computer",
+        "toolSource": {
+          "key": "computer-use",
+          "name": "Computer Use",
+          "kind": "computer"
+        }
+      },
+      "input": {
+        "code": "const word = \"[11 characters]\"; await app.typeText(word); await app.fill('#x', \"[7 characters]\");",
+        "title": "Typing [11 characters]"
+      }
+    },
+    {
+      "row": {
+        "id": "s",
+        "runId": "a",
+        "status": "completed",
+        "type": "dynamic_tool",
+        "toolName": "cua_repl.js",
+        "input": {
+          "code": "await app.click('Save')"
+        },
+        "title": "Computer use",
+        "toolSurface": "computer",
+        "toolSource": {
+          "key": "computer-use",
+          "name": "Computer Use",
+          "kind": "computer"
+        }
+      },
+      "input": {
+        "code": "await app.click('Save')"
+      }
+    },
+    {
+      "row": {
+        "id": "s",
+        "runId": "a",
+        "status": "completed",
+        "type": "dynamic_tool",
+        "toolName": "mcp__t3-code__computer_act",
+        "input": {
+          "app": "Notes",
+          "steps": [
+            {
+              "do": "type",
+              "text": "hello you"
+            },
+            {
+              "do": "click",
+              "text": "Save"
+            }
+          ]
+        }
+      },
+      "input": {
+        "app": "Notes",
+        "steps": [
+          {
+            "do": "type",
+            "text": "[9 characters]"
+          },
+          {
+            "do": "click",
+            "text": "Save"
+          }
+        ]
+      }
+    },
+    {
+      "row": {
+        "id": "s",
+        "runId": "a",
+        "status": "completed",
+        "type": "dynamic_tool",
+        "toolName": "mcp__t3-code__preview_type",
+        "input": {
+          "text": "hello"
+        }
+      },
+      "input": {
+        "text": "[5 characters]"
+      }
+    },
+    {
+      "row": {
+        "id": "s",
+        "runId": "a",
+        "status": "completed",
+        "type": "dynamic_tool",
+        "toolName": "mcp__browser__fill",
+        "input": {
+          "value": "abc"
+        }
+      },
+      "input": {
+        "value": "[3 characters]"
+      }
+    }
+  ]
+}
