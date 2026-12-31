@@ -1,4 +1,5 @@
 import type { TaskField } from "@t3tools/contracts/taughtTasks";
+import * as DateTime from "effect/DateTime";
 
 const MONTHS = [
   "January",
@@ -46,7 +47,8 @@ const day = (y: unknown, m: unknown, d: unknown): Day => ({
   day: Number(d),
 });
 
-const lastDay = ({ year, month }: Day) => new Date(Date.UTC(year, month, 0)).getUTCDate();
+const lastDay = ({ year, month }: Day) =>
+  count(day(year, month + 1, 1)) - count(day(year, month, 1));
 const isDay = (value: Day) =>
   value.year >= 1970 &&
   value.year < 2200 &&
@@ -114,8 +116,7 @@ export const findDate = (text: string, today: Day): FoundDate | undefined => {
 
 export const dateFor = ({ format, from, shift }: When, today: Day) => {
   if (from === "today") {
-    const moved = new Date((count(today) + shift) * 864e5);
-    return write(format, day(moved.getUTCFullYear(), moved.getUTCMonth() + 1, moved.getUTCDate()));
+    return write(format, DateTime.toPartsUtc(DateTime.makeUnsafe((count(today) + shift) * 864e5)));
   }
   const month = months(today) + shift;
   const start = { year: Math.floor(month / 12), month: (month % 12) + 1, day: 1 };

@@ -436,8 +436,8 @@ const importFiles: Sample = {
     const imported: Array<string> = [];
     return {
       result: () => imported.toSorted(),
-      windows: () => [
-        ...(change.missing
+      windows: () =>
+        change.missing
           ? [
               { key: "w0", app: "Import", title: "Help", parts: [] },
               { key: "w9", app: "Import", title: "News", parts: [] },
@@ -460,8 +460,7 @@ const importFiles: Sample = {
                   change,
                 ),
               },
-            ]),
-      ],
+            ],
     };
   },
   show: (person) => {

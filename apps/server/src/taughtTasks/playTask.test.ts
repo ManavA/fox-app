@@ -10,7 +10,7 @@ import { actInput, type Asks, playTask, TaskStopped, valuesOf, withLearned } fro
 import { looksSecret, readRecording } from "./readRecording.ts";
 import { samples } from "./sampleTasks.testkit.ts";
 import { dateFor, findDate } from "./taskDates.ts";
-import { type Change, handsFor, person, type TestApp } from "./TestApp.testkit.ts";
+import { type Change, handsFor, type Part, person, type TestApp } from "./TestApp.testkit.ts";
 
 const shownOn = { year: 2026, month: 12, day: 30 };
 const runOn = { year: 2027, month: 1, day: 28 };
@@ -41,11 +41,16 @@ const run = Effect.fn("run")(function* (
   app: TestApp,
   change: Change,
   pick?: string,
+  onAsk: () => void = () => {},
 ) {
   const [questions, looked, log]: [Array<string>, Array<string>, Array<string>] = [[], [], []];
   const asks: Asks<Error> = {
     before: () => Effect.void,
-    person: ({ words }) => Effect.sync(() => void questions.push(words)),
+    person: ({ words }) =>
+      Effect.sync(() => {
+        questions.push(words);
+        onAsk();
+      }),
     control: ({ words }, why, candidates) => {
       looked.push(`${words}: ${why}`);
       const chosen = candidates.find(({ name }) => name === pick);
@@ -225,5 +230,69 @@ it.effect("stops when a step shows nothing and nobody says that it worked", () =
     const { questions, exit } = yield* run(teach(sample("export")).task, dead, {});
     expect(questions[0]).toContain("Choose File > Export");
     expect(Exit.isFailure(exit)).toBe(true);
+  }),
+);
+
+/** An app that draws its controls anew, so each is another element than a moment ago. */
+const redrawn = (app: TestApp, drawing: () => number): TestApp => ({
+  ...app,
+  windows: () => {
+    const now = drawing();
+    const renew = (part: Part): Part => ({
+      ...part,
+      key: `${part.key}~${now}`,
+      ...(part.parts === undefined ? {} : { parts: part.parts.map(renew) }),
+    });
+    return app.windows().map((window) => ({ ...window, parts: window.parts.map(renew) }));
+  },
+});
+
+it.effect("finds a control again when the app draws it anew before the click", () =>
+  Effect.gen(function* () {
+    const tick = sample("tick");
+    let looks = 0;
+    const app = redrawn(tick.make({}), () => Math.min(looks++, 12));
+    const { exit, result } = yield* run(teach(tick).task, app, {});
+    expect(Exit.isSuccess(exit), JSON.stringify(exit)).toBe(true);
+    expect(result).toEqual(tick.result);
+  }),
+);
+
+it.effect("stops when a control is another one after the person said yes to it", () =>
+  Effect.gen(function* () {
+    const reminder = sample("reminder");
+    let drawing = 0;
+    const app = redrawn(reminder.make({}), () => drawing);
+    const { exit, questions } = yield* run(teach(reminder).task, app, {}, undefined, () => {
+      drawing++;
+    });
+    expect(questions).toHaveLength(1);
+    expect(JSON.stringify(exit)).toContain("changed right before the step");
+  }),
+);
+
+it.effect("does not click a control that has a risky name when it is drawn anew", () =>
+  Effect.gen(function* () {
+    const tick = sample("tick");
+    let looks = 0;
+    const app = tick.make({});
+    const rename = (part: Part): Part => ({
+      ...part,
+      ...(part.name === "Paid" ? { key: `${part.key}~`, name: "Paid, delete" } : {}),
+      ...(part.parts === undefined ? {} : { parts: part.parts.map(rename) }),
+    });
+    const before = app.result();
+    const shifty: TestApp = {
+      ...app,
+      windows: () => {
+        const windows = app.windows();
+        return looks++ < 8
+          ? redrawn({ ...app, windows: () => windows }, () => looks).windows()
+          : windows.map((window) => ({ ...window, parts: window.parts.map(rename) }));
+      },
+    };
+    const { exit } = yield* run(teach(tick).task, shifty, {}, "Paid, delete");
+    expect(Exit.isFailure(exit)).toBe(true);
+    expect(app.result()).toEqual(before);
   }),
 );

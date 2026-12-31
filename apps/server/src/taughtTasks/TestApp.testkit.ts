@@ -1,9 +1,12 @@
 import type { RecordedItem, TaskControl } from "@t3tools/contracts/taughtTasks";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 
 import { cellsOf, type WindowMap, type WindowNode } from "./findControl.ts";
 import type { Hands } from "./playTask.ts";
+
+class NoWindow extends Schema.TaggedError<NoWindow>()("NoWindow", {}) {}
 
 /** A control of the test app. `key` is what the system would call the same element. */
 export interface Part {
@@ -222,7 +225,7 @@ export const handsFor = (app: TestApp, change: Change = {}, log: Array<string> =
     }),
   );
   const nameOf = (id: string) => id.replace("com.example.", "");
-  const hands: Hands<Error> = {
+  const hands: Hands<NoWindow> = {
     map: (id, wanted) =>
       Effect.map(visible, (all): WindowMap => {
         const windows = all.filter((window) => window.app === nameOf(id));
@@ -234,28 +237,26 @@ export const handsFor = (app: TestApp, change: Change = {}, log: Array<string> =
       }),
     act: ({ window: id }, step) =>
       Effect.flatMap(visible, (all) =>
-        Effect.try({
-          try: () => {
-            if (step.do === "open") return;
-            const window = all.find(({ key }) => key === id);
-            if (window === undefined) throw new Error("No window");
-            const { parts } = flatten(window);
-            const part = parts.get(String(step.on));
-            log.push(
-              [step.do, part?.name ?? step.keys ?? String(step.path ?? ""), step.text]
-                .filter((word) => word !== undefined)
-                .join(" "),
-            );
-            if (step.do === "click") part?.click?.();
-            if (step.do === "set") part?.set?.(String(step.text));
-            if (step.do === "menu") window.menu?.(step.path as ReadonlyArray<string>);
-            if (step.do === "key") window.key_?.(String(step.keys));
-            if (step.do === "drag")
-              parts
-                .get((step.to as { on: string }).on)
-                ?.drop?.(String(step.on).slice(window.key.length + 1));
-          },
-          catch: (cause) => cause as Error,
+        Effect.suspend(() => {
+          if (step.do === "open") return Effect.void;
+          const window = all.find(({ key }) => key === id);
+          if (window === undefined) return Effect.fail(new NoWindow());
+          const { parts } = flatten(window);
+          const part = parts.get(String(step.on));
+          log.push(
+            [step.do, part?.name ?? step.keys ?? String(step.path ?? ""), step.text]
+              .filter((word) => word !== undefined)
+              .join(" "),
+          );
+          if (step.do === "click") part?.click?.();
+          if (step.do === "set") part?.set?.(String(step.text));
+          if (step.do === "menu") window.menu?.(step.path as ReadonlyArray<string>);
+          if (step.do === "key") window.key_?.(String(step.keys));
+          if (step.do === "drag")
+            parts
+              .get((step.to as { on: string }).on)
+              ?.drop?.(String(step.on).slice(window.key.length + 1));
+          return Effect.void;
         }),
       ),
     files: () => Effect.succeed(["april.csv", "march.csv", "may.csv"]),

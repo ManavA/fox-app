@@ -110,7 +110,7 @@ export const stepWords = (step: TaskStep, show: (text: string) => string = (text
 
 export const showMarks = (task: TaughtTask) => {
   const names = new Map(task.fields.map(({ id, name }) => [id, name]));
-  const rows = new Map(
+  const rows = new Map<string, string>(
     task.items.flatMap((item) => {
       if (item.do !== "each" || item.over.kind === "rows") return [];
       const { field } = item.over;

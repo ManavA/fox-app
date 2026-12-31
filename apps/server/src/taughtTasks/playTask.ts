@@ -82,6 +82,7 @@ const WINDOW_WAIT = 15_000;
 const LONGEST_WAIT = 60_000;
 const EFFECT_WAIT = 3_000;
 const LOOK_AGAIN = 150;
+const MOST_LOOKS = 20;
 const MOST_ROUNDS = 1_000;
 const MOST_WINDOWS = 4;
 
@@ -423,32 +424,31 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
       done++;
       return;
     }
-    const place = yield* locate(raw, step, "control", round, at);
-    const { window, node, nodes } = place;
-    const map = { windows: [], nodes };
-    const found = { ...step, control: { ...step.control!, name: node.name ?? "" } };
-    const to = step.do === "drag" ? yield* locate(raw, step, "to", round, at) : undefined;
+    let place = yield* locate(raw, step, "control", round, at);
+    const { node: first, nodes } = place;
+    const found = { ...step, control: { ...step.control!, name: first.name ?? "" } };
+    let to = step.do === "drag" ? yield* locate(raw, step, "to", round, at) : undefined;
     if (step.do === "copy") {
-      const shown = node.role === "row" ? (cellsOf(nodes, node)[0] ?? "") : textOf(node);
+      const shown = first.role === "row" ? (cellsOf(nodes, first)[0] ?? "") : textOf(first);
       const { before = "", after = "" } = step.around ?? {};
       const end = after === "" ? shown.length : shown.lastIndexOf(after);
       if (!shown.startsWith(before) || end < before.length)
-        return yield* stop(step, `The text of "${node.name ?? node.role}" looks different now.`);
+        return yield* stop(step, `The text of "${first.name ?? first.role}" looks different now.`);
       values.set(step.text ?? "", shown.slice(before.length, end));
       done++;
       return;
     }
     if (step.do === "set") {
       const text = step.text ?? "";
-      if (node.secure === true)
+      if (first.secure === true)
         return yield* stop(step, "This is a password field now, so Fox writes nothing in it.");
       if (step.ask === true) yield* asks.person(at, "You asked to be asked before this step.");
-      if (!sameValue(textOf({ ...node, name: "" }), text) || text === "")
-        yield* hands.act({ app, window }, { do: "set", on: node.id, text });
+      if (!sameValue(textOf({ ...first, name: "" }), text) || text === "")
+        yield* hands.act({ app, window: place.window }, { do: "set", on: first.id, text });
       const started = yield* Clock.currentTimeMillis;
       while (true) {
-        const { nodes: now = [] } = yield* hands.map(app, window);
-        const field = now.find(({ id }) => id === node.id);
+        const { nodes: now = [] } = yield* hands.map(app, place.window);
+        const field = now.find(({ id }) => id === first.id);
         // A window that closed with its field took the text with it.
         if (now.length === 0) break;
         const shown = field?.value ?? "";
@@ -457,25 +457,49 @@ export const playTask = Effect.fn("playTask")(function* <E, R>(
           return yield* stop(
             step,
             field === undefined
-              ? `"${node.name ?? node.role}" went away while Fox wrote in it.`
-              : `"${node.name ?? node.role}" shows "${shown}", not "${text}".`,
+              ? `"${first.name ?? first.role}" went away while Fox wrote in it.`
+              : `"${first.name ?? first.role}" shows "${shown}", not "${text}".`,
           );
         yield* Effect.sleep(LOOK_AGAIN);
       }
       done++;
       return;
     }
-    if (step.checked !== undefined && node.checked === step.checked) {
+    if (step.checked !== undefined && first.checked === step.checked) {
       done++;
       return;
     }
-    if (step.ask === true || isRisky(step) || isRisky(found) || isRiskyName(to?.node.name ?? ""))
-      yield* asks.person(at, "This step may send, buy, delete or approve something.");
-    const list = yield* hands.map(app, window);
-    const before = print(list);
-    const own = (list.nodes ?? map.nodes).find(({ id }) => id === node.id);
-    if (own === undefined || plain(own.name ?? "") !== plain(node.name ?? ""))
+    const asksFirst =
+      step.ask === true || isRisky(step) || isRisky(found) || isRiskyName(to?.node.name ?? "");
+    if (asksFirst) yield* asks.person(at, "This step may send, buy, delete or approve something.");
+    let list = yield* hands.map(app, place.window);
+    const same = () => {
+      const { node } = place;
+      const own = (list.nodes ?? place.nodes).find(({ id }) => id === node.id);
+      return own !== undefined && plain(own.name ?? "") === plain(node.name ?? "")
+        ? own
+        : undefined;
+    };
+    let own = same();
+    // Until the person has said yes to a control, one that was drawn anew can be found again.
+    for (let looks = 1; own === undefined && !asksFirst && looks < MOST_LOOKS; looks++) {
+      yield* Effect.sleep(LOOK_AGAIN);
+      place = yield* locate(raw, step, "control", round, at);
+      const target = to?.node.name;
+      if (step.do === "drag") to = yield* locate(raw, step, "to", round, at);
+      // Whether to ask was decided by the names, so another name ends it.
+      if (place.node.name !== first.name || to?.node.name !== target) break;
+      list = yield* hands.map(app, place.window);
+      own = same();
+    }
+    const { node, window } = place;
+    if (own === undefined)
       return yield* stop(step, `"${node.name ?? node.role}" changed right before the step.`);
+    if (step.checked !== undefined && own.checked === step.checked) {
+      done++;
+      return;
+    }
+    const before = print(list);
     yield* hands.act(
       { app, window },
       to === undefined
