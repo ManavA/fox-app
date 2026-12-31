@@ -47,7 +47,7 @@ import FoxKit
   @objc private func resumePermissionStatus() {
     if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
-      firstRun?.checkPermissions()
+      firstRun?.returnedToFox()
     #endif
   }
   func offerFirstRun(upgraded: Bool = false) {

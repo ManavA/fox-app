@@ -28328,7 +28328,47 @@
     } },
     "macOS asks for permission to open your keychain.": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "macOS 正在请求打开钥匙串的权限。"}}, "ja": {"stringUnit": {"state": "translated", "value": "macOSがキーチェーンを開く許可を求めています。"}}, "de": {"stringUnit": {"state": "translated", "value": "macOS fragt, ob dein Schlüsselbund geöffnet werden darf."}}, "ru": {"stringUnit": {"state": "translated", "value": "macOS запрашивает разрешение открыть вашу связку ключей."}}, "pl": {"stringUnit": {"state": "translated", "value": "macOS prosi o zgodę na otwarcie pęku kluczy."}}, "fr": {"stringUnit": {"state": "translated", "value": "macOS demande l’autorisation d’ouvrir votre trousseau."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "O macOS pede permissão para abrir suas chaves."}}, "ko": {"stringUnit": {"state": "translated", "value": "macOS에서 키체인을 열 권한을 요청합니다."}}, "sv": {"stringUnit": {"state": "translated", "value": "macOS ber om tillåtelse att öppna din nyckelring."}}, "es": {"stringUnit": {"state": "translated", "value": "macOS pide permiso para abrir tu llavero."}} } },
     "Sign in again": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "重新登录"}}, "ja": {"stringUnit": {"state": "translated", "value": "再度サインイン"}}, "de": {"stringUnit": {"state": "translated", "value": "Erneut anmelden"}}, "ru": {"stringUnit": {"state": "translated", "value": "Войдите снова"}}, "pl": {"stringUnit": {"state": "translated", "value": "Zaloguj się ponownie"}}, "fr": {"stringUnit": {"state": "translated", "value": "Se reconnecter"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Entrar novamente"}}, "ko": {"stringUnit": {"state": "translated", "value": "다시 로그인"}}, "sv": {"stringUnit": {"state": "translated", "value": "Logga in igen"}}, "es": {"stringUnit": {"state": "translated", "value": "Inicia sesión de nuevo"}} } },
-    "Fox could not open your keychain. It does not keep drafts and tabs this time.": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法打开你的钥匙串。本次不会保留草稿和标签页。"}}, "ja": {"stringUnit": {"state": "translated", "value": "Foxはキーチェーンを開けませんでした。今回は下書きとタブを保存しません。"}}, "de": {"stringUnit": {"state": "translated", "value": "Fox konnte deinen Schlüsselbund nicht öffnen. Entwürfe und Tabs werden dieses Mal nicht gespeichert."}}, "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось открыть связку ключей. На этот раз черновики и вкладки не сохранятся."}}, "pl": {"stringUnit": {"state": "translated", "value": "Fox nie może otworzyć pęku kluczy. Tym razem nie zachowa szkiców ani kart."}}, "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu ouvrir votre trousseau. Cette fois, les brouillons et les onglets ne seront pas conservés."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu abrir suas chaves. Desta vez, rascunhos e abas não serão mantidos."}}, "ko": {"stringUnit": {"state": "translated", "value": "Fox가 키체인을 열 수 없습니다. 이번에는 초안과 탭을 보관하지 않습니다."}}, "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte öppna din nyckelring. Utkast och flikar sparas inte den här gången."}}, "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo abrir tu llavero. Esta vez no conservará los borradores ni las pestañas."}} } }
+    "Fox could not open your keychain. It does not keep drafts and tabs this time.": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法打开你的钥匙串。本次不会保留草稿和标签页。"}}, "ja": {"stringUnit": {"state": "translated", "value": "Foxはキーチェーンを開けませんでした。今回は下書きとタブを保存しません。"}}, "de": {"stringUnit": {"state": "translated", "value": "Fox konnte deinen Schlüsselbund nicht öffnen. Entwürfe und Tabs werden dieses Mal nicht gespeichert."}}, "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось открыть связку ключей. На этот раз черновики и вкладки не сохранятся."}}, "pl": {"stringUnit": {"state": "translated", "value": "Fox nie może otworzyć pęku kluczy. Tym razem nie zachowa szkiców ani kart."}}, "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu ouvrir votre trousseau. Cette fois, les brouillons et les onglets ne seront pas conservés."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu abrir suas chaves. Desta vez, rascunhos e abas não serão mantidos."}}, "ko": {"stringUnit": {"state": "translated", "value": "Fox가 키체인을 열 수 없습니다. 이번에는 초안과 탭을 보관하지 않습니다."}}, "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte öppna din nyckelring. Utkast och flikar sparas inte den här gången."}}, "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo abrir tu llavero. Esta vez no conservará los borradores ni las pestañas."}} } },
+    "Waiting for you in System Settings": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wartet in den Systemeinstellungen auf dich"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "システム設定での操作を待っています"}}
+    } },
+    "Show again": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erneut zeigen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "もう一度表示"}}
+    } },
+    "What should we build?": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Was sollen wir bauen?"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "何を作りましょうか？"}}
+    } },
+    "Open a folder": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ordner öffnen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "フォルダを開く"}}
+    } },
+    "Start without a project": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ohne Projekt beginnen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトなしで始める"}}
+    } },
+    "Choose a project": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Projekt auswählen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを選択"}}
+    } },
+    "Choose a project, or drop a folder here.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle ein Projekt oder zieh einen Ordner hierher."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを選ぶか、フォルダをここにドロップします。"}}
+    } },
+    "Choose a project to start.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle ein Projekt."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを選んで始めます。"}}
+    } },
+    "Open the folder of your project, or drop it here.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Öffne den Ordner deines Projekts oder zieh ihn hierher."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトのフォルダを開くか、ここにドロップします。"}}
+    } },
+    "Open the folder of your project.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Öffne den Ordner deines Projekts."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトのフォルダを開きます。"}}
+    } }
   },
   "version": "1.0"
 }

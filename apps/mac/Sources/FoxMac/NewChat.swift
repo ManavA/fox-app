@@ -492,7 +492,7 @@ extension Conversation {
         self?.closeDraftFloatingMenu()
         self?.startWithoutProject()
       })
-    showDraftFloatingMenu(picker, anchor: anchor ?? heroProject, placement: anchor == nil ? .project : .workspace)
+    showDraftFloatingMenu(picker, anchor: anchor ?? heroProject, placement: anchor == nil || anchor === draftStart.choose ? .project : .workspace)
   }
 
   func showDraftBranches() {

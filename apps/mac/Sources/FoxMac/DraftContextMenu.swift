@@ -329,7 +329,7 @@ extension Conversation {
     draftFloatingMenu = menu
     if anchor === heroProject {
       needsLayout = true
-    } else if anchor is ActionButton {
+    } else if anchor is ActionButton, !(anchor is SoftButton) {
       anchor.paint(s.panel.mixed(toward: s.text, amount: 0.08), s.corner(6))
     }
     workspace.put(menu, 0, 0, workspace.bounds.width, workspace.bounds.height)

@@ -4,11 +4,11 @@ mod read;
 mod view;
 
 use super::{Listed, listed, on_screen};
-use crate::card::flow::{Do, Event, Flow, Look, Picker};
+use crate::card::flow::{Do, Event, Flow, Line, Look, Picker};
 use crate::card::place::{self, Display, Place, Side};
 use crate::card::{Message, Setup, Source};
 use crate::model::{Point, Rect};
-use layers::{Dark, Ghost};
+use layers::{Dark, Ghost, Pointer};
 use objc2::rc::Retained;
 use objc2::{AllocAnyThread, MainThreadMarker, sel};
 use objc2_app_kit::{
@@ -73,6 +73,7 @@ pub struct Card {
     image: Retained<NSImage>,
     dark: Dark,
     ghost: Ghost,
+    pointer: Pointer,
     inbox: Receiver<In>,
     signals: Arc<Signals>,
     link: Option<Retained<CADisplayLink>>,
@@ -322,6 +323,7 @@ impl Card {
             link.setPaused(self.glide.is_none() && !is_button_down());
         }
         self.show_flight();
+        self.show_pointer();
     }
 
     fn search(&mut self) {
@@ -486,7 +488,14 @@ impl Card {
             .then(|| place::below(settings, size, &self.displays))
             .flatten();
         below.map_or_else(
-            || place::beside(settings, size, &self.displays, self.side),
+            || {
+                let beside = if self.setup.compact {
+                    place::beside_foot
+                } else {
+                    place::beside
+                };
+                beside(settings, size, &self.displays, self.side)
+            },
             |at| {
                 Some(Place {
                     at,
@@ -550,6 +559,29 @@ impl Card {
         self.at = Some(at);
     }
 
+    fn show_pointer(&mut self) {
+        const REST: Duration = Duration::from_millis(250);
+        let look = self.flow.look(self.now());
+        let wanted = self.setup.compact
+            && look.shown
+            && look.line == Some(Line::Plus)
+            && self.glide.is_none()
+            && !is_button_down()
+            && self.moved_at.elapsed() >= REST;
+        match (&self.target, self.at) {
+            (Some(target), Some(at)) if wanted && target.picker.is_none() => {
+                let card = Rect {
+                    x: at.x,
+                    y: at.y,
+                    width: self.size.width,
+                    height: self.size.height,
+                };
+                self.pointer.show(self.main, card, place::plus(target.rect));
+            }
+            _ => self.pointer.hide(),
+        }
+    }
+
     fn show_flight(&mut self) {
         const REST: Duration = Duration::from_millis(400);
         self.flown |= self.ghost.has_arrived();
@@ -576,6 +608,7 @@ impl Card {
         self.over_list = false;
         self.event(Event::PickedUp);
         self.ghost.hide();
+        self.pointer.hide();
         self.draw();
     }
 
@@ -666,6 +699,7 @@ pub fn run(main: MainThreadMarker) {
         image,
         dark: Dark::default(),
         ghost: Ghost::default(),
+        pointer: Pointer::default(),
         inbox,
         signals,
         link: None,
