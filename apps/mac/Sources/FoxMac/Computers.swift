@@ -104,7 +104,7 @@ struct ComputerRecord: Codable, Equatable {
     case .ready: "Connected"
     case .connecting: "Connecting…"
     case .waiting: "Offline"
-    case .needsPairing: "Needs pairing"
+    case .needsPairing: NativeStrings.text("Sign in again")
     case .failed: "Unavailable"
     }
   }

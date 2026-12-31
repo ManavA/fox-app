@@ -6,6 +6,7 @@
     let logo = NSImageView()
     private let canvas: NSColor
     let heading, instructions, note: NSTextField
+    private lazy var headingSize = heading.font?.pointSize ?? 15
     let method = NSSegmentedControl(
       labels: ["Pairing link", "Address and code"], trackingMode: .selectOne, target: nil,
       action: nil)
@@ -114,6 +115,20 @@
     func showReconnecting(_ destination: Destination) {
       reconnecting = true
       heading.stringValue = "Connecting to \(destination.name)…"
+      needsLayout = true
+    }
+
+    func showKeychainWait(_ waits: Bool, _ destination: Destination?) {
+      let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+      if reconnecting, let destination {
+        if waits { heading.stringValue = text } else { showReconnecting(destination) }
+      } else if waits {
+        note.stringValue = text
+      } else if note.stringValue == text {
+        note.stringValue = "Connecting…"
+      }
+      let size = headingSize
+      heading.font = heading.font.flatMap { NSFont(descriptor: $0.fontDescriptor, size: waits && reconnecting ? 15 : size) }
       needsLayout = true
     }
 
