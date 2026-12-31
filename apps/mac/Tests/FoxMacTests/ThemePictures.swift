@@ -2484,3 +2484,84 @@ final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
   }
   func asset(_ resource: [String: String]) async throws -> Data { throw FoxClientError.rejected("Sample data unavailable.") }
 }
+
+extension ThemePictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_TALK_PICTURES"] != nil))
+  func captureTalkFixtures() async throws {
+    let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_TALK_PICTURES"]))
+    _ = NSApplication.shared
+    let window = CaptureWindow(contentRect: NSRect(x: 0, y: 0, width: 1203, height: 807),
+      styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.fixtureBackingScale = 2
+    defer { window.close() }
+    let app = Application(server: FixtureServer(), live: false, window: window)
+    let workspace = app.workspace
+    let project = Project(id: "sample", name: "Sample", path: "/sample")
+    let selection = FoxModel(instanceId: "codex", model: "sol",
+      options: [.init("reasoningEffort", .choice("low"))])
+    let providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [{"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex",
+      "models":[{"slug":"sol","name":"6.2 Sol","capabilities":{"optionDescriptors":[
+      {"id":"reasoningEffort","label":"Thinking","type":"select","role":"reasoning","currentValue":"low",
+      "options":[{"id":"low","label":"Low"},{"id":"high","label":"High"}]},
+      {"id":"serviceTier","label":"Speed","type":"select","role":"speed","currentValue":"standard",
+      "options":[{"id":"standard","label":"Standard"},{"id":"fast","label":"Fast"}]},
+      {"id":"verbosity","label":"Verbosity","type":"select","currentValue":"normal",
+      "options":[{"id":"normal","label":"Normal"},{"id":"short","label":"Short"}]}
+      ]}}]}]
+      """.utf8))
+    let chats = ["Total calculation tests", "Repository checks", "Stop a waiting command"].enumerated().map {
+      Chat(id: "chat-\($0.offset)", projectID: project.id, title: $0.element,
+        status: .idle, updatedAt: Date.now.addingTimeInterval(-3600 + Double($0.offset) * 120), model: selection)
+    }
+    workspace.providers = providers
+    workspace.hasShell = true
+    let checkout = try JSONDecoder().decode(ComposerCheckout.self,
+      from: Data(#"{"branch":"main","runtimeMode":"approval-required"}"#.utf8))
+    let diff = try JSONDecoder().decode(Checkout.self,
+      from: Data(#"{"isRepo":true,"hasPrimaryRemote":true,"isDefaultRef":true,"refName":"main","workingTree":{"files":[{"path":"totals.test.js","insertions":20,"deletions":0}]}}"#.utf8))
+    let all = ProcessInfo.processInfo.environment["FOX_TALK_ALL_THEMES"] == "1"
+    for look in all ? Look.allCases : [.fox] {
+      for mode in [Mode.dark, .light] {
+        let folder = root.appending(path: mode.rawValue)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var preferences = Preferences()
+        preferences.look = look
+        preferences.mode = mode
+        preferences.sidebarAgentsByState = true
+        preferences.boringSidebarEnabled = true
+        workspace.apply(preferences)
+        workspace.update(.init(projects: [project], chats: chats))
+        if workspace.tabs.ids.isEmpty { workspace.newChat(project.id) }
+        for chat in chats { workspace.open(chat.id) }
+        for index in look == .fox ? Array(chats.indices) : [0] {
+          workspace.open(chats[index].id)
+          let conversation = try #require(workspace.focused)
+          conversation.configureModels(providers, selection)
+          conversation.existingCheckout = checkout
+          conversation.checkoutStatus = diff
+          conversation.acceptChatUpdate(.snapshot(talkFixture(index)))
+          conversation.refresh()
+          workspace.layoutSubtreeIfNeeded()
+          await Task.yield()
+          workspace.sidebar.table.reloadData()
+          workspace.layoutSubtreeIfNeeded()
+          conversation.transcript.scrollToEnd()
+          if look == .fox {
+            try await capture(window, "native-c\(index + 1)", style: workspace.s, frameNumber: index,
+              in: folder, bitmap: true, menu: nil, anchor: nil, terminal: nil, scale: 2, verifyCanvas: false)
+          }
+          if all && index == 0 {
+            conversation.showModelMenu()
+            await Task.yield()
+            try await capture(window, "theme-\(look.id)", style: workspace.s, frameNumber: index,
+              in: folder, bitmap: true, menu: nil, anchor: nil, terminal: nil, scale: 2,
+              overlay: conversation.modelPopover, verifyCanvas: false)
+            conversation.modelPopover?.close()
+          }
+        }
+      }
+    }
+  }
+}

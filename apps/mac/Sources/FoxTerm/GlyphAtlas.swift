@@ -1,5 +1,6 @@
 import AppKit
 import CoreText
+import FoxKit
 import Metal
 
 struct Glyph: Hashable {
@@ -28,8 +29,9 @@ final class GlyphAtlas {
       data: nil, width: width, height: 38, bitsPerComponent: 8,
       bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-    if glyph.text.unicodeScalars.contains(where: {
-      $0.properties.isEmojiPresentation || $0.value == 0xfe0f
+    let presentation = glyph.text.monospacedTextPresentation.unicodeScalars
+    if !presentation.contains("\u{FE0E}") && presentation.contains(where: {
+      $0.properties.isEmojiPresentation || $0.value == 0xFE0F
     }) {
       c.draw(images[index], in: rect)
     } else {
@@ -96,7 +98,7 @@ final class GlyphAtlas {
     let font = fonts[Int(g.traits & 3)]
     let line = CTLineCreateWithAttributedString(
       NSAttributedString(
-        string: g.text,
+        string: g.text.monospacedTextPresentation,
         attributes: [
           .font: font, .ligature: 0,
           NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String): true,

@@ -238,6 +238,8 @@ extension WireItem {
       row = ChatMessage(
         id: id, role: .diff, text: diffStr ?? fileName ?? "", createdAt: time, runID: runId,
         state: row.state, detail: .diff(path: fileName ?? "", patch: patch))
+      let operation = changes.flatMap { $0.isEmpty ? nil : $0.count == 1 ? $0[0].operation : "" } ?? self.operation
+      row.createdFile = operation.map { ["create", "add", "added"].contains($0) }
     case "error", "handoff", "handoff_request", "compaction", "run_interrupt_result",
       "notification", "system_notice", "fork", "thread_created":
       let body: String?

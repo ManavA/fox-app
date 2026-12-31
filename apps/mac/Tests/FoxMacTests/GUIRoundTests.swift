@@ -47,14 +47,14 @@ private func visible(_ view: NSView) -> Bool {
     let footer = try #require(workspace.footerButtons.last)
     #expect(workspace.status.frame.minX >= footer.frame.maxX + 6, "Footer at \(width)")
     #expect(footer.frame.width == 28, "Footer cell at \(width)")
-    if visible(workspace.projectMenu) {
+    if visible(workspace.projectMenu), visible(workspace.newTab) {
       #expect(workspace.projectMenu.frame.minX - workspace.newTab.frame.maxX >= 8, "Title bar at \(width)")
     }
     if Measures.chatInset(for: chat.bounds.width) < 40 && chat.bounds.width < chat.s.column {
       #expect(!descendants(chat.transcript).contains { $0 is TranscriptNavigation && visible($0) }, "Navigation gutter at \(width)")
     }
   }
-  #expect(descendants(chat.transcript).contains { $0.accessibilityLabel() == "Stopped after 24s" })
+  #expect(descendants(chat.transcript).contains { $0.accessibilityLabel() == "You stopped after 24s" })
   #expect(!chat.editor.isAutomaticDashSubstitutionEnabled)
   #expect(!chat.editor.isAutomaticQuoteSubstitutionEnabled)
   #expect(!chat.editor.isAutomaticTextReplacementEnabled)
@@ -340,7 +340,7 @@ private func saveWindow(_ window: NSWindow, named name: String, to directory: UR
                 ($0 is ActionButton || $0 === workspace.bar)
                   && $0.frame.minY < 40 && $0 !== workspace.shade
               }
-              issues += chromeIssues(titleControls, in: workspace, gap: 8).map { context + " " + $0 }
+              issues += chromeIssues(titleControls, in: workspace, gap: Measures.toolbarGap).map { context + " " + $0 }
               if visible(workspace.rail) {
                 let footer = workspace.rail.subviews.filter { $0.frame.minY >= workspace.rail.bounds.height - 34 }
                 issues += chromeIssues(footer, in: workspace).map { context + " " + $0 }

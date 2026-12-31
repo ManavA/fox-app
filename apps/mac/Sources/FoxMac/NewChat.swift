@@ -365,7 +365,7 @@ extension Conversation {
     draftRetry.isEnabled = online && !draft.sending
     draftRetry.isHidden = !empty || (pending == nil && retryDraft == nil)
     draftRetry.imagePosition = .imageLeading
-    permission.isHidden = !new && !empty
+    permission.isHidden = !new && !empty && existingCheckout == nil
     checkout.isHidden = isScratchChat || !new && !empty
     branch.isHidden = isScratchChat || !new && !empty && existingCheckout?.branch == nil
     if let choices = draft.newChat {
@@ -416,7 +416,7 @@ extension Conversation {
     hint.stringValue = if new && !canLaunchDraft {
       "Choose a project above to start a chat"
     } else {
-      s.terminal ? "" : "Ask anything. @ files, $ skills, / commands"
+      "Ask anything. @ files, $ skills, / commands"
     }
     #if !FOX_STORE
       chatActions.isHidden = new

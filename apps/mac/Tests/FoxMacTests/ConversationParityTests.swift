@@ -112,8 +112,10 @@ private func parityViews(_ view: NSView) -> [NSView] {
     }
   }
   let run = try #require(button("Worked for 39s"))
-  #expect(!text("Fixture failed"))
+  #expect(text("Fixture failed"))
   run.performClick(nil)
+  #expect(!text("Fixture failed"))
+  try #require(button("Worked for 39s")).performClick(nil)
   #expect(text("Fixture failed"))
   #expect(text("exit 1"))
   #expect(text("git diff 4"))
@@ -234,7 +236,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
 
 @Test @MainActor func conversationTurnNavigationUsesLandmarksAndReturnToLatest() throws {
   let transcript = Transcript(Style(Preferences()))
-  transcript.frame = NSRect(x: 0, y: 0, width: 900, height: 290)
+  transcript.frame = NSRect(x: 0, y: 0, width: 1000, height: 290)
   let rows = (0..<20).flatMap { index in
     [
       ChatMessage(id: "prompt-\(index)", role: .user, text: "Prompt \(index)", createdAt: .now),
@@ -357,7 +359,6 @@ private func parityViews(_ view: NSView) -> [NSView] {
   ]
   transcript.setChatDetail(.brief)
   transcript.accept(.snapshot(rows))
-  transcript.toggleRun("one")
   let failed = try #require(
     parityViews(transcript).compactMap { $0 as? NSButton }.first {
       $0.accessibilityLabel()?.hasPrefix("Collapse $, swift test") == true

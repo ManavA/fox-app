@@ -45,8 +45,8 @@ extension ChatMessage {
         stopped
         ? "Stopped editing"
         : state == .failed
-          ? "Edit failed"
-          : active ? "Editing" : "Edited"
+          ? (createdFile == true ? "Could not create" : "Edit failed")
+          : createdFile == true ? (active ? "Creating" : "Created") : active ? "Editing" : "Edited"
       return (verb, path)
     case .tool(let input, _, let code) where isCommand == true:
       let verb =

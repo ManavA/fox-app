@@ -745,7 +745,8 @@ func workspaceMouse(
     tab.mouseDragged(with: try workspaceMouse(.leftMouseDragged, NSPoint(x: 43, y: 10), in: tab))
     #expect(w.tabs.ids == before)
     #expect(w.dragSession?.moving == false)
-    let target = NSPoint(x: start.x + CGFloat(direction) * 2.25 * w.tabWidth, y: start.y)
+    let destination = try #require(w.tabCells[w.tabs.ids[direction > 0 ? 2 : 0]]).frame.midX
+    let target = NSPoint(x: start.x + destination - cell.frame.midX + CGFloat(direction) * 10, y: start.y)
     let drag = try workspaceMouse(.leftMouseDragged, target, in: tab)
     let up = try workspaceMouse(.leftMouseUp, target, in: tab)
     tab.mouseDragged(with: drag)
@@ -784,16 +785,15 @@ func workspaceMouse(
     w.layoutSubtreeIfNeeded()
     #expect(w.compactTabs.isHidden)
     #expect(!w.projectMenu.isHidden)
-    let budget = w.projectMenu.frame.minX - w.bar.frame.minX - 16 - 36
-    let expected = max(120, min(220, floor(budget / CGFloat(count))))
-    #expect(w.tabWidth == expected)
+    let budget = w.projectMenu.frame.minX - w.bar.frame.minX - 16 - Measures.chromeControl
+    let whole = w.tabCells.values.reduce(CGFloat(0)) { $0 + $1.preferredWidth + 4 }
     #expect(w.strip.subviews.count == count)
     #expect(w.tabCells.values.allSatisfy {
-      $0.frame.width == (count <= 3 ? $0.preferredWidth : expected - 8)
+      $0.frame.width == (whole <= budget ? $0.preferredWidth : w.tabWidth - 4)
     })
     let active = try #require(w.tabs.active.flatMap { w.tabCells[$0] })
     #expect(w.bar.contentView.bounds.contains(active.frame))
-    #expect(w.newTab.frame.minX == w.bar.frame.maxX + 8)
+    #expect(w.newTab.frame.minX == w.bar.frame.maxX + 4)
     #expect(!w.bar.hasHorizontalScroller && !w.bar.hasVerticalScroller)
     #expect(!active.close.isHidden)
     if count > 4 {
@@ -805,12 +805,11 @@ func workspaceMouse(
       app.main.setContentSize(NSSize(width: 640, height: 760))
       w.layoutSubtreeIfNeeded()
       #expect(!w.compactTabs.isHidden)
-      #expect(w.tabCells.values.filter { !$0.isHidden }.map(ObjectIdentifier.init) == [ObjectIdentifier(active)])
-      #expect(w.bar.contentView.bounds.contains(active.frame))
-      #expect(active.title.frame.width > 0)
-      #expect(active.title.lineBreakMode == .byTruncatingTail)
-      #expect(w.compactTabs.frame.minX == w.bar.frame.maxX + 8)
-      #expect(w.newTab.frame.minX == w.compactTabs.frame.maxX + 8)
+      #expect(w.bar.isHidden)
+      #expect(w.newTab.isHidden)
+      #expect(w.compactTabs.title == active.title.stringValue + " (\(count))")
+      #expect(w.compactTabs.lineBreakMode == .byTruncatingTail)
+      #expect(w.compactTabMenu().item(withTitle: "New tab")?.submenu != nil)
     }
   }
   let tab = try #require(w.tabs.active)

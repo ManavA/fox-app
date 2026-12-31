@@ -52,6 +52,50 @@ extension NSAttributedString.Key {
   static let transcriptChip = Self("foxTranscriptChip")
 }
 
+extension NSGraphicsContext {
+  static func withoutFontSmoothing(_ draw: () -> Void) {
+    let context = current?.cgContext
+    context?.saveGState()
+    context?.setAllowsFontSmoothing(false)
+    context?.setShouldSmoothFonts(false)
+    draw()
+    context?.restoreGState()
+  }
+}
+
+final class CenteredLines: NSObject, NSLayoutManagerDelegate, Sendable {
+  static let shared = CenteredLines()
+
+  func layoutManager(
+    _ layoutManager: NSLayoutManager,
+    shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+    lineFragmentUsedRect: UnsafeMutablePointer<NSRect>,
+    baselineOffset: UnsafeMutablePointer<CGFloat>, in textContainer: NSTextContainer,
+    forGlyphRange glyphRange: NSRange
+  ) -> Bool {
+    let index = layoutManager.characterIndexForGlyph(at: glyphRange.location)
+    guard let storage = layoutManager.textStorage, index < storage.length,
+      let paragraph = storage.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
+    else { return false }
+    let range = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+    var natural: CGFloat = 0
+    storage.enumerateAttribute(.font, in: range) { font, _, _ in
+      if let font = font as? NSFont { natural = max(natural, layoutManager.defaultLineHeight(for: font)) }
+    }
+    let spare = paragraph.minimumLineHeight - natural
+    guard natural > 0, spare > 0 else { return false }
+    baselineOffset.pointee -= spare / 2
+    return true
+  }
+}
+
+@MainActor
+final class TranscriptLabel: NSTextField {
+  override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.withoutFontSmoothing { super.draw(dirtyRect) }
+  }
+}
+
 @MainActor
 final class TranscriptText: NSTextView, NSTextViewDelegate {
   var openFile: ((TranscriptFileLink) -> Void)?
@@ -88,6 +132,7 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
     container.containerSize = NSSize(width: max(1, width), height: .greatestFiniteMagnitude)
     linkTextAttributes = [.cursor: NSCursor.pointingHand]
     delegate = self
+    manager.delegate = CenteredLines.shared
     let content = NSMutableAttributedString(attributedString: value)
     let all = NSRange(location: 0, length: value.length)
     value.enumerateAttribute(.transcriptChip, in: all) { chip, range, _ in
@@ -100,7 +145,11 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
     }
     textStorage?.setAttributedString(content)
     manager.ensureLayout(for: container)
-    return ceil(manager.usedRect(for: container).height) + 2
+    return manager.usedRect(for: container).height
+  }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.withoutFontSmoothing { super.draw(dirtyRect) }
   }
 
   override func drawBackground(in rect: NSRect) {

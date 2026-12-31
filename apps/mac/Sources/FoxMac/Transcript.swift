@@ -113,7 +113,7 @@ final class Transcript: OverlayScroll {
     chatDetail = detail
     detailOverrides.removeAll()
     openedGroups.removeAll()
-    openedRuns.removeAll()
+    collapsedRuns.removeAll()
     #if !FOX_STORE
       showToolDetails = false
     #endif
@@ -154,22 +154,28 @@ final class Transcript: OverlayScroll {
   }
 
   func groupIsOpen(_ index: Int) -> Bool {
-    guard groupSizes[index] != nil else { return false }
+    guard let count = groupSizes[index] else { return false }
     let id = items[index].id
     return (groupStartsOpen(index) != openedGroups.contains(id))
-      || matchingGroups.contains(id)
+      || (index..<min(items.count, index + count)).contains { matchingGroups.contains(items[$0].id) }
   }
   private func groupStartsOpen(_ index: Int) -> Bool {
-    terminalView || chatDetail.showsSteps && !longCompletedGroups.contains(index)
+    #if !FOX_STORE
+      if showToolDetails { return true }
+    #endif
+    return terminalView || chatDetail.showsSteps && !longCompletedGroups.contains(index)
   }
 
   private var groupSizes = [Int: Int]()
   private var longCompletedGroups = Set<Int>()
-  private var groupSummaryOnly = Set<Int>()
   private var indentedRows = Set<Int>()
   private var foldedRows = Set<Int>()
   private var runs = [Int: TranscriptRun]()
-  private var openedRuns = Set<String>()
+  private var commandApprovals = [Int: String]()
+  private var lastSteps = Set<Int>()
+  private var summaryRows = Set<Int>()
+  private var groupSymbols = [Int: ChromeGlyph.Name]()
+  private var collapsedRuns = Set<String>()
   private var groupTitles = [Int: String]()
   private var outputStates = [String: TranscriptOutputState]()
   private let codeWrap = TranscriptCodeWrap()
@@ -203,10 +209,8 @@ final class Transcript: OverlayScroll {
         detailOverrides[items[i].id] = enabled
         changed.insert(i)
       }
-      openedGroups = Set(groupSizes.keys.compactMap { index in
-        enabled != groupStartsOpen(index) ? items[index].id : nil
-      })
-      openedRuns = Set(runs.values.compactMap { enabled != chatDetail.showsSteps ? $0.id : nil })
+      openedGroups.removeAll()
+      if !enabled { collapsedRuns.removeAll() }
       regroup()
       refresh(follow: following)
     }
@@ -309,10 +313,13 @@ final class Transcript: OverlayScroll {
           changed.insert(i)
         }
         longCompletedGroups.remove(i)
-        groupSummaryOnly.remove(i)
         groupSizes[i] = nil
         groupTitles[i] = nil
         runs[i] = nil
+        commandApprovals[i] = nil
+        lastSteps.remove(i)
+        summaryRows.remove(i)
+        groupSymbols[i] = nil
         foldedRows.remove(i)
         indentedRows.remove(i)
         hiddenAnswers.remove(i)
@@ -337,12 +344,15 @@ final class Transcript: OverlayScroll {
           latestZenAnswer = i
         }
         guard scope.run != nil else { continue }
-        start = row.runStartedAt ?? start ?? row.createdAt
+        start = start ?? row.createdAt
+        if let started = row.runStartedAt { start = min(start ?? started, started) }
         if let ended = row.runCompletedAt {
           if row.runState == "completed" { completed = ended }
           if row.runState == "interrupted" || row.runState == "cancelled" { stopped = ended }
         }
-        if isInterruptResult(row) { stopped = stopped ?? row.createdAt }
+        if isInterruptResult(row) {
+          stopped = stopped ?? row.createdAt
+        }
         active = active || row.activityInProgress || row.streaming
         if row.isTranscriptWork { proof.record(row) }
         if row.isAnswer, !row.streaming, !row.text.isEmpty || !row.attachments.isEmpty {
@@ -357,63 +367,73 @@ final class Transcript: OverlayScroll {
       }
 
       let finished = stopped != nil || completed != nil || (answer != nil && !active)
-      var headed = false
+      if let run = scope.run {
+        mergeCommandApprovals(in: rows)
+        #if FOX_STORE
+          let detailed = false
+        #else
+          let detailed = showToolDetails
+        #endif
+        let expanded = detailed || opensAllWork || !collapsedRuns.contains(run) || matchingRuns.contains(run)
+        if !expanded {
+          let result = rows.last { items[$0].isAnswer && !suppress(items[$0]) && !emptyAnswer(items[$0]) }
+          let body = rows.filter { items[$0].role != .user && !suppress(items[$0]) }
+          let kept = body.filter {
+            $0 == result || items[$0].role == .question && items[$0].isTranscriptWork == false
+              || isInterruptResult(items[$0])
+          }
+          for i in body where !kept.isEmpty && !kept.contains(i) { foldedRows.insert(i) }
+        }
+        if rows.contains(where: { items[$0].isTranscriptWork && !suppress(items[$0]) }),
+          let first = rows.first(where: {
+            items[$0].role != .user && !foldedRows.contains($0) && !hiddenAnswers.contains($0) && !suppress(items[$0])
+          }) {
+          let started = start ?? items[first].createdAt
+          let ended = stopped ?? completed ?? answer ?? Date()
+          runs[first] = TranscriptRun(id: run, started: started, elapsed: max(0, ended.timeIntervalSince(started)),
+            finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil)
+          changed.insert(first)
+        }
+      }
+
       var next = rows.first
       while let i = next {
-        if let run = scope.run, let stopped, isInterruptResult(items[i]) {
+        var end = i + 1
+        if foldedRows.contains(i) {
           next = rows.integerGreaterThan(i)
-          if headed {
-            foldedRows.insert(i)
-          } else {
-            let started = start ?? stopped
-            runs[i] = TranscriptRun(id: run, started: started, elapsed: max(0, stopped.timeIntervalSince(started)),
-              finished: true, expanded: false, ended: stopped, stopped: true)
-            headed = true
-          }
           continue
         }
-        var end = i + 1
-        if let run = scope.run, items[i].isTranscriptWork, !suppress(items[i]) {
-          while rows.contains(end), items[end].isTranscriptWork, !suppress(items[end]),
-            !isInterruptResult(items[end]) { end += 1 }
-          let range = i..<end
+        if scope.run != nil, items[i].isTranscriptWork, !suppress(items[i]) {
+          while rows.contains(end), (items[end].isTranscriptWork || foldedRows.contains(end)),
+            !suppress(items[end]) { end += 1 }
           next = rows.integerGreaterThan(end - 1)
-          let expanded = terminalView || chatDetail.showsSteps != openedRuns.contains(run)
-            || matchingRuns.contains(run)
-          if !headed {
-            let started = start ?? items[i].createdAt
-            let ended = stopped ?? completed ?? answer ?? Date()
-            runs[i] = TranscriptRun(id: run, started: started, elapsed: max(0, ended.timeIntervalSince(started)),
-              finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil)
-            headed = true
-          }
-          groupSizes[i] = range.count
-          if finished && chatDetail == .normal && range.count > 5 { longCompletedGroups.insert(i) }
+          let work = (i..<end).filter { !foldedRows.contains($0) }
+          let summary = work.filter { !isInterruptResult(items[$0]) }
+          groupSizes[i] = end - i
+          if finished && chatDetail == .normal && work.count > 5 { longCompletedGroups.insert(i) }
+          groupTitles[i] = summary.isEmpty ? nil : ChatMessage.workSummary(summary.map { items[$0] }[...])
           changed.insert(i)
-          if !expanded {
-            for index in range where runs[index] == nil { foldedRows.insert(index) }
-            continue
-          }
-          groupTitles[i] = ChatMessage.workSummary(items[range])
-          let commands = range.filter { items[$0].isCommand == true }
-          let lastCommands = Set(commands.suffix(2))
-          indentedRows.formUnion(range)
-          if finished && chatDetail == .normal && !groupIsOpen(i) {
-            let tailCount = longCompletedGroups.contains(i) && !openedGroups.contains(items[i].id) ? 2 : 0
-            for index in range.dropLast(tailCount) where !items[index].workFailed {
-              if index == i { groupSummaryOnly.insert(i) }
-              else { foldedRows.insert(index) }
+          indentedRows.formUnion(work)
+          groupSymbols[i] = ChatMessage.workSymbol(summary.map { items[$0] })
+          let closedByHand = groupStartsOpen(i) && !groupIsOpen(i)
+          if !groupIsOpen(i) && !summary.isEmpty && (closedByHand || work.count > 3) {
+            var recent = Set<Int>()
+            if !closedByHand {
+              let commands = summary.filter { items[$0].isCommand == true }
+              if let command = commands.last ?? summary.last(where: { items[$0].resolvedCommandApproval != nil }) {
+                recent.insert(command)
+              }
+              if let edit = summary.last(where: { items[$0].role == .diff }) { recent.insert(edit) }
+              if chatDetail == .normal, recent.count < 2 { recent.formUnion(summary.suffix(2)) }
             }
-          } else if !groupIsOpen(i) && range.count > 3 {
-            for index in range.dropFirst()
-            where !lastCommands.contains(index) && !items[index].workFailed
-              && items[index].role != .diff && !items[index].activityInProgress
-              && items[index].activityVerb != "Subagent" {
+            for index in work where !recent.contains(index)
+              && !isInterruptResult(items[index]) && !items[index].activityInProgress
+              && !items[index].workFailed && items[index].activityVerb != "Subagent" {
               foldedRows.insert(index)
             }
-            let omitted = commands.filter { foldedRows.contains($0) }.count
-            if omitted > 0 { groupTitles[i, default: ""] += " · +\(omitted)" }
+            if foldedRows.remove(i) != nil { summaryRows.insert(i) }
           }
+          if let last = work.last(where: { !foldedRows.contains($0) }) { lastSteps.insert(last) }
         } else {
           if quiet(items[i]) {
             while rows.contains(end) && quiet(items[end]) { end += 1 }
@@ -442,9 +462,31 @@ final class Transcript: OverlayScroll {
     }
     return firstHeightChange
   }
+  private func mergeCommandApprovals(in rows: IndexSet) {
+    var commands = [String: [Int]]()
+    for i in rows where items[i].isCommand == true && !suppress(items[i]) {
+      if let input = items[i].activityTitle.subject {
+        commands[input.trimmingCharacters(in: .whitespacesAndNewlines), default: []].append(i)
+      }
+    }
+    for i in rows where !foldedRows.contains(i) {
+      guard let approval = items[i].resolvedCommandApproval else { continue }
+      let key = approval.command.trimmingCharacters(in: .whitespacesAndNewlines)
+      let candidates = commands[key] ?? []
+      let index = candidates.first { $0 >= i && commandApprovals[$0] == nil }
+        ?? candidates.last { $0 < i && commandApprovals[$0] == nil }
+      if let index {
+        commandApprovals[index] = approval.state
+        foldedRows.insert(i)
+      } else {
+        commandApprovals[i] = approval.state
+      }
+    }
+  }
+
   func toggleRun(_ id: String) {
     let follow = following
-    openedRuns.formSymmetricDifference([id])
+    collapsedRuns.formSymmetricDifference([id])
     regroup()
     refresh(follow: follow)
   }
@@ -562,6 +604,7 @@ final class Transcript: OverlayScroll {
         let count = segments.reduce(0) { $0 + ChatFind.ranges(in: $1, query: query).count }
         if count > 0 {
           if let group { groups.insert(items[group].id) }
+          else if let run = item.runID, collapsedRuns.contains(run) { groups.insert(item.id) }
           if item.role == .tool || item.role == .diff || item.role == .user || item.text.hasPrefix("<think>") {
             details.insert(item.id)
           }
@@ -705,8 +748,11 @@ final class Transcript: OverlayScroll {
     groupSizes.removeAll()
     groupTitles.removeAll()
     longCompletedGroups.removeAll()
-    groupSummaryOnly.removeAll()
     runs.removeAll()
+    commandApprovals.removeAll()
+    lastSteps.removeAll()
+    summaryRows.removeAll()
+    groupSymbols.removeAll()
     proofs.removeAll()
     indentedRows.removeAll()
     foldedRows.removeAll()
@@ -877,9 +923,9 @@ final class Transcript: OverlayScroll {
   }
 
   private func positionNavigation(width: CGFloat, height: CGFloat) {
-    let gutter = Measures.chatInset(for: width)
-    let column = max(0, min(style.column, width - 2 * gutter))
-    let edge = (width - column) / 2
+    let lane = Measures.chatColumn(in: width, maximum: style.column)
+    let column = lane.width
+    let edge = lane.minX
     turnNavigation.isHidden = turnIndices.count < 2 || edge < 40
     jumpToEnd.isHidden = following || conversation?.finding == true || width < 200
     jumpToEnd.layer?.borderWidth = Measures.hairline(in: window)
@@ -939,6 +985,13 @@ final class Transcript: OverlayScroll {
   }
   private func displayItem(at index: Int) -> ChatMessage {
     var item = items[index]
+    if commandApprovals[index] != nil, let approval = item.resolvedCommandApproval {
+      let duration = item.duration
+      item = item.composerActivitySummary("Command approval", subject: approval.command)
+      item.duration = duration
+      item.isCommand = true
+      item.detail = .tool(input: approval.command, output: nil, exitCode: nil)
+    }
     if let root, !root.isEmpty {
       if item.role == .tool {
         item.text = item.text.replacingOccurrences(of: root + "/", with: "")
@@ -1008,6 +1061,10 @@ final class Transcript: OverlayScroll {
           } : nil
           row.runHeader = runs[i]
           row.workSummary = groupTitles[i]
+          row.workSymbol = groupSymbols[i] ?? .hammer
+          row.commandApproval = commandApprovals[i]
+          row.lastStep = lastSteps.contains(i)
+          row.summaryOnly = summaryRows.contains(i)
           row.toggleRun = { [weak self] run in self?.toggleRun(run) }
           if open && item.isCommand == true, outputStates[id] == nil {
             outputStates[id] = TranscriptOutputState()
@@ -1113,14 +1170,19 @@ final class Transcript: OverlayScroll {
           row.selectedOccurrence = current?.id == id ? current?.occurrence : nil
           let previous = i > 0 ? items[i - 1].role : nil
           let gap: CGFloat =
-            i == 0
-            ? 12
-            : item.role == .user ? 12 : item.role == .assistant && previous != .assistant ? 16 : 0
+            i == 0 ? Measures.conversationTopGap
+            : previous == .user && runs[i] != nil ? Measures.promptRunGap - Measures.promptActionSpace - Measures.messageBottomGap
+            : item.role == .user ? Measures.messageBottomGap
+            : previous == .user ? Measures.answerRuleGap - 3
+            : item.isAnswer && previous != .assistant ? Measures.answerRuleGap
+            : groupTitles[i] != nil && i > 0 && items[i - 1].isAnswer ? Measures.stepParagraphGap - 2
+            : groupTitles[i] != nil && previous == .assistant ? Measures.stepParagraphGap - Measures.messageBottomGap
+            : 0
           let height = row.bind(
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
             groupCount: groupSizes[i], showGroup: groupIsOpen(i),
-            summaryOnly: groupSummaryOnly.contains(i), insideGroup: indentedRows.contains(i),
+            insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },

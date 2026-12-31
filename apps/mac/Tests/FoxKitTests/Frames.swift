@@ -88,6 +88,14 @@ private let frames = #"""
     return
   }
   #expect(patch == " a\n-b\n+c")
+  for (fields, created) in [
+    (#""operation":"create""#, true), (#""operation":"edit""#, false),
+    (#""changes":[{"operation":"add"}]"#, true), (#""changes":[{"operation":"update"}]"#, false),
+    (#""operation":"create","changes":[{"operation":"add"},{"operation":"add"}]"#, false),
+  ] {
+    let data = Data(#"{"id":"file","type":"file_change","fileName":"new.ts",\#(fields)}"#.utf8)
+    #expect((try JSONDecoder().decode(WireItem.self, from: data).row?.createdFile == true) == created)
+  }
   for type in ["approval_request", "reasoning"] {
     let data = Data(
       #"{"id":"i","type":"\#(type)","requestId":"r","prompt":"Check?","text":"Thinking","status":"running"}"#
