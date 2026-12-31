@@ -189,14 +189,6 @@ export const ServerMetrics = Schema.Struct({
 });
 export type ServerMetrics = typeof ServerMetrics.Type;
 
-/** `ps -o time=` CPU time, `[[dd-]hh:]mm:ss[.ss]`, in seconds; NaN for anything else. */
-export function parsePsCpuTime(text: string) {
-  const match = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+(?:\.\d+)?)$/.exec(text.trim());
-  if (match === null) return Number.NaN;
-  const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
-  return ((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds);
-}
-
 /**
  * `--only`, `--threads` and `--soak` as run options. Thread counts must ascend because threads stay
  * open, so a lower count after a higher one would mislabel its window. A soak alone runs nothing else.

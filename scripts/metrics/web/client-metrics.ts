@@ -57,6 +57,7 @@ import {
   type SoakSample,
   type Step,
   type Switch,
+  type Rest,
   type SwitchCase,
 } from "./report.ts";
 import {
@@ -69,6 +70,7 @@ import {
 } from "./trace.ts";
 import { prepareHome, SCENARIO_MACHINE_ENV } from "../../scenarios/start-app.ts";
 import { run } from "../../scenarios/shell.ts";
+import { BENCH_ROWS } from "../../../apps/server/scripts/dev-replay-agent.ts";
 import { DIFF_FILES, pullRequestDetail, sourceFile } from "../core/fixture.ts";
 import { serveFakeGitHub } from "../core/forge.ts";
 import { describeFailure, Floors, loadWarnings } from "../core/report.ts";
@@ -80,6 +82,7 @@ import {
   nowMs,
   output,
   runAbRounds,
+  sample,
   watchMachine,
 } from "../core/run.ts";
 
@@ -106,6 +109,10 @@ const VIEWPORT = { width: 1512, height: 900 };
 /** How long a switch is watched: probes read the frames and long frames in this window. */
 const SETTLE_MS = 1_600;
 const IDLE_SECONDS = 10;
+const REST_CHATS = 30;
+const REST_TERMINALS = 6;
+/** Work that opening the chats started is over by then. */
+const REST_SETTLE_SECONDS = 60;
 
 const browserPromise = <A>(what: string, evaluate: () => Promise<A>) =>
   Effect.tryPromise({
@@ -174,6 +181,9 @@ interface Seeded {
   readonly environmentId: string;
   readonly pairingUrl: string;
   readonly threads: Readonly<Record<ThreadName, string>>;
+  /** More chats for the rest window. */
+  readonly restThreads: ReadonlyArray<string>;
+  readonly pid: number;
   readonly fixtureUrl: string;
   /** The working thread's status from the server, `running` while its replayed turn streams. */
   readonly workingStatus: Effect.Effect<string, MetricsError>;
@@ -188,6 +198,8 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   checkout: string,
   root: string,
   longTurns: number,
+  longRows: number,
+  restChats: number,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -389,7 +401,9 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     ["hub", "multi-turn", 1],
     ["surfaces", "multi-turn", 1],
     ["short", "multi-turn", 1],
-    ["long", "bench-heavy", longTurns],
+    longRows > 0
+      ? ["long", "bench-rows", Math.ceil(longRows / BENCH_ROWS)]
+      : ["long", "bench-heavy", longTurns],
     ["approval", "approval", 1],
     ["medium", "bench-heavy", 3],
     ["diff", "bench-heavy", 3],
@@ -401,6 +415,11 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     plan,
     ([name, model, turns]) =>
       Effect.map(thread(`Bench ${name}`, model, turns), (id) => [name, id] as const),
+    { concurrency: 4 },
+  );
+  const restThreads = yield* Effect.forEach(
+    Array.from({ length: Math.max(0, restChats - plan.length) }, (_, index) => index),
+    (index) => thread(`Bench rest ${index}`, "multi-turn", 1),
     { concurrency: 4 },
   );
   // Its one turn streams for many minutes, so it is still working while every case is measured.
@@ -441,6 +460,8 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     environmentId,
     pairingUrl,
     threads,
+    restThreads,
+    pid,
     fixtureUrl: yield* serveFixturePage,
     workingStatus: cli(["thread", "show", working, "--messages", "0", "--json"]).pipe(
       Effect.flatMap(({ stdout }) => decodeThreadShown(stdout)),
@@ -891,6 +912,89 @@ const runStep = Effect.fn("clientMetrics.step")(function* (
   });
 });
 
+/** Opens every chat and the terminals, then watches the whole app do nothing. */
+const measureRest = Effect.fn("clientMetrics.measureRest")(function* (
+  h: Harness,
+  cdp: CDPSession,
+  seconds: number,
+) {
+  const { page, seeded } = h;
+  const fs = yield* FileSystem.FileSystem;
+  const chats = [...seeded.restThreads, ...Object.values(seeded.threads)];
+  for (const thread of chats.filter((id) => id !== seeded.threads.hub)) {
+    yield* browserPromise("open a chat", async () => {
+      await page.goto(`${seeded.origin}/${seeded.environmentId}/${thread}`);
+      await page.waitForSelector("[data-timeline-row-id]", { timeout: 60_000 });
+    });
+  }
+  yield* browserPromise("open the terminals", async () => {
+    await page.goto(`${seeded.origin}/${seeded.environmentId}/${seeded.threads.hub}`);
+    await page.waitForSelector("[data-timeline-row-id]", { timeout: 60_000 });
+    await page.waitForTimeout(2_000);
+    await page.keyboard.press("ControlOrMeta+j");
+    await page.locator('aside[data-terminal-owner="drawer"]').waitFor({ timeout: 30_000 });
+    for (let count = 1; count < REST_TERMINALS; count++) {
+      await page.waitForTimeout(2_000);
+      await page.keyboard.press("ControlOrMeta+n");
+    }
+  });
+  yield* Effect.sleep(Duration.seconds(REST_SETTLE_SECONDS));
+
+  const children = yield* descendantsOf(seeded.pid);
+  const inServer = new Set([seeded.pid, ...children]);
+  const self = Number(yield* fs.readLink("/proc/self"));
+  const command = (pid: number, file: string) =>
+    fs.readFileString(`/proc/${pid}/${file}`).pipe(Effect.orElseSucceed(() => ""));
+  const renderers: number[] = [];
+  for (const pid of yield* descendantsOf(self)) {
+    if (!inServer.has(pid) && (yield* command(pid, "cmdline")).includes("--type=renderer"))
+      renderers.push(pid);
+  }
+  let shells = 0;
+  for (const pid of children) {
+    if (/^(ba|z|fi|da)?sh$/.test((yield* command(pid, "comm")).trim())) shells++;
+  }
+  const read = (pids: ReadonlyArray<number>) =>
+    Effect.forEach(pids, (pid) =>
+      sample(pid).pipe(Effect.orElseSucceed(() => ({ cpuSeconds: 0, rss: 0 }))),
+    ).pipe(
+      Effect.map((all) => ({
+        cpuSeconds: all.reduce((sum, entry) => sum + entry.cpuSeconds, 0),
+        rss: all.reduce((sum, entry) => sum + entry.rss, 0),
+      })),
+    );
+  const groups = { server: [seeded.pid], children, page: renderers };
+  const readAll = Effect.all({
+    server: read(groups.server),
+    children: read(groups.children),
+    page: read(groups.page),
+  });
+  const { heapMB } = yield* memoryAfterGc(page, cdp);
+  yield* Effect.sleep(Duration.seconds(5));
+  const startedAt = yield* nowMs;
+  const before = yield* readAll;
+  yield* Effect.sleep(Duration.seconds(seconds));
+  const after = yield* readAll;
+  const elapsed = ((yield* nowMs) - startedAt) / 1_000;
+  const loadOf = (part: keyof typeof groups) => ({
+    cpuPct:
+      Math.round(((after[part].cpuSeconds - before[part].cpuSeconds) / elapsed) * 10_000) / 100,
+    rssMB: Math.round(after[part].rss / 1e6),
+    processes: groups[part].length,
+  });
+  const rest: Rest = {
+    seconds: Math.round(elapsed),
+    chats: chats.length,
+    terminals: shells,
+    heapMB,
+    server: loadOf("server"),
+    children: loadOf("children"),
+    page: loadOf("page"),
+  };
+  yield* Console.error(`at rest: ${encodeJson(rest)}`);
+  return rest;
+});
+
 /** Fails with a readable message unless `selector` shows up. */
 const expectVisible = (h: Harness, what: string, selector: string, timeout = 5_000) =>
   browserPromise(what, () => h.page.locator(selector).first().waitFor({ timeout }));
@@ -928,6 +1032,8 @@ const INTERACTIONS: Record<InteractionCase, { readonly thread: ThreadName; reado
   {
     "type-short": { thread: "short", run: typeInComposer("type-short") },
     "type-long": { thread: "long", run: typeInComposer("type-long") },
+    // Typing in a chat whose answer is still being written.
+    "type-working": { thread: "working", run: typeInComposer("type-working") },
     "scroll-long": {
       thread: "long",
       // Wheels up a fixed distance from the bottom, through rows the timeline has to lay out.
@@ -1316,6 +1422,8 @@ const loadSourceMaps = Effect.fn("clientMetrics.loadSourceMaps")(function* (
 });
 
 interface MeasureOptions {
+  readonly longRows: number;
+  readonly restSeconds: number;
   readonly checkout: string;
   readonly root: string;
   readonly cases: ReadonlyArray<Case>;
@@ -1376,7 +1484,13 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const machine = yield* watchMachine;
-  const seeded = yield* startSeededApp(options.checkout, options.root, options.longTurns);
+  const seeded = yield* startSeededApp(
+    options.checkout,
+    options.root,
+    options.longTurns,
+    options.longRows,
+    options.restSeconds > 0 ? REST_CHATS : 0,
+  );
   if (options.artifacts !== undefined) {
     yield* fs.makeDirectory(options.artifacts, { recursive: true });
   }
@@ -1613,6 +1727,9 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
     }
   }
 
+  const rest =
+    options.restSeconds > 0 ? yield* measureRest(h, cdp, options.restSeconds) : undefined;
+
   let soak: SoakSample[] | undefined;
   if (options.soak > 0) {
     const every = Math.max(1, Math.floor(options.soak / 6));
@@ -1642,6 +1759,7 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
     panels,
     memory,
     idle,
+    ...(rest === undefined ? {} : { rest }),
     ...(trace === undefined ? {} : { trace }),
     ...(soak === undefined ? {} : { soak }),
     ...(skipped.length === 0 ? {} : { skipped }),
@@ -1762,6 +1880,20 @@ const measureFlags = {
     Flag.withDescription("Turns in the long thread, each a heavy recorded turn."),
     Flag.withDefault(12),
   ),
+  longRows: Flag.Int("long-rows").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    Flag.withDescription(
+      `Rows in the long thread, in turns of ${BENCH_ROWS} short tool calls and messages. 0 uses --long-turns.`,
+    ),
+    Flag.withDefault(0),
+  ),
+  restSeconds: Flag.Int("rest-seconds").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    Flag.withDescription(
+      `Last, open ${REST_CHATS} chats and ${REST_TERMINALS} terminals, touch nothing for this long, and record CPU and memory of the server, its children and the page. Linux only.`,
+    ),
+    Flag.withDefault(0),
+  ),
   cases: Flag.String("cases").pipe(
     Flag.withDescription(
       `Cases to run, comma separated: ${CASES.join(", ")}, or the groups switches and interactions. Default: all.`,
@@ -1849,6 +1981,7 @@ const measureMeta = Effect.fn("clientMetrics.measureMeta")(function* (
     readonly loads: ReadonlyArray<Load["page"]>;
     readonly switchRounds: number;
     readonly longTurns: number;
+    readonly longRows: number;
     readonly soak: number;
   },
 ) {
@@ -1860,6 +1993,7 @@ const measureMeta = Effect.fn("clientMetrics.measureMeta")(function* (
     loads: workload.loads.join(","),
     switchRounds: workload.switchRounds,
     longTurns: workload.longTurns,
+    longRows: workload.longRows,
     soak: workload.soak,
   };
 });
@@ -1892,6 +2026,8 @@ const runCommand = Command.make(
       loads: input.loads,
       switchRounds: input.switchRounds,
       longTurns: input.longTurns,
+      longRows: input.longRows,
+      restSeconds: input.restSeconds,
       trace: input.trace,
       renders: input.renders,
       slotNames: slotNamesOf(input.slotDiff),
@@ -1971,6 +2107,8 @@ const abCommand = Command.make(
           loads: input.loads,
           switchRounds: input.switchRounds,
           longTurns: input.longTurns,
+          longRows: input.longRows,
+          restSeconds: input.restSeconds,
           trace: input.trace,
           renders: input.renders,
           slotNames: slotNamesOf(input.slotDiff),

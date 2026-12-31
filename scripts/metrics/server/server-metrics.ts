@@ -63,7 +63,7 @@ import {
   MetricsError,
   nowMs,
   output,
-  powershell,
+  sample,
   runAbRounds,
   watchMachine,
 } from "../core/run.ts";
@@ -86,7 +86,6 @@ import {
   spread,
   activityRenewalMissed,
   nextActivityReport,
-  parsePsCpuTime,
   pathRewrites,
   pathSpellings,
   parseRunSelection,
@@ -560,42 +559,6 @@ const inspect = Effect.fn("serverMetrics.inspect")(function* (url: string) {
       return { byConstructor: heapByConstructor(snapshot), retainers: heapRetainers(snapshot) };
     }),
   };
-});
-
-/** CPU seconds and RSS bytes of one process; a failed or unreadable probe fails the window. */
-const sample = Effect.fn("serverMetrics.sample")(function* (pid: number) {
-  const platform = yield* HostProcess.Platform;
-  const checked = (cpuSeconds: number, rss: number, probe: string) =>
-    Number.isFinite(cpuSeconds) && Number.isFinite(rss)
-      ? Effect.succeed({ cpuSeconds, rss })
-      : Effect.fail(new MetricsError({ message: `could not read process ${pid}: ${probe}` }));
-  if (platform === "linux") {
-    const fs = yield* FileSystem.FileSystem;
-    const stat = (yield* fs.readFileString(`/proc/${pid}/stat`)).split(") ")[1]?.split(" ") ?? [];
-    const status = yield* fs.readFileString(`/proc/${pid}/status`);
-    const rss = /VmRSS:\s+(\d+)/.exec(status)?.[1];
-    return yield* checked(
-      (Number(stat[11]) + Number(stat[12])) / 100,
-      rss === undefined ? Number.NaN : Number(rss) * 1024,
-      "/proc",
-    );
-  }
-  if (platform === "win32") {
-    const line = yield* powershell(
-      `$p = Get-Process -Id ${pid}; "$($p.TotalProcessorTime.TotalSeconds) $($p.WorkingSet64)"`,
-    );
-    const [cpu = "", rss = ""] = Option.getOrElse(line, () => "").split(/\s+/);
-    return yield* checked(
-      cpu ? Number(cpu) : Number.NaN,
-      rss ? Number(rss) : Number.NaN,
-      "Get-Process",
-    );
-  }
-  const line = yield* output("ps", ["-o", "rss=,time=", "-p", `${pid}`]);
-  const [rss = "", time = ""] = Option.getOrElse(line, () => "")
-    .split(/\s+/)
-    .filter(Boolean);
-  return yield* checked(parsePsCpuTime(time), rss ? Number(rss) * 1024 : Number.NaN, "ps");
 });
 
 interface Environment {

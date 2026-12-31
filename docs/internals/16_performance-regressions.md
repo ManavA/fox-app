@@ -2,15 +2,16 @@
 
 One benchmark per surface, a CI gate on wire size, and a startup profiler:
 
-| Checks                 | Run                               | Source                                                                                     |
-| :--------------------- | :-------------------------------- | :----------------------------------------------------------------------------------------- |
-| Server process         | `vp run report:server`            | [`scripts/metrics/server`](../../scripts/metrics/server)                                   |
-| Web client             | `vp run report:client`            | [`scripts/metrics/web`](../../scripts/metrics/web)                                         |
-| Mobile client          | `vp run mobile:metrics`           | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                                   |
-| Wire transfer (RX+TX)  | `vp run report:wire`              | [`scripts/metrics/wire`](../../scripts/metrics/wire)                                       |
-| Thread payload budgets | CI (`thread-transfer-report.yml`) | [`apps/server/benchmarks`](../../apps/server/benchmarks) `TransferBudget*`                 |
-| Web startup chunks     | CI (`ci.yml` Build job)           | [`apps/web/scripts/verify-eager-chunks.ts`](../../apps/web/scripts/verify-eager-chunks.ts) |
-| Cold start             | `vp run profile:startup`          | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)                         |
+| Checks                 | Run                                  | Source                                                                                     |
+| :--------------------- | :----------------------------------- | :----------------------------------------------------------------------------------------- |
+| Server process         | `vp run report:server`               | [`scripts/metrics/server`](../../scripts/metrics/server)                                   |
+| Web client             | `vp run report:client`               | [`scripts/metrics/web`](../../scripts/metrics/web)                                         |
+| Mobile client          | `vp run mobile:metrics`              | [`scripts/metrics/mobile`](../../scripts/metrics/mobile)                                   |
+| Wire transfer (RX+TX)  | `vp run report:wire`                 | [`scripts/metrics/wire`](../../scripts/metrics/wire)                                       |
+| Thread payload budgets | CI (`thread-transfer-report.yml`)    | [`apps/server/benchmarks`](../../apps/server/benchmarks) `TransferBudget*`                 |
+| Web startup chunks     | CI (`ci.yml` Build job)              | [`apps/web/scripts/verify-eager-chunks.ts`](../../apps/web/scripts/verify-eager-chunks.ts) |
+| Mac app size           | `release-check.py`, before a release | [`scripts/fox-mac/release-check.py`](../../scripts/fox-mac/release-check.py)               |
+| Cold start             | `vp run profile:startup`             | [`scripts/profile-startup.mjs`](../../scripts/profile-startup.mjs)                         |
 
 Each benchmark takes `run`, `ab <checkoutA> <checkoutB>` and `compare`, and `--help` says what
 each case measures. Isolated runs on a loaded machine say nothing: compare refs with `ab` on one
@@ -67,6 +68,9 @@ Core wire invariants:
 `report:server` measures server CPU, wakeups, RSS, heap, and first-request latency against a fake
 Anthropic API and the real `claude` CLI:
 
+- Use `send` for what a person waits for after Enter: the time from a client's send to the model
+  request and to the first words, in a new chat and in one with a turn before it, for Claude and
+  Codex. The fake API answers at once, so all of it is Fox and the agent program.
 - Use `scaling` to separate per-thread cost from fixed server overhead, and `--soak <minutes>` to
   spot rising heap slopes (leaks). A leak only shows in code the soak drives, so give a new
   subsystem with long-lived state a part in its workload.
@@ -101,6 +105,10 @@ install --only-shell chromium`.
 - The Device surface has no device stream in the harness, so its case measures the empty state, not
   a streaming device. Panel cases also record the open surface's DOM size, which is deterministic;
   `*.census.json` in the artifacts says what dominates it.
+- `--long-rows <n>` gives the long thread that many rows, in turns of 2,000 short tool calls and
+  messages. `type-working` types in a chat while its answer streams.
+- `--rest-seconds <n>` ends the run with 30 chats visited and 6 terminals open, touches nothing for
+  that long and records the CPU time and memory of the server, its children and the page.
 - Memory (heap and DOM after GC) is sampled on load, after the first visits, and after every
   measured round has run, not per switch. Renderer CPU is sampled while the working thread streams
   its replayed turn; a window the turn ended before or during is skipped and named. `--soak <n>` repeats every
@@ -125,6 +133,10 @@ end) and JS: self time by package, then inclusive time by source file and by lib
 once per sample, since summing nested frames counts a library many times. Long tasks before the
 step settled follow with their top sources. A keyboard shortcut usually renders in a later task,
 so read its long tasks, not its input task.
+
+Keep `:has()` off `:root`, `html` and `body`. Such a rule makes every added or removed row restyle
+the whole page, which a virtual list does on each scroll. Give the root a mark with
+[`usePageMark`](../../apps/web/src/hooks/usePageMark.ts) instead; its test rejects such rules.
 
 `noise <ab dirs of one checkout against itself> --out floors.json` measures each metric's A/A
 spread and writes a floor per metric, and which are too noisy to gate on; pass it to `compare` or
