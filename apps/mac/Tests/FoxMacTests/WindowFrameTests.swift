@@ -16,7 +16,7 @@ import Testing
   workspace.layoutSubtreeIfNeeded()
   #expect(workspace.undoClose.isHidden)
   #expect(workspace.foxMenu.image?.isTemplate == true)
-  #expect(workspace.sidebarViewButton.accessibilityLabel() == "View")
+  #expect(workspace.sidebarViewButton.accessibilityLabel() == "Organize chats")
   #expect(workspace.sidebar.usesFolderList == false)
   workspace.flipProjects()
   #expect(workspace.sidebar.usesFolderList)

@@ -353,6 +353,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var terminalTab: String?
     /// A project without a chat. Its row starts one.
     var bareProject = false
+    var gapAbove: CGFloat = 0
     var terminalShown = false
     var scopedEmpty = false
     var quickAction: (() -> Void)?
@@ -1001,6 +1002,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let hiddenProjectChats = project.map { _ in open ? 0 : rows.count(where: { !keptOpen.contains($0.id) }) }
       entries.append(Entry(name: name, project: project, disclosure: disclosure ? open : nil,
         count: rows.count(where: { name != "Needs you" || isReachable?($0.id) != false }) + (name == "Settled" && query.isEmpty ? unloaded : 0), hiddenProjectChats: hiddenProjectChats, shelf: shelf, agentSection: agentSection))
+      if folder {
+        let first = !entries.dropLast().contains { $0.gapAbove > 0 }
+        entries[entries.count - 1].gapAbove = first ? s.compactList ? 8 : 12 : s.compactList ? 4 : 6
+      }
       if (disclosure || project != nil) && !open {
         if folder {
           for chat in rows where keptOpen.contains(chat.id) { appendChat(chat, underProject: true) }
@@ -1203,7 +1208,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         height + (line.contains { $0 == "title:wrap" } ? 34 : 20)
       })
     }
-    return lineHeight + (entry.summary == nil ? 0 : s.size - 1)
+    return lineHeight + entry.gapAbove + (entry.summary == nil ? 0 : s.size - 1)
   }
   static let headingHeight: CGFloat = 22
   private var lineHeight: CGFloat {
@@ -1244,9 +1249,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   {
     let e = entries[row]
     guard !e.shelfSpacer else { return nil }
-    let h = rowHeight(e)
+    let h = rowHeight(e) - e.gapAbove
     let w = tableColumn?.width ?? 250
-    let cell = ChatCell(frame: NSRect(x: 0, y: 0, width: w, height: h))
+    let cell = ChatCell(frame: NSRect(x: 0, y: 0, width: w, height: h + e.gapAbove))
     if let action = e.quickAction {
       let button = SidebarAction(e.name, e.quickActionSymbol ?? (e.recentSearch && e.name != "Clear search history" ? "clock" : nil), s, action)
       button.label.font = s.font(-2)

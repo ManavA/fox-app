@@ -380,7 +380,7 @@ extension Settings {
       "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
       controls: [navigation], reset: resetNavigation)
 
-    generalChoice(rows, "Organize chats by", "The groups of the side list. View at the top of the list has the same choices.",
+    generalChoice(rows, "Organize chats by", "The groups of the side list. The button next to the search has the same choices.",
       choices: SidebarOrganization.allCases, selection: p.list.organize, defaultValue: .status,
       key: \.listOrganize, title: \.title)
     generalChoice(rows, "Sort chats by", "The order of the chats in each group.",
@@ -388,7 +388,7 @@ extension Settings {
       key: \.listSort, title: \.title)
     generalToggle(rows, "Finished chats", "Show chats that are marked as done at the end of the list.",
       value: !p.list.hidesFinished, key: \.listFinished, defaultValue: true)
-    generalToggle(rows, "Helpers of a chat", "Show helpers under the chat that started them. A helper that needs you always shows.",
+    generalToggle(rows, "Helper agents", "Show helpers under the chat that started them. A helper that needs you always shows.",
       value: !p.list.hidesHelpers, key: \.listHelpers, defaultValue: true)
     generalToggle(rows, "Projects without chats", "Show projects that have no chat yet.",
       value: !p.list.hidesEmptyProjects, key: \.listEmptyProjects, defaultValue: true)

@@ -149,7 +149,7 @@ extension Settings {
       .row(.general, "Organize chats by", "sidebar view group status project date one list folders"),
       .row(.general, "Sort chats by", "sidebar view order name created activity hand"),
       .row(.general, "Finished chats", "sidebar view done"),
-      .row(.general, "Helpers of a chat", "sidebar view workers"),
+      .row(.general, "Helper agents", "sidebar view workers"),
       .row(.general, "Projects without chats", "sidebar view empty"),
       .row(.general, "Two lines per chat", "sidebar view row details"),
       .row(.appearance, "Style", "look standard terminal monospace font"),

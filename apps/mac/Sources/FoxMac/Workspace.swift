@@ -145,7 +145,7 @@ final class Workspace: Surface {
   var sidebarTerminalClose: ((TerminalRef) async throws -> Void)?
   var sidebarTerminalConfirmation: (([String]) async -> Bool)?
   var closingOtherTabs = false
-  lazy var sidebarViewButton = s.button("View", "slider.horizontal.3") { [weak self] in self?.showSidebarView() }
+  lazy var sidebarViewButton = s.button("Organize chats", "slider.horizontal.3") { [weak self] in self?.showSidebarView() }
 
   lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.showSidebarAttention() }
 
@@ -1165,7 +1165,7 @@ final class Workspace: Surface {
   func refreshSidebarListStyle() {
     sidebar.s = Style(p, sidebarState: true)
     sidebar.confirmDelete = p.confirmThreadDelete != false
-    sidebarViewButton.toolTip = "View"
+    sidebarViewButton.toolTip = "Organize chats"
     sidebarViewButton.contentTintColor = s.sidebarMuted
     sidebarViewButton.setInteraction(hover: s.hover, pressed: s.pressed)
     sidebarViewButton.setChromeFocus(s.accent)
@@ -1626,9 +1626,9 @@ final class Workspace: Surface {
   private lazy var headerQuiet = Quiet.attach(header) { [weak self] in self?.restingHeaderActions ?? [] }
   private lazy var sidebarQuiet = Quiet.attach(rail) { [weak self] in
     guard let self else { return [] }
-    guard sidebar.scope != .all else { return [sidebarViewButton, sidebarFilter] }
+    guard sidebar.scope != .all else { return [sidebarFilter] }
     sidebarFilter.alphaValue = 1
-    return [sidebarViewButton]
+    return []
   }
   func settlePointer() {
     headerQuiet.look()
@@ -1983,8 +1983,8 @@ final class Workspace: Surface {
       searchWidth, placeholderHeight)
     rail.put(sidebarSearchIcon, Measures.sidebarInset + SidebarAction.iconX, searchY, 16, searchHeight)
     rail.put(sidebarClear, switchX - 28, searchY, 22, searchHeight)
-    rail.put(sidebarViewButton, switchX, filtersY, searchControl, Measures.tabHeight)
-    rail.put(sidebarFilter, filtersX, filtersY, searchControl, Measures.tabHeight)
+    rail.put(sidebarViewButton, filtersX, filtersY, searchControl, Measures.tabHeight)
+    rail.put(sidebarFilter, switchX, filtersY, searchControl, Measures.tabHeight)
     for (index, button) in [newChatAction, add].enumerated() {
       button.leadingLabelX = SidebarAction.projectLabelX
       button.textStep = -2
@@ -1996,8 +1996,7 @@ final class Workspace: Surface {
     let lineBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
       + undoHeight + (plainComputers.isEmpty ? 0 : 24)
     let listBottom = lineBottom + placeBackgroundLine(bottom: h - lineBottom, width: rw)
-    let folderOffset: CGFloat = sidebar.usesFolderList && hasProjects ? 4 : 0
-    let listStart = Measures.sidebarListY + folderOffset
+    let listStart = Measures.sidebarListY
     let scoped = sidebar.scope != .all
     sidebarFilter.state = scoped ? .on : .off
     sidebarFilter.paint(s.chromeFill(selected: scoped, hovering: false), s.corner(Measures.rowRadius))

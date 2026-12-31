@@ -29297,18 +29297,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Klara chattar"}},
       "es": {"stringUnit": {"state": "translated", "value": "Chats terminados"}}
     } },
-    "Helpers of a chat": { "localizations": {
-      "zh": {"stringUnit": {"state": "translated", "value": "对话的助手"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "チャットのヘルパー"}},
-      "de": {"stringUnit": {"state": "translated", "value": "Helfer eines Chats"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Помощники чата"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Pomocnicy czatu"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Assistants d’une discussion"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ajudantes de um chat"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "채팅의 도우미"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Hjälpare i en chatt"}},
-      "es": {"stringUnit": {"state": "translated", "value": "Ayudantes de un chat"}}
-    } },
     "Projects without chats": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "没有对话的项目"}},
       "ja": {"stringUnit": {"state": "translated", "value": "チャットのないプロジェクト"}},
@@ -29416,30 +29404,6 @@
       "ko": {"stringUnit": {"state": "translated", "value": "완료된 채팅 숨기기"}},
       "sv": {"stringUnit": {"state": "translated", "value": "Dölj klara chattar"}},
       "es": {"stringUnit": {"state": "translated", "value": "Ocultar chats terminados"}}
-    } },
-    "Show helpers of a chat": { "localizations": {
-      "zh": {"stringUnit": {"state": "translated", "value": "显示对话的助手"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "チャットのヘルパーを表示"}},
-      "de": {"stringUnit": {"state": "translated", "value": "Helfer eines Chats zeigen"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Показать помощников чата"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Pokaż pomocników czatu"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Afficher les assistants d’une discussion"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mostrar ajudantes de um chat"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "채팅의 도우미 보기"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Visa hjälpare i en chatt"}},
-      "es": {"stringUnit": {"state": "translated", "value": "Mostrar ayudantes de un chat"}}
-    } },
-    "Hide helpers of a chat": { "localizations": {
-      "zh": {"stringUnit": {"state": "translated", "value": "隐藏对话的助手"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "チャットのヘルパーを隠す"}},
-      "de": {"stringUnit": {"state": "translated", "value": "Helfer eines Chats ausblenden"}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Скрыть помощников чата"}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Ukryj pomocników czatu"}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Masquer les assistants d’une discussion"}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ocultar ajudantes de um chat"}},
-      "ko": {"stringUnit": {"state": "translated", "value": "채팅의 도우미 숨기기"}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Dölj hjälpare i en chatt"}},
-      "es": {"stringUnit": {"state": "translated", "value": "Ocultar ayudantes de un chat"}}
     } },
     "Show projects without chats": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "显示没有对话的项目"}},
@@ -29633,18 +29597,6 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Sortera chattar efter"}},
       "es": {"stringUnit": {"state": "translated", "value": "Ordenar chats por"}}
     } },
-    "The groups of the side list. View at the top of the list has the same choices.": { "localizations": {
-      "zh": {"stringUnit": {"state": "translated", "value": "侧边列表的分组。列表顶部的“显示”有相同的选项。"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "サイドリストのまとめ方です。リスト上部の「表示」にも同じ項目があります。"}},
-      "de": {"stringUnit": {"state": "translated", "value": "Die Gruppen der Seitenliste. „Darstellung“ oben in der Liste hat dieselbe Auswahl."}},
-      "ru": {"stringUnit": {"state": "translated", "value": "Группы боковой панели. То же самое есть в меню «Вид» над списком."}},
-      "pl": {"stringUnit": {"state": "translated", "value": "Grupy listy bocznej. „Widok” nad listą ma te same opcje."}},
-      "fr": {"stringUnit": {"state": "translated", "value": "Les groupes de la liste latérale. « Présentation » en haut de la liste offre les mêmes choix."}},
-      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os grupos da lista lateral. “Visualizar” no topo da lista tem as mesmas opções."}},
-      "ko": {"stringUnit": {"state": "translated", "value": "사이드 목록의 묶음입니다. 목록 위의 ‘보기’에도 같은 선택이 있습니다."}},
-      "sv": {"stringUnit": {"state": "translated", "value": "Sidolistans grupper. ”Innehåll” överst i listan har samma val."}},
-      "es": {"stringUnit": {"state": "translated", "value": "Los grupos de la lista lateral. «Visualización», encima de la lista, tiene las mismas opciones."}}
-    } },
     "The order of the chats in each group.": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "每组中对话的顺序。"}},
       "ja": {"stringUnit": {"state": "translated", "value": "各グループ内のチャットの順番です。"}},
@@ -29716,6 +29668,66 @@
       "ko": {"stringUnit": {"state": "translated", "value": "작업 중이거나 지켜보는 채팅을 따로 모읍니다. 내가 필요하면 맨 위로 돌아옵니다. ‘하나의 목록’에서만 보입니다."}},
       "sv": {"stringUnit": {"state": "translated", "value": "Samlar arbetande och bevakande chattar i ett eget avsnitt. De hamnar överst när de behöver dig. Visas bara i ”En lista”."}},
       "es": {"stringUnit": {"state": "translated", "value": "Reúne en una sección los chats que trabajan o vigilan. Vuelven arriba cuando te necesitan. Solo en «Una lista»."}}
+    } },
+    "Organize chats": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "整理对话"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "チャットを整理"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Chats ordnen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Упорядочить чаты"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Uporządkuj czaty"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Organiser les discussions"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Organizar chats"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "채팅 정리"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Ordna chattar"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Organizar chats"}}
+    } },
+    "Helper agents": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "助手智能体"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ヘルパーエージェント"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Helfer-Agenten"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Агенты-помощники"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Agenci pomocniczy"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Agents assistants"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Agentes ajudantes"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "도우미 에이전트"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Hjälpagenter"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Agentes ayudantes"}}
+    } },
+    "Show helper agents": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "显示助手智能体"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ヘルパーエージェントを表示"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Helfer-Agenten zeigen"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Показать агентов-помощников"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Pokaż agentów pomocniczych"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Afficher les agents assistants"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Mostrar agentes ajudantes"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "도우미 에이전트 보기"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Visa hjälpagenter"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mostrar agentes ayudantes"}}
+    } },
+    "Hide helper agents": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "隐藏助手智能体"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ヘルパーエージェントを隠す"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Helfer-Agenten ausblenden"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Скрыть агентов-помощников"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Ukryj agentów pomocniczych"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Masquer les agents assistants"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Ocultar agentes ajudantes"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "도우미 에이전트 숨기기"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Dölj hjälpagenter"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Ocultar agentes ayudantes"}}
+    } },
+    "The groups of the side list. The button next to the search has the same choices.": { "localizations": {
+      "zh": {"stringUnit": {"state": "translated", "value": "侧边列表的分组。搜索旁边的按钮有相同的选项。"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サイドリストのまとめ方です。検索の横のボタンにも同じ項目があります。"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Die Gruppen der Seitenliste. Der Knopf neben der Suche hat dieselbe Auswahl."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Группы боковой панели. Кнопка рядом с поиском даёт тот же выбор."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Grupy listy bocznej. Przycisk obok wyszukiwania ma te same opcje."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les groupes de la liste latérale. Le bouton à côté de la recherche offre les mêmes choix."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os grupos da lista lateral. O botão ao lado da busca tem as mesmas opções."}},
+      "ko": {"stringUnit": {"state": "translated", "value": "사이드 목록의 묶음입니다. 검색 옆 버튼에도 같은 선택이 있습니다."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Sidolistans grupper. Knappen bredvid sökningen har samma val."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los grupos de la lista lateral. El botón junto a la búsqueda tiene las mismas opciones."}}
     } }
   },
   "version": "1.0"

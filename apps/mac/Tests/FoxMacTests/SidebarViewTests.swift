@@ -225,7 +225,7 @@ extension Workspace {
   let settings = Settings(w)
   settings.select(.general)
   let labels = foxViews(settings).compactMap { ($0 as? NSControl)?.accessibilityLabel() }
-  for label in ["Organize chats by", "Sort chats by", "Finished chats", "Helpers of a chat", "Projects without chats", "Two lines per chat"] {
+  for label in ["Organize chats by", "Sort chats by", "Finished chats", "Helper agents", "Projects without chats", "Two lines per chat"] {
     #expect(labels.contains(label), "\(label)")
   }
 }
@@ -243,4 +243,22 @@ extension Workspace {
   #expect(w.sidebar.entries.first { $0.chat != nil }?.summary == nil && !headings(w).contains("fresh"))
   w.changeList { $0.organize = .project }
   #expect(headings(w).contains("trail-map") && !headings(w).contains("fresh"))
+}
+
+@Test @MainActor func aSidebarViewByProjectLeavesRoomAboveProjects() throws {
+  let (w, window) = mixedStage()
+  defer { window.close() }
+  var shell = w.shell
+  shell.projects.append(Project(id: "fresh", name: "fresh", path: "/sample/fresh"))
+  w.update(shell)
+  w.changeList { $0.organize = .project }
+  let table = w.sidebar.table, entries = w.sidebar.entries
+  let folders = entries.indices.filter { entries[$0].chat == nil && (entries[$0].project != nil || entries[$0].name == "No project") }
+  let chat = try #require(entries.firstIndex { $0.chat != nil && $0.summary == nil })
+  let extra = folders.map { table.rect(ofRow: $0).height - table.rect(ofRow: chat).height }
+  #expect(extra == [12, 6, 6])
+  let top = w.sidebar.frame.minY
+  w.changeList { $0.organize = .date }
+  w.layoutSubtreeIfNeeded()
+  #expect(w.sidebar.frame.minY == top)
 }

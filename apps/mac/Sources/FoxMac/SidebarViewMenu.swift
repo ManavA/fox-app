@@ -52,7 +52,7 @@ extension Workspace {
     for value in list.organize.sorts { choice(value.title, listSort == value) { $0.sort = value } }
     heading("Show")
     choice("Finished chats", !list.hidesFinished) { $0.hidesFinished.toggle() }
-    choice("Helpers of a chat", !list.hidesHelpers) { $0.hidesHelpers.toggle() }
+    choice("Helper agents", !list.hidesHelpers) { $0.hidesHelpers.toggle() }
     choice("Projects without chats", !list.hidesEmptyProjects) { $0.hidesEmptyProjects.toggle() }
     if p.sidebarRowLayout == nil { choice("Two lines per chat", !list.oneLine) { $0.oneLine.toggle() } }
     if p.sidebarView != nil {
@@ -88,7 +88,7 @@ extension Workspace {
       command(title, "arrow.up.arrow.down", terms) { $0.sort = value }
     }
     items.append(command(list.hidesFinished ? "Show finished chats" : "Hide finished chats", "checkmark", "done settled") { $0.hidesFinished.toggle() })
-    items.append(command(list.hidesHelpers ? "Show helpers of a chat" : "Hide helpers of a chat", "person.2", "workers team") { $0.hidesHelpers.toggle() })
+    items.append(command(list.hidesHelpers ? "Show helper agents" : "Hide helper agents", "person.2", "workers team") { $0.hidesHelpers.toggle() })
     items.append(command(list.hidesEmptyProjects ? "Show projects without chats" : "Hide projects without chats", "folder", "empty") { $0.hidesEmptyProjects.toggle() })
     if p.sidebarRowLayout == nil {
       items.append(command(list.oneLine ? "Show two lines per chat" : "Show one line per chat", "text.alignleft", "row details") { $0.oneLine.toggle() })
