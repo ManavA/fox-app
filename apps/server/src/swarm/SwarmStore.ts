@@ -493,7 +493,7 @@ const make = Effect.gen(function* () {
         SET state = 'running', task_id = ${taskId}, reason = NULL, ended_at = NULL,
             told = 0, result_checked = 0, returned_branch = NULL
         WHERE worker_id = ${workerId} AND pending_stop = 0 AND task_id IS NOT ${taskId}
-      `.pipe(Effect.asVoid),
+      `.pipe(Effect.ensuring(remoteRunning.invalidate), Effect.asVoid),
     setTask: (workerId: string, task: StoredTask) =>
       sql<{ readonly worker_id: string }>`
         UPDATE swarm_workers SET task_json = ${encodeTask(task)}

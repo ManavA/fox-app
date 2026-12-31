@@ -25,6 +25,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- plays the phone, which decrypts what Fox sent.
 import * as NodeCrypto from "node:crypto";
@@ -187,7 +188,7 @@ const setup = () => {
       ),
     ),
     Layer.provide(Layer.merge(ProjectionStore.layer, EventStore.layer)),
-    Layer.provide(layerDatabase),
+    Layer.provideMerge(layerDatabase),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(PhoneAddress.PhoneAddress, {
@@ -325,6 +326,28 @@ describe("PhoneAlerts", () => {
       yield* alerts.setOptions({ ...OPTIONS, showContents: true });
       yield* tell(settled());
       assert.strictEqual(open(pushService.sent[1]!).body, "Finished\nThe login page works again.");
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("tells that a chat finished while its goal waits for the computer", () => {
+    const { pushService, layer } = setup();
+    return Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* finishedChat(CHAT);
+      const { alerts } = yield* joinPhone;
+      yield* sql`INSERT INTO fox_goals (goal_id, thread_id, project_id, open, updated_at, goal_json)
+        VALUES ('goal', ${CHAT}, 'project', 1, '2026-01-01T00:00:00.000Z',
+          '{"goal":{"status":"working","held":false}}')`;
+      const waiting = yield* Effect.forkChild(alerts.handle(settled()), {
+        startImmediately: true,
+      });
+      yield* TestClock.adjust("20 seconds");
+      assert.lengthOf(pushService.sent, 0, "Fox goes on with the goal");
+
+      yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.held', json('true'))`;
+      yield* TestClock.adjust("5 seconds");
+      assert.lengthOf(pushService.sent, 1);
+      yield* Fiber.join(waiting);
     }).pipe(Effect.provide(layer));
   });
 

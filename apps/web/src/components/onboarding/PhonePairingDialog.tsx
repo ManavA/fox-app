@@ -765,6 +765,11 @@ function ScanStep(props: ScanStepProps) {
               </label>
             ))}
           </RadioGroup>
+          <p className="mt-3 text-xs text-muted-foreground">
+            <T>
+              If this device is already paired, this choice replaces its access to this computer.
+            </T>
+          </p>
         </DialogPanel>
         <DialogFooter variant="bare">
           <Button onClick={() => setMode(picked)}>

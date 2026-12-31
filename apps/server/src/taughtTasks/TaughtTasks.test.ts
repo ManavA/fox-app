@@ -1,14 +1,21 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DesktopComputerCommand,
   DesktopComputerEvent,
 } from "@t3tools/contracts/computerControl";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import type { SavedSkillSaveInput } from "@t3tools/contracts/savedSkills";
 import type { TaughtTasksState } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { stepWords } from "@t3tools/shared/taughtTaskWords";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -17,8 +24,10 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
+import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as ComputerHelper from "../computerControl/ComputerHelper.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
@@ -27,8 +36,41 @@ import * as ServerConfig from "../config.ts";
 import { savedSkillFolder, writeSavedSkill } from "../savedSkills/savedSkillFiles.ts";
 import * as SavedSkills from "../savedSkills/SavedSkills.ts";
 import { samples } from "./sampleTasks.testkit.ts";
+import * as Ws from "../ws.ts";
 import * as TaughtTasks from "./TaughtTasks.ts";
 import { type Change, handsFor, person, type TestApp } from "./TestApp.testkit.ts";
+
+const watchRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      typeof WS_METHODS.taughtTasksSubscribe
+    > => tag !== WS_METHODS.taughtTasksSubscribe,
+  ),
+);
+
+/** A device with these permissions, through the request handler of the server. */
+const clientWith = (
+  tasks: TaughtTasks.TaughtTasks["Service"],
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) =>
+  RpcTest.makeClient(watchRpcs).pipe(
+    Effect.provide(
+      Ws.layerTaughtTasksWsRpc({
+        sessionId: AuthSessionId.make("phone"),
+        subject: "phone",
+        method: "bearer-access-token",
+        scopes: [...scopes],
+      }).pipe(
+        Layer.provide(Layer.succeed(TaughtTasks.TaughtTasks, tasks)),
+        Layer.merge(RpcAuthorization.layer([...scopes])),
+      ),
+    ),
+  );
+const seenBy = (client: Effect.Success<ReturnType<typeof clientWith>>) =>
+  client[WS_METHODS.taughtTasksSubscribe]({}).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
 const sample = (name: string) => samples.find((sample) => sample.name.includes(name))!;
 
@@ -113,7 +155,7 @@ const setup = Effect.fn("setup")(function* (app: TestApp, change: Change = {}, s
   // Steps wait on the clock, and the clock of a test stands still by itself.
   const until = (test: (state: TaughtTasksState) => boolean) =>
     tasks
-      .states(true)
+      .states(true, true)
       .pipe(
         Stream.filter(test),
         Stream.runHead,
@@ -165,6 +207,107 @@ it.effect("records only with its sign on the screen and with agents kept away", 
     expect((yield* Fiber.join(start)).code).toBe("no_indicator");
     expect(hidden.asked).toEqual([]);
     expect(hidden.isOccupied()).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("keeps what a person types while teaching from a device that may only watch", () =>
+  Effect.gen(function* () {
+    const { tasks, recorded, until } = yield* setup(sample("reminder").make({}));
+    const watched = tasks.states(false, false).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+    const teacher = person(sample("reminder").make({}));
+    sample("reminder").show(teacher);
+    yield* tasks.record("start");
+    yield* PubSub.publishAll(recorded, teacher.items);
+    const steps = teacher.items.length;
+    const { recording } = yield* until(({ recording }) => recording?.steps === steps);
+    expect(recording?.last).not.toBeNull();
+    expect((yield* watched).recording).toEqual({ paused: false, steps, last: null });
+    yield* tasks.record("stop");
+    yield* until(({ draft }) => draft !== null);
+    expect((yield* watched).draft).toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("the request handler shows a run without its typed text to who may only watch", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks, until } = world;
+    const watcher = yield* clientWith(tasks, [AuthOrchestrationReadScope]);
+    const helper = yield* clientWith(tasks, [
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
+    const teacher = person(sample("reminder").make({}));
+    sample("reminder").show(teacher);
+    yield* tasks.record("start");
+    yield* PubSub.publishAll(world.recorded, teacher.items);
+    yield* until(({ recording }) => recording?.steps === teacher.items.length);
+    expect((yield* seenBy(helper)).recording?.last).not.toBeNull();
+    expect((yield* seenBy(watcher)).recording?.last).toBeNull();
+    yield* tasks.record("stop");
+    const { draft } = yield* until(({ draft }) => draft !== null);
+    expect((yield* seenBy(helper)).draft).not.toBeNull();
+
+    const run = yield* tasks.run({
+      task: { draft: draft! },
+      values: [{ field: "Subject", value: "Private words" }],
+      stepwise: true,
+    });
+    const shown: Array<string | undefined> = [];
+    let typed = 0;
+    for (let done = 0; done < draft!.items.length; done += 1) {
+      const { run: now } = yield* until(({ run }) => run?.status === "next" && run.done === done);
+      const watched = yield* seenBy(watcher);
+      expect(watched.draft).toBeNull();
+      expect(watched.run).toMatchObject({ id: run.id, status: "next", done });
+      expect(JSON.stringify(watched.run)).not.toMatch(/Private words|ada@example/u);
+      expect((yield* seenBy(helper)).run?.words).toBe(now?.words);
+      if (now?.words?.includes("Private words")) typed += 1;
+      shown.push(watched.run?.words);
+      yield* tasks.answer({ run: run.id, answer: "continue" });
+      if (done === draft!.items.length - 1) {
+        yield* until(({ run }) => run?.status === "asks");
+        expect((yield* seenBy(watcher)).run).not.toHaveProperty("message");
+      }
+    }
+    expect(typed).toBeGreaterThan(0);
+    expect(shown).toContain("Types text in Post");
+    expect(shown.at(-1)).toBe('Click "Send" in Post');
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("the request handler lists saved tasks without typed text to who may only watch", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks } = world;
+    const draft = yield* teach(world, sample("reminder"));
+    yield* tasks.save({
+      projectId: null,
+      name: "remind",
+      description: "Sends a reminder",
+      task: {
+        ...draft,
+        fields: draft.fields.map((field) => ({ ...field, value: "Private value" })),
+        items: draft.items.map((item) =>
+          item.do === "set" ? { ...item, text: "Private words" } : item,
+        ),
+      },
+      replaces: null,
+    });
+    const helper = yield* clientWith(tasks, [
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
+    expect(JSON.stringify((yield* seenBy(helper)).tasks)).toContain("Private words");
+
+    const watcher = yield* clientWith(tasks, [AuthOrchestrationReadScope]);
+    const [saved] = (yield* seenBy(watcher)).tasks;
+    expect(saved).toMatchObject({ name: "remind", description: "Sends a reminder" });
+    expect(JSON.stringify(saved)).not.toMatch(/Private|ada@example|Untitled message/u);
+    const words = saved!.task.items.map((item) => (item.do === "each" ? "" : stepWords(item)));
+    expect(words).toHaveLength(draft.items.length);
+    expect(words).toContain("Types text in Post");
+    expect(words.at(-1)).toBe('Click "Send" in Post');
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

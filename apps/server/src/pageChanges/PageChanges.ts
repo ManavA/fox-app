@@ -392,11 +392,10 @@ const make = Effect.gen(function* () {
       return current === undefined ? Effect.void : Fiber.await(current.fiber);
     });
 
+  const folder = path.join(worktreesDir, ".page-changes");
   // A crash can leave whole package folders here, so nothing but a new checkout waits for it.
   const cleaning = yield* forkParkedFiber(
-    fs
-      .remove(path.join(worktreesDir, ".page-changes"), { recursive: true, force: true })
-      .pipe(Effect.ignore({ log: true })),
+    fs.remove(folder, { recursive: true, force: true }).pipe(Effect.ignore({ log: true })),
   );
 
   const settle = (baseline: Baseline) =>
@@ -445,7 +444,6 @@ const make = Effect.gen(function* () {
           viewKey({ url, width: PAGE_WIDTHS[0].width, scheme: baseline.scheme }),
         ),
     );
-    const folder = path.join(worktreesDir, ".page-changes");
     let baseReason: string | null = null;
     const baseServer =
       !lacksBefore || base === null

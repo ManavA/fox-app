@@ -152,6 +152,31 @@ describe("steps of a run", () => {
     }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
   );
 
+  it.live("a prompt stops the running snapshot also when another chat's waits behind it", () =>
+    Effect.gen(function* () {
+      const { cwd, write } = yield* makeRepository;
+      for (let index = 0; index < 3_000; index += 1) write(`many-${index}.txt`, `${index}\n`);
+      const recorder = yield* RunStepRecorder.RunStepRecorder;
+      const checkpoints = yield* CheckpointService.CheckpointServiceV2;
+      const first = yield* startRun("first", cwd);
+      const second = yield* startRun("second", cwd);
+      for (let index = 0; index < 3_000; index += 1) write(`many-${index}.txt`, `${index}!\n`);
+      yield* first.finish("sed -i s/$/!/ many-*");
+      yield* second.finish("npm test");
+      // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- lets the real Git process of the snapshot start
+      yield* Effect.sleep("20 millis");
+      yield* checkpoints.captureBaseline({ scope: second.scope, ordinalWithinScope: 1 });
+      const steps = yield* RunSteps.RunSteps;
+      for (const chat of [first, second]) {
+        yield* recorder.settled(chat.threadId);
+        assert.deepInclude((yield* steps.list(chat)).steps[0], {
+          files: "unsaved",
+          unsavedReason: "busy",
+        });
+      }
+    }).pipe(Effect.scoped, Effect.provide(layerRunSteps())),
+  );
+
   it.live("thins a long run, keeps its ends, and drops a run that was taken back", () =>
     Effect.gen(function* () {
       const { cwd, write } = yield* makeRepository;

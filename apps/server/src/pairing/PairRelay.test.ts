@@ -342,3 +342,44 @@ it("takes only an encrypted relay, or one on this computer", () => {
     expect(PairRelay.relayAddress(address)).toBeNull();
   }
 });
+
+it.live("asks a browser's line at once after a network change, also with no paired computer", () =>
+  Effect.gen(function* () {
+    const asked = yield* Deferred.make<void>();
+    const relay = yield* Effect.acquireRelease(
+      Effect.callback<NodeWS.WebSocketServer>((resume) => {
+        const made: NodeWS.WebSocketServer = new NodeWS.WebSocketServer(
+          { host: "127.0.0.1", port: 0 },
+          () => resume(Effect.succeed(made)),
+        );
+        made.on("connection", (socket) => {
+          socket.send(JSON.stringify({ peer: false }));
+          socket.on("ping", () => Deferred.doneUnsafe(asked, Effect.void));
+        });
+      }),
+      (made) =>
+        Effect.sync(() => {
+          for (const socket of made.clients) socket.terminate();
+          made.close();
+        }),
+    );
+    const { port } = relay.address() as NodeNet.AddressInfo;
+    let addresses = ["127.0.0.1"];
+    let looks = 0;
+    const timing = { watch: Duration.millis(20), contact: Duration.hours(1) };
+    const computer = yield* makeComputer("a", timing, undefined, () => {
+      looks += 1;
+      return addresses;
+    });
+    yield* eventually(
+      Effect.sync(() => looks),
+      (count) => count > 0,
+    );
+    const line = Context.get(computer.context, PairRelay.PairRelay);
+    yield* line.configure({ on: true, address: `http://127.0.0.1:${port}` });
+    const room = { peer: keyHashOf(makeCertificate().publicKey), salt: "a".repeat(22) };
+    expect(yield* line.addGuest("browser", { room, onStream: () => Effect.void })).toBe("in");
+    addresses = ["127.0.0.1", "127.0.0.2"];
+    yield* Deferred.await(asked).pipe(Effect.timeout("5 seconds"));
+  }),
+);
