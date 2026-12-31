@@ -502,7 +502,7 @@ it("keeps working activity condensed in the list and full in the peek", async ()
   await expect.element(page.getByTestId("agent-peek")).not.toBeInTheDocument();
 });
 
-it("switches between agents by state and project folders with one click", async () => {
+it("switches between agents by state and project folders from the View menu", async () => {
   using _environment = installFakeEnvironment(AGENTS);
   await page.viewport(1400, 900);
   await using _app = await openApp(`/${ENVIRONMENT_ID}/Old question`, () => {
@@ -513,11 +513,12 @@ it("switches between agents by state and project folders with one click", async 
   });
   const needsYou = page.getByTestId("sidebar-agents-needs-you");
   await expect.element(needsYou).toBeVisible();
-  await page.getByRole("button", { name: "Show project folders" }).click();
-  await expect.element(needsYou).not.toBeInTheDocument();
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "Project" }).click();
   await expect.element(page.getByTestId(/^sidebar-row-folder/).first()).toBeVisible();
-  await page.getByRole("button", { name: "List agents by state" }).click();
   await expect.element(needsYou).toBeVisible();
+  await page.getByRole("menuitemradio", { name: "Status" }).click();
+  await expect.element(page.getByTestId("sidebar-agents-idle")).toBeVisible();
 });
 
 it("says what was asked, how it ended and why a chat stopped", async () => {
@@ -555,7 +556,13 @@ it("says what was asked, how it ended and why a chat stopped", async () => {
   });
   using _environment = installFakeEnvironment([thread, stopped]);
   await page.viewport(1280, 844);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      chatDetail: "normal",
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    }),
+  );
   await expect.element(page.getByText("Declined file change · src/login.ts").first()).toBeVisible();
   await expect.element(page.getByText("Asked: Which version?").first()).toBeVisible();
   await page.getByText("Search page", { exact: true }).first().hover();

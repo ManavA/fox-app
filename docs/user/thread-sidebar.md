@@ -74,13 +74,24 @@ While the setting is off for a computer, its chats list as normal chats on every
 
 Mobile cannot drag chats or add several selected chats to a group; use web or desktop for those. Chats on a computer with an older server cannot join a group until you update it. Rename and ungroup do not reach archived chats, or older done chats this device has not loaded.
 
-### List agents by state (beta)
+### Organize the chat list
 
-This list shows at a glance which agent needs you. A new Fox starts with it. If you had Fox before, your own list stays. The button beside the project filter switches between this list and your own, project folders or plain, with one click (web and desktop, per device). **Settings → Labs → Agents by state** does the same. Chats from all your projects and computers go into four sections:
+Choose the **View** button beside the search field, or **Settings → General → Sidebar**. The command palette has the same choices: type `group by date` or `sort by name`. Each device keeps its own choice (web and desktop).
+
+- **Organize by**: **Status**, **Project**, **Date** or **One list**. Date uses the last activity, in the time zone of your device: Today, Yesterday, Last 7 days, Older.
+- **Sort by**: **Last activity**, **Created**, **Name** or **By hand**. The menu lists only the orders that fit. Each way to organize keeps its own order. **By hand** lets you drag projects, or chats in one list. Dragging a project sets it, unless you chose another order.
+- **Show**: finished chats, helper agents, projects without chats, and two lines per chat. The menu lists only the switches that change something.
+- **Reset to default** shows once something was changed. The default is Status.
+
+Chats that need you are always in **Needs you** at the top. Pinned chats stay above it. With **Project**, pinned chats are first in their project. Folded sections are remembered for each way to organize. Finished chats stay in **Done**, also when it is hidden; Search still finds them.
+
+### Status
+
+This list shows at a glance which agent needs you. A new Fox starts with it. If you had Fox before, your own list stays. Chats from all your projects and computers go into four sections:
 
 - **Needs you**: an agent waits for your approval or answer, or stopped with an error. The second line says what it wants, such as `Wants to run pnpm db:migrate`. The longest wait is first.
-- **Done**: finished, and you have not looked yet. The open chat stays here until you leave it.
-- **Working**: running now. The second line is the newest real line from the agent: command output, the command, a thought, or the file it edits. It updates about once a second. Open a chat to list its active subagents under it.
+- **New results**: finished, and you have not looked yet. The open chat stays here until you leave it.
+- **Working**: running now. The second line is the newest real line from the agent: command output, the command, a thought, or the file it edits. It updates about once a second. Open a chat to list its active subagents under it, unless **Helper agents** is off.
 - **Idle**: everything else. This section starts folded.
 
 Pinned chats stay on top, and **Snoozed** and **Done** stay below. Rows keep their place while you move the mouse over the list. A usage limit that Fox will continue from by itself stays in **Working**.
@@ -91,11 +102,11 @@ To answer without leaving your page, point at a row and choose the eye button, o
 
 This list replaces project folders, chat groups, and your own order while it is on. Switch back to get them unchanged. The phone apps do not have it yet. The newest line needs an up-to-date Fox on the computer that runs the agent.
 
-### Group chats by project (beta)
+### Project
 
-Enable **Settings → Labs → Boring sidebar (group by project)** on web, desktop, or mobile (per device) to group active chats into collapsible project folders. Pinned chats stay above; Snoozed and Done stay below. In this mode, the Working section and active chat reordering are disabled (dragging a chat onto the composer on web/desktop still works). On web and desktop, drop a chat on another project's folder to open **Move to project…** with that project first.
+Active chats are in a folder for each project; Snoozed and Done stay below. The Working section and dragging chats to a new place are off. You can still drag a chat onto the composer (web/desktop), or onto another project's folder to open **Move to project…** with that project first. Pinned projects stay above unpinned projects.
 
-On web and desktop, set **Settings → General → Project order** to **Manual**, then drag a project heading onto another heading to move the folder and its chats. Pinned projects stay above unpinned projects.
+On mobile, turn this on in **Settings → Labs**.
 
 ## Mark done, snooze, and archive
 

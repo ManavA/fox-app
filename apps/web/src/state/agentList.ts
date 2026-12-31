@@ -138,6 +138,9 @@ const attentionThreadKeysAtom = Atom.make(
   (get) => new Set(get(attentionItemsAtom).map(({ ref }) => scopedThreadKey(ref))),
 );
 
+/** Open chats that need the person, by thread key. */
+export const useAttentionThreadKeys = () => useAtomValue(attentionThreadKeysAtom);
+
 function placeAttention(
   row: AgentListEntry<EnvironmentThreadShell>,
   attention: ReadonlySet<string>,
@@ -165,7 +168,7 @@ export interface AgentSection {
 const NO_PLACEMENT: AgentListPlacement = [];
 const NO_THREADS: readonly EnvironmentThreadShell[] = [];
 
-/** The unpinned threads by what their agent is doing. Null while the list is not grouped so. */
+/** The unpinned threads by what their agent is doing. Null when there is nothing to group. */
 export function useAgentSections(input: {
   readonly enabled: boolean;
   readonly hold: boolean;
@@ -175,6 +178,10 @@ export function useAgentSections(input: {
   readonly openThreadKey: string | null;
   readonly openTabKeys: readonly string[];
   readonly now: string;
+  /** Folded sections are kept per way to organize the list. */
+  readonly foldKey?: string | undefined;
+  readonly compare?: Parameters<typeof placeAgentList<EnvironmentThreadShell>>[0]["compare"];
+  readonly showSubagents: boolean;
 }): readonly AgentSection[] | null {
   const localVisits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const environmentIds = input.enabled
@@ -192,7 +199,7 @@ export function useAgentSections(input: {
   );
 
   const [collapsed, setCollapsed] = useLocalStorage(
-    COLLAPSED_KEY,
+    input.foldKey === undefined ? COLLAPSED_KEY : `${COLLAPSED_KEY}:${input.foldKey}`,
     DEFAULT_COLLAPSED,
     CollapsedStates,
   );
@@ -217,6 +224,7 @@ export function useAgentSections(input: {
     previous,
     hold: input.hold,
     openKey: null,
+    compare: input.compare,
   });
   const moved =
     placed.length !== previous.length ||
@@ -277,7 +285,8 @@ export function useAgentSections(input: {
               keepsRow(row.key),
           )
           .map((row) => row.item),
-        subagents: expanded ? subagents : new Map<string, typeof NO_THREADS>(),
+        subagents:
+          expanded && input.showSubagents ? subagents : new Map<string, typeof NO_THREADS>(),
         groupWorkers,
       },
     ];

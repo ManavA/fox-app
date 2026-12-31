@@ -1,3 +1,5 @@
+import { chatViewCommands } from "./sidebar/chatViewCommands";
+import { useChatView, useTabsLayout } from "./sidebar/useChatView";
 import { WORKSPACE_TAB_COMMANDS } from "@t3tools/contracts/keybindings";
 import { runMainWindowCommand } from "../shortcuts/dispatcher";
 import {
@@ -599,8 +601,7 @@ function OpenCommandPaletteDialog(props: {
   const terminalLook = useClientSettings((settings) => settings.look === "terminal");
   const workspaceEnabled = useClientSettings((settings) => settings.windowLayout === "tabs");
   const workspaceLayout = useStore(workspaceLayoutStore, (state) => state.layout);
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
-  const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const chatView = useChatView(useTabsLayout());
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -2442,28 +2443,7 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  actionItems.push({
-    kind: "action",
-    value: "action:toggle-agents-by-state",
-    title: agentsByState ? gt`Stop listing agents by state` : gt`List agents by state`,
-    searchTerms: ["agents by state", "needs you", "sidebar", gt`Agents by state`],
-    icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
-    run: () => updateClientSettings({ sidebarAgentsByState: !agentsByState }),
-  });
-
-  actionItems.push({
-    kind: "action",
-    value: "action:toggle-boring-sidebar",
-    title: boringSidebarEnabled ? gt`Stop grouping chats by project` : gt`Group chats by project`,
-    searchTerms: [
-      "toggle boring sidebar",
-      "group by project",
-      "project folders",
-      gt`Group chats by project`,
-    ],
-    icon: <FolderIcon className={ITEM_ICON_CLASS} />,
-    run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
-  });
+  actionItems.push(...chatViewCommands(chatView, messages, ITEM_ICON_CLASS));
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({
@@ -2622,10 +2602,9 @@ function OpenCommandPaletteDialog(props: {
         "import",
         "agents",
         "permissions",
-        "phone",
       ],
       title: gt`Open setup`,
-      description: gt`Look, agents, permissions, projects and phone, step by step`,
+      description: gt`Look, agents, permissions and projects, step by step`,
       icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/welcome", hash: `agents:${primaryEnvironmentId}` });

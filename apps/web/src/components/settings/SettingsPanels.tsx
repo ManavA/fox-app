@@ -1,3 +1,9 @@
+import {
+  DEFAULT_CHAT_VIEW,
+  isDefaultChatView,
+  projectOrderPatch,
+} from "@t3tools/client-runtime/state/chat-view";
+import { ChatViewSettingsRows } from "./ChatViewSettingsRows";
 import { changedAlertModeLabels } from "../../alertSettings";
 import { PinnedWorkspacePane } from "@t3tools/contracts/settings";
 import { WORKSPACE_SPLIT_PANES } from "../../workspace/SplitMenu";
@@ -729,6 +735,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
       ? [gt`Project order`]
       : []),
+    ...(isDefaultChatView(settings, settings.windowLayout === "tabs") ? [] : [gt`Chat list view`]),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
@@ -947,7 +954,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       motion: DEFAULT_UNIFIED_SETTINGS.motion,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
-      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      ...DEFAULT_CHAT_VIEW,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -1118,6 +1125,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection {...subsection("sidebar")}>
+        <ChatViewSettingsRows />
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
@@ -1163,9 +1171,9 @@ export function GeneralSettingsPanel() {
               <SettingResetButton
                 ariaLabel={gt`Reset project order to default`}
                 onClick={() =>
-                  updateSettings({
-                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                  })
+                  updateSettings(
+                    projectOrderPatch(settings, DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder),
+                  )
                 }
               />
             ) : null
@@ -1175,7 +1183,7 @@ export function GeneralSettingsPanel() {
               value={settings.sidebarProjectSortOrder}
               onValueChange={(value) => {
                 if (isSidebarProjectSortOrder(value)) {
-                  updateSettings({ sidebarProjectSortOrder: value });
+                  updateSettings(projectOrderPatch(settings, value));
                 }
               }}
             >

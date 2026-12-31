@@ -71,14 +71,13 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
     "what happens when usage runs out; continue when the limit resets; wait for the limit; out of quota",
   "setting:working-shelf":
     "running chats at the top; show busy chats first; section for active agents",
-  "setting:agents-by-state":
-    "sort agents by what they are doing; list by status; group by waiting and running",
-  "setting:boring-sidebar":
-    "chats under their project; folders for projects in the sidebar; chats nach projekt",
+  "setting:chat-organization":
+    "sort agents by what they are doing; list by status; group by waiting and running; chats under their project; folders for projects in the sidebar; group chats by day; chats nach projekt; chats nach datum",
+  "setting:chat-sort": "order of chats; chats by name; newest chat first; chats sortieren",
   "setting:thread-groups":
     "put chats in folders; bundle chats; sort chats into topics; chats gruppieren",
   "setting:thread-group-tint": "color behind a group of chats",
-  "setting:boring-sidebar-multiline": "two lines per chat in folders",
+  "setting:chat-list-shows": "two lines per chat in folders; hide finished chats in the list",
   "setting:broadcast-mode":
     "send one message to many chats; write to all chats at once; same message to several",
   "setting:thread-popout-windows":
