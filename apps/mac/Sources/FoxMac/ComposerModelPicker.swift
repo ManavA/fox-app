@@ -38,7 +38,70 @@ import SwiftUI
   @State private var hoveredEffort: String?
   @State private var hoveredModel: String?
   var initialHoveredEffort: String? = nil
-  @FocusState private var searchFocused: Bool
+  var popupWidth: CGFloat = 554
+  var popupHeight: CGFloat = 392
+  var dismiss: (() -> Void)? = nil
+  @State private var resultIndex: Int?
+  @State private var effortIndex: Int?
+  @State private var searchFocusRequest = 0
+
+  private var compact: Bool { popupWidth < 554 }
+
+  static func size(in viewport: NSSize) -> NSSize {
+    let width = min(554, max(240, viewport.width - 12))
+    return NSSize(width: width, height: min(width < 554 ? 470 : 392, max(220, viewport.height - 12)))
+  }
+
+  private var effortChoices: [(Provider.Option, String, ModelValue)] {
+    (selectedModel?.options ?? []).filter { !isFooterOption($0) }.flatMap { option -> [(Provider.Option, String, ModelValue)] in
+      if option.type == "boolean" {
+        return [(option, "On", .toggle(true)), (option, "Off", .toggle(false))]
+      }
+      return option.selectableChoices.map { (option, $0.label, .choice($0.id)) }
+    }
+  }
+
+  private func searchCommand(_ command: Selector, atEnd: Bool) -> Bool {
+    switch command {
+    case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
+      let delta = command == #selector(NSResponder.moveDown(_:)) ? 1 : -1
+      if let effortIndex, !effortChoices.isEmpty {
+        self.effortIndex = (effortIndex + delta + effortChoices.count) % effortChoices.count
+      } else if !models.isEmpty {
+        let start = resultIndex ?? (delta == 1 ? -1 : 0)
+        resultIndex = (start + delta + models.count) % models.count
+      }
+      return true
+    case #selector(NSResponder.moveLeft(_:)) where effortIndex != nil:
+      effortIndex = nil
+      return true
+    case #selector(NSResponder.moveRight(_:)) where atEnd:
+      if let index = resultIndex, models.indices.contains(index) {
+        let (agent, model) = models[index]
+        pickModel(agent, model, extend: false)
+      }
+      guard !effortChoices.isEmpty else { return false }
+      effortIndex = effortChoices.firstIndex { option, _, value in
+        (selection?.options?.first { $0.id == option.id }?.value ?? option.currentValue) == value
+      } ?? 0
+      return true
+    case #selector(NSResponder.insertNewline(_:)):
+      if let index = effortIndex, effortChoices.indices.contains(index), let selection {
+        let (option, _, value) = effortChoices[index]
+        change(option, to: value, in: selection)
+      } else if let index = resultIndex ?? (query.isEmpty ? nil : models.indices.first),
+        models.indices.contains(index) {
+        let (agent, model) = models[index]
+        pickModel(agent, model, extend: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
+      }
+      return true
+    case #selector(NSResponder.cancelOperation(_:)):
+      dismiss?()
+      return dismiss != nil
+    default:
+      return false
+    }
+  }
 
   private var provider: Provider? {
     catalog.first { $0.instanceId == (providerID ?? selection?.instanceId) } ?? catalog.first
@@ -112,76 +175,107 @@ import SwiftUI
       .padding(.horizontal, 12)
       .frame(height: 44)
     }
-    .frame(width: 554, height: 392)
+    .frame(width: popupWidth, height: popupHeight)
     .font(.system(size: 14, weight: .regular))
     .foregroundStyle(Color(nsColor: style.text))
     .background(Color(nsColor: style.dark ? style.panel : style.canvas), in: shape)
     .clipShape(shape)
     .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
-    .onAppear { searchFocused = true; hoveredEffort = initialHoveredEffort }
+    .onAppear { hoveredEffort = initialHoveredEffort }
+    .onChange(of: query) { _, value in
+      resultIndex = value.isEmpty || models.isEmpty ? nil : 0
+      effortIndex = nil
+    }
   }
 
   private var columns: some View {
     HStack(alignment: .top, spacing: 0) {
-      VStack(spacing: 8) {
-        ScrollView {
-          VStack(spacing: 4) {
+      providerRail
+      Divider()
+      if compact {
+        VStack(spacing: 0) {
+          modelList
+          Divider()
+          effortList
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+      } else {
+        modelList.frame(width: 315)
+        Divider()
+        effortList.frame(width: 193)
+      }
+    }
+  }
+
+  private var providerRail: some View {
+    VStack(spacing: 8) {
+      ScrollView {
+        VStack(spacing: 4) {
+          Button {
+            showingFavorites = true
+            resetSearch()
+          } label: {
+            Image(systemName: "star.fill").frame(width: 32, height: 32)
+              .background(showingFavorites ? Color(nsColor: style.hover) : .clear,
+                in: RoundedRectangle(cornerRadius: 6))
+          }
+          .buttonStyle(.plain)
+          .accessibilityLabel("Favorites")
+          Divider()
+          ForEach(catalog, id: \.instanceId) { agent in
             Button {
-              showingFavorites = true
-              query = ""
+              providerID = agent.instanceId
+              if let active = multiple?.first(where: { $0.instanceId == agent.instanceId }) { selection = active }
+              showingFavorites = false
+              resetSearch()
             } label: {
-              Image(systemName: "star.fill").frame(width: 32, height: 32)
-                .background(showingFavorites ? Color(nsColor: style.hover) : .clear,
-                  in: RoundedRectangle(cornerRadius: 6))
+              Image(nsImage: agent.icon(style))
+                .resizable().scaledToFit().frame(width: 16, height: 16)
+                .frame(width: 32, height: 32)
+                .overlay(alignment: .trailing) {
+                  if agent.instanceId == provider?.instanceId && !showingFavorites {
+                    Capsule().fill(Color(nsColor: style.accent)).frame(width: 2, height: 20)
+                  }
+                }
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Favorites")
-            Divider()
-            ForEach(catalog, id: \.instanceId) { agent in
-              Button {
-                providerID = agent.instanceId
-                if let active = multiple?.first(where: { $0.instanceId == agent.instanceId }) { selection = active }
-                showingFavorites = false
-                query = ""
-              } label: {
-                Image(nsImage: agent.icon(style))
-                  .resizable().scaledToFit().frame(width: 16, height: 16)
-                  .frame(width: 32, height: 32)
-                  .overlay(alignment: .trailing) {
-                    if agent.instanceId == provider?.instanceId && !showingFavorites {
-                      Capsule().fill(Color(nsColor: style.accent)).frame(width: 2, height: 20)
-                    }
-                  }
-              }
-              .buttonStyle(.plain)
-              .accessibilityLabel(agent.title)
-              .accessibilityAddTraits(agent.instanceId == provider?.instanceId ? .isSelected : [])
-              .help(agent.title)
-            }
+            .accessibilityLabel(agent.title)
+            .accessibilityAddTraits(agent.instanceId == provider?.instanceId ? .isSelected : [])
+            .help(agent.title)
           }
         }
-        Button(action: setUp) {
-          Image(systemName: "plus").frame(width: 32, height: 28)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Set up another agent")
       }
-      .padding(.vertical, 7)
-      .frame(width: 44)
-      Divider()
-      VStack(alignment: .leading, spacing: 6) {
-        Label {
-          TextField("Search models…", text: $query).textFieldStyle(.plain)
-        } icon: {
-          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-        }
-          .focused($searchFocused)
-          .accessibilityLabel("Search models")
-          .padding(.bottom, 5)
-        Rectangle().fill(Color(nsColor: style.accent).opacity(0.65)).frame(height: 1)
-          .padding(.bottom, 5)
+      Button(action: setUp) {
+        Image(systemName: "plus").frame(width: 32, height: 28)
+      }
+      .buttonStyle(.plain)
+      .accessibilityLabel("Set up another agent")
+    }
+    .padding(.vertical, 7)
+    .frame(width: 44)
+  }
+
+  private func resetSearch() {
+    query = ""
+    resultIndex = nil
+    effortIndex = nil
+    searchFocusRequest += 1
+  }
+
+  private var modelList: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack(spacing: 6) {
+        Image(systemName: "magnifyingglass").foregroundStyle(Color(nsColor: style.muted))
+        ComposerModelSearch(query: $query, style: style, focusRequest: searchFocusRequest,
+          command: searchCommand)
+          .frame(height: 17)
+      }
+      .padding(.bottom, 5)
+      Rectangle().fill(Color(nsColor: style.accent).opacity(0.65)).frame(height: 1)
+        .padding(.bottom, 5)
+      ScrollViewReader { reader in
         ScrollView {
-          VStack(alignment: .leading, spacing: 2) {
+          LazyVStack(alignment: .leading, spacing: 2) {
             if models.isEmpty {
               Text(showingFavorites && query.isEmpty ? "No favorites yet" : "No models found")
                 .foregroundStyle(.secondary).padding(8)
@@ -212,8 +306,10 @@ import SwiftUI
                 }
               }
               .padding(.horizontal, 4)
-              .background(selected ? Color(nsColor: style.panel.mixed(toward: style.text, amount: 0.08)) : .clear,
+              .background((resultIndex == nil && selected) || (effortIndex == nil && resultIndex == index)
+                ? Color(nsColor: style.panel.mixed(toward: style.text, amount: 0.08)) : .clear,
                 in: RoundedRectangle(cornerRadius: 4))
+              .id(index)
               .onHover { over in
                 if over { hoveredModel = identifier }
                 else if hoveredModel == identifier { hoveredModel = nil }
@@ -221,10 +317,16 @@ import SwiftUI
             }
           }
         }
+        .onChange(of: resultIndex) { _, value in
+          if let value { reader.scrollTo(value) }
+        }
       }
-      .padding(10)
-      .frame(width: 315)
-      Divider()
+    }
+    .padding(10)
+  }
+
+  private var effortList: some View {
+    ScrollViewReader { reader in
       ScrollView {
         VStack(alignment: .leading, spacing: 3) {
           if let model = selectedModel, let selection {
@@ -236,7 +338,7 @@ import SwiftUI
                 Text(model.name).lineLimit(1)
               }
               .font(.system(size: 13)).foregroundStyle(Color(nsColor: style.muted))
-              Divider().padding(.bottom, 19)
+              Divider().padding(.top, 8).padding(.bottom, 11)
               if option.type == "boolean" {
                 choice("On", value: .toggle(true), option: option, selection: selection)
                 choice("Off", value: .toggle(false), option: option, selection: selection)
@@ -250,39 +352,47 @@ import SwiftUI
         }
         .padding(10)
       }
-      .frame(width: 193)
+      .onChange(of: effortIndex) { _, index in
+        guard let index, effortChoices.indices.contains(index) else { return }
+        let (option, title, _) = effortChoices[index]
+        reader.scrollTo(option.id + ":" + title)
+      }
+    }
+  }
+
+  private func pickModel(_ agent: Provider, _ model: Provider.Model, extend: Bool) {
+    providerID = agent.instanceId
+    let next = remember(FoxModel(instanceId: agent.instanceId, model: model.slug))
+    if let toggleMultiple, extend {
+      var selected = multiple ?? [selection].compactMap { $0 }
+      if let index = selected.firstIndex(where: { $0.pickerKey == next.pickerKey }) {
+        if selected.count > 1 { selected.remove(at: index) }
+      } else {
+        selected.append(next)
+      }
+      multiple = selected.count > 1 ? selected : nil
+      let focused = selected.first { $0.pickerKey == next.pickerKey } ?? selected.first
+      selection = focused
+      providerID = focused?.instanceId
+      toggleMultiple(selected)
+    } else {
+      let current = selection?.pickerKey == next.pickerKey ? selection ?? next : next
+      multiple = nil
+      selection = current
+      choose(current)
     }
   }
 
   private func modelChoice(_ agent: Provider, _ model: Provider.Model, selected: Bool, index: Int) -> some View {
     let button = Button {
-      providerID = agent.instanceId
-      let next = remember(FoxModel(instanceId: agent.instanceId, model: model.slug))
-      if let toggleMultiple, NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
-        var selected = multiple ?? [selection].compactMap { $0 }
-        if let index = selected.firstIndex(where: { $0.pickerKey == next.pickerKey }) {
-          if selected.count > 1 { selected.remove(at: index) }
-        } else {
-          selected.append(next)
-        }
-        multiple = selected.count > 1 ? selected : nil
-        let focused = selected.first { $0.pickerKey == next.pickerKey } ?? selected.first
-        selection = focused
-        providerID = focused?.instanceId
-        toggleMultiple(selected)
-      } else {
-        let current = selection?.pickerKey == next.pickerKey ? selection ?? next : next
-        multiple = nil
-        selection = current
-        choose(current)
-      }
+      pickModel(agent, model, extend: NSApp.currentEvent?.modifierFlags.contains(.shift) == true)
     } label: {
       HStack(spacing: 6) {
         Image(nsImage: agent.icon(style, model: model.slug))
           .resizable().scaledToFit().frame(width: 14, height: 14)
           .accessibilityHidden(true)
         Text(model.name).lineLimit(1)
-        if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+        if selected { Image(systemName: "checkmark").font(.system(size: 11)).accessibilityHidden(true) }
         Spacer(minLength: 0)
       }
       .frame(height: 31)
@@ -384,22 +494,26 @@ import SwiftUI
     -> some View
   {
     let current = selection.options?.first { $0.id == option.id }?.value ?? option.currentValue
+    let focused = effortIndex.flatMap { effortChoices.indices.contains($0) ? effortChoices[$0] : nil }
+    let highlighted = (focused?.0.id == option.id && focused?.2 == value)
+      || (hoveredEffort ?? initialHoveredEffort) == title
     return Button {
       change(option, to: value, in: selection)
     } label: {
       HStack {
         Text(title)
         Spacer()
-        if current == value { Image(systemName: "checkmark").accessibilityHidden(true) }
+        if current == value { Image(systemName: "checkmark").font(.system(size: 11)).accessibilityHidden(true) }
       }
       .padding(.horizontal, 6)
       .frame(height: 31)
-      .background((hoveredEffort ?? initialHoveredEffort) == title
+      .background(highlighted
         ? Color(nsColor: style.panel.mixed(toward: style.text, amount: 0.09)) : .clear,
         in: RoundedRectangle(cornerRadius: 4))
     }
     .buttonStyle(.plain)
     .accessibilityAddTraits(current == value ? .isSelected : [])
+    .id(option.id + ":" + title)
     .onHover { over in
       if over { hoveredEffort = title }
       else if hoveredEffort == title { hoveredEffort = nil }
@@ -412,4 +526,57 @@ private struct ComposerPermissionSection: NSViewRepresentable {
 
   func makeNSView(context: Context) -> NSView { makeSection() }
   func updateNSView(_ view: NSView, context: Context) {}
+}
+
+
+private struct ComposerModelSearch: NSViewRepresentable {
+  @SwiftUI.Binding var query: String
+  let style: Style
+  let focusRequest: Int
+  let command: (Selector, Bool) -> Bool
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeNSView(context: Context) -> NSTextField {
+    let field = NSTextField()
+    field.isBezeled = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.font = style.font(-1)
+    field.textColor = style.text
+    field.placeholderAttributedString = NSAttributedString(string: "Search models…",
+      attributes: [.font: style.font(-1), .foregroundColor: style.muted])
+    field.setAccessibilityLabel("Search models")
+    field.delegate = context.coordinator
+    return field
+  }
+
+  func updateNSView(_ field: NSTextField, context: Context) {
+    let coordinator = context.coordinator
+    coordinator.parent = self
+    if field.stringValue != query { field.stringValue = query }
+    if coordinator.focusRequest != focusRequest {
+      coordinator.focusRequest = focusRequest
+      DispatchQueue.main.async { [weak field] in
+        guard let field, let window = field.window else { return }
+        window.makeFirstResponder(field)
+      }
+    }
+  }
+
+  final class Coordinator: NSObject, NSTextFieldDelegate {
+    var parent: ComposerModelSearch
+    var focusRequest: Int?
+    init(_ parent: ComposerModelSearch) { self.parent = parent }
+
+    func controlTextDidChange(_ notification: Notification) {
+      if let field = notification.object as? NSTextField { parent.query = field.stringValue }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+      guard !textView.hasMarkedText() else { return false }
+      let range = textView.selectedRange()
+      return parent.command(selector, range.length == 0 && range.location == textView.string.utf16.count)
+    }
+  }
 }

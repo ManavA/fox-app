@@ -13,8 +13,9 @@ struct DraftProjectDialogActions {
   var lookup: ((String, String) async throws -> DraftForgeRepository)?
   var publish: ((String, String, String) async throws -> Void)?
   var browse: ((String, @escaping (String) -> Void) -> Void)?
-  var cancelClone: ((String) async throws -> Void)?
   var canClone = true
+  var activeProjectPath: String?
+  var reportCloneFailure: ((String) -> Void)?
 }
 
 final class DraftProjectDialog: Surface, NSTextFieldDelegate {
@@ -51,9 +52,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   private let machines: [Machine]
   private(set) var selectedMachine = 0
   private var machineButton: ActionButton!
-  private var cloneProjectID: String?
-  private var cloneProgress: String?
-  private var cancellingClone = false
+  private var cloneAccepted = false
   private let card: Surface
   private let cardShadow = DraftProjectDialogShadow()
   private let rows = Surface()
@@ -89,7 +88,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     status = style.label("", -1, style.muted)
     card = draftMenuSurface(style, width: 574, height: 194)
     card.paintChrome(style.dark ? style.panel.mixed(toward: NSColor(rgb: 0), amount: 0.86)
-      : style.panel.mixed(toward: style.canvas, amount: 0.5), radius: 16, edge: style.windowLine)
+      : style.panel.mixed(toward: style.canvas, amount: 0.5), radius: 16,
+      edge: style.windowLine.withAlphaComponent(style.dark ? 0.52 : 0.62))
     cardShadow.dark = style.dark
     super.init(frame: .zero)
     appearance = style.appearance
@@ -211,8 +211,12 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       let y = step == .newProject ? (index == 0 ? 12 : CGFloat(22 + index * 40)) : (repositoryHeading.superview === rows ? 25 : 0) + CGFloat(index * 37)
       rows.put(choice, 0, y, width - 16, 36)
       if let subtitle = choice.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0 !== choice.label }) {
-        let x: CGFloat = inline ? 172 : 33
-        choice.put(subtitle, x, inline ? 10 : 20, width - x - 32, 16)
+        let titleWidth = ceil((choice.label.stringValue as NSString)
+          .size(withAttributes: [.font: choice.label.font ?? style.font(-1)]).width)
+        let x = inline ? choice.leadingLabelX + titleWidth + 19 : choice.leadingLabelX
+        choice.trailingInset = inline ? max(30, width - 16 - x + 7) : 10
+        choice.put(subtitle, x, inline ? 10 : 20, max(0, width - x - 45), 16)
+        choice.needsLayout = true
       }
       if inline, let chevron = choice.subviews.compactMap({ $0 as? NSImageView }).first(where: { $0 !== choice.icon }) {
         choice.put(chevron, width - 43, 11, 12, 13)
@@ -240,10 +244,11 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
 
   private func addRow(_ title: String, detail: String, icon: String, inline: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
     let row = SidebarAction(title, icon, style, action)
-    row.label.font = style.font(-1)
+    row.label.font = style.font(-1, .regular)
+    row.label.textColor = style.text
     row.isEnabled = enabled
     row.labelVerticalOffset = inline ? 0 : -7
-    if inline { row.trailingInset = 385 }
+    row.icon.image = style.symbol(icon, size: 14)
     row.setAccessibilityHelp(detail)
     row.addSubview(style.label(detail, -3, style.muted))
     if inline, let image = style.symbol("chevron.right", size: 11) {
@@ -338,7 +343,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       switch step {
       case .newProject: "Creating project…"
       case .forge: "Looking up repository…"
-      default: cloneProgress ?? "Cloning repository…"
+      default: "Cloning repository…"
       }
     } else if let error {
       error
@@ -401,12 +406,10 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 
   private func updateSubmit() {
-    let canCancel = busy && cloneProjectID != nil && actions.cancelClone != nil
-    submit.title = canCancel ? "Cancel" : step.submit + "  Enter"
-    submit.setAccessibilityLabel(canCancel ? "Cancel" : step.submit)
+    submit.title = step.submit + "  Enter"
+    submit.setAccessibilityLabel(step.submit)
     submit.isHidden = step == .existing
-    submit.isEnabled = canCancel ? !cancellingClone
-      : !busy && !input.isEmpty && (step != .newProject || root != nil)
+    submit.isEnabled = !busy && !input.isEmpty && (step != .newProject || root != nil)
     submit.paint(.clear, 7, submit.isEnabled ? style.muted : style.windowLine)
     back.isEnabled = !busy
     machineButton.isEnabled = !busy
@@ -532,7 +535,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
 
   private func browseDestination() {
     guard case .destination(let url) = step, let browse = actions.browse, !busy else { return }
-    let initial = (input as NSString).deletingLastPathComponent
+    let resolved = resolvedCloneDestination(input)
+    let initial = resolved.map { ($0 as NSString).deletingLastPathComponent } ?? ""
     browse(initial.isEmpty ? "~/" : initial + "/") { [weak self] folder in
       guard let self, step == .destination(url) else { return }
       let name = Self.repositoryName(url) ?? (input as NSString).lastPathComponent
@@ -542,27 +546,35 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     }
   }
 
-  func updateClone(_ id: String, progress: String? = nil) {
-    cloneProjectID = id
-    cloneProgress = progress
-    rebuildRows()
+  private func resolvedCloneDestination(_ value: String) -> String? {
+    let root = actions.activeProjectPath
+    let windows = root.map { !$0.hasPrefix("/") && ($0.contains("\\") || $0.dropFirst().hasPrefix(":")) } ?? false
+    let relativePrefixes = ["./", "../", ".\\", "..\\"]
+    guard value == "." || value == ".." || relativePrefixes.contains(where: { value.hasPrefix($0) }) else { return value }
+    guard let root else { return nil }
+    let separator = windows ? "\\" : "/"
+    let normalized = windows ? root.replacingOccurrences(of: "/", with: "\\") : root
+    let prefix = normalized.hasPrefix(separator + separator) ? separator + separator
+      : normalized.hasPrefix(separator) ? separator : ""
+    var parts = normalized.components(separatedBy: separator).filter { !$0.isEmpty }
+    let rootComponents = windows ? (prefix.isEmpty ? 1 : 2) : 0
+    for part in value.split(whereSeparator: { $0 == "/" || (windows && $0 == "\\") }) {
+      if part == ".." {
+        if parts.count > rootComponents { parts.removeLast() }
+      } else if part != "." { parts.append(String(part)) }
+    }
+    let path = prefix + parts.joined(separator: separator)
+    return windows && parts.count == 1 ? path + separator : path
+  }
+
+  func acceptClone() {
+    cloneAccepted = true
+    dismiss?()
+    dismiss = nil
   }
 
   @discardableResult
   func runPrimary() -> Task<Void, Never>? {
-    if busy, let id = cloneProjectID, let cancel = actions.cancelClone, !cancellingClone {
-      cancellingClone = true
-      updateSubmit()
-      return Task { [self] in
-        do { try await cancel(id) }
-        catch {
-          guard cloneProjectID == id else { return }
-          cloneProgress = error.localizedDescription
-          cancellingClone = false
-          rebuildRows()
-        }
-      }
-    }
     guard !busy, !input.isEmpty else { return nil }
     let value = input
     switch step {
@@ -608,6 +620,12 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       }
     case .newProject, .destination:
       guard step != .newProject || root != nil else { return nil }
+      let destination = resolvedCloneDestination(value)
+      if case .destination = step, destination == nil {
+        error = "Choose an absolute path or open a project to use a relative path."
+        rebuildRows()
+        return nil
+      }
       busy = true
       error = nil
       rebuildRows()
@@ -615,8 +633,8 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       return Task { [self] in
         do {
           let result: (Project, String?)
-          if case .destination(let url) = step {
-            result = (try await actions.clone(url, value, self), nil)
+          if case .destination(let url) = step, let destination {
+            result = (try await actions.clone(url, destination, self), nil)
           } else {
             result = try await actions.create(value)
           }
@@ -631,12 +649,10 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
           actions.pick(result.0, notice)
           dismiss?()
         } catch {
-          self.error = error.localizedDescription
+          if cloneAccepted { actions.reportCloneFailure?(error.localizedDescription) }
+          else { self.error = error.localizedDescription }
         }
         busy = false
-        cloneProjectID = nil
-        cloneProgress = nil
-        cancellingClone = false
         rebuildRows()
         window?.makeFirstResponder(field)
       }
@@ -693,11 +709,21 @@ extension Conversation {
   private func draftProjectActions(_ workspace: Workspace, remote: RemoteServer) -> DraftProjectDialogActions {
     let findProject: (String) async throws -> Project = { [weak workspace] id in
       if let project = workspace?.shell.projects.first(where: { $0.id == id }) { return project }
-      var stream = remote.shell().makeAsyncIterator()
-      if let shell = try await stream.next(), let project = shell.projects.first(where: { $0.id == id }) {
+      return try await withThrowingTaskGroup(of: Project.self) { group in
+        group.addTask {
+          for try await shell in remote.shell() {
+            if let project = shell.projects.first(where: { $0.id == id }) { return project }
+          }
+          throw FoxClientError.rejected("The project is unavailable.")
+        }
+        group.addTask {
+          try await Task.sleep(for: .seconds(6))
+          throw FoxClientError.rejected("The project is unavailable.")
+        }
+        defer { group.cancelAll() }
+        guard let project = try await group.next() else { throw CancellationError() }
         return project
       }
-      throw FoxClientError.rejected("The project is unavailable.")
     }
     #if FOX_STORE
       let importWork: (() -> Void)? = nil
@@ -720,18 +746,25 @@ extension Conversation {
         source?.browseServerFolders(remote, initial: initial, register: picked, choiceTitle: "Select")
       }
     }
+    let initialProject = draft.newChat?.projectID
+    let initialWorkspace = self.workspace
     return DraftProjectDialogActions(root: { try await remote.draftProjectsRoot() },
       create: { name in
         let result = try await remote.createPaletteProject(named: name)
         return (try await findProject(result.id), result.commitError)
       }, clone: { [weak self] url, destination, dialog in
-        guard let self else { throw CancellationError() }
         let project = try await remote.clonePaletteProject(remoteURL: url, to: destination)
-        dialog.updateClone(project)
-        try await waitForLinkedClone(project, remote: remote) { dialog.updateClone(project, progress: $0) }
+        dialog.acceptClone()
+        Task { [weak self] in
+          guard let self else { return }
+          do { try await waitForLinkedClone(project, remote: remote) }
+          catch { report?("Clone failed. " + error.localizedDescription) }
+        }
         return try await findProject(project)
-      }, pick: { [weak self, weak workspace] project, commitError in
-        guard let self, let workspace, draft.newChat != nil else { return }
+      }, pick: { [weak self, weak workspace, weak initialWorkspace] project, commitError in
+        guard let self, let workspace, let initialWorkspace, draft.newChat != nil,
+          self.workspace === initialWorkspace, initialWorkspace.focused === self,
+          draft.newChat?.projectID == initialProject else { return }
         if !workspace.shell.projects.contains(where: { $0.id == project.id }) {
           var state = workspace.shell
           state.projects.append(project)
@@ -744,8 +777,9 @@ extension Conversation {
         guard let self else { return }
         workspace?.chooseDraftFolder(self)
       }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish, browse: browse,
-      cancelClone: { try await remote.cancelDraftClone($0) },
-      canClone: canWriteSourceControl)
+      canClone: canWriteSourceControl,
+      activeProjectPath: self.workspace === workspace ? draftProject?.path ?? draft.newChat?.folder : nil,
+      reportCloneFailure: { [weak self] error in self?.report?("Clone failed. " + error) })
   }
 
 }

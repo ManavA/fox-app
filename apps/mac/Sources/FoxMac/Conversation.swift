@@ -207,6 +207,25 @@ final class Conversation: Surface, NSTextViewDelegate {
     button.font = s.font(-3)
     return button
   }()
+  lazy var draftMachineButton: ActionButton = {
+    let button = s.button("Run on", "desktopcomputer") { [weak self] in
+      guard let self, let menu = draftMachineMenu() else { return }
+      menu.appearance = appearance
+      menu.popUp(positioning: nil, at: NSPoint(x: 0, y: draftMachineButton.bounds.maxY), in: draftMachineButton)
+    }
+    button.imagePosition = .imageLeading
+    button.alignment = .left
+    button.font = s.font(-3, .regular)
+    button.contentTintColor = s.muted
+    return button
+  }()
+  lazy var draftRaceSummary = s.label("", -3, s.muted)
+  lazy var clearDraftRace = s.button("Clear race") { [weak self] in
+    guard let self, !draft.sending, !draft.pendingLaunch else { return }
+    draft.newChat?.raceAgents = nil
+    workspace?.changed?()
+    refresh()
+  }
   lazy var checkoutExplanation = s.label("Fox creates a worktree when you send.", -2, s.muted)
   lazy var draftFolder = s.button("Folder", "folder") { [weak self] in self?.activateComposerFolder() }
   lazy var changeInsertions = s.label("", -3, s.green)
@@ -663,7 +682,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     draftSendArrow.isHidden = draft.newChat == nil || send.isEnabled || send.isHidden || busy
     if draft.newChat != nil {
       let fill = send.isEnabled ? (hovering && !pressing ? s.messageActionHover : s.messageAction)
-        : s.composerSurface.mixed(toward: s.text, amount: s.dark ? 0.105 : 0.12)
+        : s.composerSurface.mixed(toward: s.text, amount: 0.12)
       let highlight = send.isEnabled && !pressing ? NSColor.white.withAlphaComponent(0.18) : nil
       send.paintHairline(fill, radius: Measures.sendSize / 2, edge: highlight)
       send.contentTintColor = s.messageActionForeground
@@ -830,7 +849,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     attachmentPersistence.isHidden = !warnsImage
     let warningHeight: CGFloat = warnsImage ? Measures.composerWarningHeight : 0
     let attachmentHeight: CGFloat = draft.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
-    let h: CGFloat = warningHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
+    let raceHeight: CGFloat = draft.newChat?.raceAgents == nil ? 0 : 24
+    let h: CGFloat = raceHeight + warningHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
     let statusHeight: CGFloat = isHero ? 0 : Measures.composerStatusHeight
     let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
     let base = isHero ? max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2)) : bounds.height - h - Measures.composerBottomInset - statusHeight
@@ -846,6 +866,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project"
         : chooseProject ? (hasPickableDraftProject ? "Choose a project" : "Add a project") : name ?? "Choose a project"
       heroProject.setAccessibilityLabel(heroProject.title)
+      heroProject.toolTip = isScratchChat ? nil : name
       let titleFont = s.font(15, .regular)
       heroHeading.font = titleFont
       heroHeading.textColor = s.text.mixed(toward: s.canvas, amount: 0.06)
@@ -862,10 +883,11 @@ final class Conversation: Surface, NSTextViewDelegate {
         if length > 0 { projectText.addAttribute(.underlineStyle, value: 1, range: NSRange(location: 0, length: length)) }
       }
       heroProject.attributedTitle = projectText
-      let projectWidth = min(290, ceil(projectText.size().width))
+      let headingWidth = ceil((heroHeading.stringValue as NSString)
+        .size(withAttributes: [.font: titleFont]).width)
+      let availableProjectWidth = max(0, w - 16 - (inline || chooseProject ? headingWidth + 12 : 0))
+      let projectWidth = min(availableProjectWidth, ceil(projectText.size().width))
       if inline || chooseProject {
-        let headingWidth = ceil((heroHeading.stringValue as NSString)
-          .size(withAttributes: [.font: heroHeading.font ?? s.font(15)]).width)
         let start = floor(bounds.midX - (headingWidth + projectWidth + 8) / 2)
         heroHeading.alignment = .left
         heroProject.alignment = .left
@@ -920,10 +942,15 @@ final class Conversation: Surface, NSTextViewDelegate {
       let rowY = base + h + Measures.composerContextGap + (isHero ? 2 : 0)
       let choiceWidth = min(160, max(100, checkout.intrinsicContentSize.width + 14))
       let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 26
-      let permissionWidth = min(136, ceil(permission.intrinsicContentSize.width) + (isHero ? 13 : 16))
-      let branchWidth = min(125, ceil(branch.intrinsicContentSize.width) + (isHero ? 13 : 14))
+      let permissionWidth = min(136, ceil(permission.intrinsicContentSize.width) + (isHero ? 18 : 16))
+      let branchWidth = min(125, ceil(branch.intrinsicContentSize.width) + (isHero ? 16 : 14))
       branch.alignment = .left
-      put(checkout, x + 7, rowY, choiceWidth, Measures.composerContextHeight)
+      let machineWidth: CGFloat = draftMachineButton.isHidden ? 0
+        : min(135, draftMachineButton.intrinsicContentSize.width + 14)
+      if machineWidth > 0 {
+        put(draftMachineButton, x + 7, rowY, machineWidth, Measures.composerContextHeight)
+      }
+      put(checkout, x + 7 + (machineWidth > 0 ? machineWidth + 4 : 0), rowY, choiceWidth, Measures.composerContextHeight)
       put(draftFolder, x + w - folderWidth - 8, rowY, folderWidth, Measures.composerContextHeight)
       put(permission, draftFolder.frame.minX - permissionWidth - 4, rowY, permissionWidth, Measures.composerContextHeight)
       put(branch, isHero ? permission.frame.minX - branchWidth - 4 : x + 7, rowY, branchWidth, Measures.composerContextHeight)
@@ -979,7 +1006,19 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 5 + sessionHeight, w - 24, 51) }
     if warnsImage { composer.put(attachmentPersistence, 13, 55 + sessionHeight, w - 26, 17) }
-    let textY = warningHeight + sessionHeight
+    draftRaceSummary.isHidden = raceHeight == 0
+    clearDraftRace.isHidden = raceHeight == 0
+    if let agents = draft.newChat?.raceAgents {
+      let names = agents.map { racer in
+        catalog.first { $0.instanceId == racer.instanceId }?.models.first { $0.slug == racer.model }?.name ?? racer.model
+      }
+      draftRaceSummary.stringValue = "Race: " + names.joined(separator: ", ")
+      let summaryWidth = min(w - 108, draftRaceSummary.intrinsicContentSize.width)
+      composer.put(draftRaceSummary, 12, warningHeight + sessionHeight + attachmentHeight + 6, summaryWidth, 19)
+      composer.put(clearDraftRace, 18 + summaryWidth, warningHeight + sessionHeight + attachmentHeight + 3, 74, 24)
+      clearDraftRace.isEnabled = !draft.sending && !draft.pendingLaunch
+    }
+    let textY = raceHeight + warningHeight + sessionHeight
       + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
     let textInset = Measures.composerTextInset
     let editorInset = Measures.composerEditorInset

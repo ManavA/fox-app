@@ -75,6 +75,7 @@ extension Conversation {
     guard allowsMultipleDraftModels, online, !draft.sending, !draft.pendingLaunch, let first = models.first else { return }
     rememberModelOptions(models)
     draft.newChat?.selectedModels = models.count > 1 ? models : nil
+    if models.count > 1 { draft.newChat?.raceAgents = nil }
     configureModels(catalog, first)
     refresh()
   }
@@ -103,8 +104,13 @@ extension Conversation {
     if modelPopover?.isShown == true { modelPopover?.close(); return }
     guard window != nil else { return }
     if draft.newChat != nil {
-      let controller = NSHostingController(rootView: modelPicker())
-      controller.view.frame.size = NSSize(width: 554, height: 392)
+      var picker = modelPicker()
+      let size = ComposerModelPicker.size(in: workspace?.bounds.size ?? frame.size)
+      picker.popupWidth = size.width
+      picker.popupHeight = size.height
+      picker.dismiss = { [weak self] in self?.closeDraftFloatingMenu() }
+      let controller = NSHostingController(rootView: picker)
+      controller.view.frame.size = size
       showDraftFloatingMenu(controller, anchor: modelControl, placement: .trailing)
       return
     }

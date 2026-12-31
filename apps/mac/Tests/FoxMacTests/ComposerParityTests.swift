@@ -232,13 +232,16 @@ import Testing
   let server = FixtureServer(sample: true)
   var shell = server.shell().makeAsyncIterator()
   let state = try #require(try await shell.next())
-  let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+  let app = Application(server: server, live: false)
+  let workspace = app.workspace
+  defer { app.main.close() }
   workspace.update(state)
   workspace.newChat(state.projects.first?.id)
   let chat = try #require(workspace.focused)
   chat.replaceComposerPrompt("First prompt")
   chat.draft.freshContext = true
-  chat.stashPrompt()
+  let stash = try #require(app.catalog().first { $0.group == "Chat" && $0.title == "Stash prompt" })
+  stash.run()
   let saved = try #require(workspace.composerStash.first)
   #expect(chat.stashMenu().items.last?.title == "Close stash")
   #expect(chat.stashMenu().items.first?.submenu?.items.map(\.title) == ["Restore stashed prompt", "Delete stashed prompt"])
@@ -252,7 +255,8 @@ import Testing
   #expect(displaced.text == "Second prompt")
   chat.deleteStash(displaced.id)
   #expect(workspace.composerStash.isEmpty)
-  #expect(chat.composerToolsMenu().items.contains { $0.title == "Show stash" })
+  #expect(app.catalog().contains { $0.group == "Chat" && $0.title == "Show stash" })
+  #expect(!chat.composerToolsMenu().items.contains { $0.title == "Show stash" })
   #expect(chat.permission.toolTip?.contains("Allow commands and edits without prompts") == true)
   chat.selectComposerMode("plan")
   #expect(chat.draft.newChat?.interactionMode == "plan")
@@ -892,6 +896,14 @@ private enum StringOrBool: Decodable, Equatable {
   #expect(chat.draft.newChat?.branch == ref.name)
   #expect(chat.draft.newChat?.worktreePath == path)
 
+  let remote = Branch(name: "team/topic/field-notes", current: false, worktreePath: nil,
+    isRemote: true, remoteName: "team")
+  await chat.chooseDraftRef(remote) { name, cwd in
+    #expect(name == remote.name)
+    #expect(cwd == path)
+  }?.value
+  #expect(chat.draft.newChat?.branch == "topic/field-notes")
+
   let main = Branch(name: "main", current: false, worktreePath: nil, isDefault: true)
   await chat.chooseDraftRef(main) { name, cwd in
     #expect(name == main.name)
@@ -929,32 +941,20 @@ private enum StringOrBool: Decodable, Equatable {
   #expect(calls == ["studio create trail-map", "pick studio", "studio clone /sample/studio/field-notes", "pick studio"])
 }
 
-@Test @MainActor func newChatCloneShowsProgressAndCancelsThroughSelectedHost() async throws {
-  let project = Project(id: "notes", name: "field-notes", path: "/sample/field-notes")
-  let started = AsyncStream<Void>.makeStream()
-  let stop = AsyncStream<Void>.makeStream()
+@Test @MainActor func newChatCloneFailureBeforeAcceptanceKeepsTheDestination() async {
+  let project = Project(id: "field-notes", name: "field-notes", path: "/sample/field-notes")
   var picked = false
-  var cancelled: String?
+  var dismissed = false
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
     root: { "/sample" }, create: { _ in (project, nil) },
-    clone: { _, _, dialog in
-      dialog.updateClone(project.id, progress: "Receiving objects · 32%")
-      started.continuation.yield(())
-      var events = stop.stream.makeAsyncIterator()
-      _ = await events.next()
-      throw FoxClientError.rejected("The repository clone stopped.")
-    }, pick: { _, _ in picked = true }, folder: {},
-    cancelClone: { id in cancelled = id; stop.continuation.yield(()) }
+    clone: { _, _, _ in throw FoxClientError.rejected("The repository clone stopped.") },
+    pick: { _, _ in picked = true }, folder: {}
   ), root: "/sample")
+  dialog.dismiss = { dismissed = true }
   dialog.open(.destination("https://github.com/sample/field-notes.git"), input: project.path)
-  let cloning = try #require(dialog.runPrimary())
-  var events = started.stream.makeAsyncIterator()
-  _ = await events.next()
-  #expect(dialog.statusText == "Receiving objects · 32%")
   await dialog.runPrimary()?.value
-  await cloning.value
-  #expect(cancelled == project.id)
   #expect(!picked)
+  #expect(!dismissed)
   #expect(dialog.field.stringValue == project.path)
   #expect(dialog.statusText == FoxClientError.rejected("The repository clone stopped.").localizedDescription)
 }
@@ -1172,4 +1172,216 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(ComposerModelPicker.speedChoices(tiers).map(\.id) == [
     .choice("default"), .choice("priority"), .choice("ultrafast"),
   ])
+}
+
+@Test @MainActor func newChatCloneResolvesRelativePathAndDismissesOnAcceptance() async throws {
+  let project = Project(id: "field-notes", name: "field-notes", path: "/sample/trail-map/examples")
+  let resume = AsyncStream<Void>.makeStream()
+  let started = AsyncStream<Void>.makeStream()
+  var destination: String?
+  var dismissed = false
+  var picked = false
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
+    root: { "/sample" }, create: { _ in (project, nil) },
+    clone: { _, path, dialog in
+      destination = path
+      dialog.acceptClone()
+      started.continuation.yield(())
+      var iterator = resume.stream.makeAsyncIterator()
+      _ = await iterator.next()
+      return project
+    }, pick: { _, _ in picked = true }, folder: {}, activeProjectPath: "/sample/trail-map"
+  ), root: "/sample")
+  dialog.dismiss = { dismissed = true }
+  dialog.open(.destination("https://github.com/sample/field-notes.git"), input: "./examples")
+  let task = try #require(dialog.runPrimary())
+  var iterator = started.stream.makeAsyncIterator()
+  _ = await iterator.next()
+  #expect(destination == project.path)
+  #expect(dismissed)
+  #expect(!picked)
+  resume.continuation.yield(())
+  await task.value
+  #expect(picked)
+}
+
+@Test @MainActor func newChatMovesUntypedDraftWithItsSelectedModelAndPermission() throws {
+  let home = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let peer = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  let target = Project(id: "field-notes", name: "field-notes", path: "/sample/field-notes")
+  home.shell.projects = [project]
+  peer.shell.projects = [target]
+  home.newChat(project.id)
+  let source = try #require(home.focused)
+  let selection = FoxModel(instanceId: "codex", model: "gpt-5.4",
+    options: [.init("effort", .choice("high"))])
+  source.draft.selection = selection
+  source.draft.newChat?.permission = "approval-required"
+  source.moveComposer(to: peer, matching: target, exact: true)
+  let moved = try #require(peer.focused)
+  #expect(moved.id == source.id)
+  #expect(moved.draft.selection == selection)
+  #expect(moved.draft.newChat?.permission == "approval-required")
+  #expect(moved.draft.newChat?.projectID == target.id)
+}
+
+@Test @MainActor func newChatPinShortcutActsOnHighlightedProject() throws {
+  let rows = [
+    DraftProjectRow(id: "trail-map", title: "trail-map", path: "/sample/trail-map", computer: "Mac", pinned: false),
+    DraftProjectRow(id: "field-notes", title: "field-notes", path: "/sample/field-notes", computer: "Mac", pinned: false),
+  ]
+  var pinned = ""
+  let picker = DraftProjectPicker(Style(Preferences()), rows: rows, selected: rows[0].id,
+    select: { _ in }, pin: { pinned = $0.id; return true }, add: {}, scratch: nil)
+  picker.search("")
+  let text = NSTextView()
+  _ = picker.control(picker.query, textView: text, doCommandBy: #selector(NSResponder.moveDown(_:)))
+  let shortcut = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.option],
+    timestamp: 0, windowNumber: 0, context: nil, characters: "π", charactersIgnoringModifiers: "p",
+    isARepeat: false, keyCode: 35))
+  #expect(picker.handleProjectShortcut(shortcut))
+  #expect(pinned == "field-notes")
+}
+
+@Test @MainActor func newChatPreviousWorktreeComesFromMostRecentChatInProject() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project], chats: [
+    .init(id: "recent", projectID: project.id, title: "field-notes", status: .idle, updatedAt: .now,
+      branch: nil, worktreePath: "/sample/worktrees/field-notes"),
+    .init(id: "unrelated", projectID: "field-notes", title: "trail-map", status: .idle, updatedAt: .distantFuture,
+      branch: "unrelated", worktreePath: "/sample/worktrees/unrelated"),
+  ]))
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draftBranches = .ready([.init(name: "unrelated", current: false, worktreePath: "/sample/worktrees/unrelated")])
+  let action = try #require(chat.draftCheckoutMenu().item(withTitle: "Previous worktree") as? ChatMenuItem)
+  action.invokeChatAction()
+  #expect(chat.draft.newChat?.worktreePath == "/sample/worktrees/field-notes")
+  #expect(chat.draft.newChat?.worktree == true)
+  #expect(chat.draft.newChat?.branch == nil)
+}
+
+@Test @MainActor func newChatPlainFolderKeepsItsMachineChoice() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.serverInfo = .init(name: "Sample Mac", version: "2", environmentID: "sample-mac")
+  workspace.draftMachines = [
+    .init(environmentId: "sample-mac", label: "Sample Mac", access: "full", status: "connected"),
+    .init(environmentId: "sample-linux", label: "Sample Linux", access: "full", status: "connected"),
+  ]
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draftCheckoutIsRepo = false
+  chat.refreshDraftControls()
+  #expect(chat.checkout.isHidden)
+  #expect(chat.branch.isHidden)
+  #expect(!chat.draftMachineButton.isHidden)
+  #expect(chat.draftMachineButton.title == "Sample Mac")
+  #expect(chat.draftMachineMenu()?.item(withTitle: "Sample Linux") != nil)
+  #expect(chat.draftCheckoutMenu().item(withTitle: "New worktree") == nil)
+}
+
+@Test @MainActor func newChatRaceUsesTheFirstPromptAndCreatesTheLead() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.permissions = ["orchestration:operate", "source-control:write"]
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4")
+  chat.draft.newChat?.raceAgents = [
+    .init(instanceId: "codex", model: "gpt-5.4", effort: .init(id: "effort", value: "high", label: "High")),
+    .init(instanceId: "claude", model: "opus"),
+  ]
+  #expect(chat.composerToolsMenu().item(withTitle: "Race this task (2)") != nil)
+  let choices = try #require(chat.draft.newChat)
+  var launch: DraftRaceLaunch?
+  try await chat.sendFirstMessage(choices, text: "Map the trail.", attachments: [], sendRace: { launch = $0 })
+  let sent = try #require(launch)
+  #expect(sent.leadThreadId == chat.id)
+  #expect(sent.createThread.projectId == project.id)
+  #expect(sent.messageId == choices.messageID)
+  #expect(sent.task == "Map the trail.")
+  #expect(sent.agents == choices.raceAgents)
+  #expect(chat.draft.launched)
+  #expect(chat.draft.newChat == nil)
+}
+
+@Test @MainActor func newChatNarrowModelPickerHandlesSearchAndEffortKeys() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  let providers = try JSONDecoder().decode([Provider].self, from: Data("""
+    [{"instanceId":"codex","driver":"codex","status":"ready","models":[
+      {"slug":"gpt-5.4","name":"GPT-5.4"},
+      {"slug":"gpt-5.4-mini","name":"GPT-5.4 mini","capabilities":{"optionDescriptors":[
+        {"id":"effort","label":"Reasoning","type":"select","role":"reasoning","currentValue":"low",
+          "options":[{"id":"low","label":"Low"},{"id":"high","label":"High"}]}
+      ]}}
+    ]}]
+    """.utf8))
+  let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 600),
+    styleMask: [.borderless], backing: .buffered, defer: true)
+  window.isReleasedWhenClosed = false
+  defer { window.close() }
+  window.contentView = workspace
+  workspace.frame.size = NSSize(width: 500, height: 600)
+  chat.configureModels(providers, .init(instanceId: "codex", model: "gpt-5.4"))
+  workspace.layoutSubtreeIfNeeded()
+  chat.showModelMenu()
+  let menu = try #require(chat.draftFloatingMenu)
+  menu.layoutSubtreeIfNeeded()
+  let host = try #require(menu.subviews.first)
+  #expect(host.frame.width == 488)
+  #expect(host.frame.maxX <= workspace.bounds.maxX - 6)
+  func searchField(in view: NSView) -> NSTextField? {
+    if let field = view as? NSTextField, field.accessibilityLabel() == "Search models" { return field }
+    return view.subviews.lazy.compactMap { searchField(in: $0) }.first
+  }
+  let field = try #require(searchField(in: host))
+  let delegate = try #require(field.delegate)
+  let editor = NSTextView()
+  editor.string = "gpt-5.4"
+  editor.setSelectedRange(NSRange(location: 7, length: 0))
+  field.stringValue = editor.string
+  delegate.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+  #expect(delegate.control?(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) == true)
+  #expect(delegate.control?(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) == true)
+  #expect(delegate.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
+  #expect(chat.draft.selection?.model == "gpt-5.4-mini")
+  #expect(delegate.control?(field, textView: editor, doCommandBy: #selector(NSResponder.moveRight(_:))) == true)
+  #expect(delegate.control?(field, textView: editor, doCommandBy: #selector(NSResponder.moveDown(_:))) == true)
+  #expect(delegate.control?(field, textView: editor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
+  #expect(chat.draft.selection?.options == [.init("effort", .choice("high"))])
+}
+
+@Test @MainActor func newChatLongProjectTitleAndNarrowExistingActionFit() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let name = "trail-map and field-notes for the northern route"
+  let project = Project(id: "trail-map", name: name, path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.frame.size = NSSize(width: 1440, height: 900)
+  workspace.newChat(project.id)
+  workspace.layoutSubtreeIfNeeded()
+  let chat = try #require(workspace.focused)
+  chat.layout()
+  #expect(chat.heroProject.frame.width > 290)
+  #expect(chat.heroProject.toolTip == name)
+
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
+    root: { "/sample" }, create: { _ in (project, nil) }, clone: { _, _, _ in project },
+    pick: { _, _ in }, folder: {}), root: "/sample")
+  dialog.frame.size = NSSize(width: 500, height: 600)
+  dialog.layoutSubtreeIfNeeded()
+  func existingRow(in view: NSView) -> SidebarAction? {
+    if let row = view as? SidebarAction, row.label.stringValue == "Add existing project" { return row }
+    return view.subviews.lazy.compactMap { existingRow(in: $0) }.first
+  }
+  let row = try #require(existingRow(in: dialog))
+  #expect(row.label.frame.width >= row.label.intrinsicContentSize.width)
 }

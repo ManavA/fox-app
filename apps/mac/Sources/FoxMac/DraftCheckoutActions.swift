@@ -37,12 +37,11 @@ extension Conversation {
     }
   }
 
-  func addRunOn(to menu: NSMenu, workspace: Workspace?) {
-    guard let workspace else { return }
+  func draftMachineMenu() -> NSMenu? {
+    guard let workspace else { return nil }
     let host = workspace.serverInfo
     let machines = workspace.draftMachines
-    guard machines.count > 1 else { return }
-    menu.insertItem(.separator(), at: 0)
+    guard machines.count > 1 else { return nil }
     let hosts = NSMenu()
     hosts.autoenablesItems = false
     let home = workspace.owner?.composerHome ?? workspace.owner?.root
@@ -92,7 +91,7 @@ extension Conversation {
     if !addTo.items.isEmpty {
       hosts.addItem(withTitle: "Add to another machine", action: nil, keyEquivalent: "").submenu = addTo
     }
-    menu.insertItem(withTitle: "Run on", action: nil, keyEquivalent: "", at: 0).submenu = hosts
+    return hosts
   }
 
   static func projectOn(_ workspace: Workspace, matching project: Project?) -> Project? {
@@ -115,12 +114,20 @@ extension Conversation {
     workspace.loadingDraftMachines = true
     Task { [weak workspace] in
       defer { workspace?.loadingDraftMachines = false }
-      guard let workspace, let computers = try? await remote.composerMachines() else { return }
-      workspace.draftMachines = computers
+      guard let workspace else { return }
+      let home = workspace.owner?.composerHome ?? workspace.owner?.root
+      let connected = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
+        .map(\.workspace).filter(\.connected).compactMap(\.serverInfo)
+      workspace.draftMachines = (try? await remote.composerMachines()) ?? []
+      for peer in connected where !workspace.draftMachines.contains(where: { $0.environmentId == peer.environmentID }) {
+        workspace.draftMachines.append(.init(environmentId: peer.environmentID,
+          label: peer.name, access: "full", status: "connected"))
+      }
       if let host = workspace.serverInfo, !workspace.draftMachines.contains(where: { $0.environmentId == host.environmentID }) {
         workspace.draftMachines.insert(ComposerMachine(environmentId: host.environmentID,
           label: host.name, access: "full", status: "connected"), at: 0)
       }
+      workspace.focused?.refresh()
     }
   }
 
@@ -205,13 +212,6 @@ extension Conversation {
       if let destination { setDraftFolder(destination.path) }
       return
     }
-    let hasContent = !draft.text.isEmpty || !draft.files.isEmpty || draft.loadingFiles > 0
-    if !hasContent {
-      target.newChat(destination?.id)
-      if destination == nil { target.focused?.draft.newChat?.projectID = nil }
-      target.window?.makeKeyAndOrderFront(nil)
-      return
-    }
     choices.projectID = destination?.id
     choices.folder = nil
     choices.scratch = nil
@@ -223,6 +223,10 @@ extension Conversation {
       func isAvailable(_ model: FoxModel) -> Bool {
         target.providers.contains { $0.acceptsMessages && $0.instanceId == model.instanceId
           && $0.models.contains { $0.slug == model.model } }
+      }
+      if let agents = choices.raceAgents {
+        let available = agents.filter { agent in isAvailable(.init(instanceId: agent.instanceId, model: agent.model)) }
+        choices.raceAgents = available.count > 1 ? available : nil
       }
       let matchingModels = (choices.selectedModels ?? []).filter(isAvailable)
       choices.selectedModels = matchingModels.count > 1 && target.serverInfo?.requiredWorktreeBootstrap == true

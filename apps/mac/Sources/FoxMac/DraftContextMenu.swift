@@ -404,8 +404,18 @@ extension Conversation {
     let worktree = ref.isDefault == true ? nil : choices.worktreePath
     return runDraftRefChange {
       try await change(ref.name, worktree ?? path)
-      return (ref.name, worktree)
+      let localName = ref.isRemote == true
+        ? Self.localBranchName(ref.name, remote: ref.remoteName) : ref.name
+      return (localName, worktree)
     }
+  }
+
+  private static func localBranchName(_ name: String, remote: String?) -> String {
+    if let remote, name.hasPrefix(remote + "/") {
+      return String(name.dropFirst(remote.count + 1))
+    }
+    let pieces = name.split(separator: "/", maxSplits: 1)
+    return pieces.count == 2 ? String(pieces[1]) : name
   }
 
   private func createDraftRef(_ name: String) {
@@ -521,20 +531,6 @@ extension Conversation {
       }
       row.refreshInteraction()
       surface.put(row, 4, CGFloat(31 + 28 * index), width - 8, 28)
-    }
-    if menu.items.contains(where: { $0.submenu != nil }) {
-      let actions = NSMenu()
-      for item in menu.items where item.submenu != nil {
-        menu.removeItem(item)
-        actions.addItem(item)
-      }
-      if !actions.items.isEmpty {
-        let more = s.button("Workspace actions", "ellipsis") { [weak surface] in
-          guard let surface else { return }
-          actions.popUp(positioning: nil, at: NSPoint(x: width - 20, y: 28), in: surface)
-        }
-        surface.put(more, width - 26, 6, 20, 22)
-      }
     }
     return surface
   }
@@ -739,10 +735,14 @@ final class DraftFloatingMenu: Surface {
     }
     guard let window else { return }
     escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self, weak window] event in
-      guard let self, event.window === window, event.keyCode == 53 else { return event }
+      guard let self, event.window === window else { return event }
       guard (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
-      dismiss?()
-      return nil
+      if event.keyCode == 53 {
+        dismiss?()
+        return nil
+      }
+      if (controller as? DraftProjectPicker)?.handleProjectShortcut(event) == true { return nil }
+      return event
     }
   }
 
@@ -769,8 +769,8 @@ final class DraftFloatingMenu: Surface {
       x = frame.minX + 2
       y = frame.maxY + 6
     case .trailing:
-      x = frame.maxX - view.frame.width - (view.frame.width > 500 ? 10 : 2)
-      y = frame.minY - view.frame.height - 4
+      x = frame.maxX - view.frame.width - (view.frame.width > 500 ? 6 : 2)
+      y = frame.minY - view.frame.height - (view.frame.width > 500 ? 6 : 4)
     }
     let left = min(max(6, x), max(6, bounds.width - view.frame.width - 6))
     let top = min(max(6, y), max(6, bounds.height - view.frame.height - 6))

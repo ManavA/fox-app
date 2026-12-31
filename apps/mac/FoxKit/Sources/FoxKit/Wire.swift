@@ -160,6 +160,8 @@ struct WireThread: Codable, Sendable {
   let lineage: WireLineage
   let pendingRuntimeRequest: WirePending?
   let worktreePath: String?
+  var branch: String? = nil
+  var archivedAt: String? = nil
   let modelSelection: FoxModel?
   let activeRunId: String?
   let lastVisitedAt: String?

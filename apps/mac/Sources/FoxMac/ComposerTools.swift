@@ -53,6 +53,14 @@ extension Conversation {
   func composerToolsMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
+    if draft.newChat != nil {
+      if canConfigureDraftRace {
+        let count = draft.newChat?.raceAgents?.count ?? 0
+        menu.chatAction(count > 0 ? "Race this task (\(count))" : "Race this task",
+          enabled: !draft.sending && !draft.pendingLaunch) { [weak self] in self?.showDraftRace() }
+      }
+      return menu
+    }
     let mode = draft.newChat?.interactionMode ?? existingCheckout?.interactionMode ?? "default"
     for (title, value) in [("Normal mode", "default"), ("Plan mode", "plan")] {
       menu.chatAction(title, enabled: online && !working && !draft.sending) { [weak self] in
@@ -70,9 +78,7 @@ extension Conversation {
         self?.compactAndSend()
       }
     menu.chatAction("Keep full history") { [weak self] in
-      guard let self else { return }
-      draft.keepFullHistory.toggle()
-      refresh()
+      self?.toggleComposerFullHistory()
     }
     menu.items.last?.state = draft.keepFullHistory ? .on : .off
     menu.addItem(.separator())
@@ -109,7 +115,9 @@ extension Conversation {
   #endif
 
   func showComposerTools() {
-    composerToolsMenu().popUp(positioning: nil, at: .zero, in: composerOverflow)
+    let menu = composerToolsMenu()
+    if menu.items.isEmpty, draft.newChat != nil { showDraftPermissions() }
+    else { menu.popUp(positioning: nil, at: .zero, in: composerOverflow) }
   }
 
   func selectComposerMode(_ mode: String) {
@@ -168,6 +176,11 @@ extension Conversation {
   var canStashPrompt: Bool {
     workspace != nil && !draft.sending && !draft.sendHeld && draft.loadingFiles == 0
       && draft.queueEdit == nil && (!draft.text.isEmpty || !draft.files.isEmpty || draft.freshContext)
+  }
+
+  func toggleComposerFullHistory() {
+    draft.keepFullHistory.toggle()
+    refresh()
   }
 
   func stashPrompt() {

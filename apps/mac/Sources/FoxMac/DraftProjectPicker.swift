@@ -103,7 +103,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
   }
 
   @objc func chooseFirst() {
-    guard let index = highlight ?? choices.indices.first else { return }
+    guard let index = highlight ?? choices.indices.first, choices.indices.contains(index) else { return }
     choices[index].invoke()
   }
 
@@ -125,6 +125,18 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     }
   }
 
+  func handleProjectShortcut(_ event: NSEvent) -> Bool {
+    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    let index = highlight ?? 0
+    guard modifiers == [.option], event.charactersIgnoringModifiers?.lowercased() == "p",
+      visibleRows.indices.contains(index) else { return false }
+    togglePin(visibleRows[index])
+    highlight = index
+    choices.forEach { $0.refreshInteraction() }
+    choices[index].scrollToVisible(choices[index].bounds)
+    return true
+  }
+
   func togglePin(_ row: DraftProjectRow) {
     guard let index = rows.firstIndex(where: { $0.id == row.id }),
       let value = pin(rows[index]) else { return }
@@ -140,7 +152,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     buttons.forEach { $0.removeFromSuperview() }
     buttons.removeAll()
     choices.removeAll()
-    highlight = nil
+    highlight = 0
     emptyLabel.removeFromSuperview()
     let width: CGFloat = 280
     var y: CGFloat = 0
@@ -171,8 +183,6 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
       let pinButton = style.button(row.pinned ? "Unpin project" : "Pin project",
         row.pinned ? "pin.fill" : "pin") { [weak self] in self?.togglePin(row) }
       pinButton.image = style.symbol(row.pinned ? "pin.fill" : "pin", size: 12)
-      pinButton.keyEquivalent = row.id == visibleRows.first?.id ? "p" : ""
-      pinButton.keyEquivalentModifierMask = [.option]
       button.trailingInset = showComputers ? 106 : 29
       pinButton.alphaValue = row.pinned || row.id == selected ? 1 : 0.35
       content.put(pinButton, width - 32, y + 2, 25, 26)

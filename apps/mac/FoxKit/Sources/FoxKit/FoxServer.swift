@@ -82,6 +82,8 @@ public struct Chat: Codable, Sendable, Identifiable, Equatable {
   package var pendingRequestKind: String?
   package var pinOrderKey, activeOrderKey: String?
   package var settledAt, unsettledAt, createdAt: Date?
+  package var branch, worktreePath: String?
+  package var archivedAt: Date?
   public var needsYou: Bool { status == .needsYou }
 }
 
