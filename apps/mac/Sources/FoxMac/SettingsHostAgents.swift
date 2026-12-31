@@ -85,10 +85,11 @@ extension Settings {
     let everywhere = scope.group == nil
     if everywhere {
       rows.section("New projects")
-      host.text(setting: "addProjectBaseDirectory", "New projects start in",
-        "Leave empty to use \"~/\" when the Add Project browser opens.", placeholder: "~/")
+      if let root = host.config["newProjectsRoot"]?.string { rows.item("New projects go to", root) }
+      host.text(setting: "addProjectBaseDirectory", "Add project opens in",
+        "The folder where you start to look for a project. Leave empty for your home folder.", placeholder: "~/")
       scope.toggle("ghqCloneLayout", "Sort clones by website and owner",
-        "Clones go to github.com/owner/repo under the folder above, like ghq.")
+        "Clones go to folders like github.com/owner/repo.")
     }
     rows.section("New chats")
     sourceModel(scope, key: "defaultModelSelection", title: "Model",
@@ -426,7 +427,7 @@ extension Settings {
     let rows = host.rows
     guard let status = host.answer("decisionEngine.status") else {
       rows.section("Local models")
-      if host.failure("decisionEngine.status") != nil { host.unavailable("Could not load local models.") }
+      if host.failure("decisionEngine.status") != nil { host.unavailable("Could not load local models.", for: "decisionEngine.status") }
       else { rows.item("Checking this computer…") }
       return
     }
@@ -522,7 +523,7 @@ extension Settings {
     rows.section("Decision engine")
     let answer = host.answer("decisionEngine.status")
     if answer == nil, host.failure("decisionEngine.status") != nil {
-      host.unavailable("Could not load decision engine settings.")
+      host.unavailable("Could not load decision engine settings.", for: "decisionEngine.status")
       return
     }
     let status = answer ?? .null

@@ -170,6 +170,41 @@ extension SourceControlPageTests {
     #expect(cell.searchTextRect(forBounds: field.bounds).minX == 10)
   }
 
+  @Test func settingsSearchKeepsItsTextBesideTheIconWhileTyping() throws {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 260, height: 80), styleMask: .borderless,
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    let field = LiteralSearchField(centersSearchText: true)
+    field.placeholderString = "Search"
+    field.isBezeled = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.frame = NSRect(x: 14, y: 20, width: 193, height: 26)
+    try #require(window.contentView).addSubview(field)
+    let cell = try #require(field.cell as? NSSearchFieldCell)
+    cell.cancelButtonCell = nil
+    let icon = cell.searchButtonRect(forBounds: field.bounds)
+    func check(_ step: String) throws {
+      let editor = try #require(field.currentEditor() as? NSTextView)
+      let container = editor.textContainerOrigin
+      let start = editor.convert(NSPoint(x: container.x + (editor.textContainer?.lineFragmentPadding ?? 0), y: 0), to: field).x
+      let area = editor.convert(editor.bounds, to: field)
+      #expect(start >= icon.maxX + 4, "\(step): \(start) \(icon)")
+      #expect(abs(area.midY - field.bounds.midY) <= 1.5, "\(step): \(area)")
+    }
+    window.makeFirstResponder(field)
+    try check("focus")
+    field.stringValue = "voice"
+    try check("text")
+    field.setFrameSize(NSSize(width: 170, height: 26))
+    window.contentView?.layoutSubtreeIfNeeded()
+    try check("resize")
+    window.makeFirstResponder(nil)
+    field.selectText(nil)
+    try check("select")
+  }
+
   @Test func deviceApprovalAndIssueBindingUseTheirServerOperations() async throws {
     let fixture = try SourceSettingsFixture()
     let signIn: [String: JSONValue] = ["provider": .string("github"), "host": .string("github.com")]
@@ -364,6 +399,10 @@ extension SourceControlPageTests {
     let defect = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":{"message":"Unrelated"}}]}}"#.utf8)
     #expect(issueTrackerFailureDetail(failure) == "Jira rejected the credential.")
     #expect(issueTrackerFailureDetail(defect) == nil)
+    let unknown = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Die","defect":"Unknown request tag: decisionEngine.status"}]}}"#.utf8)
+    #expect(requestFailure(unknown) == .unknownRequest)
+    #expect(requestFailure(defect) == .rejected("RPC"))
+    #expect(requestFailure(failure) == .rejected("Jira rejected the credential."))
     for kind in ["ProjectCreateNewError", "OrchestrationDispatchCommandError"] {
       let refusal = Data(#"{"exit":{"_tag":"Failure","cause":[{"_tag":"Fail","error":{"_tag":"\#(kind)","message":"This folder does not exist."}}]}}"#.utf8)
       #expect(issueTrackerFailureDetail(refusal) == "This folder does not exist.")

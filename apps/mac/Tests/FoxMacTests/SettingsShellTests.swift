@@ -111,6 +111,31 @@ struct SettingsShellTests {
     #expect(settings.navigation.contentView.bounds.minY > 0)
   }
 
+  @Test func settingsStandApartFromTheWindowBehind() throws {
+    for (mode, look) in [(Mode.dark, Look.fox), (.light, .fox), (.dark, .oled), (.dark, .terminal)] {
+      var preferences = Preferences()
+      preferences.mode = mode
+      preferences.look = look
+      let fixture = try SettingsPagesFixture(preferences)
+      let parent = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 800), styleMask: .borderless,
+        backing: .buffered, defer: false)
+      parent.isReleasedWhenClosed = false
+      let content = try #require(parent.contentView)
+      content.wantsLayer = true
+      let window = SettingsWindow(fixture.workspace)
+      defer { window.close(); parent.close() }
+      window.settings.render()
+      window.dim(parent)
+      #expect(window.hasShadow)
+      #expect(window.settings.layer?.borderWidth == 1)
+      let shade = try #require(content.layer?.sublayers?.last)
+      #expect(shade.frame == content.bounds)
+      #expect((shade.backgroundColor?.alpha ?? 0) > 0.1)
+      window.close()
+      #expect(content.layer?.sublayers?.contains(shade) != true)
+    }
+  }
+
   @Test func arrowsMoveInTheList() throws {
     let fixture = try SettingsPagesFixture()
     let settings = fixture.settings
