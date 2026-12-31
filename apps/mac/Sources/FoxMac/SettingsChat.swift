@@ -324,7 +324,7 @@ final class ChatSettingsChoice: Choice {
     self.style = style
     super.init(label, values, selected, choose)
     popup.behavior = .transient
-    popup.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    popup.animates = Motion.enabled
   }
 
   required init?(coder: NSCoder) { fatalError() }

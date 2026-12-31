@@ -87,6 +87,8 @@ extension MessageRow {
 
   func renderBlocks(_ item: ChatMessage, _ s: Style, _ width: CGFloat) -> Surface {
     let stack = Surface()
+    var resting = [NSView]()
+    defer { if !resting.isEmpty { Quiet.attach(stack) { [resting] in resting } } }
     var y: CGFloat = 0
     for (index, part) in Block.split(item.text).enumerated() {
       if index > 0 { y += Measures.blockGap }
@@ -115,6 +117,7 @@ extension MessageRow {
           copy.contentTintColor = s.muted
           copy.setInteraction(hover: s.hover, pressed: s.pressed)
           stack.put(copy, measure + 4, y - height + 8, 24, 24)
+          resting.append(copy)
         }
       case .picture(let alt, let path):
         let button = PreviewButton(alt.isEmpty ? "Image" : alt, style: s)
@@ -246,6 +249,8 @@ extension MessageRow {
           run.contentTintColor = s.codeMuted
           card.put(run, width - 89, 4, 24, 24)
         }
+        let tools = card.subviews.compactMap { $0 as? ActionButton }
+        Quiet.attach(card) { tools }
         var h = height + Measures.codeHeaderHeight + Measures.codeBottomPadding
         if language.lowercased() == "mermaid" {
           let web = s.button("Open in web view", nil, { [openWeb] in openWeb?() })

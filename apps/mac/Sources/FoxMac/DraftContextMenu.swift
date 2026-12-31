@@ -310,6 +310,7 @@ extension Conversation {
       return
     }
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.appearance = appearance
     popover.behavior = .transient
     popover.contentViewController = controller
@@ -333,6 +334,8 @@ extension Conversation {
     }
     workspace.put(menu, 0, 0, workspace.bounds.width, workspace.bounds.height)
     menu.layoutSubtreeIfNeeded()
+    Motion.fadeIn(menu)
+    Motion.scaleUp(controller.view)
     if let picker = controller as? DraftBranchPicker {
       picker.resize = { [weak menu] _ in
         menu?.needsLayout = true
@@ -345,7 +348,7 @@ extension Conversation {
   func closeDraftFloatingMenu(restoreFocus: Bool = true) {
     guard let draftFloatingMenu else { return }
     draftFloatingMenu.anchor?.paint(.clear)
-    draftFloatingMenu.removeFromSuperview()
+    Motion.leave(draftFloatingMenu)
     needsLayout = true
     self.draftFloatingMenu = nil
     if restoreFocus { window?.makeFirstResponder(editor) }

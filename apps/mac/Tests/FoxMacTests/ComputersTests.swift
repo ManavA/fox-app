@@ -319,6 +319,20 @@ extension ComputersTests {
     #expect(w.newChatPermission(near) == "full-access" && !w.newProjectChatDefaults(near).worktree)
   }
 
+  @MainActor @Test func forgettingAComputerRemovesItsSealedChats() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "fox-shelf-" + UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let key = SymmetricKey(size: .bits256), shelf = ChatShelf(folder: folder, key: key)
+    let far = ComputerID.join("laptop", "chat-1")
+    for id in ["chat-1", far] { shelf.keep(id, .init(rows: [], requests: [])) }
+    let count = { ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { !$0.hasPrefix(".") }.count }
+    try await eventually("both on disk") { count() == 2 }
+    #expect(ChatShelf(folder: folder, key: key)[far] != nil)
+    shelf.forget(computer: "laptop")
+    #expect(shelf[far] == nil && ChatShelf(folder: folder, key: key)[far] == nil)
+    #expect(count() == 1 && ChatShelf(folder: folder, key: key)["chat-1"] != nil)
+  }
+
   @Test func marksStayDifferent() {
     #expect(SidebarComputerMark.letters(["Studio", "Laptop"]) == ["S", "L"])
     #expect(SidebarComputerMark.letters(["Studio", "Server", "Laptop"]) == ["ST", "SE", "L"])

@@ -128,7 +128,7 @@ public struct ChatGroup: Codable, Sendable, Identifiable, Equatable {
 }
 
 public struct ShellState: Codable, Sendable, Equatable {
-  public internal(set) var stale = false
+  public package(set) var stale = false
   package var snapshotSequence: Int?
   public var projects: [Project]
   public var chats: [Chat]

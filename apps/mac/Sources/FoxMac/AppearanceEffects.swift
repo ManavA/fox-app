@@ -11,22 +11,6 @@ extension Application {
 }
 
 extension Workspace {
-  func animateAppearancePanel(_ panel: NSView, showing: Bool) {
-    let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0
-      : Double(min(400, max(0, p.panelAnimationDurationMs ?? 0))) / 1000
-    if duration == 0 {
-      if !showing { panel.removeFromSuperview() }
-      return
-    }
-    if showing { panel.alphaValue = 0 }
-    NSAnimationContext.runAnimationGroup { animation in
-      animation.duration = duration
-      panel.animator().alphaValue = showing ? 1 : 0
-    } completionHandler: { [weak panel] in
-      MainActor.assumeIsolated { if !showing { panel?.removeFromSuperview() } }
-    }
-  }
-
   func updateEnvironmentBadge(sidebarWidth width: CGFloat) {
     let mode = p.environmentIdentificationMode ?? "artwork"
     let assigned = switch mode {

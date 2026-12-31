@@ -36,11 +36,7 @@ if let index = CommandLine.arguments.firstIndex(of: "--engine-picture"),
   }
   let style = Style(preferences, offscreen: true)
   let picture: NSView
-  if CommandLine.arguments.contains("--restored-workspace") {
-    picture = StartingWorkspace(
-      style, titles: ["Review changes", "Add local search"], selection: "Add local search",
-      selected: 1)
-  } else {
+  do {
     let welcome = Welcome(style, iconFile: icon)
     if CommandLine.arguments.contains("--engine-error") {
       welcome.note.stringValue = "Fox didn’t start in time."

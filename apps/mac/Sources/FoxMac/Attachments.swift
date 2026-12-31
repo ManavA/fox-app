@@ -187,6 +187,7 @@ final class PreviewButton: NSButton {
     }
     guard let data else { return }
     let pop = NSPopover()
+    pop.animates = Motion.enabled
     let vc = NSViewController()
     if let image, CGImageSourceCreateWithData(data as CFData, nil) != nil {
       let v = NSImageView(image: image)

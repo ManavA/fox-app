@@ -210,14 +210,7 @@ import FoxKit
         NSAccessibility.post(element: currentHeading, notification: .focusedUIElementChanged)
       }
     }
-    if window?.isKeyWindow == true, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-      let body {
-      body.alphaValue = 0.65
-      NSAnimationContext.runAnimationGroup { context in
-        context.duration = 0.16
-        body.animator().alphaValue = 1
-      }
-    }
+    if let body { Motion.fadeIn(body) }
   }
 
   private func finish() {

@@ -374,10 +374,12 @@ extension Conversation {
     let thinking = ModelPickerPromptThinking(prompt: draft.text, option: model?.thinkingOption)?.label
       ?? value.flatMap { model?.effort($0) }
     let speed = value.flatMap { model?.speed($0) }
-    let label = ModelPickerButtonLabel(common: several
+    let remembered = catalog.isEmpty ? rememberedModel : nil
+    let label = ModelPickerButtonLabel(common: several ?? remembered?.common
       ?? model.map { $0.triggerName(driver: provider?.driver ?? "") } ?? "Choose a model",
       traits: several != nil ? [] : [
-        workspace?.p.effortDisplay == "bars" ? thinking.map(Style.effortBars) : thinking, speed,
+        workspace?.p.effortDisplay == "bars" ? (remembered?.traits.first ?? thinking).map(Style.effortBars)
+          : remembered?.traits.first ?? thinking, remembered?.traits.dropFirst().first ?? speed,
       ].compactMap { $0 })
     let title = label.display(available: available, font: font, compact: compact)
     if modelControl.title != title {
@@ -389,9 +391,11 @@ extension Conversation {
       }
       modelControl.attributedTitle = attributed
     }
-    modelControl.image = provider?.icon(s) ?? NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
+    modelControl.image = provider?.icon(s)
+      ?? remembered.map { s.providerIcon(driver: $0.driver, name: $0.title, vendor: $0.vendor) } ?? NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
     modelControl.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-    let detail = several ?? [provider?.title, model?.name, thinking, speed].compactMap { $0 }.joined(separator: " · ")
+    let detail = several ?? remembered.map { ([$0.title, $0.common] + $0.traits).joined(separator: " · ") }
+      ?? [provider?.title, model?.name, thinking, speed].compactMap { $0 }.joined(separator: " · ")
     modelControl.setAccessibilityValue(detail)
     let help = [detail, thinking == nil ? nil : ModelPickerShortcut.thinkingHelp(in: workspace),
       model?.speedOption == nil ? nil : ModelPickerShortcut.fast.help(in: workspace)].compactMap { $0 }

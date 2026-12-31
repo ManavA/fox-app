@@ -150,7 +150,7 @@
       if animated {
         NSAnimationContext.runAnimationGroup(
           { context in
-            context.duration = 0.23
+            context.duration = Motion.enabled ? Motion.fade : 0
             panel.animator().alphaValue = 0
           }, completionHandler: { panel.close() })
       } else {

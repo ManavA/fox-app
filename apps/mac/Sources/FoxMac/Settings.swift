@@ -69,7 +69,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
   lazy var appearanceGhosttyLook = workspace.live ? GhosttyLook.local() : nil
   var themeGallerySlot: Mode = .system
   var themeQuery = ""
-  var appearancePanelsOpen = true
   var appearanceInterfaceAdvanced = false
   var appearanceTypographyAdvanced = false
   var appearanceTerminalEnvironment: String?
@@ -161,7 +160,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
     page = item
     if item == .appearance {
-      if ["Panel animations", "Environment identification"].contains(target ?? "") {
+      if ["Animations", "Environment identification"].contains(target ?? "") {
         appearanceInterfaceAdvanced = true
       }
       if ["Separate fonts", "Font smoothing", "Prompt font", "Code font", "Terminal font"].contains(target ?? "") {

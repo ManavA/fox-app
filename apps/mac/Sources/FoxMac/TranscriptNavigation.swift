@@ -4,7 +4,7 @@ import FoxKit
 @MainActor
 final class TranscriptNavigation: Surface {
   private weak var transcript: Transcript?
-  private let previous, next, marks: ActionButton
+  let previous, next, marks: ActionButton
   private let style: Style
 
   init(_ transcript: Transcript) {

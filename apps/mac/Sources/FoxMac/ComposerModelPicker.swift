@@ -56,6 +56,8 @@ struct ModelPickerPlacement {
     }
     container.addSubview(self, positioned: .above, relativeTo: nil)
     layout()
+    Motion.fadeIn(self)
+    Motion.scaleUp(hosted)
     if let window {
       NotificationCenter.default.addObserver(self, selector: #selector(windowLostFocus),
         name: NSWindow.didResignKeyNotification, object: window)
@@ -92,7 +94,7 @@ struct ModelPickerPlacement {
     NotificationCenter.default.removeObserver(self)
     if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
     let owner = window
-    removeFromSuperview()
+    Motion.leave(self)
     if let previousFocus { owner?.makeFirstResponder(previousFocus) }
   }
 

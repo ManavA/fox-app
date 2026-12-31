@@ -664,6 +664,7 @@ extension ChangesInlineDiff {
 
   private func comment(path: String, oldSide: Bool, range: ClosedRange<Int>, lines: [Line], from anchor: NSView) {
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.behavior = .transient
     popover.appearance = appearance
     let controller = NSViewController()

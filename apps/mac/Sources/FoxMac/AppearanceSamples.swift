@@ -301,8 +301,7 @@ extension Style {
 
 extension Style {
   var glassSurface: NSColor {
-    NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-      ? panel : panel.withAlphaComponent(glassOpacity)
+    panel.withAlphaComponent(composerSurface.alphaComponent)
   }
 
   nonisolated static func effortBars(_ word: String) -> String {

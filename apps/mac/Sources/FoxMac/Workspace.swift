@@ -21,6 +21,9 @@ final class Workspace: Surface {
   var lastDisplayedTab: String?
   var shell = ShellState()
   var hasShell = false
+  private(set) var toolbarStart: CGFloat = 0
+  var lastScreen: LastScreen?
+  var awaitsAgents = false
   var serverInfo: ServerInfo? {
     didSet {
       sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
@@ -123,9 +126,12 @@ final class Workspace: Surface {
 
   lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.showSidebarAttention() }
 
+  private var sidebarFolded = false
+  private var sidebarCompact = false
+
   private func placeAttention() {
-    needsAttention.isHidden = sidebar.attentionChats.isEmpty || sidebar.showsAttention
-    if rail.subviews.last !== needsAttention {
+    needsAttention.isHidden = sidebar.attentionChats.isEmpty || (sidebarFolded ? sidebarCompact : sidebar.showsAttention)
+    if !sidebarFolded, rail.subviews.last !== needsAttention {
       rail.addSubview(needsAttention, positioned: .above, relativeTo: sidebar)
     }
   }
@@ -267,6 +273,7 @@ final class Workspace: Surface {
   private(set) var changesTask: Task<Void, Never>?
   var sidebarChangesRead: ((String) async throws -> Int?)?
   private var hostBranchChangesCount: Int?
+  var changeCounts = [String: Int]()
   var chromeChangesCount: Int? {
     didSet { if chromeChangesCount != oldValue { needsLayout = true } }
   }
@@ -276,8 +283,9 @@ final class Workspace: Surface {
     let target = permitted ? chat : nil
     guard changesChat != target || (target != nil && refresh) else { return }
     if changesChat != target {
-      chromeChangesCount = nil
-      hostBranchChangesCount = nil
+      let known = target.flatMap { changeCounts[$0] }
+      chromeChangesCount = known
+      hostBranchChangesCount = known
     }
     changesChat = target
     changesTask?.cancel()
@@ -302,6 +310,7 @@ final class Workspace: Surface {
         }
         guard !Task.isCancelled else { return }
         if remote != nil { self?.hostBranchChangesCount = count }
+        self?.changeCounts[target] = count
         self?.chromeChangesCount = count
         self?.needsLayout = true
       } catch {
@@ -762,6 +771,7 @@ final class Workspace: Surface {
     let controller = NSViewController()
     controller.view = content
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.behavior = .transient
     popover.appearance = appearance
     popover.contentViewController = controller
@@ -849,7 +859,11 @@ final class Workspace: Surface {
     forwardStack.removeAll()
   }
 
-  private func navigateHistory(_ direction: Int) {
+  func canNavigateHistory(_ direction: Int) -> Bool {
+    (direction < 0 ? backStack : forwardStack).contains { tabs.layouts[$0] != nil }
+  }
+
+  func navigateHistory(_ direction: Int) {
     let target = direction < 0 ? backStack.popLast() : forwardStack.popLast()
     guard let target else { return }
     if tabs.layouts[target] == nil { navigateHistory(direction); return }
@@ -862,6 +876,8 @@ final class Workspace: Surface {
   }
 
   func configure() {
+    _ = WorkspaceGestures.monitor
+    Motion.style = p.motion.flatMap(MotionStyle.init) ?? .snappy
     sidebarFilterPopover?.close()
     sidebarIssuesPopover?.close()
     appearance = s.appearance
@@ -1187,6 +1203,7 @@ final class Workspace: Surface {
     let changedLayout = p.showTabs != value.showTabs
     let previousChat = current?.id ?? selected?.chatID
     p = value
+    Motion.style = value.motion.flatMap(MotionStyle.init) ?? .snappy
     guard changedLayout else { return }
     cancelDrag()
     zoomed = nil
@@ -1350,6 +1367,8 @@ final class Workspace: Surface {
   }
 
   func open(_ id: String) {
+    motion.begin()
+    defer { motion.end() }
     rememberRecentPaletteChat(id)
     overlay = false
     zoomed = nil
@@ -1374,6 +1393,10 @@ final class Workspace: Surface {
   }
   func selectTab(_ id: String) {
     guard tabs.layouts[id] != nil else { return }
+    let clicked = SwitchClock.shared == nil ? 0 : NSApp.currentEvent?.timestamp ?? CACurrentMediaTime()
+    defer { SwitchClock.shared?.note(since: clicked, self) }
+    motion.begin()
+    defer { motion.end() }
     let previous = tabs.active
     let former = previous.flatMap(tabSubject)
     if id != tabs.active {
@@ -1415,6 +1438,8 @@ final class Workspace: Surface {
     report("")
     overlay = false
     zoomed = nil
+    motion.begin()
+    defer { motion.end() }
     displayTab()
     focus(selected)
     revealActiveTab()
@@ -1423,6 +1448,8 @@ final class Workspace: Surface {
   }
   func closeTabs(_ ids: [String]) {
     guard !ids.isEmpty else { return }
+    motion.begin()
+    defer { motion.end() }
     let previous = tabs.active
     let former = previous.flatMap(tabSubject)
     holdTabWidths()
@@ -1497,6 +1524,7 @@ final class Workspace: Surface {
     let view = Conversation(id, draft, p, server(for: id), live: live)
     bindConversation(view)
     if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
+    else { recallChat(view) }
     return view
   }
 
@@ -1552,6 +1580,22 @@ final class Workspace: Surface {
   var tabSizes = [String: CGFloat]()
   var heldTabWidth: CGFloat?
   var tabCells = [String: WorkspaceTab]()
+  private(set) lazy var motion = WorkspaceMotion(self)
+  private(set) lazy var gestures = WorkspaceGestures(self)
+  private lazy var headerQuiet = Quiet.attach(header) { [weak self] in self?.restingHeaderActions ?? [] }
+  private lazy var sidebarQuiet = Quiet.attach(rail) { [weak self] in
+    guard let self else { return [] }
+    guard sidebar.scope != .all else { return [sidebarListSwitch, sidebarFilter] }
+    sidebarFilter.alphaValue = 1
+    return [sidebarListSwitch]
+  }
+  private var restingHeaderActions: [NSView] {
+    let shown = [pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu, details, undoClose, split]
+    let visible = shown.filter { !$0.isHidden && $0.superview === self }
+    let panel = visible.first { $0 !== details && $0 !== undoClose && $0 !== split }
+    panel?.alphaValue = 1
+    return visible.filter { $0 !== panel }
+  }
   var lastTabViewport: CGFloat = 0
   var scrollActiveTab = true
   weak var workspaceMenu: WorkspaceMenuView?
@@ -1560,6 +1604,8 @@ final class Workspace: Surface {
   let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }
   func toggleSidebar() {
+    motion.begin()
+    defer { motion.end() }
     if compact { overlay.toggle() } else { tabs.sidebar.toggle() }
     needsLayout = true
   }
@@ -1812,7 +1858,7 @@ final class Workspace: Surface {
     return super.hitTest(point)
   }
   func hidePalette() {
-    palette?.removeFromSuperview()
+    if let palette { Motion.leave(palette, scaling: true) }
     palette = nil
     focus(selected)
   }
@@ -1823,12 +1869,13 @@ final class Workspace: Surface {
     if !compact { overlay = false }
     let sw: CGFloat =
       !compact && tabs.sidebar ? min(tabs.sideWidth, w - 485) : 0
-    let rw = overlay ? min(w - 232, tabs.sideWidth) : sw
-    shade.isHidden = !overlay
+    let shownWidth = overlay ? min(w - 232, tabs.sideWidth) : sw
+    let rw = shownWidth > 0 ? shownWidth : tabs.sideWidth
+    shade.isHidden = !overlay && !motion.keepsShade
     put(shade, 0, 0, w, h)
-    rail.isHidden = rw == 0
-    divider.isHidden = rw == 0
-    put(rail, 0, 0, rw, h)
+    rail.isHidden = shownWidth == 0 && !motion.keepsSidebar
+    divider.isHidden = shownWidth == 0
+    put(rail, shownWidth > 0 ? 0 : -rw, 0, rw, h)
     let lights = window?.styleMask.contains(.titled) == true ? Measures.sidebarTitleOffset : Measures.sidebarInset
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     let hasProjects = shell.projects.contains { !isScratch($0) }
@@ -1837,12 +1884,15 @@ final class Workspace: Surface {
     add.isHidden = false
     newChatAction.isEnabled = mayOperate(nil) || computers.contains { mayOperate(ComputerID.join($0.id, "chat")) }
     let count = sidebar.attentionChats.count
+    sidebarFolded = shownWidth == 0
+    sidebarCompact = compact
     needsAttention.label.stringValue = count == 1 ? "1 needs you" : "\(count) need you"
     needsAttention.setAccessibilityLabel(needsAttention.label.stringValue)
     needsAttention.icon.image = s.symbol("exclamationmark.circle", size: Measures.compactSymbol)
     needsAttention.apply(s)
     needsAttention.label.font = s.font(-2)
     needsAttention.icon.contentTintColor = s.amber
+    let countWidth = ceil(needsAttention.label.intrinsicContentSize.width) + SidebarAction.labelX + 14
     let searchControl = hasProjects ? Measures.sidebarFilterWidth : 0
     let filtersX = rw - Measures.sidebarInset - searchControl
     let switchX = filtersX - searchControl - (hasProjects ? 6 : 0)
@@ -1900,7 +1950,9 @@ final class Workspace: Surface {
     #endif
     sidebar.layoutShelves()
     needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), Measures.rowRadius)
-    rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28)
+    if sidebarFolded {
+      put(needsAttention, lights + Measures.chromeControl + 8, Measures.tabInset, countWidth, Measures.tabHeight)
+    } else { rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28) }
     placeAttention()
     let footerSize = Measures.sidebarFooterButton
     for (entry, button) in zip(NavigationEntry.allCases, footerButtons) {
@@ -1954,9 +2006,9 @@ final class Workspace: Surface {
     rail.put(status, statusLeft, footerY + 4, nameWidth, 20)
     let stateX = showStateAbove ? Measures.sidebarFooterInset : dotX - 6 - stateWidth
     rail.put(connectionState, stateX, footerY + (showStateAbove ? -24 - undoHeight : 4), stateWidth, 20)
-    put(divider, rw - Measures.sidebarResizeWidth / 2, 0, Measures.sidebarResizeWidth, h)
+    put(divider, shownWidth - Measures.sidebarResizeWidth / 2, 0, Measures.sidebarResizeWidth, h)
     let room = w - sw
-    let nav = rw > 0 ? rw + Measures.tabInset : lights + Measures.chromeControl + 16
+    let nav = shownWidth > 0 ? shownWidth + Measures.tabInset : lights + Measures.chromeControl + 16 + (count > 0 && !compact ? countWidth + 8 : 0)
     let left = nav
     let scratch = focused?.isScratchChat == true
     let projectName = if scratch {
@@ -1983,7 +2035,12 @@ final class Workspace: Surface {
     let showChanges = canReadWorkspaceFiles && (changeCount ?? 0) > 0
       && !isWorkspaceSplitOpen(.changes) && overlayInspector?.showingChanges != true
     rightPanel.imagePosition = .noImage
-    let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + Measures.toolbarChangesInset : 0
+    // The room is there before the count is, so a late count moves nothing.
+    let changesFit = canReadWorkspaceFiles && contextChat != nil && !isWorkspaceSplitOpen(.changes)
+      && overlayInspector?.showingChanges != true
+    let changesRoom = ("Changes 99" as NSString).size(withAttributes: [.font: rightPanel.font ?? s.font(-2)]).width
+    let changesWidth = changesFit
+      ? max(ceil(changesRoom) + 12, showChanges ? rightPanel.intrinsicContentSize.width : 0) + Measures.toolbarChangesInset : 0
     let detailsWidth = current == nil ? 0 : Measures.chromeControl
     let hasWorkspaceTab = selected != nil
     let pin = p.pinnedWorkspacePane ?? .none
@@ -2053,7 +2110,7 @@ final class Workspace: Surface {
     let iconWidth = Measures.chromeControl
     let foldActions = !wideActions && tabBudget + projectWidth
       + CGFloat(visibleActions.count + (splitWidth > 0 ? 1 : 0)) * (iconWidth + Measures.toolbarGap) + 32 > available
-    overflowActions = foldActions ? visibleActions.map { ($0.2, $0.0) } : []
+    overflowActions = foldActions ? visibleActions.filter { $0.0 !== rightPanel || showChanges }.map { ($0.2, $0.0) } : []
     let selectedSplitWidth = wideActions ? splitWidth : splitWidth > 0 ? iconWidth : 0
     split.label.isHidden = !wideActions
     split.leadingIconX = wideActions ? Measures.toolbarSymbolX : (iconWidth - split.iconSize) / 2
@@ -2091,22 +2148,30 @@ final class Workspace: Surface {
     forward.isEnabled = forwardStack.contains { tabs.layouts[$0] != nil }
     back.isHidden = true
     forward.isHidden = true
+    toolbarStart = toolbarLeft
     var x = toolbarLeft
     if showProject {
-      put(projectMenu, x, Measures.tabInset, projectWidth, Measures.tabHeight)
-      x += projectWidth + 16
+      put(projectMenu, w - Measures.toolbarTrailingInset - projectWidth, Measures.tabInset, projectWidth, Measures.tabHeight)
     }
     projectChevron.isHidden = projectMenu.isHidden || focused?.isHero == true
     let disclosure = Measures.disclosureSymbol
     put(projectChevron, projectMenu.frame.maxX - Measures.toolbarProjectInset,
       projectMenu.frame.midY - disclosure / 2, disclosure, disclosure)
-    for (button, width) in controls {
-      button.isHidden = false
+    let panel = ([pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu]).first { button in
+      controls.contains { $0.0 === button } && (button !== rightPanel || showChanges)
+    }
+    for (button, width) in controls.filter({ $0.0 !== panel }) + controls.filter({ $0.0 === panel }) {
+      button.isHidden = button === rightPanel && !showChanges
       put(button, x, Measures.tabInset, width, Measures.tabHeight)
       x += width + Measures.toolbarGap
     }
     layoutTabs(left: left, available: tabsAvailable, showNewTab: hasNewTab)
+    headerQuiet.settle()
+    sidebarQuiet.settle()
+    let noticeArrives = notice.isHidden && !warning.isEmpty
+    if warning.isEmpty { Motion.vanish(notice) }
     notice.isHidden = warning.isEmpty
+    if noticeArrives { Motion.fadeIn(notice) }
     let warningInset = Measures.toolbarWarningInset
     let noticeTop = Measures.toolbarHeight
     put(notice, sw + warningInset, noticeTop, room - 2 * warningInset, Measures.toolbarWarningHeight)

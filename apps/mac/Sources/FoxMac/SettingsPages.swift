@@ -352,11 +352,17 @@ import FoxKit
       if chatPage, !subtitle.isEmpty {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 18
-        paragraph.lineBreakMode = .byWordWrapping
+        paragraph.lineBreakMode = controls.isEmpty || link != nil ? .byWordWrapping : .byTruncatingTail
         let font = style.font(-2.75)
         state.attributedStringValue = NSAttributedString(string: NativeStrings.text(subtitle), attributes: [
           .font: font, .foregroundColor: style.muted, .paragraphStyle: paragraph,
         ])
+      }
+      if general || chatPage, !controls.isEmpty, link == nil {
+        state.maximumNumberOfLines = 1
+        state.lineBreakMode = .byTruncatingTail
+        state.cell?.usesSingleLineMode = true
+        state.isHidden = subtitle == name
       }
       if let (label, url) = link, let range = subtitle.range(of: label) {
         let font = style.font(-2.5)
@@ -474,7 +480,6 @@ import FoxKit
           preferredWidth = max(choiceWidth, ceil((title as NSString).size(withAttributes: [.font: choice.font ?? NSFont.systemFont(ofSize: 14)]).width) + 34)
         }
         else if control is Choice { preferredWidth = choiceWidth }
-        else if control is AppearancePanelAnimation { preferredWidth = 112 }
         else if sourcePage, control is SettingsSwitch { preferredWidth = 32 }
         else if (control as? ActionButton)?.toolTip == "Customize Sidebar chat rows" { preferredWidth = 160 }
         else if (control as? NSTextField)?.stringValue == "Blink" { preferredWidth = 30 }
@@ -489,8 +494,7 @@ import FoxKit
           ? width - left - 16 : floor(width * 0.40)
         let controlWidth = min(idealWidth, max(36, controlLimit))
         right -= controlWidth
-        let height = control is ProjectSettingsMark ? 24 : control is SettingsSwitch ? (general ? 22 : control.intrinsicContentSize.height)
-          : control is AppearancePanelAnimation ? control.intrinsicContentSize.height : 28
+        let height = control is ProjectSettingsMark ? 24 : control is SettingsSwitch ? (general ? 22 : control.intrinsicContentSize.height) : 28
         let controlContentWidth = control is SettingsSwitch ? (general ? 34 : intrinsic) : controlWidth
         positions.append((control, right + controlWidth - controlContentWidth + (general && !sourcePage && control is SettingsSwitch ? 2 : 0), controlContentWidth, height, control is SettingsSwitch ? controlContentWidth : idealWidth))
         if chatPage && width >= 544 && control is Choice { right -= 32 }

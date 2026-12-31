@@ -450,6 +450,8 @@ extension Application {
     pairedEnvironments.removeAll { $0.environmentID == id }
     workspace.pairedProjectShells[id] = nil
     workspace.seenChats.forget(id)
+    shelf.forget(computer: id)
+    saveLastScreen()
     workspaceDefaults.removeObject(forKey: cacheKey(id))
     savedRecords.removeAll { $0.environmentID == id }
     if destination != nil { computerRecords = savedRecords }
@@ -473,7 +475,10 @@ extension Application {
     var saved = snapshot()
     saved = saved.opening(on: next.id, instead: homeID, keepingPrevious: !forgetting)
     changeRecord(homeID) { $0.paused = forgetting ? nil : true }
-    if forgetting { pairedEnvironments.removeAll { $0.environmentID == homeID } }
+    if forgetting {
+      pairedEnvironments.removeAll { $0.environmentID == homeID }
+      LastScreen.forget(destination)
+    }
     computersPaired?(pairedEnvironments)
     let store = pairedSessionStore, server = workspace.server as? RemoteServer
     Task { [weak self] in

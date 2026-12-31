@@ -42,6 +42,7 @@ extension SourceControlScope {
       let scope = SourceControlScope(page: page, rows: rows, targets: selected, configs: configs, group: group)
       let style = page.workspace.s
       let panel = NSPopover()
+      panel.animates = Motion.enabled
       let controller = NSViewController()
       let content = NSStackView()
       content.orientation = .vertical

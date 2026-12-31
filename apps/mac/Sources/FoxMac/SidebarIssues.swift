@@ -141,6 +141,7 @@ extension Workspace {
     let controller = NSViewController()
     controller.view = SidebarIssueList(s, fetch: issues)
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.behavior = .transient
     popover.appearance = appearance
     popover.contentViewController = controller

@@ -364,7 +364,13 @@ extension Workspace {
     dropHighlight.paint(s.accent.withAlphaComponent(0.21), 0, s.accent)
     dropHighlight.layer?.zPosition = 4
     dropHighlight.isHidden = false
+    let flight = dropHighlight.superview === self ? Flight([dropHighlight]) : nil
     put(dropHighlight, rect.minX, rect.minY, rect.width, rect.height)
+    guard Motion.runs(in: self) else { return }
+    if let flight {
+      flight.land([dropHighlight])
+      flight.play()
+    } else { Motion.fadeIn(dropHighlight) }
   }
 
   private func clearDrag(_ drag: WorkspaceDrag) {
@@ -438,6 +444,8 @@ extension Workspace {
     _ side: PaneDrop
   ) {
     guard !moved.leaves.contains(target), let original = tabs.layouts[dest] else { return }
+    motion.begin()
+    defer { motion.end() }
     let previous = tabs.active
     let former = previous.flatMap(tabSubject)
     let selected = pane ?? tabs.focused(in: source) ?? moved.leaves.first
@@ -475,6 +483,8 @@ extension Workspace {
 
   func arrangePanes(_ tree: Layout) {
     guard let id = tabs.active, tree != tabs.layout else { return }
+    motion.begin()
+    defer { motion.end() }
     tabs.replace(id, with: tree)
     zoomed = nil
     displayTab()
@@ -500,6 +510,8 @@ extension Workspace {
       changed?()
       return
     }
+    motion.begin()
+    defer { motion.end() }
     extract(tab, pane)
     tabs.insert(.pane(pane), at: index)
     zoomed = nil

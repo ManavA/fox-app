@@ -94,6 +94,7 @@ extension Workspace {
     navigationPopover?.close()
     let controller = NSViewController()
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.contentViewController = controller
     popover.appearance = appearance
     popover.behavior = .transient
