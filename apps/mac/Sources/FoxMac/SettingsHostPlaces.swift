@@ -235,7 +235,7 @@ extension Settings {
     for link in snapshot?["pairingLinks"]?.elements ?? [] {
       let name = link["label"]?.string ?? "Pairing link"
       rows.item(name, settingsDate(link["expiresAt"]?.string).map {
-        "Expires " + $0.formatted(date: .omitted, time: .shortened)
+        NativeStrings.format("Expires %@", settingsMoment($0, day: .omitted))
       } ?? "Not used yet")
     }
     let name = host.config["environment"]?["label"]?.string ?? host.target?.label ?? "This computer"
@@ -470,12 +470,12 @@ extension Settings {
     let rows = host.rows, scope = host.scope
     rows.section("Agent access")
     scope.toggle("enableAgentBrowserAccess", "Agent browser access",
-      "Allow agents to use the shared browser. Projects can override it.", default: true)
+      "The browser in Fox. A project can have its own choice.", default: true)
     #if !FOX_STORE
       rows.section("Browsing")
       let engines = BrowserSearchEngine.allCases
       let engine = workspace.p.browserSearchEngine ?? .duckduckgo
-      rows.item("Search engine", "What the address bar searches when you type something that isn't a URL.", controls: [
+      rows.item("Search engine", "For words you type in the address bar.", controls: [
         host.choice("Search engine", engines.map { ($0.title, $0.rawValue) }, selected: engine.rawValue) { [weak self] value in
           self?.change { $0.browserSearchEngine = BrowserSearchEngine(rawValue: value) }
         },
@@ -492,13 +492,13 @@ extension Settings {
       }
       host.fold("Advanced", targets: ["Default browser zoom", "Default browser appearance"]) {
         let zooms: [Double] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5]
-        rows.item("Default browser zoom", "Zoom for newly opened browser tabs.", controls: [
+        rows.item("Default browser zoom", "For new browser tabs.", controls: [
           host.choice("Default browser zoom", zooms.map { ("\(Int(($0 * 100).rounded()))%", String($0)) },
             selected: String(workspace.p.browserDefaultZoomFactor ?? 1), width: 112) { [weak self] value in
             self?.change { $0.browserDefaultZoomFactor = Double(value) }
           },
         ])
-        rows.item("Default browser appearance", "Appearance for newly opened browser tabs.", controls: [
+        rows.item("Default browser appearance", "For new browser tabs.", controls: [
           host.choice("Default browser appearance", [("System", "system"), ("Light", "light"), ("Dark", "dark")],
             selected: workspace.p.browserDefaultAppearance ?? "system", width: 112) { [weak self] value in
             self?.change { $0.browserDefaultAppearance = value }
@@ -507,8 +507,8 @@ extension Settings {
       }
     #endif
     rows.section("Devices")
-    scope.toggle("enableDeviceSupport", "Use devices", "Open simulators and emulators from this computer.")
-    scope.toggle("enableAgentDeviceAccess", "Agents can use devices", "New agent sessions can open and drive these devices.")
+    scope.toggle("enableDeviceSupport", "Use devices", "Simulators and emulators of this computer.")
+    scope.toggle("enableAgentDeviceAccess", "Agents can use devices", "New chats can open and operate them.")
   }
 
   // MARK: Scheduled tasks
@@ -532,7 +532,7 @@ extension Settings {
       let on = task["enabled"]?.bool == true
       let last = settingsRelativeDate(task["lastRunAt"]?.string)
       let state = ["running": "Running", "succeeded": "Succeeded", "failed": "Failed"][task["lastRunStatus"]?.string ?? ""]
-      let next = settingsDate(task["nextRunAt"]?.string)?.formatted(date: .abbreviated, time: .shortened)
+      let next = settingsDate(task["nextRunAt"]?.string).map { settingsMoment($0) }
       let webhook = task["schedule"]?["type"]?.string == "webhook"
       let project = projects.first { $0.id == task["projectId"]?.string }?.name
       var controls: [NSView] = [
@@ -551,9 +551,9 @@ extension Settings {
       controls.append(SettingsSwitch("Enable \(title)", on: on, enabled: editable) {
         host.call("scheduledTasks.setEnabled", ["id": id, "enabled": .bool($0)])
       })
-      rows.item(title, [ScheduleText.timing(task["schedule"] ?? .null), project].compactMap { $0 }.joined(separator: " · "),
-        details: [!on ? "Paused" : webhook ? "Listening" : next.map { "Next run " + $0 } ?? "Not scheduled",
-          state.map { $0 + (last.map { " " + $0 } ?? "") } ?? "Never run",
+      rows.item(title, [NativeStrings.text(ScheduleText.timing(task["schedule"] ?? .null)), project].compactMap { $0 }.joined(separator: " · "),
+        details: [!on ? "Paused" : webhook ? "Listening" : next.map { NativeStrings.format("Next run %@", $0) } ?? "Not scheduled",
+          state.map { last == nil ? $0 : NativeStrings.format($0 + " %@", last!) } ?? "Never run",
           task["blockedByPolicy"]?.string ?? task["lastRunError"]?.string].compactMap { $0 },
         controls: controls)
     }
@@ -658,10 +658,10 @@ extension Settings {
     rows.section("Creation")
     if everywhere {
       host.text(setting: "worktreesDirectory", "Folder copy location",
-        "Folder where new folder copies are created. Existing folder copies stay where they are.", placeholder: "Default")
+        "For new folder copies. The others stay where they are.", placeholder: "Default")
     }
     scope.toggle("newWorktreesStartFromOrigin", "Start from remote",
-      "Uses the latest commit of the base branch’s tracked remote branch, or your local branch if that is missing.", default: true)
+      "With the newest commit on the server, or your local branch if there is none.", default: true)
     host.fold("Advanced", id: "Submodules", targets: ["Submodules"]) {
       scope.choice("worktreeSubmodules", "Submodules", "What a new folder copy loads of the Git submodules.",
         choices: [("As the project sets it", .null), ("All, also nested", .string("recursive")),
@@ -670,12 +670,12 @@ extension Settings {
     rows.section("Branches")
     let mode = scope.values("branchNamingMode", default: .string("static"))
     scope.choice("branchNamingMode", "Branch names",
-      "Choose how new folder copy branches are named from your first message.",
+      "How Fox names the branch of a new folder copy.",
       choices: [("Static prefix", .string("static")), ("Semantic", .string("semantic")), ("Custom", .string("custom"))],
       default: .string("static"))
     if mode.contains(.string("static")) {
       host.text(setting: "branchNamePrefix", "Branch prefix",
-        "For example, t3 or t3/ produces t3/add-search. Leave empty for no prefix.", placeholder: "No prefix", default: "t3")
+        "For example, t3 makes t3/add-search. Empty means no prefix.", placeholder: "No prefix", default: "t3")
     }
     if mode.contains(.string("custom")) {
       sourceInstructions(scope, key: "branchNameInstructions", title: "Branch naming instructions",
@@ -699,21 +699,21 @@ extension Settings {
       guard current == "custom", !mixed else { return }
     }
     cleanup.toggle("worktreeOnDelete", "Delete folder copies with deleted chats",
-      "Remove unused folder copies when active or archived chats are deleted. Folder copies with local changes are kept.")
+      "Copies with local changes stay.")
     cleanup.toggle("worktreeOnMerge", "Delete merged folder copies",
-      "Remove folder copies whose pull request is merged and whose commits are included in the default branch.")
+      "When the pull request is merged and all commits are in the main branch.")
     cleanup.days("worktreeAfterDays", "Delete inactive folder copies",
-      "Remove folder copies after their chats have been inactive for this many days. Branches and chat history are kept.")
+      "After this many days without activity. Branch and chat stay.")
     host.fold("Advanced", targets: ["Delete folder copies of done chats", "Delete unchanged folder copies", "Keep folder copies with local changes"]) {
       cleanup.days("worktreeSettledAfterDays", "Delete folder copies of done chats",
-        "Remove folder copies this many days after their chat is done. Set 0 days to remove them at the next cleanup.", minimum: 0)
+        "This many days after the chat is done. 0 means at the next cleanup.", minimum: 0)
       cleanup.toggle("worktreeUnchanged", "Delete unchanged folder copies",
-        "Remove folder copies with no commits beyond the default branch.")
+        "When they have no commits of their own.")
       let keep = cleanup.value("worktreeKeepWhen")?.string ?? "uncommitted-changes"
       rows.item("Keep folder copies with local changes",
         keep == "any-local-files" ? "Includes ignored files, except node_modules. Kept folder copies lose only node_modules."
           : keep == "tracked-changes" ? "Deletes untracked and ignored files, including .env."
-          : "Keeps edits and untracked files. Deletes ignored files, including .env.",
+          : "Keeps edits and new files. Deletes files Git ignores, such as .env.",
         controls: [host.choice("Keep folder copies with local changes",
           [("Any local files", "any-local-files"), ("Uncommitted changes", "uncommitted-changes"),
             ("Edited tracked files", "tracked-changes")], selected: cleanup.mixed("worktreeKeepWhen") ? nil : keep,
@@ -776,19 +776,19 @@ extension Settings {
     rows.section("Updates")
     if everywhere {
       scope.toggle("enableProviderUpdateChecks", "Look for agent updates",
-        "Check installed provider CLIs for newer versions and fetch model catalog updates.", default: true)
+        "Looks for new versions and new models.", default: true)
     }
     scope.toggle("continueThreadsAfterServerUpdate", "Continue chats after restarts",
-      "Automatically resume interrupted chats after an update, crash, or computer restart.", default: true)
+      "After an update, a crash or a restart of the computer.", default: true)
     guard everywhere else { return }
     scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
-      "Normal shells go on through an update or a crash of Fox. Affects only terminals you open afterwards.")
+      "For terminals you open from now on.")
     rows.section("Background activity")
     let profiles = scope.values("backgroundActivity", field: "profile", default: .string("balanced"))
     let mixed = profiles.contains { $0 != profiles.first }
     let current = profiles.first?.string
     let reason = scope.reason("backgroundActivity")
-    rows.item("Background activity", "Pauses probes for idle clients, locked hosts, or low power mode.", controls: [
+    rows.item("Background activity", "How much Fox checks while nobody uses it.", controls: [
       host.choice("Background activity", [("Balanced", "balanced"), ("Performance", "performance"), ("Battery saver", "battery-saver")]
         + (current == "custom" ? [("Advanced", "custom")] : []), selected: mixed ? nil : current, enabled: reason == nil) {
         guard $0 != "custom" else { return }
@@ -798,16 +798,16 @@ extension Settings {
     scope.toggle("keepAwakeWhileAgentsWork", "Keep awake while agents work",
       "Closing a laptop lid still puts the computer to sleep.", default: true)
     idleWorkRows(host)
-    rows.section("Artifacts and logs")
+    rows.section("Pictures and logs")
     let cleanup = CleanupRules(host)
     cleanup.days("browserArtifactsAfterDays", "Delete old browser pictures",
-      "Delete saved browser captures after this many days. Older capture links will no longer open.")
+      "After this many days. Links to them stop working.")
     cleanup.days("logsAfterDays", "Delete old logs",
-      "Delete inactive rotated log files after this many days. Current logs are kept.")
+      "After this many days. The current ones stay.")
     rows.section("Cleanup")
     let rules = host.settings["storageCleanup"]?.fields ?? [:]
     let active = rules.contains { $0.value == .bool(true) || $0.value.number != nil }
-    rows.item("Delete now", active ? "Apply the cleanup rules on \(host.target?.label ?? "this environment") now."
+    rows.item("Delete now", active ? NativeStrings.format("Apply the cleanup rules on %@ now.", host.target?.label ?? "")
       : "Turn on a cleanup rule to use this.", controls: [
       host.button("Delete now", for: "old files", enabled: active && host.can(), destructive: true) {
         host.confirm("Delete old files now?", "Fox applies the cleanup rules of this computer, including folder copies.", "Delete now") {
@@ -820,14 +820,15 @@ extension Settings {
     func count(_ key: String) -> Int { Int(counts?[key]?.number ?? 0) }
     let failed = count("failed")
     rows.item("Last run", counts == nil ? (host.waiting ? "" : "Cleanup hasn't run yet.")
-      : "\(count("removed")) removed, \(count("kept")) kept" + (failed > 0 ? ", \(failed) failed" : ""),
+      : NativeStrings.format(failed > 0 ? "%1$@ removed, %2$@ kept, %3$@ failed" : "%1$@ removed, %2$@ kept",
+        String(count("removed")), String(count("kept")), String(failed)),
       details: [settingsRelativeDate(report?["finishedAt"]?.string)].compactMap { $0 })
     rows.section("Diagnostics")
     scope.choice("agentFeedback", "Agent feedback",
-      "You review reports you ask for before saving them. Reports are saved on the host.",
+      "Reports about problems. You read them before they are saved on this computer.",
       choices: [("Off", .string("off")), ("When I ask", .string("on-request")), ("Automatic", .string("auto"))],
       field: "mode", default: .string("on-request"))
-    rows.item("Diagnostics", "Inspect processes, resource use, and logs on this computer.", controls: [
+    rows.item("Diagnostics", "What runs on this computer and what it uses.", controls: [
       host.button("View diagnostics", for: "this computer") { [weak self] in self?.select(.diagnostics) },
     ])
   }
@@ -847,12 +848,13 @@ extension Settings {
     func memory(_ bytes: Double) -> String { ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory) }
     func percent(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(1))) + "%" }
     rows.item("Current use", processes.isEmpty ? "No samples yet. Processes appear once the server collects resource data."
-      : "\(percent(processes.reduce(0) { $0 + ($1["avgCpuPercent"]?.number ?? 0) })) CPU, \(memory(processes.reduce(0) { $0 + ($1["currentRssBytes"]?.number ?? 0) })) memory",
-      details: ["\(Int(answer?["retainedSampleCount"]?.number ?? 0)) samples in the last 5 minutes"])
+      : NativeStrings.format("%1$@ CPU, %2$@ memory", percent(processes.reduce(0) { $0 + ($1["avgCpuPercent"]?.number ?? 0) }),
+        memory(processes.reduce(0) { $0 + ($1["currentRssBytes"]?.number ?? 0) })),
+      details: [NativeStrings.format("%@ readings in the last 5 minutes", String(Int(answer?["retainedSampleCount"]?.number ?? 0)))])
     if !processes.isEmpty { rows.section("Processes") }
     for process in processes.prefix(12) {
       rows.item(process["name"]?.string ?? "Process",
-        "\(percent(process["avgCpuPercent"]?.number ?? 0)) CPU on average, \(memory(process["currentRssBytes"]?.number ?? 0)) memory")
+        NativeStrings.format("%1$@ CPU on average, %2$@ memory", percent(process["avgCpuPercent"]?.number ?? 0), memory(process["currentRssBytes"]?.number ?? 0)))
     }
     measurementRows(host)
   }
@@ -862,31 +864,31 @@ extension Settings {
   func labsPage(_ host: HostPage) {
     let rows = host.rows, scope = host.scope
     rows.section("", gapAfter: 24)
-    rows.item("These are experimental features.", "Things here can break, change and disappear at any point.")
+    rows.item("These are experimental features.", "They can change or go away at any time.")
     rows.section("Beta")
     if scope.group == nil {
-      host.toggle("Agents by state", "List chats by what their agent is doing: Needs you, Done, Working, then Idle.",
+      host.toggle("Agents by state", "Order: Needs you, Done, Working, Idle.",
         on: workspace.p.sidebarAgentsByState == true) { [weak self] on in self?.change { $0.sidebarAgentsByState = on } }
-      host.toggle("Group chats by project", "Group sidebar chats into project folders. Pinned chats stay on top.",
+      host.toggle("Group chats by project", "In the side list. Pinned chats stay on top.",
         on: workspace.p.boringSidebarEnabled == true) { [weak self] on in self?.change { $0.boringSidebarEnabled = on } }
       scope.toggle("threadGroupsEnabled", "Chat groups",
-        "In the sidebar, choose Add to group… or Move to group… Forks and agent-started chats join automatically.")
+        "In the menu of a chat in the side list. Chats started by an agent join by themselves.")
       scope.toggle("guestSharingEnabled", "Guest links",
-        "Share a chat with a guest who watches it live and sends messages you approve. Needs Fox Connect.")
+        "A guest watches a chat live. You approve each message. Needs Fox Connect.")
       scope.toggle("workflowsEnabled", "Workflows",
-        "Run multi-step workflows from files in the workflows folder. While off, nothing in that folder runs.")
+        "Runs the steps in the files of the workflows folder. Off means none of them runs.")
       if scope.values("workflowsEnabled", default: .bool(false)).contains(.bool(true)) {
         host.number(setting: "workflowSkippedRunsKept", "Skipped runs kept",
-          "How many skipped workflow runs stay in the history.", range: 0...10_000, default: 500)
+          "In the history.", range: 0...10_000, default: 500)
       }
     }
     scope.toggle("backgroundCompactionEnabled", "Shorten chats in the background",
-      "Prepare context while the agent works with Codex, Claude, Pi, OpenCode 1.x.")
+      "While the agent works. For Codex, Claude, Pi and OpenCode 1.x.")
     if scope.group == nil {
       scope.toggle("fastWorktreeCheckout", "Fast folder copies",
-        "On a Mac, clones new folder copies from a cached folder, which is deleted when you turn this off.")
+        "On a Mac. Keeps one folder ready to copy from. Turning this off deletes it.")
       scope.toggle("deleteOldToolCalls", "Delete old tool calls",
-        "Permanently delete old tool calls and reasoning. Messages and answers stay.")
+        "With the thinking, for good. Messages and answers stay.")
     }
   }
 
@@ -897,7 +899,7 @@ extension Settings {
     let answer = host.answer("voice.models")
     let models = answer?["models"]?.elements ?? []
     rows.section("Transcription")
-    rows.item("Dictation in this app", "Apple Speech on this Mac turns your voice into text.")
+    rows.item("Dictation in this app", "This Mac turns your voice into text.")
     if answer == nil {
       if host.failure("voice.models") != nil { host.unavailable("Could not load transcription models") }
       else { rows.item("Reading transcription models…") }
@@ -920,7 +922,7 @@ extension Settings {
       let label = switch state {
       case "installed": "Ready"
       case "verifying": "Verifying download…"
-      case "downloading": "\(size > 0 ? min(100, Int(done / size * 100)) : 0)% downloaded"
+      case "downloading": NativeStrings.format("%@ percent downloaded", String(size > 0 ? min(100, Int(done / size * 100)) : 0))
       default: "Not downloaded"
       }
       let bytes = ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
@@ -937,7 +939,7 @@ extension Settings {
       }])
     host.fold("Advanced", targets: ["Model that tidies dictated text", "Shared dictionary", "Free the memory", "Run speech on"]) {
       sourceModel(scope, key: "speechPostProcessingModelSelection", title: "Model that tidies dictated text",
-        description: "Model for transcript cleanup, such as a cheaper or faster one.", agentsOnly: false)
+        description: "A small, fast model is enough.", agentsOnly: false)
       let words = host.settings["speechProjectCustomWords"]?.elements ?? []
       let field = host.field("Add words to the shared dictionary", value: "", placeholder: "Add words",
         width: 240, enabled: editable) { text in
@@ -947,23 +949,23 @@ extension Settings {
           .map { JSONValue.object(["term": .string($0), "aliases": .array([])]) }
         host.patch(["speechProjectCustomWords": .array(Array((words + added).prefix(100)))])
       }
-      rows.item("Shared dictionary", "Names and terms for everyone who dictates here. Separate them with commas.", controls: [field])
+      rows.item("Shared dictionary", "Names and terms for everyone who dictates here, with commas between them.", controls: [field])
       for word in words {
         let term = word["term"]?.string ?? ""
         let aliases = word["aliases"]?.elements.compactMap(\.string) ?? []
-        rows.item(term, aliases.isEmpty ? "" : "Also heard as " + aliases.joined(separator: ", "), controls: [
+        rows.item(term, aliases.isEmpty ? "" : NativeStrings.format("Also heard as %@", aliases.joined(separator: ", ")), controls: [
           host.button("Remove", for: term, enabled: editable) {
             host.patch(["speechProjectCustomWords": .array(words.filter { $0["term"]?.string != term })])
           },
         ])
       }
       scope.choice("speechModelUnloadTimeout", "Free the memory",
-        "Release the model’s memory on the computer after it sits idle.",
+        "When the model is not used.",
         choices: [("Never", .string("never")), ("Immediately", .string("immediately")), ("After 2 minutes", .string("min_2")),
           ("After 5 minutes", .string("min_5")), ("After 10 minutes", .string("min_10")), ("After 15 minutes", .string("min_15")),
           ("After 1 hour", .string("hour_1"))], default: .string("min_15"))
       let hardware = scope.values("speechAcceleration", default: .string("auto")).first?.string
-      scope.choice("speechAcceleration", "Run speech on", "Auto uses the computer’s GPU when it has one.",
+      scope.choice("speechAcceleration", "Run speech on", "Auto takes the graphics chip if there is one.",
         choices: [("Auto", .string("auto")), ("CPU", .string("cpu"))]
           + (hardware?.hasPrefix("gpu:") == true ? [("Selected GPU", .string(hardware ?? ""))] : []), default: .string("auto"))
       for model in models where model["active"]?.bool != true { show(model) }
@@ -981,7 +983,7 @@ extension Settings {
     func turnOn() { host.call("computerControl.turnOn") }
     rows.section("")
     host.toggle("Computer control",
-      "Agents with Full access can use the screen and apps. Use Stop on that computer to end access.",
+      "Agents with Full access can use the screen and apps. Stop on that computer ends it.",
       on: on, enabled: editable && !host.settings.isEmpty,
       status: on && status?["availability"]?.string == "no-desktop-app"
         ? "Computer control needs the desktop app running on the computer that agents control." : nil) {
@@ -997,7 +999,7 @@ extension Settings {
       }
       if let controller = status?["controller"], controller != .null {
         rows.section("Now")
-        rows.item(controller["app"]?.string.map { "Fox is controlling " + $0 } ?? "Fox is controlling this computer",
+        rows.item(controller["app"]?.string.map { NativeStrings.format("Fox is controlling %@", $0) } ?? "Fox is controlling this computer",
           controller["title"]?.string ?? "", controls: [
             host.button("Stop", for: "computer control", enabled: host.can("orchestration:operate"), destructive: true) {
               host.call("computerControl.stop")
@@ -1009,7 +1011,7 @@ extension Settings {
         let own = drivers.contains(.string("codex"))
         rows.section("Agents with their own computer use")
         rows.item("Codex", own ? "Codex uses its own computer control. Press Stop in the chat to stop it."
-          : "Codex uses Fox's computer control in chats with Full access.", controls: [
+          : "In chats with Full access, Codex uses the control of Fox.", controls: [
             host.choice("Computer control for Codex", [("Fox", "fox"), ("Codex's own", "own")], selected: own ? "own" : "fox",
               width: 144, enabled: editable) {
               host.patch(["ownComputerControl": .array(drivers.filter { $0 != .string("codex") }
@@ -1060,7 +1062,7 @@ extension Settings {
         }
       }
       rows.section("Snapshots")
-      toggle("Snapshots", "Capture a window and attach it to your current draft.", \.snapShotEnabled, false, true)
+      toggle("Snapshots", "Puts a picture of a window into your message.", \.snapShotEnabled, false, true)
       let allowed = workspace.live && CGPreflightScreenCaptureAccess()
       rows.item("Screen Recording", allowed ? "Allowed" : "Allow Fox to capture windows in System Settings.", controls: allowed ? [] : [
         host.button("Open System Settings", for: "Screen Recording") {
@@ -1070,7 +1072,7 @@ extension Settings {
         },
       ])
       rows.item("Shortcut", "Press both Shift keys together.")
-      toggle("Include app text in snapshots", "Include text and controls when the app makes them available.",
+      toggle("Include app text in snapshots", "When the app allows it.",
         \.snapShotIncludeAccessibility, false, enabled)
       rows.item("Capture sound", controls: [
         host.choice("Capture sound", [("Off", "off"), ("Whoosh", "soft-pop"), ("Click", "click")],
@@ -1082,8 +1084,8 @@ extension Settings {
           }
         },
       ])
-      toggle("Flash captured window", "Show a gentle cue on the captured window.", \.snapShotFlash, true, enabled)
-      toggle("Animate snapshots", "Fade the cue instead of cutting it.", \.snapShotAnimations, true, enabled)
+      toggle("Flash captured window", "A short light on the window.", \.snapShotFlash, true, enabled)
+      toggle("Animate snapshots", "The flash fades out.", \.snapShotAnimations, true, enabled)
     }
   #endif
 }
@@ -1146,7 +1148,7 @@ struct SettingsClientRow {
       let used = session["connected"]?.bool == true ? NativeStrings.text("Now")
         : settingsRelativeDate(session["lastConnectedAt"]?.string, now: now).map { NativeStrings.format("Last used %@", $0) } ?? NativeStrings.text("Never used")
       let signed = settingsDate(session["issuedAt"]?.string).map {
-        NativeStrings.format("Added %@", $0.formatted(date: .abbreviated, time: .shortened))
+        NativeStrings.format("Added %@", settingsMoment($0))
       }
       let address = client?["ipAddress"]?.string
       let label = client?["label"]?.string ?? (os.map { $0 + (kind == "mobile" ? " phone" : "") } ?? "Client")
@@ -1183,16 +1185,16 @@ enum ScheduleText {
     Array(Set((schedule["weekdays"]?.elements ?? []).compactMap(\.number).map { Int($0) })).filter { (0...6).contains($0) }.sorted()
   }
 
-  static func timing(_ schedule: JSONValue) -> String {
+  @MainActor static func timing(_ schedule: JSONValue) -> String {
     switch schedule["type"]?.string {
-    case "interval": return "Every " + Settings.duration(max(1, Int((schedule["everyMs"]?.number ?? 60_000) / 60_000)))
-    case "once": return settingsDate(schedule["runAt"]?.string).map { "Once, " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "Once"
+    case "interval": return NativeStrings.format("Every %@", Settings.duration(max(1, Int((schedule["everyMs"]?.number ?? 60_000) / 60_000))))
+    case "once": return settingsDate(schedule["runAt"]?.string).map { NativeStrings.format("Once, %@", settingsMoment($0)) } ?? "Once"
     case "webhook": return "On webhook"
     default:
       let time = schedule["timeOfDay"]?.string ?? "", chosen = weekdays(schedule)
       let when = chosen.isEmpty || chosen.count == 7 ? "Daily" : chosen == [1, 2, 3, 4, 5] ? "Weekdays"
-        : chosen == [0, 6] ? "Weekends" : chosen.map { String(days[$0].prefix(3)) }.joined(separator: ", ")
-      return when + " at " + time
+        : chosen == [0, 6] ? "Weekends" : chosen.map { String(NativeStrings.text(days[$0]).prefix(3)) }.joined(separator: ", ")
+      return NativeStrings.format("%1$@ at %2$@", NativeStrings.text(when), time)
     }
   }
 

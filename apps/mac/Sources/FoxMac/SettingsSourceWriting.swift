@@ -44,7 +44,7 @@ extension Settings {
     case "custom":
       detail = "Your instructions shape commit messages and pull request titles and descriptions."
     default:
-      detail = "Commit messages and pull request titles and descriptions match each project's history."
+      detail = "Written like the earlier ones in each project."
     }
     scope.choice(key, "Commit and pull request writing", detail,
       choices: [("Repository conventions", .string("repo_conventions")),
@@ -56,7 +56,7 @@ extension Settings {
         applyCustomToAll: writingMixed)
     }
     scope.toggle("reviewGuidesEnabled", "Review guides (beta)",
-      "Add a Guide tab to pull requests. An agent explains the changes and points out decisions that need review.")
+      "A Guide tab in pull requests. An agent explains the changes and what to look at.")
     if scope.values("reviewGuidesEnabled", default: .bool(false)).contains(.bool(true)) {
       sourceModel(scope, key: "reviewGuideModelSelection", title: "Review guide model",
         description: "Must be a coding agent: it reads the pull request over many steps. Off uses the writer model, or Codex or Claude if that model is a text generator.",
@@ -292,6 +292,7 @@ private final class SourceInstructionEditor: Surface, NSTextViewDelegate {
     save: @escaping (String) -> Void
   ) {
     input = scroll.documentView as! NSTextView
+    let placeholder = NativeStrings.text(placeholder)
     hint = SourceInstructionHint(wrappingLabelWithString: placeholder)
     apply = applyToAll ? style.button("Apply instructions to all") {} : nil
     self.save = save

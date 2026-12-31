@@ -1,5 +1,6 @@
 import FoxKit
 
+@MainActor
 struct LearningPage {
   struct Act {
     let action, label: String
@@ -31,7 +32,7 @@ struct LearningPage {
     func tested(_ rule: JSONValue) -> String { rule["tested"]?.bool == true ? "Tested" : "Not tested" }
     func rule(_ rule: JSONValue, _ lines: [String], _ acts: [Act]) -> Row {
       Row(id: rule["id"]?.string ?? "", text: rule["text"]?.string ?? "",
-        lines: ["From a failed check in " + (rule["project"]?.string ?? "")]
+        lines: [NativeStrings.format("From a failed check in %@", rule["project"]?.string ?? "")]
           + (rule["source"]?.string == "repository" ? ["Contains a file name from the project"] : []) + lines,
         acts: acts, thread: rule["threadId"]?.string)
     }
@@ -94,7 +95,7 @@ struct LearningPage {
       }),
     ].filter { !$0.rows.isEmpty }
     pastTasks = tests?["pastTasks"]?.number.map {
-      "Tasks to test with: \(Int($0)) from past work, \(Int(tests?["madeUpTasks"]?.number ?? 0)) with made-up faults."
+      NativeStrings.format("Tasks to test with: %1$@ from past work, %2$@ with made-up faults.", String(Int($0)), String(Int(tests?["madeUpTasks"]?.number ?? 0)))
     } ?? "Fox has not counted tasks to test with yet."
   }
 
@@ -109,9 +110,9 @@ struct LearningPage {
   private static func uses(_ rule: JSONValue) -> [String] {
     guard let uses = rule["uses"], uses != .null else { return [] }
     func number(_ key: String) -> Int { Int(uses[key]?.number ?? 0) }
-    return ["Chats that used it and ran the check: \(number("given"))",
+    return [NativeStrings.format("Chats that used it and ran the check: %@", String(number("given"))),
       rule["effect"]?.string == "insufficient" ? "Too early to tell"
-        : "The check failed in \(number("givenFailures")) of \(number("given")) chats with it, and in \(number("heldOutFailures")) of \(number("heldOut")) without it."]
+        : NativeStrings.format("The check failed in %1$@ of %2$@ chats with it, and in %3$@ of %4$@ without it.", String(number("givenFailures")), String(number("given")), String(number("heldOutFailures")), String(number("heldOut")))]
   }
 
   private static func proof(_ entry: JSONValue) -> [String] {

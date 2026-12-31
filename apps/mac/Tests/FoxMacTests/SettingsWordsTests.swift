@@ -23,14 +23,17 @@ struct SettingsWordsTests {
     "Compare tile servers", "Sort notes by region", "Build server", "Field laptop", "Linux", "macOS", "FN", "TM", "Chrome", "Electron",
     "CLIProxyAPI hub", "ChatGPT Pro", "Claude", "Codex", "Cursor", "Ollama", "OpenCode", "GPT-5.4", "GPT-5.4 mini", "gpt-5.4",
     "gpt-5.4-mini", "HTTPS_PROXY", "Team hub", "check-map-tiles", "Check the map tiles before a release.", "codex", "sam@example.com",
-    "Fix the distance function", "Robin",
-  ]).union(NativeStrings.languageNames.values)
+    "Fix the distance function", "Robin", "documentation", "work-tracker", "t3", "DuckDuckGo", "1Password", "Trail team", "Bing", "Brave Search", "Ecosia", "Google", "Kagi", "Pierre", "CPU", "Conventional Commits", "Whoosh", "Whoosh?", "Fox server", "The project checkout is missing.", "Apple M4 Max", "Apache 2.0",
+    "Whisper Large v3 Turbo", "Parakeet Unified English 0.6B", "Qwen3.5 0.8B", "Qwen3.5 4B", "Nightly dependency check", "Watch flaky tests",
+    "Check the trail map", "Format field notes with two spaces.", "Run the distance tests after a change to the route parser.",
+  ]).union(NativeStrings.languageNames.values).union(NSFontManager.shared.availableFontFamilies)
 
   /// A catalog text with a name, number or date in the place of its mark.
   private static func isFilled(_ text: String, _ known: Set<String>) -> Bool {
     known.contains { entry in
       let parts = entry.replacing(/%(\d\$)?[@d]/, with: "\u{0}").components(separatedBy: "\u{0}")
-      guard parts.count > 1, text.hasPrefix(parts[0]), text.hasSuffix(parts[parts.count - 1]) else { return false }
+      let short = parts.joined().filter(\.isLetter).count < 6
+      guard parts.count > 1, !short || ((text.contains(where: \.isNumber) || names.contains(where: text.contains)) && text.split(separator: " ").count < 10), text.hasPrefix(parts[0]), text.hasSuffix(parts[parts.count - 1]) else { return false }
       return parts.allSatisfy { text.contains($0) || $0.isEmpty }
     }
   }
@@ -38,17 +41,17 @@ struct SettingsWordsTests {
   private func shown(in view: NSView) -> [String] {
     if view.isHidden || view is AppearanceSample || view is KeyboardKeyMarks { return [] }
     var texts = view.subviews.flatMap(shown(in:))
-    if let choice = view as? Choice { texts.append(choice.shownTitle ?? choice.selectedItem?.attributedTitle?.string ?? choice.title) }
+    if let choice = view as? Choice { texts += [choice.shownTitle ?? choice.title] + choice.itemArray.filter { !$0.isSeparatorItem }.map { $0.attributedTitle?.string ?? $0.title } }
     else if let button = view as? NSButton, button.imagePosition != .imageOnly, button.title != "Button" { texts.append(button.attributedTitle.string.isEmpty ? button.title : button.attributedTitle.string) }
-    else if let field = view as? NSTextField { texts.append(field.stringValue.isEmpty ? field.placeholderString ?? "" : field.stringValue) }
+    else if let field = view as? NSTextField { texts.append(field.stringValue.isEmpty ? field.placeholderAttributedString?.string ?? field.placeholderString ?? "" : field.stringValue) }
     return texts
   }
 
   @Test(arguments: ["de", "es", "fr", "ja", "ko", "pl", "pt-BR", "ru", "sv", "zh"])
-  func everyTextOnTheFinishedPagesIsTranslated(_ language: String) async throws {
+  func everyTextOnThePagesIsTranslated(_ language: String) async throws {
     let url = try #require(AppResources.url("Localizable", "xcstrings"))
     let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: url))
-    let known = Set(catalog.strings.values.compactMap { $0.localizations?[language]?.stringUnit.value })
+    let known = Set(catalog.strings.values.compactMap { $0.localizations?[language]?.stringUnit.value.replacing("%%", with: "%") })
     var preferences = Preferences()
     preferences.language = language
     NativeStrings.choice = language
@@ -65,13 +68,14 @@ struct SettingsWordsTests {
     settings.composerAdvancedExpanded = true
     settings.advancedExpanded = true
     var missing = Set<String>()
-    for page in [Settings.Page.general, .appearance, .keyboard, .chat, .agents, .projects, .computers, .access, .archived, .about] {
+    for page in Settings.pages where page != .licenses {
+      for fold in ["Advanced", "larger", "Recent decisions", "Submodules"] { settings.hostState.open.insert(page.rawValue + "|" + fold) }
       await fixture.open(page)
       settings.layoutSubtreeIfNeeded()
       for text in shown(in: settings).flatMap({ $0.components(separatedBy: " · ") }) {
         let text = text.replacing(" (CODEX_HOME)", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.contains(where: \.isLetter), text != links, !known.contains(text), !Self.names.contains(text), !Self.isFilled(text, known),
-          text.wholeMatch(of: /\d+ px|[A-Z]|v?\d+\.\d+\.\d+.*|Fox \d.*|https?:\/\/.*|\/sample\/.*/) == nil else { continue }
+          text.wholeMatch(of: /\d+ px|[\d.,]+ [GM]B|[A-Z]|v?\d+\.\d+\.\d+.*|Fox \d.*|https?:\/\/.*|\/sample\/.*/) == nil else { continue }
         missing.insert(page.rawValue + ": " + text)
       }
     }

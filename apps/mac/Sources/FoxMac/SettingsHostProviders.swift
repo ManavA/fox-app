@@ -125,17 +125,17 @@ extension Settings {
     host.fold("Advanced", targets: ["Update agent programs by themselves", "Shorten long idle chats", "Check agents every"]) {
       let updates = host.settings["autoUpdateProviders"]?.bool == true
       host.toggle("Update agent programs by themselves",
-        "Install newer provider CLIs when no agent is working. Pinned or manually installed CLIs are left alone.",
+        "While no agent works. Not for programs you installed yourself.",
         on: updates, enabled: editable) { host.patch(["autoUpdateProviders": .bool($0)]) }
       let work = IdleWork(host.settings["backgroundActivity"])
       rows.item("Check agents every",
-        "Refresh provider status, versions, and models in the background, in seconds. Set to 0 to disable.",
+        "In seconds. 0 turns it off.",
         controls: [host.number("Health check interval in seconds", value: work["providerHealthRefreshInterval"].number.map { Int($0 / 1000) }, range: 0...86_400,
           enabled: scope.reason("backgroundActivity") == nil) { seconds in
           host.patch(["backgroundActivity": work.setting("providerHealthRefreshInterval", .number(Double(seconds) * 1000))])
         }])
       scope.choice("idleCompaction", "Shorten long idle chats",
-        "When to compact an idle Claude chat over 200,000 tokens.",
+        "For Claude chats over 200,000 tokens.",
         choices: [("When you return", .string("onReturn")),
           ("Before the cache expires (beta)", .string("beforeCacheExpires")), ("Never", .string("off"))],
         default: .string("onReturn"), width: 240)

@@ -61,7 +61,7 @@ extension Settings {
       rows.section("Server")
       rows.item(data == nil ? "Could not scan the server" : "Nothing detected yet",
         data == nil ? "Check the connection and your access."
-          : "Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan.",
+          : "Install Git on this computer, then scan again.",
         icon: "", controls: [sourceRefresh(rows, label: "Scan")])
       return
     }

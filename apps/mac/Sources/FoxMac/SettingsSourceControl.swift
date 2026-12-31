@@ -267,12 +267,12 @@ extension Settings {
       }
     }
     context.toggle("defaultAutoPull", "Keep projects up to date", project == nil
-      ? "Keeps the default branch current when the folder has no local changes or commits. Projects can override it."
+      ? "Updates the main branch when the folder has no changes of yours. A project can have its own choice."
       : "Keeps this project's default branch current when the folder has no local changes or commits.")
     context.toggle("removeAgentCreditsOnMerge", "Remove agent credits when merging",
-      "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.")
+      "From merge and squash messages. People stay. Not in merge queues, and not in commits that exist.")
     context.choice("pullRequestMergeMethod", "Default merge method", project == nil
-      ? "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device."
+      ? "Pull requests start with it. Last selected takes your latest choice."
       : "Pull requests in this project start with this method.",
       choices: [("Last selected", .null), ("Merge", .string("merge")),
         ("Squash and merge", .string("squash")), ("Rebase and merge", .string("rebase"))], default: .null)

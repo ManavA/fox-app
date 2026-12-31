@@ -70,7 +70,7 @@ extension Settings {
         }
         prompt = decoded
         let expires = Date(timeIntervalSince1970: decoded.expiresAt / 1_000)
-        let expiry = expires.formatted(date: .omitted, time: .shortened)
+        let expiry = settingsMoment(expires, day: .omitted)
         alert.informativeText = decoded.userCode + "\nApprove the app on GitHub to finish signing in."
           + "\nWaiting for approval · code expires at " + expiry
         alert.buttons[0].isEnabled = true
