@@ -35,6 +35,7 @@
     "./computerControl": "./src/computerControl.ts",
     "./phoneAlerts": "./src/phoneAlerts.ts",
     "./savedSkills": "./src/savedSkills.ts",
+    "./taughtTasks": "./src/taughtTasks.ts",
     "./device": "./src/device.ts",
     "./editor": "./src/editor.ts",
     "./environment": "./src/environment.ts",
