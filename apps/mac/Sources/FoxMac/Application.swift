@@ -83,6 +83,7 @@ import FoxKit
     main.makeKeyAndOrderFront(nil)
   }
   func showAgentOnboarding() {
+    agentSetupReturns = workspace.selected != nil
     let progress = FirstRunProgress(.standard)
     progress.project = nil
     progress.move(to: .agents)
@@ -95,17 +96,20 @@ import FoxKit
     #endif
     firstRun = nil
     main.contentView = workspace
-    if project != nil || workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
+    if project != nil || !agentSetupReturns && workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
     else { workspace.focus(workspace.selected) }
+    agentSetupReturns = false
     refreshProviders()
     save()
   }
+  private var agentSetupReturns = false
 
   var recentPaletteChats: [String: Date] = [:]
   var archivedPaletteChats: [String: String] = [:]
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   private var keybindingsTask: Task<Void, Never>?
+  private var providersTask: Task<Void, Never>?
   private var appearanceThemesTask: Task<Void, Never>?
   private var telemetryPolicyTask: Task<Void, Never>?
   private var ownHostTelemetry: GeneralHostConfiguration.Telemetry?
@@ -116,6 +120,7 @@ import FoxKit
     terminalTask?.cancel()
     shellTask?.cancel()
     keybindingsTask?.cancel()
+    providersTask?.cancel()
     telemetryPolicyTask?.cancel()
     appearanceThemesTask?.cancel()
     saveTask?.cancel()
@@ -399,6 +404,7 @@ import FoxKit
     if !placed { placeWindow() }
     installMenus()
     if let server = workspace.server as? RemoteServer, workspace.live {
+      providersTask = followProviders(of: server)
       keybindingsTask = Task { [weak self] in
         do {
           for try await config in server.observeSettingsKeybindings() {
@@ -503,8 +509,8 @@ import FoxKit
     }
   }
   func refreshProviders() {
-    Task { [weak workspace] in
-      guard let workspace else { return }
+    Task { [weak self, weak workspace] in
+      guard let self, let workspace else { return }
       do {
         if let remote = workspace.server as? RemoteServer {
           let session = workspace.serverInfo?.sessionID
@@ -518,6 +524,7 @@ import FoxKit
         }
         if let owner = workspace.owner { owner.children.forEach(owner.sync) }
         if workspace.hasShell { workspace.displayTab() }
+        refillLaunchMenus()
       } catch {
         workspace.awaitsAgents = false
         workspace.report(error.localizedDescription)

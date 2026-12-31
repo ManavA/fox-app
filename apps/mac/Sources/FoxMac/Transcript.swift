@@ -1009,6 +1009,9 @@ final class Transcript: OverlayScroll {
     if showingTurnPreview { positionTurnPreview(width: width, height: height) }
   }
 
+  /// Height at the bottom that the way back to the end takes up in a narrow chat.
+  var jumpRoom: CGFloat { jumpStrip.isHidden ? 0 : jumpStrip.frame.height }
+
   func setTurnPreview(_ show: Bool) {
     showingTurnPreview = show
     if show { positionTurnPreview(width: contentSize.width, height: contentSize.height) }

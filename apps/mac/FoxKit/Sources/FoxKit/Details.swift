@@ -370,6 +370,7 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
   private enum CodingKeys: String, CodingKey {
     case threadId, terminalId, cwd, status, givenLabel = "label", hasRunningSubprocess, interruptedCommand
     case worktreePath, pid, foregroundPid, programName, programStatus, notice
+    case nativeSessionAvailable, nativeConversationMissing
   }
 
   package var paneDetail: String {
@@ -394,6 +395,9 @@ public struct TerminalInfo: Decodable, Sendable, Equatable {
   package private(set) var programName: String?
   package private(set) var programStatus: ProgramStatus?
   package private(set) var notice: Notice?
+  private var nativeSessionAvailable, nativeConversationMissing: Bool?
+  /// A stopped agent whose conversation the server can open again.
+  package var conversationContinues: Bool { nativeSessionAvailable == true && nativeConversationMissing != true }
   init(
     threadId: String, terminalId: String, cwd: String, label: String, status: String,
     hasRunningSubprocess: Bool? = nil, interruptedCommand: String? = nil, worktreePath: String? = nil

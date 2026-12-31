@@ -198,6 +198,8 @@ struct Tabs: Codable {
   var rememberedTerminalModels = [String: FoxModel]()
   var pinnedWorkspaceSurface: WorkspaceSplitSurface?
   var dockWidths = [String: CGFloat]()
+  /// Dividers that a person placed.
+  var placedDividers = Set<UUID>()
   var seenResults = Set<Pane>()
   var changesDiffOptions = ChangesDiffOptions()
   var comparisonRefs = [String: String]()
@@ -234,7 +236,7 @@ struct Tabs: Codable {
     case emptyTerminalDocks, emptyTerminalDirectories
     case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
     case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups, terminalSurfaceOrder, terminalRepositoryPins
-    case rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
+    case placedDividers, rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
   }
 
   init(from decoder: Decoder) throws {
@@ -262,6 +264,7 @@ struct Tabs: Codable {
     rememberedTerminalModels = try values.decodeIfPresent([String: FoxModel].self, forKey: .rememberedTerminalModels) ?? [:]
     pinnedWorkspaceSurface = try values.decodeIfPresent(WorkspaceSplitSurface.self, forKey: .pinnedWorkspaceSurface)
     dockWidths = try values.decodeIfPresent([String: CGFloat].self, forKey: .dockWidths) ?? [:]
+    placedDividers = try values.decodeIfPresent(Set<UUID>.self, forKey: .placedDividers) ?? []
     changesDiffOptions = try values.decodeIfPresent(ChangesDiffOptions.self, forKey: .changesDiffOptions) ?? .init()
     comparisonRefs = try values.decodeIfPresent([String: String].self, forKey: .comparisonRefs) ?? [:]
     terminalLaunchFailures = try values.decodeIfPresent([Pane: TerminalLaunchFailure].self, forKey: .terminalLaunchFailures) ?? [:]
