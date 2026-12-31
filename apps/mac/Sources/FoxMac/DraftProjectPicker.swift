@@ -69,6 +69,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
 
   override func loadView() {
     let surface = draftMenuSurface(style, width: 288, height: preferredHeight)
+    surface.paintChrome(style.panel, radius: 9, edge: style.windowLine.withAlphaComponent(0.58))
     view = surface
     query.placeholderString = "Search projects..."
     query.setAccessibilityLabel("Search projects")
@@ -107,7 +108,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
   }
 
   @objc func chooseFirst() {
-    guard let index = highlight ?? choices.indices.first else { return }
+    guard let index = highlight ?? choices.indices.first, choices.indices.contains(index) else { return }
     choices[index].invoke()
   }
 
@@ -129,6 +130,18 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     }
   }
 
+  func handleProjectShortcut(_ event: NSEvent) -> Bool {
+    let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+    let index = highlight ?? 0
+    guard modifiers == [.option], event.charactersIgnoringModifiers?.lowercased() == "p",
+      visibleRows.indices.contains(index) else { return false }
+    togglePin(visibleRows[index])
+    highlight = index
+    choices.forEach { $0.refreshInteraction() }
+    choices[index].scrollToVisible(choices[index].bounds)
+    return true
+  }
+
   func togglePin(_ row: DraftProjectRow) {
     guard let index = rows.firstIndex(where: { $0.id == row.id }),
       let value = pin(rows[index]) else { return }
@@ -144,7 +157,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     buttons.forEach { $0.removeFromSuperview() }
     buttons.removeAll()
     choices.removeAll()
-    highlight = nil
+    highlight = 0
     emptyLabel.removeFromSuperview()
     let width: CGFloat = 280
     var y: CGFloat = 0
@@ -155,11 +168,13 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
       button.leadingLabelX = 31
       button.trailingInset = 8
       button.label.font = style.font(-1, .regular)
+      button.label.attributedStringValue = NSAttributedString(string: button.label.stringValue,
+        attributes: [.font: style.font(-1, .regular), .foregroundColor: style.text])
       button.label.textColor = style.text
       button.setAccessibilityValue(selected ? 1 : 0)
       button.interaction = { [weak self, weak button, style] hover, pressed in
         let active = selected || self?.highlight == index
-        button?.paint(pressed ? style.pressed : active || hover ? style.panel.mixed(toward: style.text, amount: 0.09) : .clear, 4)
+        button?.paint(pressed ? style.pressed : active || hover ? style.panel.mixed(toward: style.text, amount: 0.10) : .clear, 4)
       }
       button.refreshInteraction()
       content.put(button, 0, y, width, 30)
@@ -181,10 +196,8 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
       let pinButton = style.button(row.pinned ? "Unpin project" : "Pin project",
         row.pinned ? "pin.fill" : "pin") { [weak self] in self?.togglePin(row) }
       pinButton.image = style.symbol(row.pinned ? "pin.fill" : "pin", size: 12)
-      pinButton.keyEquivalent = row.id == visibleRows.first?.id ? "p" : ""
-      pinButton.keyEquivalentModifierMask = [.option]
       button.trailingInset = showComputers ? 106 : 29
-      pinButton.alphaValue = row.pinned || row.id == selected ? 1 : 0.65
+      pinButton.alphaValue = row.pinned || row.id == selected ? 1 : 0.35
       content.put(pinButton, width - 32, y + 2, 25, 26)
       buttons.append(pinButton)
       if showComputers {
@@ -206,7 +219,9 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
         addRow(SidebarAction("Start without a project", "square.dashed", style, scratch))
         y += 30
       }
-      addRow(SidebarAction("Add project", "folder.badge.plus", style, add))
+      let addProject = SidebarAction("Add project", nil, style, add)
+      addProject.icon.image = ChromeGlyph.addFolder
+      addRow(addProject)
       y += 30
     }
     content.frame.size = NSSize(width: width, height: y)

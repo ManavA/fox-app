@@ -1027,6 +1027,11 @@ import FoxKit
     add("Chat", "Latest Message", String(UnicodeScalar(NSDownArrowFunctionKey)!).lowercased()) {
       _, w in w.focused?.transcript.scrollToEnd()
     }
+    add("Chat", "Normal mode") { _, w in w.focused?.selectComposerMode("default") }
+    add("Chat", "Plan mode") { _, w in w.focused?.selectComposerMode("plan") }
+    add("Chat", "Keep full history") { _, w in w.focused?.toggleComposerFullHistory() }
+    add("Chat", "Stash prompt") { _, w in w.focused?.stashPrompt() }
+    add("Chat", "Show stash") { _, w in w.focused?.showStash() }
     add("Chat", "Attach Files…", "o") { _, w in w.focused?.pick() }
     add("Chat", "Remove Attachments") { _, w in w.focused?.clearFiles() }
     #if !FOX_STORE

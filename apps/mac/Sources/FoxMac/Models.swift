@@ -164,7 +164,7 @@ extension Provider.Option {
       return [.init(value: .toggle(false), label: speed ? "Standard" : "Off"),
         .init(value: .toggle(true), label: speed ? "Fast" : "On", detail: description)]
     }
-    return (options ?? []).filter { !(promptInjectedValues ?? []).contains($0.id) }.map {
+    return selectableChoices.map {
       .init(value: .choice($0.id), label: $0.label.localizedCaseInsensitiveCompare("extra high") == .orderedSame
         ? "Extra high" : $0.label, detail: $0.description)
     }
@@ -295,6 +295,27 @@ struct ModelPickerButtonLabel {
 }
 
 extension Conversation {
+  private var modelPreferences: Workspace? { workspace?.owner?.root.workspace ?? workspace }
+
+  var allowsMultipleDraftModels: Bool {
+    draft.newChat != nil && workspace?.serverInfo?.requiredWorktreeBootstrap == true
+  }
+
+  func rememberedModel(_ model: FoxModel) -> FoxModel {
+    guard model.options == nil,
+      let options = modelPreferences?.p.modelOptions(agent: model.instanceId, model: model.model) else { return model }
+    return FoxModel(instanceId: model.instanceId, model: model.model, options: options)
+  }
+
+  func selectDraftModels(_ models: [FoxModel]) {
+    guard allowsMultipleDraftModels, online, !draft.sending, !draft.pendingLaunch, let first = models.first else { return }
+    models.reversed().forEach(rememberModel)
+    draft.newChat?.selectedModels = models.count > 1 ? models : nil
+    if models.count > 1 { draft.newChat?.raceAgents = nil }
+    configureModels(catalog, first)
+    refresh()
+  }
+
   func configureModels(_ providers: [Provider], _ selected: FoxModel?) {
     let selected = selected ?? draft.selection
     let catalogChanged = !catalog.elementsEqual(providers, by: {
@@ -341,14 +362,21 @@ extension Conversation {
 
   func updateModelButton(available: CGFloat = .greatestFiniteMagnitude, compact: Bool = false) {
     let font = s.font(-1)
+    let several = (draft.newChat?.selectedModels).map { models in
+      models.prefix(2).map { choice in
+        let agent = modelProvider(choice.instanceId)
+        return agent?.pickerModel(choice.model)?.triggerName(driver: agent?.driver ?? "") ?? choice.model
+      }.joined(separator: ", ") + (models.count > 2 ? ", \(models.count - 2) more" : "")
+    }
     let value = pendingPickerModel ?? requestedPickerModel ?? draft.selection
     let provider = value.flatMap { modelProvider($0.instanceId) }
     let model = value.flatMap { provider?.pickerModel($0.model) }
     let thinking = ModelPickerPromptThinking(prompt: draft.text, option: model?.thinkingOption)?.label
       ?? value.flatMap { model?.effort($0) }
     let speed = value.flatMap { model?.speed($0) }
-    let label = ModelPickerButtonLabel(common: model.map { $0.triggerName(driver: provider?.driver ?? "") }
-      ?? "Choose a model", traits: [
+    let label = ModelPickerButtonLabel(common: several
+      ?? model.map { $0.triggerName(driver: provider?.driver ?? "") } ?? "Choose a model",
+      traits: several != nil ? [] : [
         workspace?.p.effortDisplay == "bars" ? thinking.map(Style.effortBars) : thinking, speed,
       ].compactMap { $0 })
     let title = label.display(available: available, font: font, compact: compact)
@@ -363,7 +391,7 @@ extension Conversation {
     }
     modelControl.image = provider?.icon(s) ?? NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
     modelControl.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
-    let detail = [provider?.title, model?.name, thinking, speed].compactMap { $0 }.joined(separator: " · ")
+    let detail = several ?? [provider?.title, model?.name, thinking, speed].compactMap { $0 }.joined(separator: " · ")
     modelControl.setAccessibilityValue(detail)
     let help = [detail, thinking == nil ? nil : ModelPickerShortcut.thinkingHelp(in: workspace),
       model?.speedOption == nil ? nil : ModelPickerShortcut.fast.help(in: workspace)].compactMap { $0 }
@@ -425,7 +453,7 @@ extension Conversation {
   func modelPicker(close: @escaping () -> Void = {}, multiple: ModelPickerMultiple? = nil,
     focusThinking: Bool = false) -> ComposerModelPicker
   {
-    let root = workspace?.owner?.root.workspace ?? workspace
+    let root = modelPreferences
     return ComposerModelPicker(baseCatalog: catalog, style: s, online: online,
       favorites: Set(root?.p.favoriteModels ?? []), recent: root?.p.recentModels ?? [],
       selection: multiple?.models.first ?? draft.selection, multiple: multiple, close: close,
@@ -448,7 +476,14 @@ extension Conversation {
       },
       updatePrompt: { [weak self] in self?.replaceComposerPrompt($0) },
       notifyAdjustment: { [weak self] in self?.report?($0) },
-      choose: { [weak self] value in self?.changeModel(value) },
+      choose: { [weak self] value in
+        guard let self else { return }
+        if online, !draft.sending, !draft.pendingLaunch, draft.newChat?.selectedModels != nil {
+          draft.newChat?.selectedModels = nil
+          refresh()
+        }
+        changeModel(value)
+      },
       setUp: { [weak self] in close(); self?.openAgentSettings?() },
       saveFavorites: { [weak self, weak root] favorites, key in
         guard let root else { return }
@@ -483,18 +518,30 @@ extension Conversation {
         options[value.instanceId, default: [:]][value.model] = resolved.options ?? []
         root.p.agentOptions = options
         root.changed?()
-      }, savedOptions: { [weak root] instance, model in root?.p.settingOptions(agent: instance, model: model) })
+      }, savedOptions: { [weak root] instance, model in root?.p.modelOptions(agent: instance, model: model) },
+      chooseSeveral: allowsMultipleDraftModels && multiple == nil ? { [weak self] in self?.selectDraftModels($0) } : nil,
+      several: multiple == nil ? draft.newChat?.selectedModels : nil)
   }
 
   func rememberModel(_ value: FoxModel) {
-    let root = workspace?.owner?.root.workspace ?? workspace
-    guard let root, root.p.recentModels?.first != value.pickerKey else { return }
+    guard let root = modelPreferences else { return }
+    if let options = value.options, root.p.rememberedModelOptions?[value.pickerKey] != options {
+      root.p.rememberedModelOptions = (root.p.rememberedModelOptions ?? [:]).merging([value.pickerKey: options]) { $1 }
+      root.changed?()
+    }
+    guard root.p.recentModels?.first != value.pickerKey else { return }
     root.p.recentModels = Array(([value.pickerKey] + (root.p.recentModels ?? []).filter { $0 != value.pickerKey }).prefix(4))
     root.changed?()
   }
 
   func changeModel(_ value: FoxModel) {
-    guard online, !draft.sending, draft.pendingFirstMessage == nil else { return }
+    guard online, !draft.sending, !draft.pendingLaunch else { return }
+    let value = rememberedModel(value)
+    if let models = draft.newChat?.selectedModels {
+      selectDraftModels(models.contains { $0.pickerKey == value.pickerKey }
+        ? models.map { $0.pickerKey == value.pickerKey ? value : $0 } : [value])
+      return
+    }
     if draft.newChat != nil {
       configureModels(catalog, value)
       rememberModel(value)

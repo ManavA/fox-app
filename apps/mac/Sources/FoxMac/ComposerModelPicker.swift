@@ -200,6 +200,8 @@ struct ModelPickerCatalog {
   let saveFavorites: (Set<String>, String) -> Void
   let saveDefault: (FoxModel, Provider.Model) -> Void
   let savedOptions: (String, String) -> [ModelSetting]?
+  var chooseSeveral: (([FoxModel]) -> Void)? = nil
+  @State var several: [FoxModel]? = nil
 
   @State private var scoped: [String: Provider] = [:]
   @State private var modelOrder: [String: ProviderPickerPreferences.CatalogOrder] = [:]
@@ -262,7 +264,7 @@ struct ModelPickerCatalog {
   private var muted: Color { Color(nsColor: style.muted) }
   private var hover: Color { Color(nsColor: style.hover) }
   private var rowHeight: CGFloat { max(28, ceil(style.size + 12)) }
-  private var pickedForRace: [FoxModel]? { raceSelection ?? multiple?.models }
+  private var checkedModels: [FoxModel]? { raceSelection ?? multiple?.models ?? several }
   private var availableSelection: Bool {
     guard let selection, let agent = catalog.first(where: { $0.instanceId == selection.instanceId }),
       let model = agent.pickerModel(selection.model) else { return false }
@@ -330,8 +332,8 @@ struct ModelPickerCatalog {
 
   private func canChoose(_ entry: ModelPickerEntry) -> Bool {
     guard providerLock?.includes(entry.provider) != false else { return false }
-    guard let multiple, let pickedForRace else { return true }
-    return pickedForRace.count < multiple.limit || pickedForRace.contains { $0.pickerKey == entry.id }
+    guard let multiple, let checkedModels else { return true }
+    return checkedModels.count < multiple.limit || checkedModels.contains { $0.pickerKey == entry.id }
   }
 
   private func rowID(_ entry: ModelPickerEntry, in section: Section) -> String { section.id + ":" + entry.id }
@@ -548,7 +550,7 @@ struct ModelPickerCatalog {
     let favorite = favorites.contains(entry.id)
     let selected = selection?.instanceId == entry.provider.instanceId
       && entry.provider.pickerModel(selection?.model ?? "")?.slug == entry.model.slug
-    let checked = pickedForRace?.contains { $0.pickerKey == entry.id } ?? selected
+    let checked = checkedModels?.contains { $0.pickerKey == entry.id } ?? selected
     let mayChoose = canChoose(entry)
     let showSymbol = ["favorites", "recent"].contains(section.id)
       && Set(section.entries.map { $0.provider.instanceId }).count > 1
@@ -558,10 +560,10 @@ struct ModelPickerCatalog {
         let time = ProcessInfo.processInfo.systemUptime
         let doubleClick = lastClick.map { $0.0 == entry.id && time - $0.1 <= NSEvent.doubleClickInterval } ?? false
         lastClick = (entry.id, time)
-        activate(entry, closeAfter: doubleClick)
+        if extendsSelection { extend(entry) } else { activate(entry, closeAfter: doubleClick) }
       } label: {
         HStack(spacing: 8) {
-          if multiple != nil {
+          if checkedModels != nil {
             Image(systemName: checked ? "checkmark.square.fill" : "square")
               .foregroundStyle(checked ? accent : muted).accessibilityHidden(true)
           }
@@ -581,7 +583,7 @@ struct ModelPickerCatalog {
             Text(context).font(Font(style.font(-2))).monospacedDigit().foregroundStyle(muted)
               .accessibilityHidden(true)
           }
-          if multiple == nil {
+          if checkedModels == nil {
             Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
               .foregroundStyle(accent).opacity(checked ? 1 : 0).frame(width: 12).accessibilityHidden(true)
           }
@@ -593,11 +595,12 @@ struct ModelPickerCatalog {
       .buttonStyle(.plain)
       .disabled(!entry.available || !online || !mayChoose)
       .accessibilityLabel(entry.model.name)
-      .accessibilityValue([multiple == nil ? nil : (checked ? "Checked" : "Unchecked"), detail,
+      .accessibilityValue([checkedModels == nil ? nil : (checked ? "Checked" : "Unchecked"), detail,
         entry.context.map { $0 + " token context" }].compactMap { $0 }.joined(separator: ", "))
       .accessibilityAddTraits(checked ? .isSelected : [])
       .help([entry.model.name, entry.provider.title, detail, entry.context.map { $0 + " token context" },
-        providerLock?.includes(entry.provider) == false ? "Start a new chat to switch providers." : nil]
+        providerLock?.includes(entry.provider) == false ? "Start a new chat to switch providers." : nil,
+        chooseSeveral == nil ? nil : "Shift-click to select several models."]
         .compactMap { $0 }.joined(separator: " · "))
       Button {
         if favorites.remove(entry.id) == nil { favorites.insert(entry.id) }
@@ -679,7 +682,10 @@ struct ModelPickerCatalog {
             .disabled(!online || !availableSelection)
           }
           Spacer()
-          if multiple == nil && availableSelection {
+          if let several {
+            Text("\(several.count) models, each in its own worktree")
+              .font(Font(style.font(-1))).foregroundStyle(muted)
+          } else if multiple == nil && availableSelection {
             Button(savedDefault == selection ? "Saved for new chats" : "Use for new chats") {
               saveDefault(selection, model)
               savedDefault = selection
@@ -704,7 +710,7 @@ struct ModelPickerCatalog {
   }
 
   private func raceCount(_ multiple: ModelPickerMultiple) -> some View {
-    Text("\(pickedForRace?.count ?? 0) of \(multiple.limit) selected")
+    Text("\(checkedModels?.count ?? 0) of \(multiple.limit) selected")
       .font(Font(style.font(-1))).foregroundStyle(muted)
       .frame(maxWidth: .infinity, alignment: .trailing)
   }
@@ -775,7 +781,7 @@ struct ModelPickerCatalog {
       if multiple == nil && model.speedOption != nil { order.append(.speed) }
       if multiple == nil && !model.moreOptions.isEmpty { order.append(.more) }
     }
-    if multiple == nil && savedDefault != selection { order.append(.saveDefault) }
+    if checkedModels == nil && savedDefault != selection { order.append(.saveDefault) }
     return order
   }
 
@@ -802,7 +808,37 @@ struct ModelPickerCatalog {
     guard value != option.value(in: selection) else { return }
     let next = selection.setting(option.id, to: value)
     self.selection = next
-    if let multiple { multiple.update(next); raceSelection = multiple.models } else { choose(next) }
+    if let multiple {
+      multiple.update(next)
+      raceSelection = multiple.models
+    } else if let several, let chooseSeveral {
+      let updated = several.map { $0.pickerKey == next.pickerKey ? next : $0 }
+      self.several = updated
+      chooseSeveral(updated)
+    } else {
+      choose(next)
+    }
+  }
+
+  private var extendsSelection: Bool {
+    chooseSeveral != nil && NSApp.currentEvent?.modifierFlags.contains(.shift) == true
+  }
+
+  static func toggling(_ value: FoxModel, in models: [FoxModel]) -> [FoxModel] {
+    guard models.contains(where: { $0.pickerKey == value.pickerKey }) else { return models + [value] }
+    return models.count > 1 ? models.filter { $0.pickerKey != value.pickerKey } : models
+  }
+
+  private func extend(_ entry: ModelPickerEntry) {
+    guard online, entry.available, canChoose(entry), let chooseSeveral else { return }
+    let next = entry.model.selecting(instance: entry.provider.instanceId, replacing: nil, previous: nil,
+      saved: savedOptions(entry.provider.instanceId, entry.model.slug)).model
+    if providerID == nil { providerID = provider?.instanceId }
+    let models = Self.toggling(next, in: several ?? [selection].compactMap { $0 })
+    several = models.count > 1 ? models : nil
+    selection = models.first { $0.pickerKey == next.pickerKey } ?? models.first
+    adjustment = nil
+    chooseSeveral(models)
   }
 
   private func activate(_ entry: ModelPickerEntry, closeAfter: Bool) {
@@ -820,6 +856,7 @@ struct ModelPickerCatalog {
       if existing != nil { selection = multiple.models.last }
     } else {
       if switched || result.adjustment != nil { adjustment = result.adjustment }
+      several = nil
       choose(result.model)
       if closeAfter {
         if let adjustment { notifyAdjustment(adjustment) }
@@ -856,7 +893,9 @@ struct ModelPickerCatalog {
       if let row = rows.first(where: { $0.0 == cursor })
         ?? rows.first(where: { $0.1?.id == selection?.pickerKey })
         ?? rows.first(where: { $0.1 != nil }) {
-        if let entry = row.1 { activate(entry, closeAfter: true) } else { toggle(row.0) }
+        if let entry = row.1 {
+          if extendsSelection { extend(entry) } else { activate(entry, closeAfter: true) }
+        } else { toggle(row.0) }
       }
     case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
       let order = traitOrder

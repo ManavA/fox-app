@@ -2240,7 +2240,7 @@ extension ThemePictures {
       workspace.layoutSubtreeIfNeeded()
       conversation.transcript.scrollToEnd()
       let dialog = DraftProjectDialog(style: workspace.s, actions: .init(root: { "/sample/projects" },
-        create: { _ in (trail, nil) }, clone: { _, _ in trail }, pick: { _, _ in }, folder: {}),
+        create: { _ in (trail, nil) }, clone: { _, _, _ in trail }, pick: { _, _ in }, folder: {}),
         root: "/sample/projects")
       workspace.put(dialog, 0, 0, workspace.bounds.width, workspace.bounds.height)
       try await shot("new-project-dialog", verifyCanvas: false)

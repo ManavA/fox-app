@@ -120,15 +120,20 @@ package struct Branch: Decodable, Sendable {
   package let name: String
   package let current: Bool
   package let worktreePath: String?
+  package var isDefault: Bool? = nil
   package var isRemote: Bool? = nil
   package var remoteName: String? = nil
 }
 extension RemoteServer {
-  package func branches(_ cwd: String, includeRemotes: Bool) async throws -> [Branch] {
-    try await branches(cwd, refKind: includeRemotes ? "all" : "local")
+  package func branches(_ cwd: String, includeRemotes: Bool,
+    onPartial: (@Sendable ([Branch]) async -> Void)? = nil
+  ) async throws -> [Branch] {
+    try await branches(cwd, refKind: includeRemotes ? "all" : "local", onPartial: onPartial)
   }
 
-  package func branches(_ cwd: String, refKind: String = "local") async throws -> [Branch] {
+  package func branches(_ cwd: String, refKind: String = "local",
+    onPartial: (@Sendable ([Branch]) async -> Void)? = nil
+  ) async throws -> [Branch] {
     struct Input: Encodable {
       let cwd: String
       let refKind: String
@@ -146,6 +151,7 @@ extension RemoteServer {
       refs += page.refs
       guard let next = page.nextCursor, next > cursor else { break }
       cursor = next
+      await onPartial?(refs)
     } while refs.count < 10000
     return refs
   }

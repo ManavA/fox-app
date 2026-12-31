@@ -255,7 +255,7 @@ extension Conversation {
   }
 
   private func appendPrepared(_ values: [Attachment]) -> Bool {
-    guard draft.pendingFirstMessage == nil else { return false }
+    guard !draft.pendingLaunch else { return false }
     let all = draft.files + values
     guard all.count <= 100, all.reduce(0, { $0 + $1.data.count }) <= 83_886_080,
       values.allSatisfy({ $0.data.count <= 10_485_760 || !$0.mime.hasPrefix("image/") })
@@ -294,7 +294,7 @@ extension Conversation {
   }
 
   func appendComposerFolder(_ path: String) {
-    guard !draft.sending, draft.pendingFirstMessage == nil else { return }
+    guard !draft.sending, !draft.pendingLaunch else { return }
     let text = [draft.text, Self.fileReference(path) + " "].filter { !$0.isEmpty }.joined(separator: " ")
     editor.setPrompt(text, style: s)
     textDidChange(Notification(name: NSText.didChangeNotification))
@@ -382,7 +382,7 @@ extension Conversation {
 
   func retryComposerFile(_ index: Int) {
     guard let remote = server as? RemoteServer, draft.loadingFiles == 0, !draft.sending,
-      draft.pendingFirstMessage == nil else { return }
+      !draft.pendingLaunch else { return }
     draft.loadingFiles += 1
     refresh()
     Task {
@@ -419,7 +419,7 @@ extension Conversation {
       }
       doc.put(
         s.button("Remove " + file.name, "xmark") { [weak self] in
-          guard let self, !draft.sending, draft.pendingFirstMessage == nil,
+          guard let self, !draft.sending, !draft.pendingLaunch,
             draft.loadingFiles == 0, draft.files.indices.contains(i) else { return }
           draft.files.remove(at: i)
           draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in

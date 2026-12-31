@@ -212,11 +212,14 @@ public struct Provider: Decodable, Sendable {
     public let currentValue: ModelValue?
     public let options: [Choice]?
     package var description: String? = nil
-    package var promptInjectedValues: [String]? = nil
+    public var promptInjectedValues: [String]? = nil
+    public var selectableChoices: [Choice] {
+      (options ?? []).filter { promptInjectedValues?.contains($0.id) != true }
+    }
   }
   public struct Choice: Decodable, Sendable, Equatable {
     public let id, label: String
-    package var description: String? = nil
+    public var description: String? = nil
     public var isDefault: Bool? = nil
   }
 }

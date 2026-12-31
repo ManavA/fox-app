@@ -366,7 +366,7 @@ extension WireThread {
       readyToMerge: pullRequests?.contains(where: \.readyToMerge), pinnedAt: pinnedAt.map(date),
       pendingRequestKind: pendingRuntimeRequest?.kind, pinOrderKey: pinOrderKey,
       activeOrderKey: activeOrderKey, settledAt: settledAt.map(date),
-      unsettledAt: unsettledAt.map(date))
+      unsettledAt: unsettledAt.map(date), worktreePath: worktreePath)
   }
 }
 extension WireProject {

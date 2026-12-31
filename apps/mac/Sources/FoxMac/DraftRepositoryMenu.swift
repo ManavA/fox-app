@@ -49,7 +49,7 @@ extension Conversation {
     let count = selectedDraftRepositories.count
     let choosing = draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil && !isScratchChat
     draftRepositoryButton.isHidden = !choosing || paths.isEmpty
-    draftRepositoryButton.isEnabled = online && !draft.sending && draft.pendingFirstMessage == nil
+    draftRepositoryButton.isEnabled = online && !draft.sending && !draft.pendingLaunch
     draftRepositoryBaseLabel.isHidden = draftRepositoryButton.isHidden || draftCheckoutIsRepo != false
     let needsChoice = paths.count > 8 && count == 0
       && draft.newChat?.repositories == nil && rememberedDraftRepositories == nil

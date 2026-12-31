@@ -78,7 +78,7 @@ package enum RaceDecision: Decodable, Sendable {
   }
 }
 
-package struct RaceModelEffort: Encodable, Sendable, Equatable {
+package struct RaceModelEffort: Codable, Sendable, Equatable {
   package let id, value, label: String
 
   package init(id: String, value: String, label: String) {
@@ -232,5 +232,52 @@ extension RemoteServer {
     struct Result: Decodable { let sources: [PairedAttentionSource] }
     let result: Result = try await read("peerLinks.attention", [String: String]())
     return result.sources
+  }
+}
+
+package struct DraftRaceAgent: Codable, Equatable, Sendable {
+  package typealias Effort = RaceModelEffort
+
+  package let instanceId, model: String
+  package var effort: Effort?
+
+  package init(instanceId: String, model: String, effort: Effort? = nil) {
+    self.instanceId = instanceId
+    self.model = model
+    self.effort = effort
+  }
+}
+
+package struct DraftRaceLaunch: Encodable, Sendable {
+  package struct Lead: Encodable, Sendable {
+    package let projectId, title: String
+    package let modelSelection: FoxModel
+    package let runtimeMode: String
+    package let interactionMode = "default"
+    package let workspaceStrategy: FirstMessage.Workspace
+    package let group: NamedChatGroup?
+  }
+
+  package let leadThreadId, messageId, task: String
+  package let agents: [DraftRaceAgent]
+  package let attachments: [Attachment]
+  package let createThread: Lead
+
+  package init(_ message: FirstMessage, agents: [DraftRaceAgent]) {
+    leadThreadId = message.threadId
+    messageId = message.initialMessage.messageId
+    let prompt = message.initialMessage.text
+    task = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]" : prompt
+    self.agents = agents
+    attachments = message.initialMessage.attachments
+    createThread = Lead(projectId: message.projectId, title: message.title,
+      modelSelection: message.modelSelection, runtimeMode: message.runtimeMode,
+      workspaceStrategy: message.workspaceStrategy, group: message.group)
+  }
+}
+
+extension RemoteServer {
+  package func startDraftRace(_ launch: DraftRaceLaunch) async throws {
+    try await link.call("race.start", launch)
   }
 }

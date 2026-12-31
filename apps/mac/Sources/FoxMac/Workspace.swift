@@ -1401,7 +1401,7 @@ final class Workspace: Surface {
     let project = recent?.projectID ?? projects.first?.id
     func isHomeDraft(_ draft: Draft?) -> Bool {
       guard let draft, let choices = draft.newChat, choices.projectID == project else { return false }
-      return draft.text.isEmpty && draft.files.isEmpty && !draft.sending && draft.pendingFirstMessage == nil
+      return draft.text.isEmpty && draft.files.isEmpty && !draft.sending && !draft.pendingLaunch
     }
     if isHomeDraft(focused?.draft) { return }
     if let id = tabs.ids.lazy.flatMap({ self.tabs.layouts[$0]?.leaves ?? [] }).compactMap(\.chatID)

@@ -643,7 +643,7 @@ extension Workspace {
         projectFiles[project.id] = (try? JSONDecoder().decode(JSONValue.self, from: Data(contents.utf8)))?.fields
       } else if file != nil { projectFiles[project.id] = nil }
       guard let draft, draft.newChat?.projectID == project.id, !draft.worktreeManuallyChosen,
-        !draft.sending, draft.pendingFirstMessage == nil else { return }
+        !draft.sending, !draft.pendingLaunch else { return }
       draft.newChat?.worktree = newProjectChatDefaults(project).worktree
       draft.visible?.refresh()
       owner?.scheduleSave()

@@ -155,6 +155,11 @@ public final class RemoteServer: FoxServer {
     return result.unused == true
   }
   public func send(_ command: FoxCommand) async throws { try await link.dispatch(command) }
+  package func registerDraftProject(_ id: String, title: String, path: String) async throws -> Project {
+    let data = try await link.registerProject(id, title: title, path: path, commandID: id, createRoot: true)
+    return try JSONDecoder().decode(ResultFrame<WireProject>.self, from: data).exit.value.row
+  }
+
   public func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession {
     RemoteTerminal(server: self, ref: ref, size: size)
   }
@@ -394,6 +399,18 @@ enum Feed: Sendable {
 }
 
 extension Link {
+  func registerProject(_ id: String, title: String, path: String, commandID: String, createRoot: Bool?) async throws -> Data {
+    struct Input: Encodable {
+      let type = "project.create"
+      let commandId, projectId, title, workspaceRoot: String
+      let createWorkspaceRootIfMissing: Bool?
+      let defaultModelSelection: WireNull?
+    }
+    return try await response(Wire.mutate, Input(commandId: commandID, projectId: id, title: title,
+      workspaceRoot: path, createWorkspaceRootIfMissing: createRoot,
+      defaultModelSelection: createRoot == true ? WireNull() : nil))
+  }
+
   func dispatch(_ command: FoxCommand) async throws {
     let key = UUID().uuidString
     switch command {
@@ -407,13 +424,8 @@ extension Link {
           createdBy: "user", creationSource: "web", modelSelection: model,
           runtimeMode: "approval-required", interactionMode: "default", branch: WireNull(),
           worktreePath: WireNull()))
-    case .newProject(let id, let title, let path, let commandID):
-      try await call(
-        Wire.mutate,
-        [
-          "type": "project.create", "commandId": commandID ?? key, "projectId": id, "title": title,
-          "workspaceRoot": path,
-        ])
+    case .newProject(let id, let title, let path, let commandID, let createRoot):
+      _ = try await registerProject(id, title: title, path: path, commandID: commandID ?? key, createRoot: createRoot)
     case .selectModel(let id, let selection):
       struct Selection: Encodable {
         let type = Wire.threadModelSelectionSet

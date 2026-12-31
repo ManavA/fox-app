@@ -43,6 +43,7 @@ struct WireShellCapabilities: Codable, Sendable {
   let shellOlderSettled: Bool?
   let shellThreadFamilies: Bool?
   let commandOutputStreaming: Bool?
+  let requiredWorktreeBootstrap: Bool?
 }
 
 struct WireDescriptor: Codable, Sendable {

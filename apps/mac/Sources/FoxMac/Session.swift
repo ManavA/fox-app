@@ -185,7 +185,7 @@ struct SavedWorkspace: Codable {
       return Message(text: text, files: draft.files, freshContext: draft.freshContext ? true : nil,
         newChat: draft.newChat, selection: draft.newChat == nil ? nil : draft.selection,
         pendingFirstMessage: draft.pendingFirstMessage,
-        pendingFirstUploads: draft.pendingFirstMessage == nil ? nil : draft.uploadedFiles, queueEdit: edit)
+        pendingFirstUploads: draft.pendingLaunch ? draft.uploadedFiles : nil, queueEdit: edit)
     }
   }
   @MainActor func restore(_ w: Workspace) {

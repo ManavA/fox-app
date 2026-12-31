@@ -229,6 +229,11 @@ struct Preferences: Codable {
   func settingOptions(agent: String, model: String) -> [ModelSetting]? {
     agentOptions?[agent]?[model]
   }
+
+  func modelOptions(agent: String, model: String) -> [ModelSetting]? {
+    settingOptions(agent: agent, model: model) ?? rememberedModelOptions?[FoxModel.pickerKey(agent, model)]
+  }
+
   var terminalFont: String?
   var terminalFontSize: Int?
   var terminalPrefixKey: TerminalPrefixChoice?
@@ -241,6 +246,7 @@ struct Preferences: Codable {
   var model = ""
   var lastDraftPermission: String?
   var favoriteModels: [String]?
+  var rememberedModelOptions: [String: [ModelSetting]]?
   var draftWorktreeRepositories: [String: [String]]?
   var draftWorktreeBases: [String: String]?
 
@@ -348,6 +354,7 @@ extension NSColor {
   let settingsControlAccent: NSColor
   let diffAddedFill, diffRemovedFill: NSColor
   let code: [String: NSColor]
+  let messageAction, messageActionForeground, messageActionHover: NSColor
   var sendHover: NSColor { accent.mixed(toward: canvas, amount: 0.12).readable(on: [onAccent]) }
   var keyword: NSColor { code["keyword"] ?? text }
   var approvalCodeSurface: NSColor { panel.mixed(toward: text, amount: 0.06) }
@@ -471,6 +478,10 @@ extension NSColor {
     settingsControlAccent = NSColor(rgb: colors.accent)
     accent = settingsControlAccent.readable(on: backgrounds)
     onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
+    messageAction = NSColor(rgb: colors.accent)
+    messageActionForeground = NSColor(rgb: colors.onAccent)
+    messageActionHover = messageAction.mixed(toward: canvas, amount: 0.12)
+      .readable(on: [messageActionForeground])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
     amber = NSColor(rgb: colors.amber).readable(on: backgrounds)
     green = NSColor(rgb: colors.successForeground).readable(on: backgrounds)

@@ -935,7 +935,7 @@ extension Workspace {
     else { return nil }
     if let draft = drafts[ref.chatID],
       !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.files.isEmpty
-        || draft.pendingFirstMessage != nil || draft.loadingFiles > 0 || draft.sending
+        || draft.pendingLaunch || draft.loadingFiles > 0 || draft.sending
     { return nil }
     return ref
   }

@@ -215,16 +215,19 @@ extension Conversation {
     }
   }
 
-  func waitForLinkedClone(_ project: String, remote: RemoteServer) async throws {
+  func waitForLinkedClone(_ project: String, remote: RemoteServer,
+    progress: ((String) -> Void)? = nil
+  ) async throws {
     let clock = ContinuousClock()
     let deadline = clock.now + .seconds(180)
     while clock.now < deadline {
       try Task.checkCancellation()
-      if let (phase, error) = try await remote.linkedCloneState(project) {
-        if phase == "done" { return }
-        if phase == "failed" || phase == "cancelled" {
-          throw FoxClientError.rejected(error ?? "The repository clone stopped.")
+      if let state = try await remote.draftCloneProgress(project) {
+        if state.phase == "done" { return }
+        if state.phase == "failed" || state.phase == "cancelled" {
+          throw FoxClientError.rejected(state.error ?? "The repository clone stopped.")
         }
+        progress?(state.label)
       }
       try await clock.sleep(for: .seconds(1))
     }

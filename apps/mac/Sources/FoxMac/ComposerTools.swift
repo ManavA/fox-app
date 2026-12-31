@@ -53,6 +53,14 @@ extension Conversation {
   func composerToolsMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
+    if draft.newChat != nil {
+      if canConfigureDraftRace {
+        let count = draft.newChat?.raceAgents?.count ?? 0
+        menu.chatAction(count > 0 ? "Race this task (\(count))" : "Race this task",
+          enabled: !draft.sending && !draft.pendingLaunch) { [weak self] in self?.showDraftRace() }
+      }
+      return menu
+    }
     let mode = draft.newChat?.interactionMode ?? existingCheckout?.interactionMode ?? "default"
     for (title, value) in [("Normal mode", "default"), ("Plan mode", "plan")] {
       menu.chatAction(title, enabled: online && !working && !draft.sending) { [weak self] in
@@ -70,9 +78,7 @@ extension Conversation {
         self?.compactAndSend()
       }
     menu.chatAction("Keep full history") { [weak self] in
-      guard let self else { return }
-      draft.keepFullHistory.toggle()
-      refresh()
+      self?.toggleComposerFullHistory()
     }
     menu.items.last?.state = draft.keepFullHistory ? .on : .off
     menu.addItem(.separator())
@@ -109,7 +115,9 @@ extension Conversation {
   #endif
 
   func showComposerTools() {
-    composerToolsMenu().popUp(positioning: nil, at: .zero, in: composerOverflow)
+    let menu = composerToolsMenu()
+    if menu.items.isEmpty, draft.newChat != nil { showDraftPermissions() }
+    else { menu.popUp(positioning: nil, at: .zero, in: composerOverflow) }
   }
 
   func selectComposerMode(_ mode: String) {
@@ -166,8 +174,13 @@ extension Conversation {
   }
 
   var canStashPrompt: Bool {
-    workspace != nil && draft.pendingFirstMessage == nil && !draft.sending && !draft.sendHeld && draft.loadingFiles == 0
+    workspace != nil && !draft.pendingLaunch && !draft.sending && !draft.sendHeld && draft.loadingFiles == 0
       && draft.queueEdit == nil && (!draft.text.isEmpty || !draft.files.isEmpty || draft.freshContext)
+  }
+
+  func toggleComposerFullHistory() {
+    draft.keepFullHistory.toggle()
+    refresh()
   }
 
   func stashPrompt() {
@@ -179,7 +192,7 @@ extension Conversation {
   }
 
   func restoreStash(_ id: UUID) {
-    guard let workspace, draft.pendingFirstMessage == nil, !draft.sending, !draft.sendHeld,
+    guard let workspace, !draft.pendingLaunch, !draft.sending, !draft.sendHeld,
       draft.loadingFiles == 0, draft.queueEdit == nil,
       let index = workspace.composerStash.firstIndex(where: { $0.id == id }) else { return }
     let recovered = workspace.composerStash.remove(at: index)
@@ -202,7 +215,7 @@ extension Conversation {
     if items.isEmpty { menu.chatAction("No stashed prompts", enabled: false) {} }
     for item in items {
       let row = NSMenu()
-      row.chatAction("Restore stashed prompt", enabled: draft.pendingFirstMessage == nil) { [weak self] in self?.restoreStash(item.id) }
+      row.chatAction("Restore stashed prompt", enabled: !draft.pendingLaunch) { [weak self] in self?.restoreStash(item.id) }
       row.chatAction("Delete stashed prompt") { [weak self] in self?.deleteStash(item.id) }
       menu.addItem(withTitle: item.title, action: nil, keyEquivalent: "").submenu = row
     }
@@ -263,8 +276,29 @@ extension Conversation {
   }
 
   func activateComposerFolder() {
-    if draft.newChat != nil { workspace?.chooseDraftFolder(self) }
-    else { workspace?.inspectFiles() }
+    guard draft.newChat != nil else { workspace?.inspectFiles(); return }
+    guard online, let remote = server as? RemoteServer,
+      let path = draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder else {
+      showDraftFolderMenu()
+      return
+    }
+    Task { [weak self] in
+      async let scripts = try? remote.draftCheckoutFileScripts(path)
+      async let tools = try? remote.composerProjectTools()
+      let (fileScripts, projectTools) = await (scripts, tools)
+      guard let self, window != nil, online, draft.newChat != nil,
+        path == (draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder) else { return }
+      self.projectTools = projectTools ?? self.projectTools
+      showDraftFolderMenu(fileScripts: fileScripts ?? [])
+    }
+  }
+
+  private func showDraftFolderMenu(fileScripts: [ComposerProjectScript] = []) {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    addCheckoutActions(to: menu, fileScripts: fileScripts)
+    if menu.items.isEmpty { menu.chatAction("No checkout actions", enabled: false) {} }
+    menu.popUp(positioning: nil, at: .zero, in: draftFolder)
   }
 
   func loadContextUsage() {
