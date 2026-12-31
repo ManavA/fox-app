@@ -176,10 +176,10 @@ Fox-App is a native app for the Mac, written in Swift. It connects to a running 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
-  <img alt="The Fox-App window on a Mac. The sidebar groups chats by what they need. The open chat asks to approve a command." src="./docs/images/mac-window-light-1920.webp">
+  <img alt="A chat about invoice work in Fox-App. The agent ran commands and waits for approval of the next one." src="./docs/images/mac-window-light-1920.webp">
 </picture>
 
-_Fox-App with sample data._
+_An invoice chat in Fox-App, with sample data._
 
 What works today:
 
@@ -190,17 +190,17 @@ What works today:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-computers-dark-1440.webp">
-  <img alt="The sidebar lists chats from three computers, each with a small computer mark. Two chats from different computers are open side by side." src="./docs/images/mac-computers-light-1440.webp">
+  <img alt="The sidebar lists chats from the computers Studio and Laptop. A small mark on each row names the computer." src="./docs/images/mac-computers-light-1440.webp">
 </picture>
 
-_Two chats from two computers, side by side._
+_Chats from Studio and Laptop in one list._
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-request-dark-1440.webp">
-  <img alt="A request shows the command in colour, its folder, and the buttons Decline and Approve." src="./docs/images/mac-request-light-1440.webp">
+  <img alt="A request shows its command in colour and the folder below it." src="./docs/images/mac-request-light-1440.webp">
 </picture>
 
-_A request in a chat._
+_A request to run a command._
 
 ### Computer control
 
