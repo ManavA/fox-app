@@ -257,7 +257,7 @@ extension ChatSettingsTests {
     next.status = .done
     next.requestID = nil
     next.pendingRequestKind = nil
-    #expect(ScreenReaderAnnouncements.statusChange(from: previous, to: next) == "Done")
+    #expect(ScreenReaderAnnouncements.statusChange(from: previous, to: next) == "New result")
   }
 }
 

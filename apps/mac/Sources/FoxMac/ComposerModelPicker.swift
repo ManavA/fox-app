@@ -689,7 +689,7 @@ struct ModelPickerCatalog {
           }
           Spacer()
           if let several {
-            Text("\(several.count) models, each in its own worktree")
+            Text("\(several.count) models, each in its own folder copy")
               .font(Font(style.font(-1))).foregroundStyle(muted)
           } else if multiple == nil && availableSelection {
             Button(savedDefault == selection ? "Saved for new chats" : "Use for new chats") {

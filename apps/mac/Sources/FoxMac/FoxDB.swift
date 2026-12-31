@@ -33,7 +33,7 @@ extension Workspace {
         } catch {
           panel.status.stringValue = "FoxDB unavailable"
           panel.show(
-            "Check the connection and server permissions. Ready and Map need the Fox CLI and an indexed checkout."
+            "Check the connection and server permissions. Ready and Map need the Fox CLI and an indexed folder."
           )
         }
       }
@@ -57,7 +57,7 @@ extension Inspector {
     let steps = result.next.map { [$0.why, $0.command].compactMap { $0 }.joined(separator: "\n") }
       .joined(separator: "\n\n")
     for (title, check) in [
-      ("Callers", result.callers), ("Other checkouts", result.radar), ("Tests", result.tests),
+      ("Callers", result.callers), ("Other folders", result.radar), ("Tests", result.tests),
       ("Notes", result.notes),
     ] {
       line(title + " (" + check.status + ")") { [weak self] in

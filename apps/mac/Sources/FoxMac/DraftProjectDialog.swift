@@ -117,7 +117,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     submit.setChromeFocus(style.accent)
     back = style.button("Back", "arrow.left") { [weak self] in self?.goBack() }
     back.setChromeFocus(style.accent)
-    machineButton = style.button("Environments", "desktopcomputer") { [weak self] in self?.showMachines() }
+    machineButton = style.button("Computers", "desktopcomputer") { [weak self] in self?.showMachines() }
     open(.newProject)
     loadEnvironment()
   }

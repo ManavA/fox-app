@@ -64,8 +64,8 @@ extension Workspace {
               }
             }
             return Command("Projects", first.name, icon: "folder", next: { [weak self] in
-              Palette.Level(prompt: "Choose a checkout…", commands: group.map { project in
-                Command("Checkouts", project.title, icon: "folder") { [weak self] in
+              Palette.Level(prompt: "Choose a folder…", commands: group.map { project in
+                Command("Folders", project.title, icon: "folder") { [weak self] in
                   self?.newChat(in: project)
                 }
               })
@@ -151,7 +151,7 @@ extension Workspace {
         items.append(Command(group, "Forwarded ports", icon: "point.2.connected.trianglepath.dotted",
           searchTerms: "port forwarding tunnel localhost", next: { [weak self, weak app] in
             self?.hereForwards?.level {
-              self?.prompt("Forward a port", "Enter a loopback port on the connected environment.",
+              self?.prompt("Forward a port", "Enter a loopback port on the connected computer.",
                 submit: "Forward") { [weak self, weak app] input in
                 guard let port = UInt16(input), port > 0 else {
                   self?.report("Enter a port from 1 to 65535.")
@@ -159,7 +159,7 @@ extension Workspace {
                 }
                 Task { [weak self, weak app] in
                   guard let self, here.connected, (try? await remote.previewTunnelAllowed()) == true else {
-                    self?.report("The preview tunnel is unavailable on this environment.")
+                    self?.report("The preview tunnel is unavailable on this computer.")
                     return
                   }
                   self.hereForwards?.start(port, server: remote) { [weak self] message in self?.report(message) }
@@ -472,7 +472,7 @@ extension Workspace {
   }
 
   private func createPaletteProject(_ remote: RemoteServer) {
-    prompt("New project", "Create a Git repository on the connected environment.", submit: "Create") {
+    prompt("New project", "Create a Git repository on the connected computer.", submit: "Create") {
       [weak self] name in
       self?.openCreatedPaletteProject(remote) {
         let project = try await remote.createPaletteProject(named: name)
@@ -490,7 +490,7 @@ extension Workspace {
         guard let self, (hereServer as? RemoteServer) === remote else { return }
         let start = Self.suggestedClonePath(
           url, base: preferences?.addProjectBaseDirectory, grouped: preferences?.ghqCloneLayout == true)
-        prompt("Clone destination", "Enter a folder path on the connected environment.", start, submit: "Clone") {
+        prompt("Clone destination", "Enter a folder path on the connected computer.", start, submit: "Clone") {
           [weak self] path in
           self?.openCreatedPaletteProject(remote) { try await remote.clonePaletteProject(remoteURL: url, to: path) }
         }

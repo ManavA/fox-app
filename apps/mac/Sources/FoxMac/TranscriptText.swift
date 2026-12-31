@@ -238,7 +238,7 @@ extension Transcript {
     Task { [weak workspace, weak chat] in
       do {
         guard let cwd = await remote.directory(id) else {
-          throw FoxClientError.rejected("Checkout unavailable")
+          throw FoxClientError.rejected("Folder unavailable")
         }
         try await remote.send(.openTerminal(ref, cwd: cwd, size: size))
         workspace?.showPanel(.terminal(id, ref.terminalID))

@@ -209,7 +209,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var draftPermissionTarget: DraftPermissionTarget?
   var draftPermissionTask: Task<Void, Never>?
   lazy var checkout: ActionButton = {
-    let button = s.button("Current checkout", "folder") { [weak self] in
+    let button = s.button("Project folder", "folder") { [weak self] in
       guard let self else { return }
       loadDraftMachines()
       loadProjectTools()
@@ -240,7 +240,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.changed?()
     refresh()
   }
-  lazy var checkoutExplanation = s.label("Fox creates a worktree when you send.", -2, s.muted)
+  lazy var checkoutExplanation = s.label("Fox creates a folder copy when you send.", -2, s.muted)
   lazy var draftFolder = s.button("Folder", "folder") { [weak self] in self?.activateComposerFolder() }
   lazy var changeInsertions = changeCount(s.green)
   lazy var changeDeletions = changeCount(s.red)
@@ -951,9 +951,9 @@ final class Conversation: Surface, NSTextViewDelegate {
       } catch {
         if let choices {
           let detail = if let path = choices.worktreePath {
-            "Worktree: \(path)\n" + error.localizedDescription
+            "Folder copy: \(path)\n" + error.localizedDescription
           } else if choices.worktree {
-            "Couldn’t prepare the worktree. " + error.localizedDescription
+            "Couldn’t prepare the folder copy. " + error.localizedDescription
           } else { error.localizedDescription }
           draft.visible?.showDraftFailure(.failed(detail)) { [weak draft = self.draft] in
             draft?.visible?.submit()

@@ -18,7 +18,7 @@ enum AttentionKind: String, CaseIterable {
   var title: String {
     switch self {
     case .request: "Needs you"
-    case .finished: "Done"
+    case .finished: "New result"
     case .failed: "Failed"
     }
   }

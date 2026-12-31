@@ -104,7 +104,7 @@ extension Settings {
     scope.choice("defaultThreadEnvMode", "Workspace",
       everywhere ? "Where new chats start. Projects and their t3.json can override it."
         : "Where new chats in this project start.",
-      choices: [("Current checkout", .string("local")), ("New worktree", .string("worktree"))],
+      choices: [("Project folder", .string("local")), ("New folder copy", .string("worktree"))],
       default: .string("local"))
     if everywhere { snoozeRows(host) }
     rows.section("Usage limits")
@@ -125,29 +125,29 @@ extension Settings {
           default: .null)
       }
       scope.toggle("swarmTellClashes", "Tell both agents about clashes automatically", "")
-      scope.toggle("acceptRemoteSwarmWorkers", "Accept workers from paired machines",
-        "Let every linked machine start group workers here. Paired computers need only their own access.")
+      scope.toggle("acceptRemoteSwarmWorkers", "Accept workers from paired computers",
+        "Let every linked computer start group workers here. Paired computers need only their own access.")
       host.number(setting: "swarmWorkerLimit", "Agents working at once",
-        "How many workers of agent groups run at the same time on this machine. More tasks wait for a free place.",
+        "How many workers of agent groups run at the same time on this computer. More tasks wait for a free place.",
         range: 1...64, default: 16)
       host.number(setting: "swarmDepthLimit", "Levels of agents in a group",
         "1: only the leading agent starts workers. 2: its workers may start workers too.", range: 1...4, default: 2)
     }
-    rows.section("Auto-settle")
-    scope.toggle("sidebarAutoSettleOnMerge", "Auto-settle merged chats",
-      "Settle a chat when its pull request merges. Closed pull requests still settle automatically.", default: true)
+    rows.section("Done by itself")
+    scope.toggle("sidebarAutoSettleOnMerge", "Merged chats are done",
+      "A chat is done when its pull request merges. A closed pull request always marks it as done.", default: true)
     let days = scope.values("sidebarAutoSettleAfterDays", default: .null)
     let reason = scope.reason("sidebarAutoSettleAfterDays")
-    host.toggle("Auto-settle inactive chats", "Sidebar chats with no activity for this long settle automatically.",
+    host.toggle("Quiet chats are done", "Chats with no activity for this long are marked as done.",
       on: days.first?.number != nil, enabled: reason == nil, status: reason) {
       scope.save("sidebarAutoSettleAfterDays", $0 ? .number(7) : .null)
     }
     if days.contains(where: { $0.number != nil }) {
-      host.number(setting: "sidebarAutoSettleAfterDays", "Days of inactivity before auto-settle",
-        "Any new activity un-settles a chat automatically.", range: 1...90, default: 7)
+      host.number(setting: "sidebarAutoSettleAfterDays", "Quiet days before a chat is done",
+        "Any new activity brings a chat back.", range: 1...90, default: 7)
     }
     scope.toggle("sidebarAutoSettleKeepPullRequests", "Keep chats with a PR",
-      "Inactivity does not settle chats with a pull request. Merge and close still do.")
+      "Quiet chats with a pull request stay. Merging or closing it marks them as done.")
     rows.section("Text generation")
     sourceModel(scope, key: "textGenerationModelSelection", title: "Text generation model",
       description: "For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
@@ -474,7 +474,7 @@ extension Settings {
         "starting": "Runner starting", "running": "Runner running",
         "low-memory": "Runner stopped due to low memory", "failed": "Runner failed"]
       rows.item("Path to llama-server", runner == "missing" && mac ? "" : labels[runner] ?? "",
-        controls: [host.field("Path to llama-server on this environment",
+        controls: [host.field("Path to llama-server on this computer",
           value: status["settings"]?["programPath"]?.string ?? "", width: 280, enabled: manages(host, status)) {
           host.call("decisionEngine.action", ["action": .string("program"), "programPath": $0.isEmpty ? .null : .string($0)])
         }])

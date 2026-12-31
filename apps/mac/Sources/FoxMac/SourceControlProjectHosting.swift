@@ -8,7 +8,7 @@ extension Workspace {
       let hosts = try? await remote.offeredSourceHosts()
       guard let self, let window, window.attachedSheet == nil, here.connected,
         (hereServer as? RemoteServer) === remote else { return }
-      let environment = owner?.machine ?? "Connected environment"
+      let environment = owner?.machine ?? "Connected computer"
       let sheet = ProjectSettingsSheet("Add project", environment, style: s)
       sheet.action("Local folder") { [weak self, weak sheet] in
         sheet?.dismiss()
@@ -27,7 +27,7 @@ extension Workspace {
             provider: kind, label: label)
         }
       }
-      if hosts == nil { sheet.note("Could not load the environment’s source control providers.") }
+      if hosts == nil { sheet.note("Could not load the computer’s source control providers.") }
       sheet.present(on: window, submit: "Close", showsCancel: false) { nil }
     }
   }

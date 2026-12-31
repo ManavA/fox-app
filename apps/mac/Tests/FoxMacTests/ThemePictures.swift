@@ -631,8 +631,8 @@ struct ThemePictures {
       try await shot("new-chat-effort-menu")
       model.removeFromSuperview()
       let picker = DraftProjectPicker(draft.s, rows: [
-        .init(id: project.id, title: project.name, path: project.path, computer: "This machine", pinned: true),
-        .init(id: notes.id, title: notes.name, path: notes.path, computer: "This machine", pinned: false),
+        .init(id: project.id, title: project.name, path: project.path, computer: "This computer", pinned: true),
+        .init(id: notes.id, title: notes.name, path: notes.path, computer: "This computer", pinned: false),
       ], selected: project.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: {})
       picker.search("")
       draft.put(picker.view, max(0, draft.bounds.midX - 144), 310, 288, picker.preferredHeight)
@@ -2299,7 +2299,7 @@ extension ThemePictures {
 
       try await shot("new-chat")
       let picker = DraftProjectPicker(draft.s, rows: [trail, notes].map { project in
-        .init(id: project.id, title: project.name, path: project.path, computer: "This machine",
+        .init(id: project.id, title: project.name, path: project.path, computer: "This computer",
           pinned: project.id == trail.id, image: ProjectMark.image(project, style: draft.s))
       }, selected: trail.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: nil)
       try await shown("new-chat-project-menu", picker, anchor: draft.heroProject, placement: .project)

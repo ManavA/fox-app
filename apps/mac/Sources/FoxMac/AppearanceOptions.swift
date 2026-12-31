@@ -45,8 +45,8 @@ extension Settings {
         + (stage.isEmpty ? [] : [("pill", "Version pill"), ("none", "None")])
       let description = isCustom ? "Only built-in themes show artwork."
         : stage.isEmpty ? "Show Dev or Nightly artwork in the sidebar header."
-        : "Choose how Dev and Nightly environments are identified."
-      appearanceChoice(rows, "Environment identification", description,
+        : "Choose how Dev and Nightly computers are identified."
+      appearanceChoice(rows, "Computer identification", description,
         \.environmentIdentificationMode, default: "artwork", options: options)
     }
 

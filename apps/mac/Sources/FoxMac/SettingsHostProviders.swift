@@ -101,7 +101,7 @@ extension Settings {
       host.button("Refresh", for: "provider status", enabled: host.target?.host != nil) {
         host.call("server.refreshProviders")
       },
-      host.button("Add provider", for: "this environment", enabled: editable && !providers.isEmpty) { [weak self] in
+      host.button("Add provider", for: "this computer", enabled: editable && !providers.isEmpty) { [weak self] in
         self?.addProvider(host, drivers: providers)
       },
     ])
@@ -408,7 +408,7 @@ extension Settings {
     } else { address = form.field("Address", value: old) }
     let secret = form.field("Key", secure: true)
     let label = form.field("Name (optional)", value: entry?["label"]?.string ?? "")
-    form.note(entry == nil ? "The key is stored on the environment." : "Leave the key empty to keep the saved one. A new address needs its key again.")
+    form.note(entry == nil ? "The key is stored on the computer." : "Leave the key empty to keep the saved one. A new address needs its key again.")
     form.present(on: window) {
       let kind = entry?["kind"]?.string ?? service.kinds[max(0, picker?.indexOfSelectedItem ?? 0)].kind
       let url = address.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -543,7 +543,7 @@ extension Settings {
     let form = SettingsForm(workspace.s, title: "Add variable", verb: "Add", language: workspace.p.language)
     let name = form.field("Name")
     let value = form.field("Value", secure: true)
-    form.note("Fox keeps the value on the environment and does not show it again.")
+    form.note("Fox keeps the value on the computer and does not show it again.")
     form.present(on: window) { [weak self] in
       let key = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       guard key.range(of: #"^[A-Za-z_][A-Za-z0-9_]*$"#, options: .regularExpression) != nil else {

@@ -364,7 +364,7 @@ extension Conversation {
       if let legacy = file.legacyFile {
         let environment = place.destination?.environmentID ?? place.serverInfo?.environmentID
         guard let environment, let reference = legacy.upload, legacy.environmentID == environment else {
-          throw FoxClientError.rejected("Reattach \(file.name) to send it from this environment.")
+          throw FoxClientError.rejected("Reattach \(file.name) to send it from this computer.")
         }
         result = reference
       } else {

@@ -20,14 +20,14 @@ final class Settings: Surface, NSSearchFieldDelegate {
     case learning = "Learning"
     case localModels = "Local models"
     case decisionEngine = "Decision engine"
-    case computers = "Environments"
+    case computers = "Computers"
     case tools = "Tools"
     case sourceControl = "Source control & issues"
     case threads = "Agent defaults"
     case projects = "Projects"
     case maintenance = "Maintenance"
     case scheduling = "Scheduled tasks"
-    case worktrees = "Worktrees"
+    case worktrees = "Folder copies"
     case diagnostics = "Diagnostics"
     case licenses = "Open source licenses"
     #if !FOX_STORE
@@ -160,7 +160,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     }
     page = item
     if item == .appearance {
-      if ["Animations", "Environment identification"].contains(target ?? "") {
+      if ["Animations", "Computer identification"].contains(target ?? "") {
         appearanceInterfaceAdvanced = true
       }
       if ["Separate fonts", "Font smoothing", "Prompt font", "Code font", "Terminal font"].contains(target ?? "") {

@@ -86,7 +86,7 @@ extension Conversation {
       }
     }
     if !addTo.items.isEmpty {
-      hosts.addItem(withTitle: "Add to another machine", action: nil, keyEquivalent: "").submenu = addTo
+      hosts.addItem(withTitle: "Add to another computer", action: nil, keyEquivalent: "").submenu = addTo
     }
     return hosts
   }

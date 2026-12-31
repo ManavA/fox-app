@@ -242,7 +242,7 @@ extension Settings {
       if hostScope != .none { settingsScope(rows, single: hostScope == .environment) }
       if hostScope != .none, page != .browser, page != .labs, host.target?.host == nil {
         rows.section("", framed: false, gapAfter: 18)
-        rows.item("Environment disconnected", host.target?.label ?? "",
+        rows.item("Computer disconnected", host.target?.label ?? "",
           controls: [host.button("Retry", for: "environment") { [weak self] in self?.render() }])
       }
       buildHostPage(host)

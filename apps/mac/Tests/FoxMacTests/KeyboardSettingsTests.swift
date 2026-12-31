@@ -137,7 +137,7 @@ struct KeyboardSettingsTests {
   @Test func readOnlyLoadingAndDisconnectedStates() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
-    #expect(settings.keyboardAccessMessage == "Connect an environment to change keybindings.")
+    #expect(settings.keyboardAccessMessage == "Connect a computer to change keybindings.")
     settings.keyboardLoading = true
     #expect(settings.keyboardAccessMessage == "Loading…")
     settings.keyboardLoading = false
@@ -145,7 +145,7 @@ struct KeyboardSettingsTests {
       server: try KeyboardHostFake(), permissions: ["orchestration:read"])]
     #expect(settings.keyboardAccessMessage == "This connection can view keybindings but cannot change them.")
     settings.keyboardProject = "trail-map"
-    #expect(settings.keyboardAccessMessage == "Environment-wide setting. Select All projects to change it.")
+    #expect(settings.keyboardAccessMessage == "Applies to the whole computer. Select All projects to change it.")
     settings.beginKeyboardEdit()
     #expect(settings.keyboardNewDraft == nil)
   }

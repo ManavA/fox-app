@@ -1869,7 +1869,7 @@
         }
       }
     },
-    "Projects & environments": {
+    "Projects & computers": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -2061,7 +2061,7 @@
         }
       }
     },
-    "Environments": {
+    "Computers": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -2701,7 +2701,7 @@
         }
       }
     },
-    "Worktrees": {
+    "Folder copies": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -4969,7 +4969,7 @@
         }
       }
     },
-    "Settle": {
+    "Mark done": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -5033,7 +5033,7 @@
         }
       }
     },
-    "Unsettle": {
+    "Not done": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -8301,7 +8301,7 @@
         }
       }
     },
-    "Environment": {
+    "Computer": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -11565,7 +11565,7 @@
         }
       }
     },
-    "Combine matching repositories across environments.": {
+    "Combine matching repositories across computers.": {
       "localizations": {
         "zh": {
           "stringUnit": {
@@ -12141,7 +12141,7 @@
         }
       }
     },
-    "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.": {
+    "Show a notification when a computer asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.": {
       "localizations": {
         "zh": {
           "stringUnit": {

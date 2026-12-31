@@ -183,12 +183,12 @@ final class ConnectJoinNotices {
     reviewing = request
     let dialog = GeneralDialog(app.workspace.s)
     self.dialog = dialog
-    dialog.note("Add machine to Fox Connect?", heading: true)
+    dialog.note("Add computer to Fox Connect?", heading: true)
     if let code = request.code {
       let label = dialog.note(code, heading: true)
       label.font = .monospacedSystemFont(ofSize: 19, weight: .semibold)
       label.isSelectable = true
-      dialog.note("Add it only if the machine shows this code.")
+      dialog.note("Add it only if the computer shows this code.")
     } else {
       dialog.note("This request’s key does not match. Reject it.")
     }
@@ -210,7 +210,7 @@ final class ConnectJoinNotices {
     }
     decisionActions = [later, reject]
     if request.code != nil {
-      decisionActions.append(dialog.button("Add machine", primary: true, footer: true) { [weak self] in
+      decisionActions.append(dialog.button("Add computer", primary: true, footer: true) { [weak self] in
         self?.decide(request, approve: true, service: service)
       })
     }
@@ -240,7 +240,7 @@ final class ConnectJoinNotices {
         guard let self, !Task.isCancelled, generation == current else { return }
         operation = nil
         decisionActions.forEach { $0.isEnabled = true }
-        decisionError?.stringValue = approve ? "Could not add machine. Try again." : "Could not reject machine. Try again."
+        decisionError?.stringValue = approve ? "Could not add computer. Try again." : "Could not reject computer. Try again."
         decisionError?.isHidden = false
         dialog?.layout()
       }
@@ -297,7 +297,7 @@ private final class ConnectJoinBanner: Surface {
     dismiss = style.button("Dismiss", "xmark") {}
     super.init(frame: .zero)
     paint(style.panel, 12, style.line)
-    put(style.label("Add machine to Fox Connect?", 0, style.text, .semibold), 16, 13, 310, 23)
+    put(style.label("Add computer to Fox Connect?", 0, style.text, .semibold), 16, 13, 310, 23)
     put(style.label("Reported name · " + request.reported.hostName, -1, style.muted), 16, 40, 302, 21)
     put(review, 274, 63, 68, 24)
     put(dismiss, 320, 8, 26, 25)

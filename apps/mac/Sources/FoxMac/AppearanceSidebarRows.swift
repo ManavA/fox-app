@@ -6,7 +6,7 @@ struct AppearanceSidebarRows {
   static let titles = ["Top line", "Middle line", "Bottom line", "Hidden"]
   static let items = [
     ("title", "Title"), ("projectIcon", "Project icon"), ("projectName", "Project name"),
-    ("environment", "Environment"), ("branch", "Branch"), ("terminals", "Terminals"),
+    ("environment", "Computer"), ("branch", "Branch"), ("terminals", "Terminals"),
     ("pullRequest", "Pull request"), ("issues", "Issues"), ("agents", "Agent"),
     ("subagents", "Running subagents"), ("time", "Time"), ("spacer", "Spacer"),
   ]
@@ -176,9 +176,9 @@ final class SidebarAppearanceEditor: Surface {
     put(style.label("A chat's status, such as Working or Done, shows in place of its time.",
       -3, style.muted), 3, y + 49, 499, 21)
     put(style.label("Preview", -3, style.muted), 521, 4, 151, 20)
-    let mode = Choice("Preview environments", ["One environment", "Multiple environments"],
-      several ? "Multiple environments" : "One environment") { [weak self] value in
-      self?.several = value == "Multiple environments"
+    let mode = Choice("Preview computers", ["One computer", "Multiple computers"],
+      several ? "Multiple computers" : "One computer") { [weak self] value in
+      self?.several = value == "Multiple computers"
       self?.rebuild()
     }
     mode.useSettingsStyle(style, general: true)

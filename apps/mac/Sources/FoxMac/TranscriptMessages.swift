@@ -128,7 +128,7 @@ extension Transcript {
     Task { [weak conversation] in
       do {
         guard let cwd = await remote.directory(chat) else {
-          throw FoxClientError.rejected("Checkout unavailable")
+          throw FoxClientError.rejected("Folder unavailable")
         }
         let saved = try await remote.saveTranscriptPlan(cwd: cwd, path: path, markdown: markdown)
         conversation?.report?("Plan saved to " + saved)

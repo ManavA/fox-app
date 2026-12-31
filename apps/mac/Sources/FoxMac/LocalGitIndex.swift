@@ -30,7 +30,7 @@
       case wrongCheckout, stalePatch, gitFailed, tooLarge
       var errorDescription: String? {
         switch self {
-        case .wrongCheckout: "The checkout or branch changed. Refresh Changes first."
+        case .wrongCheckout: "The folder or branch changed. Refresh Changes first."
         case .stalePatch: "The patch changed. Refresh Changes before staging it."
         case .gitFailed: "Git could not complete the index operation."
         case .tooLarge: "This patch is too large to stage by hunk."

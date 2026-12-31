@@ -343,7 +343,7 @@ struct TranscriptProof {
     let chevron = NSImageView(image: ChromeGlyph.shared(expanded ? .chevronDown : .chevronRight,
       size: Measures.disclosureSymbol))
     chevron.contentTintColor = s.text
-    let label = s.label("Proof", -3, s.text, .bold)
+    let label = s.label("Checks and files", -3, s.text, .bold)
     let summary = s.label(state, -3, checks.isEmpty || failed > 0 ? s.amber : s.muted)
     let changed = s.label(count + totals, -3, s.muted)
     changed.alignment = .right

@@ -50,7 +50,7 @@ final class GeneralPhoneDialog {
     let resolved = settings.workspace.connected ? next : nil
     let wasLoading = address == nil && problem == nil
     if resolved == nil, wasLoading || address != nil {
-      problem = "Could not load the address. Try again when the environment is connected."
+      problem = "Could not load the address. Try again when the computer is connected."
     } else if resolved != nil, address == nil {
       problem = nil
     }

@@ -370,7 +370,7 @@ struct ProjectSettingsTests {
     let notice = ProjectNotice(style, text:
       "Can't find a setting? Keep this project picked above and hop to any other settings page.")
     rows.block(notice)
-    rows.section("Checkouts")
+    rows.section("Folders")
     let memory = style.button("Memory and handoffs", "book") {}
     let grouping = Choice("Grouping rule for /sample/trail-map", ["Use global default"], "Use global default") { _ in }
     let remove = style.button("Remove", nil) {}
@@ -398,7 +398,7 @@ struct ProjectSettingsTests {
     settings.loadProjectSettings()
     await settings.projectSettings.load?.value
     #expect(settings.workspace.newProjectChatDefaults(settings.workspace.shell.projects[0]).worktree)
-    #expect(control(Choice.self, "Default workspace", in: settings)?.titleOfSelectedItem == "New worktree")
+    #expect(control(Choice.self, "Default workspace", in: settings)?.titleOfSelectedItem == "New folder copy")
   }
 
   @MainActor @Test func detailSavesAndResetsWorkspaceAndArchivesThroughTheHost() async throws {
@@ -407,8 +407,8 @@ struct ProjectSettingsTests {
     settings.loadProjectSettings()
     await settings.projectSettings.load?.value
     let workspace = try #require(control(Choice.self, "Default workspace", in: settings))
-    #expect(workspace.titleOfSelectedItem == "Current checkout")
-    workspace.selectItem(withTitle: "New worktree")
+    #expect(workspace.titleOfSelectedItem == "Project folder")
+    workspace.selectItem(withTitle: "New folder copy")
     workspace.change()
     await settings.projectSettings.operation?.value
     #expect(await host.requests("server.updateSettings").last == [
@@ -519,12 +519,12 @@ struct ProjectSettingsTests {
     let project = try #require(control(Choice.self, "Project", in: settings))
     project.selectItem(withTitle: "trail-map")
     project.change()
-    #expect(control(Choice.self, "Environment", in: settings)?.itemTitles == ["All environments", "Studio Mac"])
+    #expect(control(Choice.self, "Computer", in: settings)?.itemTitles == ["All computers", "Studio Mac"])
     let selectedProject = try #require(control(Choice.self, "Project", in: settings))
     selectedProject.selectItem(withTitle: "All projects")
     selectedProject.change()
     #expect(project.itemTitles == ["All projects", "field-notes", "trail-map"])
-    let environment = try #require(control(Choice.self, "Environment", in: settings))
+    let environment = try #require(control(Choice.self, "Computer", in: settings))
     environment.selectItem(withTitle: "laptop.example")
     environment.change()
     #expect(control(Choice.self, "Project", in: settings)?.itemTitles == ["All projects", "field-notes"])
@@ -714,8 +714,8 @@ struct ProjectSettingsTests {
     let rows = Settings.projectDiagnosticRows(["projectIndex": .string("unindexed"), "worktreeIndex": .null])
     #expect(rows[3].1 == "Not indexed")
     #expect(rows[3].2 == "Run fox index . in the project root.")
-    #expect(rows[4].1 == "No worktree selected")
-    #expect(rows[4].2 == "Open Settings from a chat in a worktree.")
+    #expect(rows[4].1 == "No folder copy selected")
+    #expect(rows[4].2 == "Open Settings from a chat in a folder copy.")
   }
 
   @MainActor private func page(_ host: ProjectSettingsTestHost) throws -> Settings {

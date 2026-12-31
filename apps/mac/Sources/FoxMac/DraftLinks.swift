@@ -135,7 +135,7 @@ extension Conversation {
     return Task {
       if scratch {
         guard let port = linkPort else {
-          showDraftFailure(.link("Could not open the link", "This machine cannot start a chat without a project.", nil))
+          showDraftFailure(.link("Could not open the link", "This computer cannot start a chat without a project.", nil))
           return
         }
         do {
@@ -167,7 +167,7 @@ extension Conversation {
         draft.visible?.setDraftFolder(project.path)
         if let pr = link.pullRequest, let number = link.pullNumber {
           draft.visible?.showDraftFailure(.link("Check out \(repository.name)#\(number)?",
-            "Fox creates a worktree and runs the project’s setup script.", "Check out")) {
+            "Fox creates a folder copy and runs the project’s setup script.", "Check out")) {
               [weak draft = self.draft] in draft?.visible?.checkoutDraftLink(link, url: url, pr: pr, project: project)
             }
           return

@@ -67,7 +67,7 @@ enum DraftBranches {
 }
 
 extension Branch {
-  var draftBadge: String { current ? "Current" : worktreePath != nil ? "Worktree" : "Create worktree" }
+  var draftBadge: String { current ? "Current" : worktreePath != nil ? "Folder copy" : "Create folder copy" }
 }
 
 enum DraftFeedback: Equatable {
@@ -380,18 +380,18 @@ extension Conversation {
       let savedIndex = NewChatChoices.permissions.firstIndex(of: choices.permission) ?? 0
       draftPermissionIndex = availableDraftPermissions.contains(savedIndex) ? savedIndex : availableDraftPermissions[0]
       let separateWorktrees = choices.selectedModels != nil
-      checkout.title = if separateWorktrees { "New worktree" }
-        else if choices.worktreePath != nil { "Previous worktree" }
-        else { choices.worktree ? "New worktree" : "Current checkout" }
-      checkoutExplanation.stringValue = separateWorktrees ? "Each model gets its own worktree."
-        : "Fox creates a worktree when you send."
+      checkout.title = if separateWorktrees { "New folder copy" }
+        else if choices.worktreePath != nil { "Previous folder copy" }
+        else { choices.worktree ? "New folder copy" : "Project folder" }
+      checkoutExplanation.stringValue = separateWorktrees ? "Each model gets its own folder copy."
+        : "Fox creates a folder copy when you send."
       checkoutExplanation.isHidden = draftFeedback != nil || (!separateWorktrees && (!choices.worktree || choices.worktreePath != nil))
       branch.title = choices.branch ?? draftBranchName ?? "Current branch"
       branch.isEnabled = hasDraftProject && editable && online && !switchingDraftBranch
       checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
       permission.isEnabled = editable && online
     } else {
-      checkout.title = "Current checkout"
+      checkout.title = "Project folder"
       checkoutExplanation.isHidden = true
       checkout.isEnabled = false
       branch.title = existingCheckout?.branch ?? "Current branch"
@@ -412,7 +412,7 @@ extension Conversation {
     draftMachineButton.title = place.name ?? "Run on"
     updateDraftRepositoryControls()
     if new {
-      checkout.image = checkout.title == "New worktree" ? s.symbol("folder.badge.plus", size: 12)
+      checkout.image = checkout.title == "New folder copy" ? s.symbol("folder.badge.plus", size: 12)
         : ChromeGlyph.shared(.folder, size: Measures.disclosureSymbol, trailing: 3)
       draftFolder.image = s.symbol("folder", size: 12)
     }
@@ -436,7 +436,7 @@ extension Conversation {
 
   func showDraftProjects(anchor: NSView? = nil) {
     guard let workspace, draft.newChat != nil else { return }
-    let computer = place.name ?? place.destination?.base.host ?? "This machine"
+    let computer = place.name ?? place.destination?.base.host ?? "This computer"
     let projects = workspace.shell.projects.filter { !workspace.isScratch($0) }
     var targets = [String: Project]()
     let rows = workspace.projectPickerGroups.flatMap { group -> [DraftProjectRow] in
@@ -446,7 +446,7 @@ extension Conversation {
         guard facts.connected || ComputerID.computer(project.id) == ComputerID.computer(id) else { return nil }
         targets[project.id] = project
         return DraftProjectRow(id: project.id, title: heading == nil ? project.name : project.path,
-          path: project.path, computer: facts.name ?? facts.destination?.base.host ?? "This machine",
+          path: project.path, computer: facts.name ?? facts.destination?.base.host ?? "This computer",
           pinned: project.pinnedAt != nil, image: ProjectMark.image(project, style: s), group: heading)
       }
     }
@@ -537,16 +537,16 @@ extension Conversation {
     menu.appearance = appearance
     menu.autoenablesItems = false
     guard offersDraftWorkspaceChoices else { return menu }
-    menu.chatAction("Current checkout") { [weak self] in self?.selectCurrentDraftCheckout() }
+    menu.chatAction("Project folder") { [weak self] in self?.selectCurrentDraftCheckout() }
     menu.items.last?.state = draft.newChat?.worktree == true ? .off : .on
-    menu.chatAction("New worktree") { [weak self] in self?.selectNewDraftWorktree() }
+    menu.chatAction("New folder copy") { [weak self] in self?.selectNewDraftWorktree() }
     menu.items.last?.state = draft.newChat?.worktree == true && draft.newChat?.worktreePath == nil ? .on : .off
     let previous = workspace?.shell.chats.filter {
       $0.projectID == draft.newChat?.projectID && $0.archivedAt == nil
         && $0.worktreePath != nil && $0.worktreePath != draft.newChat?.worktreePath
     }.max { $0.updatedAt < $1.updatedAt }
     if let previous, let path = previous.worktreePath {
-      let title = previous.branch.map { "Previous worktree (\($0))" } ?? "Previous worktree"
+      let title = previous.branch.map { "Previous folder copy (\($0))" } ?? "Previous folder copy"
       menu.chatAction(title) { [weak self] in
         guard let self else { return }
         draft.worktreeManuallyChosen = true
@@ -702,7 +702,7 @@ extension Conversation {
         throw FoxClientError.rejected("Update this server before starting multiple models.")
       }
       guard draftCheckoutIsRepo == true, let branch = choices.branch ?? draftBranchName, !branch.isEmpty else {
-        throw FoxClientError.rejected("Multiple models need a new chat in a Git project. Each gets its own worktree.")
+        throw FoxClientError.rejected("Multiple models need a new chat in a Git project. Each gets its own folder copy.")
       }
       guard models.allSatisfy({ model in
         catalog.contains { $0.instanceId == model.instanceId && $0.models.contains { $0.slug == model.model } }

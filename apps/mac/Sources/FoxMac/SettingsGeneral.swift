@@ -94,7 +94,7 @@ extension SourceList {
     }
     if s.sidebarAgentsByState {
       return ChatStatus.allCases.map { status in
-        (status.title, ranked.filter { $0.status == status })
+        (status == .done ? "Done" : status.title, ranked.filter { $0.status == status })
       }
     }
     let shelf = working ? ranked.filter(\.belongsToWorkingShelf) : []
@@ -351,7 +351,7 @@ extension Settings {
     }
     phoneAlertsRow(rows)
     generalToggle(rows, "Fox Connect join requests",
-      "Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
+      "Show a notification when a computer asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
       value: p.hostRequestNotificationsEnabled != false, key: \.hostRequestNotificationsEnabled)
 
     rows.section("Sidebar")
@@ -382,7 +382,7 @@ extension Settings {
         $0.sidebarProjectGroupingMode = .repository
       }
     }
-    rows.item("Project grouping", "Combine matching repositories across environments.", controls: [
+    rows.item("Project grouping", "Combine matching repositories across computers.", controls: [
       SettingsSwitch("Project grouping", on: p.sidebarProjectGroupingMode != .separate) {
         [weak self] value in self?.change { $0.setProjectGrouping(value) }
       },
@@ -486,7 +486,7 @@ extension Workspace {
     var name: String { project.name }
     var title: String {
       guard let destination else { return project.path }
-      return project.path + " · " + (destination.base.host ?? "Environment")
+      return project.path + " · " + (destination.base.host ?? "Computer")
     }
   }
 
@@ -529,7 +529,7 @@ extension Workspace {
     case .usage: showUsageLimits()
     case .pullRequests, .issues:
       guard let base = here.destination?.base ?? webAddress(p.origin) else {
-        report("Connect to your Fox environment first.")
+        report("Connect to a computer first.")
         return
       }
       NSWorkspace.shared.open(base.appending(path: entry == .pullRequests ? "pull-requests" : "issues"))

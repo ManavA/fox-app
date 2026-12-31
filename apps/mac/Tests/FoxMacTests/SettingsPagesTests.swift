@@ -115,7 +115,7 @@ struct SettingsPagesTests {
   @Test func cleanupRulesKeepTheOtherRules() async throws {
     let fixture = try SettingsPagesFixture()
     await fixture.open(.worktrees)
-    try fixture.press("Delete merged worktrees")
+    try fixture.press("Delete merged folder copies")
     await fixture.settings.hostState.write?.value
     let patch = try #require(await fixture.host.requests("server.updateSettings").last?["patch"])
     #expect(patch["storageCleanup"]?["worktreeOnMerge"] == .bool(true))
@@ -146,7 +146,7 @@ struct SettingsPagesTests {
     fixture.workspace.connected = false
     for page: Settings.Page in [.maintenance, .learning, .tools, .localModels, .scheduling] {
       fixture.settings.select(page)
-      #expect(fixture.texts.contains("Environment disconnected"), "\(page)")
+      #expect(fixture.texts.contains("Computer disconnected"), "\(page)")
     }
   }
 

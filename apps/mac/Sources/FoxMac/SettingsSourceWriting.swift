@@ -75,7 +75,7 @@ extension Settings {
       scope.toggle(key, "Follow pull request templates",
         "Use the repository's pull request template when it has one.", field: "followChangeRequestTemplates", default: true)
       sourceModel(scope, key: "sourceControlWriterModelSelection", title: "Source control writer model",
-        description: "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this environment.",
+        description: "Model for commit messages, pull request text, and branch or bookmark names. When disabled, use the text generation model configured for this computer.",
         agentsOnly: false)
     }
   }
@@ -120,7 +120,7 @@ extension Settings {
       rows.block(container, height: 42, target: "Write custom instructions for all")
       return
     }
-    let placeholder = applyCustomToAll ? "Write the instructions each selected environment should use."
+    let placeholder = applyCustomToAll ? "Write the instructions each selected computer should use."
       : field != nil ? description
       : mixed ? "Mixed. Enter instructions to apply to all selected targets."
       : example ?? "Show service interfaces before implementations. Skip test files unless they change behavior. Keep summaries to two sentences."
@@ -249,7 +249,7 @@ extension Settings {
       controls.append(picker)
     }
     if empty == nil { controls.append(toggle) }
-    let unavailable = scope.targets.isEmpty ? "Connect an environment to choose its \(title.lowercased())."
+    let unavailable = scope.targets.isEmpty ? "Connect a computer to choose its \(title.lowercased())."
       : models.isEmpty ? (empty == nil ? "No text generation providers available." : "No providers available") : nil
     rows.item(title, description, icon: "", controls: controls, status: scope.reason(key) ?? unavailable,
       reset: scope.inheritance(key, title: title, fallback: fallback, apply: { saveModel($0, origin: $1) }) { value in

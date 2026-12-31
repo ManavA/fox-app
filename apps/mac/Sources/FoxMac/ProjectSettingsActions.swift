@@ -14,17 +14,17 @@ extension Settings {
     if !projectSettings.loaded { return "Loading…" }
     let connected = connectedProjectSettingTargets(targets)
     if connected.isEmpty {
-      if targets.isEmpty { return "No available environment." }
+      if targets.isEmpty { return "No available computer." }
       if let failure = targets.compactMap({ projectSettings.failures[$0.environment.id] })
         .first(where: { $0 != "Disconnected" }) { return failure }
-      return "Reconnect the selected environment to change this setting."
+      return "Reconnect the selected computer to change this setting."
     }
     for (environment, _) in connected {
       if let policy = projectSettings.policy[environment.id], policy.locks(key) {
         return "Managed by \(policy.organization)."
       }
       if !environment.permissions.contains("settings:write") {
-        return "This connection cannot change environment settings."
+        return "This connection cannot change computer settings."
       }
     }
     return nil
@@ -146,7 +146,7 @@ extension Settings {
         if let legacy { return ("Project override", legacy) }
       }
     }
-    if let value = settings[key], value != .null { return ("Environment default", value) }
+    if let value = settings[key], value != .null { return ("Computer default", value) }
     if key == "defaultThreadEnvMode", let value = projectFile(target)?[key] { return ("t3.json", value) }
     return ("Built-in default", nil)
   }
@@ -180,7 +180,7 @@ extension Settings {
     let layers = connected.map { projectSettingLayer(key, target: $0) }
     let first = layers.first
     let mixed = layers.dropFirst().contains { $0.source != first?.source || $0.value != first?.value }
-    let source = mixed ? "Different across checkouts" : first?.source ?? "Setting source unavailable"
+    let source = mixed ? "Different across folders" : first?.source ?? "Setting source unavailable"
     let menu = NSMenu()
     menu.appearance = workspace.appearance
     menu.addItem(withTitle: source, action: nil, keyEquivalent: "")
@@ -190,7 +190,7 @@ extension Settings {
       let fileValue = key == "defaultThreadEnvMode" ? self.projectFile(target)?[key] : nil
       let lines: [(String, JSONValue?)] = [
         ("Project override", first?.source == "Project override" ? first?.value : nil),
-        ("Environment default", environmentValue == .null ? nil : environmentValue),
+        ("Computer default", environmentValue == .null ? nil : environmentValue),
         ("t3.json", fileValue),
       ]
       for (layer, value) in lines {
@@ -229,7 +229,7 @@ extension Settings {
   private func projectSettingValueLabel(_ key: String, _ value: JSONValue?) -> String {
     switch key {
     case "defaultModelSelection": value?.fields["model"]?.string ?? "Automatic"
-    case "defaultThreadEnvMode": value?.string == "worktree" ? "New worktree" : "Current checkout"
+    case "defaultThreadEnvMode": value?.string == "worktree" ? "New folder copy" : "Project folder"
     case "defaultProjectScripts":
       value?.elements.isEmpty == false
         ? value?.elements.compactMap { $0.fields["name"]?.string }.joined(separator: ", ") ?? ""
@@ -332,7 +332,7 @@ extension Settings {
     }
     if let reset = settingReset("Model", key, targets: targets) { modelControls.append(reset) }
     rows.item("Model", "Model for new chats in this project.", controls: modelControls,
-      status: lock ?? (mixed ? "Defaults differ. Select one environment or choose a shared model to edit model options."
+      status: lock ?? (mixed ? "Defaults differ. Select one computer or choose a shared model to edit model options."
         : selection == nil ? "No providers available" : nil),
       reset: settingSource("Model", key, targets: targets))
     let workspaceKey = "defaultThreadEnvMode"
@@ -342,11 +342,11 @@ extension Settings {
         in: projectSettings.settings[candidate.environment.id] ?? [:],
         file: projectFile(candidate))
     })
-    let mode = modes.count > 1 ? "Mixed" : modes.first == "worktree" ? "New worktree" : "Current checkout"
-    let workspacePicker = Choice("Default workspace", ["Current checkout", "New worktree"], mode) {
+    let mode = modes.count > 1 ? "Mixed" : modes.first == "worktree" ? "New folder copy" : "Project folder"
+    let workspacePicker = Choice("Default workspace", ["Project folder", "New folder copy"], mode) {
       [weak self] value in
       self?.saveProjectSetting(workspaceKey, targets: targets, value: { _, _ in
-        .string(value == "New worktree" ? "worktree" : "local")
+        .string(value == "New folder copy" ? "worktree" : "local")
       })
     }
     if connected.isEmpty { workspacePicker.shownTitle = "Unavailable" }
@@ -362,7 +362,7 @@ extension Settings {
     let environmentWide = targets.first?.project == nil
     let key = "defaultProjectScripts"
     rows.section(environmentWide ? "Default actions" : "Actions", gapAfter: environmentWide ? 48 : 25,
-      subtitle: environmentWide ? "Inherited by every project on this environment unless overridden." : nil)
+      subtitle: environmentWide ? "Inherited by every project on this computer unless overridden." : nil)
     let connected = connectedProjectSettingTargets(targets)
     let lists = connected.map { ProjectSettingsValues.scripts(for: $0.project, in: projectSettings.settings[$0.environment.id] ?? [:]) }
     let scripts = lists.first ?? []
@@ -370,8 +370,8 @@ extension Settings {
     let lock = projectSettingStatus(key, targets: targets)
     let enabled = lock == nil && !projectSettings.saving
     if mixed {
-      rows.item("Different actions across checkouts",
-        "Narrow the selection above to one checkout to edit its list. Adding an action here adds it to every selected checkout.")
+      rows.item("Different actions across folders",
+        "Narrow the selection above to one folder to edit its list. Adding an action here adds it to every selected folder.")
     } else if scripts.isEmpty {
       let empty = workspace.s.label("No actions configured.", -1, workspace.s.muted)
       rows.block(ProjectInsetLabel(empty), height: 37)
@@ -411,12 +411,12 @@ extension Settings {
       }
       if t3 == .string("invalid") {
         rows.item("t3.json is invalid",
-          "A t3.json exists in this checkout but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.")
+          "A t3.json exists in this folder but fails to parse, so every action and icon it declares is ignored. Check the JSON syntax and icon values.")
       }
     }
     if !environmentWide, let reset = settingReset("Actions", key, targets: targets) { controls.append(reset) }
-    rows.item("Add action", environmentWide ? "Runs in each project's checkout or worktree, with an optional shortcut."
-      : "Runs in this checkout or its worktree, with an optional shortcut.", image: ProjectLucideArtwork.image("plus", size: 13), controls: controls,
+    rows.item("Add action", environmentWide ? "Runs in each project's folder or its folder copy, with an optional shortcut."
+      : "Runs in this folder or its folder copy, with an optional shortcut.", image: ProjectLucideArtwork.image("plus", size: 13), controls: controls,
       status: lock, reset: environmentWide ? nil : settingSource("Actions", key, targets: targets))
   }
 
@@ -502,15 +502,15 @@ extension Settings {
       return true
     }
     sheet.add("Keybinding", shortcut)
-    sheet.note("Press a shortcut. Use Backspace to clear. Shortcuts are environment-wide. Projects using the same action share its shortcut.")
+    sheet.note("Press a shortcut. Use Backspace to clear. A shortcut applies to the whole computer. Projects using the same action share it.")
     let command = sheet.commandEditor(previous["command"]?.string ?? "")
     let previewURL = sheet.field("Preview URL (optional)", previous["previewUrl"]?.string ?? "")
     previewURL.placeholderString = "http://localhost:5173"
     sheet.note("Open this URL in the in-app preview when this action runs.")
-    let setup = sheet.toggle("Run automatically on worktree creation", previous["runOnWorktreeCreate"] == .bool(true))
+    let setup = sheet.toggle("Run automatically on folder copy creation", previous["runOnWorktreeCreate"] == .bool(true))
     let wait = sheet.toggle("Wait for it to finish before the agent starts", previous["async"] == .bool(false))
-    let settle = sheet.toggle("Run in the chat's worktree when the chat settles", previous["runOnSettle"] == .bool(true))
-    let stop = sheet.toggle("Stop this action when the chat settles", previous["stopOnSettle"] == .bool(true))
+    let settle = sheet.toggle("Run in the chat's folder copy when the chat is done", previous["runOnSettle"] == .bool(true))
+    let stop = sheet.toggle("Stop this action when the chat is done", previous["stopOnSettle"] == .bool(true))
     let preview = sheet.toggle("Open preview automatically when this action runs", previous["autoOpenPreview"] == .bool(true))
     wait.isEnabled = setup.state == .on
     setup.change = { [weak setup, weak wait] in wait?.isEnabled = setup?.state == .on }

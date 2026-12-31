@@ -740,7 +740,7 @@ extension Workspace {
           path = newChat.worktreePath ?? folder.path
         } else if let remote = server as? RemoteServer {
           guard let directory = await remote.directory(chat) else {
-            report("Checkout unavailable.")
+            report("Folder unavailable.")
             return
           }
           path = directory

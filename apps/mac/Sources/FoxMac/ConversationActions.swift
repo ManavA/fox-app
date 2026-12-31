@@ -164,11 +164,11 @@ extension NSMenu {
         var notice =
           "Rewind the chat to before this message and return your prompt and attachments to the composer."
         if plan.restore == .files {
-          notice += "\n\nReverting files also undoes your own edits in this worktree."
+          notice += "\n\nReverting files also undoes your own edits in this folder copy."
         }
         if plan.restore == .repositories {
           notice +=
-            "\n\nReverting repositories also undoes your edits in this chat’s repository worktrees. Files in the project folder stay as they are."
+            "\n\nReverting repositories also undoes your edits in this chat’s repository folder copies. Files in the project folder stay as they are."
         }
         if plan.restore != nil, !plan.submodules.isEmpty {
           notice +=

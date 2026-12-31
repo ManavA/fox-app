@@ -152,7 +152,7 @@ extension Workspace {
       }
     }
     if !worktreeMenu.items.isEmpty {
-      let item = NSMenuItem(title: "New worktree", action: nil, keyEquivalent: "")
+      let item = NSMenuItem(title: "New folder copy", action: nil, keyEquivalent: "")
       item.submenu = worktreeMenu
       menu.addItem(item)
     }
@@ -358,7 +358,7 @@ extension Workspace {
       var failure: TerminalLaunchFailure?
       do {
         guard allowsWorkspaceOperation("terminal:operate"), let directory else {
-          throw FoxClientError.rejected("Checkout unavailable.")
+          throw FoxClientError.rejected("Folder unavailable.")
         }
         try await server.send(.openTerminal(ref, cwd: directory, size: .init(cols: 90, rows: 28),
           worktree: worktree, startIn: terminal, projectRoot: projectPath))

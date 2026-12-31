@@ -143,7 +143,7 @@ import Testing
   workspace.sidebar.hasRegenerateTitle = true
   let row = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == finished.id })
   let menu = workspace.sidebar.contextMenu(row)
-  #expect(menu.item(withTitle: "Continue on another machine…") == nil)
+  #expect(menu.item(withTitle: "Continue on another computer…") == nil)
   #expect(menu.item(withTitle: "Save as skill…")?.isEnabled == true)
   #expect(menu.item(withTitle: "Move to project…")?.isEnabled == true)
   #expect(menu.item(withTitle: "Mark unread")?.isEnabled == true)

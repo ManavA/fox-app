@@ -63,7 +63,7 @@ extension Workspace {
     let attention: String? = switch info?.programStatus?.state ?? info?.notice?.kind {
     case "blocked": info?.programStatus?.message ?? "Needs attention"
     case "error": info?.programStatus?.message ?? "Terminal error"
-    case "done": info?.notice?.title ?? "Finished"
+    case "done": info?.notice?.title ?? "New result"
     case "bell", "message": info?.notice?.title ?? "Needs attention"
     default: nil
     }

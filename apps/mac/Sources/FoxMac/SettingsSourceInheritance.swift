@@ -29,9 +29,9 @@ extension SourceControlScope {
       return values.contains { $0 != values.first }
     }
     let mixed = relatedMixed || effective.contains { $0 != effective.first }
-    let summary = mixed ? "Mixed across selected environments" : group != nil
-      ? (hasOverride(key) ? "Overridden for this project" : "Inherited from environment")
-      : (effective.first == fallback ? "Built-in default" : "Set on the environment")
+    let summary = mixed ? "Mixed across selected computers" : group != nil
+      ? (hasOverride(key) ? "Overridden for this project" : "Inherited from computer")
+      : (effective.first == fallback ? "Built-in default" : "Set on the computer")
     let button = page.workspace.s.button("", "square.3.layers.3d") {}
     button.image = button.image?.withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
     button.contentTintColor = mixed ? page.workspace.s.amber : page.workspace.s.muted
@@ -67,7 +67,7 @@ extension SourceControlScope {
         let settings = configs[target.id]?.settings ?? [:]
         content.addArrangedSubview(style.label(target.label, -1, style.text, .semibold))
         line("Built-in default", display(fallback))
-        line("Environment", displayed(settings, nil))
+        line("Computer", displayed(settings, nil))
         let projects = target.shell.projects.filter { project in
           group == nil ? isOverridden(settings, project.id) : scope.projects(target).contains(project.id)
         }

@@ -58,7 +58,7 @@ extension Conversation {
       else if count == 1 { "1 repository" }
       else if count == paths.count { "All repositories" }
       else { "\(count) repositories" }
-    draftRepositoryButton.setAccessibilityLabel("Repositories in the new worktree: " + draftRepositoryButton.title)
+    draftRepositoryButton.setAccessibilityLabel("Repositories in the new folder copy: " + draftRepositoryButton.title)
     draftRepositoryBaseLabel.stringValue = plainDraftWorktreeBase == "HEAD"
       ? "Each repository starts from its own default branch"
       : "Repositories start from \(plainDraftWorktreeBase) where they have it"
@@ -98,7 +98,7 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
     self.choose = choose
     self.changeBase = changeBase
     title = style.label(needsChoice ? "Choose the repositories this chat works on"
-      : "Each gets its own worktree on the chat's branch", -2, style.muted)
+      : "Each gets its own folder copy on the chat's branch", -2, style.muted)
     let listHeight = CGFloat(min(7, repositories.count) * 28)
     let header: CGFloat = repositories.count > 8 ? 68 : 37
     let footer: CGFloat = base == nil ? 41 : 98

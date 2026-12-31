@@ -250,7 +250,7 @@ final class ProjectEmptyChoice: Surface {
   init(_ style: Style, add: NSButton) {
     self.add = add
     title = style.label("Choose a project", -1, style.text, .semibold)
-    summary = style.label("Choose a project to manage its name, icon, checkouts and actions.", -1, style.muted)
+    summary = style.label("Choose a project to manage its name, icon, folders and actions.", -1, style.muted)
     icon = NSImageView(image: ProjectLucideArtwork.image("folder-open") ??
       NSImage(systemSymbolName: "folder", accessibilityDescription: nil) ?? NSImage())
     super.init(frame: .zero)
@@ -497,7 +497,7 @@ final class ProjectActionEntry: Surface {
     command.toolTip = command.stringValue
     let labels: [String?] = [
       action["runOnWorktreeCreate"] == .bool(true) ? "setup" : nil,
-      action["runOnSettle"] == .bool(true) ? "on settle" : nil,
+      action["runOnSettle"] == .bool(true) ? "when done" : nil,
       action["previewUrl"]?.string != nil ? "preview · desktop only" : nil,
     ]
     badges = labels.compactMap { $0 }.map { label in

@@ -7,7 +7,7 @@ extension ChatStatus {
     switch self {
     case .needsYou: "Needs you"
     case .working: "Working"
-    case .done: "Done"
+    case .done: "New result"
     case .idle: "Idle"
     }
   }
@@ -311,9 +311,14 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       guard let count = hiddenProjectChats ?? count, count > 0 || shelf else { return nil }
       return String(count)
     }
+    // The name is the stored key of a section. People read the title.
+    var title: String {
+      if agentSection, name == "Done" { return "New results" }
+      return shelf && name == "Settled" ? "Done" : name
+    }
     var accessibilityName: String {
-      guard let count = hiddenProjectChats ?? count, count > 0 else { return name }
-      return "\(name), \(count) \(count == 1 ? "chat" : "chats")"
+      guard let count = hiddenProjectChats ?? count, count > 0 else { return title }
+      return "\(title), \(count) \(count == 1 ? "chat" : "chats")"
     }
   }
   enum Filter: String, CaseIterable {
@@ -1064,7 +1069,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let folder = e.name == "No project"
       let disclosure = open ? "chevron.down" : "chevron.right"
       let section = e.shelf || e.agentSection
-      let button = SidebarAction(e.name, section ? nil : folder ? "square.dashed" : disclosure, s) { [weak self] in
+      let button = SidebarAction(e.title, section ? nil : folder ? "square.dashed" : disclosure, s) { [weak self] in
         guard let self else { return }
         if let group = e.group {
           foldedGroups.formSymmetricDifference([group.id])
@@ -1084,7 +1089,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
       if folder { button.leadingLabelX = SidebarAction.projectLabelX }
       button.setAccessibilityLabel(e.accessibilityName)
-      button.setAccessibilityHelp(open ? "Collapse " + e.name : "Expand " + e.name)
+      button.setAccessibilityHelp(open ? "Collapse " + e.title : "Expand " + e.title)
       cell.put(button, 0, 0, w, h)
       if folder, let symbol = s.symbol(disclosure, size: Measures.disclosureSymbol) {
         let chevron = NSImageView(image: symbol)
@@ -1152,7 +1157,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     guard let chat = e.chat else {
       let countWidth = addCount(to: cell, rightInset: 9, y: 3, height: 18)
-      let label = s.label(e.name, -3, s.sidebarMuted)
+      let label = s.label(e.title, -3, s.sidebarMuted)
       if e.isEmptyNotice {
         label.alignment = .center
       }
@@ -1817,7 +1822,7 @@ extension SourceList: NSMenuDelegate {
         }
       }
       if settle != nil || sidebarAction != nil {
-        add(chat.settledOverride == "settled" ? "Un-settle" : "Settle", to: menu, enabled: canWrite)
+        add(chat.settledOverride == "settled" ? "Not done" : "Mark done", to: menu, enabled: canWrite)
       }
       if !running && (chat.resultID != nil || chat.status == .done) {
         add("Mark unread", to: menu, enabled: canWrite)
@@ -1860,7 +1865,7 @@ extension SourceList: NSMenuDelegate {
       } else if popOut != nil {
         add("Pop out into window", to: menu)
       }
-      if canHandOffChats { add("Continue on another machine…", to: menu, enabled: canWrite && !running) }
+      if canHandOffChats { add("Continue on another computer…", to: menu, enabled: canWrite && !running) }
       if guestShare != nil { add("Share with guest…", to: menu, enabled: canWrite) }
       if hasCopyLink { add("Copy link", to: menu) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"])
@@ -1891,7 +1896,7 @@ extension SourceList: NSMenuDelegate {
       case "Pin", "Unpin": togglePin(chat)
       case "Mark unread": markUnread?(chat)
       case "Rename…": rename?(chat)
-      case "Settle", "Un-settle":
+      case "Mark done", "Not done":
         if target.count == 1, let settle { settle(chat) }
         else { sidebarAction?(sender.title, target, chat.namedGroup) }
       case "Wake", "In 1 hour":

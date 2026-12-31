@@ -215,7 +215,7 @@ final class TerminalChatDetails: NSScrollView {
         }
       }
       if taskFolder != nil && repositories.isEmpty {
-        label("This chat has no repository worktrees yet.")
+        label("This chat has no repository folder copies yet.")
       }
       if taskFolder != nil || !tracked.isEmpty {
         let row = style.button("Other repositories...", "plus") {}
@@ -245,7 +245,7 @@ final class TerminalChatDetails: NSScrollView {
           if let forwards = workspace.hereForwards {
             let forwarding = forwards.localPort(for: server.port) != nil
             menu.chatAction(forwarding ? "Stop forwarding localhost:\(server.port)"
-              : "Forward localhost:\(server.port) to this machine", enabled: row.isEnabled) { [weak self] in
+              : "Forward localhost:\(server.port) to this computer", enabled: row.isEnabled) { [weak self] in
               if forwarding { forwards.stop(server.port) }
               else { self?.openServer(server, forwardOnly: true) }
             }
@@ -286,7 +286,7 @@ final class TerminalChatDetails: NSScrollView {
       }
     }
     if !state.relatives.isEmpty {
-      label("Lineage", heading: true)
+      label("Agents in this chat", heading: true)
       for relative in state.relatives {
         action(relative.title, symbol: "bubble.left") { [weak workspace] in workspace?.open(relative.id) }
       }
@@ -451,7 +451,7 @@ extension Workspace {
           guard let workspace else { return }
           guard (try? await remote.previewTunnelAllowed()) == true else {
             if terminalLink { NSWorkspace.shared.open(url) }
-            else { workspace.report("The preview tunnel is unavailable on this environment.") }
+            else { workspace.report("The preview tunnel is unavailable on this computer.") }
             return
           }
           forwards.start(port, server: remote, ready: useLocal) { [weak workspace] message in
@@ -463,7 +463,7 @@ extension Workspace {
       }
     #endif
     if terminalLink { NSWorkspace.shared.open(url) }
-    else { report("This server runs on another machine.") }
+    else { report("This server runs on another computer.") }
   }
 }
 

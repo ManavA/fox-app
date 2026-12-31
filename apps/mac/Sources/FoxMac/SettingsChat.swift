@@ -42,7 +42,7 @@ enum ScreenReaderAnnouncements: String, Codable, CaseIterable {
     if next.status == .working, previous.status != .working || previous.activeRunID != next.activeRunID {
       return "Working"
     }
-    if next.status == .done, previous.status != .done || previous.resultID != next.resultID { return "Done" }
+    if next.status == .done, previous.status != .done || previous.resultID != next.resultID { return "New result" }
     return nil
   }
 
@@ -193,7 +193,7 @@ extension Settings {
     let side = workspace.p.sideThreadOpenTarget ?? .panel
     let alternate = side == .panel ? "the main view" : "the side panel"
     chatChoice(rows, "Open subagents and side chats in",
-      "Where a click opens a subagent, a side chat, or a chat on a linked environment. ⌘-click or middle-click opens it in " + alternate + " instead.",
+      "Where a click opens a subagent, a side chat, or a chat on a linked computer. ⌘-click or middle-click opens it in " + alternate + " instead.",
       SideThreadTarget.allCases, side, default: .panel, title: \.title,
       reset: "Reset where subagents and side chats open to default") { $0.sideThreadOpenTarget = $1 }
     rows.section("File links")

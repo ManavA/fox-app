@@ -74,8 +74,8 @@ import Testing
   let new = try JSONDecoder().decode(Branch.self,
     from: Data(#"{"name":"other","current":false}"#.utf8))
   #expect(current.draftBadge == "Current")
-  #expect(previous.draftBadge == "Worktree")
-  #expect(new.draftBadge == "Create worktree")
+  #expect(previous.draftBadge == "Folder copy")
+  #expect(new.draftBadge == "Create folder copy")
   var choices = NewChatChoices(projectID: "p", permission: "full-access")
   choices.pick(previous)
   #expect(choices.worktreePath == "/worktree")
@@ -100,7 +100,7 @@ import Testing
   #expect(chat.draftBranchMenu().items.contains { $0.title == "Try again" })
   chat.draft.newChat?.worktree = true
   chat.refresh()
-  #expect(chat.checkoutExplanation.stringValue.contains("creates a worktree"))
+  #expect(chat.checkoutExplanation.stringValue.contains("creates a folder copy"))
 }
 
 @Test @MainActor func awayChatRowsAndTriageCopy() throws {
@@ -820,10 +820,10 @@ private enum StringOrBool: Decodable, Equatable {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   workspace.newChat("trail-map")
   let chat = try #require(workspace.focused)
-  let row = try #require(chat.draftCheckoutMenu().items.first { $0.title == "New worktree" } as? ChatMenuItem)
+  let row = try #require(chat.draftCheckoutMenu().items.first { $0.title == "New folder copy" } as? ChatMenuItem)
   row.invokeChatAction()
-  #expect(chat.draftCheckoutMenu().items.first { $0.title == "New worktree" }?.state == .on)
-  #expect(chat.draftCheckoutMenu().items.first { $0.title == "Current checkout" }?.state == .off)
+  #expect(chat.draftCheckoutMenu().items.first { $0.title == "New folder copy" }?.state == .on)
+  #expect(chat.draftCheckoutMenu().items.first { $0.title == "Project folder" }?.state == .off)
 }
 
 @Test @MainActor func newChatCloneAcceptsPastedCommandsAndShorthand() {
@@ -994,7 +994,7 @@ private enum StringOrBool: Decodable, Equatable {
   chat.selectDraftModels([codex, claude])
   chat.draftCheckoutIsRepo = true
   chat.draft.newChat?.branch = "main"
-  #expect(chat.checkout.title == "New worktree")
+  #expect(chat.checkout.title == "New folder copy")
   #expect(!chat.checkout.isEnabled)
   await server.rejectNextWorktreeLaunch()
   await server.dropNextLaunchReply()
@@ -1090,7 +1090,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
     workspace.newChat(project.id)
     let chat = try #require(workspace.focused)
     chat.draft.selection = .init(instanceId: "codex", model: "gpt-5.4")
-    let row = try #require(chat.draftCheckoutMenu().items.first { $0.title == "New worktree" } as? ChatMenuItem)
+    let row = try #require(chat.draftCheckoutMenu().items.first { $0.title == "New folder copy" } as? ChatMenuItem)
     row.invokeChatAction()
     let task = try #require(chat.draftWorktreeDefaultTask)
     #expect(try await task.value == expected)
@@ -1269,7 +1269,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   workspace.newChat(project.id)
   let chat = try #require(workspace.focused)
   chat.draftBranches = .ready([.init(name: "unrelated", current: false, worktreePath: "/sample/worktrees/unrelated")])
-  let action = try #require(chat.draftCheckoutMenu().item(withTitle: "Previous worktree") as? ChatMenuItem)
+  let action = try #require(chat.draftCheckoutMenu().item(withTitle: "Previous folder copy") as? ChatMenuItem)
   action.invokeChatAction()
   #expect(chat.draft.newChat?.worktreePath == "/sample/worktrees/field-notes")
   #expect(chat.draft.newChat?.worktree == true)
@@ -1294,7 +1294,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(!chat.draftMachineButton.isHidden)
   #expect(chat.draftMachineButton.title == "Sample Mac")
   #expect(chat.draftMachineMenu()?.item(withTitle: "Sample Linux") != nil)
-  #expect(chat.draftCheckoutMenu().item(withTitle: "New worktree") == nil)
+  #expect(chat.draftCheckoutMenu().item(withTitle: "New folder copy") == nil)
 }
 
 @Test @MainActor func newChatRaceUsesTheFirstPromptAndCreatesTheLead() async throws {

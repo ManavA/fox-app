@@ -44,7 +44,7 @@ extension Inspector {
       }
       guard let self, let window, cwd == root, workspace?.facts(for: chat).connected == true, window.attachedSheet == nil else { return }
       guard source["status"] == .string("available"), auth["status"] == .string("authenticated") else {
-        status.stringValue = "\(label) is not available for publishing on this checkout."
+        status.stringValue = "\(label) is not available for publishing from this folder."
         return
       }
       let host = fixedHosts[provider] ?? expectedHost ?? auth["host"]?.fields["value"]?.string ?? label
@@ -57,7 +57,7 @@ extension Inspector {
       let remoteName = sheet.field("Remote name", "origin")
       let transport = sheet.choice("Protocol", ["Automatic", "HTTPS", "SSH"], "SSH")
       sheet.present(on: window, submit: "Publish") { [weak self] in
-        guard let self, cwd == root, workspace?.facts(for: chat).connected == true else { return "Reconnect to the checkout first." }
+        guard let self, cwd == root, workspace?.facts(for: chat).connected == true else { return "Reconnect to the folder first." }
         let name = repository.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count > 1, parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
@@ -72,7 +72,7 @@ extension Inspector {
         input["expectedHost"] = expectedHost.map(JSONValue.string)
         run { [weak self] in
           guard try await server.offeredSourceHosts().contains(where: { $0.kind == provider }) else {
-            throw FoxClientError.rejected("This provider is no longer offered on the environment.")
+            throw FoxClientError.rejected("This provider is no longer offered on the computer.")
           }
           let result = try await server.projectSettingsRequest("sourceControl.publishRepository", input).fields
           guard let self else { return }

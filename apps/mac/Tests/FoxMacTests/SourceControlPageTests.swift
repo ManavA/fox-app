@@ -58,7 +58,7 @@ struct SourceControlPageTests {
     let latestRows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     let scope = SourceControlScope(page: settings, rows: latestRows, targets: [target],
       configs: [target.id: .init(settings: current, managedPolicy: nil)], group: group)
-    #expect(scope.reason("reviewGuidesEnabled") == "This setting is environment-wide and cannot be overridden by a project.")
+    #expect(scope.reason("reviewGuidesEnabled") == "This setting applies to the whole computer and cannot be overridden by a project.")
     let environmentScope = SourceControlScope(page: settings, rows: latestRows, targets: [target],
       configs: [target.id: .init(settings: current, managedPolicy: nil)], group: nil)
     environmentScope.save("reviewGuidesEnabled", .bool(true))
@@ -98,7 +98,7 @@ struct SourceControlPageTests {
       second.id: .init(settings: ["defaultAutoPull": .bool(true)], managedPolicy: nil),
     ]
     settings.renderSourceControl(rows, targets: [first, second, offline], configurations: configs)
-    #expect(rows.scrollOffset(for: "Some environments are disconnected") != nil)
+    #expect(rows.scrollOffset(for: "Some computers are disconnected") != nil)
     let scope = SourceControlScope(page: settings, rows: rows, targets: [first, second], configs: configs,
       group: "github.com/sample/trail-map")
     #expect(scope.values("defaultAutoPull", default: .bool(false)) == [.bool(false), .bool(true)])
@@ -122,8 +122,8 @@ struct SourceControlPageTests {
     settings.select(.sourceControl)
     settings.layoutSubtreeIfNeeded()
     let disconnected = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-    #expect(disconnected.scrollOffset(for: "Environment disconnected") != nil)
-    #expect(disconnected.scrollOffset(for: "Server environment") != nil)
+    #expect(disconnected.scrollOffset(for: "Computer disconnected") != nil)
+    #expect(disconnected.scrollOffset(for: "Server") != nil)
 
     workspace.connected = true
     workspace.permissions = ["settings:write"]
@@ -132,7 +132,7 @@ struct SourceControlPageTests {
     await settings.hostTask?.value
     settings.layoutSubtreeIfNeeded()
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-    #expect(rows.scrollOffset(for: "Could not scan the server environment") != nil)
+    #expect(rows.scrollOffset(for: "Could not scan the server") != nil)
     #expect(rows.scrollOffset(for: "Issue trackers") != nil)
 
     let target = try #require(settings.projectTargets.first)
@@ -222,7 +222,7 @@ extension SourceControlPageTests {
     }
     let git = try #require(control(settings, named: "Git", as: SettingsSwitch.self))
     #expect(!git.isEnabled)
-    let scan = try #require(control(settings, named: "Rescan server environment", as: ActionButton.self))
+    let scan = try #require(control(settings, named: "Rescan the server", as: ActionButton.self))
     #expect(scan.isEnabled)
     scan.invoke()
     await settings.hostTask?.value

@@ -171,7 +171,7 @@ extension Settings {
     if single {
       let current = state.environment.flatMap { id in targets.firstIndex { $0.id == id } }
         ?? targets.firstIndex { $0.host != nil } ?? 0
-      let choice = ProjectScopeChoice("Environment", options: targets.map {
+      let choice = ProjectScopeChoice("Computer", options: targets.map {
         .init(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
       }, selected: current, style: workspace.s) { [weak self] index in
         guard let self, targets.indices.contains(index) else { return }
@@ -183,12 +183,12 @@ extension Settings {
       rows.block(ProjectScopeBar([("Applying settings on", choice)], style: workspace.s), target: "Settings scope")
       return
     }
-    let environmentOptions: [ProjectScopeChoice.Option] = [.init(title: "All environments")] + targets.map {
+    let environmentOptions: [ProjectScopeChoice.Option] = [.init(title: "All computers")] + targets.map {
         .init(title: $0.label, detail: $0.address ?? $0.id, offline: $0.host == nil)
       } + (staleEnvironment ? [.init(title: "Unavailable selection", offline: true)] : [])
     let selectedEnvironment = staleEnvironment ? environmentOptions.count - 1
       : targets.firstIndex { $0.id == state.environment }.map { $0 + 1 } ?? 0
-    let environment = ProjectScopeChoice("Environment", options: environmentOptions, selected: selectedEnvironment,
+    let environment = ProjectScopeChoice("Computer", options: environmentOptions, selected: selectedEnvironment,
       style: workspace.s) { [weak self] index in
         guard let self, index <= targets.count else { return }
         state.environment = index == 0 ? nil : targets[index - 1].id
@@ -199,7 +199,7 @@ extension Settings {
     let matching = state.project.flatMap { groups[$0] } ?? []
     if matching.count > 1, let first = matching.first, matching.allSatisfy({ $0.0.id == first.0.id }) {
       let folders = matching.map { URL(filePath: $0.1.path).lastPathComponent }
-      let checkout = ProjectScopeChoice("Checkout", options: [.init(title: "All checkouts")] + zip(matching, folders).map { member, folder in
+      let checkout = ProjectScopeChoice("Folder", options: [.init(title: "All folders")] + zip(matching, folders).map { member, folder in
         let (target, project) = member
         return .init(title: folders.filter { $0 == folder }.count > 1 ? project.path : folder,
           detail: target.label + " · " + project.path, offline: target.host == nil)
@@ -233,14 +233,14 @@ extension Settings {
     let inspected = inspectSourceEnvironment(active)
     let unavailable: String?
     if selected.isEmpty, sourceControl.environment != nil {
-      unavailable = "This environment is no longer available."
+      unavailable = "This computer is no longer available."
     } else if let project, inspectSourceEnvironment(selected) == nil {
       let projectExists = targets.contains { target in
         target.shell.projects.contains { sourceProjectGroup(target, $0) == project }
       }
       unavailable = !projectExists ? "This project is no longer available."
-        : sourceControl.checkout == nil ? "This project has no checkout on this environment."
-        : "This checkout is no longer available in the selected project and environment."
+        : sourceControl.checkout == nil ? "This project has no folder on this computer."
+        : "This folder is no longer available in the selected project and computer."
     } else {
       unavailable = nil
     }
@@ -256,7 +256,7 @@ extension Settings {
     if active.isEmpty || !selected.allSatisfy({ $0.host != nil }) && selected.count > 1 {
       let names = selected.filter { $0.host == nil }.map(\.label).joined(separator: ", ")
       rows.section("", framed: false, gapAfter: 18)
-      rows.item(active.isEmpty ? "Environment disconnected" : "Some environments are disconnected",
+      rows.item(active.isEmpty ? "Computer disconnected" : "Some computers are disconnected",
         names, icon: "", controls: [sourceRefresh(rows, label: "Retry")])
     }
     rows.section("Repositories")
@@ -267,8 +267,8 @@ extension Settings {
       }
     }
     context.toggle("defaultAutoPull", "Automatically pull", project == nil
-      ? "Keeps the default branch current when the checkout has no local changes or commits. Projects can override it."
-      : "Keeps this project's default branch current when the checkout has no local changes or commits.")
+      ? "Keeps the default branch current when the folder has no local changes or commits. Projects can override it."
+      : "Keeps this project's default branch current when the folder has no local changes or commits.")
     context.toggle("removeAgentCreditsOnMerge", "Remove agent credits when merging",
       "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.")
     context.choice("pullRequestMergeMethod", "Default merge method", project == nil
@@ -281,8 +281,8 @@ extension Settings {
       showSourceDiscovery(context, host: host, result: discovery, suffix: suffix, pending: loadingDiscovery || discovery == nil)
       if issues != nil || loadingTrackers { showSourceIssueTrackers(context, host: host, result: issues) }
     } else {
-      rows.section("Server environment")
-      rows.item("Connect an environment to inspect its version control tools and hosting integrations.", icon: "",
+      rows.section("Server")
+      rows.item("Connect a computer to inspect its version control tools and hosting integrations.", icon: "",
         multilineTitle: true)
     }
     showSourceWriting(context)
@@ -297,7 +297,7 @@ extension Settings {
   }
 
   func sourceRefresh(_ rows: SettingsRows, label: String) -> ActionButton {
-    rows.action(label, for: "server environment") { [weak self, weak rows] in
+    rows.action(label, for: "server") { [weak self, weak rows] in
       guard let self, let rows else { return }
       reloadSourceControl(rows.contentView.bounds.minY)
     }
@@ -394,15 +394,15 @@ struct SourceControlScope {
 
   func reason(_ key: String) -> String? {
     if group != nil, key == "reviewGuidesEnabled" {
-      return "This setting is environment-wide and cannot be overridden by a project."
+      return "This setting applies to the whole computer and cannot be overridden by a project."
     }
     if let policy = destinations.compactMap({ configs[$0.id]?.managedPolicy }).first(where: { $0.locks(key) }) {
       return "Managed by \(policy.organization)."
     }
-    if destinations.isEmpty { return "Reconnect the selected environment to change this setting." }
+    if destinations.isEmpty { return "Reconnect the selected computer to change this setting." }
     if destinations.contains(where: { configs[$0.id] == nil }) {
       if page.isHostPage, destinations.contains(where: { !page.hostState.loaded.contains($0.id) }) { return "" }
-      return "Settings are unavailable on the selected environment."
+      return "Settings are unavailable on the selected computer."
     }
     if let target = destinations.first(where: { !$0.permissions.contains("settings:write") }) {
       return "This connection lacks permission to change settings on \(target.label)."

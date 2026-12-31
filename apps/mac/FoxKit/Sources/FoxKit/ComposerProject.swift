@@ -44,7 +44,7 @@ extension RemoteServer {
 
   package func cloneLinkedRepository(_ url: URL) async throws -> String {
     guard let root = try await draftProjectsRoot() else {
-      throw FoxClientError.rejected("This machine cannot clone from a link.")
+      throw FoxClientError.rejected("This computer cannot clone from a link.")
     }
     let name = url.lastPathComponent.replacingOccurrences(of: "\\.git$", with: "", options: [.regularExpression, .caseInsensitive])
     return try await clonePaletteProject(remoteURL: url.absoluteString, to: root + "/" + name)

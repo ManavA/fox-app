@@ -38,7 +38,7 @@ final class AlertsPanel: NSPanel {
       list.text("No agent updates")
     } else {
       for (title, filter): (String, (Chat) -> Bool) in [
-        ("Needs you", { $0.needsYou }), ("Done", { $0.status == .done && !$0.belongsToWorkingShelf }),
+        ("Needs you", { $0.needsYou }), ("New results", { $0.status == .done && !$0.belongsToWorkingShelf }),
         ("Working", { $0.belongsToWorkingShelf }),
       ] {
         let group = chats.filter(filter)

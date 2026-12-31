@@ -967,7 +967,7 @@ final class Workspace: Surface {
             guard let path = await reader.directory(chat.id) else { throw FoxClientError.disconnected }
             if branch {
               guard let name = try await reader.checkout(path).refName else {
-                self?.report("This checkout has no branch.")
+                self?.report("This folder has no branch.")
                 return
               }
               SourceList.copy(name)
@@ -1640,7 +1640,7 @@ final class Workspace: Surface {
     }
     addChoices(to: menu, worktree: false)
     if launchBranch != nil {
-      let item = NSMenuItem(title: "New worktree", action: nil, keyEquivalent: "")
+      let item = NSMenuItem(title: "New folder copy", action: nil, keyEquivalent: "")
       let submenu = NSMenu()
       submenu.appearance = appearance
       addChoices(to: submenu, worktree: true)
@@ -1683,7 +1683,7 @@ final class Workspace: Surface {
         let size = TerminalSize(cols: 90, rows: 28)
         if worktree {
           guard let branch = launchBranch, let remote = server as? RemoteServer else {
-            report("Checkout unavailable.")
+            report("Folder unavailable.")
             return
           }
           let path = try await remote.createWorktree(

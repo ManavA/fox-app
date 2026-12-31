@@ -45,11 +45,11 @@ extension Settings {
     let currentID = destination?.environmentID ?? "current"
     let root = owner?.root
     let primary = AppearanceTerminalTarget(
-      id: currentID, label: destination?.base.host ?? "Connected environment",
+      id: currentID, label: destination?.base.host ?? "Connected computer",
       host: workspace.connected ? workspace.server as? any AppearanceTerminalHost : nil,
       writable: workspace.permissions.contains("settings:write"))
     let peers = (root?.pairedEnvironments ?? []).filter { $0.environmentID != currentID }.map { peer in
-      AppearanceTerminalTarget(id: peer.environmentID, label: peer.base.host ?? "Paired environment",
+      AppearanceTerminalTarget(id: peer.environmentID, label: peer.base.host ?? "Paired computer",
         host: root?.pairedPermissions[peer.environmentID] != nil ? root?.pairedServers[peer.environmentID] : nil,
         writable: root?.pairedPermissions[peer.environmentID]?.contains("settings:write") == true)
     }
@@ -93,9 +93,9 @@ extension Settings {
   func showAppearanceTerminalScope(_ rows: SettingsRows) {
     let targets = appearanceTargets
     let style = workspace.s
-    let environments = ["All environments"] + distinctDisplayNames(targets.map(\.label))
+    let environments = ["All computers"] + distinctDisplayNames(targets.map(\.label))
     let selected = targets.firstIndex { $0.id == appearanceTerminalEnvironment }
-    let environment = Choice("Environment", environments, environments[selected.map { $0 + 1 } ?? 0]) {
+    let environment = Choice("Computer", environments, environments[selected.map { $0 + 1 } ?? 0]) {
       [weak self] value in
       guard let self, let index = environments.firstIndex(of: value) else { return }
       appearanceTerminalEnvironment = index == 0 ? nil : targets[index - 1].id
@@ -132,11 +132,11 @@ extension Settings {
       }
       let checkouts = matchingGroups.first?.element.filter { ($0.repositoryKey ?? $0.id) == key } ?? []
       if matchingGroups.count == 1 && checkouts.count > 1 {
-        let titles = ["All checkouts"] + distinctDisplayNames(checkouts.map {
+        let titles = ["All folders"] + distinctDisplayNames(checkouts.map {
           ($0.path as NSString).lastPathComponent
         })
         let active = checkouts.firstIndex { $0.id == appearanceTerminalCheckout }
-        let checkout = Choice("Checkout", titles, titles[active.map { $0 + 1 } ?? 0]) {
+        let checkout = Choice("Folder", titles, titles[active.map { $0 + 1 } ?? 0]) {
           [weak self] value in
           guard let self, let index = titles.firstIndex(of: value) else { return }
           appearanceTerminalCheckout = index > 0 ? checkouts[index - 1].id : nil
@@ -154,14 +154,14 @@ extension Settings {
     let enabled = appearanceTerminalProject == nil && !appearanceTerminalPending && appearanceTerminalLoaded
       && !available.isEmpty && available.allSatisfy(\.writable)
     let status: String?
-    if appearanceTerminalProject != nil { status = "Environment-wide setting. Select All projects to change it." }
+    if appearanceTerminalProject != nil { status = "Applies to the whole computer. Select All projects to change it." }
     else if appearanceTerminalPending { status = "Saving…" }
     else if let appearanceTerminalError { status = appearanceTerminalError }
     else if !appearanceTerminalLoaded { status = "Loading…" }
     else if available.isEmpty {
       let errors = targets.compactMap { target in appearanceTerminalFailures[target.id] }
       status = errors.first == "Disconnected" || errors.isEmpty
-        ? "Reconnect the selected environment to change this setting." : errors.first
+        ? "Reconnect the selected computer to change this setting." : errors.first
     } else if !enabled && !available.isEmpty { status = "This connection lacks permission to change these settings." }
     else { status = nil }
 
@@ -260,7 +260,7 @@ final class AppearanceTerminalScopeBar: Surface {
       let label = pair[0], picker = pair[1]
       let scopeLabel = (label as? NSTextField)?.stringValue == "Applying settings for"
       let labelWidth = ceil(label.intrinsicContentSize.width) + (scopeLabel ? 11 : 5)
-      let minimum: CGFloat = (picker as? Choice)?.accessibilityLabel() == "Environment" ? 146 : 111
+      let minimum: CGFloat = (picker as? Choice)?.accessibilityLabel() == "Computer" ? 146 : 111
       let pickerWidth = min(max(minimum, picker.intrinsicContentSize.width + 10),
         max(minimum, width - labelWidth - 30))
       if x > left && x + labelWidth + gap + pickerWidth > width - 8 {

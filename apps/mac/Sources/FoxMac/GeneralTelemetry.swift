@@ -66,7 +66,7 @@ final class GeneralTelemetryFleet {
   func watch(_ destination: Destination, server: RemoteServer) {
     let id = destination.environmentID
     guard observers[id] == nil else { return }
-    let name = destination.base.host ?? "Environment"
+    let name = destination.base.host ?? "Computer"
     observers[id] = Task { [weak self] in
       var observation: Task<Void, Never>?
       defer { observation?.cancel() }
@@ -172,7 +172,7 @@ extension Settings {
       return root.deviceTelemetryFleet.hosts.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
     return [GeneralTelemetryHost(id: destination?.environmentID ?? "current",
-      name: destination?.base.host ?? "Connected environment",
+      name: destination?.base.host ?? "Connected computer",
       status: generalHost.config?.telemetry, writable: workspace.permissions.contains("settings:write"),
       server: workspace.server as? RemoteServer, connected: workspace.connected)]
       + generalPeerHosts.values.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }

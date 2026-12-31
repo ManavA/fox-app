@@ -328,7 +328,7 @@ extension Settings {
     guard let window, let host = member.environment.host else { return }
     let style = workspace.s
     let sheet = ProjectSettingsSheet("Add folder",
-      "Track a repository or folder anywhere on this project's machine.", style: style)
+      "Track a repository or folder anywhere on this project's computer.", style: style)
     let base = member.project.path
     let separator = base.contains("\\") ? "\\" : "/"
     let field = sheet.field("Folder path", Self.projectFolderParent(base) ?? base + separator)
@@ -426,12 +426,12 @@ extension Settings {
       return (member, result)
     }
     for (member, result) in layouts {
-      rows.section("Worktree layout", gapAfter: 25)
+      rows.section("Folder copy layout", gapAfter: 25)
       if members.count > 1 {
         rows.item(member.environment.label, member.project.path, multilineTitle: true)
       }
       if let error = result.string {
-        rows.item("Could not load the worktree layout commands", error, controls: [
+        rows.item("Could not load the folder copy layout commands", error, controls: [
           projectButton("Retry") { [weak self] in self?.loadProjectSettings() },
         ])
         continue
@@ -439,14 +439,14 @@ extension Settings {
       let commands = result.fields["commands"]?.elements ?? []
       let locked = projectSettings.worktreePolicy[member.environment.id]
       let canApprove = member.environment.permissions.contains("terminal:operate") && member.environment.host != nil
-      rows.item(locked ?? "This project's t3.json sets up worktree chats with its own commands. They run on this environment's machine with your permissions, and only as approved here: a command whose text changes needs approval again.", multilineTitle: true)
+      rows.item(locked ?? "This project's t3.json sets up chats in folder copies with its own commands. They run on this computer with your permissions, and only as approved here: a command whose text changes needs approval again.", multilineTitle: true)
       for value in commands {
         let command = value.fields
         guard let kind = command["kind"]?.string, let text = command["command"]?.string else { continue }
         let approved = command["approved"] == .bool(true)
         let title = kind == "create" ? "Create command" : "Remove command"
-        let description = kind == "create" ? "Runs when a worktree chat starts, and when its folder is restored"
-          : "Runs when a chat's worktree is removed"
+        let description = kind == "create" ? "Runs when a chat in a folder copy starts, and when its folder is restored"
+          : "Runs when a chat's folder copy is removed"
         rows.item(title + " · " + (locked != nil ? "Off" : approved ? "Approved" : "Needs approval"),
           description, details: [text], controls: [
             projectButton(approved ? "Revoke" : "Approve", enabled: canApprove && !projectSettings.saving && (approved || locked == nil)) { [weak self] in
@@ -516,15 +516,15 @@ extension Settings {
     }
     let projectHint = index == "unindexed" ? "Run fox index . in the project root."
       : index == "unavailable" ? indexHints[data["projectIndexHint"]?.string ?? ""] ?? retry : nil
-    let worktreeHint = worktree == nil ? "Open Settings from a chat in a worktree."
-      : worktree == "unindexed" ? "Use a FoxDB MCP tool from this worktree to index it."
+    let worktreeHint = worktree == nil ? "Open Settings from a chat in a folder copy."
+      : worktree == "unindexed" ? "Use a FoxDB MCP tool from this folder copy to index it."
       : worktree == "unavailable" ? indexHints[data["worktreeIndexHint"]?.string ?? ""] ?? retry : nil
     return [
       ("Fox executable", binary["path"]?.string ?? "Missing", binary["path"]?.string == nil ? install : nil),
       ("Fox version", binary["version"]?.string ?? unavailable, versionHints[binary["state"]?.string ?? ""]),
       ("Fox daemon", daemon.capitalized, daemonHints[daemon]),
       ("Project index", indexLabels[index] ?? unavailable, projectHint),
-      ("Current worktree index", worktree.map { indexLabels[$0] ?? unavailable } ?? "No worktree selected", worktreeHint),
+      ("Current folder copy index", worktree.map { indexLabels[$0] ?? unavailable } ?? "No folder copy selected", worktreeHint),
       mcp("claudeMcp", "Claude Code MCP"), mcp("codexMcp", "Codex MCP"),
       ("Claude Code fox-dev plugin", plugin.capitalized, plugin == "disabled" ? "Enable fox-dev in Claude Code settings." : nil),
       ("Codex fox-dev plugin", codex == "installed" ? "Installed" : codex == "disabled" ? "Disabled" : "Not installed",

@@ -24,7 +24,7 @@
       })
       let alert = NSAlert()
       alert.messageText = "Race this task"
-      alert.informativeText = "Choose two to four models. Each runs the task in its own worktree."
+      alert.informativeText = "Choose two to four models. Each runs the task in its own folder copy."
       alert.addButton(withTitle: "Start Race")
       alert.addButton(withTitle: "Cancel")
       alert.buttons[0].keyEquivalent = ""

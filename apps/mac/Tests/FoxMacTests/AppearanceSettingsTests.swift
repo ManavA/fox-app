@@ -120,10 +120,10 @@ extension AppearanceSettingsTests {
       descendants(settings).compactMap { $0 as? NSControl }.first { $0.accessibilityLabel() == name }
     }
     #expect(control("Animations") is Choice)
-    #expect(control("Environment identification") == nil)
+    #expect(control("Computer identification") == nil)
     let interface = try #require(button("Interface Advanced"))
     interface.run?()
-    #expect(control("Environment identification") is Choice)
+    #expect(control("Computer identification") is Choice)
     try #require(button("Typography Advanced")).run?()
     let separate = try #require(control("Separate fonts") as? SettingsSwitch)
     separate.state = .on
@@ -132,7 +132,7 @@ extension AppearanceSettingsTests {
     #expect(control("Prompt font family") is Choice)
     #expect(control("Terminal font size") is Choice)
     #expect(control("Font smoothing") is SettingsSwitch)
-    settings.select(.appearance, target: "Environment identification")
+    settings.select(.appearance, target: "Computer identification")
     #expect(settings.appearanceInterfaceAdvanced)
     settings.themeGallery()?.filter("theme-that-does-not-exist")
     #expect(descendants(settings).contains { ($0 as? NSTextField)?.stringValue == "No theme has that name." })
@@ -520,7 +520,7 @@ extension AppearanceSettingsTests {
     #expect(try !switchFor("Command marks").isEnabled)
     settings.appearanceTerminalLoaded = true
     settings.redrawAppearance()
-    #expect(shows("Reconnect the selected environment to change this setting."))
+    #expect(shows("Reconnect the selected computer to change this setting."))
     settings.appearanceTerminalHosts["current"] = .defaults
     settings.redrawAppearance()
     #expect(shows("This connection lacks permission to change these settings."))
@@ -535,7 +535,7 @@ extension AppearanceSettingsTests {
     #expect(try switchFor("Highlight terminal input").isEnabled)
     settings.appearanceTerminalProject = "trail-map"
     settings.redrawAppearance()
-    #expect(shows("Environment-wide setting. Select All projects to change it."))
+    #expect(shows("Applies to the whole computer. Select All projects to change it."))
     #expect(try !switchFor("Highlight terminal input").isEnabled)
   }
 
@@ -660,7 +660,7 @@ extension AppearanceSettingsTests {
     settings.appearanceTerminalCheckout = "field-notes"
     settings.redrawAppearance()
     let environment = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
-      $0.accessibilityLabel() == "Environment"
+      $0.accessibilityLabel() == "Computer"
     })
     environment.selectItem(at: 1)
     environment.change()
@@ -765,9 +765,9 @@ extension AppearanceSettingsTests {
       #expect(first.contains(value), "Missing sample for \(value)")
     }
     let environments = try #require(descendants(editor).compactMap { $0 as? Choice }.first {
-      $0.accessibilityLabel() == "Preview environments"
+      $0.accessibilityLabel() == "Preview computers"
     })
-    environments.selectItem(withTitle: "Multiple environments")
+    environments.selectItem(withTitle: "Multiple computers")
     environments.change()
     let multi = try #require(descendants(editor).compactMap { $0 as? SourceList }.first)
     #expect(Set(multi.environmentNamesByChat.values) == ["trail-map", "field-notes"])

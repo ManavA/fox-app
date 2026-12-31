@@ -31,9 +31,9 @@ enum ComposerAvailability: Equatable {
 
   var title: String {
     switch self {
-    case .disconnected: "Environment disconnected"
+    case .disconnected: "Computer disconnected"
     case .waiting: "Sending when ready"
-    case .preparingWorktree: "Preparing worktree"
+    case .preparingWorktree: "Preparing folder copy"
     case .sending: "Submitting message"
     case .stopping: "Stopping…"
     }
@@ -300,7 +300,7 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     addCheckoutActions(to: menu, fileScripts: fileScripts)
-    if menu.items.isEmpty { menu.chatAction("No checkout actions", enabled: false) {} }
+    if menu.items.isEmpty { menu.chatAction("No folder actions", enabled: false) {} }
     menu.popUp(positioning: nil, at: .zero, in: draftFolder)
   }
 

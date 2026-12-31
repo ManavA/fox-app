@@ -904,12 +904,12 @@ import FoxKit
       w.performSidebarAction("Archive", chats: w.sidebarActionChats)
     }
     for action in ["Mark as Read", "New Group…", "Add to Group…", "Remove from Group",
-      "Snooze…", "Wake", "Unsettle", "Delete…"]
+      "Snooze…", "Wake", "Not done", "Delete…"]
     {
       add("Chat", action) { _, w in w.performSidebarAction(action, chats: w.sidebarActionChats) }
     }
-    add("Chat", "Settle", "s", [.shift, .command]) { _, w in
-      w.performSidebarAction("Settle", chats: w.sidebarActionChats)
+    add("Chat", "Mark done", "s", [.shift, .command]) { _, w in
+      w.performSidebarAction("Mark done", chats: w.sidebarActionChats)
     }
     for action in ["Rename Group…", "Dissolve Group"] {
       add("Chat", action) { _, w in

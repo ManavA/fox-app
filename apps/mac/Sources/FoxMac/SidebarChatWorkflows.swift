@@ -49,17 +49,17 @@ extension Workspace {
 
   func continueSidebarChat(_ chat: Chat, via remote: RemoteServer) {
     guard window != nil else { return }
-    report("Asking linked machines…")
+    report("Asking linked computers…")
     runSidebarRequest {
       let options = try await remote.sidebarMachines(for: chat.id)
       self.report("")
       guard let window = self.window else { return }
       let alert = NSAlert()
-      alert.messageText = "Continue on another machine"
+      alert.messageText = "Continue on another computer"
       alert.informativeText = "The chat moves with its conversation and its code, including commits you have not pushed and uncommitted changes. This copy becomes read-only."
       let machines = options.filter { $0.reason == nil || $0.projectSelectionRequired == true }
       guard !machines.isEmpty else {
-        alert.informativeText = options.isEmpty ? "This machine has no linked machines." : options.compactMap(\.reason).joined(separator: "\n")
+        alert.informativeText = options.isEmpty ? "This computer has no linked computers." : options.compactMap(\.reason).joined(separator: "\n")
         alert.addButton(withTitle: "Link one in Settings")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] result in
@@ -88,7 +88,7 @@ extension Workspace {
     let choices = machine.projectChoices ?? []
     let alert = NSAlert()
     alert.messageText = "Move to " + machine.label
-    alert.informativeText = choices.isEmpty ? machine.reason ?? "No projects are available." : "Choose the project on the other machine."
+    alert.informativeText = choices.isEmpty ? machine.reason ?? "No projects are available." : "Choose the project on the other computer."
     let picker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 320, height: 28))
     for choice in choices { picker.addItem(withTitle: choice.title + " — " + choice.workspaceRoot) }
     if !choices.isEmpty { alert.accessoryView = picker }

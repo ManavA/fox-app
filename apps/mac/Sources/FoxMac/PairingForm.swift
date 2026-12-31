@@ -52,7 +52,7 @@ final class PairingForm {
     switch name {
     case "code":
       dialog.note("Enter this code on the other computer", heading: true)
-      dialog.note("There, open Settings, Environments, Pair a computer. The code works once, for five minutes.")
+      dialog.note("There, open Settings, Computers, Pair a computer. The code works once, for five minutes.")
       let value = style.label(Self.grouped(step["code"]?.string ?? ""), 7, style.text, .semibold)
       value.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
       value.alignment = .center

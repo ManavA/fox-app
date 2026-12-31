@@ -63,21 +63,21 @@
         for chat in hits.prefix(40) { chatRow(chat.id, title: chat.title) }
       } else if page == .needs {
         let local = workspace.shell.chats.filter(\.needsYou)
-        rows.text("This environment", heading: true)
+        rows.text("This computer", heading: true)
         for chat in local {
           chatRow(chat.id, title: chat.title, state: chat.pendingSummary ?? "Waiting for a reply")
         }
         if local.isEmpty { rows.text("No chats need attention here.") }
       }
       guard workspace.here.connected, let remote = workspace.hereServer as? RemoteServer else {
-        rows.text("Connect to an environment to see server results.")
+        rows.text("Connect to a computer to see server results.")
         return
       }
       if page == .search && query.count < 2 { return }
       if page == .importing {
         rows.section("Chat history")
         rows.item(
-          "Claude Code and Codex", "Find chat history on this environment.",
+          "Claude Code and Codex", "Find chat history on this computer.",
           icon: "tray.and.arrow.down",
           controls: [rows.action("Scan", for: "chat history") { [weak self] in self?.scan(remote) }]
         )
@@ -342,7 +342,7 @@
       let alert = NSAlert()
       alert.messageText = "Start agent group"
       alert.informativeText =
-        "Describe one worker task per line. Fox runs each task in a separate checkout."
+        "Describe one worker task per line. Fox runs each task in a separate folder."
       alert.addButton(withTitle: "Start Group")
       alert.buttons[0].keyEquivalent = ""
       alert.addButton(withTitle: "Cancel")
@@ -433,7 +433,7 @@
           guard let self, let workspace else { return }
           confirm(
             "Import chats for \(candidate.title)?",
-            "Fox copies chat history into this environment.", verb: "Import"
+            "Fox copies chat history into this computer.", verb: "Import"
           ) {
             self.run {
               let project =

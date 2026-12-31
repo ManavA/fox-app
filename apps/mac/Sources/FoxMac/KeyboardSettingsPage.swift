@@ -40,7 +40,7 @@ extension Settings {
     let owner = workspace.owner
     let current = owner?.destination
     let primary = KeyboardEnvironment(
-      id: current?.environmentID ?? "", name: current?.base.host ?? "Connected environment",
+      id: current?.environmentID ?? "", name: current?.base.host ?? "Connected computer",
       server: workspace.connected ? workspace.server as? RemoteServer : nil,
       permissions: workspace.permissions)
     guard let root = owner?.root else { return [primary] }
@@ -69,9 +69,9 @@ extension Settings {
   }
 
   var keyboardAccessMessage: String? {
-    if keyboardProject != nil { return "Environment-wide setting. Select All projects to change it." }
+    if keyboardProject != nil { return "Applies to the whole computer. Select All projects to change it." }
     if keyboardLoading { return "Loading…" }
-    if keyboardTargets.allSatisfy({ $0.server == nil }) { return "Connect an environment to change keybindings." }
+    if keyboardTargets.allSatisfy({ $0.server == nil }) { return "Connect a computer to change keybindings." }
     if !keyboardEditable { return "This connection can view keybindings but cannot change them." }
     return nil
   }
@@ -94,7 +94,7 @@ extension Settings {
   private func scopeControls(_ card: Surface, width: CGFloat) -> CGFloat {
     let s = workspace.s
     let hosts = keyboardEnvironments
-    let hostTitles = ["All environments"] + distinctDisplayNames(hosts.map(\.name))
+    let hostTitles = ["All computers"] + distinctDisplayNames(hosts.map(\.name))
     let hostIndex = hosts.firstIndex { $0.id == keyboardEnvironment }.map { $0 + 1 } ?? 0
     let owner = workspace.owner
     let projects = if let keyboardEnvironment, keyboardEnvironment != hosts.first?.id {
@@ -111,7 +111,7 @@ extension Settings {
       keyboardNewDraft = nil
       filterShortcuts()
     }
-    let host = Choice("Environment", hostTitles, hostTitles[hostIndex]) { [weak self] title in
+    let host = Choice("Computer", hostTitles, hostTitles[hostIndex]) { [weak self] title in
       guard let self, let index = hostTitles.firstIndex(of: title) else { return }
       keyboardEnvironment = index == 0 ? nil : hosts[index - 1].id
       keyboardProject = nil

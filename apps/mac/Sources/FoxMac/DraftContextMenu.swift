@@ -155,7 +155,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
       remoteFooter.put(icon, 12, 10, 14, 14)
       let label = style.label("Start from remote", -2, style.muted, .medium)
       remoteFooter.put(label, 31, 7, 234, 22)
-      let toggle = DraftMenuSwitch("Start worktree from remote", style: style) { [weak self] in
+      let toggle = DraftMenuSwitch("Start folder copy from remote", style: style) { [weak self] in
         guard let self else { return }
         let next = startsFromRemote != true
         updateStartFromRemote(next)
@@ -452,7 +452,7 @@ extension Conversation {
         let cancel = s.button("Cancel") { [weak self] in self?.closeDraftFloatingMenu() }
         surface.put(cancel, 154, 109, 74, 29)
         for (index, worktree) in [false, true].enumerated() {
-          let choice = s.button(worktree ? "Worktree" : "Local") { [weak self] in
+          let choice = s.button(worktree ? "Folder copy" : "Local") { [weak self] in
             guard let self else { return }
             closeDraftFloatingMenu()
             runDraftRefChange {

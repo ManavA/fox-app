@@ -229,7 +229,7 @@ extension Workspace {
 
   func showChatFile(_ path: String, line: Int?, chat: String, remoteReader: (any ProjectFilesReader)? = nil) {
     guard facts(for: chat).connected, let reader = remoteReader ?? (self.server(for: chat) as? any ProjectFilesReader) else {
-      report("Connect to the chat's environment to open this file.")
+      report("Connect to the chat's computer to open this file.")
       return
     }
     guard let window else { return }

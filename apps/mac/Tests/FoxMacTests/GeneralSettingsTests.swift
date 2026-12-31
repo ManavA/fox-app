@@ -60,7 +60,7 @@ extension GeneralSettingsTests {
     settings.select(.general)
     for (label, key, options) in [
       ("Needs you", "needsYouAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
-      ("Done", "doneAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
+      ("New result", "doneAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
       ("Failed", "failedAlert", [("Off", "off"), ("Quiet", "quiet"), ("Sound", "sound")]),
       ("Project order", "sidebarProjectSortOrder", [("Last user message", "updated_at"),
         ("Created at", "created_at"), ("Manual", "manual")]),

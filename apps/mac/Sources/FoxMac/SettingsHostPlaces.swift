@@ -180,7 +180,7 @@ extension Settings {
     let editable = host.can("access:write")
     let base = host.target?.address.flatMap(URL.init)
     let snapshot = host.answer("subscribeAuthAccess")?["payload"]
-    rows.section("Clients", subtitle: "Every device and browser that can connect, and when each environment last saw it.",
+    rows.section("Clients", subtitle: "Every device and browser that can connect, and when each computer last saw it.",
       headerAction: SettingsActions([
         host.button("Sign out others", for: "every client but this one",
           enabled: editable && snapshot?["clientSessions"]?.elements.contains { $0["current"]?.bool != true } == true) {
@@ -219,7 +219,7 @@ extension Settings {
         "Expires " + $0.formatted(date: .omitted, time: .shortened)
       } ?? "Not used yet")
     }
-    let name = host.config["environment"]?["label"]?.string ?? host.target?.label ?? "This environment"
+    let name = host.config["environment"]?["label"]?.string ?? host.target?.label ?? "This computer"
     rows.section(name)
     let version = host.config["environment"]?["serverVersion"]?.string
     rows.item("Version", [version, host.target?.address].compactMap { $0 }.joined(separator: " · "))
@@ -229,7 +229,7 @@ extension Settings {
       ])
     }
     if let mcp = base?.appending(path: "mcp") {
-      rows.item("MCP URL", "Give this URL to an agent running on this machine: " + mcp.absoluteString, controls: [
+      rows.item("MCP URL", "Give this URL to an agent running on this computer: " + mcp.absoluteString, controls: [
         host.button("Copy", for: "MCP URL") {
           NSPasteboard.general.clearContents()
           NSPasteboard.general.setString(mcp.absoluteString, forType: .string)
@@ -237,7 +237,7 @@ extension Settings {
       ])
     }
     host.toggle("Preview tunnel",
-      "Lets other devices open this machine's local servers. Off: browser tabs stream from this machine.",
+      "Lets other devices open this computer's local servers. Off: browser tabs stream from this computer.",
       on: host.settings["enablePreviewTunnel"]?.bool ?? true, enabled: host.can() && !host.settings.isEmpty) {
       host.patch(["enablePreviewTunnel": .bool($0)])
     }
@@ -314,7 +314,7 @@ extension Settings {
     if chats.isEmpty {
       rows.item("No archived chats", "Chats you archive stay here and can be restored at any time.")
       rows.item("Archive a chat", "From its menu in the sidebar.")
-      rows.item("Settled chats", "Cleared from Settled.")
+      rows.item("Done chats", "Cleared from Done.")
       return
     }
     let query = hostState.archiveQuery.split(whereSeparator: \.isWhitespace)
@@ -332,7 +332,7 @@ extension Settings {
       let text = (chat["title"]?.string ?? "") + " " + (projects[chat["projectId"]?.string ?? ""] ?? "")
       return query.allSatisfy { text.localizedStandardContains(String($0)) }
     }
-    if found.isEmpty { rows.item("No matching archived chats", "Try another title, project, or environment.") }
+    if found.isEmpty { rows.item("No matching archived chats", "Try another title, project, or computer.") }
     let editable = host.can("orchestration:operate")
     let server = host.target?.server
     for chat in found.prefix(hostState.archivedLimit) {
@@ -475,7 +475,7 @@ extension Settings {
       }
     #endif
     rows.section("Devices")
-    scope.toggle("enableDeviceSupport", "Use devices", "Open simulators and emulators from the environment's computer.")
+    scope.toggle("enableDeviceSupport", "Use devices", "Open simulators and emulators from this computer.")
     scope.toggle("enableAgentDeviceAccess", "Agents can use devices", "New agent sessions can open and drive these devices.")
   }
 
@@ -537,8 +537,8 @@ extension Settings {
       ])
     }
     rows.section("How a run works")
-    rows.item("On schedule", "The task starts at its time as long as the environment is running.")
-    rows.item("In its workspace", "A project checkout or a fresh worktree, with the model you chose.")
+    rows.item("On schedule", "The task starts at its time as long as the computer is running.")
+    rows.item("In its workspace", "A project folder or a fresh folder copy, with the model you chose.")
     rows.item("As a chat", "It lands in the sidebar as a chat, like any other run.")
   }
 
@@ -572,7 +572,7 @@ extension Settings {
     })
     let strategy = task?["workspaceStrategy"]
     let keeps = strategy != nil && !["root", "worktree"].contains(strategy?["type"]?.string)
-    let place = picker("Workspace", ["Use the project checkout", "Create a new worktree"] + (keeps ? ["Keep its checkout"] : []),
+    let place = picker("Workspace", ["Use the project folder", "Create a new folder copy"] + (keeps ? ["Keep its folder"] : []),
       keeps ? 2 : strategy?["type"]?.string == "worktree" ? 1 : 0)
     let kind = picker("Schedule", kinds.map(\.0), kinds.firstIndex { $0.1 == schedule["type"]?.string })
     let days = picker("Days to run", ["Every day", "Weekdays", "Weekends"] + ScheduleText.days, ScheduleText.dayIndex(schedule))
@@ -625,15 +625,15 @@ extension Settings {
     let everywhere = scope.group == nil
     rows.section("Creation")
     if everywhere {
-      host.text(setting: "worktreesDirectory", "Worktree location",
-        "Folder where new worktrees are created. Existing worktrees stay where they are.", placeholder: "Default")
+      host.text(setting: "worktreesDirectory", "Folder copy location",
+        "Folder where new folder copies are created. Existing folder copies stay where they are.", placeholder: "Default")
     }
     scope.toggle("newWorktreesStartFromOrigin", "Start from remote",
       "Uses the latest commit of the base branch’s tracked remote branch, or your local branch if that is missing.", default: true)
     rows.section("Branches")
     let mode = scope.values("branchNamingMode", default: .string("static"))
-    scope.choice("branchNamingMode", "Worktree branch naming",
-      "Choose how new worktree branches are named from your first message.",
+    scope.choice("branchNamingMode", "Branch names",
+      "Choose how new folder copy branches are named from your first message.",
       choices: [("Static prefix", .string("static")), ("Semantic", .string("semantic")), ("Custom", .string("custom"))],
       default: .string("static"))
     if mode.contains(.string("static")) {
@@ -651,33 +651,33 @@ extension Settings {
       let modes = scope.values("worktreeCleanup", default: .null)
       let current = modes.first?["mode"]?.string ?? "inherit"
       let mixed = modes.contains { $0 != modes.first }
-      rows.item("Automatic worktree cleanup",
-        current == "off" ? "Keep this project's worktrees until you delete them manually."
-          : current == "custom" ? "Use these rules for this project." : "Use each machine's worktree cleanup settings.",
-        controls: [host.choice("Automatic worktree cleanup", [("Inherit", "inherit"), ("Off", "off"), ("Custom", "custom")],
+      rows.item("Automatic folder copy cleanup",
+        current == "off" ? "Keep this project's folder copies until you delete them manually."
+          : current == "custom" ? "Use these rules for this project." : "Use each computer's folder copy cleanup settings.",
+        controls: [host.choice("Automatic folder copy cleanup", [("Inherit", "inherit"), ("Off", "off"), ("Custom", "custom")],
           selected: mixed ? nil : current, enabled: scope.reason("worktreeCleanup") == nil) { value in
           scope.save("worktreeCleanup", value == "inherit" ? nil : value == "off" ? .object(["mode": .string("off")])
             : .object(["mode": .string("custom"), "rules": .object([:])]))
         }], status: mixed ? "Mixed" : scope.reason("worktreeCleanup"))
       guard current == "custom", !mixed else { return }
     }
-    cleanup.toggle("worktreeOnDelete", "Delete worktrees with deleted chats",
-      "Remove unused worktrees when active or archived chats are deleted. Worktrees with local changes are kept.")
-    cleanup.toggle("worktreeOnMerge", "Delete merged worktrees",
-      "Remove worktrees whose pull request is merged and whose commits are included in the default branch.")
-    cleanup.days("worktreeAfterDays", "Delete inactive worktrees",
-      "Remove worktrees after their chats have been inactive for this many days. Branches and chat history are kept.")
-    host.fold("Advanced", targets: ["Delete settled worktrees", "Delete unchanged worktrees", "Keep worktrees with local changes"]) {
-      cleanup.days("worktreeSettledAfterDays", "Delete settled worktrees",
-        "Remove worktrees this many days after their chat settles. Set 0 days to remove them at the next cleanup.", minimum: 0)
-      cleanup.toggle("worktreeUnchanged", "Delete unchanged worktrees",
-        "Remove worktrees with no commits beyond the default branch.")
+    cleanup.toggle("worktreeOnDelete", "Delete folder copies with deleted chats",
+      "Remove unused folder copies when active or archived chats are deleted. Folder copies with local changes are kept.")
+    cleanup.toggle("worktreeOnMerge", "Delete merged folder copies",
+      "Remove folder copies whose pull request is merged and whose commits are included in the default branch.")
+    cleanup.days("worktreeAfterDays", "Delete inactive folder copies",
+      "Remove folder copies after their chats have been inactive for this many days. Branches and chat history are kept.")
+    host.fold("Advanced", targets: ["Delete folder copies of done chats", "Delete unchanged folder copies", "Keep folder copies with local changes"]) {
+      cleanup.days("worktreeSettledAfterDays", "Delete folder copies of done chats",
+        "Remove folder copies this many days after their chat is done. Set 0 days to remove them at the next cleanup.", minimum: 0)
+      cleanup.toggle("worktreeUnchanged", "Delete unchanged folder copies",
+        "Remove folder copies with no commits beyond the default branch.")
       let keep = cleanup.value("worktreeKeepWhen")?.string ?? "uncommitted-changes"
-      rows.item("Keep worktrees with local changes",
-        keep == "any-local-files" ? "Includes ignored files, except node_modules. Kept worktrees lose only node_modules."
+      rows.item("Keep folder copies with local changes",
+        keep == "any-local-files" ? "Includes ignored files, except node_modules. Kept folder copies lose only node_modules."
           : keep == "tracked-changes" ? "Deletes untracked and ignored files, including .env."
           : "Keeps edits and untracked files. Deletes ignored files, including .env.",
-        controls: [host.choice("Keep worktrees with local changes",
+        controls: [host.choice("Keep folder copies with local changes",
           [("Any local files", "any-local-files"), ("Uncommitted changes", "uncommitted-changes"),
             ("Edited tracked files", "tracked-changes")], selected: cleanup.mixed("worktreeKeepWhen") ? nil : keep,
           width: 208, enabled: cleanup.enabled) { cleanup.save("worktreeKeepWhen", .string($0)) }])
@@ -718,7 +718,7 @@ extension Settings {
       language: workspace.p.language)
     let label = form.field("Name", value: entry?["label"]?.string ?? "")
     let account = form.field("1Password account", value: entry?["config"]?["account"]?.string ?? "")
-    form.note("Enter the account shorthand or sign-in address recognized by the 1Password CLI on this environment.")
+    form.note("Enter the account shorthand or sign-in address recognized by the 1Password CLI on this computer.")
     form.present(on: window) {
       let name = label.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
       let address = account.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -742,7 +742,7 @@ extension Settings {
         "Check installed provider CLIs for newer versions and fetch model catalog updates.", default: true)
     }
     scope.toggle("continueThreadsAfterServerUpdate", "Continue chats after restarts",
-      "Automatically resume interrupted chats after an update, crash, or machine restart.", default: true)
+      "Automatically resume interrupted chats after an update, crash, or computer restart.", default: true)
     guard everywhere else { return }
     scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
       "Normal shells go on through an update or a crash of Fox. Affects only terminals you open afterwards.")
@@ -772,7 +772,7 @@ extension Settings {
     rows.item("Delete now", active ? "Apply the cleanup rules on \(host.target?.label ?? "this environment") now."
       : "Turn on a cleanup rule to use this.", controls: [
       host.button("Delete now", for: "old files", enabled: active && host.can(), destructive: true) {
-        host.confirm("Delete old files now?", "Fox applies the cleanup rules of this environment, including worktrees.", "Delete now") {
+        host.confirm("Delete old files now?", "Fox applies the cleanup rules of this computer, including folder copies.", "Delete now") {
           host.call("server.runStorageCleanup")
         }
       },
@@ -789,8 +789,8 @@ extension Settings {
       "You review reports you ask for before saving them. Reports are saved on the host.",
       choices: [("Off", .string("off")), ("When I ask", .string("on-request")), ("Automatic", .string("auto"))],
       field: "mode", default: .string("on-request"))
-    rows.item("Diagnostics", "Inspect processes, resource use, and logs on this environment.", controls: [
-      host.button("View diagnostics", for: "this environment") { [weak self] in self?.select(.diagnostics) },
+    rows.item("Diagnostics", "Inspect processes, resource use, and logs on this computer.", controls: [
+      host.button("View diagnostics", for: "this computer") { [weak self] in self?.select(.diagnostics) },
     ])
   }
 
@@ -845,8 +845,8 @@ extension Settings {
     scope.toggle("backgroundCompactionEnabled", "Background compaction",
       "Prepare context while the agent works with Codex, Claude, Pi, OpenCode 1.x.")
     if scope.group == nil {
-      scope.toggle("fastWorktreeCheckout", "Fast worktree checkout",
-        "On a Mac, clones new worktrees from a cached checkout, which is deleted when you turn this off.")
+      scope.toggle("fastWorktreeCheckout", "Fast folder copies",
+        "On a Mac, clones new folder copies from a cached folder, which is deleted when you turn this off.")
       scope.toggle("deleteOldToolCalls", "Delete old tool calls",
         "Permanently delete old tool calls and reasoning. Messages and answers stay.")
     }
@@ -920,12 +920,12 @@ extension Settings {
         ])
       }
       scope.choice("speechModelUnloadTimeout", "Unload model",
-        "Release the model’s memory on the environment after it sits idle.",
+        "Release the model’s memory on the computer after it sits idle.",
         choices: [("Never", .string("never")), ("Immediately", .string("immediately")), ("After 2 minutes", .string("min_2")),
           ("After 5 minutes", .string("min_5")), ("After 10 minutes", .string("min_10")), ("After 15 minutes", .string("min_15")),
           ("After 1 hour", .string("hour_1"))], default: .string("min_15"))
       let hardware = scope.values("speechAcceleration", default: .string("auto")).first?.string
-      scope.choice("speechAcceleration", "Hardware", "Auto uses the environment’s GPU when it has one.",
+      scope.choice("speechAcceleration", "Hardware", "Auto uses the computer’s GPU when it has one.",
         choices: [("Auto", .string("auto")), ("CPU", .string("cpu"))]
           + (hardware?.hasPrefix("gpu:") == true ? [("Selected GPU", .string(hardware ?? ""))] : []), default: .string("auto"))
       for model in models where model["active"]?.bool != true { show(model) }
@@ -954,7 +954,7 @@ extension Settings {
       if let status, status["approved"]?.bool != true, status["availability"]?.string == "ready" {
         rows.section("Not on yet")
         rows.item("Needs your answer in the desktop app",
-          "The setting is on, but nobody has allowed it on this environment's computer. Agents cannot use it until then.",
+          "The setting is on, but nobody has allowed it on this computer. Agents cannot use it until then.",
           controls: [host.button("Ask in the desktop app", for: "computer control", enabled: editable) { turnOn() }])
       }
       if let controller = status?["controller"], controller != .null {

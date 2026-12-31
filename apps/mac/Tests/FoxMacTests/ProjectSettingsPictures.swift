@@ -142,7 +142,7 @@ struct ProjectSettingsPictures {
         settings.navigation.contentView.scroll(to: NSPoint(x: 0, y: sidebarOffset))
         settings.navigation.reflectScrolledClipView(settings.navigation.contentView)
         let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
-        let scroll = checkouts ? (rows.scrollOffset(for: "Checkouts") ?? 0) - (mode == .dark ? 4 : -8) : offset
+        let scroll = checkouts ? (rows.scrollOffset(for: "Folders") ?? 0) - (mode == .dark ? 4 : -8) : offset
         rows.contentView.scroll(to: NSPoint(x: 0, y: scroll))
         rows.reflectScrolledClipView(rows.contentView)
         scene.layoutSubtreeIfNeeded()

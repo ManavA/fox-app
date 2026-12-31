@@ -237,9 +237,9 @@ extension Workspace {
       }], title: "Snooze")
     case "Wake":
       mutateSidebar("thread.unsnooze", chats: chats)
-    case "Settle":
+    case "Mark done":
       mutateSidebar("thread.settle", chats: chats)
-    case "Unsettle", "Un-settle":
+    case "Not done", "Not done":
       mutateSidebar("thread.unsettle", chats: chats)
     case "Custom…":
       showCustomSidebarSnooze(chats)
@@ -259,7 +259,7 @@ extension Workspace {
         try await remote.adoptSidebarChat(chats[0].id)
         self.report("Project created")
       }
-    case "Continue on another machine…":
+    case "Continue on another computer…":
       guard let remote = server as? RemoteServer else { return }
       continueSidebarChat(chats[0], via: remote)
     case "Save as skill…":
@@ -330,7 +330,7 @@ extension Workspace {
         report(error.localizedDescription)
       }
     }
-    presentSidebarUndo(action == "thread.settle" ? "Settled" : "Snoozed", operations: undo)
+    presentSidebarUndo(action == "thread.settle" ? "Done" : "Snoozed", operations: undo)
   }
 
   private func deleteSidebarChats(_ chats: [Chat]) {

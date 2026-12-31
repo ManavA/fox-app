@@ -168,7 +168,7 @@ extension Workspace {
   struct Place {
     let id: String?
     let facts: ComputerFacts
-    var name: String { facts.name ?? "This machine" }
+    var name: String { facts.name ?? "This computer" }
   }
 
   var places: [Place] {

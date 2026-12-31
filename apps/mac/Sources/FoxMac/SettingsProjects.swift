@@ -53,7 +53,7 @@ extension Settings {
     let current = owner?.destination
     let id = current?.environmentID ?? "current"
     let local = ProjectSettingsState.Target(id: id,
-      label: current == nil ? (workspace.live ? "Connected environment" : "Studio Mac") : computerName(id, owner?.machine == "Server" ? current?.base.host : owner?.machine),
+      label: current == nil ? (workspace.live ? "Connected computer" : "Studio Mac") : computerName(id, owner?.machine == "Server" ? current?.base.host : owner?.machine),
       shell: workspace.ownShell, host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
       server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
       address: current?.base.absoluteString)
@@ -83,7 +83,7 @@ extension Settings {
     let settings = hostState.answers[HostQuery("server.getConfig").key(id)]
     if let label = settings?["environment"]?["label"]?.string, !label.isEmpty { return label }
     if let name = workspace.owner?.root.record(for: id)?.name, !name.isEmpty { return name }
-    guard let host, !host.isEmpty else { return "Environment" }
+    guard let host, !host.isEmpty else { return "Computer" }
     return ["127.0.0.1", "localhost", "::1", "[::1]"].contains(host) ? Self.thisComputer : host
   }
 
@@ -320,7 +320,7 @@ extension Settings {
     }
     let projectIndex = visibleGroups.firstIndex { grouping($0[0]) == state.group }.map { $0 + 1 } ?? 0
     let scopeTargets = Self.projectScopeEnvironments(targets, members: state.group == nil || group.isEmpty ? nil : group)
-    let environmentOptions = [ProjectScopeChoice.Option(title: "All environments")] + scopeTargets.map { target in
+    let environmentOptions = [ProjectScopeChoice.Option(title: "All computers")] + scopeTargets.map { target in
       ProjectScopeChoice.Option(title: target.label, detail: target.address ?? "", offline: target.host == nil)
     }
     let environmentIndex = scopeTargets.firstIndex { $0.id == state.environment }.map { $0 + 1 } ?? 0
@@ -332,7 +332,7 @@ extension Settings {
         state.checkout = nil
       }
     }
-    let environment = ProjectScopeChoice("Environment", options: environmentOptions, selected: environmentIndex, style: s) { index in
+    let environment = ProjectScopeChoice("Computer", options: environmentOptions, selected: environmentIndex, style: s) { index in
       select {
         state.environment = index == 0 ? nil : scopeTargets[index - 1].id
         state.checkout = nil
@@ -344,11 +344,11 @@ extension Settings {
     let checkouts = group.filter { member in chosenTargets.contains { $0.id == member.environment.id } }
     if checkouts.count > 1, let machine = checkouts.first?.environment.id,
       checkouts.allSatisfy({ $0.environment.id == machine }) {
-      let options = [ProjectScopeChoice.Option(title: "All checkouts")] + checkouts.map {
+      let options = [ProjectScopeChoice.Option(title: "All folders")] + checkouts.map {
         ProjectScopeChoice.Option(title: $0.project.path, detail: $0.environment.label, offline: $0.environment.host == nil)
       }
       let active = checkouts.firstIndex { $0.key == state.checkout }.map { $0 + 1 } ?? 0
-      let choice = ProjectScopeChoice("Checkout", options: options, selected: active, style: s) { index in
+      let choice = ProjectScopeChoice("Folder", options: options, selected: active, style: s) { index in
         select {
           state.checkout = index == 0 ? nil : checkouts[index - 1].key
           if index > 0 { state.environment = checkouts[index - 1].environment.id }
@@ -386,8 +386,8 @@ extension Settings {
     if state.group != nil && members.isEmpty {
       rows.section("", framed: false, gapAfter: 16)
       rows.item(group.isEmpty ? "This project is no longer available." :
-        "This checkout is no longer available in the selected project and environment.",
-        controls: [projectButton("Show all environments") { select { state.environment = nil; state.checkout = nil } }], multilineTitle: true)
+        "This folder is no longer available in the selected project and computer.",
+        controls: [projectButton("Show all computers") { select { state.environment = nil; state.checkout = nil } }], multilineTitle: true)
       if let target = Self.projectImportTarget(chosenTargets) { projectImportRow(rows, target: target) }
     } else if let member = members.first {
       projectDetail(rows, member: member, members: members, all: group)
@@ -542,7 +542,7 @@ extension Settings {
     rows.section("", gapAfter: 27)
     let writable = projectMembersWritable(members)
     if !writable {
-      rows.item(members.count > 1 ? "Shared settings require permission to change every checkout in this group."
+      rows.item(members.count > 1 ? "Shared settings require permission to change every folder in this group."
         : "This connection cannot change this project.", multilineTitle: true)
     }
     let groupName = projectGroupName(all)
@@ -622,10 +622,10 @@ extension Settings {
     projectDiagnostics(rows, members: members)
     rows.section("Danger", gapAfter: 48)
     let partial = members.count < all.count
-    let title = partial ? "Remove checkout" : members.count > 1 ? "Remove this project everywhere" : "Remove project"
+    let title = partial ? "Remove folder" : members.count > 1 ? "Remove this project everywhere" : "Remove project"
     let descriptionText = partial
-      ? "Deletes the selected machine's checkout entries and their chats. Other machines and files on disk are not touched."
-      : members.count > 1 ? "Deletes all \(members.count) checkout entries and their chats on every machine. Files on disk are not touched."
+      ? "Deletes the selected computer's folders and their chats. Other computers and files on disk are not touched."
+      : members.count > 1 ? "Deletes all \(members.count) folders of this project from Fox and their chats on every computer. Files on disk are not touched."
       : "Deletes the project entry and its chats. Files on disk are not touched."
     rows.item(title, descriptionText, controls: [
       projectButton(partial ? title : members.count > 1 ? "Remove all entries" : title,
@@ -642,12 +642,12 @@ extension Settings {
   }
 
   private func projectCheckouts(_ rows: SettingsRows, members: [ProjectSettingsState.Member], all: [ProjectSettingsState.Member]) {
-    rows.section("Checkouts", gapAfter: 25)
+    rows.section("Folders", gapAfter: 25)
     let groupingHelp = NSTextField(wrappingLabelWithString:
-      "Grouping rule decides how each checkout joins project groups in the sidebar. Changing it can move a checkout to a different project.")
+      "Grouping rule decides how each folder joins project groups in the sidebar. Changing it can move a folder to a different project.")
     groupingHelp.font = workspace.s.font(-2.5)
     groupingHelp.textColor = workspace.s.muted
-    rows.block(ProjectInsetLabel(groupingHelp), height: 52, target: "Checkout grouping")
+    rows.block(ProjectInsetLabel(groupingHelp), height: 52, target: "Folder grouping")
     let rules = ["inherit", "repository", "repository_path", "separate"]
     let names = ["Use global default", "Group by repository", "Group by repository path", "Keep separate"]
     for member in members {
@@ -700,7 +700,7 @@ extension Settings {
       guard let host = member.environment.host else { throw FoxClientError.disconnected }
       snapshots[member.environment.id] = try await host.projectRemovalSnapshot()
     }
-    guard let first = members.first else { throw FoxClientError.rejected("No checkout selected.") }
+    guard let first = members.first else { throw FoxClientError.rejected("No folder selected.") }
     var count = 0
     let removals = members.map { member in
       let chats = snapshots[member.environment.id]?.threads.filter { $0.projectId == member.project.id } ?? []
@@ -713,7 +713,7 @@ extension Settings {
     let deletion = count > 0 ? " and delete its \(count) \(chatText)" : ""
     let title = "Remove \(kind) \"\(first.project.name)\"\(deletion)?"
     let location = members.count == 1
-      ? "Path: \(first.project.path)\nEnvironment: \(first.environment.label)"
+      ? "Path: \(first.project.path)\nComputer: \(first.environment.label)"
       : "This removes \(members.count) grouped project entries."
     let archived = count > 0 ? "Those chats and any archived chats are deleted from Fox."
       : "Any archived chats are deleted from Fox."
@@ -733,7 +733,7 @@ extension Settings {
       alert.messageText = plan.title
       alert.informativeText = plan.message
       alert.addButton(withTitle: "Cancel")
-      alert.addButton(withTitle: plan.partial ? "Remove checkout" : "Remove project").hasDestructiveAction = true
+      alert.addButton(withTitle: plan.partial ? "Remove folder" : "Remove project").hasDestructiveAction = true
       let response = await alert.beginSheetModal(for: window)
       guard response == .alertSecondButtonReturn, self.projectMembersWritable(members) else { return }
       do {

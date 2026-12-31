@@ -44,7 +44,7 @@ extension Settings {
       guard let self, let rows else { return }
       reloadSourceControl(rows.contentView.bounds.minY)
     }
-    rescan.setAccessibilityLabel("Rescan server environment")
+    rescan.setAccessibilityLabel("Rescan the server")
     rescan.toolTip = "Rescan Git and hosting integrations"
     rescan.isEnabled = !pending
     if pending {
@@ -58,8 +58,8 @@ extension Settings {
     let systems = data?.fields["versionControlSystems"]?.elements ?? []
     let providers = data?.fields["sourceControlProviders"]?.elements ?? []
     guard !systems.isEmpty || !providers.isEmpty else {
-      rows.section("Server environment")
-      rows.item(data == nil ? "Could not scan the server environment" : "Nothing detected yet",
+      rows.section("Server")
+      rows.item(data == nil ? "Could not scan the server" : "Nothing detected yet",
         data == nil ? "Check the connection and your access."
           : "Install Git on the server, add optional hosting integrations or credentials your workspace needs, then rescan.",
         icon: "", controls: [sourceRefresh(rows, label: "Scan")])
@@ -195,7 +195,7 @@ extension Settings {
   ) -> ((JSONValue) async -> String)? {
     guard supported, let server = target.host else { return nil }
     return { value in
-      guard target.permissions.contains("settings:write") else { return "You cannot check secrets on this environment" }
+      guard target.permissions.contains("settings:write") else { return "You cannot check secrets on this computer" }
       do {
         let result = try await server.projectSettingsRequest("server.checkSecretSource", ["source": value]).fields
         if result["_tag"] == .string("Resolved") { return "Secret resolved" }

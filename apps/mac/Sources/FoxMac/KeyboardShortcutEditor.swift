@@ -221,7 +221,7 @@ extension Settings {
         for await (id, config) in group {
           guard let self, !Task.isCancelled, self.page == .keyboard else { return }
           if let config { self.acceptKeyboardConfig(config, id: id) }
-          else { self.keybindingsError = "Couldn’t load environment keybindings." }
+          else { self.keybindingsError = "Couldn’t load computer keybindings." }
         }
       }
       guard let self, !Task.isCancelled, page == .keyboard else { return }
