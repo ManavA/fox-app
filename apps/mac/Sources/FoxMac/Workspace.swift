@@ -654,6 +654,7 @@ final class Workspace: Surface {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    registerForDraggedTypes([.fileURL])
     needsLayout = true
     window?.appearance = appearance
     _ = Self.workspaceEvents

@@ -230,6 +230,7 @@ extension Conversation {
     return false
   }
   func add(_ urls: [URL]) {
+    if workspace?.addDroppedFolders(urls) == true { return }
     guard urls.count + draft.files.count <= 100 else {
       report?("Choose up to 100 files.")
       return

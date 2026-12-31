@@ -621,20 +621,19 @@ final class Welcome: Surface {
     case .ask:
       break
     }
-    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()))
-    alert.beginSheetModal(for: main) { [weak self] answer in
+    quitDialog(app?.workspace.s ?? Style(Preferences())) { [weak self] choice in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
-      switch answer {
-      case .alertFirstButtonReturn:
+      switch choice {
+      case .keep:
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
-      case .alertSecondButtonReturn:
+      case .stop:
         stopForQuit(sender)
-      default:
+      case .cancel:
         permissionRestart = false
         sender.reply(toApplicationShouldTerminate: false)
       }
-    }
+    }.present(on: main)
     return .terminateLater
   }
   private func stopForQuit(_ sender: NSApplication) {
