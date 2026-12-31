@@ -96,10 +96,10 @@ final class AlertsList: Surface {
     self.open = open
     style = workspace.s
     card = ComposerRequestCard(style, standalone: true)
-    empty = style.label(NativeStrings.text("No agent updates"), -1, style.muted)
+    empty = style.label(NativeStrings.text("No agent updates"), -1, style.overlayMuted)
     empty.alignment = .center
     super.init(frame: NSRect(x: 0, y: 0, width: Self.width, height: 60))
-    paint(style.panel, style.corner(14), style.line)
+    paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
     scroller.drawsBackground = false
     scroller.hasVerticalScroller = true
     scroller.documentView = document
@@ -288,7 +288,7 @@ final class AlertsList: Surface {
       titles.removeValue(forKey: title)?.removeFromSuperview()
     }
     for section in sections {
-      let label = titles[section.title] ?? style.label(NativeStrings.text(section.title), -3, style.muted, .semibold)
+      let label = titles[section.title] ?? style.label(NativeStrings.text(section.title), -3, style.overlayMuted, .medium)
       titles[section.title] = label
       document.put(label, 12, y + 4, width - 24, 16)
       y += 24
@@ -325,6 +325,7 @@ final class AlertRow: Surface {
   private let name, detail, time: NSTextField
   private var hovering = false { didSet { paintRow() } }
   private var line = ""
+  private var hue = NSColor.clear
   var chosen = false { didSet { paintRow() } }
   var open = false {
     didSet {
@@ -339,8 +340,8 @@ final class AlertRow: Surface {
   init(_ style: Style) {
     self.style = style
     name = style.label("", -1, style.text, .medium)
-    detail = style.label("", -2, style.muted)
-    time = style.label("", -3, style.muted)
+    detail = style.label("", -2, style.overlayMuted)
+    time = style.label("", -3, style.overlayMuted)
     time.alignment = .right
     super.init(frame: .zero)
     for view in [mark, name, detail, time] { addSubview(view) }
@@ -355,7 +356,8 @@ final class AlertRow: Surface {
       : chat.failed == true ? ("xmark.circle", style.red)
       : chat.status == .done ? ("checkmark.circle", style.green) : ("circle.dotted", style.blue)
     mark.image = style.symbol(kind.0, size: 15)
-    mark.contentTintColor = kind.1
+    hue = kind.1
+    paintRow()
     name.stringValue = chat.title
     line = [place, chat.sidebarRequestDetail ?? chat.pendingSummary].compactMap { $0 }.joined(separator: " · ")
       .replacingOccurrences(of: "\n", with: " ")
@@ -367,14 +369,20 @@ final class AlertRow: Surface {
 
   private func showDetail() {
     detail.stringValue = problem ?? line
-    detail.textColor = problem == nil ? style.muted : style.red.readable(on: [style.panel])
+    paintRow()
     detail.isHidden = detail.stringValue.isEmpty
     toolTip = detail.stringValue
     needsLayout = true
   }
 
   private func paintRow() {
-    paint(chosen ? style.pressed : hovering && !open ? style.hover : open ? style.softFill : .clear, style.corner(10))
+    let lit = chosen && !open
+    let ink = lit ? style.overlayChosenInk : style.overlayMuted
+    paint(lit ? style.overlayChosen : open ? style.softFill : hovering ? style.text.withAlphaComponent(0.07) : .clear, style.corner(9))
+    name.textColor = lit ? style.overlayChosenInk : style.text
+    time.textColor = ink
+    detail.textColor = lit ? ink : problem == nil ? ink : style.red.readable(on: [style.overlaySurface])
+    mark.contentTintColor = lit ? ink : hue
   }
 
   override func layout() {

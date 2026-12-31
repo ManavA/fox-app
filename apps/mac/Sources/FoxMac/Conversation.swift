@@ -229,6 +229,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   var draftContextPopover: NSPopover?
   var switchingDraftBranch = false
+  var draftFolderChanged = false
   var draftPermissionIndex = 0
   var draftWorktreeDefaultTask: Task<Bool, Error>?
   var draftPermissionPolicy: DraftPermissionPolicy?

@@ -9,7 +9,7 @@ struct DraftPermissionTarget: Equatable {
 func draftMenuSurface(_ style: Style, width: CGFloat, height: CGFloat) -> Surface {
   let surface = Surface(frame: NSRect(x: 0, y: 0, width: width, height: height))
   surface.appearance = style.appearance
-  surface.paintChrome(style.menuSurface, radius: style.corner(9), edge: style.windowLine.withAlphaComponent(0.65))
+  surface.paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
   return surface
 }
 
@@ -123,37 +123,24 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
     }
     let listHeight = CGFloat(18 + min(7, count) * 28)
     let footerHeight: CGFloat = startFromRemote == nil ? 0 : 35
-    let surface = draftMenuSurface(style, width: 320, height: 50 + listHeight + footerHeight)
+    let surface = draftMenuSurface(style, width: 320, height: 44 + listHeight + footerHeight)
     view = surface
-    query.placeholderString = "Search refs..."
-    query.font = style.font(-1)
-    query.isBezeled = false
-    (query.cell as? NSSearchFieldCell)?.searchButtonCell = nil
-    query.drawsBackground = false
-    query.focusRingType = .none
     query.delegate = self
-    let icon = NSImageView()
-    icon.image = style.symbol("magnifyingglass", size: 13)
-    icon.contentTintColor = style.muted
-    surface.put(icon, 12, 13, 14, 16)
-    surface.put(query, 31, 10, 275, 23)
-    let line = Surface()
-    line.paint(style.accent.withAlphaComponent(0.65))
-    surface.put(line, 12, 41, 296, Measures.hairline(in: surface.window))
+    Overlay.searchField(query, "Search branches", in: surface, style: style)
     scroll.drawsBackground = false
     scroll.hasVerticalScroller = true
     scroll.documentView = rows
-    surface.put(scroll, 8, 50, 304, listHeight)
+    surface.put(scroll, 6, 44, 308, listHeight)
     if let change = startFromRemote {
-      let y = 50 + listHeight
+      let y = 44 + listHeight
       let rule = Surface()
-      rule.paint(style.windowLine)
-      remoteFooter.put(rule, 9, 0, 302, 0.5)
+      rule.paint(style.overlayEdge)
+      remoteFooter.put(rule, 12, 0, 296, 0.5)
       let icon = NSImageView()
       icon.image = style.symbol("arrow.clockwise", size: 12)
       icon.contentTintColor = style.muted
       remoteFooter.put(icon, 12, 10, 14, 14)
-      let label = style.label("Start from remote", -2, style.muted, .medium)
+      let label = style.label(NativeStrings.text("Start from the online version"), -2, style.overlayMuted)
       remoteFooter.put(label, 31, 7, 234, 22)
       let toggle = DraftMenuSwitch("Start folder copy from remote", style: style) { [weak self] in
         guard let self else { return }
@@ -229,7 +216,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
 
   private func highlight() {
     for (index, action) in actions.enumerated() {
-      action.paint(index == active ? style.panel.mixed(toward: style.text, amount: 0.08) : .clear, style.corner(4))
+      action.refreshInteraction()
       if index == active { action.scrollToVisible(action.bounds) }
     }
   }
@@ -238,7 +225,7 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
     rows.subviews = []
     actions = []
     active = 0
-    var y: CGFloat = 6
+    var y: CGFloat = 0
     let term = input.trimmingCharacters(in: .whitespacesAndNewlines)
     func matches(_ title: String) -> Bool { term.isEmpty || title.localizedStandardContains(term) }
     func add(_ title: String, badge: String? = nil, selected: Bool = false, run: @escaping () -> Void) {
@@ -246,57 +233,62 @@ final class DraftBranchPicker: NSViewController, NSSearchFieldDelegate {
       row.leadingLabelX = 8
       row.trailingInset = badge == nil ? 8 : 92
       row.label.font = style.font(-1)
-      rows.put(row, 0, y, 304, 28)
+      rows.put(row, 0, y, 308, 28)
       if let badge {
-        let label = style.label(badge, -4, style.muted)
+        let label = style.label(badge, -3, style.overlayMuted)
         label.alignment = .right
         row.put(label, 211, 6, 85, 16)
       }
-      row.interaction = { [weak self, weak row] hover, pressed in
+      let index = actions.count
+      row.interaction = { [weak self, weak row] hover, _ in
         guard let self, let row else { return }
-        row.paint(pressed ? style.pressed : hover || actions[active] === row ? style.hover : .clear, style.corner(4))
+        if hover, active != index {
+          active = index
+          highlight()
+        }
+        row.lightOverlay(active == index, selected: selected, style: style)
       }
       if selected { active = actions.count }
       actions.append(row)
       y += 28
     }
     func status(_ message: String) {
-      rows.put(style.label(message, -1, style.muted), 8, y, 288, 28)
+      rows.put(style.label(NativeStrings.text(message), -1, style.overlayMuted), 8, y, 288, 28)
       y += 28
     }
     switch state {
-    case .loading: status("Loading refs...")
+    case .loading: status("Loading branches…")
     case .failed(let error):
       status("Couldn’t load branches")
       rows.subviews.last?.toolTip = error
-      add("Try again", run: retry)
+      add(NativeStrings.text("Try again"), run: retry)
     case .ready, .loadingMore:
       let request = checkout == nil ? nil : Self.pullRequestReference(term)
-      if let request, let checkout { add("Checkout pull request") { checkout(request) } }
+      if let request, let checkout { add(NativeStrings.text("Checkout pull request")) { checkout(request) } }
       if let current, matches(current) {
-        add(current, badge: "current", selected: selected == nil) { [choose] in choose(nil) }
+        add(current, badge: NativeStrings.text("now"), selected: selected == nil) { [choose] in choose(nil) }
       }
       for ref in refs where matches(ref.name) {
-        add(ref.name, badge: ref.worktreePath == nil ? nil : "worktree", selected: selected == ref.name) {
+        add(ref.name, badge: ref.worktreePath == nil ? nil : NativeStrings.text("folder copy"), selected: selected == ref.name) {
           [choose] in choose(ref)
         }
       }
       if let create, !term.isEmpty, request == nil {
         let name = term.replacingOccurrences(of: #"[ \t\r\n\f\v]+"#, with: "-", options: .regularExpression)
         if name != current && !refs.contains(where: { $0.name == name }) {
-          add("Create new ref \"\(name)\"") { create(name) }
+          add(NativeStrings.text("New branch “%@”").replacingOccurrences(of: "%@", with: name)) { create(name) }
         }
       }
-      if case .loadingMore = state { status("Loading more refs…") }
-      else if actions.isEmpty { status("No refs found.") }
+      if case .loadingMore = state { status("Loading more branches…") }
+      else if actions.isEmpty { status("No branch with that name") }
     }
-    rows.frame.size = NSSize(width: 304, height: y)
+    rows.frame.size = NSSize(width: 308, height: y)
     if sizing {
-      let listHeight = min(214, max(28, 15 + y))
+      let listHeight = min(214, max(28, 6 + y))
       let footerHeight: CGFloat = startFromRemote == nil ? 0 : 35
-      view.setFrameSize(NSSize(width: 320, height: 50 + listHeight + footerHeight))
-      view.put(scroll, 8, 50, 304, listHeight)
-      if footerHeight > 0 { view.put(remoteFooter, 0, 50 + listHeight, 320, footerHeight) }
+      view.setFrameSize(NSSize(width: 320, height: 44 + listHeight + footerHeight))
+      view.put(scroll, 6, 44, 308, listHeight)
+      if footerHeight > 0 { view.put(remoteFooter, 0, 44 + listHeight, 320, footerHeight) }
       resize?(view.frame.size)
     }
     highlight()
@@ -330,7 +322,7 @@ extension Conversation {
     if anchor === heroProject {
       needsLayout = true
     } else if anchor is ActionButton, !(anchor is SoftButton) {
-      anchor.paint(s.panel.mixed(toward: s.text, amount: 0.08), s.corner(6))
+      anchor.paint(s.hover, s.corner(6))
     }
     workspace.put(menu, 0, 0, workspace.bounds.width, workspace.bounds.height)
     menu.layoutSubtreeIfNeeded()
@@ -365,7 +357,7 @@ extension Conversation {
       && draft.newChat != nil && server is RemoteServer
     let create: ((String) -> Void)? = canWrite && startFromRemote == nil ? { [weak self] in self?.createDraftRef($0) } : nil
     let checkout: ((String) -> Void)? = canWrite ? { [weak self] in self?.resolveDraftPullRequest($0) } : nil
-    return DraftBranchPicker(s, current: draftBranchName, selected: draft.newChat?.branch, state: draftBranches,
+    return DraftBranchPicker(s, current: draftBranchName, selected: draft.newChat?.switchTo?.ref ?? draft.newChat?.branch, state: draftBranches,
       choose: { [weak self] ref in
         self?.closeDraftFloatingMenu()
         self?.draftContextPopover?.close()
@@ -384,33 +376,30 @@ extension Conversation {
     refresh()
   }
 
-  @discardableResult
-  func chooseDraftRef(_ ref: Branch?, switchRef: ((String, String) async throws -> Void)? = nil) -> Task<Void, Never>? {
-    guard !switchingDraftBranch, let choices = draft.newChat else { return nil }
+  func chooseDraftRef(_ ref: Branch?) {
+    guard !switchingDraftBranch, let choices = draft.newChat else { return }
     if choices.selectedModels != nil || (choices.worktree && choices.worktreePath == nil) {
       draft.newChat?.branch = ref?.name
       refresh()
-      return nil
+      return
     }
-    if (ref == nil || ref?.current == true) && choices.worktreePath != nil {
+    if ref == nil || ref?.current == true, choices.worktreePath != nil || choices.switchTo != nil {
       selectCurrentDraftCheckout()
-      return nil
+      return
     }
-    let change = switchRef ?? (server as? RemoteServer).map { remote in
-      { name, path in try await remote.switchChangeBranch(name, in: path) }
-    }
-    guard let ref, !ref.current, ref.worktreePath == nil, let change,
-      let path = draftProject?.path ?? choices.folder else {
+    guard let ref, !ref.current, ref.worktreePath == nil, let path = draftProject?.path ?? choices.folder else {
       selectDraftBranch(ref)
-      return nil
+      return
     }
     let worktree = ref.isDefault == true ? nil : choices.worktreePath
-    return runDraftRefChange {
-      try await change(ref.name, worktree ?? path)
-      let localName = ref.isRemote == true
-        ? Self.localBranchName(ref.name, remote: ref.remoteName) : ref.name
-      return (localName, worktree)
-    }
+    let local = ref.isRemote == true ? Self.localBranchName(ref.name, remote: ref.remoteName) : ref.name
+    draft.worktreeManuallyChosen = true
+    draft.newChat?.switchTo = BranchSwitch(ref: ref.name, local: local, folder: worktree ?? path)
+    draft.newChat?.worktreePath = worktree
+    draft.newChat?.worktree = worktree != nil
+    draft.newChat?.branch = worktree == nil ? nil : local
+    draft.newChat?.startFromOrigin = nil
+    refresh()
   }
 
   private static func localBranchName(_ name: String, remote: String?) -> String {
@@ -449,10 +438,10 @@ extension Conversation {
         surface.put(s.label("#\(result.number) \(result.title)", -1), 14, 45, 392, 22)
         surface.put(s.label("\(result.headBranch) → \(result.baseBranch) · \(result.state.capitalized)", -2, s.muted),
           14, 72, 392, 21)
-        let cancel = s.button("Cancel") { [weak self] in self?.closeDraftFloatingMenu() }
-        surface.put(cancel, 154, 109, 74, 29)
-        for (index, worktree) in [false, true].enumerated() {
-          let choice = s.button(worktree ? "Folder copy" : "Local") { [weak self] in
+        let cancel = SoftButton(NativeStrings.text("Cancel"), .second, style: s) { [weak self] in self?.closeDraftFloatingMenu() }
+        var right: CGFloat = 406
+        for worktree in [true, false] {
+          let choice = SoftButton(NativeStrings.text(worktree ? "Folder copy" : "Local"), worktree ? .primary : .second, style: s) { [weak self] in
             guard let self else { return }
             closeDraftFloatingMenu()
             runDraftRefChange {
@@ -460,10 +449,12 @@ extension Conversation {
               return (result.branch, result.worktreePath)
             }
           }
-          choice.paint(s.hover, s.corner(6), s.windowLine)
           choice.isEnabled = !worktree || place.permissions.contains("orchestration:operate")
-          surface.put(choice, 233 + CGFloat(index * 87), 109, 83, 29)
+          right -= choice.intrinsicContentSize.width
+          surface.put(choice, right, 109, choice.intrinsicContentSize.width, SoftButton.height)
+          right -= 8
         }
+        surface.put(cancel, right - cancel.intrinsicContentSize.width, 109, cancel.intrinsicContentSize.width, SoftButton.height)
         showDraftFloatingMenu(controller, anchor: branch, placement: .trailing)
       } catch {
         guard draft.newChat?.projectID == choices.projectID else { return }
@@ -488,6 +479,7 @@ extension Conversation {
         let result = try await change()
         guard draft.newChat?.projectID == project else { return }
         draft.worktreeManuallyChosen = true
+        draft.newChat?.switchTo = nil
         draft.newChat?.branch = result.worktree == nil ? nil : result.branch
         draft.newChat?.worktreePath = result.worktree
         draft.newChat?.worktree = result.worktree != nil
@@ -508,36 +500,9 @@ extension Conversation {
   }
 
   func showDraftWorkspaceMenu() {
-    let menu = makeDraftWorkspaceMenu()
-    let controller = NSViewController()
-    controller.view = menu
-    showDraftContext(controller, anchor: checkout, edge: .maxY)
-  }
-
-  func makeDraftWorkspaceMenu() -> Surface {
     let menu = draftCheckoutMenu()
-    let choices = menu.items.compactMap { $0 as? ChatMenuItem }
-    let width: CGFloat = choices.count > 2 ? 260 : 158
-    let surface = draftMenuSurface(s, width: width, height: CGFloat(36 + choices.count * 28))
-    surface.put(s.label("Workspace", -3, s.muted), 12, 7, width - 24, 22)
-    for (index, choice) in choices.enumerated() {
-      let row = SidebarAction(choice.title, index == 0 ? "folder" : "folder.badge.plus", s) { [weak self] in
-        self?.closeDraftFloatingMenu()
-        self?.draftContextPopover?.close()
-        choice.invokeChatAction()
-      }
-      row.label.font = s.font(-1)
-      row.leadingLabelX = 26
-      row.trailingInset = 6
-      let active = choice.state == .on
-      row.setAccessibilityValue(active ? 1 : 0)
-      row.interaction = { [weak row, s] hovered, pressed in
-        row?.paint(pressed ? s.pressed : hovered || active ? s.panel.mixed(toward: s.text, amount: 0.08) : .clear, s.corner(4))
-      }
-      row.refreshInteraction()
-      surface.put(row, 4, CGFloat(31 + 28 * index), width - 8, 28)
-    }
-    return surface
+    menu.appearance = appearance
+    menu.popUp(positioning: nil, at: NSPoint(x: 0, y: checkout.bounds.height + 4), in: checkout)
   }
 
   func showDraftPermissions() {
@@ -555,7 +520,7 @@ extension Conversation {
     let list = PermissionList(frame: NSRect(x: 6, y: 32, width: width - 12, height: CGFloat(modes.count) * 44))
     let bottom = list.frame.maxY + 6
     let surface = draftMenuSurface(s, width: width, height: bottom + 72)
-    surface.put(s.label("Permissions", -3, s.muted), 14, 9, 280, 18)
+    surface.put(s.label(NativeStrings.text("Permissions"), -3, s.overlayMuted, .medium), 14, 9, 280, 18)
     surface.put(list, 6, 32, width - 12, list.frame.height)
     for index in modes {
       let denial = draftPermissionDenial(index)
@@ -573,12 +538,12 @@ extension Conversation {
     }
     list.start(at: modes.firstIndex(of: draftPermissionIndex) ?? 0)
     let rule = Surface()
-    rule.paint(s.line)
-    surface.put(rule, 12, bottom, width - 24, 1)
-    surface.put(s.label("Super agent mode", -1, s.muted), 14, bottom + 8, 238, 20)
+    rule.paint(s.overlayEdge)
+    surface.put(rule, 12, bottom, width - 24, Measures.hairline(in: window))
+    surface.put(s.label(NativeStrings.text("Super agent mode"), -1), 14, bottom + 8, 238, 20)
     let help = TranscriptLabel(wrappingLabelWithString: superAgent.hint ?? SuperAgentState.summary)
     help.font = s.font(-3)
-    help.textColor = s.muted
+    help.textColor = s.overlayMuted
     surface.put(help, 14, bottom + 29, width - 74, 36)
     let toggle = DraftMenuSwitch("Super agent mode", style: s) { [weak self] in
       #if !FOX_STORE
@@ -776,13 +741,10 @@ final class DraftFloatingMenu: Surface {
     let frame = controller.view.frame
     guard !frame.isEmpty else { return }
     NSGraphicsContext.saveGraphicsState()
-    let shadow = NSShadow()
-    shadow.shadowOffset = NSSize(width: 0, height: 15)
-    shadow.shadowBlurRadius = 32
-    shadow.shadowColor = .black.withAlphaComponent(style.dark ? 0.50 : 0.23)
-    shadow.set()
-    style.panel.setFill()
-    NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: 11, yRadius: 11).fill()
+    Overlay.shadow(style).set()
+    style.overlaySurface.setFill()
+    let radius = style.corner(Overlay.corner)
+    NSBezierPath(roundedRect: frame.insetBy(dx: 1, dy: 1), xRadius: radius, yRadius: radius).fill()
     NSGraphicsContext.restoreGraphicsState()
   }
 

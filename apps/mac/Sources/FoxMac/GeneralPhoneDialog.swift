@@ -71,6 +71,7 @@ final class GeneralPhoneDialog {
   func render() {
     guard let settings else { return }
     dialog.clear()
+    dialog.icon("iphone", .blue)
     dialog.note("Alerts on your phone", heading: true)
     dialog.note("Fox sends each message encrypted, through the push service of the phone’s browser: Google’s for Chrome, Apple’s for an iPhone. You need no account with them for this.")
     dialog.step(1, "An address with HTTPS that the phone can open", done: base != nil)
@@ -84,8 +85,9 @@ final class GeneralPhoneDialog {
           self?.kind = platform
           self?.render()
         }
-        button.paint(platform == kind ? settings.workspace.s.sidebarSelected : settings.workspace.s.panel,
-          settings.workspace.s.corner(8), settings.workspace.s.line)
+        let s = settings.workspace.s
+        button.paint(platform == kind ? s.overlayChosen : s.text.withAlphaComponent(0.07), s.corner(14))
+        button.contentTintColor = platform == kind ? s.overlayChosenInk : s.text
         button.setAccessibilitySelected(platform == kind)
         picker.put(button, 30 + CGFloat(index) * 78, 0, 74, 28)
       }
@@ -185,13 +187,11 @@ final class GeneralPhoneDialog {
       body.put(caption, codeX, codeY, codeWidth, captionHeight)
       codeY += captionHeight + 8
     }
-    let button = style.button(dialog.text(link == nil ? "Show the code" : "New code")) {
+    let button = SoftButton(dialog.text(link == nil ? "Show the code" : "New code"), link == nil ? .primary : .second, style: style) {
       [weak self] in self?.requestCode(at: base)
     }
-    button.paint(link == nil ? style.text : style.panel, style.corner(8), style.line)
-    button.contentTintColor = link == nil ? style.canvas : style.text
     button.isEnabled = !requesting
-    let width = min(codeWidth, button.intrinsicContentSize.width + 12)
+    let width = min(codeWidth, button.intrinsicContentSize.width)
     body.put(button, codeX + (codeWidth - width) / 2, codeY, width, 30)
     dialog.add(body, height: max(y, codeY + 30))
   }

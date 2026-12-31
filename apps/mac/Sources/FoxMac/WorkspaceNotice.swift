@@ -3,7 +3,8 @@ import AppKit
 final class WorkspaceNotice: Surface {
   let label = NSTextField(wrappingLabelWithString: "")
   let close: ActionButton
-  private let style: Style
+  private var style: Style
+  private var choices = [(title: String, run: () -> Void)]()
   private(set) var actions = [ActionButton]()
 
   init(_ style: Style, dismiss: @escaping () -> Void) {
@@ -19,25 +20,21 @@ final class WorkspaceNotice: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   func apply(_ style: Style) {
-    paint(style.panel, Measures.cardRadius, style.line)
-    layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = style.dark ? 0.3 : 0.14
-    layer?.shadowRadius = 8
-    layer?.shadowOffset = CGSize(width: 0, height: 3)
+    self.style = style
+    offer(choices)
+    Overlay.paint(self, style)
     label.font = style.font(-1)
     label.textColor = style.text
-    close.contentTintColor = style.muted
+    close.contentTintColor = style.overlayMuted
     close.setInteraction(hover: style.hover, pressed: style.pressed)
   }
 
   func offer(_ choices: [(title: String, run: () -> Void)]) {
+    self.choices = choices
     actions.forEach { $0.removeFromSuperview() }
-    actions = choices.map { style.button($0.title, nil, $0.run) }
-    actions.forEach {
-      $0.font = style.font(-1, .medium)
-      $0.setInteraction(hover: style.hover, pressed: style.pressed)
-      addSubview($0)
-    }
+    actions = choices.map { SoftButton($0.title, .second, style: style, height: 24, action: $0.run) }
+    actions.forEach { $0.keyEquivalent = "" }
+    actions.forEach { addSubview($0) }
   }
 
   func place(_ text: String, in room: NSRect) {
@@ -45,18 +42,18 @@ final class WorkspaceNotice: Surface {
     guard !isHidden else { return }
     if label.stringValue != text { label.stringValue = text }
     let widest = max(0, min(520, room.width - 24))
-    let widths = actions.map { ceil($0.intrinsicContentSize.width) + 16 }
+    let widths = actions.map { ceil($0.intrinsicContentSize.width) }
     let trailing = 52 + widths.reduce(0) { $0 + $1 + 4 }
     let full = NSSize(width: max(1, widest - trailing), height: 200)
     let text = label.cell?.cellSize(forBounds: NSRect(origin: .zero, size: full)) ?? .zero
     let width = min(widest, ceil(text.width) + trailing + 2)
-    let height = max(36, ceil(text.height) + 18)
+    let height = max(40, ceil(text.height) + 18)
     frame = NSRect(x: floor(room.midX - width / 2), y: room.minY + 8, width: width, height: height)
     put(label, 14, floor((height - text.height) / 2), width - trailing, ceil(text.height))
     var x = width - 36
     for (action, slot) in zip(actions, widths).reversed() {
       x -= slot
-      put(action, x, floor((height - 26) / 2), slot, 26)
+      put(action, x, floor((height - 24) / 2), slot, 24)
       x -= 4
     }
     put(close, width - 32, floor((height - 24) / 2), 24, 24)

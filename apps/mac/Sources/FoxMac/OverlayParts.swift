@@ -28,11 +28,15 @@ import SwiftUI
   static func paint(_ view: Surface, _ style: Style) {
     view.paintChrome(style.overlaySurface, radius: style.corner(corner), edge: style.overlayEdge)
     view.layer?.masksToBounds = false
+    view.shadow = shadow(style)
+  }
+
+  static func shadow(_ style: Style) -> NSShadow {
     let shadow = NSShadow()
     shadow.shadowColor = NSColor.black.withAlphaComponent(style.dark ? 0.4 : 0.18)
     shadow.shadowBlurRadius = 28
     shadow.shadowOffset = NSSize(width: 0, height: -7)
-    view.shadow = shadow
+    return shadow
   }
 
   static func open(_ view: NSView) {
@@ -50,7 +54,70 @@ extension Style {
   }
   var overlayEdge: NSColor { text.withAlphaComponent(dark ? 0.13 : 0.1) }
   var overlayMuted: NSColor { muted.readable(on: [overlaySurface]) }
-  var overlayChosenInk: NSColor { onAccent.readable(on: [accent]) }
+  var overlayChosen: NSColor {
+    guard dark, let hsb = accent.usingColorSpace(.sRGB), hsb.saturationComponent > 0.15 else { return accent }
+    let fill = NSColor(hue: hsb.hueComponent, saturation: max(0.56, hsb.saturationComponent),
+      brightness: min(0.87, hsb.brightnessComponent), alpha: 1).usingColorSpace(.sRGB) ?? accent
+    return fill.contrast(with: overlaySurface) >= 2 ? fill : accent
+  }
+  var overlayChosenInk: NSColor {
+    let fill = overlayChosen, light = NSColor(rgb: 0xffffff), deep = canvas.mixed(toward: NSColor(rgb: 0), amount: 0.4)
+    if !dark { return onAccent.readable(on: [fill]) }
+    return (light.contrast(with: fill) >= 4.5 ? light : deep).readable(on: [fill])
+  }
+}
+
+extension SidebarAction {
+  func lightOverlay(_ lit: Bool, selected: Bool = false, style: Style, ink: NSColor? = nil) {
+    paint(lit ? style.overlayChosen : selected ? style.text.withAlphaComponent(0.07) : .clear, style.corner(7))
+    let quiet = lit ? style.overlayChosenInk : style.overlayMuted
+    let words = lit ? style.overlayChosenInk : isEnabled ? ink ?? style.text : style.overlayMuted
+    label.textColor = words
+    if label.attributedStringValue.length > 0 {
+      label.attributedStringValue = NSAttributedString(string: label.stringValue, attributes: [
+        .font: label.font ?? style.font(-1), .foregroundColor: words,
+      ])
+      label.lineBreakMode = .byTruncatingTail
+    }
+    for view in subviews where view !== label {
+      if let text = view as? NSTextField { text.textColor = quiet }
+      if let image = view as? NSImageView {
+        image.contentTintColor = quiet
+        if image.image?.isTemplate == false { image.paint(lit ? style.overlaySurface : .clear, style.corner(4)) }
+      }
+    }
+  }
+}
+
+extension Overlay {
+  static func searchField(_ field: NSSearchField, _ prompt: String, in surface: Surface, style: Style, inset: CGFloat = Overlay.inset) {
+    let words = NativeStrings.text(prompt)
+    field.placeholderAttributedString = NSAttributedString(string: words, attributes: [
+      .font: style.font(-1), .foregroundColor: style.overlayMuted,
+    ])
+    field.setAccessibilityLabel(words)
+    field.font = style.font(-1)
+    field.textColor = style.text
+    field.isBezeled = false
+    (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+    field.drawsBackground = false
+    field.focusRingType = .none
+    let well = Surface()
+    well.paint(style.text.withAlphaComponent(0.08), style.corner(9))
+    surface.put(well, inset, inset, surface.bounds.width - inset * 2, Overlay.field)
+    let glass = NSImageView()
+    glass.image = style.symbol("magnifyingglass", size: 13)
+    glass.contentTintColor = style.overlayMuted
+    glass.setAccessibilityElement(false)
+    surface.put(glass, inset + 9, inset + 8, 16, 16)
+    let height = ceil(field.intrinsicContentSize.height)
+    surface.put(field, inset + 31, inset + floor((Overlay.field - height) / 2), surface.bounds.width - inset * 2 - 38, height)
+  }
+
+  static func menuPoint(_ menu: NSMenu, under anchor: NSView, trailing: Bool, in view: NSView) -> NSPoint {
+    let target = anchor.convert(anchor.bounds, to: view)
+    return NSPoint(x: trailing ? target.maxX - menu.size.width : target.minX, y: target.maxY + 4)
+  }
 }
 
 final class OverlayRow: Surface {
@@ -61,14 +128,16 @@ final class OverlayRow: Surface {
   private let icon = NSImageView()
   private let mark = NSImageView()
   private let style: Style
-  private let colored: Bool
+  private let colored, aside: Bool
   var chosen = false { didSet { if chosen != oldValue { show() } } }
   var dimmed = false { didSet { show() } }
+  private var emphasis: NSMutableAttributedString?
 
   init(_ title: String, detail: String = "", symbol: String = "", image: NSImage? = nil, keys: String = "",
-    trailing: String? = nil, style: Style, path: Bool = false
+    trailing: String? = nil, style: Style, path: Bool = false, aside: Bool = false
   ) {
     self.style = style
+    self.aside = aside
     self.title = style.label(title, -1)
     self.detail = style.label(detail, -2)
     self.keys = style.label(keys, -1)
@@ -93,12 +162,29 @@ final class OverlayRow: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   private func show() {
-    paint(chosen && !dimmed ? style.accent : .clear, style.corner(7))
+    paint(chosen && !dimmed ? style.overlayChosen : .clear, style.corner(7))
     let lit = chosen && !dimmed
     title.textColor = lit ? style.overlayChosenInk : dimmed ? style.overlayMuted : style.text
+    if let emphasis {
+      emphasis.addAttribute(.foregroundColor, value: title.textColor ?? style.text, range: NSRange(location: 0, length: emphasis.length))
+      title.attributedStringValue = emphasis
+      title.lineBreakMode = .byTruncatingTail
+    }
     for label in [detail, keys] { label.textColor = lit ? style.overlayChosenInk : style.overlayMuted }
+    if colored { icon.paint(lit ? style.overlaySurface : .clear, style.corner(4)) }
     if !colored { icon.contentTintColor = lit ? style.overlayChosenInk : style.overlayMuted }
     mark.contentTintColor = lit ? style.overlayChosenInk : style.overlayMuted
+  }
+
+  func emphasize(_ query: String) {
+    let words = title.stringValue
+    let ranges = PaletteMatch.ranges(words, query)
+    guard !ranges.isEmpty, let font = title.font else { return }
+    let text = NSMutableAttributedString(string: words, attributes: [.font: font])
+    let strong = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+    for range in ranges { text.addAttribute(.font, value: strong, range: NSRange(range, in: words)) }
+    emphasis = text
+    show()
   }
 
   static func width(of label: NSTextField) -> CGFloat { ceil(label.attributedStringValue.size().width) + 6 }
@@ -125,7 +211,8 @@ final class OverlayRow: Surface {
     let titleWidth = min(wide, max(0, space - wanted))
     center(title, Self.labelX, titleWidth, ceil(title.intrinsicContentSize.height))
     let left = Self.labelX + titleWidth + 4
-    center(detail, left, right - left, ceil(detail.intrinsicContentSize.height))
+    let start = aside ? max(left, right - Self.width(of: detail)) : left
+    center(detail, start, right - start, ceil(detail.intrinsicContentSize.height))
   }
 }
 

@@ -59,6 +59,25 @@ enum ProjectWebImport {
     ["role": .string(role), "text": .string(String(text.prefix(4 * 1024 * 1024))), "createdAt": .string(date.ISO8601Format())]
   }
 
+  static func known(_ chats: [JSONValue], on server: RemoteServer) async throws -> Set<String> {
+    let refs = chats.map { JSONValue.object(["id": $0.fields["id"] ?? .null, "source": $0.fields["source"] ?? .null]) }
+    var known = Set<String>()
+    for start in stride(from: 0, to: refs.count, by: 5_000) {
+      let result = try await server.projectSettingsRequest("webChats.find", ["chats": .array(Array(refs.dropFirst(start).prefix(5_000)))])
+      known.formUnion((result.fields["chats"]?.elements ?? []).compactMap { $0.fields["id"]?.string })
+    }
+    return known
+  }
+
+  static func send(_ chats: [JSONValue], to project: String, on server: RemoteServer) async throws {
+    for start in stride(from: 0, to: chats.count, by: 50) {
+      try Task.checkCancellation()
+      _ = try await server.projectSettingsRequest("webChats.import", [
+        "projectId": .string(project), "chats": .array(Array(chats.dropFirst(start).prefix(50))),
+      ])
+    }
+  }
+
   static func read(_ url: URL) throws -> Data {
     let access = url.startAccessingSecurityScopedResource()
     defer { if access { url.stopAccessingSecurityScopedResource() } }
@@ -101,12 +120,7 @@ extension Settings {
       projectOperation("Could not read this export") { [weak self] in
         guard let self else { return }
         let chats = try await Task.detached { try ProjectWebImport.chats(ProjectWebImport.read(url)) }.value
-        let refs = chats.map { JSONValue.object(["id": $0.fields["id"] ?? .null, "source": $0.fields["source"] ?? .null]) }
-        var existing = Set<String>()
-        for start in stride(from: 0, to: refs.count, by: 5_000) {
-          let result = try await server.projectSettingsRequest("webChats.find", ["chats": .array(Array(refs.dropFirst(start).prefix(5_000)))])
-          existing.formUnion((result.fields["chats"]?.elements ?? []).compactMap { $0.fields["id"]?.string })
-        }
+        let existing = try await ProjectWebImport.known(chats, on: server)
         let sheet = ProjectSettingsSheet("Import from ChatGPT or Claude",
           "Your file is read on this computer. Only the chats you pick are added to Fox.", style: self.workspace.s)
         let projects = target.shell.projects
@@ -125,11 +139,7 @@ extension Settings {
           guard index > 0 || !projectName.isEmpty else { return "Project name is required." }
           self?.projectOperation("Could not import chats") {
             let id = index > 0 ? projects[index - 1].id : try await server.createPaletteProject(named: projectName).id
-            for start in stride(from: 0, to: selected.count, by: 50) {
-              _ = try await server.projectSettingsRequest("webChats.import", [
-                "projectId": .string(id), "chats": .array(Array(selected.dropFirst(start).prefix(50))),
-              ])
-            }
+            try await ProjectWebImport.send(selected, to: id, on: server)
           }
           return nil
         }

@@ -26,7 +26,7 @@ import Testing
   #expect(model.description == "Fast everyday work")
   #expect(ModelPickerEntry(provider: provider, model: model).context == "256K")
   #expect(model.effort(baseline) == "Medium")
-  #expect(model.speed(baseline) == nil)
+  #expect(model.speed(baseline) == nil && model.speedWords(baseline) == "Standard")
   #expect(model.speed(baseline.setting("serviceTier", to: .choice("fast"))) == "Fast")
   #expect(model.speedOption?.pickerValues.last?.speedDetail == "Uses your limit faster")
   #expect(model.moreOptions.map(\.id) == ["contextWindow"])

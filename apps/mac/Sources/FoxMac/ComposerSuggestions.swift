@@ -8,7 +8,7 @@ final class ComposerSuggestions: Surface {
   private(set) var values = [String]()
   private(set) var index = 0
   private lazy var note: NSTextField = {
-    let label = style.label("", -2, style.muted)
+    let label = style.label("", -1, style.overlayMuted)
     label.lineBreakMode = .byTruncatingMiddle
     label.isHidden = true
     return label
@@ -19,7 +19,7 @@ final class ComposerSuggestions: Surface {
   init(_ style: Style) {
     self.style = style
     super.init(frame: .zero)
-    paintChrome(style.panel, radius: style.corner(Measures.controlRadius), edge: style.windowLine)
+    Overlay.paint(self, style)
     rows.orientation = .vertical
     rows.alignment = .leading
     rows.spacing = 0
@@ -56,7 +56,7 @@ final class ComposerSuggestions: Surface {
   }
 
   static let rowHeight: CGFloat = 28
-  static func selection(_ s: Style) -> NSColor { s.panel.mixed(toward: s.text, amount: s.dark ? 0.12 : 0.07) }
+  static func selection(_ s: Style) -> NSColor { s.overlayChosen }
   static let teamPrefix = "team:"
   struct Entry { let symbol, name, detail: String }
 
@@ -112,7 +112,8 @@ final class ComposerSuggestions: Surface {
 
   private func paintSelection() {
     for (i, button) in buttons.enumerated() {
-      button.paint(i == index ? Self.selection(style) : .clear, style.corner(6))
+      button.paint(i == index ? Self.selection(style) : .clear, style.corner(7))
+      button.show(chosen: i == index, style)
     }
   }
 
@@ -151,6 +152,15 @@ final class SuggestionRow: ActionButton {
     setAccessibilityLabel(entry.detail.isEmpty ? entry.name : entry.name + ", " + entry.detail)
   }
   required init?(coder: NSCoder) { fatalError() }
+
+  func show(chosen: Bool, _ style: Style) {
+    let title = NSMutableAttributedString(attributedString: name.attributedStringValue)
+    title.addAttribute(.foregroundColor, value: chosen ? style.overlayChosenInk : style.text, range: NSRange(location: 0, length: title.length))
+    name.attributedStringValue = title
+    let quiet = chosen ? style.overlayChosenInk : style.overlayMuted
+    detail.textColor = quiet
+    icon.contentTintColor = quiet
+  }
 
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 

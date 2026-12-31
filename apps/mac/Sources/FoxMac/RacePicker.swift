@@ -96,7 +96,7 @@ struct DraftRacePicker: View {
         Text(NativeStrings.text("Race this task")).font(Font(style.soft(17, .semibold)))
         Spacer()
         Button(action: dismiss) { Image(systemName: "xmark") }
-          .buttonStyle(.plain).accessibilityLabel("Close")
+          .buttonStyle(.plain).accessibilityLabel(NativeStrings.text("Close"))
       }
       if task != nil {
         TeamTaskField(style: style, label: NativeStrings.text("Task for every agent"),
@@ -112,10 +112,10 @@ struct DraftRacePicker: View {
       }
       Divider()
       HStack {
-        Text(NativeStrings.text("%@ selected", String(selected.count))).foregroundStyle(Color(nsColor: style.muted))
+        Text(said("%1$@ selected", String(selected.count))).foregroundStyle(Color(nsColor: style.overlayMuted))
         Spacer()
         if task == nil { TeamButton(style: style, title: NativeStrings.text("Clear race")) { save(nil, []) } }
-        TeamButton(style: style, title: task == nil ? NativeStrings.text("Done") : NativeStrings.text("Start race"), primary: true) { save(task, selected) }
+        TeamButton(style: style, title: NativeStrings.text(task == nil ? "Done" : "Start race"), primary: true) { save(task, selected) }
           .disabled(!ready)
           .opacity(ready ? 1 : 0.64)
       }
@@ -124,8 +124,8 @@ struct DraftRacePicker: View {
     .frame(width: width)
     .font(Font(style.soft(14)))
     .foregroundStyle(Color(nsColor: style.text))
-    .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: style.corner(12)))
-    .overlay { RoundedRectangle(cornerRadius: style.corner(12)).strokeBorder(Color(nsColor: style.windowLine), lineWidth: 0.5) }
+    .background(Color(nsColor: style.overlaySurface), in: RoundedRectangle(cornerRadius: style.corner(Overlay.corner)))
+    .overlay { RoundedRectangle(cornerRadius: style.corner(Overlay.corner)).strokeBorder(Color(nsColor: style.overlayEdge), lineWidth: 0.5) }
   }
 
   private var list: some View {
@@ -138,7 +138,8 @@ struct DraftRacePicker: View {
             else { selected.append(option.agent) }
           } label: {
             HStack {
-              Image(systemName: index == nil ? "square" : "checkmark.square")
+              Image(systemName: index == nil ? "circle" : "checkmark.circle.fill")
+                .foregroundStyle(Color(nsColor: index == nil ? style.overlayMuted : style.accent))
               Image(nsImage: option.provider.icon(style, model: option.model.slug))
                 .resizable().scaledToFit().frame(width: 14, height: 14)
               Text(option.provider.title + " · " + option.model.name)
@@ -167,12 +168,12 @@ struct DraftRacePicker: View {
         HStack {
           VStack(alignment: .leading) {
             Text(provider.title)
-            Text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable")
+            Text(NativeStrings.text(provider.auth?.status == "unauthenticated" ? "Sign in required" : "Unavailable"))
               .font(.caption)
           }
-          .foregroundStyle(Color(nsColor: style.muted))
+          .foregroundStyle(Color(nsColor: style.overlayMuted))
           Spacer()
-          Button("Provider settings", action: openSettings).buttonStyle(.plain)
+          Button(NativeStrings.text("Provider settings"), action: openSettings).buttonStyle(.plain)
         }
         .padding(.vertical, 4)
       }

@@ -2292,11 +2292,6 @@ extension ThemePictures {
           pinned: project.id == trail.id, image: ProjectMark.image(project, style: draft.s))
       }, selected: trail.id, select: { _ in }, pin: { _ in nil }, create: { _ in }, open: {}, scratch: nil)
       try await shown("new-chat-project-menu", picker, anchor: draft.heroProject, placement: .project)
-      let workspaceMenu = NSViewController()
-      workspaceMenu.view = draft.makeDraftWorkspaceMenu()
-      try await shown("new-chat-workspace-menu", workspaceMenu, anchor: draft.checkout, placement: .workspace)
-      draft.draftBranchName = "main"
-      draft.draftBranches = .ready(refs)
       try await shown("new-chat-branch-menu", draft.makeDraftBranchPicker(), anchor: draft.branch, placement: .trailing)
       let permissions = NSViewController()
       permissions.view = draft.makeDraftPermissions()

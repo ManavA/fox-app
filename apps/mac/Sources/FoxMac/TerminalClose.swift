@@ -192,15 +192,17 @@ extension Workspace {
     let title = String(format: NativeStrings.text(offer.count == 1 ? "%@ closed." : "%@ terminals closed."),
       offer.name ?? "\(offer.count)")
     let words = ceil((title as NSString).size(withAttributes: [.font: s.font(-2)]).width)
-    let width = min(max(200, min(420, words + 100)), canvas.bounds.width - 24)
+    let undo = ceil((NativeStrings.text("Undo") as NSString).size(withAttributes: [.font: s.soft(12, .semibold)]).width) + 28
+    let width = min(max(200, min(420, words + undo + 40)), canvas.bounds.width - 24)
     canvas.put(terminalCloseBanner, canvas.bounds.width - width - 12, canvas.bounds.height - 52, width, 40)
-    terminalCloseBanner.paint(s.panel, s.corner(8), s.line)
-    if (terminalCloseBanner.subviews.first as? NSTextField)?.stringValue != title {
-      terminalCloseBanner.subviews = [s.label(title, -2), s.button(NativeStrings.text("Undo")) { [weak self] in
+    Overlay.paint(terminalCloseBanner, s)
+    let old = terminalCloseBanner.subviews
+    if (old.first as? NSTextField)?.stringValue != title || (old.last as? SoftButton)?.contentTintColor != s.softAccentInk {
+      terminalCloseBanner.subviews = [s.label(title, -2), SoftButton(NativeStrings.text("Undo"), .second, style: s, height: 24) { [weak self] in
         self?.finishTerminalClose(undo: true)
       }]
     }
-    terminalCloseBanner.put(terminalCloseBanner.subviews[0], 12, 10, width - 76, 20)
-    terminalCloseBanner.put(terminalCloseBanner.subviews[1], width - 60, 6, 52, 28)
+    terminalCloseBanner.put(terminalCloseBanner.subviews[0], 14, 10, width - undo - 32, 20)
+    terminalCloseBanner.put(terminalCloseBanner.subviews[1], width - undo - 8, 8, undo, 24)
   }
 }

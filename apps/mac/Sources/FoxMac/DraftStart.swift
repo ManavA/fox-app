@@ -107,7 +107,7 @@ extension Conversation {
         draftMachineButton, draftRepositoryButton, draftRepositoryBaseLabel, checkoutExplanation] as [NSView] {
         view.isHidden = true
       }
-      draftStart.show(projects: hasPickableDraftProject, scratch: place.scratchRoot != nil,
+      draftStart.show(projects: hasPickableDraftProject, scratch: offersScratch,
         drops: isOnThisMac, enabled: online)
     }
     if chosen {

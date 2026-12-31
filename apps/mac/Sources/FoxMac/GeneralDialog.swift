@@ -8,7 +8,14 @@ final class GeneralDialog {
   private let language: String?
   private weak var presentingWindow: NSWindow?
   var isPresented: Bool { presentingWindow != nil }
-  private let view = Surface()
+  private let view = GeneralDialogSurface()
+  var dropped: (([URL]) -> Bool)? {
+    get { view.dropped }
+    set {
+      view.dropped = newValue
+      if newValue != nil { view.registerForDraggedTypes([.fileURL]) }
+    }
+  }
   private let stack = NSStackView()
   private let scroll = OverlayScroll()
   private let footer = NSStackView()
@@ -48,7 +55,7 @@ final class GeneralDialog {
     view.addSubview(footer)
   }
 
-  func text(_ source: String) -> String { NativeStrings.text(source, language: language) }
+  func text(_ source: String) -> String { NativeStrings.text(source, language: language ?? NativeStrings.choice) }
 
   func clear() {
     options.removeAll()
@@ -92,11 +99,11 @@ final class GeneralDialog {
     text.textContainer?.lineFragmentPadding = 0
     text.textContainer?.containerSize = NSSize(width: contentWidth, height: 2000)
     let content = NSMutableAttributedString(string: self.text(description) + " ",
-      attributes: [.font: style.font(-1), .foregroundColor: style.muted])
+      attributes: [.font: style.font(-1), .foregroundColor: style.overlayMuted])
     content.append(NSAttributedString(string: self.text(link), attributes: [
       .font: style.font(-1), .link: url,
     ]))
-    text.linkTextAttributes = [.foregroundColor: style.muted, .underlineStyle: NSUnderlineStyle.single.rawValue]
+    text.linkTextAttributes = [.foregroundColor: style.overlayMuted, .underlineStyle: NSUnderlineStyle.single.rawValue]
     text.textStorage?.setAttributedString(content)
     let height = content.boundingRect(with: NSSize(width: contentWidth, height: 2000),
       options: [.usesLineFragmentOrigin]).height
@@ -105,10 +112,10 @@ final class GeneralDialog {
 
   func step(_ number: Int, _ title: String, done: Bool = false) {
     let row = Surface()
-    let ink = done ? style.green : style.muted
+    let ink = done ? style.green : style.overlayMuted
     let badge = style.label(done ? "✓" : String(number), -2, ink, .medium)
     badge.alignment = .center
-    badge.paint(style.panel, style.corner(10), done ? ink : style.line)
+    badge.paint(ink.withAlphaComponent(0.16), style.corner(10))
     if done { badge.setAccessibilityLabel(text("Done")) }
     row.put(badge, 0, 1, 21, 21)
     row.put(style.label(text(title), 0, style.text, .medium), 30, 0, contentWidth - 30, 24)
@@ -126,15 +133,21 @@ final class GeneralDialog {
     button.state = on ? .on : .off
     let caption = GeneralOptionDetail(labelWithString: detail ?? "")
     caption.font = style.font(-2)
-    caption.textColor = style.muted
+    caption.textColor = style.overlayMuted
     caption.alignment = .right
     button.put(caption, contentWidth - 188, 3, 188, 20)
     caption.setAccessibilityElement(false)
     func update(_ button: NSButton) {
       let checked = button.state == .on
-      button.image = NSImage(systemSymbolName: checked ? "checkmark.square.fill" : "square",
-        accessibilityDescription: nil)
-      button.contentTintColor = checked ? style.text : style.muted
+      button.image = NSImage(systemSymbolName: checked ? "checkmark.circle.fill" : "circle", accessibilityDescription: nil).map { mark in
+        let spaced = NSImage(size: NSSize(width: mark.size.width + 6, height: mark.size.height), flipped: false) { _ in
+          mark.draw(in: NSRect(origin: .zero, size: mark.size))
+          return true
+        }
+        spaced.isTemplate = true
+        return spaced
+      }
+      button.contentTintColor = checked ? style.accent : style.overlayMuted
       button.setAccessibilityValue(checked ? 1 : 0)
     }
     update(button)
@@ -213,6 +226,16 @@ final class GeneralDialog {
   func close() {
     if alone { NSApp.stopModal() }
     presentingWindow?.endSheet(panel, returnCode: .OK)
+  }
+}
+
+private final class GeneralDialogSurface: Surface {
+  var dropped: (([URL]) -> Bool)?
+  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+    dropped != nil && !FileDrop.urls(sender.draggingPasteboard).isEmpty ? .copy : []
+  }
+  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+    dropped?(FileDrop.urls(sender.draggingPasteboard)) == true
   }
 }
 

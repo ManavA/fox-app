@@ -5,7 +5,6 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
   private let style: Style
   private let width: CGFloat
   private let search = LiteralSearchField()
-  private let glass = NSImageView()
   private var modelRows = [NSMenuItem]()
   private let list = Surface()
   private let scroll = OverlayScroll()
@@ -34,10 +33,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
   private func highlightRow(_ index: Int) {
     guard highlightedRows.indices.contains(index) else { return }
     highlight = index
-    for (offset, row) in highlightedRows.enumerated() {
-      row.paint(offset == index || row.accessibilityValue() as? Int == 1 ? style.hover : .clear,
-        style.corner(Measures.rowRadius))
-    }
+    highlightedRows.forEach { $0.refreshInteraction() }
     let row = highlightedRows[index]
     row.scrollToVisible(row.bounds)
   }
@@ -62,26 +58,16 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
     self.width = width
     super.init(frame: .zero)
     appearance = style.appearance
-    paintHairline(style.panel, radius: Measures.cardRadius, edge: style.windowLine)
+    paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
     scroll.documentView = list
     scroll.drawsBackground = false
     scroll.automaticallyAdjustsContentInsets = false
     scroll.scrollerStyle = .overlay
     addSubview(scroll)
     if searchProjects {
-      search.placeholderString = "Search projects…"
-      search.setAccessibilityLabel("Search projects")
-      search.focusRingType = .none
-      search.isBezeled = false
-      (search.cell as? NSSearchFieldCell)?.searchButtonCell = nil
-      glass.image = style.symbol("magnifyingglass", size: Measures.compactSymbol)
-      glass.contentTintColor = style.muted
-      glass.setAccessibilityElement(false)
-      addSubview(glass)
-      search.drawsBackground = false
-      search.font = style.font(-1)
+      setFrameSize(NSSize(width: width, height: Overlay.listTop))
+      Overlay.searchField(search, "Search projects…", in: self, style: style)
       search.delegate = self
-      addSubview(search)
     }
     showMatching("")
   }
@@ -97,11 +83,8 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       let direction = selector == #selector(NSResponder.moveDown(_:)) ? 1 : -1
       let count = highlightedRows.count
       highlight = ((highlight ?? (direction > 0 ? -1 : 0)) + count + direction) % count
-      for (index, row) in highlightedRows.enumerated() {
-        row.paint(index == highlight || row.accessibilityValue() as? Int == 1 ? style.hover : .clear,
-          style.corner(Measures.rowRadius))
-        if index == highlight { row.scrollToVisible(row.bounds) }
-      }
+      highlightedRows.forEach { $0.refreshInteraction() }
+      if let highlight { highlightedRows[highlight].scrollToVisible(highlightedRows[highlight].bounds) }
       return true
     case #selector(NSResponder.insertNewline(_:)):
       guard !textView.hasMarkedText(), let index = highlight ?? highlightedRows.indices.first else { return false }
@@ -129,14 +112,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
     highlight = nil
     highlightedRows = []
     var y: CGFloat = 4
-    let top: CGFloat = search.superview == nil ? 0 : 30
-    if top > 0 {
-      put(glass, 12, 8, 16, 16)
-      put(search, 31, 7, width - 41, 20)
-      let rule = Surface()
-      rule.paint(style.accent.withAlphaComponent(0.6))
-      list.put(rule, 9, 0, width - 18, Measures.hairline(in: window))
-    }
+    let top: CGFloat = search.superview == nil ? 0 : Overlay.listTop - 4
     for item in modelRows {
       if item.isSeparatorItem {
         let rule = Surface()
@@ -155,33 +131,25 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       row.trailingInset = item.submenu == nil && item.state != .on ? 8 : 24
       row.icon.image = item.image ?? (item.state == .on ? style.symbol("checkmark") : nil)
       row.apply(style)
-      row.label.font = style.font(-2)
-      if !item.isEnabled { row.label.textColor = style.muted.withAlphaComponent(0.72) }
-      else if item.title == "Delete…" || item.title == "Delete" { row.label.textColor = style.red }
+      row.label.font = style.font(-1)
       if item.state == .on {
         row.setAccessibilityValue(1)
-        if top > 0 {
-          row.interaction = { [weak row, style] _, pressing in
-            row?.paint(pressing ? style.pressed : style.hover, style.corner(Measures.rowRadius))
-          }
-          row.refreshInteraction()
-        }
         if item.image != nil, model?.rowActions == nil {
           let check = NSImageView(image: style.symbol("checkmark", size: Measures.foldSymbol)!)
-          check.contentTintColor = style.muted
-          row.put(check, width - 24, top > 0 ? 11 : 9, 10, 10)
+          check.contentTintColor = style.overlayMuted
+          row.put(check, width - 24, floor((Overlay.rowHeight(style) - 10) / 2), 10, 10)
         }
       }
       if item.submenu != nil {
         let arrow = NSImageView(image: style.symbol("chevron.right", size: Measures.foldSymbol)!)
-        arrow.contentTintColor = style.muted
-        row.put(arrow, width - 23, 9, 9, 10)
+        arrow.contentTintColor = style.overlayMuted
+        row.put(arrow, width - 23, floor((Overlay.rowHeight(style) - 10) / 2), 9, 10)
       }
-      var height = Measures.tabHeight + (top > 0 ? 4 : 0)
+      var height = Overlay.rowHeight(style)
       if let detail = model?.detail {
         height = 42
         row.label.font = style.font(-1)
-        let subtitle = style.label(detail, -3, style.muted)
+        let subtitle = style.label(detail, -3, style.overlayMuted)
         row.put(subtitle, 8, 22, width - 24, 16)
         row.labelVerticalOffset = -8
         row.setAccessibilityHelp(detail)
@@ -193,7 +161,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
           guard let container else { return }
           menu.popUp(positioning: nil, at: NSPoint(x: rowWidth - 28, y: container.bounds.height), in: container)
         }
-        more.contentTintColor = style.muted
+        more.contentTintColor = style.overlayMuted
         more.setInteraction(hover: style.hover, pressed: style.pressed)
         container.menu = menu
         container.put(row, 0, 0, rowWidth, height)
@@ -205,7 +173,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
             pin.invokeChatAction()
           }
           marker.isEnabled = pin.isEnabled
-          marker.contentTintColor = style.muted
+          marker.contentTintColor = style.overlayMuted
           marker.setInteraction(hover: style.hover, pressed: style.pressed)
           container.put(marker, rowWidth - 52, 4, 24, 24)
           if model?.pinned != true { container.hoverActions.append(marker) }
@@ -216,11 +184,18 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       } else {
         list.put(row, 4, y, rowWidth, height)
       }
+      let selected = item.state == .on, danger = ["Delete…", "Delete"].contains(item.title) ? style.red : nil
+      row.interaction = { [weak self, weak row, style] hover, pressed in
+        guard let self, let row else { return }
+        let lit = highlight.map { self.highlightedRows.indices.contains($0) && self.highlightedRows[$0] === row } ?? false
+        row.lightOverlay(row.isEnabled && (hover || pressed || lit), selected: selected, style: style, ink: danger)
+      }
       if row.isEnabled { highlightedRows.append(row) }
+      row.refreshInteraction()
       y += height
     }
     if modelRows.isEmpty {
-      list.put(style.label("No matching projects", -2, style.muted), 12, y, width - 24, Measures.tabHeight)
+      list.put(style.label("No matching projects", -2, style.overlayMuted), 12, y, width - 24, Measures.tabHeight)
       y += Measures.tabHeight
     }
     let height = min(y + 4, top > 0 ? 406 : 520)

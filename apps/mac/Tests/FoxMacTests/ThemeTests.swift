@@ -202,7 +202,7 @@ struct NativeThemeTests {
       #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
       #expect(palette.table.selectedRow == 0)
       let first = try #require(palette.table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-      #expect(pageViews(first).contains { $0.layer?.backgroundColor == workspace.s.accent.cgColor })
+      #expect(pageViews(first).contains { $0.layer?.backgroundColor == workspace.s.overlayChosen.cgColor })
     }
   }
 
