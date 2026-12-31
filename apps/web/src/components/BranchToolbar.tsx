@@ -461,6 +461,7 @@ const RunContextSelector = memo(function RunContextSelector({
         data-look-folder={terminalLook ? "" : undefined}
         title={status ? (statusLabel ?? gt`Checkout`) : undefined}
         data-composer-context-control
+        data-calm-reveal={status && iconOnly ? "" : undefined}
         data-checkout-menu-trigger={status && iconOnly ? "" : undefined}
         data-composer-shortcut={[
           canShowMachineMenu && showEnvironmentPicker ? "composer.host" : "",

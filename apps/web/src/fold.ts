@@ -72,3 +72,24 @@ export function observeGrowth(box: HTMLElement | null) {
     }
   });
 }
+
+/**
+ * Ref for a box that stands on the lower edge of a chat: it grows upwards from its old place.
+ * Another chat, or a new place for the box, shows at once.
+ */
+export function observeRise(box: HTMLElement | null) {
+  if (box === null) return;
+  const place = () =>
+    `${box.closest<HTMLElement>("[data-chat-thread-key]")?.dataset.chatThreadKey}:${box.dataset.glideY}`;
+  let last: { height: number; place: string } | null = null;
+  return observeResize(box, () => {
+    const next = { height: box.offsetHeight, place: place() };
+    const previous = last;
+    last = next;
+    if (previous === null || previous.place !== next.place || previous.height === next.height)
+      return;
+    const { transform } = getComputedStyle(box);
+    const moved = transform === "none" ? 0 : new DOMMatrix(transform).m42;
+    glideFrom(box, { y: next.height - previous.height + moved });
+  });
+}

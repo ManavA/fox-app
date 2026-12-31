@@ -319,11 +319,15 @@ function AssistantMessageMeta({
           ? ""
           : undefined
       }
+      data-calm-reveal={
+        alwaysVisible && (projectedItem == null || projectedItem.item.status === "completed")
+          ? ""
+          : undefined
+      }
       className={cn(
         "flex items-center gap-2 text-xs tabular-nums transition-opacity",
-        alwaysVisible
-          ? (projectedItem == null || projectedItem.item.status === "completed") && "calm-reveal"
-          : "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
+        !alwaysVisible &&
+          "opacity-0 pointer-coarse:opacity-100 focus-within:opacity-100 group-hover/assistant:opacity-100 has-[[aria-describedby]]:opacity-100",
         className,
       )}
     >

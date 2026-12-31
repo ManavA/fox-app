@@ -179,6 +179,10 @@ declare module "@tanstack/react-router" {
 
 const TAB_GLIDES = '[data-glide^="tab:"], [data-glide="tab-surface"]';
 
+function CollapsedSidebarAttention() {
+  return useSidebar().state === "collapsed" ? <SidebarAttention /> : null;
+}
+
 export function WorkspaceView({
   thread,
   draftId,
@@ -300,7 +304,7 @@ export function WorkspaceView({
   const chatInTitleRow =
     !phone && !zoomed && mainTerminalId === undefined && shownPanes.includes("chat");
   const titlebar = useRef<HTMLDivElement>(null);
-  const sidebar = useSidebar();
+
   const showPaneFocus = !zoomed && shownPanes.length > 1;
   const sheetPane =
     !background &&
@@ -1546,7 +1550,7 @@ export function WorkspaceView({
           />
         )}
         <div className="flex shrink-0 items-center gap-1 pe-2 wco:pe-(--workspace-native-controls-inset)">
-          {sidebar.state === "collapsed" ? <SidebarAttention /> : null}
+          <CollapsedSidebarAttention />
           {chatInTitleRow ? (
             <div ref={setTitleMount} data-chat-header="" className="contents" />
           ) : null}
@@ -1615,7 +1619,7 @@ export function WorkspaceView({
           ) : null}
           {terminalHeaderHidden || mainTerminalId ? nativeControls : null}
           {!agentInTab && available.length > 0 ? (
-            <span className="calm-reveal">
+            <span data-calm-reveal="">
               <SplitMenu
                 available={
                   standaloneTerminal ? available.filter((pane) => pane !== "terminal") : available
@@ -1813,7 +1817,10 @@ export function WorkspaceView({
                             : null}
                         <div ref={setPaneTitleMount} className="min-w-0 flex-1 empty:hidden" />
                         {kind === "terminal" ? nativeControls : null}
-                        <div className="calm-reveal ms-auto flex shrink-0 items-center gap-1">
+                        <div
+                          data-calm-reveal=""
+                          className="ms-auto flex shrink-0 items-center gap-1"
+                        >
                           {detailsPane === pane ? <div ref={setDetailsButtonMount} /> : null}
                           <div
                             ref={setPaneActionsMount}

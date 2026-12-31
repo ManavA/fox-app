@@ -26,7 +26,7 @@ import {
 const MIN_PANE_PX = 80;
 const KEY_STEP = 16;
 const PANE_GLIDES =
-  '[data-glide^="pane:"], [data-glide="focus"], [data-glide="conversation"], [data-glide="composer"]';
+  '[data-glide^="pane:"], [data-glide^="divider:"], [data-glide="focus"], [data-glide="conversation"], [data-glide="composer"]';
 
 export interface SplitResizeLimits {
   readonly min: number;
@@ -107,7 +107,7 @@ export function PaneSplit({
   const all = displayRoot === layout.root ? panes : layoutPanes(layout.root).panes;
 
   return (
-    <div ref={measure} className="relative h-full w-full overflow-hidden">
+    <div ref={measure} data-pane-split="" className="relative h-full w-full overflow-hidden">
       {dropPreview
         ? createPortal(
             <div
@@ -146,7 +146,7 @@ export function PaneSplit({
             inert={!isShown}
             {...glideProps(`pane:${pane}`, { entry: "edge", hidden: !isShown })}
             className={cn(
-              "absolute transition-[visibility] motion-move",
+              "absolute isolate transition-[visibility] motion-move",
               !isShown && "invisible",
               isOverlay && "z-[51]",
             )}
@@ -204,7 +204,7 @@ export function PaneSplit({
 }
 
 function PaneSplitDivider({
-  divider: { direction, ratio, area },
+  divider: { path, direction, ratio, area },
   container,
   size,
   limits,
@@ -266,6 +266,7 @@ function PaneSplitDivider({
   return (
     <div
       role="separator"
+      {...glideProps(`divider:${path}`, { entry: "fade" })}
       tabIndex={0}
       aria-label={label}
       aria-orientation={horizontal ? "vertical" : "horizontal"}

@@ -128,7 +128,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           type="button"
           aria-expanded={props.expanded}
           onClick={props.onToggle}
-          className="calm-reveal flex min-h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
+          data-calm-reveal=""
+          className="flex min-h-7 items-center gap-1 rounded px-1.5 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-ring"
         >
           <ChevronRightIcon
             className={props.expanded ? "size-3 rotate-90" : "size-3"}

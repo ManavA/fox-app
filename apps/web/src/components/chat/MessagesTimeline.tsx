@@ -1,6 +1,7 @@
 import { isMotionReduced } from "../../motion";
 import { useReducedMotion } from "../../hooks/useReducedMotion";
 import type { terminalRunSummaries } from "./terminalSession.logic";
+import { useNewRowFade } from "./newRowFade";
 import { TerminalTurnSummary } from "./TimelineAssistantRows";
 import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
 import { useEnvironmentQuery } from "../../state/query";
@@ -1733,6 +1734,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       if (viewportElement) measureTimelineGutter(viewportElement, lane);
     });
   };
+  useNewRowFade(rows, listIdentityKey, timelineViewportElement);
   const attachTimelineViewportElement = (viewportElement: HTMLDivElement | null) => {
     setTimelineViewportElement(viewportElement);
     if (!viewportElement) return;

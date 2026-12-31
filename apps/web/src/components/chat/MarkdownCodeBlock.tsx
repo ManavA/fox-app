@@ -89,7 +89,11 @@ export function MarkdownCodeBlockFrame({
             />
           </span>
         )}
-        {actions ? <div className="calm-reveal shrink-0">{actions}</div> : null}
+        {actions ? (
+          <div data-calm-reveal="" className="shrink-0">
+            {actions}
+          </div>
+        ) : null}
       </div>
       {children}
     </Wrapper>

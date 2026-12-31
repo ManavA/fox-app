@@ -1019,8 +1019,6 @@ function SidebarMenuButton({
   isActive?: boolean;
   tooltip?: string | React.ComponentProps<typeof TooltipPopup>;
 } & VariantProps<typeof sidebarMenuButtonVariants>) {
-  const { isMobile, state } = useSidebar();
-
   const defaultProps = {
     className: cn(sidebarMenuButtonVariants({ size, variant }), className),
     "data-active": isActive,
@@ -1041,20 +1039,26 @@ function SidebarMenuButton({
     return buttonElement;
   }
 
-  if (typeof tooltip === "string") {
-    tooltip = {
-      children: tooltip,
-    };
-  }
+  return <CollapsedSidebarTooltip tooltip={tooltip} button={buttonElement} />;
+}
 
+// Apart, so opening or closing the sidebar does not render every row that has no tooltip.
+function CollapsedSidebarTooltip({
+  tooltip,
+  button,
+}: {
+  tooltip: string | React.ComponentProps<typeof TooltipPopup>;
+  button: React.ReactElement;
+}) {
+  const { isMobile, state } = useSidebar();
   return (
     <Tooltip>
-      <TooltipTrigger render={buttonElement as React.ReactElement<Record<string, unknown>>} />
+      <TooltipTrigger render={button as React.ReactElement<Record<string, unknown>>} />
       <TooltipPopup
         align="center"
         hidden={state !== "collapsed" || isMobile}
         side="right"
-        {...tooltip}
+        {...(typeof tooltip === "string" ? { children: tooltip } : tooltip)}
       />
     </Tooltip>
   );

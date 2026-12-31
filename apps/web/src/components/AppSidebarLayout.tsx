@@ -354,7 +354,7 @@ function registerAppShellCommands(router: AnyRouter, shellElement: Element): () 
 
 const SIDEBAR_GLIDES = ["sidebar", "page", "content", "tabs", "conversation", "composer"]
   .map((key) => `[data-glide="${key}"]`)
-  .concat('[data-glide^="pane:"]')
+  .concat('[data-glide^="pane:"]', '[data-glide^="divider:"]', '[data-glide="focus"]')
   .join(",");
 
 function SidebarGlide({ shell }: { readonly shell: RefObject<HTMLDivElement | null> }) {

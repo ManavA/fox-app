@@ -98,7 +98,7 @@ export function SidebarThreadHeader({
           ) : null}
         </div>
         {hasProjects ? (
-          <div className="calm-reveal flex shrink-0 items-center">
+          <div data-calm-reveal="" className="flex shrink-0 items-center">
             {listSwitch}
             {projectScope}
           </div>

@@ -330,6 +330,7 @@ import {
 } from "../hooks/useSettings";
 import { useDeadlinePassed, useNowAfter, useNowAfterDeadlines } from "../hooks/useDeadline";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
+import { observeRise } from "../fold";
 import { GlideScope, glideProps } from "../motion";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
@@ -5093,6 +5094,12 @@ export default function ChatView(props: ChatViewProps) {
               ref={(overlay: HTMLDivElement | null) => {
                 setComposerOverlayElement(overlay);
                 attachFollowComposerOverlay(overlay);
+                const stopRise = observeRise(overlay);
+                return () => {
+                  stopRise?.();
+                  attachFollowComposerOverlay(null);
+                  setComposerOverlayElement(null);
+                };
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
@@ -5111,6 +5118,7 @@ export default function ChatView(props: ChatViewProps) {
               <div ref={draftHeroTransitionGroupRef} className="chat-composer-lane w-full">
                 <div
                   data-chat-composer-stack="true"
+                  data-calm=""
                   className="group/composer-stack pointer-events-auto relative z-10 mx-auto w-full max-w-(--chat-content-max-width)"
                 >
                   {isDraftHeroState ? (

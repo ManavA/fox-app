@@ -355,11 +355,11 @@ html[data-theme-id="fox-hacker"] body {
   --animate-stash-pulse-row-alt: stash-pulse-row-alt 1400ms;
   --animate-stash-pulse-count: stash-pulse-count 1400ms step-start;
   /* One-off arrivals in a workflow run's timeline; nothing here loops. */
-  --animate-step-in: step-in 180ms ease-out;
-  --animate-step-ping: step-ping 520ms ease-out;
-  --animate-check-draw: check-draw 200ms ease-out;
+  --animate-step-in: step-in var(--motion-move) var(--motion-move-ease);
+  --animate-step-ping: step-ping var(--motion-move) var(--motion-fade-ease);
+  --animate-check-draw: check-draw var(--motion-move) var(--motion-move-ease);
   /* The voice level's bars grow in once when its capsule appears. */
-  --animate-voice-level-in: voice-level-in 240ms ease-out;
+  --animate-voice-level-in: voice-level-in var(--motion-fade) var(--motion-fade-ease);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning: var(--warning);
   --color-warning-surface: var(--warning-surface);
@@ -748,6 +748,31 @@ html[data-theme-id="fox-hacker"] body {
   }
 }
 
+/* A control that waits for the pointer or the focus in its region, marked `data-calm`.
+   Without a mouse it is always there. */
+@media (hover: hover) and (pointer: fine) {
+  [data-calm-reveal] {
+    opacity: 0;
+    transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
+  }
+  [data-calm]:hover [data-calm-reveal],
+  [data-calm]:has(:focus-visible) [data-calm-reveal],
+  [data-calm]:has([data-popup-open]) [data-calm-reveal],
+  [data-calm-reveal][aria-expanded="true"] {
+    opacity: 1;
+  }
+}
+
+/* A page and its panes keep drawing the part that has yet to glide into their new edges. */
+[data-slot="sidebar-wrapper"] {
+  overflow: clip;
+}
+[data-glide="page"],
+[data-pane-split] {
+  overflow: clip !important;
+  overflow-clip-margin: 100vw;
+}
+
 /* Menus and pickers appear from 98 % of their size. */
 @utility popup-motion {
   transition:
@@ -851,20 +876,6 @@ html[data-theme-id="fox-hacker"] body {
       color-mix(in srgb, var(--stage-fade) 96%, transparent) 85%,
       var(--stage-fade) 93%
     );
-  }
-}
-
-/* A control that waits for the pointer or the focus in its region, marked `data-calm`.
-   Without a mouse it is always there. */
-@utility calm-reveal {
-  @media (hover: hover) and (pointer: fine) {
-    &:not(
-      :where([data-calm]:is(:hover, :has(:focus-visible), :has([data-popup-open]))) *,
-      :has([aria-expanded="true"])
-    ) {
-      opacity: 0;
-    }
-    transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
   }
 }
 
@@ -1283,7 +1294,7 @@ html[data-theme-id="fox-hacker"] body {
 
   [data-settings-page-scroll] div.settings-search-target-pulse,
   [data-settings-page-scroll] section.settings-search-target-pulse > div:first-child {
-    animation: settings-search-target-pulse 650ms ease-in-out 2;
+    animation: settings-search-target-pulse 650ms var(--motion-fade-ease) 2;
     border-radius: 0.75rem;
   }
 
@@ -3103,8 +3114,8 @@ code {
   opacity: 0;
   transform: scaleX(1);
   transition:
-    transform 150ms ease-out,
-    opacity 150ms ease-out 220ms;
+    transform var(--motion-move) var(--motion-move-ease),
+    opacity var(--motion-fade) var(--motion-fade-ease) 220ms;
 }
 
 .preview-loading-progress[data-loading="true"] {
@@ -3425,15 +3436,13 @@ code {
 }
 
 /* An inline panel can use up to 70% of the viewport. */
-:root:has([data-notification-panel="open"])
-  [data-slot="toast-viewport"][data-position="top-right"] {
+:root[data-side-panel="open"] [data-slot="toast-viewport"][data-position="top-right"] {
   right: auto;
   left: var(--toast-inset);
   max-width: min(22.5rem, calc(30vw - 2 * var(--toast-inset)));
 }
 
-:root:has([data-notification-panel="maximized"])
-  [data-slot="toast-viewport"][data-position="top-right"] {
+:root[data-side-panel="maximized"] [data-slot="toast-viewport"][data-position="top-right"] {
   top: calc(var(--toast-inset) + 2 * var(--toast-header-offset));
   right: auto;
   left: var(--toast-inset);

@@ -123,12 +123,13 @@ export function WorkspaceChatPane({
         <span className="min-w-0 truncate" dir={textDirection(title)}>
           {title}
         </span>
-        <div ref={detailsButtonRef} className="calm-reveal ms-auto" />
+        <div ref={detailsButtonRef} data-calm-reveal="" className="ms-auto" />
         <button
           type="button"
           aria-label={back ? undefined : gt`Close ${{ title }}`}
           onClick={onClose}
-          className="calm-reveal grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          data-calm-reveal=""
+          className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         >
           {back ? (
             <span className="flex items-center gap-1">
@@ -331,7 +332,7 @@ function WorkspaceTabItem({
           type="button"
           aria-label={gt`Close ${{ title }}`}
           onClick={onClose}
-          className="me-1 grid size-7 place-items-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 group-data-selected/tab:opacity-100 pointer-coarse:size-11"
+          className="me-1 grid size-7 place-items-center rounded-sm text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring group-focus-within/tab:opacity-100 group-hover/tab:opacity-100 pointer-coarse:group-data-selected/tab:opacity-100 pointer-coarse:size-11"
         >
           <XIcon className="size-3.5" aria-hidden />
         </button>

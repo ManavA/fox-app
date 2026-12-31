@@ -145,6 +145,7 @@ function ComposerSpeechButton(props: SpeechControlsProps) {
           }
           variant={recording ? "secondary" : "ghost"}
           aria-label={label}
+          data-calm-reveal={idle && !retries ? "" : undefined}
           aria-busy={!idle && !recording ? true : undefined}
           aria-disabled={!idle && !recording ? true : undefined}
           disabled={idle && props.disabled}

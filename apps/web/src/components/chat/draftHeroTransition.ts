@@ -49,9 +49,8 @@ export function runMobileComposerTransition(
 
   const transitionDocument = document as ComposerViewTransitionDocument;
   const mobileViewport = window.matchMedia?.("(max-width: 639px)").matches ?? false;
-  const prefersReducedMotion = isMotionReduced();
   const startViewTransition = transitionDocument.startViewTransition?.bind(transitionDocument);
-  if (!options.active || !mobileViewport || prefersReducedMotion || !startViewTransition) {
+  if (!options.active || !mobileViewport || !startViewTransition || isMotionReduced()) {
     runInlineUpdate(update);
     return;
   }
