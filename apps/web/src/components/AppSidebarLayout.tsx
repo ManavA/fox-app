@@ -1,4 +1,5 @@
 import { SuperAgentBanners } from "./superAgent/SuperAgent";
+import { RebootWorkNotice } from "./RebootWorkNotice";
 import { RunningWorkProvider } from "./sidebar/SidebarRunningWork";
 import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
@@ -561,6 +562,7 @@ export function AppSidebarLayout({
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {children}
+            <RebootWorkNotice />
             <SuperAgentBanners />
           </div>
           <BackgroundThreadAnnouncer />

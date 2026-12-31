@@ -110,6 +110,9 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
     ) => Effect.Effect<ProviderRuntimeReconciliationSummary, ProviderRuntimeRecoveryError>;
     readonly prepareForShutdown: Effect.Effect<void, ProviderRuntimeRecoveryError>;
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
+    readonly recoverAfterReboot: (
+      manualChats: ReadonlyArray<ThreadId>,
+    ) => Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
   }
 >()("t3/orchestration-v2/ProviderRuntimeRecoveryService") {}
 
@@ -1344,7 +1347,24 @@ export const make = Effect.gen(function* () {
 
   const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
+    manualChats: ReadonlyArray<ThreadId> = [],
   ) {
+    const firstManualChat = manualChats[0];
+    if (firstManualChat !== undefined) {
+      yield* outbox
+        .cancelUnsettled({
+          threadId: firstManualChat,
+          threadIds: manualChats,
+          effectTypes: ["provider-runtime.continue"],
+          reason: "Waiting for the person to continue work after reboot.",
+        })
+        .pipe(
+          Effect.mapError(
+            (cause) => new ProviderRuntimeRecoveryError({ operation: "drain-outbox", cause }),
+          ),
+        );
+    }
+    const continueManually = new Set(manualChats);
     if (trigger === "startup" && Option.isSome(launches)) {
       // Check the current allowance before resending a parked child on this instance.
       const now = yield* DateTime.now;
@@ -1401,6 +1421,7 @@ export const make = Effect.gen(function* () {
               ),
             );
             const enabled =
+              !continueManually.has(threadId) &&
               continueAfterRestart !== null &&
               resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
                 .continueThreadsAfterServerUpdate;
@@ -1555,7 +1576,14 @@ export const make = Effect.gen(function* () {
     return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
   });
 
-  return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });
+  const recoverAfterReboot = (manualChats: ReadonlyArray<ThreadId>) =>
+    reconcile("startup", manualChats);
+  return ProviderRuntimeRecoveryService.of({
+    reconcile,
+    prepareForShutdown,
+    recover,
+    recoverAfterReboot,
+  });
 });
 
 export const layer = Layer.effect(ProviderRuntimeRecoveryService, make);

@@ -155,6 +155,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.serverCheckDsh]: "server",
   [WS_METHODS.serverSaveDsh]: "server",
   [WS_METHODS.serverListRunningWork]: "server",
+  [WS_METHODS.serverListRebootWork]: "server",
+  [WS_METHODS.serverResolveRebootWork]: "server",
   [WS_METHODS.serverPrepareTriage]: "server",
   [WS_METHODS.serverGetUsageSummary]: "server",
   [WS_METHODS.serverGetWrappedHistory]: "server",

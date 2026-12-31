@@ -87,6 +87,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverListRunningWork]: AuthOrchestrationReadScope,
+  [WS_METHODS.serverListRebootWork]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetNpmRelease]: AuthOrchestrationReadScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
@@ -415,7 +416,7 @@ const requiredScopesForRpcCall = (
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
   }
-  if (method === WS_METHODS.serverListRunningWork) {
+  if (method === WS_METHODS.serverListRunningWork || method === WS_METHODS.serverListRebootWork) {
     return [AuthOrchestrationReadScope, AuthTerminalReadScope];
   }
   if (method === WS_METHODS.serverGetWrappedHistory) {

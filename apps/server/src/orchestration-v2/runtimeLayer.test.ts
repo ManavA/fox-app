@@ -4947,6 +4947,31 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
+  it.effect("holds automatic continuation for chats offered after a computer reboot", () =>
+    Effect.gen(function* () {
+      const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const manual = ThreadId.make("reboot-manual");
+      const automatic = ThreadId.make("restart-automatic");
+      yield* queueTestThread(manual);
+      yield* queueTestThread(automatic);
+      yield* outbox.enqueue(
+        [manual, automatic].map((threadId) => ({
+          id: `effect:restart-continuation:${threadId}`,
+          commandId: CommandId.make(`command:restart-prepare:${threadId}`),
+          threadId,
+          request: {
+            type: "provider-runtime.continue",
+            sourceRunId: RunId.make(`run:${threadId}`),
+          },
+        })),
+      );
+      yield* recovery.recoverAfterReboot([manual]);
+      assert.isFalse(yield* outbox.hasPendingRestartContinuation(manual));
+      assert.isTrue(yield* outbox.hasPendingRestartContinuation(automatic));
+    }).pipe(Effect.provide(Layer.fresh(layerTest))),
+  );
+
   it.effect("[#60350] a planned restart sends the first message once, up to three attempts", () =>
     Effect.gen(function* () {
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;

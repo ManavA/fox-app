@@ -33,6 +33,7 @@ import * as Struct from "effect/Struct";
 
 import { WorkOrigin } from "./auth/WorkOrigin.ts";
 import * as BackgroundPolicy from "./background/BackgroundPolicy.ts";
+import * as RebootWork from "./background/RebootWork.ts";
 import * as ServerConfig from "./config.ts";
 import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as DeviceService from "./device/DeviceService.ts";
@@ -547,6 +548,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const keybindings = yield* Keybindings.Keybindings;
   const legacyV1ThreadImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+  const rebootWork = yield* Effect.serviceOption(RebootWork.RebootWork);
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
@@ -577,6 +579,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       if (workerFiber !== null) {
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
       }
+      yield* Option.getOrUndefined(rebootWork)?.capture ?? Effect.void;
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
       );
@@ -657,7 +660,14 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           ),
         ),
       ),
-      recover: runStartupPhase("orchestration-v2.recovery", providerRuntimeRecovery.recover),
+      recover: runStartupPhase(
+        "orchestration-v2.recovery",
+        Option.match(rebootWork, {
+          onNone: () => providerRuntimeRecovery.recover,
+          onSome: (reboot) =>
+            reboot.manualChats.pipe(Effect.flatMap(providerRuntimeRecovery.recoverAfterReboot)),
+        }),
+      ),
       recoverDelegatedTasks: runStartupPhase(
         "orchestration-v2.delegated-tasks.recover",
         orchestrator.recoverDelegatedTasks,

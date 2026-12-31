@@ -144,7 +144,7 @@ import {
   AuthAccessStreamEvent,
   EnvironmentAuthorizationError,
 } from "./auth.ts";
-import { ClientActivityReportInput } from "./background.ts";
+import { ClientActivityReportInput, RebootWorkItem, RebootWorkResolved } from "./background.ts";
 import {
   DisconnectedFolder,
   FilesystemGetMetadataInput,
@@ -893,6 +893,8 @@ export const WS_METHODS = {
   serverCheckDsh: "server.checkDsh",
   serverSaveDsh: "server.saveDsh",
   serverListRunningWork: "server.listRunningWork",
+  serverListRebootWork: "server.listRebootWork",
+  serverResolveRebootWork: "server.resolveRebootWork",
   serverPrepareTriage: "server.prepareTriage",
   serverSignalProcess: "server.signalProcess",
   serverReportClientActivity: "server.reportClientActivity",
@@ -1667,6 +1669,16 @@ const WsServerSaveDshRpc = Rpc.make(WS_METHODS.serverSaveDsh, {
 const WsServerListRunningWorkRpc = Rpc.make(WS_METHODS.serverListRunningWork, {
   payload: Schema.Struct({}),
   success: Schema.Array(RunningWorkEntry),
+  error: EnvironmentAuthorizationError,
+});
+const WsServerListRebootWorkRpc = Rpc.make(WS_METHODS.serverListRebootWork, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(RebootWorkItem),
+  error: EnvironmentAuthorizationError,
+});
+const WsServerResolveRebootWorkRpc = Rpc.make(WS_METHODS.serverResolveRebootWork, {
+  payload: RebootWorkResolved,
+  success: Schema.Boolean,
   error: EnvironmentAuthorizationError,
 });
 
@@ -3658,6 +3670,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerCheckDshRpc,
   WsServerSaveDshRpc,
   WsServerListRunningWorkRpc,
+  WsServerListRebootWorkRpc,
+  WsServerResolveRebootWorkRpc,
   WsServerPrepareTriageRpc,
   WsServerGetUsageSummaryRpc,
   WsServerRefreshUsageRatesRpc,

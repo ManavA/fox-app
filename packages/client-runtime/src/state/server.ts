@@ -1586,6 +1586,15 @@ export function createServerEnvironmentAtoms<R, E>(
   return {
     configValueAtom,
     skillMentionsAtom,
+    rebootWork: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:server:reboot-work",
+      tag: WS_METHODS.serverListRebootWork,
+      staleTimeMs: 0,
+    }),
+    resolveRebootWork: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:resolve-reboot-work",
+      tag: WS_METHODS.serverResolveRebootWork,
+    }),
     runStorageCleanup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:run-storage-cleanup",
       tag: WS_METHODS.serverRunStorageCleanup,

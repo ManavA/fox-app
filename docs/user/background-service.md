@@ -18,6 +18,8 @@ If you leave the choice open, Fox asks on your first quit. **Keep working** leav
 
 Open **Running in the background** at the bottom of the sidebar or from the quit dialog. You can open or stop work on this computer and connected computers. If a computer is unavailable, try again when it reconnects.
 
+On macOS and Linux, Fox can offer to continue saved work after the computer restarts. Choose **Continue all** or choose individual chats and terminals. Supported chats pick up their conversation. Terminals open a new shell in their saved folder when it is available. Fox shows a saved command so you can decide whether to select **Run again**.
+
 ## Manage the service
 
 Install the `fox-app` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:

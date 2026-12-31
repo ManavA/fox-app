@@ -306,6 +306,7 @@ import * as ProviderAuthService from "./provider/ProviderAuthService.ts";
 import * as ProviderInstallation from "./provider/providerInstallation.ts";
 import * as IdleSwitch from "./background/IdleSwitch.ts";
 import * as RunningWork from "./background/RunningWork.ts";
+import * as RebootWork from "./background/RebootWork.ts";
 import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as RelayTracing from "./cloud/relayTracing.ts";
@@ -4149,9 +4150,16 @@ const layerWsRpc = (
           return yield* mutateProjectWithClone(projectService, projectCloneTracker, mutation);
         });
 
+        const rebootWork = Option.getOrUndefined(
+          yield* Effect.serviceOption(RebootWork.RebootWork),
+        );
         const handlers = RemainingWsRpcGroup.of({
           [WS_METHODS.serverListRunningWork]: () => RunningWork.listEntries,
 
+          [WS_METHODS.serverListRebootWork]: () => rebootWork?.pending ?? Effect.succeed([]),
+
+          [WS_METHODS.serverResolveRebootWork]: (item) =>
+            rebootWork?.resolve(item) ?? Effect.succeed(false),
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
           [WS_METHODS.foxRadar]: fox.radar,

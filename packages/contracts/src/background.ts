@@ -4,10 +4,43 @@ import {
   AuthSessionId,
   EnvironmentId,
   RpcClientId,
+  RunId,
   ThreadId,
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
+import { ProviderInteractionMode, RuntimeMode } from "./providerPolicy.ts";
+
+export const RebootWorkItem = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("chat"),
+    threadId: ThreadId,
+    runId: RunId,
+    title: Schema.String,
+    runtimeMode: RuntimeMode,
+    interactionMode: ProviderInteractionMode,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("terminal"),
+    threadId: ThreadId,
+    terminalId: TrimmedNonEmptyString,
+    title: Schema.String,
+    cwd: TrimmedNonEmptyString,
+    worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+    command: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(512))),
+  }),
+]);
+export type RebootWorkItem = typeof RebootWorkItem.Type;
+
+export const RebootWorkResolved = Schema.Union([
+  Schema.Struct({ kind: Schema.Literal("chat"), threadId: ThreadId, runId: RunId }),
+  Schema.Struct({
+    kind: Schema.Literal("terminal"),
+    threadId: ThreadId,
+    terminalId: TrimmedNonEmptyString,
+  }),
+]);
+export type RebootWorkResolved = typeof RebootWorkResolved.Type;
 
 export const BackgroundBooleanState = Schema.Literals(["true", "false", "unknown"]);
 export type BackgroundBooleanState = typeof BackgroundBooleanState.Type;
