@@ -2,7 +2,11 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ThreadId as ThreadIds } from "@t3tools/contracts/baseSchemas";
 import { ComputerControlError } from "@t3tools/contracts/computerControl";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { SavedSkillError, type SavedSkillSaveResult } from "@t3tools/contracts/savedSkills";
+import {
+  type SavedSkill,
+  SavedSkillError,
+  type SavedSkillSaveResult,
+} from "@t3tools/contracts/savedSkills";
 import {
   RecordedItem,
   type SavedTask,
@@ -51,7 +55,13 @@ import {
 } from "./playTask.ts";
 import { readRecording } from "./readRecording.ts";
 import { dateFor } from "./taskDates.ts";
-import { readTask, taskInstructions, writeTask } from "./taskFiles.ts";
+import {
+  isTaughtSkill,
+  readTask,
+  skillWithoutTyped,
+  taskInstructions,
+  writeTask,
+} from "./taskFiles.ts";
 
 /** A run that nobody answers frees the computer for others. */
 const LONGEST_QUESTION = "60 minutes";
@@ -83,6 +93,9 @@ export class TaughtTasks extends Context.Service<
       name: string,
       projectId: TaughtTasksSaveInput["projectId"],
     ) => Effect.Effect<SavedTask, TaughtTaskError>;
+    readonly isTaught: (skill: Pick<SavedSkill, "projectId" | "name">) => Effect.Effect<boolean>;
+    /** The skill as a device sees it that may only watch. One that nobody taught stays the same. */
+    readonly skillWithoutTyped: (skill: SavedSkill) => Effect.Effect<SavedSkill>;
   }
 >()("t3/taughtTasks/TaughtTasks") {}
 
@@ -488,6 +501,14 @@ const make = Effect.gen(function* () {
     answer,
     settled,
     find,
+    isTaught: Effect.fn("TaughtTasks.isTaught")(
+      (skill) => isTaughtSkill(stateDir, skill),
+      Effect.provide(files),
+    ),
+    skillWithoutTyped: Effect.fn("TaughtTasks.skillWithoutTyped")(
+      (skill) => skillWithoutTyped(stateDir, skill),
+      Effect.provide(files),
+    ),
     states: (canRecord, seesTyped) =>
       Stream.unwrap(
         Effect.gen(function* () {
