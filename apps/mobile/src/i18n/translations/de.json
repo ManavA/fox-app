@@ -3515,6 +3515,10 @@
   "d3a26798256de86d": [["count", "plural", { "one": ["Versucht, ", ["count"], " HTML-Seite zu rendern"], "other": ["Versucht, ", ["count"], " HTML-Seiten zu rendern"] }]],
   "2fdb19ea67ff5c1b": [["count", "plural", { "one": [["count"], " Nachricht gesendet"], "other": [["count"], " Nachrichten gesendet"] }]],
   "d614e1263207ab30": [["count", "plural", { "one": ["Versucht, ", ["count"], " Nachricht zu senden"], "other": ["Versucht, ", ["count"], " Nachrichten zu senden"] }]],
+  "74e84958dbc2ee3b": [["count", "plural", { "one": [["count"], " Fox-Feedbackbericht verfasst"], "other": [["count"], " Fox-Feedbackberichte verfasst"] }]],
+  "b5feea081c9efb92": [["count", "plural", { "one": ["Versucht, ", ["count"], " Fox-Feedbackbericht zu verfassen"], "other": ["Versucht, ", ["count"], " Fox-Feedbackberichte zu verfassen"] }]],
+  "33015217636657f1": [["count", "plural", { "one": ["Fox-Tools ", ["count"], "-mal durchsucht"], "other": ["Fox-Tools ", ["count"], "-mal durchsucht"] }]],
+  "2ba91d7d81e9b55f": [["count", "plural", { "one": ["Versucht, Fox-Tools ", ["count"], "-mal zu durchsuchen"], "other": ["Versucht, Fox-Tools ", ["count"], "-mal zu durchsuchen"] }]],
   "231ec63090e5651e": [["count", "plural", { "one": ["Aufgabenstatus ", ["count"], "-mal geprüft"], "other": ["Aufgabenstatus ", ["count"], "-mal geprüft"] }]],
   "89dca2d0c13ec76a": [["count", "plural", { "one": ["Versucht, den Aufgabenstatus ", ["count"], "-mal zu prüfen"], "other": ["Versucht, den Aufgabenstatus ", ["count"], "-mal zu prüfen"] }]],
   "52e7d684c3a53745": [["count", "plural", { "one": ["Hintergrund-Wartevorgänge ", ["count"], "-mal aktualisiert"], "other": ["Hintergrund-Wartevorgänge ", ["count"], "-mal aktualisiert"] }]],
@@ -3779,7 +3783,11 @@
   "29996e99c60908c9": "Kontext vor dem Senden komprimiert",
   "35e11ab75773b20a": "laufende Arbeit",
   "4d76c55c33a91e34": [["count"], " weitere"],
+  "3d799f1cb8173d21": [["minutes"], " Min."],
+  "f4685ba5586eedd2": [["hours"], " Std. ", ["minutes"], " Min."],
   "7ac30a83874f96de": ["Update bereit. Wartet auf: ", ["work"], "."],
+  "951d1b193dc5cb01": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"]],
+  "6cd2f92e3421faa2": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"], ", und ", ["count"], " weitere"],
   "87966cf3f6a151a0": ["Jetzt aktualisieren? Das beendet: ", ["work"], "."],
   "b87813aa68f97e47": "Verknüpfe diese Umgebung mit Fox Connect, um eine öffentliche URL zu erhalten.",
   "8f12754030c723ca": "Arbeitet",
@@ -3811,7 +3819,7 @@
   "940e024e88ad5784": ["Dieser Client benötigt einen neueren Server. Aktualisiere Fox auf ", ["host"], ", um dich zu verbinden."],
   "061db4286660c980": "Dieses Gerät ist offline",
   "bc1e9f13486ec3a5": [["host"], " wartet darauf, dass jemand dieses Gerät genehmigt"],
-  "6c9b4faf01cf3301": [["host"], " verwendet eine ältere T3-Code-Version"],
+  "6c9b4faf01cf3301": [["host"], " verwendet eine ältere Fox-Version"],
   "1264a8595d7f54c0": "Die Uhr dieses Geräts geht falsch",
   "dc3eeab4fe31b1cc": ["Fox auf ", ["host"], " hat einen Fehler zurückgegeben"],
   "9cb566bb725d2984": ["Der Tunnel von ", ["host"], " wird noch eingerichtet"],
@@ -3877,7 +3885,7 @@
   "5e82da4f42f4336a": ["Diese Adresse führt zu ", ["host"], ", einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu."],
   "3aebd53b885b54da": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",
   "e1e299365c48bd3b": ["Aktualisiere Fox auf ", ["host"], " manuell; es kann sich nicht selbst aktualisieren."],
-  "b21ba4544f615591": [["host"], " ist nicht mit einer kompatiblen T3-Code-Version zurückgekommen."],
+  "b21ba4544f615591": [["host"], " ist nicht mit einer kompatiblen Fox-Version zurückgekommen."],
   "967e098b5f1cd486": "Verfügbar",
   "e5178e2feb17b236": "Verbinde...",
   "fc6c336587b4276a": "Wartet auf Genehmigung durch den Host",
@@ -4094,7 +4102,7 @@
   "805d4132c9755233": "Die Versionen wurden nicht geprüft. Verbinde den Host neu und prüfe die Versionen.",
   "ee8f10f9673d9aa2": "Update ausstehend. Die erforderlichen Tools werden bei der nächsten Verwendung automatisch installiert. Der Host braucht Netzwerkzugriff; eine ältere Installation wird nicht als Ersatz verwendet.",
   "97ecf466ac79272d": "Erforderliche Tools werden bei Bedarf automatisch installiert. Das Prüfen der Versionen installiert oder startet nichts.",
-  "5b795c78fa579d29": "Der T3-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
+  "5610d1ca33ce0313": "Der Fox-Server dieser Umgebung wählt die Versionen der Geräte-Tools für sich und seine SSH-Hosts selbst. Aktualisiere diesen Server, um neuere Tool-Versionen zu erhalten; ein Update nur deines Browsers oder der mobilen App aktualisiert keinen Remote-Server.",
   "807396b7b87a904e": "Kein DPoP-Signierer verfügbar, um die Anfrage an die Umgebung zu autorisieren.",
   "ef7d07ead62244da": "Der Autorisierungsnachweis für die Anfrage an die Umgebung konnte nicht erstellt werden.",
   "db2ad453c2dd8293": "Kein Relay-Autorisierungsdienst für die Anfrage an die Umgebung verfügbar.",
@@ -5516,6 +5524,12 @@
     ["status", "select", { "completed": "HTML-Seite gerendert", "declined": "Rendern einer HTML-Seite abgelehnt", "failed": "HTML-Seite konnte nicht gerendert werden", "inProgress": "HTML-Seite wird gerendert", "other": "HTML-Seite wird gerendert", "stopped": "Rendern einer HTML-Seite abgebrochen" }]
   ],
   "cee760b7b971a842": [["status", "select", { "completed": "Nachricht gesendet", "declined": "Senden einer Nachricht abgelehnt", "failed": "Nachricht konnte nicht gesendet werden", "inProgress": "Nachricht wird gesendet", "other": "Nachricht wird gesendet", "stopped": "Senden einer Nachricht abgebrochen" }]],
+  "79251d601d53c582": [
+    ["status", "select", { "completed": "Fox-Feedback verfasst", "declined": "Verfassen von Fox-Feedback abgelehnt", "failed": "Fox-Feedback konnte nicht verfasst werden", "inProgress": "Fox-Feedback wird verfasst", "other": "Fox-Feedback wird verfasst", "stopped": "Verfassen von Fox-Feedback abgebrochen" }]
+  ],
+  "805c1c628d3a4479": [
+    ["status", "select", { "completed": "Fox-Tools durchsucht", "declined": "Durchsuchen von Fox-Tools abgelehnt", "failed": "Fox-Tools konnten nicht durchsucht werden", "inProgress": "Fox-Tools werden durchsucht", "other": "Fox-Tools werden durchsucht", "stopped": "Durchsuchen von Fox-Tools abgebrochen" }]
+  ],
   "e9425ec49c42b470": "Gedanke",
   "547f96861c267f10": "Datei gelesen",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " weitere"],
@@ -5672,7 +5686,7 @@
   "fff9042daecc812e": "Dieser Link verweist auf einen Pull Request, den Fox nicht lesen kann.",
   "7e2a2a42f64ae9aa": "Dieser Link enthält keinen Prompt.",
   "869866181c8d8f40": "Dieser Link verweist auf ein Repository, das Fox nicht lesen kann.",
-  "f6dd82054d2c8b75": ["Wenn du stoppst, sendet ", ["environment"], " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. T3 fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."],
+  "09a0aa7f2856292b": ["Wenn du stoppst, sendet ", ["environment"], " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. Fox fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."],
   "3dddfb8a85fbfab9": ["Wenn du stoppst, sendet ", ["environment"], " deine Aufnahme und Vokabelhinweise, einschließlich Projektnamen, an ", ["provider"], "."],
   "dd12e4956281f080": "Pull Request verknüpfen",
   "ed7f90b692b42cde": "Pull Requests verknüpfen",
@@ -7986,18 +8000,8 @@
   "32f0cde520fa2f89": "Automatisierung öffnen",
   "280f5129804c69ed": [["label"], " (optional)"],
   "a4b4399b75cd2179": "Zeigt deine letzte Nachricht oben und die Antwort darunter, statt ans Ende zu springen.",
-  "d181b3bad4079daa": [["count", "plural", { "one": [["count"], " T3-Feedbackbericht verfasst"], "other": [["count"], " T3-Feedbackberichte verfasst"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "one": ["Versucht, ", ["count"], " T3-Feedbackbericht zu verfassen"], "other": ["Versucht, ", ["count"], " T3-Feedbackberichte zu verfassen"] }]],
-  "99d5c1ebf7b55fa5": [
-    ["status", "select", { "completed": "T3-Feedback verfasst", "declined": "Verfassen von T3-Feedback abgelehnt", "failed": "T3-Feedback konnte nicht verfasst werden", "inProgress": "T3-Feedback wird verfasst", "other": "T3-Feedback wird verfasst", "stopped": "Verfassen von T3-Feedback abgebrochen" }]
-  ],
-  "7691b8f075264bbf": [["count", "plural", { "one": ["T3-Tools ", ["count"], "-mal durchsucht"], "other": ["T3-Tools ", ["count"], "-mal durchsucht"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "one": ["Versucht, T3-Tools ", ["count"], "-mal zu durchsuchen"], "other": ["Versucht, T3-Tools ", ["count"], "-mal zu durchsuchen"] }]],
   "2f210d0792a24aee": [["count", "plural", { "one": ["Chats ", ["count"], "-mal aufgelistet"], "other": ["Chats ", ["count"], "-mal aufgelistet"] }]],
   "3ec75a0798e50fe9": [["count", "plural", { "one": ["Versucht, Chats ", ["count"], "-mal aufzulisten"], "other": ["Versucht, Chats ", ["count"], "-mal aufzulisten"] }]],
-  "0bbbf11cb77ddc50": [
-    ["status", "select", { "completed": "T3-Tools durchsucht", "declined": "Durchsuchen von T3-Tools abgelehnt", "failed": "T3-Tools konnten nicht durchsucht werden", "inProgress": "T3-Tools werden durchsucht", "other": "T3-Tools werden durchsucht", "stopped": "Durchsuchen von T3-Tools abgebrochen" }]
-  ],
   "5743338afcf5b9ca": "Bitte einen Agenten in T3 Code, ein Widget zu erstellen",
   "16c8e9fab922a117": "Dieses Widget wurde gelöscht",
   "78ec8705c8d14b46": "Aktualisiert {time}",
@@ -8723,9 +8727,5 @@
   "b120ef6461271126": [["count", "plural", { "one": ["Versucht, an ", ["count"], " Worktree zu übergeben"], "other": ["Versucht, an ", ["count"], " Worktrees zu übergeben"] }]],
   "4f1819c14a3f6d80": "Braucht dich",
   "0484217642b48861": "Computer nicht erreichbar",
-  "f39d879d3d5ea5b9": "Auf diesem Computer",
-  "3d799f1cb8173d21": [["minutes"], " Min."],
-  "f4685ba5586eedd2": [["hours"], " Std. ", ["minutes"], " Min."],
-  "951d1b193dc5cb01": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"]],
-  "6cd2f92e3421faa2": ["Wartet auf: ", ["work"], ", arbeitet seit ", ["time"], ", und ", ["count"], " weitere"]
+  "f39d879d3d5ea5b9": "Auf diesem Computer"
 }
