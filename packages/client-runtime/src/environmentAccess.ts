@@ -509,10 +509,12 @@ export function resolveRelayPairingUrl(
   target?: SessionHandoffTarget,
 ): string {
   const url = new URL(resolveDirectPairingUrl(way.page, credential));
-  const { relay, secret } = way;
+  const { relay, secret, door, computer } = way;
   return setRelayInvitationOnUrl(url, {
     relay,
     secret,
+    door,
+    computer,
     ...(target === undefined ? {} : { session: JSON.stringify(target) }),
   }).toString();
 }

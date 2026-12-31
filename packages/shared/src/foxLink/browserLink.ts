@@ -7,7 +7,12 @@ import {
   toBase64Url,
 } from "./protocol.ts";
 import { OwnWay, TabWay, type LinkWay, type TabPlatform } from "./browserTabs.ts";
-import { ChannelError, secureChannel, type SecureChannel } from "./secureChannel.ts";
+import {
+  CHANNEL_HINT_BYTES,
+  ChannelError,
+  secureChannel,
+  type SecureChannel,
+} from "./secureChannel.ts";
 
 /** What a browser asks for over its own stream. One stream carries one request or one socket. */
 export type BrowserAsk =
@@ -22,8 +27,23 @@ export type BrowserAsk =
   | { readonly do: "socket"; readonly path: string };
 export type BrowserAnswer =
   | { readonly joined: string }
+  | { readonly refused: JoinRefusal }
   | { readonly status: number; readonly headers: ReadonlyArray<readonly [string, string]> }
   | { readonly open: true };
+
+/**
+ * Why a code did not let a browser in: another one had it or it was withdrawn, the computer has all
+ * the browsers it takes, the relay's day is used up, or the relay did not open a room.
+ */
+const JOIN_REFUSALS = ["used", "full", "limit", "unreachable"] as const;
+export type JoinRefusal = (typeof JOIN_REFUSALS)[number];
+export class JoinRefused extends ChannelError {
+  readonly why: JoinRefusal;
+  constructor(why: JoinRefusal) {
+    super(`The computer refused this code (${why}).`);
+    this.why = why;
+  }
+}
 
 /** Pictures, sound and other files of a chat. The signature in the address says what may be read. */
 export const RELAY_FILE_PATH = "/api/assets/";
@@ -115,6 +135,10 @@ export const readSocket = async (
 export interface BrowserInvitation {
   readonly relay: string;
   readonly secret: string;
+  /** Names the room that all codes of this computer use. */
+  readonly door: string;
+  /** The first half of the hash of the computer's key, by which a browser finds the key it has for it. */
+  readonly computer: string;
 }
 /** What the browser keeps afterwards. */
 export interface BrowserPair {
@@ -124,7 +148,16 @@ export interface BrowserPair {
   readonly secret: string;
 }
 
-/** Joins with the secret from the QR. It works once. */
+export const COMPUTER_ID_BYTES = 16;
+export const shortComputerId = (computer: string) =>
+  toBase64Url(fromBase64Url(computer)!.slice(0, COMPUTER_ID_BYTES));
+/** Tells the computer which of its codes a browser has, without showing it to the relay. */
+export const codeHint = (secret: Uint8Array) => {
+  const room = linkCodeRoom(secret);
+  return fromBase64Url("code" in room ? room.code : "")!.slice(0, CHANNEL_HINT_BYTES);
+};
+
+/** Joins with the secret from the QR. It works for one browser key. */
 export const joinComputer = async (input: {
   readonly invitation: BrowserInvitation;
   readonly identity: LinkIdentity;
@@ -132,11 +165,14 @@ export const joinComputer = async (input: {
 }): Promise<BrowserPair> => {
   const { invitation, identity, platform } = input;
   const secret = fromBase64Url(invitation.secret);
-  if (secret?.length !== 32) throw new ChannelError("This code is not complete.");
+  const door = fromBase64Url(invitation.door);
+  if (secret?.length !== 32 || !door || !fromBase64Url(invitation.computer)) {
+    throw new ChannelError("This code is not complete.");
+  }
   const line = new RelayLine({
     relay: invitation.relay,
     identity,
-    room: linkCodeRoom(secret),
+    room: linkCodeRoom(door),
     role: "guest",
     guest: true,
     platform,
@@ -148,14 +184,21 @@ export const joinComputer = async (input: {
       role: "browser",
       identity,
       secret,
+      hint: codeHint(secret),
       peer: null,
     });
+    const computer = linkKeyId(channel.peerKey);
+    if (shortComputerId(computer) !== invitation.computer) {
+      throw new ChannelError("Another computer answered.");
+    }
     await sendJson(channel, { do: "join" });
-    const { joined } = await receiveJson(channel);
+    const { joined, refused } = await receiveJson(channel);
+    const why = JOIN_REFUSALS.find((known) => known === refused);
+    if (why !== undefined) throw new JoinRefused(why);
     if (typeof joined !== "string" || fromBase64Url(joined)?.length !== 32) {
       throw new ChannelError("The computer refused this code.");
     }
-    return { relay: invitation.relay, computer: linkKeyId(channel.peerKey), secret: joined };
+    return { relay: invitation.relay, computer, secret: joined };
   } finally {
     line.stop();
   }
@@ -167,7 +210,7 @@ export const joinComputer = async (input: {
  */
 export const COMPUTER_HOST_SUFFIX = ".fox-link.invalid";
 export const computerHost = (computer: string) =>
-  `${Array.from(fromBase64Url(computer)!.subarray(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("")}${COMPUTER_HOST_SUFFIX}`;
+  `${Array.from(fromBase64Url(computer)!.subarray(0, COMPUTER_ID_BYTES), (byte) => byte.toString(16).padStart(2, "0")).join("")}${COMPUTER_HOST_SUFFIX}`;
 
 export const pairRoomOf = (peer: string, secret: Uint8Array) => ({
   peer,
@@ -208,6 +251,11 @@ export class ComputerTunnel {
     this.#way = tabs === undefined ? own() : new TabWay(room.salt, own, tabs, platform);
   }
 
+  /** Tells one pair with a computer from a later one. */
+  get secret() {
+    return this.#pair.secret;
+  }
+
   /** The network is back or the page was opened. */
   retryNow() {
     this.#way.retryNow();
@@ -234,7 +282,8 @@ export class ComputerTunnel {
     return channel;
   }
 
-  async fetch(request: Request): Promise<Response> {
+  /** `onSent` hears how many bytes of the request's body have left so far. */
+  async fetch(request: Request, onSent?: (bytes: number) => void): Promise<Response> {
     const url = new URL(request.url);
     const channel = await this.#ask(
       {
@@ -249,8 +298,13 @@ export class ComputerTunnel {
       // Firefox has no `body` on a request.
       const content = request.body ?? new Blob([await request.arrayBuffer()]).stream();
       const reader = content.getReader();
+      let sent = 0;
       for (let part = await reader.read(); part.value; part = await reader.read()) {
-        await channel.send(part.value);
+        for (let at = 0; at < part.value.length; at += PART_BYTES) {
+          const piece = part.value.subarray(at, at + PART_BYTES);
+          await channel.send(piece);
+          onSent?.((sent += piece.length));
+        }
       }
       await channel.end();
     })();

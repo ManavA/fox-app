@@ -42,6 +42,7 @@ import {
   turnItemUpdatedEvent,
 } from "../../testkit/PersistenceFixtures.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
@@ -437,8 +438,8 @@ describe("PhoneAlerts", () => {
       yield* silent("quiet hours", settled());
 
       const policy = yield* BackgroundPolicy.BackgroundPolicy;
-      const look = (recentlyInteracted: boolean) =>
-        policy.reportClientActivity(sessionId, RpcClientId.make(1), {
+      const look = (recentlyInteracted: boolean, who = sessionId) =>
+        policy.reportClientActivity(who, RpcClientId.make(1), {
           clientId: "desktop",
           clientKind: "web",
           visible: true,
@@ -452,6 +453,13 @@ describe("PhoneAlerts", () => {
       yield* look(false);
       yield* tell(settled());
       assert.lengthOf(pushService.sent, 1, "the chat is open, but the person left");
+      const watcher = yield* (yield* SessionStore.SessionStore).issue({
+        subject: "watcher",
+        scopes: [AuthOrchestrationReadScope],
+      });
+      yield* look(true, watcher.sessionId);
+      yield* tell(settled());
+      assert.lengthOf(pushService.sent, 2, "somebody looks who may only watch");
 
       yield* store(
         runEvent(
@@ -461,7 +469,7 @@ describe("PhoneAlerts", () => {
         ),
       );
       yield* tell(settled());
-      assert.lengthOf(pushService.sent, 1, "a queued message went on");
+      assert.lengthOf(pushService.sent, 2, "a queued message went on");
     }).pipe(Effect.provide(layer));
   });
 

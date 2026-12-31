@@ -17,6 +17,7 @@ const ask = async (
   const over = new Promise<void>((resolve) => {
     port1.addEventListener("message", ({ data }) => {
       got.push(data);
+      if (data.started) return;
       if (data.status === undefined && data.bytes === undefined) return resolve();
       port1.postMessage("more");
     });
@@ -36,7 +37,12 @@ const ask = async (
 
 it("passes a picture on part by part", async () => {
   const { got } = await ask({}, () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
-  expect(got).toEqual([{ status: 200, headers: [] }, { bytes: new Uint8Array([1, 2, 3]) }, {}]);
+  expect(got).toEqual([
+    { started: true },
+    { status: 200, headers: [] },
+    { bytes: new Uint8Array([1, 2, 3]) },
+    {},
+  ]);
 });
 
 it.each([
@@ -61,7 +67,7 @@ it("breaks off a file above the limit", async () => {
       ),
   );
   expect(got.at(-1)).toEqual({ failed: true });
-  expect(got).toHaveLength(3);
+  expect(got).toHaveLength(4);
 });
 
 it("asks for a long recording a few megabytes at a time", () => {
@@ -69,4 +75,24 @@ it("asks for a long recording a few megabytes at a time", () => {
   expect(shortRange("bytes=100-")).toBe("bytes=100-4194403");
   expect(shortRange("bytes=5-9")).toBe("bytes=5-9");
   expect(shortRange("bytes=-500")).toBe("bytes=-500");
+});
+
+it("gives the place of a file away that nobody takes any more", async () => {
+  const started: Array<number> = [];
+  const jobs = Array.from({ length: 8 }, (_, index) => {
+    const { port1, port2 } = new MessageChannel();
+    onTestFinished(() => port1.close());
+    port1.addEventListener("message", ({ data }) => void (data.started && started.push(index)));
+    port1.start();
+    // The seventh is given up while it stands in line.
+    if (index === 6) port1.postMessage("stop");
+    return serveRelayFile(
+      { type: "fox-relay-file", url: FILE, method: "GET", range: null },
+      port2,
+      (async () => new Response("picture")) as typeof fetch,
+      50,
+    );
+  });
+  await Promise.all(jobs);
+  await expect.poll(() => started).toEqual([0, 1, 2, 3, 4, 5, 7]);
 });

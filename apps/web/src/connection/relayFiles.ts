@@ -9,6 +9,8 @@ const RANGE_BYTES = 4 * 1024 * 1024;
 /** A chat full of pictures must leave room for its own messages. */
 const AT_ONCE = 6;
 const CONTROLLED_WITHIN_MS = 3_000;
+/** A player that pauses for longer asks again by itself. */
+const WANTED_WITHIN_MS = 60_000;
 
 export interface RelayFileRequest {
   readonly type: "fox-relay-file";
@@ -52,22 +54,32 @@ export const serveRelayFile = (
   request: RelayFileRequest,
   port: MessagePort,
   fetchOverRelay: typeof globalThis.fetch,
+  wantedWithinMs = WANTED_WITHIN_MS,
 ) => {
   if (!mayRead(request)) return port.postMessage({});
+  const stopping = new AbortController();
+  let wanted = () => {};
+  let asked = 0;
+  port.addEventListener("message", ({ data }) => {
+    if (data === "more") asked++;
+    else stopping.abort();
+    wanted();
+  });
+  port.start();
   return inTurn(async () => {
-    const stopping = new AbortController();
-    let wanted = () => {};
-    let asked = 0;
-    port.addEventListener("message", ({ data }) => {
-      if (data === "more") asked++;
-      else stopping.abort();
-      wanted();
-    });
-    port.start();
+    if (stopping.signal.aborted) return;
+    // Its patience starts now, and not while the file stood in line.
+    port.postMessage({ started: true });
     const more = async () => {
+      // The browser may have ended the service worker, which then asks for nothing any more.
+      const late = setTimeout(() => {
+        stopping.abort();
+        wanted();
+      }, wantedWithinMs);
       while (asked === 0 && !stopping.signal.aborted) {
         await new Promise<void>((resolve) => (wanted = resolve));
       }
+      clearTimeout(late);
       asked--;
       stopping.signal.throwIfAborted();
     };

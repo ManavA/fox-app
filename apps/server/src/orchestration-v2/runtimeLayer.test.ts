@@ -4947,11 +4947,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );
 
-  it.effect("holds automatic continuation for chats offered after a computer reboot", () =>
+  it.effect.each([true, false])("continues chats by itself after a computer reboot: %s", (on) =>
     Effect.gen(function* () {
+      yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+        continueThreadsAfterServerUpdate: on,
+      });
       const recovery = yield* ProviderRuntimeRecoveryService.ProviderRuntimeRecoveryService;
       const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const manual = ThreadId.make("reboot-manual");
+      const manual = ThreadId.make("reboot-offered");
       const automatic = ThreadId.make("restart-automatic");
       yield* queueTestThread(manual);
       yield* queueTestThread(automatic);
@@ -4966,8 +4969,9 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           },
         })),
       );
-      yield* recovery.recoverAfterReboot([manual]);
-      assert.isFalse(yield* outbox.hasPendingRestartContinuation(manual));
+      const { continues } = yield* recovery.recoverAfterReboot([manual]);
+      assert.deepEqual(continues, on ? [manual] : []);
+      assert.equal(yield* outbox.hasPendingRestartContinuation(manual), on);
       assert.isTrue(yield* outbox.hasPendingRestartContinuation(automatic));
     }).pipe(Effect.provide(Layer.fresh(layerTest))),
   );

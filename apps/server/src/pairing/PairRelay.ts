@@ -100,6 +100,8 @@ export const BrowserPage = Context.Reference<string | null>("t3/pairing/BrowserP
   defaultValue: () => null,
 });
 
+/** What became of the line for a guest. "word": the relay wants an invite, or another one. */
+export type GuestArrival = "in" | "off" | "word" | "limit" | "ended" | "unreachable";
 const GUEST_ARRIVES = Duration.seconds(10);
 
 interface RegistrationLease {
@@ -113,6 +115,8 @@ export interface PairRelayHandler {
   /** The key of whoever sent it is not proven yet. */
   readonly onStream: (fingerprint: string, stream: ByteStream) => Effect.Effect<void>;
   readonly onState: (fingerprint: string) => Effect.Effect<void>;
+  /** What `view` says about the lines for browsers may be another thing now. */
+  readonly onGuestState: Effect.Effect<void>;
 }
 
 /**
@@ -136,10 +140,10 @@ export class PairRelay extends Context.Service<
     /** The network changed, the computer woke or someone opened the app. */
     readonly retryNow: Effect.Effect<void>;
     /**
-     * Keeps a line for a guest while the relay is on. The same id replaces the earlier one.
-     * False when the relay is off or did not let this computer in within ten seconds.
+     * Keeps a line for a guest while the relay is on, and says within ten seconds whether this
+     * computer is in its room. One that is there already stays.
      */
-    readonly addGuest: (id: string, guest: RelayGuest) => Effect.Effect<boolean>;
+    readonly addGuest: (id: string, guest: RelayGuest) => Effect.Effect<GuestArrival>;
     readonly removeGuest: (id: string) => Effect.Effect<void>;
     readonly roomOf: (computer: PairedKey) => Effect.Effect<PairRoom | null>;
     /** Ends the room for both sides once `last` is over, now or when the relay answers again. */
@@ -166,7 +170,7 @@ const make = Effect.gen(function* () {
   /** The relay turned away the last line for a guest. The line goes with its code; this stays. */
   let guestRefused = false;
   /** Done once this computer is in the guest's room. */
-  const arrivals = new Map<string, Deferred.Deferred<void>>();
+  const arrivals = new Map<string, Deferred.Deferred<GuestArrival>>();
   /** Rooms of removed computers whose last words are still on the way. */
   const leaving = new Set<string>();
   let retriedAt = 0;
@@ -174,6 +178,7 @@ const make = Effect.gen(function* () {
   let handler: PairRelayHandler = {
     onStream: (_fingerprint, stream) => Effect.sync(() => stream.close()),
     onState: () => Effect.void,
+    onGuestState: Effect.void,
   };
 
   let setup = yield* secrets.get(SECRET).pipe(
@@ -263,12 +268,7 @@ const make = Effect.gen(function* () {
     const relay = new RelayLine({
       ...options,
       onStream: (stream) => void runFork(handler.onStream(room.fingerprint, stream)),
-      onLease: (expiresAt) => {
-        if (!setup.on || setup.address !== options.relay || setup.word !== null) return;
-        if (registration?.address === options.relay && (registration.expiresAt ?? 0) >= expiresAt)
-          return;
-        rememberLease(options.relay, expiresAt, platform.now());
-      },
+      onLease: (expiresAt) => learnLease(options.relay, expiresAt),
       onState: (state) => {
         if (state.at === at || (state.at === "over" && state.why === "stopped")) return;
         at = state.at;
@@ -288,6 +288,20 @@ const make = Effect.gen(function* () {
     [...lines.values()].forEach(stop);
     [...guestLines.keys()].forEach(stopGuest);
   };
+  /** Null while it is still on the way. */
+  const arrivalOf = (state: RelayState): GuestArrival | null => {
+    switch (state.at) {
+      case "alone":
+      case "ready":
+        return "in";
+      case "paused":
+        return "limit";
+      case "over":
+        return state.why === "refused" ? "word" : "ended";
+      case "connecting":
+        return null;
+    }
+  };
   const startGuest = Effect.fnUntraced(function* (id: string, guest: RelayGuest) {
     const options = yield* optionsFor(guest.room);
     const atStart = registration?.address === options.relay ? registration : undefined;
@@ -296,13 +310,19 @@ const make = Effect.gen(function* () {
       vouch: true,
       ...(guest.role === undefined ? {} : { role: guest.role }),
       onStream: (stream) => void runFork(guest.onStream(stream)),
+      onLease: (expiresAt) => learnLease(options.relay, expiresAt),
       onState: (state) => {
+        if (state.at === "over" && state.why === "stopped") return;
         const arrival = arrivals.get(id);
         if (state.at === "alone" || state.at === "ready") guestRefused = false;
         if (state.at === "over" && state.why === "refused") guestRefused = true;
-        if (arrival !== undefined && (state.at === "alone" || state.at === "ready")) {
-          Deferred.doneUnsafe(arrival, Exit.void);
+        const arrived = arrivalOf(state);
+        // Without a word, a refusal can still turn into a registration.
+        const mayRegister = arrived === "word" && options.invite === undefined;
+        if (arrival !== undefined && arrived !== null && !mayRegister) {
+          Deferred.doneUnsafe(arrival, Exit.succeed(arrived));
         }
+        void runFork(handler.onGuestState);
         if (options.invite === undefined && state.at === "over" && state.why === "refused") {
           void runFork(tryRegistration(options.relay, { atStart }).pipe(Effect.forkIn(scope)));
         }
@@ -344,13 +364,14 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("The relay cannot be used", { cause })),
   );
 
-  const reopenRefused = Effect.fnUntraced(function* (address: string) {
+  const reopenRefused = Effect.fnUntraced(function* (address: string, renewed = false) {
     if (!setup.on || setup.address !== address || setup.word !== null) return;
     for (const line of lines.values()) {
       if (line.relay.state.at === "over" && line.relay.state.why === "refused") stop(line);
     }
     for (const [id, { state }] of guestLines) {
-      if (state.at === "over" && state.why === "refused") stopGuest(id);
+      // The room lets a browser in only until the lease ends that it knows of.
+      if (renewed || (state.at === "over" && state.why === "refused")) stopGuest(id);
     }
     yield* follow(followed);
   }, lock.withPermits(1));
@@ -362,6 +383,12 @@ const make = Effect.gen(function* () {
       probeAt: at + Duration.toMillis(END_AGAIN),
       retryAt: Math.max(at, expiresAt - RENEW_BEFORE),
     };
+  };
+  /** The relay says it when a line comes in, also to a computer that has just started. */
+  const learnLease = (address: string, expiresAt: number) => {
+    if (!setup.on || setup.address !== address || setup.word !== null) return;
+    if (registration?.address === address && (registration.expiresAt ?? 0) >= expiresAt) return;
+    rememberLease(address, expiresAt, platform.now());
   };
   const tryRegistration = Effect.fnUntraced(
     function* (address: string, refusal?: { readonly atStart: RegistrationLease | undefined }) {
@@ -388,8 +415,9 @@ const make = Effect.gen(function* () {
       const later = now + Duration.toMillis(END_AGAIN);
       const result = Option.getOrUndefined(answer);
       if (result?.ok) {
+        const before = previous?.expiresAt;
         rememberLease(address, result.expiresAt, now);
-        yield* reopenRefused(address);
+        yield* reopenRefused(address, before !== undefined && result.expiresAt > before);
         return;
       }
       registration = {
@@ -444,9 +472,12 @@ const make = Effect.gen(function* () {
 
   const view = Effect.sync((): PairingRelay => {
     const { on, address, word } = setup;
-    const states = [...lines.values()]
-      .filter(({ room }) => !leaving.has(room.salt))
-      .map(({ relay }) => relay.state);
+    const states = [
+      ...[...lines.values()]
+        .filter(({ room }) => !leaving.has(room.salt))
+        .map(({ relay }) => relay),
+      ...guestLines.values(),
+    ].map(({ state }) => state);
     const any = (at: RelayState["at"]) => states.some((state) => state.at === at);
     const over = (why: string) => states.some((state) => state.at === "over" && state.why === why);
     const paused = states.find((state) => state.at === "paused");
@@ -523,16 +554,22 @@ const make = Effect.gen(function* () {
       yield* follow(followed);
     }).pipe(lock.withPermits(1), Effect.withSpan("PairRelay.retryNow")),
     addGuest: Effect.fn("PairRelay.addGuest")(function* (id, guest) {
-      const arrival = yield* Deferred.make<void>();
+      const now = guestLines.get(id)?.state;
+      if (now !== undefined && arrivalOf(now) === "in") return "in";
+      const arrival = yield* Deferred.make<GuestArrival>();
       yield* Effect.suspend(() => {
         stopGuest(id);
         guests.set(id, guest);
         arrivals.set(id, arrival);
         return follow(followed);
       }).pipe(lock.withPermits(1));
-      if (!setup.on) return false;
+      if (!setup.on) return "off";
       const arrived = yield* Deferred.await(arrival).pipe(Effect.timeoutOption(GUEST_ARRIVES));
-      return Option.isSome(arrived);
+      const last = guestLines.get(id)?.state;
+      return Option.getOrElse(
+        arrived,
+        () => (last === undefined ? null : arrivalOf(last)) ?? ("unreachable" as const),
+      );
     }),
     removeGuest: Effect.fn("PairRelay.removeGuest")((id) =>
       Effect.sync(() => {

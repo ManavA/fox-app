@@ -665,7 +665,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         Option.match(rebootWork, {
           onNone: () => providerRuntimeRecovery.recover,
           onSome: (reboot) =>
-            reboot.manualChats.pipe(Effect.flatMap(providerRuntimeRecovery.recoverAfterReboot)),
+            reboot.cutChats.pipe(
+              Effect.flatMap(providerRuntimeRecovery.recoverAfterReboot),
+              Effect.tap(({ continues }) => reboot.noteContinues(continues)),
+            ),
         }),
       ),
       recoverDelegatedTasks: runStartupPhase(

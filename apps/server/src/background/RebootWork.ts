@@ -47,7 +47,10 @@ export class RebootWork extends Context.Service<
   RebootWork,
   {
     readonly capture: Effect.Effect<void>;
-    readonly manualChats: Effect.Effect<ReadonlyArray<ThreadId>>;
+    /** Chats that the reboot cut and that nobody has decided about. */
+    readonly cutChats: Effect.Effect<ReadonlyArray<ThreadId>>;
+    /** These go on by themselves. The person only hears of it. */
+    readonly noteContinues: (chats: ReadonlyArray<ThreadId>) => Effect.Effect<void>;
     readonly pending: Effect.Effect<ReadonlyArray<RebootWorkItem>>;
     readonly resolve: (item: RebootWorkResolved) => Effect.Effect<boolean>;
   }
@@ -64,7 +67,8 @@ const make = Effect.gen(function* () {
   const filePath = path.join(stateDir, "reboot-work.json");
   const empty = RebootWork.of({
     capture: Effect.void,
-    manualChats: Effect.succeed([]),
+    cutChats: Effect.succeed([]),
+    noteContinues: Effect.fn("RebootWork.noteContinues")(() => Effect.void),
     pending: Effect.succeed([]),
     resolve: Effect.fn("RebootWork.resolveUnsupported")(() => Effect.succeed(false)),
   });
@@ -186,9 +190,9 @@ const make = Effect.gen(function* () {
           const projection = yield* projections.getRuntimeRecoveryProjection(item.threadId);
           const { thread } = projection;
           const latest = latestExecutedRun(projection.runs);
+          if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
+          if (item.continues === true) return item;
           if (
-            thread.deletedAt !== null ||
-            thread.archivedAt !== null ||
             latest?.id !== item.runId ||
             latest.cutByRestart !== true ||
             latest.providerInstanceId !== thread.providerInstanceId
@@ -205,9 +209,11 @@ const make = Effect.gen(function* () {
     return available.filter((item) => item !== null);
   }).pipe(Effect.withSpan("RebootWork.pending"));
 
-  const manualChats = Effect.gen(function* () {
+  const cutChats = Effect.gen(function* () {
     const held = yield* Effect.forEach(
-      record.pending.filter((item) => item.kind === "chat"),
+      record.pending.flatMap((item) =>
+        item.kind === "chat" && item.continues !== true ? [item] : [],
+      ),
       (item) =>
         projections.getRuntimeRecoveryProjection(item.threadId).pipe(
           Effect.map(({ runs }) =>
@@ -220,9 +226,22 @@ const make = Effect.gen(function* () {
     return held.filter((threadId) => threadId !== null);
   });
 
+  const noteContinues = Effect.fn("RebootWork.noteContinues")(function* (
+    chats: ReadonlyArray<ThreadId>,
+  ) {
+    if (chats.length === 0) return;
+    yield* save({
+      ...record,
+      pending: record.pending.map((item) =>
+        item.kind === "chat" && chats.includes(item.threadId) ? { ...item, continues: true } : item,
+      ),
+    });
+  }, lock.withPermits(1));
+
   return RebootWork.of({
     capture,
-    manualChats,
+    cutChats,
+    noteContinues,
     pending,
     resolve,
   });

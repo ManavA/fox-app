@@ -29,6 +29,8 @@ export function useAccess(environmentId: EnvironmentId): AuthAccessSnapshot | nu
 
 interface OpenCode extends PairingCode {
   readonly way: BrowserLinkOffer["way"];
+  /** Why it has no way through the relay, although one was asked for. */
+  readonly why: NonNullable<BrowserLinkOffer["why"]> | null;
 }
 
 /** A pairing code that lives as long as the component: withdrawn when it unmounts. */
@@ -42,7 +44,8 @@ export function usePairingCode(
   readonly credential: string | null;
   /** Set when the device comes in through the relay. */
   readonly way: BrowserLinkOffer["way"];
-  readonly pairing: PairingState | { readonly state: "opening" | "failed" };
+  readonly why: OpenCode["why"];
+  readonly pairing: PairingState | { readonly state: "opening" | "failed" | "connecting" | "used" };
   readonly secondsLeft: number | null;
 } {
   const session = useEnvironmentSessionState(environmentId).data;
@@ -65,12 +68,14 @@ export function usePairingCode(
     const offered = overRelay
       ? await offer({ environmentId, input: { pairingLinkId: id } })
       : undefined;
+    const link = offered?._tag === "Success" ? offered.value : null;
     return {
       id,
       credential,
       expiresAtMs: DateTime.toEpochMillis(expiresAt),
       sessionsBefore,
-      way: offered?._tag === "Success" ? offered.value.way : null,
+      way: link?.way ?? null,
+      why: overRelay && !link?.way ? (link?.why ?? "unreachable") : null,
     };
   });
   const withdraw = useEffectEvent((id: string) => void revoke({ environmentId, input: { id } }));
@@ -92,6 +97,15 @@ export function usePairingCode(
     };
   }, []);
 
+  const progress = useEnvironmentQuery(
+    code === null || code === "failed" || code.way === null
+      ? null
+      : pairingEnvironment.browserLinkProgress({
+          environmentId,
+          input: { pairingLinkId: code.id },
+        }),
+  ).data;
+
   const expiresAtMs = code === null || code === "failed" ? null : code.expiresAtMs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the lifetime of the server credential on screen
   useEffect(() => {
@@ -112,12 +126,17 @@ export function usePairingCode(
 
   if (code === null || code === "failed") {
     const state = code === null ? "opening" : "failed";
-    return { credential: null, way: null, pairing: { state }, secondsLeft: null };
+    return { credential: null, way: null, why: null, pairing: { state }, secondsLeft: null };
   }
+  const pairing = pairingState(code, access, nowMs);
   return {
     credential: code.credential,
     way: code.way,
-    pairing: pairingState(code, access, nowMs),
+    why: code.why,
+    pairing:
+      pairing.state === "waiting" && (progress === "connecting" || progress === "used")
+        ? { state: progress }
+        : pairing,
     secondsLeft: Math.max(0, Math.ceil((code.expiresAtMs - nowMs) / 1_000)),
   };
 }

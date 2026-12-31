@@ -12,7 +12,8 @@ import { StandalonePage } from "../components/ui/standalone-page";
 import { TerminalViewport } from "../components/ThreadTerminalDrawer";
 import { Button } from "../components/ui/button";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useEnvironmentScope } from "../state/session";
+import { useEnvironment } from "../state/environments";
+import { useEnvironmentScopeDenied } from "../state/session";
 import { useKnownTerminalSessions } from "../state/terminalSessions";
 
 const isTerminalId = Schema.is(TrimmedNonEmptyString);
@@ -49,7 +50,8 @@ function OpenKnownTerminal({
   readonly threadId: ThreadId;
   readonly terminalId: string;
 }) {
-  const canRead = useEnvironmentScope(environmentId, AuthTerminalReadScope);
+  const denied = useEnvironmentScopeDenied(environmentId, AuthTerminalReadScope);
+  const connection = useEnvironment(environmentId)?.connection.phase;
   const sessions = useKnownTerminalSessions({ environmentId, threadId });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const summary = sessions?.find(({ target }) => target.terminalId === terminalId)?.state.summary;
@@ -89,12 +91,23 @@ function OpenKnownTerminal({
   return (
     <StandalonePage>
       <p role="status">
-        {sessions !== null || !canRead ? (
+        {sessions !== null || denied ? (
           <T>This terminal is unavailable on this device.</T>
+        ) : connection === "offline" || connection === "error" ? (
+          <T>The computer of this terminal is not reachable now.</T>
+        ) : connection !== "connected" ? (
+          <T>Connecting to the computer of this terminal…</T>
         ) : (
           <T>Looking for this terminal…</T>
         )}
       </p>
+      <Button
+        className="mt-4"
+        variant="outline"
+        render={<Link to="/$environmentId/$threadId" params={{ environmentId, threadId }} />}
+      >
+        <T>Open chat</T>
+      </Button>
     </StandalonePage>
   );
 }

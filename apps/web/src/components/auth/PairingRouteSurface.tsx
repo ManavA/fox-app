@@ -5,14 +5,15 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { computerName, joinOverRelay } from "../../connection/computerTunnel";
+import { cancelJoin, computerName, joinOverRelay } from "../../connection/computerTunnel";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { takeHostedPairingRequest } from "../../hostedPairing";
+import { lostHostedPairingRequest, takeHostedPairingRequest } from "../../hostedPairing";
+import { JoinRefused, type JoinRefusal } from "@t3tools/shared/foxLink/browserLink";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -145,6 +146,21 @@ export function PairingRouteSurface({
   );
 }
 
+const JOIN_REFUSED: Record<JoinRefusal, string> = {
+  used: msg(
+    "This code was already used or withdrawn. Make a new code on the computer and scan it.",
+  ),
+  full: msg(
+    "That computer already has 20 browsers. Remove one there in Settings, under Sharing & access, then make a new code.",
+  ),
+  limit: msg(
+    "The relay asks to wait, mostly because its limit for today is reached. Try again later.",
+  ),
+  unreachable: msg(
+    "The computer did not answer. Check that Fox is open there, or make a new code.",
+  ),
+};
+
 export function HostedPairingRouteSurface({
   nextPath = "/",
   onPaired,
@@ -181,9 +197,17 @@ export function HostedPairingRouteSurface({
         : m(msg("This link adds a backend to this browser. Continue only if you trust it."))
       : request
         ? m(msg("This pairing link has an invalid backend host."))
-        : m(msg("This pairing link is missing its backend host or token.")),
+        : lostHostedPairingRequest()
+          ? m(msg("This page was loaded again, so the code is gone. Scan the code again."))
+          : m(msg("This pairing link is missing its backend host or token.")),
   );
   const [canRetry, setCanRetry] = useState(false);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const firstStatusRef = useRef(status);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the button that had the focus is gone with the last step
+  useEffect(() => {
+    if (status !== firstStatusRef.current) titleRef.current?.focus();
+  }, [status]);
   // Nothing is sent to the link's host until the user confirms.
   const tokenSubmittedRef = useRef(false);
   /** The relay's code works once, so a second try keeps the address it gave. */
@@ -217,13 +241,12 @@ export function HostedPairingRouteSurface({
       try {
         joinedHostRef.current ??= await joinOverRelay(request.invitation);
         setComputer(await computerName(joinedHostRef.current));
-      } catch {
+      } catch (cause) {
         tokenSubmittedRef.current = false;
         setStatus("error");
-        setCanRetry(true);
-        setMessage(
-          gt`The computer did not answer. Check that Fox is open there, or make a new code.`,
-        );
+        const why = cause instanceof JoinRefused ? cause.why : "unreachable";
+        setCanRetry(why === "unreachable" || why === "limit");
+        setMessage(m(JOIN_REFUSED[why]));
         return;
       }
       // Anybody can make a code. Only the name shows whose computer it is, so ask before signing in.
@@ -255,9 +278,24 @@ export function HostedPairingRouteSurface({
     );
   };
 
+  const cancel = async () => {
+    stripPairingTokenFromUrl();
+    if (joinedHostRef.current !== null) {
+      await cancelJoin(joinedHostRef.current).catch(() => undefined);
+    }
+    window.location.href = "/";
+  };
+  const cancelButton = (
+    <Button size="sm" variant="outline" onClick={() => void cancel()}>
+      <T>Cancel</T>
+    </Button>
+  );
+
   return (
     <StandalonePage>
       <StandalonePageHeader
+        titleRef={titleRef}
+        announce={status === "error" ? "alert" : "status"}
         title={
           status === "paired"
             ? request?.invitation
@@ -298,7 +336,7 @@ export function HostedPairingRouteSurface({
         </div>
       ) : null}
 
-      {status === "error" && !request?.invitation ? (
+      {status === "error" && request && !request.invitation ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             <T>
@@ -321,25 +359,19 @@ export function HostedPairingRouteSurface({
                 <T>Add backend</T>
               )}
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                stripPairingTokenFromUrl();
-                window.location.href = "/";
-              }}
-            >
-              <T>Cancel</T>
-            </Button>
+            {cancelButton}
           </>
         ) : status === "pairing" ? (
           <Button disabled size="sm">
             <T>Pairing...</T>
           </Button>
         ) : canRetry ? (
-          <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
-            <T>Try again</T>
-          </Button>
+          <>
+            <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
+              <T>Try again</T>
+            </Button>
+            {cancelButton}
+          </>
         ) : null}
         {status === "paired" ? (
           <Button size="sm" variant="outline" onClick={() => (window.location.href = nextPath)}>

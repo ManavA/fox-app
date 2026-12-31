@@ -108,6 +108,8 @@ const LAST_RETRY_MS = 5 * 60_000;
 const LAST_OFFLINE_RETRY_MS = 60_000;
 /** When there is a reason to doubt a connection. Also the shortest time between two such tries. */
 const DOUBT_MS = 5_000;
+/** The longest somebody waits who opens the app while the connections do not last. */
+const LONGEST_URGED_MS = 60_000;
 /** An answer waits behind what was sent within this time. */
 const BUSY_MS = 60_000;
 const BUSY_BYTES = 16 * 1024;
@@ -288,8 +290,12 @@ export class RelayLine {
       since(this.#urgedAt),
       socket === undefined ? since(this.#dialedAt) : Infinity,
     );
-    if (last < DOUBT_MS) {
-      if (this.#socket === undefined) this.#retryIn(DOUBT_MS - last);
+    // Each try costs the relay something once it is reached, so tries that do not last grow apart.
+    const pause = this.#reached
+      ? Math.min(Math.max(DOUBT_MS, this.#retry), LONGEST_URGED_MS)
+      : DOUBT_MS;
+    if (last < (socket === undefined ? pause : DOUBT_MS)) {
+      if (this.#socket === undefined) this.#retryIn(pause - last);
       return;
     }
     this.#urgedAt = platform.now();
@@ -298,7 +304,7 @@ export class RelayLine {
       return this.#ask(socket, busy ? ANSWER_WITHIN_MS : DOUBT_MS);
     }
     this.#drop();
-    this.#retry = FIRST_RETRY_MS;
+    if (!this.#reached) this.#retry = FIRST_RETRY_MS;
     void this.#connect();
   }
 

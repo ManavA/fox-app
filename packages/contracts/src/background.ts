@@ -19,6 +19,8 @@ export const RebootWorkItem = Schema.Union([
     title: Schema.String,
     runtimeMode: RuntimeMode,
     interactionMode: ProviderInteractionMode,
+    /** It goes on by itself, so there is nothing to ask. */
+    continues: Schema.optionalKey(Schema.Literal(true)),
   }),
   Schema.Struct({
     kind: Schema.Literal("terminal"),

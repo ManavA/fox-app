@@ -212,8 +212,8 @@ reports after 512 messages, so in the worst case each of the 6,000 passes the to
 Allow $7. Running time assumes 5 ms a message, as above; it was not measured at Cloudflare.
 
 **Free reconnects do not raise this.** They still count under **Everybody**, for the pair and for the network,
-and each is one Worker request, one request to the room and one to the count, about four rows written. A
-registered key at its 1,000 tries a day costs under one cent a month beyond what is included. Fox also waits
+and each is one Worker request, two or three Durable Object requests and about ten rows written. A registered
+key that makes its 1,000 tries every day adds about 35 cents a month once the included amounts are used up. Fox also waits
 longer after each short connection, up to five minutes.
 
 **Refused requests are not in this.** The relay cannot cap them, because Cloudflare counts a request before

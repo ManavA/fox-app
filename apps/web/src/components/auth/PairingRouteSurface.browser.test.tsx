@@ -5,11 +5,13 @@ import { render } from "../../../test/render";
 
 const state = vi.hoisted(() => ({
   connect: vi.fn(),
-  request: { host: "backend.example.com", token: "one-time", label: "" } as object,
+  join: vi.fn(() => Promise.resolve("https://computer.fox-link.invalid")),
+  request: { host: "backend.example.com", token: "one-time", label: "" } as object | null,
 }));
 
 vi.mock("../../connection/computerTunnel", () => ({
-  joinOverRelay: () => Promise.resolve("https://computer.fox-link.invalid"),
+  joinOverRelay: () => state.join(),
+  cancelJoin: () => Promise.resolve(),
   computerName: () => Promise.resolve("Studio"),
 }));
 
@@ -22,7 +24,10 @@ vi.mock("../../environments/primary", () => ({
 }));
 vi.mock("../../hostedPairing", () => ({
   takeHostedPairingRequest: () => state.request,
+  lostHostedPairingRequest: () => state.request === null,
 }));
+
+import { JoinRefused } from "@t3tools/shared/foxLink/browserLink";
 
 import { HostedPairingRouteSurface } from "./PairingRouteSurface";
 
@@ -50,11 +55,20 @@ it("signs in over the relay only after the person has seen whose computer answer
     host: "relay.example.com",
     token: "one-time",
     label: "",
-    invitation: { relay: "https://relay.example.com", secret: "secret" },
+    invitation: {
+      relay: "https://relay.example.com",
+      secret: "secret",
+      door: "door",
+      computer: "id",
+    },
   };
   await using screen = await render(<HostedPairingRouteSurface />);
   await screen.getByRole("button", { name: "Connect" }).click();
   await expect.element(screen.getByText("Use Studio?")).toBeVisible();
+  await expect.element(screen.getByRole("heading", { name: "Use Studio?" })).toHaveFocus();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("This computer answered. Continue only if it is yours.");
   expect(state.connect).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Continue" }).click();
   await vi.waitFor(() =>
@@ -63,4 +77,25 @@ it("signs in over the relay only after the person has seen whose computer answer
       pairingCode: "one-time",
     }),
   );
+});
+
+it("says that a code was used, and offers no second try with it", async () => {
+  state.join.mockRejectedValueOnce(new JoinRefused("used"));
+  await using screen = await render(<HostedPairingRouteSurface />);
+  await screen.getByRole("button", { name: "Connect" }).click();
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent(
+      "This code was already used or withdrawn. Make a new code on the computer and scan it.",
+    );
+  await expect.element(screen.getByRole("heading", { name: "Pairing failed" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Try again" }).query()).toBeNull();
+});
+
+it("asks for a new scan after a reload", async () => {
+  state.request = null;
+  await using screen = await render(<HostedPairingRouteSurface />);
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("This page was loaded again, so the code is gone. Scan the code again.");
 });

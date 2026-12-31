@@ -1,3 +1,4 @@
+import { forgetComputer } from "./computerTunnel";
 import { getMessages, msg } from "gt-react";
 import {
   ClientCapabilities,
@@ -927,6 +928,7 @@ const layerEnvironmentOwnedDataCleanup = Layer.succeed(
         Effect.andThen(
           Effect.ignore(browserThreadTriageOutboxStore.clearEnvironment(environmentId)),
         ),
+        Effect.andThen(Effect.promise(() => forgetComputer(environmentId).catch(() => undefined))),
       );
     }),
   }),

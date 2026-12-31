@@ -14,6 +14,8 @@ const HELLO_BYTES = 1 + 65 + 65;
 const TAG_BYTES = 16;
 const LENGTH_BYTES = 4;
 export const CHANNEL_MAX_FRAME_BYTES = 64 * 1024;
+/** Says which of several secrets the browser holds. It tells the relay nothing of use. */
+export const CHANNEL_HINT_BYTES = 8;
 const HANDSHAKE_MS = 15_000;
 const VERSION = 1;
 const DATA = 0;
@@ -75,13 +77,17 @@ const handshake = async (input: {
   readonly stream: ByteStream;
   readonly role: ChannelRole;
   readonly identity: LinkIdentity;
-  /** 32 bytes that only these two have. */
-  readonly secret: Uint8Array;
+  /** 32 bytes that only these two have. The computer may look them up by the browser's hint. */
+  readonly secret: Uint8Array | ((hint: Uint8Array) => Uint8Array | undefined);
+  /** From the browser, for a computer that looks the secret up. */
+  readonly hint?: Uint8Array;
   /** The hash of the key the other side must have; null while only the secret is known. */
   readonly peer: string | null;
 }): Promise<SecureChannel> => {
-  const { stream, role, identity, secret } = input;
-  if (secret.length !== 32) throw new ChannelError("The secret has the wrong length.");
+  const { stream, role, identity, hint } = input;
+  if (typeof input.secret !== "function" && input.secret.length !== 32) {
+    throw new ChannelError("The secret has the wrong length.");
+  }
   const read = exactReader(stream.readable);
   const writer = stream.writable.getWriter();
   const ephemeral = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, [
@@ -92,8 +98,13 @@ const handshake = async (input: {
     new Uint8Array(await crypto.subtle.exportKey("raw", ephemeral.publicKey)),
     identity.publicKey,
   );
-  const greeted = writer.write(ownHello);
+  const greeted = writer.write(hint === undefined ? ownHello : joined(hint, ownHello));
   greeted.catch(() => undefined);
+  const secret =
+    typeof input.secret === "function"
+      ? input.secret(await read(CHANNEL_HINT_BYTES))
+      : input.secret;
+  if (secret === undefined) throw new ChannelError("Nothing here has that secret.");
   const peerHello = await read(HELLO_BYTES);
   if (peerHello[0] !== VERSION) throw new ChannelError("The other side speaks another version.");
   const peerKey = peerHello.slice(66);

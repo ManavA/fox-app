@@ -9,6 +9,8 @@ const PATH = "/api/assets/";
 /** Nothing that could run or be a page of its own. */
 const SHOWN_AS = new Set(["", "image", "audio", "video", "track"]);
 const ANSWER_WITHIN_MS = 30_000;
+/** A chat full of pictures loads a few at a time, and the others wait their turn. */
+const TURN_WITHIN_MS = 10 * 60_000;
 /** An address that names a chat: `/threads/a/b` or `/a/b`. */
 const CHAT_PATH = /^\/(?:threads\/)?[^/.]+\/[^/.]+\/?$/;
 const NOT_THE_APP = /^\/(?:api|oauth|ws|assets|__t3code)\//;
@@ -37,18 +39,23 @@ async function overRelay(request, url, clientId) {
   const page = await self.clients.get(clientId);
   if (page === undefined) return Response.error();
   const { port1: port, port2 } = new MessageChannel();
-  const next = () =>
+  // The page keeps a place for this file until it hears that nobody wants it any more.
+  const stop = () => {
+    port.postMessage("stop");
+    port.close();
+  };
+  const next = (withinMs = ANSWER_WITHIN_MS) =>
     new Promise((resolve, reject) => {
-      const late = setTimeout(
-        () => reject(new Error("The page did not answer.")),
-        ANSWER_WITHIN_MS,
-      );
+      const late = setTimeout(() => {
+        stop();
+        reject(new Error("The page did not answer."));
+      }, withinMs);
       port.onmessage = ({ data }) => {
         clearTimeout(late);
         resolve(data);
       };
     });
-  const answer = next();
+  const turn = next(TURN_WITHIN_MS);
   page.postMessage(
     {
       type: "fox-relay-file",
@@ -58,7 +65,8 @@ async function overRelay(request, url, clientId) {
     },
     [port2],
   );
-  const { status, headers } = await answer;
+  const begun = await turn;
+  const { status, headers } = begun.started ? await next() : begun;
   if (status === undefined) return Response.error();
   const body = new ReadableStream(
     {
@@ -66,13 +74,16 @@ async function overRelay(request, url, clientId) {
         const part = next();
         port.postMessage("more");
         const { bytes, failed } = await part;
-        if (failed) throw new Error("The file broke off.");
+        if (failed) {
+          port.close();
+          throw new Error("The file broke off.");
+        }
         if (bytes === undefined) {
           controller.close();
           port.close();
         } else controller.enqueue(bytes);
       },
-      cancel: () => port.postMessage("stop"),
+      cancel: stop,
     },
     { highWaterMark: 0 },
   );

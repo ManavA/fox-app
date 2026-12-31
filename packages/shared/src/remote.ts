@@ -9,6 +9,8 @@ const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const RELAY_PARAM = "relay";
 const RELAY_SECRET_PARAM = "secret";
+const RELAY_DOOR_PARAM = "door";
+const RELAY_COMPUTER_PARAM = "computer";
 const RELAY_SESSION_PARAM = "session";
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
@@ -165,6 +167,8 @@ export const stripPairingTokenFromUrl = (url: URL): URL => {
     hashParams.delete(PAIRING_TOKEN_PARAM);
     hashParams.delete(RELAY_PARAM);
     hashParams.delete(RELAY_SECRET_PARAM);
+    hashParams.delete(RELAY_DOOR_PARAM);
+    hashParams.delete(RELAY_COMPUTER_PARAM);
     hashParams.delete(RELAY_SESSION_PARAM);
     next.hash = hashParams.toString();
   }
@@ -183,18 +187,22 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
 export interface RelayInvitation {
   readonly relay: string;
   readonly secret: string;
+  readonly door: string;
+  readonly computer: string;
   /** The chat to open, as JSON. */
   readonly session?: string;
 }
 
 export const setRelayInvitationOnUrl = (
   url: URL,
-  { relay, secret, session }: RelayInvitation,
+  { relay, secret, door, computer, session }: RelayInvitation,
 ): URL => {
   const next = new URL(url.toString());
   const params = readHashParams(next);
   params.set(RELAY_PARAM, relay);
   params.set(RELAY_SECRET_PARAM, secret);
+  params.set(RELAY_DOOR_PARAM, door);
+  params.set(RELAY_COMPUTER_PARAM, computer);
   if (session !== undefined) params.set(RELAY_SESSION_PARAM, session);
   next.hash = params.toString();
   return next;
@@ -204,8 +212,12 @@ export const readRelayInvitation = (url: URL): RelayInvitation | null => {
   const params = readHashParams(url);
   const relay = params.get(RELAY_PARAM);
   const secret = params.get(RELAY_SECRET_PARAM);
+  const door = params.get(RELAY_DOOR_PARAM);
+  const computer = params.get(RELAY_COMPUTER_PARAM);
   const session = params.get(RELAY_SESSION_PARAM);
-  return relay && secret ? { relay, secret, ...(session ? { session } : {}) } : null;
+  return relay && secret && door && computer
+    ? { relay, secret, door, computer, ...(session ? { session } : {}) }
+    : null;
 };
 
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {

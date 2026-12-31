@@ -1,10 +1,13 @@
 import { expect, it } from "@effect/vitest";
+import type { LinkIdentity } from "@t3tools/shared/foxLink/client";
+import type { BrowserLinkOffer } from "@t3tools/contracts/pairing";
 import { nodePlatform } from "@t3tools/fox-link/testkit/device";
 import { startWorker } from "@t3tools/fox-link/testkit/localWorker";
 import {
   computerHost,
   ComputerTunnel,
   joinComputer,
+  JoinRefused,
   RELAY_FILE_MAX_BYTES,
   sendSocketMessage,
   type SocketEvent,
@@ -15,11 +18,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Stream from "effect/Stream";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import * as BrowserLinks from "./BrowserLinks.ts";
 import * as PairDoor from "./PairDoor.ts";
 import { eventually, makeComputer } from "./PairedComputers.testkit.ts";
@@ -87,7 +92,12 @@ const layerRoutes = Layer.mergeAll(
 
 const WORD = "a-long-enough-word-for-laptop";
 
-const host = Effect.fnUntraced(function* (settings?: Record<string, string>) {
+const host = Effect.fnUntraced(function* (
+  settings?: Record<string, string>,
+  sessionsAre: (
+    sessions: SessionStore.SessionStore["Service"],
+  ) => SessionStore.SessionStore["Service"] = (sessions) => sessions,
+) {
   const worker = yield* Effect.acquireDisposable(Effect.promise(() => startWorker(settings)));
   const computer = yield* makeComputer("a").pipe(
     Effect.provideService(PairRelay.BrowserPage, PAGE),
@@ -95,6 +105,10 @@ const host = Effect.fnUntraced(function* (settings?: Record<string, string>) {
   yield* computer.serve(Layer.empty, layerRoutes);
   const links = Context.get(
     yield* Layer.build(BrowserLinks.layer).pipe(
+      Effect.provideService(
+        SessionStore.SessionStore,
+        sessionsAre(Context.get(computer.context, SessionStore.SessionStore)),
+      ),
       Effect.provide(computer.context),
       Effect.provideService(PairDoor.MainServer, computer.main),
       Effect.provideService(PairRelay.BrowserPage, PAGE),
@@ -208,10 +222,105 @@ it.live("withdraws the way with its code, and offers none while the relay is off
     expect(yield* staysOut(() => joinComputer({ invitation: way!, identity, platform }))).toBe(
       true,
     );
-    expect(yield* links.offer(code.id)).toEqual({ way: null });
+    expect((yield* links.offer(code.id)).way).toBeNull();
     yield* computer.until(({ relay }) => relay?.on === true && relay.browserPage === true);
     yield* computer.pairs.setRelay({ on: false });
     const next = yield* computer.auth.createPairingLink();
-    expect(yield* links.offer(next.id)).toEqual({ way: null });
+    expect(yield* links.offer(next.id)).toEqual({ way: null, why: "off" });
+  }),
+);
+
+type Way = NonNullable<BrowserLinkOffer["way"]>;
+const joins = (way: Way, identity: LinkIdentity) =>
+  Effect.promise(() =>
+    joinComputer({ invitation: way, identity, platform }).catch((cause: unknown) =>
+      cause instanceof JoinRefused ? cause.why : "failed",
+    ),
+  );
+type Host = Effect.Success<ReturnType<typeof host>>;
+const scan = Effect.fnUntraced(function* ({ computer, links }: Host, identity: LinkIdentity) {
+  const code = yield* computer.auth.createPairingLink({ scopes: ["orchestration:read"] });
+  const pair = yield* joins((yield* links.offer(code.id)).way!, identity);
+  if (typeof pair === "string") return yield* Effect.die(pair);
+  const tunnel = new ComputerTunnel(pair, identity, platform);
+  yield* Effect.addFinalizer(() => Effect.sync(() => tunnel.stop()));
+  const ask = (path: string, init?: RequestInit) =>
+    Effect.promise(() =>
+      tunnel.fetch(new Request(`https://computer.invalid${path}`, init)).then(
+        ({ status }) => status,
+        () => "away",
+      ),
+    );
+  return { ask, signIn: ask("/oauth/token", { method: "POST", body: code.credential }) };
+});
+
+it.live("puts a browser that scans again in place of itself, once it has signed in", () =>
+  Effect.gen(function* () {
+    const at = yield* host();
+    const identity = yield* browser;
+    const first = yield* scan(at, identity);
+    expect(yield* first.signIn).toBe(200);
+    const before = yield* at.computer.auth.listSessions();
+    const second = yield* scan(at, identity);
+    // Whoever cancels now keeps what worked.
+    expect(yield* first.ask("/who")).toBe(200);
+    expect(yield* second.signIn).toBe(200);
+    expect(yield* second.ask("/who")).toBe(200);
+    const after = yield* at.computer.auth.listSessions();
+    expect(after).toHaveLength(1);
+    expect(after[0]!.sessionId).not.toBe(before[0]!.sessionId);
+    const old = yield* first.ask("/who").pipe(Effect.timeoutOption("2 seconds"));
+    expect(Option.getOrElse(old, () => "away")).toBe("away");
+  }),
+);
+
+it.live("keeps a browser while its session cannot be read", () =>
+  Effect.gen(function* () {
+    const at = yield* host(undefined, (sessions) => ({
+      ...sessions,
+      verifyActive: (sessionId) =>
+        Effect.fail(
+          new SessionStore.SessionCredentialVerificationError({ sessionId, cause: "busy" }),
+        ),
+    }));
+    const phone = yield* scan(at, yield* browser);
+    expect(yield* phone.signIn).toBe(200);
+    expect(yield* phone.ask("/who")).toBe(200);
+  }),
+);
+
+it.live("keeps a code whose room the relay does not open, and says why", () =>
+  Effect.gen(function* () {
+    const at = yield* host();
+    // Ten new rooms a day: one for all codes and nine for browsers.
+    for (let count = 0; count < 9; count++) {
+      yield* at.links.offer((yield* at.computer.auth.createPairingLink()).id);
+      yield* scan(at, yield* browser);
+    }
+    const { way } = yield* at.links.offer(at.code.id);
+    expect(yield* joins(way!, yield* browser)).toBe("limit");
+    expect(yield* at.links.progress(at.code.id).pipe(Stream.runHead)).toEqual(
+      Option.some("waiting"),
+    );
+  }),
+);
+
+it.live("gives the key that has a code the same answer again, and tells others it is used", () =>
+  Effect.gen(function* () {
+    const { links, code } = yield* host();
+    const { way } = yield* links.offer(code.id);
+    const identity = yield* browser;
+    const pair = yield* joins(way!, identity);
+    expect(pair).toHaveProperty("secret");
+    expect(yield* joins(way!, identity)).toEqual(pair);
+    expect(yield* joins(way!, yield* browser)).toBe("used");
+    expect(yield* links.progress(code.id).pipe(Stream.runHead)).toEqual(Option.some("used"));
+  }),
+);
+
+it.live("says that the relay wants an invite word", () =>
+  Effect.gen(function* () {
+    const { links, code } = yield* host({ ACCESS: "invite" });
+    expect(yield* links.offer(code.id)).toEqual({ way: null, why: "word" });
   }),
 );

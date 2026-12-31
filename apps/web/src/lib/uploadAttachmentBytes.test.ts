@@ -1,9 +1,10 @@
 import { RELAY_FILE_MAX_BYTES } from "@t3tools/shared/foxLink/browserLink";
-import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
+import type { sendOverTunnel } from "../connection/computerTunnel";
 import { uploadOverRelay } from "./uploadAttachmentBytes";
 
-const send = vi.fn<typeof fetch>();
+const send = vi.fn<typeof sendOverTunnel>();
 
 const upload = (file: File) => {
   const done: Array<number | "lost"> = [];
@@ -22,6 +23,7 @@ const upload = (file: File) => {
 };
 
 beforeEach(() => send.mockReset());
+afterEach(() => vi.useRealTimers());
 
 it("sends an attachment for a computer in another network through the relay", async () => {
   send.mockResolvedValue(new Response(null, { status: 204 }));
@@ -47,6 +49,28 @@ it("tells a lost connection from a refusal", async () => {
 it("does not send a file above the relay's limit", async () => {
   const file = new File([], "film.mp4");
   Object.defineProperty(file, "size", { value: RELAY_FILE_MAX_BYTES + 1 });
-  await expect(upload(file).result).rejects.toThrow("413");
+  await expect(upload(file).result).rejects.toThrow("Files over 32 MB");
   expect(send).not.toHaveBeenCalled();
+});
+
+it("lets an upload take as long as it moves, and ends one that stands still", async () => {
+  vi.useFakeTimers();
+  let moved = (_: number) => {};
+  send.mockImplementation(
+    (_url, init, onSent) =>
+      new Promise((_resolve, reject) => {
+        moved = onSent!;
+        init!.signal!.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+  );
+  const { done, result } = upload(new File(["12345678901234567890"], "film.mp4"));
+  const over = expect(result).rejects.toThrow("Upload timed out");
+  for (let minute = 1; minute <= 10; minute++) {
+    await vi.advanceTimersByTimeAsync(59_000);
+    moved(minute);
+  }
+  expect(done.at(-1)).toBe(0.5);
+  await vi.advanceTimersByTimeAsync(60_000);
+  await over;
+  expect(done.at(-1)).toBe("lost");
 });

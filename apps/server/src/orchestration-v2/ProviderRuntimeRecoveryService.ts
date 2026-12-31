@@ -110,9 +110,13 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
     ) => Effect.Effect<ProviderRuntimeReconciliationSummary, ProviderRuntimeRecoveryError>;
     readonly prepareForShutdown: Effect.Effect<void, ProviderRuntimeRecoveryError>;
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
+    /** Holds back those of `chats` that may not go on by themselves, and returns the others. */
     readonly recoverAfterReboot: (
-      manualChats: ReadonlyArray<ThreadId>,
-    ) => Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
+      chats: ReadonlyArray<ThreadId>,
+    ) => Effect.Effect<
+      ProviderRuntimeRecoverySummary & { readonly continues: ReadonlyArray<ThreadId> },
+      ProviderRuntimeRecoveryError
+    >;
   }
 >()("t3/orchestration-v2/ProviderRuntimeRecoveryService") {}
 
@@ -1576,8 +1580,25 @@ export const make = Effect.gen(function* () {
     return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
   });
 
-  const recoverAfterReboot = (manualChats: ReadonlyArray<ThreadId>) =>
-    reconcile("startup", manualChats);
+  const recoverAfterReboot = Effect.fn("ProviderRuntimeRecoveryService.recoverAfterReboot")(
+    function* (chats: ReadonlyArray<ThreadId>) {
+      const current = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+      const continues = yield* Effect.filter(chats, (threadId) =>
+        projections.getThreadShell(threadId).pipe(
+          Effect.map(
+            (thread) =>
+              thread !== null &&
+              current !== null &&
+              resolveProjectSettings(current, thread.projectId).settings
+                .continueThreadsAfterServerUpdate,
+          ),
+          Effect.orElseSucceed(() => false),
+        ),
+      );
+      const held = chats.filter((threadId) => !continues.includes(threadId));
+      return { ...(yield* reconcile("startup", held)), continues };
+    },
+  );
   return ProviderRuntimeRecoveryService.of({
     reconcile,
     prepareForShutdown,

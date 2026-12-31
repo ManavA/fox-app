@@ -18,6 +18,7 @@ import { terminalEnvironment } from "../state/terminal";
 import { threadEnvironment } from "../state/threads";
 import { useAtomCommand } from "../state/use-atom-command";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
+import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -44,7 +45,9 @@ export function RebootWorkNotice() {
       ? serverEnvironment.rebootWork({ environmentId, input: {} })
       : null,
   );
-  const items = data?.filter((item) => (item.kind === "chat" ? chats : terminals));
+  const items = data?.filter((item) =>
+    item.kind === "chat" ? chats || item.continues === true : terminals,
+  );
   return environmentId !== null && items && items.length > 0 ? (
     <RebootWorkCard
       key={environmentId}
@@ -57,7 +60,7 @@ export function RebootWorkNotice() {
 
 function RebootWorkCard({
   environmentId,
-  items,
+  items: all,
   refresh,
 }: {
   readonly environmentId: EnvironmentId;
@@ -71,6 +74,10 @@ function RebootWorkCard({
   const [choosing, setChoosing] = useState(false);
   const [unchecked, setUnchecked] = useState<ReadonlySet<string>>(() => new Set());
   const [busy, setBusy] = useState(false);
+  const going = all.filter((item) => item.kind === "chat" && item.continues === true);
+  const items = all.filter((item) => !going.includes(item));
+  const goingCount = going.length;
+  const goingText = gt`${plural({ goingCount }, { one: "1 chat goes on by itself after the restart of the computer.", other: part`${{ goingCount }} chats go on by themselves after the restart of the computer.` })}`;
   const chatCount = items.filter((item) => item.kind === "chat").length;
   const terminalCount = items.length - chatCount;
   const selected = items.filter((item) => !unchecked.has(keyOf(item)));
@@ -118,32 +125,39 @@ function RebootWorkCard({
 
   return (
     <aside className="mx-3 my-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
-      <p className="min-w-0 flex-1 text-sm font-medium">{title}</p>
-      <div className="flex flex-wrap items-center gap-2 max-sm:order-1 max-sm:w-full">
-        <Button
-          size="xs"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => {
-            setUnchecked(new Set());
-            setChoosing(true);
-          }}
-        >{gt`Choose`}</Button>
-        <Button
-          size="xs"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void finish(items, "continue")}
-        >
-          {gt`Continue all`}
-        </Button>
+      <div className="min-w-0 flex-1 text-sm font-medium">
+        {items.length > 0 ? <p>{title}</p> : null}
+        {goingCount > 0 ? (
+          <p className={cn(items.length > 0 && "font-normal text-muted-foreground")}>{goingText}</p>
+        ) : null}
       </div>
+      {items.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 max-sm:order-1 max-sm:w-full">
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              setUnchecked(new Set());
+              setChoosing(true);
+            }}
+          >{gt`Choose`}</Button>
+          <Button
+            size="xs"
+            variant="outline"
+            disabled={busy}
+            onClick={() => void finish(items, "continue")}
+          >
+            {gt`Continue all`}
+          </Button>
+        </div>
+      ) : null}
       <Button
         size="icon-xs"
         variant="ghost-muted"
         aria-label={gt`Dismiss`}
         disabled={busy}
-        onClick={() => void finish(items, "dismiss")}
+        onClick={() => void finish(all, "dismiss")}
       >
         <XIcon />
       </Button>
