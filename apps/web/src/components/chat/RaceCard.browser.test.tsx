@@ -100,6 +100,22 @@ it("compares finished agents and offers both reviewing and keeping the result", 
   expect(onAction).toHaveBeenCalledWith({ type: "keep", workerId: "a", discard: false });
 });
 
+it("says which folder stays and for which files", async () => {
+  const keptFolders = [{ workerId: "b", files: [".env"] }];
+  await using screen = await render(
+    <RaceCard
+      group={{ ...group, race: { ...group.race!, kept: "a", keptFolders } }}
+      canKeep
+      busy={false}
+      onAction={vi.fn()}
+      onSeeChanges={vi.fn()}
+      onOpen={vi.fn()}
+      onStop={vi.fn()}
+    />,
+  );
+  await expect.element(screen.getByText("Folder kept. Only it has: .env")).toBeVisible();
+});
+
 it("shows a refusal and asks before deleting the named folder copy", async () => {
   const act = vi
     .fn()

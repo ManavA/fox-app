@@ -242,6 +242,8 @@ import {
   GitPullRequestRefInput,
   VcsPullResult,
   VcsRemoveWorktreeInput,
+  VcsCheckWorktreeRemovalInput,
+  VcsWorktreeLoss,
   GitResolvePullRequestResult,
   GitRunStackedActionInput,
   VcsStatusInput,
@@ -711,6 +713,7 @@ import {
   HomeFolder,
   HomeFolderInput,
   HomeStatus,
+  HomeRemoveCopyInput,
   HomeThreadInput,
   HomeUndoInput,
 } from "./home.ts";
@@ -824,6 +827,7 @@ export const WS_METHODS = {
   vcsListRefs: "vcs.listRefs",
   vcsCreateWorktree: "vcs.createWorktree",
   vcsRemoveWorktree: "vcs.removeWorktree",
+  vcsCheckWorktreeRemoval: "vcs.checkWorktreeRemoval",
   vcsCreateRef: "vcs.createRef",
   vcsSwitchRef: "vcs.switchRef",
   vcsInit: "vcs.init",
@@ -2743,6 +2747,12 @@ const WsVcsRemoveWorktreeRpc = Rpc.make(WS_METHODS.vcsRemoveWorktree, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsVcsCheckWorktreeRemovalRpc = Rpc.make(WS_METHODS.vcsCheckWorktreeRemoval, {
+  payload: VcsCheckWorktreeRemovalInput,
+  success: VcsWorktreeLoss,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsVcsCreateRefRpc = Rpc.make(WS_METHODS.vcsCreateRef, {
   payload: VcsCreateRefInput,
   success: VcsCreateRefResult,
@@ -3438,7 +3448,7 @@ const WsHomeFitRpc = Rpc.make(WS_METHODS.homeFit, {
   error: HomeRpcError,
 });
 const WsHomeRemoveCopyRpc = Rpc.make(WS_METHODS.homeRemoveCopy, {
-  payload: HomeThreadInput,
+  payload: HomeRemoveCopyInput,
   success: HomeStatus,
   error: HomeRpcError,
 });
@@ -4122,6 +4132,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsListRefsRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
+  WsVcsCheckWorktreeRemovalRpc,
   WsVcsCreateRefRpc,
   WsVcsSwitchRefRpc,
   WsVcsInitRpc,

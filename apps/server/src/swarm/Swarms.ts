@@ -109,6 +109,7 @@ import { makeCommitsLeftOut } from "../mcp/WorktreeCommits.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
+import * as LocalFiles from "../git/localFiles.ts";
 import { bestPlace } from "./placementRule.ts";
 import * as SwarmStore from "./SwarmStore.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
@@ -872,6 +873,9 @@ const make = Effect.gen(function* () {
       canUndo: added && lead !== null && lead.activeRunId === null,
       undone,
       cleanupPending: (race.kept?.cleanup.length ?? 0) > 0,
+      ...(undone || race.kept?.keptFolders === undefined
+        ? {}
+        : { keptFolders: race.kept.keptFolders }),
     } satisfies RaceView;
   });
 
@@ -2957,9 +2961,26 @@ const make = Effect.gen(function* () {
         }
       });
       const approved = discard ? (input.action.discardWorkerIds ?? []) : [];
+      /** A folder with such files stays whole, so nothing in it needs a yes. */
+      const ownFiles = (folder: string) =>
+        LocalFiles.find(folder).pipe(
+          Effect.map(({ files }) => files.slice(0, 5)),
+          Effect.provideService(GitVcsDriver.GitVcsDriver, git),
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(() => invalid("Could not check the files of a losing checkout.")),
+        );
       const requiresDiscard = (losing: Effect.Success<ReturnType<typeof losingCheckouts>>) =>
         Effect.filter(losing, (entry) =>
-          entry.active ? Effect.succeed(true) : raceGit.hasDiscardableWork(entry.path, race.base),
+          entry.active
+            ? Effect.succeed(true)
+            : ownFiles(entry.path).pipe(
+                Effect.flatMap((own) =>
+                  own.length > 0
+                    ? Effect.succeed(false)
+                    : raceGit.hasDiscardableWork(entry.path, race.base),
+                ),
+              ),
         ).pipe(Effect.map((entries) => entries.map(({ workerId }) => workerId)));
       yield* checkLead;
       yield* checkSelected;
@@ -3023,7 +3044,13 @@ const make = Effect.gen(function* () {
         }
         if (kept === null) return yield* invalid("There are no changes to keep from this result.");
         const failed = [];
+        const keptFolders = [...(prior?.keptFolders ?? [])];
         for (const entry of losing) {
+          const files = yield* ownFiles(entry.path);
+          if (files.length > 0) {
+            keptFolders.push({ workerId: entry.workerId, files });
+            continue;
+          }
           const removal = yield* git
             .removeWorktree({
               cwd,
@@ -3043,7 +3070,11 @@ const make = Effect.gen(function* () {
           store.updateRace(swarm.swarmId, {
             ...race,
             undone: false,
-            kept: { ...kept, cleanup: failed },
+            kept: {
+              ...kept,
+              cleanup: failed,
+              ...(keptFolders.length === 0 ? {} : { keptFolders }),
+            },
           }),
         );
         yield* announce;

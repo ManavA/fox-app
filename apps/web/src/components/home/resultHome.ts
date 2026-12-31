@@ -186,11 +186,11 @@ export function useResultHome() {
         ? failed(m(msg("The agent did not start")), squashAtomCommandFailure(result))
         : result.value;
     };
-    const removeCopy = async (): Promise<HomeStatus | null> => {
+    const removeCopy = async (seen?: string): Promise<HomeStatus | null> => {
       if (ref === null) return null;
       const result = await removeCommand({
         environmentId: ref.environmentId,
-        input: { threadId: ref.threadId },
+        input: { threadId: ref.threadId, ...(seen === undefined ? {} : { seen }) },
       });
       return result._tag === "Failure"
         ? failed(m(msg("The copy was not removed")), squashAtomCommandFailure(result))
