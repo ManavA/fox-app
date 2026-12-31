@@ -6,14 +6,15 @@ extension ChatMessage {
     if case .diff(_, nil) = detail { return true }
     return outputOmitted == true
   }
-  func approvalHeading(_ agent: String) -> String {
+  @MainActor func approvalHeading(_ agent: String) -> String {
     guard case .approval(let prompt, let command, _, nil) = detail else { return "" }
-    let name = (prompt as NSString).lastPathComponent
-    switch requestKind {
-    case "file-change": return agent + " wants to edit " + name
-    case "file-read": return agent + " wants to read " + name
-    default: return command == nil ? agent + " needs permission" : "Command approval"
+    let words = switch requestKind {
+    case "file-change": "%1 wants to edit %2"
+    case "file-read": "%1 wants to read %2"
+    default: command == nil ? "%1 needs permission" : "%1 wants to run a command"
     }
+    return NativeStrings.text(words).replacingOccurrences(of: "%2", with: (prompt as NSString).lastPathComponent)
+      .replacingOccurrences(of: "%1", with: agent)
   }
   var activityInProgress: Bool {
     state == .running || state == .pending || state == .waiting
@@ -346,20 +347,16 @@ extension Conversation {
 
 @MainActor
 func confirmApproval(_ choice: ApprovalChoice, in window: NSWindow?, run: @escaping () -> Void) {
-  guard choice.decision == .acceptAlways || choice.decision == .acceptForSession || choice.warning != nil else {
+  guard let warning = choice.warning else {
     run()
     return
   }
   guard let window else { return }
   let alert = NSAlert()
-  alert.messageText = choice.label
-  alert.informativeText = [
-    choice.decision == .acceptForSession
-      ? "Allow future requests of this kind for the current agent session?" : nil,
-    choice.scope, choice.warning,
-  ].compactMap { $0 }.joined(separator: "\n")
-  alert.addButton(withTitle: "Cancel")
-  alert.addButton(withTitle: choice.label)
+  alert.messageText = NativeStrings.text(choice.label)
+  alert.informativeText = [choice.scope, warning].compactMap { $0 }.joined(separator: "\n")
+  alert.addButton(withTitle: NativeStrings.text("Cancel"))
+  alert.addButton(withTitle: NativeStrings.text(choice.label))
   alert.beginSheetModal(for: window) { result in
     if result == .alertSecondButtonReturn { run() }
   }
