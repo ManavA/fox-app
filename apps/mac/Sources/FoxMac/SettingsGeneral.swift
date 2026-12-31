@@ -319,6 +319,10 @@ extension Settings {
       rows.item(kind.title, icon: kind.symbol, controls: [choice])
     }
     generalToggle(rows, "Alert panel", "", value: p.attentionPanelEnabled != false, key: \.attentionPanelEnabled)
+    phoneAlertsRow(rows)
+    rows.advanced("Alerts Advanced", open: generalAdvanced.contains("alerts")) { [weak self] open in
+      if open { self?.generalAdvanced.insert("alerts") } else { self?.generalAdvanced.remove("alerts") }
+    }
     if p.attentionPanelEnabled != false {
       let supported = workspace.owner?.root.attention.supportsShortcut
       let record = ShortcutButton()
@@ -350,7 +354,6 @@ extension Settings {
       rows.item("Alert panel shortcut", controls: [record],
         reset: reset, liveStatus: hint)
     }
-    phoneAlertsRow(rows)
     generalToggle(rows, "Fox Connect join requests",
       "Show a notification when a computer asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
       value: p.hostRequestNotificationsEnabled != false, key: \.hostRequestNotificationsEnabled)
@@ -388,6 +391,9 @@ extension Settings {
         [weak self] value in self?.change { $0.setProjectGrouping(value) }
       },
     ], reset: groupingReset)
+    rows.advanced("Sidebar Advanced", open: generalAdvanced.contains("sidebar")) { [weak self] open in
+      if open { self?.generalAdvanced.insert("sidebar") } else { self?.generalAdvanced.remove("sidebar") }
+    }
     let order = p.sidebarProjectSortOrder ?? .updated
     generalChoice(rows, "Project order", "Order of projects in the sidebar project picker and command palette.",
       choices: ProjectSortOrder.allCases, selection: order, defaultValue: .updated,

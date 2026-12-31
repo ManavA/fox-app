@@ -34,7 +34,8 @@ final class SettingsThemeSlot: Surface {
       button.setAccessibilityValue(active ? 1 : 0)
       button.font = style.font(-3, .medium)
       button.contentTintColor = active ? style.text : style.muted
-      button.paint(active ? style.raised : .clear, style.corner(5), active ? style.line : nil)
+      button.paint(active ? style.text.withAlphaComponent(style.dark ? 0.16 : 0.12) : .clear, style.corner(11),
+        active ? style.settingsContrastEdge : nil)
       return button
     }
     let widest = labels.map { ($0 as NSString).size(withAttributes: [.font: style.font(-3, .medium)]).width }.max() ?? 0
@@ -42,7 +43,7 @@ final class SettingsThemeSlot: Surface {
     super.init(frame: .zero)
     setAccessibilityRole(.radioGroup)
     setAccessibilityLabel("Use for")
-    paint(style.panel.mixed(toward: style.text, amount: 0.14), style.corner(7))
+    paint(style.settingsControlFill, style.corner(13), style.settingsContrastEdge)
     subviews = buttons
   }
 
@@ -58,48 +59,58 @@ final class SettingsThemeSlot: Surface {
 }
 
 final class SettingsLookCards: Surface {
-  private let buttons: [ActionButton]
-  private let previews: [NSTextField]
-  private let captions: [NSTextField]
+  private let grid: AppearanceCardGrid
+  private let height: CGFloat
 
   init(style: Style, selection: AppLook, choose: @escaping (AppLook) -> Void) {
-    buttons = AppLook.allCases.map { look in
-      let button = style.button("", nil) { choose(look) }
-      button.isBordered = false
-      button.setAccessibilityLabel(look.title)
-      button.setAccessibilitySelected(look == selection)
-      button.paint(look == selection ? style.raised : .clear, style.corner(6), look == selection ? style.accent : style.line)
-      return button
-    }
-    previews = AppLook.allCases.map { look in
-      let terminal = look == .terminal
-      let label = NSTextField(labelWithString: terminal ? "> Aa ▉" : "Aa")
-      label.font = look == .standard ? .systemFont(ofSize: 12) : .monospacedSystemFont(ofSize: 12, weight: .regular)
-      label.textColor = terminal ? NSColor(rgb: Int(style.terminalTheme.foreground)) : style.text
-      label.alignment = .center
-      if terminal { label.paint(NSColor(rgb: Int(style.terminalTheme.background)), style.corner(2), style.line) }
-      return label
-    }
-    captions = AppLook.allCases.map { look in
-      let label = style.label(look.title, -3)
-      label.alignment = .center
-      return label
-    }
+    height = AppearanceCard.height(preview: AppearanceModeCards.picture, style: style)
+    grid = AppearanceCardGrid(AppLook.allCases.map { look in
+      let card = AppearanceCard(label: look.title, selected: look == selection, style: style,
+        previewHeight: AppearanceModeCards.picture, preview: { Self.draw($0, look: look, style: style) }) { choose(look) }
+      card.setAccessibilitySelected(look == selection)
+      return card
+    }, height: height)
     super.init(frame: .zero)
+    addSubview(grid)
     setAccessibilityLabel("Look")
   }
 
   required init?(coder: NSCoder) { fatalError() }
-  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 62) }
+  override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: height) }
 
   override func layout() {
     super.layout()
-    let width = floor((bounds.width - 16) / 3)
-    for index in buttons.indices {
-      let button = buttons[index]
-      put(button, CGFloat(index) * (width + 8), 0, width, bounds.height)
-      button.put(previews[index], 8, 8, width - 16, 24)
-      button.put(captions[index], 4, 36, width - 8, 17)
+    put(grid, 0, 0, bounds.width, height)
+  }
+
+  private static func draw(_ rect: NSRect, look: AppLook, style: Style) {
+    SettingsBackdrop.draw(rect, radius: 10, style: style)
+    let frame = AppearanceWindowPicture.frame(in: rect)
+    let terminal = look == .terminal
+    let ink = terminal ? NSColor(rgb: Int(style.terminalTheme.foreground)) : style.text
+    let fill = terminal ? NSColor(rgb: Int(style.terminalTheme.background)) : style.canvas
+    func words() {
+      let font: NSFont = look == .standard ? .systemFont(ofSize: 20, weight: .semibold)
+        : .monospacedSystemFont(ofSize: terminal ? 13 : 19, weight: terminal ? .regular : .semibold)
+      let text = NSMutableAttributedString(string: terminal ? "> Aa" : "Aa", attributes: [.font: font, .foregroundColor: ink])
+      if terminal { text.addAttribute(.foregroundColor, value: style.accent, range: NSRange(location: 0, length: 1)) }
+      let size = text.size()
+      let extra: CGFloat = terminal ? 9 : 0
+      let x = frame.midX - (size.width + extra) / 2, y = frame.midY - size.height / 2 + (terminal ? 0 : 1)
+      text.draw(at: NSPoint(x: x, y: y))
+      if terminal {
+        ink.setFill()
+        NSRect(x: x + size.width + 3, y: y + 2, width: 6, height: size.height - 4).fill()
+      }
+    }
+    if terminal {
+      fill.setFill()
+      frame.fill()
+      ink.withAlphaComponent(0.5).setStroke()
+      NSBezierPath(rect: frame.insetBy(dx: 0.5, dy: 0.5)).stroke()
+      words()
+    } else {
+      AppearanceWindowPicture.shell(frame, fill: fill, style: style, words)
     }
   }
 }
