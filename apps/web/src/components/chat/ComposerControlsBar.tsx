@@ -55,6 +55,7 @@ export function ComposerControlsBar(props: {
   environmentId: EnvironmentId;
   onRace?: (() => void) | undefined;
   raceCount?: number | undefined;
+  onGoal?: (() => void) | undefined;
   inlineRace?:
     | {
         options: ReadonlyArray<RaceAgentOption>;
@@ -492,12 +493,17 @@ export function ComposerControlsBar(props: {
         })}
         <div
           data-resting-controls-overflow
-          aria-hidden={(hiddenRestingBlockIds.length === 0 && !props.onRace) || undefined}
-          inert={(hiddenRestingBlockIds.length === 0 && !props.onRace) || undefined}
+          aria-hidden={
+            (hiddenRestingBlockIds.length === 0 && !props.onRace && !props.onGoal) || undefined
+          }
+          inert={
+            (hiddenRestingBlockIds.length === 0 && !props.onRace && !props.onGoal) || undefined
+          }
           className={cn(
             "min-w-0 shrink-0",
             hiddenRestingBlockIds.length === 0 &&
               !props.onRace &&
+              !props.onGoal &&
               "pointer-events-none invisible absolute",
           )}
         >
@@ -505,9 +511,13 @@ export function ComposerControlsBar(props: {
             runtimeMode={compatibleRuntimeMode}
             runtimeModeOptions={compatibleRuntimeModeOptions}
             size={controlSize}
-            hidden={composerControlsHidden || (hiddenRestingBlockIds.length === 0 && !props.onRace)}
+            hidden={
+              composerControlsHidden ||
+              (hiddenRestingBlockIds.length === 0 && !props.onRace && !props.onGoal)
+            }
             onRace={props.onRace}
             raceCount={props.raceCount}
+            onGoal={props.onGoal}
             // Permissions join the overflow only when their normal home is in it.
             showPermissions={overflowShowsPermissions}
             onRuntimeModeChange={handleRuntimeModeChange}

@@ -161,6 +161,7 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as Goals from "./goals/Goals.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -1456,6 +1457,28 @@ export const layerDecisionWsRpc = (session: EnvironmentAuth.AuthenticatedSession
     }),
   );
 
+const GOAL_WS_RPC_TAGS = [
+  WS_METHODS.goalPropose,
+  WS_METHODS.goalStart,
+  WS_METHODS.goalAction,
+  WS_METHODS.goalSubscribe,
+] as const;
+const GoalWsRpcGroup = pickServerWsRpcGroup(GOAL_WS_RPC_TAGS);
+const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
+  Effect.gen(function* () {
+    const goals = yield* Goals.Goals;
+    return GoalWsRpcGroup.of({
+      [WS_METHODS.goalPropose]: goals.propose,
+      [WS_METHODS.goalStart]: goals.start,
+      [WS_METHODS.goalAction]: goals.act,
+      [WS_METHODS.goalSubscribe]: ({ threadId }) =>
+        goals
+          .watch(threadId)
+          .pipe(Stream.changesWith((previous, next) => sameJsonValue(previous, next))),
+    });
+  }),
+);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
@@ -1466,6 +1489,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS,
   ...TERMINAL_WS_RPC_TAGS,
   ...DECISION_WS_RPC_TAGS,
+  ...GOAL_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
@@ -1476,7 +1500,8 @@ type ExtractedWsRpcTag =
   | (typeof ORCHESTRATION_DISPATCH_WS_RPC_TAGS)[number]
   | (typeof VCS_STATUS_AND_WORKSPACE_WS_RPC_TAGS)[number]
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
-  | (typeof DECISION_WS_RPC_TAGS)[number];
+  | (typeof DECISION_WS_RPC_TAGS)[number]
+  | (typeof GOAL_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3831,6 +3856,7 @@ const layerWsRpc = (
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerDecisionWsRpc(currentSession),
+    layerGoalWsRpc,
     layerSwarmWsRpc(
       environmentId,
       currentSession.sessionId,
@@ -5957,6 +5983,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const swarms = yield* Swarms.Swarms;
+    const goals = yield* Goals.Goals;
     const linkedWork = yield* LinkedWork;
     const collisionGuard = yield* CollisionGuard.CollisionGuardService;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
@@ -6012,6 +6039,7 @@ export const layer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(SqlClient.SqlClient, sql),
                   Layer.succeed(Swarms.Swarms, swarms),
+                  Layer.succeed(Goals.Goals, goals),
                   Layer.succeed(LinkedWork, linkedWork),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),

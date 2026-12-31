@@ -30,7 +30,8 @@ export interface RecordedCheck {
   readonly kind: CheckKind | null;
   readonly result: Exclude<ProofResult, "none">;
   readonly command: string;
-  readonly exitCode: number;
+  /** Null for a check that has none, like a page. */
+  readonly exitCode: number | null;
 }
 export interface ProofFile {
   readonly path: string;

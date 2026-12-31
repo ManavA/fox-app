@@ -1,3 +1,4 @@
+import { WORKSPACE_PREPARATION_INPUT } from "@t3tools/client-runtime/state/turn-item-presentation";
 import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
@@ -128,6 +129,8 @@ function useLiveChatActivity(props: LiveChatActivityProps, short: boolean) {
       : (streamed ?? fallback);
   if (line === null) return gt`Working`;
   const text = line.text.trim();
+  if (line.kind === "command" && text === WORKSPACE_PREPARATION_INPUT)
+    return gt`Preparing the workspace`;
   const command = commandDisplayText(text);
   if (short)
     return line.kind === "command" ? `$ ${command}` : shortAgentActivityText(line, messages);

@@ -231,6 +231,7 @@ import {
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { ThreadRaces } from "./chat/ThreadRaces";
+import { ThreadGoal } from "./goal/ThreadGoal";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -3928,7 +3929,7 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const { onSend, onRaceSend, captureDetachedSend } = useComposerSend({
+  const { onSend, onRaceSend, onGoalSend, captureDetachedSend } = useComposerSend({
     environmentId,
     workspaceMissing: missingWorkspace !== null,
     routeThreadKey,
@@ -4022,6 +4023,7 @@ export default function ChatView(props: ChatViewProps) {
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
   const onRaceSendStable = useStableCallback(onRaceSend);
+  const onGoalSendStable = useStableCallback(onGoalSend);
   const sendPreviewAnnotation = (
     annotation: PreviewAnnotationPayload,
     image: ComposerImageAttachment | null,
@@ -5137,6 +5139,14 @@ export default function ChatView(props: ChatViewProps) {
                       providers={providerStatuses}
                       timestampFormat={timestampFormat}
                     />
+                    {isServerThread && activeThreadRef !== null ? (
+                      <ThreadGoal
+                        key={`goal:${routeThreadKey}`}
+                        environmentId={activeThreadRef.environmentId}
+                        threadId={activeThreadRef.threadId}
+                        onOpenThread={onOpenRelatedThreadStable}
+                      />
+                    ) : null}
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
@@ -5356,6 +5366,7 @@ export default function ChatView(props: ChatViewProps) {
                                 onCompactContext={onComposerCompactContextStable}
                                 onSend={onComposerSendStable}
                                 onRaceSend={onRaceSendStable}
+                                onGoalSend={onGoalSendStable}
                                 onSteerNextQueuedMessage={steerNextQueuedMessageStable}
                                 threadOwesWork={threadOwesWorkStable}
                                 captureDetachedSend={captureDetachedSend}

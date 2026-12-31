@@ -237,6 +237,10 @@ function AttentionPanel({ since, close }: { readonly since: number; readonly clo
           >
             {sections.map((state) => {
               const group = rows.filter((row) => row.state === state);
+              if (state === "needs-you") {
+                const order = [...chats.keys()];
+                group.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+              }
               if (group.length === 0 && (state !== "needs-you" || terminals.length === 0))
                 return null;
               return (

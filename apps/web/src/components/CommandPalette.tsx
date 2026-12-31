@@ -132,7 +132,9 @@ import {
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
+  TargetIcon,
 } from "lucide-react";
+import { openGoalPanel } from "./goal/goalEvents";
 import { openThreadFind } from "./chat/threadFindStore";
 import { preloadThreadPullRequestsPanel } from "./chat/rightPanelSurfacePreload";
 import { dispatchPreviewAction } from "./preview/previewActionBus";
@@ -1821,6 +1823,17 @@ function OpenCommandPaletteDialog(props: {
             handleNewThread: (ref) => handleNewThread(readNewThreadProjectRef(ref)),
           });
         },
+      });
+    }
+
+    if (activeThread || activeDraftThread) {
+      actionItems.push({
+        kind: "action",
+        value: "action:goal",
+        searchTerms: ["goal", "until done", "checks", "keep going"],
+        title: gt`Until it is done`,
+        icon: <TargetIcon className={ITEM_ICON_CLASS} />,
+        run: async () => openGoalPanel(),
       });
     }
 

@@ -17,6 +17,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
   hidden?: boolean;
   onRace?: (() => void) | undefined;
   raceCount?: number | undefined;
+  onGoal?: (() => void) | undefined;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
 }) {
   const gt = useGT();
@@ -52,6 +53,7 @@ export const CompactComposerControlsMenu = memo(function CompactComposerControls
               : gt`Race this task`}
           </MenuItem>
         ) : null}
+        {props.onGoal ? <MenuItem onClick={props.onGoal}>{gt`Until it is done`}</MenuItem> : null}
         {props.showPermissions ? (
           <ComposerPermissionsSection
             runtimeMode={props.runtimeMode}

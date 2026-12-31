@@ -2,6 +2,9 @@ import { foxCallersPrompt, foxVerdictReason } from "@t3tools/client-runtime/stat
 import type { FoxReadyResult } from "@t3tools/contracts/fox";
 import { part, plural, T, useGT, Var } from "gt-react";
 import { type ReactNode } from "react";
+import { useEffect, useRef } from "react";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { useThreadGoals } from "../goal/threadGoals";
 
 import { filesystemEnvironment } from "../../state/filesystem";
 import { RelativeTime } from "../RelativeTime";
@@ -32,6 +35,15 @@ export function FoxReadyView({ workspace }: { readonly workspace: FoxWorkspace }
     query.refresh();
     if (overlaps) radar.refresh();
   };
+  const files = useThreadGoals(threadRef.environmentId, threadRef.threadId).data?.files ?? null;
+  const filesAtAnswer = useRef(files);
+  const refreshStable = useStableCallback(refresh);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer about older files is asked again
+  useEffect(() => {
+    if (filesAtAnswer.current !== null && files !== null && files !== filesAtAnswer.current)
+      refreshStable();
+    if (files !== null) filesAtAnswer.current = files;
+  }, [files, refreshStable]);
   const refreshButton = <FoxRefreshButton isPending={query.isPending} onRefresh={refresh} />;
 
   if (query.failure !== null || query.error !== null || ready === null) {

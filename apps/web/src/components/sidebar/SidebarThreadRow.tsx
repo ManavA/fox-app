@@ -1191,13 +1191,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+  const rowStatus = resolveSidebarThreadStatus(
     thread,
     lastVisitedAt,
     props.wokeAt,
     gt,
     props.raceStatus,
   );
+  const { isUnread, status, isWoke } = rowStatus;
+  // The end of a turn is not the end of its goal.
+  const topStatus = attention?.reason === "goal" ? null : rowStatus.topStatus;
   const activityLinesSupported = useActivityLinesSupported(thread.environmentId);
   // An agent row with a second line asks for something, so it never steps back.
   const shouldRecede =

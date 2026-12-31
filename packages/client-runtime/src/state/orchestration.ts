@@ -208,6 +208,25 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         });
       }),
     }),
+    goal: {
+      propose: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:goal:propose",
+        tag: WS_METHODS.goalPropose,
+        staleTimeMs: 0,
+      }),
+      start: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:goal:start",
+        tag: WS_METHODS.goalStart,
+      }),
+      act: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:goal:action",
+        tag: WS_METHODS.goalAction,
+      }),
+      subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:goal",
+        tag: WS_METHODS.goalSubscribe,
+      }),
+    },
     swarm: {
       raceStart: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:race:start",

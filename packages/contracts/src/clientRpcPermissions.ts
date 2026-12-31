@@ -24,6 +24,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.decisionAction]: AuthSettingsWriteScope,
   [WS_METHODS.skillLearningSetMode]: AuthSettingsWriteScope,
   [WS_METHODS.skillLearningAct]: AuthSettingsWriteScope,
+  [WS_METHODS.goalStart]: AuthTerminalOperateScope,
+  [WS_METHODS.goalAction]: AuthTerminalOperateScope,
   [WS_METHODS.raceStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.raceAction]: AuthSourceControlWriteScope,
   [WS_METHODS.swarmStart]: AuthOrchestrationOperateScope,

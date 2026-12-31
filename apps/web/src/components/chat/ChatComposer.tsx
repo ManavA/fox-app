@@ -433,6 +433,8 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { getProviderInstanceSummary } from "@t3tools/client-runtime/provider-status";
+import type { GoalSettings } from "../goal/GoalPanel";
+import { useGoalComposer } from "../goal/useGoalComposer";
 import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
@@ -662,6 +664,7 @@ export interface ChatComposerProps {
     submissionIntent?: ComposerSubmissionIntent,
   ) => void;
   onRaceSend: (agents: RaceStart["agents"], onStarted: () => void) => Promise<void>;
+  onGoalSend: (goal: GoalSettings) => Promise<void>;
   onSteerNextQueuedMessage: () => boolean;
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
@@ -852,6 +855,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onCompactContext,
     onSend,
     onRaceSend,
+    onGoalSend,
     onSteerNextQueuedMessage,
     threadOwesWork,
     captureDetachedSend,
@@ -1716,6 +1720,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ).filter((command) => terminalActions?.[command] !== undefined);
   const canChooseRace = canRace && canWriteRace && activeThreadId !== null;
   const raceCommands = canChooseRace ? (["race"] as const) : [];
+  const goalComposer = useGoalComposer({
+    environmentId,
+    projectId: activeProjectId,
+    threadId: activeThreadId,
+    isServerThread: routeKind === "server",
+    hasProviderGoal: activeThread?.goal != null,
+    available: canOperateThread && activePendingProgress === null && !isEditingQueuedMessage,
+    prompt,
+    onPromptChange: (next) => {
+      promptRef.current = next;
+      setPrompt(next);
+    },
+    onSend: onGoalSend,
+  });
+  const taskCommands = [...raceCommands, ...(goalComposer.canOpen ? (["goal"] as const) : [])];
   const composerCommands = activePendingProgress
     ? undefined
     : terminalLook
@@ -1723,7 +1742,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           ...terminalPanelCommands,
           ...(fileStagingLimit !== null ? (["attach"] as const) : []),
           ...(fileStagingLimit !== null && canPickLocalFolder ? (["attach-folder"] as const) : []),
-          ...raceCommands,
+          ...taskCommands,
           ...(canOperateThread &&
           !hiddenThread &&
           environmentUnavailable === null &&
@@ -1736,7 +1755,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             ? (["send"] as const)
             : []),
         ] as const)
-      : raceCommands;
+      : taskCommands;
   const {
     items: composerMenuItems,
     settledTrigger: settledComposerTrigger,
@@ -2900,6 +2919,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         item.command === "attach" ||
         item.command === "attach-folder" ||
         item.command === "race" ||
+        item.command === "goal" ||
         item.command === "voice" ||
         item.command === "send"
       ) {
@@ -2918,6 +2938,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             break;
           case "race":
             setRacePickerOpen(true);
+            break;
+          case "goal":
+            goalComposer.open();
             break;
           case "voice":
             void speechInput.start();
@@ -3383,6 +3406,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onResume();
       return true;
     }
+    if (goalComposer.intercept(promptRef.current)) {
+      event?.preventDefault();
+      return false;
+    }
     if (
       raceAgents.length >= 2 &&
       activeThreadId !== null &&
@@ -3743,6 +3770,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       : expandedControlsIconOnlyBlockCount;
   const raceControls = (
     <>
+      {goalComposer.panel}
       {racePickerOpen && activeThreadId !== null ? (
         <RacePicker
           key={activeThreadId}
@@ -3789,6 +3817,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               : undefined
           }
           raceCount={raceAgents.length}
+          onGoal={goalComposer.canOpen ? goalComposer.open : undefined}
           environmentId={environmentId}
           workspaceCwd={gitCwd}
           projectId={activeProjectId}

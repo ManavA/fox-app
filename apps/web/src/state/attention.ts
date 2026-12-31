@@ -1,3 +1,5 @@
+import { goalNeedsPerson } from "@t3tools/client-runtime/state/goals";
+import { allGoalsAtom } from "../components/goal/threadGoals";
 import { closingTerminalsAtom } from "../components/terminal/closingTerminals";
 import { resolveThreadLastVisitedAt } from "../components/Sidebar.logic";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -39,7 +41,13 @@ import { environmentShell } from "./shell";
 import { terminalEnvironment } from "./terminal";
 import { environmentThreadShells } from "./threads";
 import { useUiStateStore } from "../uiStateStore";
-import { chatAttentionReason, terminalAttention, type AttentionReason } from "./attention.logic";
+import {
+  chatAttentionReason,
+  orderAttention,
+  terminalAttention,
+  waitingAbove,
+  type AttentionReason,
+} from "./attention.logic";
 
 interface AttentionBase {
   readonly key: string;
@@ -192,7 +200,14 @@ function readChatItem(
     lastVisitedAt,
   });
   const computer = askedOnComputer(status, thread);
-  const reason = computer === undefined ? chatAttentionReason(status) : "permission";
+  const asked = computer === undefined ? chatAttentionReason(status) : "permission";
+  const goal = get(allGoalsAtom).get(key);
+  const reason =
+    (asked === null || asked === "failed") &&
+    goal !== undefined &&
+    goalNeedsPerson(goal, raw.latestRunRequestedAt?.epochMilliseconds ?? null)
+      ? "goal"
+      : asked;
   if (reason === null) return undefined;
   if (
     reason === "failed" &&
@@ -291,22 +306,22 @@ export const paletteTerminalsAtom = Atom.make((get) => {
 
 export const attentionItemsAtom = Atom.make((get): readonly AttentionItem[] => {
   const { excluded } = get(attentionUiAtom);
-  const items: AttentionItem[] = [];
+  const items: Array<{ readonly item: AttentionItem; readonly holdsUp: number }> = [];
   for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
     if (excluded.includes(environmentId)) continue;
     const threads = get(liveThreadIndex(environmentId));
     if (threads === undefined) continue;
     for (const raw of threads.values()) {
       const item = readChatItem(get, { environmentId, threadId: raw.id }, raw);
-      if (item !== undefined) items.push(item);
+      if (item !== undefined) items.push({ item, holdsUp: waitingAbove(raw, threads) });
     }
     for (const terminal of get(readableTerminals(environmentId))) {
       const ref = { environmentId, threadId: ThreadId.make(terminal.threadId) };
       const item = readTerminalItem(get, ref, terminal, threads.get(ref.threadId));
-      if (item !== undefined) items.push(item);
+      if (item !== undefined) items.push({ item, holdsUp: 0 });
     }
   }
-  return items;
+  return orderAttention(items);
 });
 
 const attentionThreadIndex = Atom.family((environmentId: EnvironmentId) =>

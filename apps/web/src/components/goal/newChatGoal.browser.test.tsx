@@ -1,0 +1,88 @@
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import { expect, it, vi } from "vite-plus/test";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
+
+// Loaded here so that the first transform of the lazy route stays out of the test's time.
+import "~/components/ChatView";
+import "./GoalPanel";
+import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
+import {
+  ENVIRONMENT_ID,
+  PROJECT_ID,
+  answerRpc,
+  installFakeEnvironment,
+  publishLaunchedThread,
+  threadWithHistory,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
+import { openApp } from "../../../test/openApp";
+
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- The socket is the only fake layer.
+vi.mock(
+  "../../../../../packages/client-runtime/src/connection/driver.ts",
+  async (importOriginal) => {
+    const [actual, { fakeDriver }, Layer] = await Promise.all([
+      importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
+      import("../../../test/fakeEnvironment"),
+      import("effect/Layer"),
+    ]);
+    return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
+  },
+);
+
+it("a goal typed in a new chat starts once that chat exists", async () => {
+  using _environment = installFakeEnvironment([], {
+    acceptCommands: true,
+    goals: true,
+    settings: { defaultThreadEnvMode: "local" },
+  });
+  const thread = threadWithHistory("new-goal", 0);
+  const calls: Array<unknown> = [];
+  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, () =>
+    Effect.sync(() => {
+      calls.push("chat");
+      return publishLaunchedThread(thread);
+    }),
+  );
+  using _propose = answerRpc(WS_METHODS.goalPropose, () =>
+    Effect.succeed({ checks: [{ check: { type: "command", command: "npm test" }, kind: "test" }] }),
+  );
+  using _start = answerRpc(WS_METHODS.goalStart, (input) =>
+    Effect.suspend(() => {
+      calls.push(input);
+      return Effect.never;
+    }),
+  );
+  const draftId = DraftId.make("draft-goal");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: thread.id,
+      envMode: "local",
+      workspaceExplicit: true,
+    });
+  await using _app = await openApp(`/draft/${draftId}`);
+  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
+  await page.getByTestId("composer-editor").click();
+  await cdp().send("Input.insertText", { text: "/goal The harbour list loads" });
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByRole("textbox", { name: "Command of check 1" }))
+    .toHaveValue("npm test");
+  await expect.element(page.getByRole("button", { name: "Start", exact: true })).toBeEnabled();
+  await userEvent.keyboard("{Control>}{Enter}{/Control}");
+  await vi.waitFor(() =>
+    expect(calls).toEqual([
+      "chat",
+      expect.objectContaining({
+        threadId: thread.id,
+        text: "The harbour list loads",
+        checks: [{ type: "command", command: "npm test" }],
+      }),
+    ]),
+  );
+});
