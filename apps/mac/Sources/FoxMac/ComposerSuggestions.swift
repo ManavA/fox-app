@@ -3,7 +3,8 @@ import FoxKit
 
 final class ComposerSuggestions: Surface {
   private let rows = NSStackView()
-  private var buttons = [ActionButton]()
+  private var buttons = [SuggestionRow]()
+  private var query = ""
   private(set) var values = [String]()
   private(set) var index = 0
   private lazy var note: NSTextField = {
@@ -29,32 +30,22 @@ final class ComposerSuggestions: Surface {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ values: [String], descriptions: [String: String] = [:], labels: [String: String] = [:]) {
+  func show(_ values: [String], query: String = "", descriptions: [String: String] = [:], labels: [String: String] = [:]) {
     let visible = Array(values.prefix(7))
-    guard self.values != visible || !note.isHidden else { return }
+    guard self.values != visible || self.query != query || !note.isHidden else { return }
     note.isHidden = true
     self.values = visible
+    self.query = query
     for button in buttons {
       rows.removeArrangedSubview(button)
       button.removeFromSuperview()
     }
     buttons = self.values.map { value in
-      let path = value.hasPrefix("@") ? String(value.dropFirst()) : nil
-      let name = path.map { ($0 as NSString).lastPathComponent } ?? labels[value] ?? value
-      let detail = path ?? descriptions[value] ?? ""
-      let button = style.button(name) { [weak self] in self?.choose?(value) }
-      let title = NSMutableAttributedString(string: (path == nil ? "›  " : "◇  ") + name,
-        attributes: [.font: style.font(-2, .medium), .foregroundColor: style.text])
-      if !detail.isEmpty && detail != name {
-        title.append(NSAttributedString(string: "   " + detail,
-          attributes: [.font: style.font(-3), .foregroundColor: style.muted]))
-      }
-      button.attributedTitle = title
-      button.setAccessibilityLabel(detail.isEmpty || detail == name ? name : name + ", " + detail)
-      button.alignment = .left
-      button.lineBreakMode = .byTruncatingMiddle
+      let entry = Self.entry(value, description: descriptions[value], label: labels[value])
+      let button = SuggestionRow(entry, query: query, style: style)
+      button.run = { [weak self] in self?.choose?(value) }
       rows.addArrangedSubview(button)
-      button.heightAnchor.constraint(equalToConstant: 25).isActive = true
+      button.heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
       button.widthAnchor.constraint(equalTo: rows.widthAnchor).isActive = true
       return button
     }
@@ -62,6 +53,37 @@ final class ComposerSuggestions: Surface {
     index = 0
     paintSelection()
     superview?.needsLayout = true
+  }
+
+  static let rowHeight: CGFloat = 28
+  static let teamPrefix = "team:"
+  struct Entry { let symbol, name, detail: String }
+
+  static func entry(_ value: String, description: String?, label: String?) -> Entry {
+    if value.hasPrefix(teamPrefix) {
+      return Entry(symbol: "person.2", name: label ?? String(value.dropFirst(teamPrefix.count)), detail: description ?? "")
+    }
+    if value.hasPrefix("@") {
+      let path = value.dropFirst() as Substring
+      let folder = (String(path) as NSString).deletingLastPathComponent
+      return Entry(symbol: "doc", name: (String(path) as NSString).lastPathComponent, detail: folder)
+    }
+    let skill = value.hasPrefix("$") || value.hasPrefix("/skill:")
+    return Entry(symbol: skill ? "sparkles" : "terminal", name: label ?? value, detail: description ?? "")
+  }
+
+  /// Exact names first, then names that begin with the words, then the rest, each in the order it came.
+  static func ranked(_ values: [String], query: String, names: (String) -> [String]) -> [String] {
+    guard !query.isEmpty else { return values }
+    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+    let places = values.map { value in
+      names(value).map { name in
+        name.compare(query, options: options) == .orderedSame ? 0
+          : name.range(of: query, options: options.union(.anchored)) != nil ? 1
+          : name.range(of: query, options: options) != nil ? 2 : 3
+      }.min() ?? 3
+    }
+    return zip(values, places).enumerated().sorted { ($0.element.1, $0.offset) < ($1.element.1, $1.offset) }.map(\.element.0)
   }
 
   /// One quiet line instead of a list.
@@ -96,7 +118,51 @@ final class ComposerSuggestions: Surface {
   override func layout() {
     super.layout()
     put(rows, 5, 5, bounds.width - 10, bounds.height - 10)
-    if !note.isHidden { put(note, 13, 9, bounds.width - 26, 18) }
+    if !note.isHidden { put(note, 13, 10, bounds.width - 26, 18) }
+  }
+}
+
+final class SuggestionRow: ActionButton {
+  let name: NSTextField
+  let detail: NSTextField
+  private let icon: NSImageView
+
+  init(_ entry: ComposerSuggestions.Entry, query: String, style: Style) {
+    name = style.label(entry.name, -2)
+    detail = style.label(entry.detail, -3, style.muted)
+    icon = NSImageView(image: style.symbol(entry.symbol, size: 12) ?? NSImage())
+    super.init(frame: .zero)
+    let title = NSMutableAttributedString(string: entry.name,
+      attributes: [.font: style.font(-2), .foregroundColor: style.text])
+    let match = (entry.name as NSString).range(of: query, options: [.caseInsensitive, .diacriticInsensitive])
+    if match.length > 0 { title.addAttribute(.font, value: style.font(-2, .semibold), range: match) }
+    name.attributedStringValue = title
+    name.lineBreakMode = .byTruncatingMiddle
+    detail.lineBreakMode = entry.symbol == "doc" ? .byTruncatingHead : .byTruncatingTail
+    detail.alignment = .right
+    icon.contentTintColor = style.muted
+    self.title = ""
+    isBordered = false
+    for view in [icon, name, detail] as [NSView] {
+      view.setAccessibilityElement(false)
+      addSubview(view)
+    }
+    setAccessibilityLabel(entry.detail.isEmpty ? entry.name : entry.name + ", " + entry.detail)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+
+  override func layout() {
+    super.layout()
+    let height = ceil(name.fittingSize.height), low = ceil(detail.fittingSize.height)
+    let space = max(0, bounds.width - 38)
+    let wide = min(ceil(name.fittingSize.width), space)
+    icon.frame = NSRect(x: 8, y: floor((bounds.height - 14) / 2), width: 14, height: 14)
+    name.frame = NSRect(x: 30, y: floor((bounds.height - height) / 2), width: wide, height: height)
+    let rest = max(0, space - wide - 14)
+    detail.isHidden = rest < 40
+    detail.frame = NSRect(x: bounds.width - 8 - rest, y: floor((bounds.height - low) / 2), width: rest, height: low)
   }
 }
 
@@ -138,15 +204,25 @@ extension Conversation {
     suggestions.show([])
     let selection = editor.selectedRange()
     let snapshot = editor.string
+    let repeats = editor.hasMarkedText() || !mayRepeat ? nil : Self.repeatWords(draft.text)
     guard !editor.hasMarkedText(), selection.length == 0,
       let (token, range) = Self.suggestionToken(snapshot, at: selection.location)
     else {
+      if let repeats { explainRepeat(repeats) }
       if force { report?("Type / for commands, $ for skills or @ for files.") }
       return
     }
     suggestions.choose = { [weak self] value in
       guard let self, editor.string == snapshot else { return }
-      if value == "/clear" {
+      if value.hasPrefix(ComposerSuggestions.teamPrefix) {
+        guard let address = teamAddresses.first(where: { ComposerSuggestions.teamPrefix + $0.title == value }) else { return }
+        editor.insertTeam(address, in: range, style: s)
+      } else if value == "/fork" {
+        replaceSuggestion("", range: range)
+        dismissSuggestions()
+        continueInCopy()
+        return
+      } else if value == "/clear" {
         replaceSuggestion("", range: range)
         draft.freshContext = true
         refresh()
@@ -175,6 +251,8 @@ extension Conversation {
       var entries = commands.map { ("/" + $0.name, $0.description ?? "Agent command") }
       if !skillOnly {
         if !working { entries.insert(("/clear", "Start with fresh context"), at: 0) }
+        if mayRepeat { entries.insert(("/schedule", NativeStrings.text("Repeat a task, for example every weekday 9:00")), at: 0) }
+        if lastAnswer != nil, online, draft.newChat == nil { entries.insert(("/fork", NativeStrings.text("Continue in a copy of this chat")), at: 0) }
         if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", "Choose a model"), at: 0) }
       }
       entries += skills.map { (skillPrefix + $0.name, $0.shortDescription ?? $0.description ?? "Run provider skill") }
@@ -182,20 +260,34 @@ extension Conversation {
         uniquingKeysWith: { first, _ in first })
       let descriptions = Dictionary(entries, uniquingKeysWith: { first, _ in first })
       let query = String(token.dropFirst())
-      suggestions.show(descriptions.keys.sorted().filter {
-        query.isEmpty || String($0.dropFirst()).localizedStandardContains(query)
-          || labels[$0]?.localizedStandardContains(query) == true
-      }, descriptions: descriptions, labels: skillOnly ? labels : [:])
-    } else if let names = fileNames {
+      var known = Set<String>()
+      let found = entries.map(\.0).filter {
+        known.insert($0).inserted && (query.isEmpty || String($0.dropFirst()).localizedStandardContains(query)
+          || labels[$0]?.localizedStandardContains(query) == true)
+      }
+      let ranked = ComposerSuggestions.ranked(found, query: query) { value in
+        [String(value.dropFirst(value.hasPrefix("/skill:") ? 7 : 1)), labels[value]].compactMap { $0 }
+      }
+      suggestions.show(ranked, query: query, descriptions: descriptions, labels: skillOnly ? labels : [:])
+    } else if fileNames != nil || server is any ComposerServer {
+      let names = fileNames
       suggestionTask = Task { [weak self] in
         do {
           try await Task.sleep(for: .milliseconds(120))
-          let paths = try await names(String(token.dropFirst()))
+          let query = String(token.dropFirst())
+          async let crew = self?.loadTeam() ?? []
+          let paths = try await names?(query) ?? []
+          let choices = Self.teamChoices(await crew, query: query)
           guard let self, !Task.isCancelled, editor.string == snapshot,
             editor.selectedRange() == selection
           else { return }
-          suggestions.show(paths.map { "@" + $0 })
-          if paths.isEmpty, token.count > 1 {
+          teamAddresses = choices
+          let ranked = ComposerSuggestions.ranked(paths, query: query) { path in
+            let name = (path as NSString).lastPathComponent
+            return [name, (name as NSString).deletingPathExtension, path]
+          }
+          suggestions.show(choices.map { ComposerSuggestions.teamPrefix + $0.title } + ranked.map { "@" + $0 }, query: query)
+          if paths.isEmpty, choices.isEmpty, token.count > 1 {
             suggestions.explain(said("No file named “%1$@”", String(token.dropFirst())))
           }
         } catch {
@@ -227,6 +319,7 @@ extension Conversation {
 
   func handleEditorKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if modifiers.isEmpty, suggestions.values.isEmpty, takeNextPrompt(event) { return true }
     if modifiers.isEmpty, !suggestions.values.isEmpty {
       switch event.keyCode {
       case 53:
@@ -313,7 +406,13 @@ private final class FileMention: NSTextAttachment {
 
   init(path: String, reference: String, style: Style) {
     self.reference = reference
-    let name = (path as NSString).lastPathComponent
+    let icon = Self.chip((path as NSString).lastPathComponent, style: style)
+    super.init(data: nil, ofType: nil)
+    attachmentCell = NSTextAttachmentCell(imageCell: icon)
+    bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
+  }
+
+  static func chip(_ name: String, style: Style) -> NSImage {
     let font = style.font(-2, .medium)
     let title = NSAttributedString(string: name,
       attributes: [.font: font, .foregroundColor: style.text])
@@ -328,15 +427,49 @@ private final class FileMention: NSTextAttachment {
       return true
     }
     icon.accessibilityDescription = name
-    super.init(data: nil, ofType: nil)
-    attachmentCell = NSTextAttachmentCell(imageCell: icon)
-    bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: size)
+    return icon
   }
 
   required init?(coder: NSCoder) { return nil }
 }
 
+@MainActor
+private final class TeamMention: NSTextAttachment {
+  let address: TeamAddress
+
+  init(_ address: TeamAddress, style: Style) {
+    self.address = address
+    super.init(data: nil, ofType: nil)
+    let icon = FileMention.chip(address.title, style: style)
+    attachmentCell = NSTextAttachmentCell(imageCell: icon)
+    bounds = NSRect(origin: NSPoint(x: 0, y: -2), size: icon.size)
+  }
+  required init?(coder: NSCoder) { return nil }
+}
+
 extension Editor {
+  func insertTeam(_ address: TeamAddress, in range: NSRange, style: Style) {
+    let value = NSMutableAttributedString(attachment: TeamMention(address, style: style))
+    value.append(NSAttributedString(string: " ", attributes: typingAttributes))
+    insertText(value, replacementRange: range)
+  }
+
+  private var teamMentions: [(TeamMention, NSRange)] {
+    var found = [(TeamMention, NSRange)]()
+    let value = attributedString()
+    value.enumerateAttribute(.attachment, in: NSRange(location: 0, length: value.length)) { item, range, _ in
+      if let mention = item as? TeamMention { found.append((mention, range)) }
+    }
+    return found
+  }
+  var teamAddresses: [TeamAddress] { teamMentions.map(\.0.address) }
+
+  var textWithoutTeam: String {
+    let value = NSMutableAttributedString(attributedString: attributedString())
+    for (_, range) in teamMentions.reversed() { value.deleteCharacters(in: range) }
+    return Self.wireText(value)
+  }
+
   private static let fileReferencePattern = try! NSRegularExpression(
     pattern: #"\[(?:\\.|[^\]\\\n])*\]\(\./([^()\n]+)\)"#)
 
@@ -346,6 +479,7 @@ extension Editor {
     let text = NSMutableString(string: value.string)
     value.enumerateAttribute(.attachment, in: NSRange(location: 0, length: value.length),
       options: .reverse) { attachment, range, _ in
+      if let team = attachment as? TeamMention { text.replaceCharacters(in: range, with: "@" + team.address.title) }
       if let file = attachment as? FileMention { text.replaceCharacters(in: range, with: file.reference) }
     }
     return text as String

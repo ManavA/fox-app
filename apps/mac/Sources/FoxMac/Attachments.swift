@@ -14,6 +14,7 @@ struct Attachment: Codable, Sendable, Equatable {
   var bytes: Data?
   var legacyFile: LegacyFile? = nil
   var terminalContext: TerminalMessageContext.Record?
+  var pastedLines: Int?
   var data: Data { bytes ?? Data((terminalContext?.text ?? text).utf8) }
   enum PreviewKind { case image, audio, file }
   var previewKind: PreviewKind {
@@ -99,12 +100,24 @@ struct Attachment: Codable, Sendable, Equatable {
       else { throw CocoaError(.fileReadUnknown) }
       let handle = try FileHandle(forReadingFrom: url)
       defer { try? handle.close() }
-      let data = try handle.read(upToCount: min(budget, 52_428_800) + 1) ?? Data()
-      guard !data.isEmpty, data.count <= min(budget, 52_428_800) else {
-        throw CocoaError(.fileReadTooLarge)
-      }
+      let data = try handle.read(upToCount: 52_428_801) ?? Data()
+      guard !data.isEmpty else { throw AttachmentProblem.empty(url.lastPathComponent) }
+      guard data.count <= 52_428_800 else { throw AttachmentProblem.large }
+      guard data.count <= budget else { throw AttachmentProblem.total }
       budget -= data.count
       return Self(name: url.lastPathComponent, bytes: data)
+    }
+  }
+}
+
+enum AttachmentProblem: Error, Equatable {
+  case large, total, empty(String)
+
+  @MainActor var words: String {
+    switch self {
+    case .large: NativeStrings.text("This file is larger than 50 MB.")
+    case .total: NativeStrings.text("Files can be 80 MB together.")
+    case .empty(let name): said("%1$@ is empty.", name)
     }
   }
 }
@@ -259,7 +272,7 @@ extension Conversation {
         finishComposerIntake(success: appendPrepared(files))
       } catch {
         finishComposerIntake(success: false)
-        report?("Choose nonempty files up to 50 MB each and 80 MB total.")
+        report?((error as? AttachmentProblem)?.words ?? said("%1$@ could not be read.", urls.map(\.lastPathComponent).joined(separator: ", ")))
       }
     }
   }
@@ -278,6 +291,7 @@ extension Conversation {
       return false
     }
     draft.files = all
+    (draft.visible ?? self).startUploads()
     draft.visible?.refresh()
     return true
   }
@@ -370,9 +384,11 @@ extension Conversation {
     _ index: Int,
     using upload: (Attachment) async throws -> FoxKit.Attachment
   ) async throws -> FoxKit.Attachment {
-    if let uploaded = draft.uploadedFiles[index] { return uploaded }
+    if let uploaded = draft.currentUpload(index) { return uploaded }
     guard draft.files.indices.contains(index) else { throw FoxClientError.invalidFrame }
     let file = draft.files[index]
+    if let running = draft.runningUploads.first(where: { $0.file == file }),
+      let done = try? await running.task.value { return done }
     do {
       let result: FoxKit.Attachment
       if let legacy = file.legacyFile {
@@ -386,6 +402,7 @@ extension Conversation {
       }
       if draft.files.indices.contains(index), draft.files[index] == file {
         draft.uploadedFiles[index] = result
+        draft.uploadDates[result.id] = .now
         draft.failedUploads.remove(index)
       }
       return result
@@ -396,7 +413,7 @@ extension Conversation {
   }
 
   func retryComposerFile(_ index: Int) {
-    guard let remote = server as? RemoteServer, draft.loadingFiles == 0, !draft.sending,
+    guard let remote = server as? any TeamServer, draft.loadingFiles == 0, !draft.sending,
       !draft.pendingLaunch else { return }
     draft.loadingFiles += 1
     refresh()
@@ -436,7 +453,9 @@ extension Conversation {
 
   func previews() {
     files.isHidden = draft.files.isEmpty
-    guard displayed != draft.files || displayedFailedUploads != draft.failedUploads else { return }
+    let travelling = draft.files.map(draft.isUploading)
+    guard displayed != draft.files || displayedFailedUploads != draft.failedUploads || displayedUploads != travelling else { return }
+    displayedUploads = travelling
     displayed = draft.files
     displayedFailedUploads = draft.failedUploads
     let doc = Surface()
@@ -444,11 +463,11 @@ extension Conversation {
     let side = Measures.composerPicture
     var x: CGFloat = 0
     for (i, file) in displayed.enumerated() {
-      let button = PreviewButton(file.name, style: s)
+      let button = PreviewButton(file.title, style: s)
       button.show(file.data)
       let picture = file.previewKind == .image
       let failed = draft.failedUploads.contains(i)
-      let remove = s.button("Remove " + file.name, "xmark") { [weak self] in self?.removeComposerFile(i) }
+      let remove = s.button("Remove " + file.title, "xmark") { [weak self] in self?.removeComposerFile(i) }
       var width = side
       if picture {
         button.imagePosition = .imageOnly
@@ -474,6 +493,10 @@ extension Conversation {
         chip.put(button, 8, 0, width - 36, height)
         remove.image = s.symbol("xmark", size: 10)
         chip.put(remove, width - 26, (height - 22) / 2, 22, 22)
+      }
+      if travelling[i] {
+        let line = UploadLine(s.accent)
+        doc.put(line, x + 4, inline ? 20 : side + 2, width - 8, 2)
       }
       if failed {
         let retry = s.button(picture ? "Retry image upload" : "Retry upload", "arrow.clockwise") {

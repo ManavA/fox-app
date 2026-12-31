@@ -183,7 +183,7 @@ import Testing
     await box.until { fresh.suggestions.lineCount == 1 && fresh.suggestions.values.isEmpty }
     #expect(!fresh.suggestions.isHidden)
     box.settle()
-    #expect(fresh.suggestions.frame.height == 35)
+    #expect(fresh.suggestions.frame.height == 38)
   }
 
   @Test func aNewChatAlsoWaitsForSignIn() throws {
@@ -450,4 +450,245 @@ import Testing
     await attention.respond("n", "wait")
     #expect(await box.server.calls.last == "wait run true")
   }
+
+  @Test func suggestionsStartWithTheClosestName() async throws {
+    #expect(ComposerSuggestions.ranked(["remap", "map", "maple", "other"], query: "map") { [$0] } == ["map", "maple", "remap", "other"])
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.type("@legend")
+    box.chat.editor.setSelectedRange(NSRange(location: 7, length: 0))
+    box.chat.updateSuggestions()
+    await box.until { box.chat.suggestions.values.count == 3 }
+    #expect(box.chat.suggestions.values.first == "@Sources/Map/Legend.swift")
+    box.settle()
+    let rows = lookViews(box.chat.suggestions).compactMap { $0 as? SuggestionRow }
+    #expect(rows.count == 3 && rows.allSatisfy { $0.frame.height == 28 })
+    #expect(rows.first?.name.stringValue == "Legend.swift" && rows.first?.detail.stringValue == "Sources/Map")
+  }
+
+  @Test func queuedRowsShowTheirToolsOnlyWhenPointedAt() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.chat.acceptChatUpdate(.snapshot(LookFixture.queued()))
+    box.settle()
+    let row = try #require(lookViews(box.chat.queueList).compactMap { $0 as? QueueRow }.first { $0.quiet })
+    #expect(!row.showsTools && row.trailing.allSatisfy { $0.0.alphaValue == 0 })
+    let width = try #require(row.label).frame.width
+    row.point(true)
+    row.layoutSubtreeIfNeeded()
+    #expect(row.showsTools && row.label!.frame.width < width)
+    row.point(false)
+    #expect(!row.showsTools)
+    row.open?()
+    #expect(box.chat.draft.queueEdit != nil)
+  }
+
+  @Test func escapeAsksBeforeItStops() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.chat.working = true
+    box.window.makeFirstResponder(box.chat.editor)
+    #expect(box.workspace.handleEscape())
+    #expect(box.chat.escapeArmed && !box.chat.stoppingRun)
+    #expect(box.chat.hint.stringValue == "Esc again to stop")
+    #expect(box.workspace.handleEscape())
+    #expect(!box.chat.escapeArmed && box.chat.stoppingRun)
+  }
+
+  @Test func anOfflineBoxSaysThatTheTextWaits() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.chat.online = false
+    #expect(box.chat.hint.stringValue == "Not connected. Your message waits here.")
+    box.type("Rename the legend")
+    #expect(!box.chat.send.isEnabled && box.chat.editor.isEditable)
+  }
+
+  @Test func aLargeFileIsNamedAsTheReason() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    try Data(count: 11).write(to: file)
+    #expect(throws: AttachmentProblem.total) { try Attachment.read([file], remaining: 10) }
+    let handle = try FileHandle(forWritingTo: file)
+    try handle.truncate(atOffset: 52_428_801)
+    try handle.close()
+    #expect(throws: AttachmentProblem.large) { try Attachment.read([file], remaining: 83_886_080) }
+    #expect(AttachmentProblem.large.words == "This file is larger than 50 MB.")
+  }
+
+  #if !FOX_STORE
+    @Test func aNewChatCanBeDictated() throws {
+      let box = try MessageBox()
+      defer { box.window.close() }
+      box.workspace.newChat("trail")
+      let fresh = try #require(box.workspace.focused)
+      fresh.layoutSubtreeIfNeeded()
+      #expect(!fresh.microphone.isHidden)
+      #expect(!fresh.microphone.frame.intersects(fresh.send.frame) && !fresh.microphone.frame.intersects(fresh.composerOverflow.frame))
+    }
+  #endif
+
+  @Test func filesTravelWhileThePersonWrites() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    #expect(box.chat.append([Attachment(name: "route.txt", text: "north")]))
+    #expect(box.chat.draft.runningUploads.count == 1 && box.chat.displayedUploads == [true])
+    await box.until { box.chat.draft.uploadedFiles[0] != nil }
+    #expect(box.chat.displayedUploads == [false])
+    #expect(await box.server.calls == ["upload route.txt"])
+    box.type("Use this route")
+    box.chat.submit()
+    await box.until { await box.server.calls.count == 2 }
+    #expect(await box.server.calls == ["upload route.txt", "send Use this route"])
+  }
+
+  @Test func aFailedFileCanBeTriedAgain() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    await box.server.failUpload(true)
+    box.chat.append([Attachment(name: "route.txt", text: "north")])
+    await box.until { box.chat.draft.failedUploads == [0] }
+    await box.server.failUpload(false)
+    box.chat.retryComposerFile(0)
+    await box.until { box.chat.draft.uploadedFiles[0] != nil && box.chat.draft.loadingFiles == 0 }
+    #expect(box.chat.draft.failedUploads.isEmpty && box.chat.draft.loadingFiles == 0)
+  }
+
+  @Test func anOldUploadTravelsAgain() {
+    let draft = Draft(Preferences())
+    draft.uploadedFiles[0] = .init(type: .file, id: "old", name: "a", mimeType: "text/plain", sizeBytes: 1)
+    draft.uploadDates["old"] = .now
+    #expect(draft.currentUpload(0) != nil)
+    #expect(draft.currentUpload(0, now: .now.addingTimeInterval(21 * 3600)) == nil)
+  }
+
+  @Test func aLongPasteBecomesAFileAndUndoBringsTheTextBack() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    let log = Array(repeating: String(repeating: "x", count: 99), count: 412).joined(separator: "\n")
+    #expect(!box.chat.pasteLong("short"))
+    #expect(box.chat.pasteLong(log))
+    #expect(box.chat.draft.text.isEmpty && box.chat.draft.files.first?.title == "Pasted text, 412 lines")
+    #expect(box.chat.draft.files.first?.data == Data(log.utf8))
+    box.chat.editor.edits.undo()
+    #expect(box.chat.draft.files.isEmpty && box.chat.draft.text == log)
+  }
+
+  @Test func tabTakesTheSuggestedPrompt() throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    let run = try #require(box.chat.transcript.items.last { $0.runID != nil && $0.role == .assistant }?.runID)
+    func key(_ code: UInt16) throws -> NSEvent {
+      try #require(.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+        context: nil, characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+    }
+    box.chat.offer(.init(runId: "older", text: "Old words"))
+    #expect(box.chat.hint.stringValue != "Old words")
+    box.chat.offer(.init(runId: run, text: "Add a test"))
+    #expect(box.chat.hint.stringValue == "Add a test")
+    #expect(box.chat.handleEditorKey(try key(48)))
+    #expect(box.chat.draft.text == "Add a test")
+    box.type("")
+    #expect(box.chat.hint.stringValue != "Add a test")
+    box.chat.offer(.init(runId: run, text: "Add a test"))
+    box.type("N")
+    box.type("")
+    #expect(box.chat.hint.stringValue != "Add a test")
+  }
+
+  @Test func oneTextReachesTheWholeGroup() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    var notes = [String]()
+    box.chat.report = { notes.append($0) }
+    let workers = [TeamWorker(id: "a", title: "Legend", state: "working"), .init(id: "b", title: "Labels", state: "done")]
+    await box.server.gather(workers, deaf: ["b"])
+    #expect(Conversation.teamChoices(workers, query: "").map(\.title) == ["Everyone (2)", "Idle (1)", "Legend", "Labels"])
+    box.type("@every")
+    box.chat.editor.setSelectedRange(NSRange(location: 6, length: 0))
+    box.chat.updateSuggestions()
+    await box.until { !box.chat.suggestions.values.isEmpty }
+    #expect(box.chat.suggestions.values == ["team:Everyone (2)"])
+    box.chat.suggestions.choose?("team:Everyone (2)")
+    #expect(box.chat.draft.text.hasPrefix("@Everyone (2)"))
+    box.chat.editor.insertText("Use metres", replacementRange: box.chat.editor.selectedRange())
+    box.chat.submit()
+    await box.until { !notes.filter { !$0.isEmpty }.isEmpty }
+    #expect(await box.server.calls.contains("tell a Use metres"))
+    #expect(await !box.server.calls.contains { $0.hasPrefix("send") })
+    #expect(notes.last == "Sent to 1. Not reached: Labels")
+    #expect(box.chat.editor.teamAddresses.flatMap(\.workers).map(\.id) == ["b"])
+    await box.server.gather(workers)
+    box.chat.submit()
+    await box.until { box.chat.draft.text.isEmpty }
+    #expect(await box.server.calls.last == "tell b Use metres")
+    #expect(notes.last == "Sent to 1")
+  }
+
+  @Test func timesAreReadFromPlainWords() {
+    #expect(RepeatTime.read("every weekday 9:00 Check the links").map { [$0.time.timeOfDay, $0.rest] } == ["09:00", "Check the links"])
+    #expect(RepeatTime.read("every weekday 9:00")?.time.weekdays == [1, 2, 3, 4, 5])
+    #expect(RepeatTime.read("Monday and friday at 2:30 pm, Tidy")?.time == .init(at: "14:30", weekdays: [1, 5]))
+    #expect(RepeatTime.read("daily 7am")?.time == .init(at: "07:00", weekdays: nil))
+    #expect(RepeatTime.read("every 2 hours Check")?.time == .init(minutes: 120))
+    #expect(RepeatTime.read("every day at 25:00") == nil)
+    #expect(RepeatTime.read("9") == nil && RepeatTime.read("soon") == nil)
+  }
+
+  @Test func aPromptCanRepeat() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.workspace.permissions = ["orchestration:operate"]
+    try #require(box.chat.mayRepeat)
+    box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    box.type("/schedule every weekday 9:00 Check the links")
+    #expect(box.chat.suggestions.lineCount == 1 && box.chat.suggestions.values.isEmpty && !box.chat.suggestions.isHidden)
+    box.chat.submit()
+    await box.until { await box.server.calls.count == 1 }
+    #expect(await box.server.calls == ["schedule Check the links | 09:00 [1, 2, 3, 4, 5] trail"])
+    await box.until { box.chat.draft.text.isEmpty }
+    box.type("/schedule sometimes")
+    box.chat.submit()
+    #expect(box.chat.draft.text == "/schedule sometimes" && !box.chat.draft.sending)
+    #expect(await box.server.calls.count == 1)
+  }
+
+  @Test func theUsageButtonWarnsOnlyNearTheLimit() {
+    let reset = Date.now.addingTimeInterval(60)
+    let row = { UsageBarReading(label: "Codex", used: $0, resetsAt: reset.formatted(.iso8601)) }
+    #expect(TightLimit.find([row(79)], agent: "Codex") == nil)
+    let tight = TightLimit.find([row(20), row(86)], agent: "Codex")
+    #expect(tight?.left == 14)
+    #expect(tight?.words().hasPrefix("Codex: 14% left, resets ") == true)
+  }
+
+  @Test func aCopyGoesOnWithAnotherAgent() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    box.type("Try it another way")
+    box.chat.continueInCopy(with: FoxModel(instanceId: "claudeAgent", model: "claude-opus-4-6"))
+    await box.until { box.workspace.focused?.id != box.chat.id }
+    #expect(await box.server.calls.first?.hasPrefix("fork ") == true)
+    #expect(box.workspace.focused?.draft.text == "Try it another way")
+    #expect(box.workspace.focused?.draft.selection?.instanceId == "claudeAgent")
+    #expect(box.chat.draft.text.isEmpty)
+  }
+
+  #if !FOX_STORE
+    @Test func spokenWordsKeepTheirPlaceWhileThePersonTypes() throws {
+      let box = try MessageBox()
+      defer { box.window.close() }
+      let editor = box.chat.editor
+      box.type("Rename  now")
+      box.chat.voicePlace = VoicePlace(range: NSRange(location: 7, length: 0))
+      box.chat.placeSpeech("the")
+      #expect(editor.string == "Rename the now")
+      editor.insertText("Please ", replacementRange: NSRange(location: 0, length: 0))
+      box.chat.placeSpeech("the legend")
+      #expect(editor.string == "Please Rename the legend now")
+      editor.insertText("map", replacementRange: (editor.string as NSString).range(of: "legend"))
+      box.chat.placeSpeech("the legend and labels")
+      #expect(editor.string == "Please Rename the map and labels now")
+    }
+  #endif
 }

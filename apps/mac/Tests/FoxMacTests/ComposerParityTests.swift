@@ -261,7 +261,7 @@ import Testing
   chat.deleteStash(displaced.id)
   #expect(workspace.composerStash.isEmpty)
   #expect(app.catalog().contains { $0.group == "Chat" && $0.title == "Show stash" })
-  #expect(!chat.composerToolsMenu().items.contains { $0.title == "Show stash" })
+  #expect(chat.composerToolsMenu().items.map(\.title).prefix(3) == ["Plan first", "Stash prompt", "Show stash"])
   #expect(chat.permission.toolTip?.contains("Allow commands and edits without prompts") == true)
   chat.selectComposerMode("plan")
   #expect(chat.draft.newChat?.interactionMode == "plan")
