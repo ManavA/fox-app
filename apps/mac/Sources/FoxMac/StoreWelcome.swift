@@ -2,64 +2,79 @@
   import AppKit
   import FoxKit
 
+  private final class StoreNote: NSTextField {
+    override var stringValue: String { didSet { superview?.needsLayout = true } }
+  }
+
+  /// The first two pages of the first start: a welcome, then the computer to connect.
   final class StoreWelcome: Surface {
-    let logo = NSImageView()
-    private let canvas: NSColor
+    private typealias M = FirstRunMeasures
+    enum Page { case welcome, connect }
+
+    private let s: Style
+    private let fox, tile: SoftPicture
+    private let card: Surface
+    private let dots = Surface()
     let heading, instructions, note: NSTextField
+    private lazy var headingSize = heading.font?.pointSize ?? 15
     let method = NSSegmentedControl(
-      labels: ["Pairing link", "Address and code"], trackingMode: .selectOne, target: nil,
+      labels: ["Pairing link", "Address and code"].map { NativeStrings.text($0) }, trackingMode: .selectOne, target: nil,
       action: nil)
     let address = LiteralTextField()
     let secret = NSSecureTextField()
-    let submit, sample, policy, again, cancel: ActionButton
+    let start, submit, sample, policy, again, cancel: SoftButton
+    let back: SoftBackButton
+    private(set) var page = Page.welcome
     private(set) var reconnecting = false
+    private var waiting = ""
+    private var hint = ""
     let recent = NSPopUpButton(frame: .zero, pullsDown: false)
     var destinations = [Destination]()
     var pair: ((URL) -> Void)?
     var resume: ((Destination) -> Void)?
 
     init(_ s: Style = Style(Preferences())) {
-      canvas = s.canvas
-      heading = s.label("Welcome to Fox-App", 12, nil, .semibold)
-      instructions = NSTextField(wrappingLabelWithString: "")
-      note = NSTextField(wrappingLabelWithString: "")
-      submit = s.button("Continue") {}
-      sample = s.button("Try a sample project") {}
-      again = s.button("Try again") {}
-      cancel = s.button("Cancel") {}
-      policy = s.button("Privacy Policy") { StoreWelcome.privacy() }
+      func text(_ source: String) -> String { NativeStrings.text(source) }
+      self.s = s
+      fox = .fox(M.fox, style: s)
+      tile = .tile("desktopcomputer", .indigo, style: s)
+      card = Surface()
+      card.paint(s.softFill, s.corner(SoftCard.corner))
+      heading = s.softLabel("", M.title, .bold)
+      instructions = s.softLabel("", M.line, muted: true, wraps: true)
+      note = StoreNote(wrappingLabelWithString: "")
+      note.font = s.soft(12)
+      note.textColor = s.muted
+      note.isSelectable = false
+      start = SoftButton(text("Continue"), .primary, style: s, arrow: true, height: SoftButton.large) {}
+      submit = SoftButton(text("Connect"), .primary, style: s, arrow: true) {}
+      sample = SoftButton(text("Try a sample project"), .plain, style: s) {}
+      again = SoftButton(text("Try again"), style: s, height: 24) {}
+      cancel = SoftButton(text("Cancel"), style: s) {}
+      policy = SoftButton(text("Privacy Policy"), .plain, style: s, height: 24) { StoreWelcome.privacy() }
+      back = SoftBackButton(s, label: text("Back")) {}
       super.init(frame: .zero)
       appearance = s.appearance
       paint(s.canvas)
-      logo.image = NSApp.applicationIconImage
-      heading.alignment = .center
-      for label in [instructions, note] {
-        label.alignment = .center
-        label.font = s.font(-1)
-        label.textColor = s.muted
-      }
+      for label in [heading, instructions, note] { label.alignment = .center }
       method.selectedSegment = 0
       method.target = self
       method.action = #selector(change)
       address.placeholderString = "https://server.example.com"
-      address.setAccessibilityLabel("Server address")
+      address.setAccessibilityLabel(text("Server address"))
       for field in [address, secret] { field.controlSize = .large }
       secret.target = submit
       secret.action = #selector(ActionButton.invoke)
-      submit.paint(s.accent, s.corner(9))
-      submit.contentTintColor = s.canvas
-      sample.paint(s.panel, s.corner(9), s.line)
-      policy.contentTintColor = s.muted
-      again.paint(s.panel, s.corner(9), s.line)
-      cancel.paint(s.panel, s.corner(9), s.line)
-      cancel.isHidden = true
       note.maximumNumberOfLines = 3
       note.cell?.truncatesLastVisibleLine = true
-      again.isHidden = true
       recent.target = self
       recent.action = #selector(reconnect)
-      recent.setAccessibilityLabel("Recent servers")
-      recent.isHidden = true
+      recent.setAccessibilityLabel(text("Recent servers"))
+      for view in [fox, tile, card, heading, instructions, method, address, secret, back, start, submit, sample, note, again,
+        cancel, recent, policy, dots] as [NSView] { addSubview(view) }
+      again.isHidden = true
+      start.run = { [weak self] in self?.show(.connect) }
+      back.run = { [weak self] in self?.show(.welcome) }
       submit.run = { [weak self] in
         guard let self else { return }
         do {
@@ -71,13 +86,23 @@
           pair?(url)
         } catch {
           note.stringValue =
-            "Check your link or code. Use HTTPS except for local or private addresses."
+            text("Check your link or code. Use HTTPS except for local or private addresses.")
+          needsLayout = true
         }
       }
       change()
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    func show(_ page: Page) {
+      self.page = page
+      needsLayout = true
+      layoutSubtreeIfNeeded()
+      guard window?.isKeyWindow == true else { return }
+      window?.makeFirstResponder(page == .welcome ? start : address.isHidden ? secret : address)
+    }
+
     static func privacy() {
       guard let window = NSApp.keyWindow,
         let url = Bundle.main.url(forResource: "privacy-page", withExtension: "txt"),
@@ -101,11 +126,10 @@
     func reset(_ list: [Destination]) {
       destinations = list
       recent.removeAllItems()
-      recent.addItem(withTitle: "Recent servers")
+      recent.addItem(withTitle: NativeStrings.text("Recent servers"))
       for item in list { recent.addItem(withTitle: item.base.absoluteString) }
-      recent.isHidden = list.isEmpty
       reconnecting = false
-      heading.stringValue = "Welcome to Fox-App"
+      page = list.isEmpty ? .welcome : .connect
       again.isHidden = true
       method.selectedSegment = 0
       change()
@@ -113,13 +137,28 @@
 
     func showReconnecting(_ destination: Destination) {
       reconnecting = true
-      heading.stringValue = "Connecting to \(destination.name)…"
+      waiting = NativeStrings.text("Connecting to %@…").replacingOccurrences(of: "%@", with: destination.name)
+      needsLayout = true
+    }
+
+    func showKeychainWait(_ waits: Bool, _ destination: Destination?) {
+      let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+      if reconnecting, let destination {
+        if waits { waiting = text } else { showReconnecting(destination) }
+        needsLayout = true
+      } else if waits {
+        note.stringValue = text
+      } else if note.stringValue == text {
+        note.stringValue = "Connecting…"
+      }
+      let size = headingSize
+      heading.font = heading.font.flatMap { NSFont(descriptor: $0.fontDescriptor, size: waits && reconnecting ? 15 : size) }
       needsLayout = true
     }
 
     func showUnreachable(_ destination: Destination, _ reason: String) {
       reconnecting = false
-      heading.stringValue = "Welcome to Fox-App"
+      page = .connect
       note.stringValue = reason
       note.toolTip = reason
       again.isHidden = false
@@ -135,12 +174,12 @@
 
     @objc func change() {
       address.isHidden = method.selectedSegment == 0
-      instructions.stringValue = address.isHidden
-        ? "In Fox, open Settings → Sharing & access and select your server. Choose Create pairing link, then paste it here."
-        : "Enter your Fox server address and the one-time code from Settings → Sharing & access on that server."
+      hint = address.isHidden
+        ? NativeStrings.text("In Fox on your computer, open Settings, then Sharing & access. Choose Create pairing link and paste it here.")
+        : NativeStrings.text("Enter the address of your computer and the one-time code from Settings, Sharing & access.")
       address.stringValue = ""
       secret.stringValue = ""
-      let prompt = address.isHidden ? "Paste pairing link" : "Pairing code"
+      let prompt = NativeStrings.text(address.isHidden ? "Paste pairing link" : "Pairing code")
       secret.placeholderString = prompt
       secret.setAccessibilityLabel(prompt)
       note.stringValue = ""
@@ -149,40 +188,107 @@
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
-      window?.tintTitleBar(canvas)
+      window?.tintTitleBar(s.canvas)
     }
     override func layout() {
       super.layout()
-      let x = floor(bounds.midX - 176)
-      var y = floor(bounds.midY - 267)
-      put(logo, bounds.midX - 42, y, 84, 84)
-      put(heading, x, y + 94, 352, 36)
-      for view in [instructions, method, secret, submit, note, sample, policy] { view.isHidden = reconnecting }
-      address.isHidden = reconnecting || method.selectedSegment == 0
-      recent.isHidden = reconnecting || destinations.isEmpty
+      let welcoming = page == .welcome && !reconnecting, connecting = page == .connect && !reconnecting
+      for view in [fox, start, sample] { view.isHidden = !welcoming }
+      for view in [tile, card, method, secret, submit, back, note] { view.isHidden = !connecting }
+      address.isHidden = !connecting || method.selectedSegment == 0
+      recent.isHidden = !connecting || destinations.isEmpty
       cancel.isHidden = !reconnecting
+      instructions.isHidden = reconnecting
+      policy.isHidden = reconnecting
+      fox.isHidden = connecting
+      if !connecting { again.isHidden = true }
+
+      let width = min(M.width, bounds.width - M.sideRoom), x = floor(bounds.midX - width / 2)
+      func middle(_ view: NSView, _ y: CGFloat) {
+        let size = view.intrinsicContentSize
+        put(view, floor(bounds.midX - size.width / 2), y, size.width, size.height)
+      }
+      func tall(_ label: NSTextField, _ width: CGFloat) -> CGFloat {
+        ceil(label.sizeThatFits(NSSize(width: width, height: .greatestFiniteMagnitude)).height)
+      }
+      heading.stringValue = reconnecting ? waiting : NativeStrings.text(welcoming ? "Welcome to Fox-App" : "Connect your computer")
+      heading.font = s.soft(welcoming ? M.largeTitle : M.title, .bold)
+      let title = ceil(heading.intrinsicContentSize.height)
+      let dotsWidth = 4 * M.dot + 3 * M.dotGap
+      put(dots, floor(bounds.midX - dotsWidth / 2), bounds.height - 26, dotsWidth, M.dot)
+      dots.isHidden = reconnecting
+      dots.subviews.forEach { $0.removeFromSuperview() }
+      for index in 0..<4 {
+        let dot = Surface()
+        dot.paint(s.text.withAlphaComponent(index == (welcoming ? 0 : 1) ? 0.8 : 0.2), s.corner(M.dot / 2))
+        dots.put(dot, CGFloat(index) * (M.dot + M.dotGap), 0, M.dot, M.dot)
+      }
+
       if reconnecting {
-        put(cancel, floor(bounds.midX - 50), bounds.midY + 60, 100, 32)
-        heading.frame = NSRect(x: 12, y: bounds.midY + 10, width: bounds.width - 24, height: 36)
-        logo.frame.origin.y = bounds.midY - 84
+        var y = floor(bounds.midY - (M.fox + M.underFox + title + M.aboveButtons + 30) / 2)
+        middle(fox, y)
+        y += M.fox + M.underFox
+        put(heading, 12, y, bounds.width - 24, title)
+        middle(cancel, y + title + M.aboveButtons)
         return
       }
-      put(instructions, x - 22, y + 142, 396, 58)
-      put(method, x, y + 202, 352, 30)
-      y += 244
-      let fieldHeight = min(34, ceil(secret.intrinsicContentSize.height))
-      let fieldInset = floor((34 - fieldHeight) / 2)
-      put(address, x, y + fieldInset, 352, fieldHeight)
-      if !address.isHidden { y += 40 }
-      put(secret, x, y + fieldInset, 352, fieldHeight)
-      put(submit, x, y + 46, 352, 40)
-      let waits = !again.isHidden
-      put(note, x - 34, y + 92, waits ? 326 : 420, waits ? 54 : 42)
-      put(again, x + 302, y + 94, 84, 30)
-      if waits { y += 12 }
-      put(sample, x, y + 142, 352, 40)
-      put(recent, x, y + 197, 352, 30)
-      put(policy, x, y + (recent.isHidden ? 197 : 239), 352, 26)
+      if welcoming {
+        instructions.stringValue = NativeStrings.text("Your coding agents, in one window. They work on your own computer.")
+        let words = tall(instructions, width - 80)
+        var y = floor(bounds.midY - (M.fox + M.underFox + title + M.underTitle + words + M.aboveButtons + 36 + 78) / 2)
+        middle(fox, y)
+        y += M.fox + M.underFox
+        put(heading, x, y, width, title)
+        y += title + M.underTitle
+        put(instructions, x + 40, y, width - 80, words)
+        y += words + M.aboveButtons
+        middle(start, y)
+        middle(sample, y + 36 + M.underButtons)
+        middle(policy, y + 36 + M.underButtons + 34)
+        return
+      }
+      instructions.stringValue = hint
+      let words = tall(instructions, width)
+      let field = min(34, ceil(secret.intrinsicContentSize.height))
+      let inside = 16 + 28 + 14 + field + (address.isHidden ? 0 : field + 10) + 16
+      let asks = !again.isHidden
+      let said = note.stringValue.isEmpty ? 0 : min(50, tall(note, width))
+      let foot = 14 + said + (asks ? 32 : 0) + (recent.isHidden ? 0 : 38) + 28
+      var y = max(20, floor(bounds.midY - (72 + M.underPicture + title + M.underTitle + words + M.aboveCard + inside
+        + M.aboveButtons + 30 + foot) / 2))
+      middle(tile, y)
+      y += 72 + M.underPicture
+      put(heading, x, y, width, title)
+      y += title + M.underTitle
+      put(instructions, x, y, width, words)
+      y += words + M.aboveCard
+      put(card, x, y, width, inside)
+      var line = y + 16
+      let wide = min(width - 32, method.intrinsicContentSize.width)
+      put(method, floor(bounds.midX - wide / 2), line, wide, 28)
+      line += 42
+      if !address.isHidden {
+        put(address, x + 16, line, width - 32, field)
+        line += field + 10
+      }
+      put(secret, x + 16, line, width - 32, field)
+      y += inside + M.aboveButtons
+      let next = submit.intrinsicContentSize.width
+      let left = floor(bounds.midX - (30 + 10 + next) / 2)
+      put(back, left, y, 30, 30)
+      put(submit, left + 40, y, next, 30)
+      y += 30 + 14
+      put(note, x, y, width, said)
+      y += said + 8
+      if asks {
+        middle(again, y)
+        y += 32
+      }
+      if !recent.isHidden {
+        put(recent, floor(bounds.midX - 130), y, 260, 28)
+        y += 34
+      }
+      middle(policy, y)
     }
   }
 #endif

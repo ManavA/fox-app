@@ -60,6 +60,9 @@ pub struct Setup {
     /// The permission to start with.
     pub start: Option<String>,
     pub focus: Option<String>,
+    /// Only the icon and one line, under the list. A line break in a text parts it from the hint.
+    #[serde(default)]
+    pub compact: bool,
 }
 
 /// The desktop app has a test with the same file.
@@ -68,6 +71,7 @@ pub struct Setup {
 fn reads_what_the_desktop_app_writes() {
     let setup: Setup = serde_json::from_str(include_str!("setup.json")).unwrap();
     assert_eq!(setup.start.as_deref(), Some("accessibility"));
+    assert!(!setup.compact);
     assert_eq!(setup.flow().rows().len(), 5);
     assert_eq!(setup.flow().next().unwrap().id, "accessibility");
 }

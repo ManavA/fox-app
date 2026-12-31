@@ -24,8 +24,9 @@ final class AppearanceSample: Surface {
     case .diffAndTerminal: subviews = [diff, terminal]
     case .terminal: addSubview(terminal)
     }
-    prompt.paint(style.canvas, style.corner(8), style.line)
-    terminal.paint(NSColor(rgb: Int(palette.background)), style.corner(8), style.line)
+    prompt.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
+    diff.paint(style.canvas, style.corner(8), style.settingsContrastEdge)
+    terminal.paint(NSColor(rgb: Int(palette.background)), style.corner(8), style.settingsContrastEdge)
     for view in subviews { view.layer?.masksToBounds = true }
     if kind == .prompt {
       let sample = AppearancePromptSample()
@@ -119,7 +120,7 @@ final class AppearanceSample: Surface {
     switch kind {
     case .prompt: height = max(63, style.promptSize * 2.6 + 16)
     case .diff: height = diffHeight
-    case .diffAndTerminal: height = diffHeight + terminalHeight
+    case .diffAndTerminal: height = diffHeight + 8 + terminalHeight
     case .terminal: height = terminalHeight
     }
     return NSSize(width: NSView.noIntrinsicMetric, height: height)
@@ -141,7 +142,7 @@ final class AppearanceSample: Surface {
       for (index, label) in diff.subviews.enumerated() {
         diff.put(label, 10, index == 0 ? 1 : 29 + CGFloat(index - 1) * line, bounds.width - 20, line)
       }
-      if kind == .diffAndTerminal { put(terminal, 0, diffHeight, bounds.width, terminalHeight) }
+      if kind == .diffAndTerminal { put(terminal, 0, diffHeight + 8, bounds.width, terminalHeight) }
     case .terminal: put(terminal, 0, 0, bounds.width, terminalHeight)
     }
     if let scroll = terminal.subviews.first {

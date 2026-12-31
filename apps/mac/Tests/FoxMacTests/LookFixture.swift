@@ -179,8 +179,8 @@ import Testing
     return ([notes, trail], rows)
   }
 
-  static func workspace(_ window: NSWindow, _ preferences: Preferences) throws -> Workspace {
-    let server = FixtureServer()
+  static func workspace(_ window: NSWindow, _ preferences: Preferences,
+    server: any FoxServer = FixtureServer()) throws -> Workspace {
     let app = Application(server: server, live: false, window: window)
     let workspace = app.workspace
     workspace.status.stringValue = ""

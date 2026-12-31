@@ -27,15 +27,16 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   let dock = try #require(workspace.terminalDocks[first])
   let one = try #require(workspace.panes[first])
   one.layout()
-  #expect(dock.frame.width == 480)
-  #expect(one.header.isHidden)
+  #expect(abs(dock.frame.width - 480) <= PaneView.gap)
+  #expect(!one.header.isHidden && dock.frame.height == 0)
   let viewport = try #require(one.content as? TerminalView)
   let grid = viewport.terminalSize
   one.search(true)
-  #expect(one.header.isHidden && viewport.terminalSize == grid)
+  #expect(viewport.terminalSize == grid)
   one.search(false)
-  #expect(dock.subviews.compactMap { $0 as? ActionButton }.filter { !$0.isHidden }.map(\.toolTip) ==
-    ["Chat details", "Split Terminal", "New Terminal", "Maximize panel", "Close pane", "Close Terminal"])
+  #expect(workspace.paneMenu(first).items.filter { !$0.isSeparatorItem }.map(\.title) ==
+    ["Split right", "Split down", "Zoom pane", "Move to own tab", "Change places", "Rename", "New terminal",
+     "Hide terminal", "Chat details", "Close pane"])
   workspace.showPanel(second, down: true, beside: first)
   workspace.showPanel(third, down: true, beside: second)
   workspace.layout()
@@ -49,14 +50,11 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   let menu = dock.sessionMenu()
   #expect(menu.items.filter { !$0.isSeparatorItem }.count == 3)
   #expect(menu.items.last?.state == .on)
-  let list = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "3 terminals" })
-  #expect(!list.isHidden)
+  #expect(workspace.paneMenu(first).item(withTitle: "Terminals")?.submenu?.items.count == menu.items.count)
   workspace.connected = false
   workspace.layout()
-  for button in dock.subviews.compactMap({ $0 as? ActionButton }) {
-    if ["Split Terminal", "New Terminal", "Close Terminal"].contains(button.toolTip) {
-      #expect(!button.isEnabled)
-    }
+  for title in ["Split right", "Split down", "Rename", "New terminal", "Close pane"] {
+    #expect(workspace.paneMenu(first).item(withTitle: title)?.isEnabled == false)
   }
 }
 
@@ -163,7 +161,6 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   workspace.layout()
   let dock = try #require(workspace.terminalDocks[first])
   #expect(dock.sessionMenu().items.last?.state == .on)
-  #expect(workspace.panes[second]?.label.textColor == workspace.s.text)
   #expect(workspace.panes[second]?.subviews.first(where: { $0 is DragDecoration })?.isHidden == true)
   let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(workspace.tabs))
   #expect(restored.focusedTerminal(in: [first, second]) == second)
@@ -321,17 +318,17 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   workspace.showPanel(second, down: true, beside: first)
   workspace.showPanel(third, down: true, beside: second)
   workspace.layout()
-  let dock = try #require(workspace.terminalDocks[first])
-  let split = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.toolTip == "Split Terminal" })
-  #expect(split.isEnabled)
+  for index in 4..<Layout.limit - 1 {
+    workspace.showPanel(.terminal("distance", "term-\(index)"), down: index % 2 == 0, beside: first)
+  }
   await workspace.splitWorkspaceTerminal(source: first, down: true)?.value
   workspace.layout()
-  #expect(workspace.leaves.count == 5)
+  #expect(workspace.leaves.count == Layout.limit)
   #expect(workspace.leaves.allSatisfy { workspace.panes[$0]?.isHidden == false })
-  #expect(split.isEnabled)
+  await workspace.splitWorkspaceTerminal(source: first, down: true)?.value
   let opening = try #require(workspace.splitWorkspaceTerminal(source: first, down: true))
   #expect(workspace.leaves.filter { $0.terminalRef != nil }.count == 1)
-  #expect(workspace.tabs.inactiveTerminalGroups.last?.leaves.count == 4)
+  #expect(workspace.tabs.inactiveTerminalGroups.last?.leaves.count == Layout.limit)
   #expect(workspace.splitWorkspaceTerminal(source: workspace.selected) == nil)
   await opening.value
 }
@@ -339,15 +336,15 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
 @Test @MainActor func terminalChatDetailsShowsTheOwningProjectAndReturnsTheLayout() throws {
   let (workspace, pane, _, _) = try terminalDockFixture(server: WorkspacePictureServer())
   let dock = try #require(workspace.terminalDocks[pane])
-  let details = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "Chat details" })
+  let details = { _ = (dock.extraMenuItems().first { $0.title == "Chat details" } as? ChatMenuItem)?.invokeChatAction() }
   let collapsed = dock.frame.height
-  details.run?()
+  details()
   workspace.layout()
   let panel = try #require(dock.subviews.compactMap { $0 as? TerminalChatDetails }.first)
   #expect(!panel.isHidden)
   #expect(dock.frame.height > collapsed)
   #expect(panel.documentView?.subviews.compactMap { ($0 as? ActionButton)?.title }.first == "trail-map")
-  details.run?()
+  details()
   workspace.layout()
   #expect(panel.isHidden)
   #expect(dock.frame.height == collapsed)
@@ -439,6 +436,24 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   #expect(await server.launches.last?.1 == "/sample/field-notes")
 }
 
+@Test(.timeLimit(.minutes(1))) @MainActor func closingATerminalTabEndsItsTerminalWithUndo() async throws {
+  let server = TerminalLaunchFixture()
+  let (workspace, _, _, _) = try terminalDockFixture(server: server)
+  let tab = workspace.tabs.insert(.pane(.terminal("field-notes", "shell")))
+  workspace.displayTab()
+  workspace.terminals = [
+    .init(threadId: "field-notes", terminalId: "shell", cwd: "/sample/field-notes", label: "Terminal 1", status: "running"),
+  ]
+  workspace.closeTab(endingTerminal: tab)
+  #expect(!workspace.tabs.ids.contains(tab))
+  workspace.finishTerminalClose(undo: true)
+  #expect(workspace.tabs.active == tab)
+  workspace.closeTab(endingTerminal: tab)
+  workspace.finishTerminalClose()
+  var requests = server.closeRequests.stream.makeAsyncIterator()
+  #expect(await requests.next() == Pane.terminal("field-notes", "shell").terminalRef)
+}
+
 @Test @MainActor func projectDraftCanOpenTheTerminalBeforeItsFirstMessage() async throws {
   let server = TerminalLaunchFixture()
   let (workspace, _, _, _) = try terminalDockFixture(server: server)
@@ -479,8 +494,8 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   window.contentView = workspace
   defer { window.close() }
   let dock = try #require(workspace.terminalDocks[first])
-  let details = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "Chat details" })
-  details.run?()
+  let details = { _ = (dock.extraMenuItems().first { $0.title == "Chat details" } as? ChatMenuItem)?.invokeChatAction() }
+  details()
   workspace.layout()
   let panel = try #require(dock.subviews.compactMap { $0 as? TerminalChatDetails }.first)
   let project = try #require(panel.documentView?.subviews.compactMap { $0 as? ActionButton }.first)
@@ -489,7 +504,7 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   #expect(workspace.inspector?.showingChanges == true)
 }
 
-@Test @MainActor func maximizingOneTerminalKeepsAdjacentChat() throws {
+@Test @MainActor func zoomShowsOnePaneAndKeepsTheLayout() throws {
   let (workspace, first, second, _) = try terminalDockFixture()
   workspace.showPanel(second, down: true, beside: first)
   workspace.layout()
@@ -498,13 +513,12 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   let layout = workspace.tabs.layout
   workspace.toggleZoom(first)
   workspace.layout()
-  #expect(workspace.panes[chat]?.isHidden == false)
-  #expect(workspace.panes[chat]?.frame == normal)
-  #expect(workspace.panes[second]?.isHidden == true)
+  #expect(workspace.panes[chat]?.isHidden == true && workspace.panes[second]?.isHidden == true)
+  #expect(workspace.panes[first]?.frame == workspace.canvas.bounds)
   #expect(workspace.tabs.layout == layout)
   workspace.toggleZoom(first)
   workspace.layout()
-  #expect(workspace.panes[second]?.isHidden == false)
+  #expect(workspace.panes[second]?.isHidden == false && workspace.panes[chat]?.frame == normal)
 }
 
 @Test @MainActor func exitedShellWithDraftKeepsItsPaneAndHistory() throws {
@@ -590,8 +604,8 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
     """.utf8))
   workspace.layout()
   let dock = try #require(workspace.terminalDocks[first])
-  let details = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "Chat details" })
-  details.run?()
+  let details = { _ = (dock.extraMenuItems().first { $0.title == "Chat details" } as? ChatMenuItem)?.invokeChatAction() }
+  details()
   workspace.layout()
   let panel = try #require(dock.subviews.compactMap { $0 as? TerminalChatDetails }.first)
   await panel.request?.value
@@ -625,45 +639,6 @@ private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGi
   for pane in [Pane.chat("distance"), first, second, third, fourth] {
     #expect(workspace.panes[pane]?.isHidden == false)
   }
-}
-
-@Test @MainActor func arrangingAnotherTerminalGroupPreservesItsMaximizedView() throws {
-  let (workspace, first, second, third) = try terminalDockFixture()
-  workspace.showPanel(second, down: true, beside: first)
-  let original = try #require(workspace.tabs.layout)
-  let group = try #require(original.terminalGroup(containing: first))
-  workspace.toggleZoom(first)
-  workspace.arrangePanes(original.replacingGroup(group, with: .pane(third)))
-  workspace.focus(third)
-  workspace.arrangePanes(original.swapping(first, second))
-  workspace.focus(first)
-  workspace.layout()
-  #expect(workspace.panes[first]?.isHidden == false)
-  #expect(workspace.panes[second]?.isHidden == true)
-  #expect(workspace.panes[.chat("distance")]?.isHidden == false)
-  let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(workspace.tabs))
-  let groupID = try #require(group.splitID)
-  #expect(restored.maximizedTerminalGroups == [groupID])
-}
-
-@Test @MainActor func clickingOpenTerminalListDismissesIt() throws {
-  let (workspace, first, second, third) = try terminalDockFixture()
-  let window = NSWindow(contentRect: workspace.bounds, styleMask: [.titled], backing: .buffered, defer: false)
-  window.isReleasedWhenClosed = false
-  window.contentView = workspace
-  defer { window.close() }
-  workspace.showPanel(second, down: true, beside: first)
-  workspace.showPanel(third, down: true, beside: second)
-  workspace.layout()
-  let dock = try #require(workspace.terminalDocks[first])
-  let trigger = try #require(dock.subviews.compactMap { $0 as? ActionButton }.first { $0.title == "3 terminals" })
-  trigger.invoke()
-  #expect(workspace.workspaceMenu != nil)
-  let point = trigger.convert(NSPoint(x: trigger.bounds.midX, y: trigger.bounds.midY), to: nil)
-  let event = try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
-    timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-  #expect(workspace.route(event) == nil)
-  #expect(workspace.workspaceMenu == nil)
 }
 
 @Test @MainActor func terminalGroupMenuAndMiddleClickUseGroupClose() throws {

@@ -71,6 +71,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
   var themeQuery = ""
   var appearanceInterfaceAdvanced = false
   var appearanceTypographyAdvanced = false
+  var appearanceTerminalAdvanced = false
+  var generalAdvanced = Set<String>()
   var appearanceTerminalEnvironment: String?
   var appearanceTerminalProject: String?
   var appearanceTerminalHosts: [String: AppearanceTerminalSettings] = [:]
@@ -85,10 +87,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
   let search = LiteralSearchField(centersSearchText: true)
   let navigation = OverlayScroll()
   let sidebarHead = Surface()
+  private let searchPill = Surface()
+  private let pane = Surface()
   let header = SettingsDragRegion()
   let title = NSTextField(labelWithString: "")
-  let headerLine = Surface()
-  private let sidebarLine = Surface()
+  private(set) lazy var historyButtons = SettingsHistory { [weak self] in self?.goInHistory($0) }
+  private var history: [Page] = [.general]
+  private var historyIndex = 0
   let navigationFade = SettingsScrollFade()
   private let navigationTopFade = SettingsScrollFade()
   let restore = ActionButton()
@@ -97,6 +102,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   let searchHint = NSTextField(labelWithString: "/")
   let clearSearch = ActionButton()
   private var sidebarButtons: [(page: Page?, button: SettingsSidebarButton)] = []
+  private weak var serverRow: SettingsSidebarButton?
   var targetRow: String?
   private var activeResult = 0
   var projectSettings = ProjectSettingsState()
@@ -151,7 +157,21 @@ final class Settings: Surface, NSSearchFieldDelegate {
     navigationTopFade.isHidden = navigation.contentView.bounds.minY <= 0.5
   }
 
+  func goInHistory(_ step: Int) {
+    guard history.indices.contains(historyIndex + step) else { return }
+    historyIndex += step
+    show(history[historyIndex])
+  }
+
   func select(_ item: Page, target: String? = nil) {
+    if item != history[historyIndex] {
+      history = Array(history.prefix(historyIndex + 1)) + [item]
+      historyIndex = history.count - 1
+    }
+    show(item, target: target)
+  }
+
+  private func show(_ item: Page, target: String? = nil) {
     if item != .sourceControl { sourceControl.trackerDrafts.removeAll() }
     if page == .keyboard, item != .keyboard {
       keyboardDraft = nil
@@ -304,7 +324,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    window?.tintTitleBar(workspace.s.canvas)
+    window?.tintTitleBar(workspace.s.sidebar)
     window?.title = NativeStrings.text(page.rawValue)
     if window == nil { endAppearancePreview() }
   }
@@ -403,10 +423,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
     var y: CGFloat = 0
     var selectedButton: NSView?
     func addItem(
-      _ title: String, icon: String, selected: Bool, page: Page? = nil, subtitle: String? = nil,
+      _ title: String, icon: String, selected: Bool, page: Page? = nil, subtitle: String? = nil, server: Bool = false,
       action: @escaping () -> Void
     ) {
-      let title = NativeStrings.text(title)
+      let title = server ? title : NativeStrings.text(title)
       let button = SettingsSidebarButton(title: "", target: nil, action: nil)
       button.isBordered = false
       button.target = button
@@ -416,31 +436,45 @@ final class Settings: Surface, NSSearchFieldDelegate {
       button.setAccessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
       button.setAccessibilitySelected(selected)
       if selected { selectedButton = button }
-      button.paint(selected ? s.sidebarSelected : .clear, s.corner(8))
+      button.paint(selected ? s.sidebarSelected : .clear, s.corner(9))
       button.interaction = { [weak button] hover, pressed in
-        button?.paint(selected || pressed ? s.sidebarSelected : hover ? s.hover : .clear, s.corner(8))
+        button?.paint(selected || pressed ? s.sidebarSelected : hover ? s.hover : .clear, s.corner(9))
       }
-      let image = NSImageView()
-      image.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
-      image.contentTintColor = selected ? s.text : s.muted
-      image.setAccessibilityElement(false)
-      let label = s.label(title, -1, selected ? s.text : s.muted, selected ? .medium : .regular)
-      label.lineBreakMode = .byTruncatingTail
+      let left: CGFloat = server ? 46 : 40
+      if server {
+        button.put(SettingsFoxTile(s), 9, 7, 30, 30)
+      } else if let page {
+        button.put(SoftTile(page.tileSymbol, page.hue, side: SettingsMeasures.tile, style: s), 9,
+          subtitle == nil ? 5 : 11, SettingsMeasures.tile, SettingsMeasures.tile)
+      } else {
+        let image = NSImageView()
+        image.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)?
+          .withSymbolConfiguration(.init(pointSize: 11, weight: .semibold))
+        image.contentTintColor = s.sidebarMuted
+        image.setAccessibilityElement(false)
+        button.put(image, 13, 9, 14, 14)
+      }
+      let label = s.label(title, -2, s.sidebarText, selected || server ? .semibold : .medium)
       label.setAccessibilityElement(false)
-      button.put(image, 10, subtitle == nil ? 8 : 12, 16, 16)
-      button.put(label, 34, subtitle == nil ? 6 : 4, width - 54, 20)
+      let tall = ceil(label.intrinsicContentSize.height)
+      button.put(label, left, subtitle == nil ? floor((32 - tall) / 2) : 5, width - left - 26, tall)
       if let subtitle {
-        let detail = s.label(subtitle, -3, s.muted)
+        let detail = s.label(subtitle, -4, s.sidebarMuted)
         detail.setAccessibilityElement(false)
-        button.put(detail, 34, 23, width - 54, 16)
+        button.put(detail, left, 5 + tall + 1, width - left - 26, ceil(detail.intrinsicContentSize.height))
       }
-      let height: CGFloat = subtitle == nil ? 36 : 44
-      selection.put(button, 8, y, width - 16, height - 4)
+      let height: CGFloat = subtitle == nil ? SettingsMeasures.navigationRow : SettingsMeasures.resultRow + 1
+      selection.put(button, 10, y, width - 20, subtitle == nil ? height : height - 1)
       sidebarButtons.append((page, button))
       y += height
     }
 
     if !searching {
+      addItem(serverName, icon: "", selected: false, subtitle: serverStatus, server: true) {
+        [weak self] in self?.select(.computers)
+      }
+      serverRow = sidebarButtons.last?.button
+      y += 4
       for group in Self.navGroups {
         if group.advanced {
           addItem(
@@ -449,16 +483,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
           ) { [weak self] in self?.toggleAdvanced() }
           sidebarButtons.last?.button.setAccessibilityExpanded(advancedExpanded)
           if !advancedExpanded { continue }
-        } else if let heading = group.heading {
-          selection.put(s.label(NativeStrings.text(heading), -3, s.muted, .medium), 16, y + 2, width - 32, 19)
-          y += 21
         }
         for item in group.pages where pageIsAvailable(item) {
           addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage, page: item) {
             [weak self] in self?.select(item)
           }
         }
-        y += 12
+        y += SettingsMeasures.navigationGap
       }
     } else if searchResults.isEmpty {
       let empty = s.label(NativeStrings.text("No settings found"), -2, s.muted)
@@ -467,20 +498,21 @@ final class Settings: Surface, NSSearchFieldDelegate {
     } else {
       for (index, item) in searchResults.enumerated() {
         addItem(
-          item.title, icon: item.page.icon, selected: index == activeResult,
+          item.title, icon: item.page.icon, selected: index == activeResult, page: item.page,
           subtitle: item.row == nil ? nil : NativeStrings.text(item.page.rawValue)
         ) { [weak self] in
           self?.select(item.page, target: item.row)
         }
       }
     }
-    selection.frame.size = NSSize(width: width, height: max(navigation.contentSize.height, y + 24))
+    selection.frame.size = NSSize(width: width, height: max(navigation.contentSize.height, y + 4))
     navigation.contentView.scroll(to: navigation.contentView.constrainBoundsRect(
       NSRect(origin: position, size: navigation.contentView.bounds.size)).origin)
     navigation.reflectScrolledClipView(navigation.contentView)
     if let selectedButton { revealSidebar(selectedButton.frame) }
     if let focused {
-      let button = focused.page == nil ? sidebarButtons.first { $0.page == nil }?.button
+      let button = focused.button.accessibilityLabel() == serverRow?.accessibilityLabel() ? serverRow
+        : focused.page == nil ? sidebarButtons.last { $0.page == nil }?.button
         : sidebarButtons.first { $0.page == page.sidebarPage }?.button
       if let button { window?.makeFirstResponder(button) }
     }
@@ -493,10 +525,18 @@ final class Settings: Surface, NSSearchFieldDelegate {
     selection.scrollToVisible(frame.insetBy(dx: 0, dy: -28))
   }
 
+  private var serverName: String { projectTargets.first?.label ?? Self.thisComputer }
+  private var serverStatus: String { NativeStrings.text(workspace.connected ? "Running" : "Not connected") }
+
+  func refreshServerRow() {
+    guard serverRow?.accessibilityLabel() != serverName + ", " + serverStatus else { return }
+    renderSelection()
+  }
+
   func toggleAdvanced() {
     advancedExpanded.toggle()
     renderSelection()
-    guard advancedExpanded, let first = sidebarButtons.first(where: { $0.page == nil })?.button,
+    guard advancedExpanded, let first = sidebarButtons.last(where: { $0.page == nil })?.button,
       let last = sidebarButtons.last?.button else { return }
     let height = min(last.frame.maxY - first.frame.minY + 28, navigation.contentView.bounds.height)
     selection.scrollToVisible(NSRect(x: 0, y: first.frame.minY, width: 1, height: height))
@@ -520,7 +560,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.textColor = s.muted
     searchHint.alignment = .center
     searchHint.font = s.font(-3)
-    searchHint.paint(s.sidebarSelected, s.corner(4))
+    searchHint.paint(.clear)
     addSubview(searchHint)
     clearSearch.isBordered = false
     clearSearch.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
@@ -553,11 +593,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
     sourceControl.redraw = nil
     let s = workspace.s
     appearance = workspace.appearance
-    paint(s.canvas)
-    window?.tintTitleBar(s.canvas)
+    paint(s.sidebar)
+    window?.tintTitleBar(s.sidebar)
     renderSelection()
-    let frame: [NSView] = [navigation, navigationFade, navigationTopFade, header, headerLine, sidebarHead, search, searchHint,
-      clearSearch, sidebarLine]
+    let frame: [NSView] = [navigation, navigationFade, navigationTopFade, header, sidebarHead, search, searchHint,
+      clearSearch, pane]
     for view in subviews where !frame.contains(where: { $0 === view }) { view.removeFromSuperview() }
     navigation.paint(s.sidebar)
     navigation.drawsBackground = true
@@ -571,20 +611,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
     addSubview(navigationTopFade)
     let name = NativeStrings.text(page.rawValue)
     window?.title = name
-    let line = NSMutableParagraphStyle()
-    line.lineBreakMode = .byTruncatingTail
-    let breadcrumb = NSMutableAttributedString(string: NativeStrings.text("Settings"), attributes: [
-      .font: s.font(-1, .medium), .foregroundColor: s.muted, .paragraphStyle: line,
-    ])
-    breadcrumb.append(NSAttributedString(string: " / ", attributes: [
-      .font: s.font(-1, .medium), .foregroundColor: s.muted, .kern: 3, .paragraphStyle: line,
-    ]))
-    breadcrumb.append(NSAttributedString(string: name, attributes: [
-      .font: s.font(-1, .medium), .foregroundColor: s.text, .paragraphStyle: line,
-    ]))
-    title.attributedStringValue = breadcrumb
-    headerLine.paint(s.windowLine)
-    sidebarLine.paint(s.windowLine.withAlphaComponent(0.6))
+    title.stringValue = name
+    title.font = s.font(5, .semibold)
+    title.textColor = s.text
+    title.lineBreakMode = .byTruncatingTail
+    title.setAccessibilitySubrole(.init(rawValue: "AXHeading"))
+    historyButtons.show(s, canGoBack: historyIndex > 0, canGoForward: historyIndex < history.count - 1)
+    pane.paint(s.canvas, s.corner(SettingsMeasures.paneCorner),
+      s.settingsContrastEdge ?? (s.terminal || s.canvas.contrast(with: s.sidebar) < 1.02 ? s.softLine : nil))
+    addSubview(pane, positioned: .below, relativeTo: nil)
     search.placeholderString = NativeStrings.text("Search")
     search.setAccessibilityLabel(NativeStrings.text("Search Settings"))
     (search.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
@@ -597,6 +632,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       systemSymbolName: "arrow.counterclockwise", accessibilityDescription: nil)
     restore.imagePosition = .imageLeading
     restore.isBordered = false
+    restore.font = s.font(-3, .medium)
+    restore.contentTintColor = s.muted
     restore.target = restore
     restore.action = #selector(ActionButton.invoke)
     restore.run = { [weak self] in self?.confirmRestoreDeviceDefaults() }
@@ -614,8 +651,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     notice.alignment = .right
     notice.lineBreakMode = .byTruncatingTail
     addSubview(header)
-    header.subviews = [title, notice, restore, closeButton]
-    addSubview(headerLine)
+    header.subviews = [historyButtons, title, notice, restore, closeButton]
 
     switch page {
     case .general, .appearance, .chat:
@@ -646,10 +682,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
       showHostPage()
     }
     sidebarHead.paint(s.sidebar)
+    searchPill.paint(s.sidebarText.withAlphaComponent(s.dark ? 0.08 : 0.07), s.corner(14), s.settingsContrastEdge)
+    sidebarHead.addSubview(searchPill)
     addSubview(sidebarHead)
     addSubview(search)
     showSearchHint(s)
-    addSubview(sidebarLine)
     window?.recalculateKeyViewLoop()
     needsLayout = true
     restoreFocus(focus)
@@ -700,42 +737,47 @@ final class Settings: Surface, NSSearchFieldDelegate {
 
   override func layout() {
     super.layout()
-    let w = bounds.width
     let sidebar = navigationWidth
     if selection.frame.width != sidebar { renderSelection() }
-    let top: CGFloat = 48
+    let top = SettingsMeasures.header
     put(sidebarHead, 0, 0, sidebar, top)
-    put(search, 12, 13, sidebar - 50, 26)
-    put(searchHint, sidebar - 31, 16, 20, 20)
-    put(clearSearch, sidebar - 31, 16, 20, 20)
+    sidebarHead.put(searchPill, 10, 12, sidebar - 20, 28)
+    put(search, 14, 13, sidebar - 57, 26)
+    put(searchHint, sidebar - 36, 17, 20, 18)
+    put(clearSearch, sidebar - 36, 16, 20, 20)
     put(navigation, 0, top, sidebar, bounds.height - top)
     put(navigationFade, 0, bounds.height - 28, sidebar, 28)
     put(navigationTopFade, 0, top, sidebar, 18)
-    put(sidebarLine, sidebar - 0.5, 0, 0.5, bounds.height)
-    put(header, sidebar, 0, w - sidebar, top)
+    let inset = SettingsMeasures.paneInset
+    let w = bounds.width - inset
+    let body = NSRect(x: sidebar, y: inset + top, width: w - sidebar, height: max(0, bounds.height - inset * 2 - top))
+    put(pane, sidebar, inset, w - sidebar, bounds.height - inset * 2)
+    put(header, sidebar, inset, w - sidebar, top)
     let compact = w - sidebar < 460
     restore.image = workspace.s.symbol("arrow.counterclockwise")
     restore.imagePosition = compact ? .imageOnly : .noImage
     let restoreWidth: CGFloat = compact ? 28 : 171
     let restoreX = w - sidebar - 44 - restoreWidth
     let titleEnd = page != .general ? w - sidebar - 44 : restoreX - 8
-    let titleWidth = min(ceil(title.attributedStringValue.size().width) + 6, max(0, titleEnd - 20))
-    header.put(title, 20, 15, notice.stringValue.isEmpty ? max(0, titleEnd - 20) : titleWidth, 27)
+    let titleX: CGFloat = 20 + SettingsHistory.size.width + 14
+    let titleSize = title.intrinsicContentSize
+    let titleWidth = min(ceil(titleSize.width) + 6, max(0, titleEnd - titleX))
+    header.put(historyButtons, 20, 11, SettingsHistory.size.width, SettingsHistory.size.height)
+    header.put(title, titleX, floor(26 - titleSize.height / 2), titleWidth, ceil(titleSize.height))
     notice.isHidden = notice.stringValue.isEmpty
-    header.put(notice, 20 + titleWidth + 12, 15, max(0, titleEnd - titleWidth - 36), 20)
-    header.put(restore, restoreX, 10, restoreWidth, 27)
-    header.put(closeButton, w - sidebar - 36, 10, 27, 27)
-    put(headerLine, sidebar, top - 1, w - sidebar, 1)
+    header.put(notice, titleX + titleWidth + 12, 16, max(0, titleEnd - titleX - titleWidth - 12), 20)
+    header.put(restore, restoreX, 13, restoreWidth, 26)
+    header.put(closeButton, w - sidebar - 38, 13, 26, 26)
     selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)
     updateNavigationFade()
     if let scroll = shortcutsScroll {
-      put(scroll, sidebar, top, w - sidebar, bounds.height - top)
+      put(scroll, body.minX, body.minY, body.width, body.height)
       if shortcutLayoutWidth != scroll.contentSize.width {
         shortcutLayoutWidth = scroll.contentSize.width
         filterShortcuts()
       }
     } else if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
-      put(rows, sidebar, top, w - sidebar, bounds.height - top)
+      put(rows, body.minX, body.minY, body.width, body.height)
       revealSearchTarget(in: rows)
     }
   }

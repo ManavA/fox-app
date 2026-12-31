@@ -93,6 +93,7 @@ extension Workspace {
       hidePalette()
       return true
     }
+    if escapePeek() { return true }
     if overlay {
       toggleSidebar()
       return true

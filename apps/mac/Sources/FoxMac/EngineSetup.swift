@@ -24,6 +24,7 @@
     }()
     let permissions = EnginePermissions()
     var hasComputerChannel = false
+    var allowControlFromPage: ((ControlYes) -> Void)?
     private var terminal: TerminalRef?
     private var terminalView: TerminalView?
     private var terminalWatch: Task<Void, Never>?
@@ -51,6 +52,10 @@
       fromSettings = false
       model.style = controller?.workspace.s
       return NSHostingView(rootView: AgentSetupPage(model: model, embedded: true, onSummary: embeddedSummary))
+    }
+
+    func setFirstRunWidth(_ width: CGFloat) {
+      if model.width != width { model.width = width }
     }
 
     func leaveFirstRunAgents() {

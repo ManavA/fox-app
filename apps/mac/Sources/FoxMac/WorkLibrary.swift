@@ -7,7 +7,6 @@
       case search = "Chat search"
       case archive = "Archived"
       case needs = "Needs you"
-      case groups = "Groups and races"
       case importing = "Import chats"
     }
     weak var workspace: Workspace?
@@ -24,7 +23,7 @@
       self.page = page
       s = workspace.s
       rows = SettingsRows(s)
-      choice = Choice("Chats and groups", Page.allCases.map(\.rawValue), page.rawValue) { _ in }
+      choice = Choice("Chats", Page.allCases.map(\.rawValue), page.rawValue) { _ in }
       super.init(frame: .zero)
       appearance = workspace.appearance
       paint(s.canvas)
@@ -107,10 +106,6 @@
               query.isEmpty || $0.title.localizedStandardContains(query)
             }
             self.showArchive(matches, server: remote, searching: !query.isEmpty)
-          case .groups:
-            let groups = try await remote.workGroups()
-            try Task.checkCancellation()
-            showGroups(groups, remote: remote)
           case .needs:
             async let groups = try? remote.workGroups()
             async let sources = try? remote.pairedAttention()
@@ -242,178 +237,6 @@
       ]
     }
 
-    func showGroups(_ groups: WorkGroups, remote: RemoteServer) {
-      rows.section("Workers")
-      let state = "\(groups.running) of \(groups.limit) workers running"
-      let refresh = rows.action("Refresh", for: "groups and races") { [weak self] in self?.render()
-      }
-      if let chat = workspace?.current {
-        let start = rows.action("Start", for: "agent group") { [weak self] in
-          self?.startGroup(remote, chat: chat.id)
-        }
-        rows.item("New group", state, icon: "person.2", controls: [refresh, start])
-      } else {
-        rows.item(
-          "Groups and races", groups.swarms.isEmpty ? "Open a chat to start a group." : state,
-          icon: "person.2", controls: [refresh])
-      }
-      for group in groups.swarms.prefix(40) {
-        rows.section(group.race == nil ? "Agent group" : "Race")
-        var leadActions: [NSView] = [openAction(group.leadThreadId, title: group.title)]
-        if group.race?.canUndo == true {
-          leadActions.append(
-            rows.action("Undo", for: "kept result", destructive: true) { [weak self] in
-              self?.confirm(
-                "Undo the kept result?", "Fox reverses the changes brought back from the worker.",
-                verb: "Undo"
-              ) {
-                await self?.chooseRace(remote, group, worker: nil)
-              }
-            })
-        }
-        if group.stoppedAt == nil {
-          leadActions.append(
-            rows.action("Stop", for: group.title, destructive: true) { [weak self] in
-              self?.confirm(
-                "Stop \(group.title)?", "This stops the group’s active workers.", verb: "Stop"
-              ) {
-                self?.perform { try await remote.stopWorkGroup(group.swarmId) }
-              }
-            })
-        }
-        let lead = workspace?.shell.chats.first { $0.id == group.leadThreadId }
-        let instance = lead?.model?.instanceId ?? ""
-        let provider = workspace?.here.providers.first { $0.instanceId == instance }
-        rows.item(
-          group.title, group.stoppedAt == nil ? "Lead chat" : "Lead chat (Stopped)",
-          image: provider?.icon(s) ?? s.providerIcon(driver: instance, name: group.title),
-          controls: leadActions)
-        for worker in group.workers {
-          let machine =
-            groups.computers?.first { $0.environmentId == worker.environmentId }?.label
-            ?? (worker.environmentId == group.environmentId ? "This computer" : "Paired computer")
-          let state = [machine, worker.state.capitalized, worker.duration].compactMap { $0 }
-            .joined(separator: ", ")
-          let provider = workspace?.here.providers.first { $0.instanceId == worker.provider }
-          var actions: [NSView] = []
-          if let id = worker.threadId, worker.environmentId == group.environmentId {
-            actions.append(openAction(id, title: worker.title))
-          }
-          if let race = group.race, race.kept == nil,
-            race.availableWorkerIds?.contains(worker.workerId)
-              ?? ((worker.changedFiles?.count ?? 0) > 0)
-          {
-            actions.append(
-              rows.action("Keep", for: worker.title) { [weak self] in
-                self?.confirm(
-                  "Keep \(worker.title)?",
-                  "Fox brings this worker’s changes back to the lead chat.",
-                  verb: "Keep"
-                ) {
-                  await self?.chooseRace(remote, group, worker: worker.workerId)
-                }
-              })
-          }
-          let details = worker.pendingRequest?.summary.map { [$0] } ?? []
-          rows.item(
-            worker.title, state, image: provider?.icon(s, model: worker.model)
-              ?? s.providerIcon(driver: worker.provider ?? "", name: worker.title, model: worker.model),
-            details: details, controls: actions)
-        }
-        let computers = groups.computers ?? []
-        if group.stoppedAt == nil && !computers.isEmpty {
-          let labels = ["Automatic"] + computers.map(\.label)
-          let current = computers.firstIndex { $0.environmentId == group.runOn }.map { $0 + 1 } ?? 0
-          let choice = Choice("Worker computer", labels, labels[current]) { [weak self] label in
-            guard let self, let index = labels.firstIndex(of: label), index != current else {
-              return
-            }
-            let host = index == 0 ? nil : computers[index - 1].environmentId
-            perform { try await remote.workGroupHost(group.swarmId, host: host) }
-          }
-          rows.picker(
-            "Worker computer", choice, state: "Where new workers run", icon: "desktopcomputer")
-        }
-      }
-    }
-
-    private func startGroup(_ server: RemoteServer, chat: String) {
-      guard let window, !busy else { return }
-      let alert = NSAlert()
-      alert.messageText = "Start agent group"
-      alert.informativeText =
-        "Describe one worker task per line. Fox runs each task in a separate folder."
-      alert.addButton(withTitle: "Start Group")
-      alert.buttons[0].keyEquivalent = ""
-      alert.addButton(withTitle: "Cancel")
-      let scroll = NSTextView.scrollableTextView()
-      scroll.frame = NSRect(x: 0, y: 0, width: 390, height: 130)
-      guard let text = scroll.documentView as? NSTextView else { return }
-      text.isRichText = false
-      text.setAccessibilityLabel("Worker tasks")
-      alert.accessoryView = scroll
-      alert.beginSheetModal(for: window) { [weak self] result in
-        guard let self, result == .alertFirstButtonReturn else { return }
-        let tasks = text.string.split(whereSeparator: \.isNewline)
-          .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        guard (1...4).contains(tasks.count) else {
-          rows.text("Enter one to four worker tasks to start the group.")
-          return
-        }
-        perform { try await server.startWorkGroup(chat, tasks: tasks) }
-      }
-    }
-
-    private func chooseRace(
-      _ server: RemoteServer, _ group: WorkGroups.Group, worker: String?,
-      discard: [String]? = nil, programs: [ChatRewind.Program]? = nil
-    ) async {
-      guard !busy else { return }
-      busy = true
-      do {
-        let outcome = try await server.chooseRace(
-          group, worker: worker, discard: discard, programs: programs)
-        busy = false
-        switch outcome {
-        case .done: render()
-        case .confirmDiscard:
-          rows.text("Fox could not identify the changes it would discard. Refresh the race first.")
-        case .discard(let ids):
-          guard discard == nil, !ids.isEmpty,
-            ids.allSatisfy({ id in
-              group.workers.contains { $0.workerId == id && $0.workerId != worker }
-            })
-          else {
-            rows.text("The race changed. Refresh to see the current results.")
-            return
-          }
-          let titles = group.workers.filter { ids.contains($0.workerId) }.map(\.title)
-          confirm("Discard these results?", titles.joined(separator: "\n"), verb: "Discard Results")
-          {
-            await self.chooseRace(server, group, worker: worker, discard: ids, programs: programs)
-          }
-        case .running(let running):
-          guard !running.isEmpty, running.count <= 12,
-            running.allSatisfy({ $0.pid > 1 }), programs != running
-          else {
-            rows.text("Fox could not safely confirm which running programs to stop.")
-            return
-          }
-          confirm(
-            "Stop these programs?",
-            running.map { $0.name + ": " + $0.command }.joined(separator: "\n"),
-            verb: "Stop and Continue"
-          ) {
-            await self.chooseRace(
-              server, group, worker: worker, discard: discard, programs: running)
-          }
-        }
-      } catch {
-        busy = false
-        rows.text("Fox could not confirm the race change. Refresh before retrying.")
-      }
-    }
-
     func showCandidates(_ candidates: [AgentImportCandidate], server: RemoteServer) {
       rows.clear()
       rows.section("Chat history")
@@ -517,25 +340,6 @@
     }
   }
 
-  extension WorkGroups.Group.Worker {
-    fileprivate var duration: String? {
-      guard let startedAt else { return nil }
-      let format = ISO8601DateFormatter()
-      func date(_ value: String) -> Date? {
-        format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let result = format.date(from: value) { return result }
-        format.formatOptions = [.withInternetDateTime]
-        return format.date(from: value)
-      }
-      guard let start = date(startedAt) else { return nil }
-      let elapsed = max(0, (endedAt.flatMap(date) ?? .now).timeIntervalSince(start))
-      let units = DateComponentsFormatter()
-      units.allowedUnits = elapsed >= 3600 ? [.hour, .minute] : [.minute, .second]
-      units.unitsStyle = .abbreviated
-      return units.string(from: elapsed)
-    }
-  }
-
   extension Workspace {
     func openWorkLibrary(_ page: WorkLibrary.Page) {
       guard live else { return }
@@ -547,7 +351,7 @@
       if workLibrary == nil { panel.center() }
       panel.isReleasedWhenClosed = false
       panel.appearanceSource = window
-      panel.title = "Chats and groups"
+      panel.title = "Chats"
       panel.contentMinSize = NSSize(width: 500, height: 420)
       let view = WorkLibrary(self, page)
       panel.contentView = view

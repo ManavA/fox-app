@@ -98,12 +98,19 @@ enum Mode: String, CaseIterable, Codable {
   case light = "Light"
   case dark = "Dark"
 }
+/// How close the rows of the side list stand.
+enum Density: String, CaseIterable, Codable {
+  case comfortable, compact
+
+  var title: String { self == .comfortable ? "Comfortable" : "Compact" }
+}
 enum DiffLayoutPreference: String, CaseIterable, Codable {
   case stacked, split
 
   var title: String { self == .stacked ? "Stacked" : "Split" }
 }
 struct Preferences: Codable {
+  var density: Density?
   var look = Look.fox
   var appLook: AppLook?
   var lightTheme: String?
@@ -122,6 +129,7 @@ struct Preferences: Codable {
   var failedAlert: AlertMode?
   var confirmThreadDelete: Bool?
   var confirmTerminalClose: Bool?
+  var paneHeadersOnHover: Bool?
   var confirmThreadUnpin: Bool?
   var confirmThreadArchive: Bool?
   var confirmQuit: QuitShortcut?
@@ -300,6 +308,7 @@ struct Preferences: Codable {
       || hiddenNavigationEntries != other.hiddenNavigationEntries
       || sidebarProjectGroupingMode != other.sidebarProjectGroupingMode
       || usageLimitsShowUsed != other.usageLimitsShowUsed
+      || density != other.density
       || sidebarAgentsByState != other.sidebarAgentsByState
       || chatDetail != other.chatDetail
       || sidebarWorkingShelfEnabled != other.sidebarWorkingShelfEnabled || boringSidebarEnabled != other.boringSidebarEnabled
@@ -368,7 +377,6 @@ extension NSColor {
   let titlebarSurface, titlebarLine, proofLine: NSColor
   let stepSurface, stepRule, stepMuted, stepText, stepError, sidebarChatText: NSColor
   let composerHighlight, composerBottom: NSColor?
-  let sidebarGrainOpacity: CGFloat
   let settingsControlAccent: NSColor
   let diffAddedFill, diffRemovedFill: NSColor
   let code: [String: NSColor]
@@ -394,6 +402,7 @@ extension NSColor {
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
+  let compactList: Bool
   let browserZoom: Double
   let browserAppearance: String?
   let browserSearchEngine: BrowserSearchEngine
@@ -425,6 +434,7 @@ extension NSColor {
     confirmThreadUnpin = p.confirmThreadUnpin == true
     confirmThreadArchive = p.confirmThreadArchive == true
     timestampFormat = p.timestampFormat ?? .locale
+    compactList = p.density == .compact
     sidebarAgentsByState = sidebarState ?? (p.sidebarAgentsByState == true)
     sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled != false
     sidebarGroupChatsByProject = p.boringSidebarEnabled == true && sidebarState != true
@@ -446,9 +456,9 @@ extension NSColor {
     let terminalForeground = NSColor(rgb: colors.terminalText)
     canvas = terminalLook ? terminalCanvas : NSColor(rgb: colors.canvas)
     let sidebarBase = terminalLook ? terminalCanvas : NSColor(rgb: colors.sidebar)
-    let grainOpacity = look.id == "t3-chat" ? Measures.t3ChatGrainOpacity : Measures.sidebarGrainOpacity
-    sidebarGrainOpacity = grainOpacity
-    sidebar = sidebarBase
+    let lifted = canvas.mixed(toward: NSColor(rgb: colors.text), amount: 0.06)
+    sidebar = dark && !terminalLook && sidebarBase.contrast(with: NSColor(rgb: 0)) < lifted.contrast(with: NSColor(rgb: 0))
+      ? lifted : sidebarBase
     panel = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.05) : NSColor(rgb: colors.panel)
     raised = terminalLook ? panel : NSColor(rgb: colors.raised)
     message = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12) : NSColor(rgb: colors.message)
@@ -510,9 +520,6 @@ extension NSColor {
     blue = NSColor(rgb: colors.infoForeground).readable(on: backgrounds)
     fileInk = NSColor(rgb: dark ? 0x26a6bf : 0x007286).readable(on: [canvas])
     let sidebarSurfaces = [sidebar, hover, pressed, sidebarSelected, sidebarAdditionalSelection]
-      + [0, 0xffffff].map {
-        sidebarBase.mixed(toward: NSColor(rgb: $0), amount: grainOpacity)
-      }
     sidebarText = NSColor(rgb: colors.sidebarText).readable(on: sidebarSurfaces)
     sidebarMuted =
       contrast
@@ -814,7 +821,7 @@ class Choice: NSPopUpButton {
   var titleWidth: CGFloat {
     let title = (shownTitle ?? titleOfSelectedItem ?? "") as NSString
     return ceil(title.size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14)]).width)
-      + CGFloat(settingsSwatches.count) * 12 + 38
+      + CGFloat(settingsSwatches.count) * 12 + 40
   }
   var chooseItem: ((NSMenuItem) -> Void)?
   init(
@@ -840,21 +847,20 @@ class Choice: NSPopUpButton {
     guard chevron == nil else { return }
     isBordered = false
     alignment = .left
-    font = style.font(general ? -1 : -2)
+    font = style.settingsRowFont
     settingsTextColor = isEnabled ? style.text : style.muted
     if general {
       for item in itemArray {
         item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
-          .font: style.font(-1), .foregroundColor: isEnabled ? style.text : style.muted,
+          .font: style.settingsRowFont, .foregroundColor: isEnabled ? style.text : style.muted,
         ])
       }
     }
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
-    let fill = self is NavigationEntriesChoice ? style.panel
-      : general && style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
-    paint(fill, style.corner(8), style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
+    paint(style.settingsControlFill, style.corner(13), style.settingsContrastEdge)
     let disclosure = ChoiceChevron()
-    disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+    disclosure.image = NSImage(systemSymbolName: "chevron.up.chevron.down", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))
     disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: isEnabled ? 0.55 : 0.12)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
@@ -866,23 +872,23 @@ class Choice: NSPopUpButton {
     let attrs: [NSAttributedString.Key: Any] = [.font: font,
       .foregroundColor: settingsTextColor ?? NSColor.labelColor]
     let height = (shownTitle as NSString).size(withAttributes: attrs).height
-    var x: CGFloat = 10
+    var x: CGFloat = 12
     for color in settingsSwatches {
       color.setFill()
       NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - 4, width: 8, height: 8)).fill()
       x += 12
     }
     NSGraphicsContext.saveGraphicsState()
-    NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 22), height: bounds.height)).addClip()
+    NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 23), height: bounds.height)).addClip()
     NSAttributedString(string: shownTitle, attributes: attrs).draw(
-      with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 22), height: height),
+      with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 23), height: height),
       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     NSGraphicsContext.restoreGraphicsState()
   }
 
   override func layout() {
     super.layout()
-    chevron?.frame = NSRect(x: bounds.width - 17, y: bounds.midY - 4, width: 9, height: 8)
+    chevron?.frame = NSRect(x: bounds.width - 20, y: bounds.midY - 6, width: 10, height: 12)
   }
 }
 

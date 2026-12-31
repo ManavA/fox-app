@@ -1,0 +1,94 @@
+#if !FOX_STORE
+  import AppKit
+
+  @MainActor final class FirstRunPermissionCard: Surface {
+    static let order = ["accessibility", "screen-recording", "notifications", "microphone"]
+    let rows: [EnginePermissions.Row]
+    private let style: Style
+    private let card: SoftCard
+    private var lines = [String: FirstRunRow]()
+    private let control = SettingsSwitch()
+    private let controlLine: FirstRunRow
+    private let note: NSTextField
+    private let all: SoftButton
+    private let test: SoftButton
+
+    init(
+      _ style: Style, rows: [EnginePermissions.Row], allow: @escaping (String) -> Void,
+      control change: @escaping (Bool) -> Void, allowAll: @escaping () -> Void, test run: @escaping () -> Void
+    ) {
+      self.style = style
+      self.rows = rows
+      card = SoftCard(style)
+      control.useTheme(style)
+      controlLine = FirstRunRow(style, symbol: "cursorarrow.rays", hue: .indigo,
+        name: NativeStrings.text("Agents may use this Mac"),
+        reason: NativeStrings.text("They see the screen and use your apps until you quit Fox."), trailing: control)
+      note = style.softLabel("", 11, muted: true)
+      all = SoftButton(NativeStrings.text("Allow all"), style: style, height: 24, action: allowAll)
+      test = SoftButton(NativeStrings.text("See it work"), style: style, height: 24, action: run)
+      super.init(frame: .zero)
+      control.setAccessibilityLabel(NativeStrings.text("Agents may use this Mac"))
+      control.change = { [weak self] in
+        guard let self else { return }
+        change(self.control.state == .on)
+      }
+      card.add(controlLine, height: FirstRunMeasures.permissionRow)
+      for row in rows {
+        let look: (String, SoftHue) = switch row.id {
+        case "accessibility": ("accessibility", .blue)
+        case "screen-recording": ("rectangle.inset.filled.badge.record", .red)
+        case "notifications": ("bell.badge.fill", .pink)
+        default: ("mic.fill", .orange)
+        }
+        let button = SoftButton(NativeStrings.text("Allow"), style: style, height: 24) { allow(row.id) }
+        button.setAccessibilityLabel(NativeStrings.text("Allow") + ": " + NativeStrings.text(row.name))
+        let line = FirstRunRow(style, symbol: look.0, hue: look.1, name: NativeStrings.text(row.name),
+          reason: NativeStrings.text(Self.reason(row.id)), trailing: button)
+        lines[row.id] = line
+        card.add(line, height: FirstRunMeasures.permissionRow)
+      }
+      let space = Surface()
+      space.setContentHuggingPriority(.init(1), for: .horizontal)
+      note.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+      let foot = NSStackView(views: [note, space, all, test])
+      foot.alignment = .centerY
+      card.add(foot, height: FirstRunMeasures.foot)
+      card.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(card)
+      NSLayoutConstraint.activate([
+        card.topAnchor.constraint(equalTo: topAnchor), card.bottomAnchor.constraint(equalTo: bottomAnchor),
+        card.leadingAnchor.constraint(equalTo: leadingAnchor), card.trailingAnchor.constraint(equalTo: trailingAnchor),
+      ])
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    private static func reason(_ id: String) -> String {
+      switch id {
+      case "accessibility": "Agents can click and type in your apps."
+      case "screen-recording": "Agents can see the app they work in."
+      case "notifications": "Fox tells you when an agent is done or needs you."
+      default: "Only for dictation."
+      }
+    }
+
+    func show(states: [String: String], control on: Bool, controlReady: Bool, controlHint: String?,
+      testing: Bool, result: String?, popping: Bool
+    ) {
+      control.state = on ? .on : .off
+      control.isEnabled = controlReady
+      control.needsDisplay = true
+      controlLine.hint = controlHint
+      for (id, line) in lines { line.grant(states[id] == "Granted", popping: popping) }
+      let complete = on && rows.allSatisfy { states[$0.id] == "Granted" }
+      all.isHidden = complete
+      test.isHidden = !complete
+      test.isEnabled = !testing
+      note.stringValue = complete ? result ?? NativeStrings.text("Everything is allowed.")
+        : NativeStrings.text(!on && rows.allSatisfy { states[$0.id] != "Granted" }
+          ? "Turns on all five. macOS asks you about each one."
+          : "Turns on the rest. macOS asks you about each one.")
+    }
+  }
+#endif

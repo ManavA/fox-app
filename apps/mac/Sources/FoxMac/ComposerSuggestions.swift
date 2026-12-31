@@ -6,6 +6,12 @@ final class ComposerSuggestions: Surface {
   private var buttons = [ActionButton]()
   private(set) var values = [String]()
   private(set) var index = 0
+  private lazy var note: NSTextField = {
+    let label = style.label("", -2, style.muted)
+    label.lineBreakMode = .byTruncatingMiddle
+    label.isHidden = true
+    return label
+  }()
   var choose: ((String) -> Void)?
   private let style: Style
 
@@ -25,7 +31,8 @@ final class ComposerSuggestions: Surface {
 
   func show(_ values: [String], descriptions: [String: String] = [:], labels: [String: String] = [:]) {
     let visible = Array(values.prefix(7))
-    guard self.values != visible else { return }
+    guard self.values != visible || !note.isHidden else { return }
+    note.isHidden = true
     self.values = visible
     for button in buttons {
       rows.removeArrangedSubview(button)
@@ -57,6 +64,16 @@ final class ComposerSuggestions: Surface {
     superview?.needsLayout = true
   }
 
+  /// One quiet line instead of a list.
+  func explain(_ text: String) {
+    note.stringValue = text
+    note.isHidden = false
+    if note.superview == nil { addSubview(note) }
+    isHidden = false
+    superview?.needsLayout = true
+  }
+  var lineCount: Int { note.isHidden ? values.count : 1 }
+
   func move(_ delta: Int) {
     guard !values.isEmpty else { return }
     index = (index + delta + values.count) % values.count
@@ -79,6 +96,7 @@ final class ComposerSuggestions: Surface {
   override func layout() {
     super.layout()
     put(rows, 5, 5, bounds.width - 10, bounds.height - 10)
+    if !note.isHidden { put(note, 13, 9, bounds.width - 26, 18) }
   }
 }
 
@@ -116,6 +134,7 @@ extension Conversation {
 
   func updateSuggestions(force: Bool = false) {
     suggestionTask?.cancel()
+    if suggestions.superview == nil { addSubview(suggestions) }
     suggestions.show([])
     let selection = editor.selectedRange()
     let snapshot = editor.string
@@ -167,16 +186,18 @@ extension Conversation {
         query.isEmpty || String($0.dropFirst()).localizedStandardContains(query)
           || labels[$0]?.localizedStandardContains(query) == true
       }, descriptions: descriptions, labels: skillOnly ? labels : [:])
-    } else if draft.newChat == nil, let remote = server as? RemoteServer {
-      let id = self.id
+    } else if let names = fileNames {
       suggestionTask = Task { [weak self] in
         do {
           try await Task.sleep(for: .milliseconds(120))
-          let paths = try await remote.chatFileNames(String(token.dropFirst()), chat: id)
+          let paths = try await names(String(token.dropFirst()))
           guard let self, !Task.isCancelled, editor.string == snapshot,
             editor.selectedRange() == selection
           else { return }
           suggestions.show(paths.map { "@" + $0 })
+          if paths.isEmpty, token.count > 1 {
+            suggestions.explain(said("No file named “%1$@”", String(token.dropFirst())))
+          }
         } catch {
           if force, !Task.isCancelled { self?.report?("Files are unavailable.") }
         }
@@ -192,6 +213,13 @@ extension Conversation {
     editor.didChangeText()
   }
 
+  private var fileNames: ((String) async throws -> [String])? {
+    guard let remote = server as? any FileNameSource else { return nil }
+    guard let choices = draft.newChat else { return { [id] in try await remote.chatFileNames($0, chat: id) } }
+    guard let folder = choices.worktreePath ?? choices.folder ?? draftProject?.path, choices.scratch != true else { return nil }
+    return { try await remote.folderFileNames($0, folder: folder) }
+  }
+
   func dismissSuggestions() {
     suggestionTask?.cancel()
     suggestions.show([])
@@ -199,6 +227,11 @@ extension Conversation {
 
   func handleEditorKey(_ event: NSEvent) -> Bool {
     let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if modifiers == .command, [36, 76].contains(event.keyCode), planWaits, composerRequest.enabled, !event.isARepeat,
+      draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let plan = composerRequest.message {
+      composerRequest.onImplement?(plan)
+      return true
+    }
     if modifiers.isEmpty, !suggestions.values.isEmpty {
       switch event.keyCode {
       case 53:

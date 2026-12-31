@@ -2,25 +2,19 @@ import AppKit
 import FoxKit
 
 extension NSView {
+  private var dialogStyle: Style {
+    func workspace(in view: NSView) -> Workspace? {
+      (view as? Workspace) ?? view.subviews.lazy.compactMap(workspace).first
+    }
+    return window?.contentView.flatMap(workspace)?.s ?? Style(Preferences())
+  }
   func prompt(
     _ title: String, _ hint: String, _ initial: String = "", submit: String = "Save",
     done: @escaping (String) -> Void
   ) {
     guard let window else { return }
-    let panel = NSAlert()
-    panel.messageText = title
-    panel.informativeText = hint
-    let field = LiteralTextField(string: initial)
-    field.frame = NSRect(x: 0, y: 0, width: 350, height: 26)
-    field.setAccessibilityLabel(title)
-    panel.accessoryView = field
-    panel.addButton(withTitle: submit)
-    panel.addButton(withTitle: "Cancel")
-    panel.window.initialFirstResponder = field
-    panel.beginSheetModal(for: window) { response in
-      let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      if response == .alertFirstButtonReturn && !value.isEmpty { done(value) }
-    }
+    GeneralDialog.question(dialogStyle, title: title, message: hint, initial: initial, action: submit, done: done)
+      .dialog.present(on: window)
   }
 }
 
@@ -38,11 +32,7 @@ extension Workspace {
   }
   func addProject() {
     guard here.connected else { return }
-    if let remote = hereServer as? RemoteServer, live, let window {
-      showSourceProjectAdd(remote, on: window)
-    } else {
-      addProjectFolder()
-    }
+    if hereServer is RemoteServer, live { showProjectPanel() } else { addProjectFolder() }
   }
 
   func addProjectFolder() {
@@ -137,7 +127,8 @@ extension Workspace {
           let separator = parent.hasPrefix("/") ? "/" : "\\"
           let insideDirectory = targetQuery == "~" || targetQuery.hasSuffix("/") || targetQuery.hasSuffix("\\")
           var actions = [Command]()
-          if let target = result.projectFolder(for: targetQuery, allowCreation: allowCreation) {
+          if let target = result.projectFolder(for: targetQuery, allowCreation: allowCreation),
+            register != nil && !allowCreation || DraftProjectDialog.isProjectFolder(target.path) {
             let mode = target.creates ? "Create & Add" : choiceTitle
             let subtitle = allowCreation ? target.path : ""
             actions.append(Command("Project", mode + " “" + target.name + "”", subtitle: subtitle) { [weak self] in
@@ -163,7 +154,7 @@ extension Workspace {
               })
             }
           }
-          actions += result.entries.map { folder in
+          actions += DraftProjectDialog.shown(result.entries, for: targetQuery).map { folder in
             Command("Folder", folder.name + separator) { [weak self] in
               self?.browseServerFolders(remote, initial: folder.fullPath + separator, register: register, choiceTitle: choiceTitle,
                   allowCreation: allowCreation, relativeTo: relativeTo)

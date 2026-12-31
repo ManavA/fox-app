@@ -1,0 +1,95 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+@Suite(.serialized) struct ReadingPictures {
+  @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_READING_PICTURES"] != nil))
+  @MainActor func capture() async throws {
+    let env = ProcessInfo.processInfo.environment
+    let root = URL(filePath: try #require(env["FOX_READING_PICTURES"]))
+    let only = env["FOX_LOOK_ONLY"].map { Set($0.split(separator: ",").map(String.init)) }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    for style in (env["FOX_LOOK_STYLES"] ?? "dark,light").split(separator: ",").map(String.init) {
+      for width in (env["FOX_LOOK_WIDTHS"] ?? "900,1203").split(separator: ",").compactMap({ Double($0) }) {
+        var preferences = Preferences()
+        preferences.boringSidebarEnabled = false
+        preferences.mode = style.hasSuffix("light") || style == "paper" ? .light : .dark
+        if style == "paper" { preferences.look = try #require(Look.allCases.first { $0.label == "Paper" }) }
+        if style.hasPrefix("terminal") { preferences.appLook = .terminal }
+        let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: width, height: 800),
+          styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let workspace = try LookFixture.workspace(window, preferences)
+        window.setContentSize(NSSize(width: width, height: 800))
+        let chat = try #require(workspace.focused)
+        func shot(_ name: String, _ view: NSView? = nil) throws {
+          let view = view ?? workspace
+          view.layoutSubtreeIfNeeded()
+          let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(view.bounds.width * 2),
+            pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+          rep.size = view.bounds.size
+          view.cacheDisplay(in: view.bounds, to: rep)
+          try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(style)-\(name)-\(Int(width)).png"))
+        }
+        func wants(_ name: String) -> Bool { only?.contains(name) ?? true }
+        if wants("race") {
+          for stage in ["running", "finished", "kept", "undone", "failed"] {
+            chat.acceptChatUpdate(.snapshot([
+              LookFixture.user("prompt", "Fix the distance function so the result is never negative.")]))
+            chat.showRaces([try RaceFixture.group(stage == "failed" ? "finished" : stage)])
+            let card = try #require(chat.transcript.raceCards.values.first)
+            card.update(card.group, mayKeep: true)
+            if stage == "failed" {
+              card.askToKeep = { _, _, run in run() }
+              card.decide = { _, _, _, _ in
+                throw FoxClientError.rejected("This branch moved after the race started. Review the worker's changes before applying them.")
+              }
+              card.keep("b")
+              while card.busy { await Task.yield() }
+            }
+            try shot("race-" + stage)
+            chat.showRaces([])
+          }
+        }
+        if wants("undo") {
+          let rows = LookFixture.full()
+          let words = UndoWords(rows[0], in: rows, plan: ChatRewind(scope: "s", checkpoint: "c", restore: .files,
+            submodules: [], programs: []))
+          let dialog = Conversation.question(chat.s, words.title, words.detail, choices: words.choices.map { ($0.rawValue, {}) })
+          try shot("undo", try #require(dialog.panel.contentView))
+        }
+        if wants("workers") {
+          var shell = workspace.shell
+          let lead = try #require(workspace.current?.id)
+          func worker(_ id: String, _ title: String, _ status: ChatStatus, codex: Bool, failed: Bool = false,
+            summary: String? = nil) -> Chat {
+            var chat = Chat(id: id, projectID: "trail", title: title, status: status, updatedAt: .now.addingTimeInterval(-20),
+              parentID: lead, model: FoxModel(instanceId: codex ? "codex" : "claudeAgent",
+                model: codex ? "gpt-5.4" : "claude-opus-4-6"), pendingSummary: summary)
+            chat.failed = failed
+            chat.createdAt = .now.addingTimeInterval(-134)
+            return chat
+          }
+          shell.chats += [worker("w1", "Review the fixtures", .done, codex: true),
+            worker("a-chat", "Check the callers of distance", .working, codex: true),
+            worker("w3", "Update the map legend", .needsYou, codex: false, summary: "Run pnpm install?"),
+            worker("w4", "Measure the tile cache", .idle, codex: false, failed: true)]
+          workspace.update(shell)
+          workspace.showSubagents(of: lead)
+          let panel = try #require(workspace.inspector)
+          let group = try RaceFixture.group("running")
+          panel.subagentGroups = [group]
+          panel.updateSubagentRoster([])
+          panel.updateSubagentRoster(shell.chats.filter { $0.parentID == lead })
+          try shot("workers")
+          panel.dismiss()
+        }
+      }
+    }
+  }
+}
