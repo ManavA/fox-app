@@ -212,6 +212,7 @@ function reviewServer(order: () => Effect.Effect<ReviewOrderResult, ReviewPartEr
   ];
   return {
     calls,
+    looked,
     [Symbol.dispose]: () => {
       for (const answer of answers) answer[Symbol.dispose]();
     },
@@ -330,6 +331,19 @@ describe("changes by importance", () => {
     await expect.element(view().getByText("0 of 3 looked at")).toBeVisible();
     await expect.element(view().getByRole("textbox")).toHaveValue("Keep zero out");
     expect(server.calls.map(({ method }) => method)).toEqual(["undo", "redo"]);
+  });
+
+  it("follows the server once a mark is saved", async () => {
+    using _environment = environment();
+    using server = reviewServer(() => Effect.succeed(ORDER));
+    await using _app = await openReview(1600);
+    await view().getByRole("button", { name: "Looked at" }).click();
+    await expect.element(view().getByText("1 of 3 looked at")).toBeVisible();
+    await vi.waitFor(() => expect(server.looked.has("total")).toBe(true));
+    // Another window takes the mark away; the undo below reads the order again.
+    server.looked.clear();
+    await view().getByRole("button", { name: "Undo this part" }).click();
+    await expect.element(view().getByText("0 of 2 looked at")).toBeVisible();
   });
 
   it("undoes one part and restores it", async () => {

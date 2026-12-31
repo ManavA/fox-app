@@ -37,6 +37,7 @@ import { buildFileDiffEntries, getRenderablePatch } from "~/lib/diffRendering";
 import { cn } from "~/lib/utils";
 import { buildDiffReviewComment } from "~/reviewCommentContext";
 import { useRightPanelStore } from "~/rightPanelStore";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEnvironmentQuery } from "~/state/query";
 import { reviewOrderEnvironment } from "~/state/reviewOrder";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -76,6 +77,11 @@ type Chosen = Pick<ReviewPart, "id" | "path" | "symbol" | "startLine">;
 interface PartDraft {
   readonly part: Chosen;
   readonly text: string;
+}
+/** What the person marked. The first answer read after `savedDuring` counts instead. */
+interface LocalMark {
+  readonly looked: boolean;
+  readonly savedDuring?: ReviewOrderResult;
 }
 
 /** An edit gives a part a new id, so its draft also follows the path and the symbol. */
@@ -175,7 +181,7 @@ function OrderedParts({
   const [drafts, setDrafts] = useState<ReadonlyArray<PartDraft>>([]);
   const [undoing, setUndoing] = useState(false);
   // The answer of the server takes a moment, so a mark shows at once.
-  const [marks, setMarks] = useState<ReadonlyMap<string, boolean>>(() => new Map());
+  const [marks, setMarks] = useState<ReadonlyMap<string, LocalMark>>(() => new Map());
   const canMark = useAtomValue(reviewOrderEnvironment.markParts.permissionAtom(environmentId));
   const canEdit = useAtomValue(reviewOrderEnvironment.undoPart.permissionAtom(environmentId));
   const markParts = useAtomCommand(reviewOrderEnvironment.markParts, { reportFailure: false });
@@ -191,8 +197,12 @@ function OrderedParts({
   );
 
   const parts = order.parts.map((part) => {
-    const looked = marks.get(part.id);
-    return looked === undefined || looked === part.looked ? part : { ...part, looked };
+    const mark = marks.get(part.id);
+    return mark === undefined ||
+      mark.looked === part.looked ||
+      (mark.savedDuring !== undefined && mark.savedDuring !== order)
+      ? part
+      : { ...part, looked: mark.looked };
   });
   const queue = reviewQueue(parts);
   const progress = reviewProgress(queue);
@@ -215,17 +225,30 @@ function OrderedParts({
     if (draft) rootRef.current?.querySelector("textarea")?.focus();
     else setDrafts((current) => [...current, { part, text: "" }]);
   };
+  const settleMark = useStableCallback((partId: string, mark: LocalMark, saved: boolean) =>
+    setMarks((current) => {
+      if (current.get(partId) !== mark) return current;
+      const next = new Map(current);
+      if (saved) next.set(partId, { ...mark, savedDuring: order });
+      else next.delete(partId);
+      return next;
+    }),
+  );
   const step = (delta: 1 | -1) => choose(reviewStep(queue, shown?.id ?? null, delta));
   const mark = async (part: ReviewPart, looked: boolean) => {
     if (!canMark) return;
-    setMarks((current) => new Map(current).set(part.id, looked));
+    const local: LocalMark = { looked };
+    setMarks((current) => new Map(current).set(part.id, local));
     if (looked) choose(nextOpenPart(queue, part.id) ?? part);
     const result = await markParts({
       environmentId,
       input: { cwd: input.cwd, partIds: [part.id], looked },
     });
-    if (result._tag === "Success") return;
-    setMarks((current) => new Map(current).set(part.id, !looked));
+    settleMark(part.id, local, result._tag === "Success");
+    if (result._tag === "Success") {
+      refresh();
+      return;
+    }
     toastManager.add({
       type: "error",
       title: gt`The mark on ${{ name: nameOf(part) }} was not saved`,
