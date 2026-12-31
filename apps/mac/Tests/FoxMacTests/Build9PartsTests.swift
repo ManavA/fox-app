@@ -97,6 +97,27 @@ private let page = URL(filePath: #filePath).deletingLastPathComponent().appendin
     #expect(ended)
   }
 
+  @Test @MainActor func onlyKeepWorkingLeavesAMarkForTheServer() throws {
+    let home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    let engine = Engine(resources: home, environment: ["HOME": home.path])
+    let folder = try engine.folder()
+    func marks() throws -> [String] {
+      try FileManager.default.contentsOfDirectory(atPath: folder.path).filter { $0.hasPrefix("native-engine-keep-") }
+    }
+    engine.detach()
+    #expect(try marks() == [])
+    let server = Process()
+    server.executableURL = URL(filePath: "/bin/sleep")
+    server.arguments = ["30"]
+    try server.run()
+    defer { server.terminate() }
+    engine.child = server
+    engine.detach()
+    #expect(try marks() == ["native-engine-keep-\(server.processIdentifier)"])
+  }
+
   @MainActor private final class Copy {
     let process = Process()
     private let output = Pipe()

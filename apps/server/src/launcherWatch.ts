@@ -32,7 +32,7 @@ const awaitLauncherLoss = Effect.fn("launcherWatch.awaitLauncherLoss")(function*
     const parentPid = getParentPid();
     return parentPid === launcherPid
       ? Effect.flatMap(Effect.sleep(interval), () => poll)
-      : Effect.logWarning("desktop launcher is gone; shutting down the backend", {
+      : Effect.logWarning("desktop launcher is gone", {
           launcherPid,
           parentPid,
         });
@@ -49,11 +49,14 @@ export const stopOnLauncherLoss = <A, E, R>(
   options?: LauncherWatchOptions & {
     readonly shutdownGrace?: Duration.Input;
     readonly exit?: () => void;
+    readonly keepRunning?: Effect.Effect<boolean>;
   },
 ) =>
   Effect.raceFirst(
     run,
     awaitLauncherLoss(options).pipe(
+      Effect.andThen(options?.keepRunning ?? Effect.succeed(false)),
+      Effect.flatMap((keep) => (keep ? Effect.never : Effect.void)),
       Effect.andThen(
         Effect.forkDetach(
           Effect.sleep(options?.shutdownGrace ?? DEFAULT_SHUTDOWN_GRACE).pipe(
