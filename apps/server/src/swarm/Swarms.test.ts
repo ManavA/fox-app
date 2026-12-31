@@ -2400,6 +2400,29 @@ it.live("makes no chat for a race that cannot start", () =>
   ),
 );
 
+it.live("a racer whose answer has a question is done, so the race finishes", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-race-question-project"),
+        projectId: ProjectId.make("project:swarm"),
+        title: "Race",
+        workspaceRoot: machine.cwd,
+      });
+      yield* createLead(machine);
+      const { workers } = yield* (yield* swarms).raceStart(personScope("full-access"), {
+        leadThreadId: lead,
+        task: "Fix the test",
+        agents: [codex, codex],
+      });
+      for (const { threadId } of workers) yield* working(machine, threadId!);
+      yield* machine.end(workers[0]!.threadId!, "completed", "Fixed. Do you want more?");
+      yield* machine.end(workers[1]!.threadId!, "completed", "Fixed.");
+      yield* eventually(statesOf(lead), (states) => states === "done done");
+    }),
+  ),
+);
+
 it.live("shows no clash between racers through what a racer started", () =>
   Effect.gen(function* () {
     const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);

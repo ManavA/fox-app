@@ -748,7 +748,9 @@ const make = Effect.gen(function* () {
     const answered =
       shell !== null &&
       (shell.activeRunId !== null || (lastMessageAt(shell) ?? "") > (row.endedAt ?? ""));
-    const question = row.endedAt !== null && !answered ? yield* questionOf(row) : null;
+    // Nobody answers a racer, and a failed or stopped worker asks for nothing.
+    const question =
+      row.state === "done" && row.raceTarget === null && !answered ? yield* questionOf(row) : null;
     const activity =
       local && row.state === "running" && row.threadId !== null
         ? activityLines.get(row.threadId)
