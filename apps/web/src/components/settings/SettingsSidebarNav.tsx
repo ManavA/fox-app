@@ -80,6 +80,7 @@ import {
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";
+import { openCommandPalette } from "../../commandPaletteBus";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 
 const SnapShotIcon = createLucideIcon("snap-shot", [
@@ -381,12 +382,18 @@ export function SettingsSidebarNav({
               )}
             </div>
             {isSearching && results.length === 0 ? (
-              <p
-                role="status"
-                className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
-              >
-                <T>No settings found</T>
-              </p>
+              <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-sidebar-muted-foreground">
+                <p role="status">
+                  <T>No settings found</T>
+                </p>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => openCommandPalette({ query: query.trim() })}
+                >
+                  <T>Search everywhere</T>
+                </Button>
+              </div>
             ) : null}
             {isSearching ? (
               <SidebarMenu

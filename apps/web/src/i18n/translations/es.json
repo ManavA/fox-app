@@ -15508,5 +15508,9 @@
   "fef427ce058b91b6": "¿Quitar la copia? Git ignora estos archivos: solo están ahí y desaparecen con ella:",
   "161f1ccfc0787c5d": "Este chat ya tiene un objetivo",
   "1b27bb895d06a0b6": "Elige Editar en el objetivo para cambiarlo.",
-  "4a6c409cea3fd8b4": "Git necesita un nombre y un correo para tus commits. En una terminal, ejecuta git config --global user.name \"Tu nombre\" y git config --global user.email \"you@example.com\" y vuelve a hacer el commit."
+  "4a6c409cea3fd8b4": "Git necesita un nombre y un correo para tus commits. En una terminal, ejecuta git config --global user.name \"Tu nombre\" y git config --global user.email \"you@example.com\" y vuelve a hacer el commit.",
+  "6a0f6f840964ee65": ["Ajustes: ", ["name"]],
+  "f0783478f2650c05": "Buscar en todo",
+  "10de62a81746e626": "Buscar en todo",
+  "8255fc321086e525": "Acciones y ajustes"
 }

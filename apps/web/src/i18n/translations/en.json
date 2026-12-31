@@ -14917,5 +14917,9 @@
   "fef427ce058b91b6": "Remove the copy? Git ignores these files, so they are only there and go away with it:",
   "161f1ccfc0787c5d": "This chat already has a goal",
   "1b27bb895d06a0b6": "Choose Edit on the goal to change it.",
-  "4a6c409cea3fd8b4": "Git needs a name and email for your commits. In a terminal, run git config --global user.name \"Your name\" and git config --global user.email \"you@example.com\", then commit again."
+  "4a6c409cea3fd8b4": "Git needs a name and email for your commits. In a terminal, run git config --global user.name \"Your name\" and git config --global user.email \"you@example.com\", then commit again.",
+  "6a0f6f840964ee65": ["Settings: ", ["name"]],
+  "f0783478f2650c05": "Search everywhere",
+  "10de62a81746e626": "Search everywhere",
+  "8255fc321086e525": "Actions and settings"
 }

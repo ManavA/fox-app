@@ -14714,5 +14714,9 @@
   "fef427ce058b91b6": "사본을 제거할까요? Git이 무시하는 다음 파일은 여기에만 있으며 사본과 함께 사라집니다:",
   "161f1ccfc0787c5d": "이 채팅에는 이미 목표가 있습니다",
   "1b27bb895d06a0b6": "변경하려면 목표에서 편집을 선택하세요.",
-  "4a6c409cea3fd8b4": "커밋하려면 Git에 이름과 이메일이 필요합니다. 터미널에서 git config --global user.name \"이름\" 및 git config --global user.email \"you@example.com\" 명령을 실행한 다음 다시 커밋하세요."
+  "4a6c409cea3fd8b4": "커밋하려면 Git에 이름과 이메일이 필요합니다. 터미널에서 git config --global user.name \"이름\" 및 git config --global user.email \"you@example.com\" 명령을 실행한 다음 다시 커밋하세요.",
+  "6a0f6f840964ee65": ["설정: ", ["name"]],
+  "f0783478f2650c05": "모든 곳에서 검색",
+  "10de62a81746e626": "모든 곳에서 검색",
+  "8255fc321086e525": "작업 및 설정"
 }

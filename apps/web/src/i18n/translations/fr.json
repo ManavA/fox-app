@@ -15577,5 +15577,9 @@
   "fef427ce058b91b6": "Retirer la copie ? Git ignore ces fichiers : ils ne sont que là et disparaissent avec elle :",
   "161f1ccfc0787c5d": "Ce chat a déjà un objectif",
   "1b27bb895d06a0b6": "Choisissez Modifier sur l’objectif pour le changer.",
-  "4a6c409cea3fd8b4": "Git a besoin d’un nom et d’une adresse e-mail pour vos commits. Dans un terminal, exécutez git config --global user.name \"Votre nom\" et git config --global user.email \"you@example.com\", puis refaites le commit."
+  "4a6c409cea3fd8b4": "Git a besoin d’un nom et d’une adresse e-mail pour vos commits. Dans un terminal, exécutez git config --global user.name \"Votre nom\" et git config --global user.email \"you@example.com\", puis refaites le commit.",
+  "6a0f6f840964ee65": ["Réglages : ", ["name"]],
+  "f0783478f2650c05": "Rechercher partout",
+  "10de62a81746e626": "Rechercher partout",
+  "8255fc321086e525": "Actions et réglages"
 }

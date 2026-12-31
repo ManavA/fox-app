@@ -15702,5 +15702,9 @@
   "fef427ce058b91b6": "Kopie entfernen? Git ignoriert diese Dateien. Es gibt sie nur dort, und sie verschwinden mit der Kopie:",
   "161f1ccfc0787c5d": "Dieser Chat hat bereits ein Ziel",
   "1b27bb895d06a0b6": "Wähle beim Ziel „Bearbeiten“, um es zu ändern.",
-  "4a6c409cea3fd8b4": "Git braucht einen Namen und eine E-Mail-Adresse für deine Commits. Führe in einem Terminal git config --global user.name \"Dein Name\" und git config --global user.email \"you@example.com\" aus und committe dann erneut."
+  "4a6c409cea3fd8b4": "Git braucht einen Namen und eine E-Mail-Adresse für deine Commits. Führe in einem Terminal git config --global user.name \"Dein Name\" und git config --global user.email \"you@example.com\" aus und committe dann erneut.",
+  "6a0f6f840964ee65": ["Einstellungen: ", ["name"]],
+  "f0783478f2650c05": "Überall suchen",
+  "10de62a81746e626": "Überall suchen",
+  "8255fc321086e525": "Aktionen und Einstellungen"
 }

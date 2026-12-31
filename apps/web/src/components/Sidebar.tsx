@@ -22,6 +22,8 @@ import {
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
+import type { CommandPaletteActionItem } from "./CommandPalette.logic";
+import { useMoreSearchResults } from "./sidebar/useMoreSearchResults";
 import { attachSidebarTree } from "../lib/sidebarTree";
 import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -336,6 +338,7 @@ import {
   activeSearchResultIndex,
   createSearchHighlight,
   SidebarRecentSearches,
+  SidebarMoreSearchResults,
   SidebarThreadSearchResults,
 } from "./sidebar/SidebarSearchResults";
 import {
@@ -1925,11 +1928,15 @@ export default function Sidebar({
       return match ? [[key, match] as const] : [];
     }),
   );
+  const moreSearchResults = useMoreSearchResults(threadSearchQuery);
   const searchResultKeys = showRecentSearches
     ? recentSearches
-    : threadSearchResults.map((thread) =>
-        scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-      );
+    : [
+        ...threadSearchResults.map((thread) =>
+          scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+        ),
+        ...moreSearchResults.map(({ value }) => value),
+      ];
 
   // Reads the highlight without following it, so a move does not render the sidebar.
   const missingSearchHighlightKey = useStore(searchHighlight, ({ key }) =>
@@ -1938,8 +1945,15 @@ export default function Sidebar({
   if (missingSearchHighlightKey !== null && missingSearchHighlightKey !== lostSearchHighlightKey) {
     setLostSearchHighlightKey(missingSearchHighlightKey);
   }
+  // While messages are still searched, a chat can take the first place from an action.
+  const highlightsFirstResult =
+    isSearchingThreads && (threadSearchResults.length > 0 || !threadSearch.isPending);
   const readActiveSearchResultIndex = () =>
-    activeSearchResultIndex(searchResultKeys, searchHighlight.getState().key, showRecentSearches);
+    activeSearchResultIndex(
+      searchResultKeys,
+      searchHighlight.getState().key,
+      !highlightsFirstResult,
+    );
   const highlightSearchResult = (index: number, isKeyboard: boolean) => {
     // Setting the same null again can still render the sidebar once.
     if (lostSearchHighlightKey !== null) setLostSearchHighlightKey(null);
@@ -2220,6 +2234,11 @@ export default function Sidebar({
     navigateToThread(ref);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   });
+  const selectMoreSearchResult = (item: CommandPaletteActionItem) => {
+    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
+    if (isMobile) setOpenMobile(false);
+    void item.run();
+  };
   const handleThreadSearchKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape" && !showThreadList) {
@@ -2251,6 +2270,7 @@ export default function Sidebar({
       }
       const result = threadSearchResults[activeIndex];
       if (result) selectThreadSearchResult(result);
+      else selectMoreSearchResult(moreSearchResults[activeIndex - threadSearchResults.length]!);
     }
   };
 
@@ -4308,6 +4328,7 @@ export default function Sidebar({
               onSearchFocus={() => setSearchFocused(true)}
               onSearchKeyDown={handleThreadSearchKeyDown}
               isSearching={isSearchingThreads}
+              highlightsFirstResult={highlightsFirstResult}
               searchResultKeys={searchResultKeys}
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
@@ -4423,7 +4444,7 @@ export default function Sidebar({
             ) : foundEmptyProjects.length > 0 && !threadSearch.isPending ? null : (
               <p
                 role="status"
-                className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
+                className="px-2 py-3 text-center text-xs text-sidebar-muted-foreground"
               >
                 {threadSearch.isPending
                   ? gt`Searching chat messages…`
@@ -4432,6 +4453,16 @@ export default function Sidebar({
                     : gt`No chats found`}
               </p>
             )
+          ) : null}
+          {isSearchingThreads ? (
+            <SidebarMoreSearchResults
+              items={moreSearchResults}
+              resultKeys={searchResultKeys}
+              highlightsFirst={highlightsFirstResult}
+              highlight={searchHighlight}
+              onHighlight={highlightHoveredSearchResult}
+              onSelect={selectMoreSearchResult}
+            />
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (

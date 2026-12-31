@@ -14512,5 +14512,9 @@
   "fef427ce058b91b6": "移除副本？Git 忽略了这些文件，它们只在副本中，会随副本一起消失：",
   "161f1ccfc0787c5d": "此聊天已有目标",
   "1b27bb895d06a0b6": "要更改，请在目标上选择“编辑”。",
-  "4a6c409cea3fd8b4": "Git 需要姓名和邮箱才能提交。请在终端中运行 git config --global user.name \"你的名字\" 和 git config --global user.email \"you@example.com\"，然后重新提交。"
+  "4a6c409cea3fd8b4": "Git 需要姓名和邮箱才能提交。请在终端中运行 git config --global user.name \"你的名字\" 和 git config --global user.email \"you@example.com\"，然后重新提交。",
+  "6a0f6f840964ee65": ["设置：", ["name"]],
+  "f0783478f2650c05": "搜索全部",
+  "10de62a81746e626": "搜索全部",
+  "8255fc321086e525": "操作和设置"
 }
