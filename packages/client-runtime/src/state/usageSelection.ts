@@ -6,6 +6,8 @@ import {
   type UsageProviderKind,
   type UsageSummary,
 } from "@t3tools/contracts/usage";
+import type * as Cause from "effect/Cause";
+
 import { withoutUsageProviders } from "./usage.ts";
 import { mergeUsage, type EnvironmentUsage, type MergedUsage } from "@t3tools/shared/usageMerge";
 
@@ -20,6 +22,7 @@ export interface EnvironmentUsageStatus {
   readonly accessRequests: readonly UsageAccessRequest[];
   readonly isConnected: boolean;
   readonly error: string | null;
+  readonly cause?: Cause.Cause<unknown> | undefined;
   readonly summary: UsageSummary | null;
 }
 

@@ -121,6 +121,8 @@ export function MemorySyncRows({
             <span role="alert">{m(memorySyncFailureText(snapshot.problem))}</span>
           ) : failure !== null ? (
             <span role="alert">{failure}</span>
+          ) : shared === 0 && allProjects ? (
+            gt`Only notes that belong to no project are shared.`
           ) : shared === 0 ? (
             gt`No project is shared.`
           ) : (

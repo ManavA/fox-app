@@ -3445,7 +3445,14 @@ code {
 :root[data-page-marks~="panel-open"] [data-slot="toast-viewport"][data-position="top-right"] {
   right: auto;
   left: var(--toast-inset);
-  max-width: min(22.5rem, calc(30vw - 2 * var(--toast-inset)));
+  max-width: clamp(18rem, calc(30vw - 2 * var(--toast-inset)), 22.5rem);
+}
+
+/* Too little is left beside the panel here, so a notice lies over it. */
+@media (width < 40rem) {
+  :root[data-page-marks~="panel-open"] [data-slot="toast-viewport"][data-position="top-right"] {
+    max-width: 22.5rem;
+  }
 }
 
 :root[data-page-marks~="panel-maximized"] [data-slot="toast-viewport"][data-position="top-right"] {

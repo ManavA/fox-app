@@ -146,6 +146,8 @@ export interface ThreadSearchResultsState {
    * environment failing beside another that answered still counts as an answer.
    */
   readonly failed: boolean;
+  /** The environments that did not answer, also when others did. */
+  readonly failedEnvironmentIds: ReadonlyArray<EnvironmentId>;
   /** Rows of matching older settled threads, which shells that omit them do not hold. */
   readonly rows: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -311,7 +313,13 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
     Atom.make((get): ThreadSearchResultsState => {
       const parsedKey = parseThreadSearchKey(key);
       if (Option.isNone(parsedKey)) {
-        return { matches: [], isLoading: false, failed: false, rows: EMPTY_SEARCH_ROWS };
+        return {
+          matches: [],
+          isLoading: false,
+          failed: false,
+          failedEnvironmentIds: [],
+          rows: EMPTY_SEARCH_ROWS,
+        };
       }
 
       const [environmentIds, query, scope = {}] = parsedKey.value;
@@ -322,7 +330,7 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
       const rows: Array<ThreadSearchResultsState["rows"][number]> = [];
       let isLoading = false;
       let asked = 0;
-      let failures = 0;
+      const failedEnvironmentIds: EnvironmentId[] = [];
 
       for (const environmentId of environmentIds) {
         const before = options.olderSettledBefore
@@ -350,7 +358,7 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
         );
         isLoading ||= result.waiting;
         asked += 1;
-        if (AsyncResult.isFailure(result)) failures += 1;
+        if (AsyncResult.isFailure(result)) failedEnvironmentIds.push(environmentId);
         const value = AsyncResult.getOrElse(result, () => null);
         if (value !== null) {
           matches.push(...value.matches.map((match) => ({ ...match, environmentId })));
@@ -366,7 +374,8 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
       return {
         matches,
         isLoading,
-        failed: asked > 0 && failures === asked,
+        failed: asked > 0 && failedEnvironmentIds.length === asked,
+        failedEnvironmentIds,
         rows: rows.length === 0 ? EMPTY_SEARCH_ROWS : rows,
       };
     }).pipe(Atom.withLabel(`${options.labelPrefix}:${key}`)),

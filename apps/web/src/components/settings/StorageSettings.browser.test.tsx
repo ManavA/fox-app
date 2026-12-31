@@ -99,6 +99,7 @@ vi.mock(import("../ui/toast"), async (original) => {
 vi.mock("../chat/GlobalVoiceInputIndicator", () => ({ GlobalVoiceInputIndicator: () => null }));
 
 import { AppRouteModal } from "../AppRouteModal";
+import { toastManager } from "../ui/toast";
 import { StorageCleanupSections } from "./StorageSettings";
 
 function setup() {
@@ -280,4 +281,22 @@ it("saves a stepped first age only once it is committed", async () => {
   expect(state.update).not.toHaveBeenCalled();
   await userEvent.keyboard("{Enter}");
   expect(saves()).toEqual([{ browserArtifactsAfterDays: 10 }]);
+});
+
+it("names the first folder a cleanup could not remove and counts the others", async () => {
+  setup();
+  withSavedAge(7);
+  state.targets = [{ environmentId: "env-a", settings: state.settings }];
+  const failed = (path: string) => ({ outcome: "failed", path, reason: "It is in use." });
+  state.run.mockResolvedValue({
+    _tag: "Success",
+    value: { entries: [failed("/work/old-branch"), failed("/work/two"), failed("/work/three")] },
+  });
+  await using screen = await render(panel());
+  await screen.getByRole("button", { name: /Delete now|Clean up now/ }).click();
+  await vi.waitFor(() =>
+    expect(toastManager.add).toHaveBeenCalledWith(
+      expect.objectContaining({ description: "old-branch: It is in use. 2 more failed." }),
+    ),
+  );
 });

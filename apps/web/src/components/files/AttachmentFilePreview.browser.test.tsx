@@ -590,7 +590,7 @@ describe("large text preview recovery", () => {
 
       assetUrlState.mockReturnValue({ _tag: "Failure", reason: "missing-file-access" });
       await screen.rerender(preview("legacy-edit", 1));
-      expect(screen.container.textContent).toContain("Unable to load file preview.");
+      expect(screen.container.textContent).toContain("This connection cannot read host files.");
       refresh.mockClear();
       refresh.mockImplementation(async () => {
         state(`${changed}#retried`);

@@ -14,6 +14,8 @@ import { useState } from "react";
 import { decisionEngineEnvironment } from "../../state/decisionEngine";
 import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { bareReason } from "../../lib/bareReason";
+import { RelativeTime } from "../RelativeTime";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
@@ -68,7 +70,9 @@ function EnvironmentSettings({
   if (!query.data) {
     return query.error ? (
       <div className="space-y-2 px-4">
-        <p role="alert" className="text-sm">{gt`Could not load decision engine settings.`}</p>
+        <p role="alert" className="text-sm">
+          {gt`Could not load decision engine settings: ${{ reason: bareReason(query.error) }}.`}
+        </p>
         <Button size="sm" variant="outline" onClick={query.refresh}>{gt`Retry`}</Button>
       </div>
     ) : (
@@ -365,7 +369,11 @@ function ModelRow({
           >
             <div className="h-full rounded-full bg-primary" style={{ width: `${progress}%` }} />
           </div>
-          <span>{gt`${{ progress }} percent`}</span>
+          <span>
+            {download.totalBytes > 0
+              ? gt`${{ progress }} percent, ${{ done: formatGB(download.downloadedBytes) }} of ${{ total: formatGB(download.totalBytes) }} GB`
+              : gt`${{ progress }} percent`}
+          </span>
         </div>
       ) : null}
       {checking ? (
@@ -605,6 +613,8 @@ export function DecisionEngineSettings({ status, onAction, pending }: SettingsPr
                     : by === "model"
                       ? gt`Model, ${{ confidence: Math.round(confidence * 100) }} percent sure`
                       : gt`Unsure, left as it was`}
+                  {" · "}
+                  <RelativeTime timestamp={new Date(at).toISOString()} />
                 </span>
               </li>
             ))}

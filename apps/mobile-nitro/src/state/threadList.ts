@@ -171,6 +171,7 @@ const EMPTY_SEARCH_ATOM = Atom.make<ThreadSearchResultsState>({
   matches: NO_MATCHES,
   isLoading: false,
   failed: false,
+  failedEnvironmentIds: [],
   rows: [],
 });
 

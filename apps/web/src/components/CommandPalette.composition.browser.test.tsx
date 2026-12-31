@@ -200,6 +200,7 @@ vi.mock("../state/queries", async (original) => ({
     isPending: false,
     isSettled: true,
     failed: false,
+    failedEnvironmentIds: [],
   }),
 }));
 vi.mock("../state/session", async (original) => ({

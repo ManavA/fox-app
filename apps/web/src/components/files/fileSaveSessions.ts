@@ -12,6 +12,7 @@ import {
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { fileBasename } from "@t3tools/shared/path";
 import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
 
@@ -280,7 +281,7 @@ const fileSaveSessions = createFileSaveSessions({
           : null;
       const toastId = toastManager.add({
         type: "error",
-        title: m(msg("Could not save file")),
+        title: m(msg`Could not save ${{ file: fileBasename(relativePath) }}`),
         description: reason ?? m(msg("Please try again.")),
         onRemove: onDismissed,
       });

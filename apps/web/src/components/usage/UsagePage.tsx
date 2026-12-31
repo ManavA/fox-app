@@ -66,6 +66,7 @@ import {
   usageSourceMessages,
 } from "@t3tools/shared/usageFormatCopy";
 import { Button, InlineButton } from "../ui/button";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { ProjectPinButton } from "../ProjectPinButton";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
@@ -1424,14 +1425,20 @@ function UsageEnvironmentFilter({
                     {environment.label}
                   </span>
                   {showUsageStatus ? (
-                    <span
-                      className={cn(
-                        "shrink-0 text-xs text-muted-foreground",
-                        environment.error !== null && "text-destructive",
-                      )}
+                    <SharedTooltipTrigger
+                      label={environment.error}
+                      disabled={environment.error === null}
+                      render={
+                        <span
+                          className={cn(
+                            "shrink-0 text-xs text-muted-foreground",
+                            environment.error !== null && "text-destructive",
+                          )}
+                        />
+                      }
                     >
                       {status}
-                    </span>
+                    </SharedTooltipTrigger>
                   ) : null}
                   <ProjectPinButton
                     name={environment.label}
