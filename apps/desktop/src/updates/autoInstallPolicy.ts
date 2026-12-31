@@ -5,7 +5,7 @@ export const AUTO_INSTALL_COUNTDOWN = 10 * MINUTE;
 export const GAP_COUNTDOWN = MINUTE;
 const POSTPONE_LIMIT = 24 * HOUR;
 /** How long the last part of an away wait shows as a countdown, for a person who only reads. */
-const AWAY_NOTICE = 5 * MINUTE;
+export const AWAY_NOTICE = 5 * MINUTE;
 
 export interface AutoInstallInput {
   readonly now: number;

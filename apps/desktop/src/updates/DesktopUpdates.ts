@@ -60,6 +60,7 @@ import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopSshEnvironment from "../ssh/DesktopSshEnvironment.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import {
+  AWAY_NOTICE,
   GAP_COUNTDOWN,
   evaluateAutoInstall,
   getAutoInstallPostponeUntil,
@@ -602,6 +603,8 @@ export const make = Effect.gen(function* () {
   // The schedule is looked at every few seconds, so a longer gap means that the computer slept.
   let lastLookAt: number | undefined;
   let awakeSince = 0;
+  // The last moment that something else than the time held back an install while nobody was there.
+  let blockedAt = 0;
   let countdownUnseen = true;
   let workOutlastedCountdown = false;
   let gapCountdown = false;
@@ -1735,7 +1738,7 @@ export const make = Effect.gen(function* () {
             requiredAt: record.requiredOfferedAt,
             installBy: record.installBy,
             preference: settings.installPreference,
-            idleSince: Math.max(now - idle * 1000, awakeSince),
+            idleSince: Math.max(now - idle * 1000, awakeSince, blockedAt - AWAY_NOTICE),
             runningWork,
             quitting,
             postponeUntil: record.postponeUntil,
@@ -1757,11 +1760,12 @@ export const make = Effect.gen(function* () {
 
         const whenIdle = decision(false);
         const away = whenIdle.action === "countdown" && whenIdle.away === true;
-        const nextCountdownAt = !downloaded
-          ? undefined
-          : whenIdle.action === "countdown" && !away
-            ? whenIdle.installAt
-            : countdownAt;
+        const nextCountdownAt =
+          !downloaded || whenIdle.action === "wait"
+            ? undefined
+            : whenIdle.action === "countdown" && !away
+              ? whenIdle.installAt
+              : countdownAt;
         if (countdownUnseen || nextCountdownAt === undefined) {
           workOutlastedCountdown = false;
           gapCountdown = false;
@@ -1793,6 +1797,8 @@ export const make = Effect.gen(function* () {
                       : "look",
                 );
         const free = attempt.outcome === "switched";
+        const isAway = idle * 1000 >= AWAY_NOTICE;
+        if (!downloaded || !free || (isAway && whenIdle.action === "wait")) blockedAt = now;
         if (canInstall && nextCountdownAt !== undefined) {
           if (!free) workOutlastedCountdown = true;
           else if (workOutlastedCountdown) {

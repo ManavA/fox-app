@@ -13,6 +13,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 import * as TerminalManager from "../terminal/Manager.ts";
 import * as KeepAwake from "./KeepAwake.ts";
+import { listMemoryWork } from "./memoryWork.ts";
 
 const MAX_TITLES = 20;
 export type { RunningWork };
@@ -107,6 +108,7 @@ export const listTurns = Effect.gen(function* () {
   return [
     ...(yield* turnWork).map(({ title, since }) => ({ kind: "chat" as const, title, since })),
     ...agents.map(({ label }) => ({ kind: "agent" as const, title: label })),
+    ...(yield* listMemoryWork),
   ] satisfies ReadonlyArray<RunningWork>;
 }).pipe(Effect.orElseSucceed(() => UNKNOWN_WORK));
 
@@ -200,11 +202,17 @@ const readWork = Effect.fn("RunningWork.readWork")(function* (
 
 export const listEntries = (includeSubagents = false) => readWork(true, includeSubagents);
 
-export const list = readWork(false, false).pipe(
-  Effect.map((work): ReadonlyArray<RunningWork> => {
+export const list = Effect.all([readWork(false, false), listMemoryWork]).pipe(
+  Effect.map(([work, inMemory]): ReadonlyArray<RunningWork> => {
     let chatCount = 0;
-    return work
-      .filter(({ kind }) => kind !== "chat" || ++chatCount <= MAX_TITLES)
-      .map(({ kind, title }) => ({ kind: kind === "subagent" ? "agent" : kind, title }));
+    return [
+      ...work
+        .filter(({ kind }) => kind !== "chat" || ++chatCount <= MAX_TITLES)
+        .map(({ kind, title }) => ({
+          kind: kind === "subagent" ? ("agent" as const) : kind,
+          title,
+        })),
+      ...inMemory,
+    ];
   }),
 );

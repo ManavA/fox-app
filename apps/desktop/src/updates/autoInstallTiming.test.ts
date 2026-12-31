@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
 
@@ -300,6 +301,109 @@ describe("when an update installs by itself", () => {
         );
         assert.equal(harness.downloadCount(), 0);
         assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    );
+  });
+
+  it.effect.each(["working", "recording"] as const)(
+    "with the last five minutes shown when %s ended while nobody was there",
+    (block) => {
+      const { computer, harness, installed, offer, download, start, minutesLeft, run } =
+        makeComputer();
+      return run(
+        Effect.gen(function* () {
+          yield* start;
+          yield* offer;
+          yield* download;
+          computer[block] = true;
+          computer.idleSeconds = 3600;
+          yield* TestClock.adjust(30 * MINUTE);
+          assert.isUndefined(yield* minutesLeft);
+          computer[block] = false;
+          yield* TestClock.adjust("5 seconds");
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.isAbove((yield* minutesLeft)!, 4);
+          yield* TestClock.adjust(5 * MINUTE);
+          yield* Deferred.await(installed);
+        }),
+      );
+    },
+  );
+
+  it.effect(
+    "with the last five minutes shown when the download ended while nobody was there",
+    () => {
+      const { computer, harness, installed, offer, download, start, minutesLeft, run } =
+        makeComputer();
+      return run(
+        Effect.gen(function* () {
+          yield* start;
+          yield* offer;
+          computer.idleSeconds = 3600;
+          yield* TestClock.adjust(30 * MINUTE);
+          yield* download;
+          yield* TestClock.adjust("5 seconds");
+          assert.equal(harness.quitAndInstalls(), 0);
+          assert.isAbove((yield* minutesLeft)!, 4);
+          yield* TestClock.adjust(5 * MINUTE);
+          yield* Deferred.await(installed);
+        }),
+      );
+    },
+  );
+
+  // oxlint-disable effecttsgo/global-date -- An install window is in local hours.
+  const hourAt = (time: number) => new Date(time).getHours();
+  const minutesPastHour = new Date(0).getMinutes();
+  // oxlint-enable effecttsgo/global-date
+  const withWindow = (from: number, to: number) =>
+    makeComputer({
+      policy: {
+        ...DesktopUpdatePolicy.unmanagedUpdatePolicy,
+        installWindow: { startHour: hourAt(from), endHour: hourAt(to) },
+      },
+    });
+
+  it.effect("with the last five minutes shown when a window opens while nobody is there", () => {
+    const { computer, harness, installed, offer, download, start, minutesLeft, run } = withWindow(
+      2 * HOUR,
+      5 * HOUR,
+    );
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        computer.idleSeconds = 1800;
+        yield* TestClock.adjust((120 - minutesPastHour) * MINUTE + 5_000);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assert.isAbove((yield* minutesLeft)!, 4);
+        yield* TestClock.adjust(5 * MINUTE);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect("after a new countdown when the window closed during the first one", () => {
+    const { harness, installed, offer, download, start, minutesLeft, run } = withWindow(
+      22 * HOUR,
+      25 * HOUR,
+    );
+    return run(
+      Effect.gen(function* () {
+        yield* TestClock.adjust((55 - minutesPastHour) * MINUTE);
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(24 * HOUR + MINUTE);
+        assert.isAbove((yield* minutesLeft)!, 8);
+        yield* TestClock.adjust(5 * MINUTE);
+        assert.isUndefined(yield* minutesLeft);
+        yield* TestClock.adjust(20 * HOUR + 59 * MINUTE + 5_000);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assertFreshCountdown(yield* minutesLeft);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
       }),
     );
   });
