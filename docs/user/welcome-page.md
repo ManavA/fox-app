@@ -25,7 +25,7 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 ## Agents
 
-Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigravity runs Gemini models with your Google account. Grok Build needs a paid plan and has nothing to install, so its button is **Sign in**. Other agents on the computer follow, then **Add more agents** for everything else. While no agent is ready, OpenCode is in the list too: it has free models with a limit and needs no account. Install it from its own page with **Get OpenCode**, then press **Turn on**. Some free models may learn from what you send, so do not use them for private code.
+Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigravity runs Gemini models with your Google account. Grok Build needs a paid plan and has nothing to install, so its button is **Sign in**. Other agents on the computer follow, then **Add more agents** for everything else. While no agent is ready, OpenCode is in the list too: it has free models with a limit and needs no account. Press **Set up**: Fox turns it on and runs OpenCode's own installer, which puts it in `~/.opencode/bin` and leaves your shell profile alone. **Show command** shows what runs. On Windows, install it from its own page with **Get OpenCode**, then press **Turn on**. The list of free models is OpenCode's and changes. Some free models may learn from what you send, so do not use them for private code.
 
 **Set up** opens one agent and walks you through numbered steps. Only one agent is open at a time.
 

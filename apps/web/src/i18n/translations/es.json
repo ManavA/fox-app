@@ -2625,6 +2625,7 @@
   "2d2774cfb87d6171": [["count", "plural", { "one": ["Encontró ", ["count"], " pull request abierta"], "other": ["Encontró ", ["count"], " pull requests abiertas"] }]],
   "2d27e987622232bd": ["¿Quitar el proveedor ", ["provider"], "?"],
   "2d2ebf90be26bf17": ["Ejecuta el instalador de ", ["vendor"], ", que también puede modificar tu perfil de shell."],
+  "e4445048ea4f0be7": "Ejecuta el instalador de OpenCode.",
   "2d305326dda2e5da": "Del sistema",
   "2d3083d8f8b6f381": "Cada bloque es un prompt en un día normal.",
   "2d388b5fe6a02fcc": "No se pudo activar la fusión automática",

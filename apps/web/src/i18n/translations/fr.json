@@ -2654,6 +2654,7 @@
   "2d2774cfb87d6171": [["count", "plural", { "one": [["count"], " pull request ouverte trouvée"], "other": [["count"], " pull requests ouvertes trouvées"] }]],
   "2d27e987622232bd": ["Supprimer le fournisseur ", ["provider"], " ?"],
   "2d2ebf90be26bf17": ["Exécute le programme d’installation de ", ["vendor"], ", qui peut aussi modifier votre profil shell."],
+  "e4445048ea4f0be7": "Exécute le programme d’installation d’OpenCode.",
   "2d305326dda2e5da": "Par défaut du système",
   "2d3083d8f8b6f381": "Chaque bloc est un prompt d’une journée moyenne.",
   "2d388b5fe6a02fcc": "Impossible d’activer la fusion automatique",

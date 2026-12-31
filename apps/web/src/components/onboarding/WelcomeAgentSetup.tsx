@@ -705,6 +705,7 @@ function OpenAgentSetup({
     marks,
     canAuthenticate: provider.setup?.canAuthenticate === true,
     bundled: isBundledAgent(provider.driver),
+    installOnly: provider.driver === "opencode",
   });
   const shown = Math.min(current, steps.length - 1);
   return (
@@ -1039,7 +1040,7 @@ function StepBody({
           <StepActions>
             {!running && !setup.preparing.has(instanceId) ? (
               <Button size="xs" disabled={!canSetUp} onClick={() => setup.retryInstall(instanceId)}>
-                {failed ? gt`Retry` : gt({ context: "verb, installs an agent CLI" })`Install`}
+                {failed ? gt`Try again` : gt({ context: "verb, installs an agent CLI" })`Install`}
               </Button>
             ) : null}
             {command !== null ? (

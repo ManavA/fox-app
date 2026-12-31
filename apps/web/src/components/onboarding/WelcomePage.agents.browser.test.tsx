@@ -148,6 +148,7 @@ import { MacPermissionsTile } from "./steps/MacPermissionsTile";
 import { WelcomePage } from "./WelcomePage";
 
 const primaryId = EnvironmentId.make("primary");
+const CANNOT_INSTALL = { canInstall: false, canAuthenticate: false } as const;
 const CAN_SET_UP = { canInstall: true, canAuthenticate: true } as const;
 const NO_CHATGPT_CONNECTION = /Sign in with ChatGPT|Continue with ChatGPT|ChatGPT account|sharing/i;
 
@@ -578,7 +579,7 @@ it("has two steps when the sign-in page finishes the sign-in on this machine", a
   expect(pageText()).toContain("Finish signing in at claude.ai.");
 });
 
-it("shows why an install failed and tries again on Retry", async () => {
+it("shows why an install failed and tries again", async () => {
   setup([agent("claudeAgent", "Claude Code", notInstalled), agent("codex", "Codex")]);
   await using _screen = await mountWelcome();
 
@@ -591,7 +592,7 @@ it("shows why an install failed and tries again on Retry", async () => {
     ),
   );
   await vi.waitFor(() => expect(pageText()).toContain("No network."));
-  await click("Retry");
+  await click("Try again");
   await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
 });
 
@@ -685,7 +686,7 @@ it("shows why an install could not start, and never treats or stops another inst
   await click("Set up Codex");
   await vi.waitFor(() => expect(pageText()).toContain(busy));
   expect(pageText()).not.toContain("Installing");
-  button("Retry");
+  button("Try again");
   await click("Cancel setup: Codex");
   await act(async () => {});
   expect(state.cancelProviderInstall).not.toHaveBeenCalled();
@@ -1085,13 +1086,90 @@ it("turns computer control on for later while the background service still runs"
   });
 });
 
-it("says how to go on when OpenCode is on but not installed", async () => {
-  setup([agent("codex", "Codex", notInstalled), agent("opencode", "OpenCode", notInstalled)], {
-    opencode: { driver: "opencode", enabled: true },
-  });
+it("links to OpenCode where the server cannot install it", async () => {
+  setup(
+    [
+      agent("codex", "Codex", notInstalled),
+      agent("opencode", "OpenCode", { ...notInstalled, setup: CANNOT_INSTALL }),
+    ],
+    {
+      opencode: { driver: "opencode", enabled: true },
+    },
+  );
   await using screen = await mountWelcome();
   expect(pageText()).toContain("or start free with OpenCode.");
   expect(pageText()).toContain("OpenCode is not installed yet. Get it, then press Check again.");
   expect(document.querySelector('a[href="https://opencode.ai"]')?.textContent).toBe("Get OpenCode");
   await expect.element(screen.getByRole("button", { name: "Check again" })).toBeVisible();
+});
+
+const openCodeOff = {
+  ...notInstalled,
+  enabled: false,
+  status: "disabled",
+  setup: { canInstall: true, canAuthenticate: false },
+} as const;
+const openCodeSettings = (enabled: boolean) => ({ opencode: { driver: "opencode", enabled } });
+
+it("sets OpenCode up with one button: turns it on, installs it and says Ready", async () => {
+  const codex = agent("codex", "Codex", notInstalled);
+  setup([codex, agent("opencode", "OpenCode", openCodeOff)], openCodeSettings(false));
+  state.mutateProviderInstance.mockImplementation(async () => {
+    appAtomRegistry.update(state.config as Atom.Writable<object>, (config) => ({
+      ...config,
+      settings: { providerInstances: openCodeSettings(true), projectSettingsOverrides: {} },
+    }));
+    setProviders([
+      codex,
+      agent("opencode", "OpenCode", { ...openCodeOff, enabled: true, status: "error" }),
+    ]);
+    return AsyncResult.success(undefined);
+  });
+  await using _screen = await mountWelcome();
+  expect(pageText()).not.toContain("Get OpenCode");
+  expect(pageText()).toContain("Some free models may learn from what you send.");
+
+  await click("Set up OpenCode");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  expect(pageText()).toContain("Step 1 of 1");
+  expect(pageText()).toContain("Runs OpenCode's installer.");
+  await click("Show command");
+  expect(pageText()).toContain("curl -fsSL https://opencode.ai/install | bash");
+
+  await act(async () =>
+    setInstall(
+      "opencode",
+      install({ operationId: "opencode-install", phase: "failed", message: "No network." }),
+    ),
+  );
+  await vi.waitFor(() => expect(pageText()).toContain("No network."));
+  await click("Try again");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledTimes(2));
+
+  await act(async () => {
+    setInstall("opencode", install({ operationId: "opencode-install", phase: "succeeded" }));
+    setProviders([
+      codex,
+      agent("opencode", "OpenCode", { auth: { status: "unknown" }, setup: openCodeOff.setup }),
+    ]);
+  });
+  await vi.waitFor(() => expect(pageText()).toContain("Ready"));
+  expect(pageText()).not.toContain("Step 1 of 1");
+  expect(state.startProviderAuth).not.toHaveBeenCalled();
+  expect(pageText()).toContain("Some free models may learn from what you send.");
+});
+
+it("opens OpenCode's setup from Add more agents while another agent is ready", async () => {
+  setup(
+    [
+      agent("codex", "Codex"),
+      agent("opencode", "OpenCode", { ...openCodeOff, enabled: true, status: "error" }),
+    ],
+    openCodeSettings(true),
+  );
+  await using _screen = await mountWelcome();
+  await click("Add more agents");
+  await click("Set up OpenCode");
+  await vi.waitFor(() => expect(state.startProviderInstall).toHaveBeenCalledOnce());
+  expect(pageText()).toContain("Step 1 of 1");
 });

@@ -83,18 +83,29 @@ export const welcomeGuidesSignIn = (provider: ServerProvider) =>
   provider.auth.status === "unauthenticated" &&
   provider.setup?.canAuthenticate === true;
 
+const OPENCODE_DRIVER = ProviderDriverKind.make("opencode");
+
+/** An OpenCode this computer can install. It needs no account, so installing is its whole setup. */
+export const welcomeGuidesInstall = (provider: ServerProvider) =>
+  provider.driver === OPENCODE_DRIVER &&
+  !provider.installed &&
+  provider.setup?.canInstall === true &&
+  isProviderAvailable(provider);
+
 /**
- * Whether the Welcome page guides this instance's setup. It guides the first-class rows and a
- * signed-out Copilot, so a second account of a first-class agent, such as `codex-work`, is set up
+ * Whether the Welcome page guides this instance's setup. It guides the first-class rows, a
+ * signed-out Copilot and an OpenCode to install, so a second account of a first-class agent, such as `codex-work`, is set up
  * in Settings instead.
  */
 export const welcomeGuidesInstance = (
   allowed: ReadonlyArray<ServerProvider>,
   instanceId: ProviderInstanceId,
 ) =>
-  [...firstClassAgents(allowed), ...allowed.filter(welcomeGuidesSignIn)].some(
-    (provider) => provider.instanceId === instanceId,
-  );
+  [
+    ...firstClassAgents(allowed),
+    ...allowed.filter(welcomeGuidesSignIn),
+    ...allowed.filter(welcomeGuidesInstall),
+  ].some((provider) => provider.instanceId === instanceId);
 
 /**
  * Splits allowed providers into first-class agents (each driver's default instance, else its

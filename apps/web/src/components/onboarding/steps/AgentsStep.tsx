@@ -24,6 +24,7 @@ import { usePersistEnvironmentProviderInstanceMutation } from "../../../hooks/us
 import { resolveOnboardingProviderLoginCommand } from "../../../onboarding/providerReadiness.logic";
 import {
   isBrokenVersion,
+  welcomeGuidesInstall,
   welcomeGuidesSignIn,
   welcomeAgentNote,
   welcomeAgentState,
@@ -99,13 +100,11 @@ export function AgentsStep({
 }) {
   const { serverConfig, checking, readyCount, firstClass, found, ...agents } =
     useWelcomeAgents(environmentId);
-  // The one with free models stands in view while the person has no agent.
-  const free =
-    readyCount === 0
-      ? agents.available.filter(({ driver }) => driver === OPENCODE_DRIVER_KIND)
-      : [];
-  const available = agents.available.filter((provider) => !free.includes(provider));
-  const guided = [...firstClass, ...found.filter(welcomeGuidesSignIn)];
+  const guided = [
+    ...firstClass,
+    ...found.filter(welcomeGuidesSignIn),
+    ...agents.available.filter(welcomeGuidesInstall),
+  ];
   const unguided = found.filter((provider) => !welcomeGuidesSignIn(provider));
   const gt = useGT();
   const managedPolicy = useManagedPolicy(environmentId);
@@ -121,7 +120,7 @@ export function AgentsStep({
   const [moreOpen, setMoreOpen] = useState<boolean | null>(null);
   const [addingProvider, setAddingProvider] = useState(false);
   const everyVendor = new Set(
-    [...found, ...free, ...available].flatMap((provider) => provider.vendor ?? []),
+    [...found, ...agents.available].flatMap((provider) => provider.vendor ?? []),
   );
   const [addingVendor, setAddingVendor] = useState<ModelVendorId | null>(null);
   const vendors = offeredModelVendors(serverConfig, managedPolicy).filter(
@@ -246,6 +245,12 @@ export function AgentsStep({
       ) || unguided.some((provider) => provider.instanceId === instanceId),
     onCancel: closeTerminalFor,
   });
+  // The one with free models stands in view while the person has no agent, and while it is set up.
+  const free = agents.available.filter(
+    ({ driver, instanceId }) =>
+      driver === OPENCODE_DRIVER_KIND && (readyCount === 0 || setup.queue.includes(instanceId)),
+  );
+  const available = agents.available.filter((provider) => !free.includes(provider));
   const openCode = [...unguided, ...free].find(({ driver }) => driver === OPENCODE_DRIVER_KIND);
   const canSetUp = canManageProviders && serverConfig !== null;
   const toSetUp = guided.filter((provider) => stepOf(provider) !== "done");
@@ -280,7 +285,7 @@ export function AgentsStep({
     </Button>
   );
 
-  // Fox does not install OpenCode, so it looks again when the person comes back from the page.
+  // Where Fox cannot install OpenCode, it looks again when the person comes back from the page.
   const getOpenCode = (
     <Button
       size="xs"
@@ -304,6 +309,19 @@ export function AgentsStep({
     const state = stateOf(provider);
     const name = agentName(provider);
     const isOpenCode = provider.driver === OPENCODE_DRIVER_KIND;
+    if (welcomeGuidesInstall(provider) && state !== "checking") {
+      return (
+        <Button
+          size="xs"
+          variant="outline"
+          aria-label={gt`Set up ${{ agent: name }}`}
+          disabled={!canSetUp}
+          onClick={() => setup.start([provider.instanceId])}
+        >
+          <T>Set up</T>
+        </Button>
+      );
+    }
     if (isOpenCode && state === "install") {
       return (
         <span className="flex gap-1 max-sm:flex-col">
@@ -382,32 +400,34 @@ export function AgentsStep({
   return (
     <>
       <SetupCard>
-        {guided.map((provider) => (
-          <SetupAgentRow
-            key={provider.instanceId}
-            environmentId={environmentId}
-            environmentLabel={label}
-            provider={provider}
-            settings={settings}
-            phase={stepOf(provider)}
-            open={openId === provider.instanceId}
-            waiting={
-              openId !== provider.instanceId &&
-              setup.queue.includes(provider.instanceId) &&
-              needsWork(provider.instanceId)
-            }
-            primary={readyCount === 0 && toSetUp[0] === provider && openId === null}
-            canSetUp={canSetUp}
-            terminalAvailable={
-              canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
-            }
-            platform={serverConfig?.environment.platform.os ?? "unknown"}
-            setup={setup}
-            onOpenTerminal={() => openTerminal(provider)}
-            settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
-          />
-        ))}
-        {[...unguided, ...free].map((provider) => (
+        {guided
+          .filter((provider) => !available.includes(provider))
+          .map((provider) => (
+            <SetupAgentRow
+              key={provider.instanceId}
+              environmentId={environmentId}
+              environmentLabel={label}
+              provider={provider}
+              settings={settings}
+              phase={stepOf(provider)}
+              open={openId === provider.instanceId}
+              waiting={
+                openId !== provider.instanceId &&
+                setup.queue.includes(provider.instanceId) &&
+                needsWork(provider.instanceId)
+              }
+              primary={readyCount === 0 && toSetUp[0] === provider && openId === null}
+              canSetUp={canSetUp}
+              terminalAvailable={
+                canOperateTerminal && terminalCommandFor(provider, serverConfig) !== null
+              }
+              platform={serverConfig?.environment.platform.os ?? "unknown"}
+              setup={setup}
+              onOpenTerminal={() => openTerminal(provider)}
+              settingsLink={(actionLabel) => settingsAction(provider, actionLabel)}
+            />
+          ))}
+        {[...unguided, ...free.filter((provider) => !guided.includes(provider))].map((provider) => (
           <AgentRow
             key={provider.instanceId}
             provider={provider}
@@ -417,11 +437,13 @@ export function AgentsStep({
         ))}
         {openCode ? (
           <p className="pl-8 text-xs text-muted-foreground">
-            {stateOf(openCode) === "disabled"
-              ? `${gt`First get OpenCode and install it, then turn it on.`} `
-              : stateOf(openCode) === "install"
-                ? `${gt`OpenCode is not installed yet. Get it, then press Check again.`} `
-                : null}
+            {guided.includes(openCode)
+              ? null
+              : stateOf(openCode) === "disabled"
+                ? `${gt`First get OpenCode and install it, then turn it on.`} `
+                : stateOf(openCode) === "install"
+                  ? `${gt`OpenCode is not installed yet. Get it, then press Check again.`} `
+                  : null}
             {gt`Some free models may learn from what you send. Do not use them for private code.`}
           </p>
         ) : null}
