@@ -1,5 +1,7 @@
 import { workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
 import { attentionItemsAtom } from "../state/attention";
+import { allGoalsAtom } from "./goal/threadGoals";
+import { isGoalOver } from "@t3tools/contracts/goal";
 import { attentionReasonLabel, chatAttentionReason } from "../state/attention.logic";
 import { openAttentionChat } from "../lib/openAttention";
 import { showAttentionList } from "./peek/attentionListNavigation";
@@ -800,11 +802,16 @@ export function startThreadNotifications(
         quiet:
           state.raw.latestRunStopRequested === true ||
           state.raw.latestRunQuiet === true ||
+          isGoalOpen(environmentId, state.thread.id) ||
           !inProjectScope(environmentId, state.thread),
         snoozed: isSnoozedForNotification(state.thread, state.completedAt, now),
       });
     }
   };
+
+  const openGoals = new Map<string, string>();
+  const isGoalOpen = (environmentId: EnvironmentId, threadId: ThreadId) =>
+    openGoals.has(threadKey({ environmentId, threadId }));
 
   const watchEnvironment = (environmentId: EnvironmentId): WatchedEnvironment => {
     const entry: WatchedEnvironment = {
@@ -1030,6 +1037,29 @@ export function startThreadNotifications(
     registry.subscribe(environmentThreadShells.anyEnvironmentHidingAtom, closeHiddenPending),
     registry.subscribe(environmentThreadShells.threadRefsAtom, closeHiddenPending),
   ];
+  // A turn of a goal is no end; the goal's own end is.
+  const unsubscribeGoals = registry.subscribe(
+    allGoalsAtom,
+    (goals) => {
+      for (const [key, goal] of goals) {
+        const before = openGoals.get(key);
+        if (!isGoalOver(goal.status)) {
+          openGoals.set(key, goal.goalId);
+          continue;
+        }
+        if (before !== goal.goalId) continue;
+        openGoals.delete(key);
+        if (goal.stopReason === "person" || goal.stopReason === "chat-closed") continue;
+        const { environmentId } = parseThreadKey(key);
+        const eligible = () => {
+          const state = watched.get(environmentId)?.previous.get(goal.threadId);
+          return state !== undefined && isEligible(environmentId, state, "done");
+        };
+        if (eligible()) alerts.add(key, "done", eligible);
+      }
+    },
+    { immediate: true },
+  );
   const unsubscribeAttention = window.desktopBridge
     ? registry.subscribe(
         attentionItemsAtom,
@@ -1058,6 +1088,7 @@ export function startThreadNotifications(
     unsubscribeEnvironmentIds();
     for (const unsubscribe of unsubscribeHidden) unsubscribe();
     unsubscribeRoute();
+    unsubscribeGoals();
     unsubscribeAttention();
     unsubscribePanel();
     for (const entry of watched.values()) entry.unsubscribe();

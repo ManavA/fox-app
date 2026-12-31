@@ -1,4 +1,7 @@
 import type { RaceStart } from "@t3tools/contracts/swarm";
+import { formatEnvironmentQueryError } from "../../state/query";
+import { goalMessageText } from "@t3tools/client-runtime/state/goals";
+import type { GoalSettings } from "../goal/GoalPanel";
 import { bootstrapWorkspaceStrategy } from "@t3tools/client-runtime/operations";
 import { orchestrationEnvironment } from "../../state/orchestration";
 import * as Equal from "effect/Equal";
@@ -430,6 +433,18 @@ export function useComposerSend(input: ComposerSendInput) {
   const startThreadTurn = useOrchestrationCommand(startComposerTurn, {
     reportFailure: false,
   });
+  const startGoal = useAtomCommand(orchestrationEnvironment.goal.start, { reportFailure: false });
+  const beginGoal = async (threadId: ThreadId, text: string, goal: GoalSettings) => {
+    const result = await startGoal({ environmentId, input: { threadId, text, ...goal } });
+    if (result._tag === "Success") return;
+    toastManager.add(
+      stackedThreadToast({
+        type: "error",
+        title: m(msg("The goal did not start")),
+        description: formatEnvironmentQueryError(result.cause, m),
+      }),
+    );
+  };
   const startRace = useAtomCommand(orchestrationEnvironment.swarm.raceStart, {
     reportFailure: false,
   });
@@ -495,6 +510,7 @@ export function useComposerSend(input: ComposerSendInput) {
       readonly sendContext: ReturnType<NonNullable<ComposerHandleRef["current"]>["getSendContext"]>;
     },
     race?: { agents: RaceStart["agents"]; onStarted: () => void },
+    goal?: GoalSettings,
   ) => {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
@@ -508,6 +524,7 @@ export function useComposerSend(input: ComposerSendInput) {
       isForkComposerCommand(promptAtSend);
     if (
       race === undefined &&
+      goal === undefined &&
       (fork ||
         (usageLimitsOffered && usageLimitsKey !== null && isUsageLimitsCommand(promptAtSend))) &&
       !directAnnotation &&
@@ -867,7 +884,8 @@ export function useComposerSend(input: ComposerSendInput) {
       notifyDirectAnnotationAttached();
       return;
     }
-    const multipleModelSelections = race === undefined ? sendCtx.multipleModelSelections : null;
+    const multipleModelSelections =
+      race === undefined && goal === undefined ? sendCtx.multipleModelSelections : null;
     const approvalFeedbackTarget = pendingApprovalsRef.current.find(
       (approval) =>
         approval.supportsFeedback && approval.requestId === sendCtx.shownPendingApprovalIds[0],
@@ -1255,7 +1273,10 @@ export function useComposerSend(input: ComposerSendInput) {
       model: ctxSelectedModel,
       models: ctxSelectedProviderModels,
       effort: ctxSelectedPromptEffort,
-      text: messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
+      text:
+        goal === undefined
+          ? messageTextForSend || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT
+          : goalMessageText(messageTextForSend, goal.checks),
     });
     if (
       isCurrentRouteThread() &&
@@ -1845,6 +1866,7 @@ export function useComposerSend(input: ComposerSendInput) {
       } else {
         turnStartSucceeded = true;
         flushPendingInterrupt(threadIdForSend);
+        if (goal !== undefined) void beginGoal(threadIdForSend, messageTextForSend, goal);
         if (isSkillReloadCommand(trimmed)) {
           void refreshProviders({
             environmentId,
@@ -2166,5 +2188,7 @@ export function useComposerSend(input: ComposerSendInput) {
   const captureDetachedSend = useStableCallback(() => onSend);
   const onRaceSend = (agents: RaceStart["agents"], onStarted: () => void) =>
     onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, { agents, onStarted });
-  return { onSend: onSendWithRouting, onRaceSend, captureDetachedSend };
+  const onGoalSend = (goal: GoalSettings) =>
+    onSendWithRouting(undefined, "auto", "foreground", undefined, undefined, undefined, goal);
+  return { onSend: onSendWithRouting, onRaceSend, onGoalSend, captureDetachedSend };
 }

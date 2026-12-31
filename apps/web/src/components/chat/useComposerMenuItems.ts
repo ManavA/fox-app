@@ -76,6 +76,7 @@ const COMPOSER_COMMAND_DESCRIPTIONS: Partial<Record<ComposerSlashCommand, Msg | 
   shell: msg("Shell"),
   panel: msg("Panel"),
   race: msg("Race this task"),
+  goal: msg("Until it is done"),
 };
 const EMPTY_PULL_REQUEST_LIST_TARGETS: ReadonlyArray<EnvironmentQueryTarget<PullRequestListInput>> =
   [];
@@ -411,6 +412,7 @@ export function useComposerMenuItems({
         (item) =>
           (item.command.name !== "compact" || compactSlashCommandAvailable) &&
           item.command.name !== "fork" &&
+          (item.command.name !== "goal" || composerCommands?.includes("goal") !== true) &&
           (item.command.name !== "clear" || !freshSessionAvailable),
       );
       const slashCommandItems = slashCommandItemsForPromptPosition(

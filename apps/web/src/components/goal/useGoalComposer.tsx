@@ -1,0 +1,128 @@
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
+import { isGoalOver, type GoalAction } from "@t3tools/contracts/goal";
+import { useAtomValue } from "@effect/atom-react";
+import { useMessages } from "gt-react";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { orchestrationEnvironment } from "../../state/orchestration";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { stackedThreadToast, toastManager } from "../ui/toast";
+import { OPEN_GOAL_PANEL } from "./goalEvents";
+import type { GoalSettings } from "./GoalPanel";
+import { useGoalsSupported, useThreadGoals } from "./threadGoals";
+
+const GoalPanel = lazy(() => import("./GoalPanel").then((m) => ({ default: m.GoalPanel })));
+
+export function useGoalComposer({
+  environmentId,
+  projectId,
+  threadId,
+  isServerThread,
+  hasProviderGoal,
+  available,
+  prompt,
+  onPromptChange,
+  onSend,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId | null | undefined;
+  readonly threadId: ThreadId | null;
+  readonly isServerThread: boolean;
+  /** A goal that the provider itself keeps; `/goal` still talks to that one. */
+  readonly hasProviderGoal: boolean;
+  readonly available: boolean;
+  readonly prompt: string;
+  readonly onPromptChange: (prompt: string) => void;
+  readonly onSend: (goal: GoalSettings) => Promise<void>;
+}) {
+  const m = useMessages();
+  const [openFor, setOpenFor] = useState<ThreadId | null>(null);
+  const supported = useGoalsSupported(environmentId);
+  const canStart = useAtomValue(orchestrationEnvironment.goal.start.permissionAtom(environmentId));
+  const act = useAtomCommand(orchestrationEnvironment.goal.act, { reportFailure: false });
+  const goal = useThreadGoals(environmentId, isServerThread ? threadId : null).data?.goals[0];
+  const openGoal = goal !== undefined && !isGoalOver(goal.status) ? goal : null;
+  const canOpen =
+    supported &&
+    canStart &&
+    available &&
+    !hasProviderGoal &&
+    openGoal === null &&
+    threadId !== null &&
+    projectId != null;
+  const isOpen = canOpen && openFor === threadId;
+  const proposal = useEnvironmentQuery(
+    isOpen && projectId != null
+      ? orchestrationEnvironment.goal.propose({
+          environmentId,
+          input: { projectId, ...(isServerThread && threadId !== null ? { threadId } : {}) },
+        })
+      : null,
+  );
+  const open = useStableCallback(() => setOpenFor(threadId));
+  const openFromEvent = useStableCallback(() => {
+    if (canOpen) open();
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the command palette opens the panel of the composer on screen
+  useEffect(() => {
+    window.addEventListener(OPEN_GOAL_PANEL, openFromEvent);
+    return () => window.removeEventListener(OPEN_GOAL_PANEL, openFromEvent);
+  }, [openFromEvent]);
+
+  /** Takes `/goal` for Fox's own goal. False leaves the message as it is. */
+  const intercept = (text: string): boolean => {
+    const command = parseGoalCommand({ text });
+    if (command === null || !supported || hasProviderGoal) return false;
+    if (command.type === "set" || (command.type === "show" && openGoal === null)) {
+      if (!canOpen) return openGoal !== null;
+      onPromptChange(command.type === "set" ? command.objective : "");
+      open();
+      return true;
+    }
+    if (command.type === "show") {
+      onPromptChange("");
+      return true;
+    }
+    if (goal === undefined) return false;
+    const type: GoalAction["action"]["type"] =
+      command.type !== "clear" ? command.type : openGoal === null ? "dismiss" : "stop";
+    onPromptChange("");
+    void act({ environmentId, input: { goalId: goal.goalId, action: { type } } }).then((result) => {
+      if (result._tag === "Success") return;
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: formatEnvironmentQueryError(result.cause, m),
+        }),
+      );
+    });
+    return true;
+  };
+
+  return {
+    canOpen,
+    open,
+    intercept,
+    panel: isOpen ? (
+      <Suspense>
+        <GoalPanel
+          key={threadId}
+          text={prompt}
+          onTextChange={onPromptChange}
+          proposal={{
+            checks: proposal.data?.checks ?? null,
+            error: proposal.error,
+            retry: proposal.refresh,
+          }}
+          onClose={() => setOpenFor(null)}
+          onSubmit={(settings) => {
+            setOpenFor(null);
+            void onSend(settings);
+          }}
+        />
+      </Suspense>
+    ) : null,
+  };
+}

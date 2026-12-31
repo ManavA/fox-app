@@ -37,12 +37,15 @@ export function useProofLabels() {
 
 export function ProofRow({
   proof,
+  changedSince = false,
   callers,
   preview,
   onRunChecks,
   running = false,
 }: {
   readonly proof: TurnProof;
+  /** The files changed after this result. */
+  readonly changedSince?: boolean;
   readonly callers?: FoxReadyResult["callers"] | undefined;
   readonly preview?: ReactNode;
   readonly onRunChecks?: (() => void) | undefined;
@@ -52,7 +55,9 @@ export function ProofRow({
   const labels = useProofLabels();
   const { files, additions, deletions } = proof.totals;
   const [open, setOpen] = useState(false);
-  const tone = proof.result === "passed" ? "text-muted-foreground" : "text-warning-foreground";
+  const old = changedSince && proof.result === "passed";
+  const tone =
+    proof.result === "passed" && !old ? "text-muted-foreground" : "text-warning-foreground";
   return (
     <details
       className="group/proof my-2 rounded-md border px-2 text-xs"
@@ -63,7 +68,9 @@ export function ProofRow({
         <strong className="shrink-0">
           <T>Proof</T>
         </strong>
-        <span className={`truncate ${tone}`}>{labels.result(proof)}</span>
+        <span className={`truncate ${tone}`}>
+          {old ? gt`${{ result: labels.result(proof) }}, changed since` : labels.result(proof)}
+        </span>
         <span className="ms-auto shrink-0 text-muted-foreground">
           {additions !== null && deletions !== null
             ? gt`${plural({ count: files }, { one: part`${{ count: files }} file`, other: part`${{ count: files }} files` })} · +${{ additions }} −${{ deletions }}`

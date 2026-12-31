@@ -25,7 +25,7 @@ export function slashCommandItemsForPromptPosition(
     (item) =>
       item.type === "skill" ||
       (item.type === "slash-command" &&
-        ["model", "secret", "attach", "attach-folder", "race", "voice", "send"].includes(
+        ["model", "secret", "attach", "attach-folder", "race", "goal", "voice", "send"].includes(
           item.command,
         )),
   );

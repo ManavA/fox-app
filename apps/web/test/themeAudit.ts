@@ -172,7 +172,8 @@ export function contrastIssues(picture: Picture): string[] {
     if (opacity < 1) continue;
     const rect = icon.getBoundingClientRect();
     // A strip beside the symbol: a filled symbol would otherwise count as its own ground.
-    const beside = new DOMRect(rect.left - 3, rect.top, 2, rect.height);
+    const box = icon.closest('[data-slot="checkbox-indicator"]')?.getBoundingClientRect();
+    const beside = box ?? new DOMRect(rect.left - 3, rect.top, 2, rect.height);
     report("symbol", icon, name, color, 3)(rect, beside);
   }
   return [...issues.values()];

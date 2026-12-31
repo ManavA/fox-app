@@ -187,12 +187,27 @@ Type `:skill-name` to use the same skill picker as a text expander on web, deskt
 
 ## Goals
 
-With Codex, Claude, and OpenCode 2.2.5+, send `/goal <criteria>` (for example, `/goal all tests in packages/api pass`) so the agent keeps working across turns until the goal is met.
+A goal keeps an agent working until checks pass. Fox runs the checks, so the agent's word does not count.
 
-- `/goal` shows the current goal; `/goal clear` removes it.
-- Codex and OpenCode support `/goal pause` and `/goal resume` (stopping pauses the goal).
-- On Claude, stopping ends the current turn but keeps the goal active for your next message.
-- Sending a new goal or `/goal resume` while working interrupts the current turn unless queued; `/goal clear` and `/goal pause` interrupt only when the agent is actively working on the goal.
+1. Type `/goal` and what must be true, or choose **Until it is done** in the **More composer controls** menu or the command palette.
+2. Fox lists the test, type check, build and lint commands of the project. Keep, edit or remove them, or add a **Command** or a **Page** that must show a text.
+3. Set the limits for minutes, turns and tokens. An empty limit is no limit. Tokens count only when the provider reports them.
+4. Select **Start**.
+
+After each turn Fox runs every check in the chat's checkout. When one fails, the agent gets its output and goes on. When all pass, another agent looks at the change once without editing it. If no other agent or model is ready, the same model looks in a new chat and the result says **Same model**.
+
+- **The line above the message field** shows the goal, how it stands, the checks that passed and the time. Select it for outputs, exit codes, limits and turns.
+- **Pause** also stops the running turn. **Edit** changes the goal, checks and limits. The agent cannot change them.
+- **Tests were changed** lists test files and check settings that differ from the start of the goal.
+- **Without checks** another agent decides alone.
+- **No progress**: when the same failure returns twice, the agent is asked for one other approach. With **Another agent may take over** a different ready agent goes on. After that Fox stops and lists what is missing.
+- **Usage limits**: with **Another agent may take over** the goal moves to another ready agent. Otherwise it waits for the reset.
+- **Changed since** means files changed after the checks ran. Select **Check again** to run them on the files as they are now. Turn proofs carry the same mark.
+- The goal goes on after a restart of Fox. The time paused, asleep, or waiting for your answer does not count.
+
+`/goal pause`, `/goal resume` and `/goal clear` act on the goal of the chat.
+
+A chat that already has a goal kept by Codex, Claude or OpenCode keeps it. `/goal` still controls that one until you clear it.
 
 ## Context in your message
 

@@ -20,6 +20,10 @@ import { buildThreadRouteParams } from "../../threadRoutes";
 import { useUiStateStore } from "../../uiStateStore";
 import { useFoxActivity } from "./foxActivity";
 import { useProofLabels } from "./ProofRow";
+import type { Goal } from "@t3tools/contracts/goal";
+import { goalState } from "@t3tools/client-runtime/state/goals";
+import { useAwayGoals } from "../goal/threadGoals";
+import { useGoalLabels } from "../goal/goalLabels";
 
 interface AwayEntry {
   readonly key: string;
@@ -28,6 +32,7 @@ interface AwayEntry {
   readonly status: AwayStatus;
   readonly at: number;
   readonly runId?: RunId | undefined;
+  readonly goal?: Goal | undefined;
 }
 
 export function AwayThreads({
@@ -51,6 +56,7 @@ function UnreadAwayThreads({
   const [opened, setOpened] = useState<ReadonlyMap<string, number>>(() => new Map());
   const navigate = useNavigate();
   const markVisited = useMarkThreadVisited();
+  const goals = useAwayGoals(window);
   const entries = selectAwayThreads(
     threads.flatMap((thread) => {
       if (thread.archivedAt !== null || thread.deletedAt !== null) return [];
@@ -59,6 +65,7 @@ function UnreadAwayThreads({
       return [
         {
           ...awayThreadCandidate(thread, key, localVisits[key]),
+          goal: goals.get(key),
           threadRef,
           title: thread.title,
           runId: thread.latestRun?.runId,
@@ -94,6 +101,7 @@ export function AwayThreadsList({
   readonly onOpen: (ref: ScopedThreadRef) => void;
 }) {
   const gt = useGT();
+  const goalLabels = useGoalLabels();
   if (entries.length === 0) return null;
   const labels = {
     answer: gt`Needs an answer`,
@@ -110,7 +118,7 @@ export function AwayThreadsList({
         <T>While you were away</T>
       </h2>
       <ul>
-        {entries.map(({ key, title, status, threadRef, runId }) => (
+        {entries.map(({ key, title, status, threadRef, runId, goal }) => (
           <li key={key}>
             <button
               type="button"
@@ -120,8 +128,18 @@ export function AwayThreadsList({
               <span className="min-w-0 flex-1 truncate text-sm" dir="auto">
                 {title}
               </span>
-              <span className="shrink-0 text-muted-foreground">{labels[status]}</span>
-              {runId === undefined ? null : <AwayProof threadRef={threadRef} runId={runId} />}
+              {goal === undefined || status === "answer" ? (
+                <span className="shrink-0 text-muted-foreground">{labels[status]}</span>
+              ) : null}
+              {goal !== undefined ? (
+                <span className="min-w-0 shrink truncate text-muted-foreground">
+                  {[goalLabels.states[goalState(goal)], goalLabels.proof(goal), goal.missing[0]]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              ) : runId === undefined ? null : (
+                <AwayProof threadRef={threadRef} runId={runId} />
+              )}
             </button>
           </li>
         ))}

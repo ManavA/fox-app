@@ -4,10 +4,13 @@ import {
   RuntimeRequestId,
   type ThreadId,
   TurnItemId,
+  ProjectId,
 } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { DEFAULT_GOAL_LIMITS, type Goal, type GoalTurn } from "@t3tools/contracts/goal";
+import { OPEN_GOAL_PANEL } from "./components/goal/goalEvents";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { getThemeColorsForAppearance, type ThemeAppearance } from "@t3tools/shared/themePalettes";
 import { APP_THEMES } from "@t3tools/shared/themeCollection";
@@ -273,7 +276,55 @@ const recent = <Value,>(value: Value): Value => {
     Object.entries(value).map(([key, entry]) => [key, recent(entry)]),
   ) as Value;
 };
-const THREADS = [chat, approval, question, ...others].map(recent);
+const goalChat = { ...threadWithHistory("goal", 1), title: "Finish the printable map" };
+const tests = { type: "command" as const, command: "trail-map test" };
+const printBuild = { type: "command" as const, command: "trail-map build --print" };
+const GOAL: Goal = {
+  goalId: "goal",
+  threadId: goalChat.id,
+  projectId: ProjectId.make("project"),
+  text: "The printable map shows every junction",
+  checks: [tests, printBuild],
+  limits: DEFAULT_GOAL_LIMITS,
+  otherAgent: true,
+  status: "stopped",
+  stopReason: "no-progress",
+  missing: ["trail-map build --print fails"],
+  needsYou: false,
+  held: false,
+  turns: 4,
+  tokens: 84_000,
+  workedMs: 754_000,
+  workingSince: null,
+  results: [
+    { check: tests, status: "passed", exitCode: 0, output: "12 checks passed", durationMs: 2_400 },
+    {
+      check: printBuild,
+      status: "failed",
+      exitCode: 1,
+      output: "Marker 7 lies outside the sheet",
+      durationMs: 900,
+    },
+  ],
+  changedSince: true,
+  review: null,
+  editedTests: ["test/markers.test.ts"],
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:12:00.000Z",
+  endedAt: "2026-01-01T00:12:00.000Z",
+};
+const GOAL_TURNS: ReadonlyArray<GoalTurn> = (
+  ["continue", "continue", "other-approach", "stopped"] as const
+).map((next, index) => ({
+  turn: index + 1,
+  at: "2026-01-01T00:00:00.000Z",
+  agent: "codex gpt-5.4",
+  passed: 1,
+  checks: 2,
+  missing: ["trail-map build --print fails"],
+  next,
+}));
+const THREADS = [chat, approval, question, goalChat, ...others].map(recent);
 
 interface Scene {
   readonly path: string;
@@ -331,6 +382,25 @@ const SCENES: Record<string, Scene> = {
     front: "[data-app-modal]",
     path: "/settings/general",
     ready: "Navigation entries",
+  },
+  goal: {
+    path: `/${ENVIRONMENT_ID}/${goalChat.id}`,
+    ready: "The printable map shows every junction",
+    open: async () => {
+      await button(/The printable map shows every junction/).click();
+      await expect.element(page.getByText("Tests were changed")).toBeVisible();
+    },
+  },
+  "goal-panel": {
+    front: '[role="dialog"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      window.dispatchEvent(new Event(OPEN_GOAL_PANEL));
+      await expect
+        .element(page.getByRole("textbox", { name: "Command of check 1" }))
+        .toHaveValue("trail-map test");
+    },
   },
   dialog: {
     front: '[role="dialog"]',
@@ -402,9 +472,29 @@ it.each(Object.entries(SCENES))(
         Stream.never,
       ),
     );
+    using _goals = answerRpc(WS_METHODS.goalSubscribe, (input: never) => {
+      const { threadId } = input as { readonly threadId?: string };
+      return Stream.concat(
+        Stream.make(
+          threadId === goalChat.id
+            ? { goals: [GOAL], turns: GOAL_TURNS }
+            : { goals: [], turns: [] },
+        ),
+        Stream.never,
+      );
+    });
+    using _proposal = answerRpc(WS_METHODS.goalPropose, () =>
+      Effect.succeed({
+        checks: [
+          { check: tests, kind: "test" },
+          { check: printBuild, kind: "build" },
+        ],
+      }),
+    );
     using _environment = installFakeEnvironment(THREADS, {
       providers: PROVIDERS,
       acceptCommands: true,
+      goals: true,
       settings: { favorites: [{ provider: "codex", model: "gpt-5.5" }] },
     });
     const failures = new Map<string, string[]>();

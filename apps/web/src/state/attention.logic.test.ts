@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { chatAttentionReason, terminalAttention } from "./attention.logic";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  chatAttentionReason,
+  orderAttention,
+  terminalAttention,
+  waitingAbove,
+} from "./attention.logic";
 
 describe("attention reasons", () => {
   it("counts approvals, questions and sign-in, and excludes settled states", () => {
@@ -41,5 +47,55 @@ describe("attention reasons", () => {
     expect(
       terminalAttention({ ...terminal, finishedCommand: { exitCode: 0, finishedAt: 50 } }, 0),
     ).toBeNull();
+  });
+});
+
+describe("attention order", () => {
+  it("puts the question that holds up most work first, below what only a person can allow", () => {
+    const entry = (
+      name: string,
+      reason: "permission" | "question" | "failed",
+      holdsUp: number,
+    ) => ({
+      item: { name, reason },
+      holdsUp,
+    });
+    expect(
+      orderAttention([
+        entry("failure", "failed", 9),
+        entry("small question", "question", 0),
+        entry("big question", "question", 3),
+        entry("permission", "permission", 0),
+        entry("other small question", "question", 0),
+      ]).map(({ name }) => name),
+    ).toEqual(["permission", "big question", "small question", "other small question", "failure"]);
+  });
+
+  it("counts the chats above that wait, and stops at a side chat or a loop", () => {
+    const thread = (
+      id: string,
+      parent: string | null,
+      relationshipToParent: "subagent" | "fork" | null,
+    ) => ({
+      id: ThreadId.make(id),
+      lineage: {
+        rootThreadId: ThreadId.make("lead"),
+        parentThreadId: parent === null ? null : ThreadId.make(parent),
+        relationshipToParent,
+      },
+    });
+    const worker = thread("worker", "helper", "subagent");
+    const side = thread("side", "lead", "fork");
+    const threads = new Map(
+      [thread("lead", null, null), thread("helper", "lead", "subagent"), worker, side].map(
+        (one) => [one.id, one] as const,
+      ),
+    );
+    expect(waitingAbove(worker, threads)).toBe(2);
+    expect(waitingAbove(side, threads)).toBe(0);
+    const loop = thread("a", "b", "subagent");
+    expect(
+      waitingAbove(loop, new Map([thread("b", "a", "subagent"), loop].map((t) => [t.id, t]))),
+    ).toBe(1);
   });
 });
