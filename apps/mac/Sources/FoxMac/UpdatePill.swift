@@ -12,6 +12,9 @@
     private let restart: (Bool) -> Void
     private var chats = 0
     private var small: NSFont?, usual: NSFont?
+    private var explanation: String?
+    private var countdown: String?
+    var choices: (() -> NSMenu)?
 
     init(_ s: Style, restart: @escaping (Bool) -> Void) {
       self.restart = restart
@@ -39,7 +42,20 @@
       write()
     }
 
+    /// The updater's own words. While it counts down, a click opens the choices.
+    func explain(_ text: String, counting: Bool) {
+      explanation = text
+      countdown = counting ? text : nil
+      write()
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { choices?() ?? super.menu(for: event) }
+
     private func press() {
+      if countdown != nil, let menu = choices?() {
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: bounds.height + 4), in: self)
+        return
+      }
       guard state == .ready else { return }
       if chats > 0 { state = .waiting } else { state = .trying }
       write()
@@ -61,6 +77,7 @@
 
     private func write() {
       let text = switch state {
+      case .ready where countdown != nil: countdown ?? ""
       case .ready: NativeStrings.text("Restart to update")
       case .trying: NativeStrings.text("Restarting…")
       case .waiting: chats == 0 ? NativeStrings.text("Waits for running work")
@@ -68,7 +85,7 @@
       }
       words.label.stringValue = text
       words.setAccessibilityLabel(text)
-      words.toolTip = text
+      words.toolTip = explanation ?? text
       words.isEnabled = state == .ready
       now.isHidden = state != .waiting
       words.icon.isHidden = state == .waiting

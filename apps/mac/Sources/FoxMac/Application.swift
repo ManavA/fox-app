@@ -208,14 +208,10 @@ import FoxKit
       if case .ready = update { workspace.readyUpdate = true }
       else { workspace.readyUpdate = false }
       if let updater = workspace.updater {
-        let row = workspace.updateRow, counting = updater.countdown != nil
-        row.title = counting ? updater.text : NativeStrings.text("Update ready")
-        row.toolTip = updater.text
-        row.setAccessibilityLabel(updater.text)
-        row.run = { [weak self, weak row, weak updater] in
-          guard let self, let row, let updater else { return }
-          updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }
-            .popUp(positioning: nil, at: NSPoint(x: 0, y: row.bounds.height + 4), in: row)
+        workspace.updateRow.explain(updater.text, counting: updater.countdown != nil)
+        workspace.updateRow.choices = { [weak self, weak updater] in
+          guard let self, let updater else { return NSMenu() }
+          return updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }
         }
       }
       if let settings = preferences?.contentView as? Settings, settings.page == .about {

@@ -126,5 +126,12 @@ private func work(_ id: String) throws -> InterruptedWork {
     #expect(idle.state == .trying)
     idle.settle()
     #expect(idle.words.label.stringValue == "Waits for running work")
+
+    let counting = UpdatePill(w.s) { asked.append($0) }
+    counting.explain("Restarting in 40 s", counting: true)
+    #expect(counting.words.label.stringValue == "Restarting in 40 s")
+    counting.explain("Fox 9 is ready.", counting: false)
+    #expect(counting.words.label.stringValue == "Restart to update")
+    #expect(counting.words.toolTip == "Fox 9 is ready.")
   }
 #endif
