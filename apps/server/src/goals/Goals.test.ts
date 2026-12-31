@@ -963,6 +963,11 @@ it.live("a racer that waits for its place still starts when a pause ends the cha
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+const queuedRuns = Effect.gen(function* () {
+  const { runs } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(chat);
+  return runs.filter(({ status }) => status === "queued");
+});
+
 it.live("the clock stands still while the person's first message waits for an update", () =>
   Effect.gen(function* () {
     const machine = yield* makeMachine({
@@ -975,6 +980,92 @@ it.live("the clock stands still while the person's first message waits for an up
       expect(goal).toMatchObject({ status: "working", workingSince: null });
       yield* machine.update.needs(chat);
       expect((yield* over).goal).toMatchObject({ status: "reached", turns: 1 });
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a message that waits for an update stops the clock, and goes with a pause", () =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({
+      work: ({ n, write }) =>
+        n === 1
+          ? Deferred.await(ready).pipe(Effect.as({}))
+          : write("result.txt", "ok").pipe(Effect.as({})),
+    });
+    yield* Effect.gen(function* () {
+      const { goalId } = yield* begin(machine);
+      const goals = yield* Goals.Goals;
+      yield* machine.update.hold;
+      yield* Deferred.succeed(ready, undefined);
+      const { goal } = yield* until(({ goal }) => goal.held);
+      expect(goal).toMatchObject({ status: "working", workingSince: null });
+      expect(yield* queuedRuns).toHaveLength(1);
+
+      yield* goals.act({ goalId, action: { type: "pause" } });
+      expect(yield* queuedRuns).toEqual([]);
+      yield* goals.act({ goalId, action: { type: "resume" } });
+      yield* until(({ goal }) => goal.held);
+      expect(yield* queuedRuns).toHaveLength(1);
+
+      yield* machine.update.needs(chat);
+      expect((yield* over).goal).toMatchObject({ status: "reached", turns: 2 });
+      expect(machine.seen).toHaveLength(2);
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.each(["stop", "edit"] as const)("%s takes back a message that waits for an update", (way) =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({ work: () => Deferred.await(ready).pipe(Effect.as({})) });
+    yield* Effect.gen(function* () {
+      const goal = yield* begin(machine);
+      const goals = yield* Goals.Goals;
+      yield* machine.update.hold;
+      yield* Deferred.succeed(ready, undefined);
+      yield* seen(() => machine.seen.length === 1);
+      const [waiting] = yield* queuedRuns.pipe(
+        Effect.repeat({ until: (runs) => runs.length === 1 }),
+      );
+      const { goalId, checks, limits, otherAgent } = goal;
+      yield* goals.act({
+        goalId,
+        action:
+          way === "stop"
+            ? { type: "stop" }
+            : { type: "edit", text: "Make it fast", checks, limits, otherAgent },
+      });
+      const { runs } = yield* (yield* Orchestrator.OrchestratorV2).getThreadProjection(chat);
+      expect(runs.find(({ id }) => id === waiting!.id)?.status).toBe("cancelled");
+      if (way === "stop") return;
+      yield* queuedRuns.pipe(Effect.repeat({ until: (now) => now.length === 1 }));
+      yield* machine.update.needs(chat);
+      yield* seen(() => machine.seen.length > 1);
+      expect(machine.seen[1]!.text).toContain("Make it fast");
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a waiting message that the person removes pauses the goal", () =>
+  Effect.gen(function* () {
+    const ready = yield* Deferred.make<void>();
+    const machine = yield* makeMachine({ work: () => Deferred.await(ready).pipe(Effect.as({})) });
+    yield* Effect.gen(function* () {
+      yield* begin(machine);
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      yield* machine.update.hold;
+      yield* Deferred.succeed(ready, undefined);
+      yield* until(({ goal }) => goal.held);
+      const [waiting] = yield* queuedRuns;
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        commandId: CommandId.make("remove"),
+        threadId: chat,
+        runId: waiting!.id,
+      });
+      const { goal } = yield* until(({ goal }) => goal.status !== "working");
+      expect(goal).toMatchObject({ status: "paused", turns: 1, held: false });
     }).pipe(Effect.provide(machine.server()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

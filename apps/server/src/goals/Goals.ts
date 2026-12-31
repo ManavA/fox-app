@@ -316,6 +316,12 @@ const make = Effect.gen(function* () {
     });
     return runs.filter(({ status }) => status === "queued");
   });
+  /** A message can have been sent for the same turn and then taken back. */
+  const newMessageId = Effect.fnUntraced(function* (id: string) {
+    return (yield* threads.hasAcceptedReceipt(CommandId.make(id)))
+      ? `${id}:${yield* random.uuidV4()}`
+      : id;
+  });
   /** What the provider reported for one run. Null when it reported nothing. */
   const tokensOf = Effect.fnUntraced(function* (run: OrchestrationV2Run) {
     const { attempts } = yield* threads.getThreadRecords(run.threadId, ["attempts"], {
@@ -647,7 +653,7 @@ const make = Effect.gen(function* () {
         );
         if (next !== undefined) {
           const message = {
-            id: `goal:${goalId}:limit:${run.id}`,
+            id: yield* newMessageId(`goal:${goalId}:limit:${run.id}`),
             text: continuePrompt({
               goal: row.goal,
               results: row.goal.results,
@@ -677,15 +683,15 @@ const make = Effect.gen(function* () {
     }
     if (!fresh && row.goal.status === "working") return;
     if (
-      run.status === "interrupted" &&
-      run.cutByRestart !== true &&
+      ((run.status === "interrupted" && run.cutByRestart !== true) ||
+        (run.status === "cancelled" && isOwnMessage(goalId, run))) &&
       !row.timeUp &&
       row.countedRunId !== run.id
     ) {
       yield* change(goalId, (current) => ({
         ...current,
         countedRunId: run.id,
-        goal: { ...current.goal, status: "paused", needsYou: false },
+        goal: { ...current.goal, status: "paused", needsYou: false, held: false },
       }));
       return;
     }
@@ -835,7 +841,7 @@ const make = Effect.gen(function* () {
       approach,
       changed: files,
     });
-    const id = `goal:${goalId}:${row.goal.turns}:${run.id}`;
+    const id = yield* newMessageId(`goal:${goalId}:${row.goal.turns}:${run.id}`);
     row = yield* change(goalId, (current) => ({
       ...current,
       checkedRunId: run.id,
@@ -903,6 +909,32 @@ const make = Effect.gen(function* () {
       event.type === "thread.deleted"
     ) {
       yield* kick(goalId);
+    }
+  });
+
+  /** What waits in the queue belongs to the goal as it was. */
+  const takeBackMessages = Effect.fnUntraced(function* (goal: Goal) {
+    for (const run of yield* queuedRuns(goal.threadId)) {
+      if (!isOwnMessage(goal.goalId, run)) continue;
+      const counted = (yield* store.get(goal.goalId))?.countedRunId ?? null;
+      // A message that never ran is no turn, and Fox took it back, not the person.
+      yield* change(goal.goalId, (current) => ({ ...current, countedRunId: run.id }));
+      yield* threads
+        .dispatch({
+          type: "queued-run.cancel",
+          commandId: CommandId.make(`goal-take-back:${run.id}`),
+          threadId: goal.threadId,
+          runId: run.id,
+        })
+        .pipe(
+          Effect.catch((error) =>
+            Effect.logDebug("A goal's message had started already", { runId: run.id, error }).pipe(
+              Effect.andThen(
+                change(goal.goalId, (current) => ({ ...current, countedRunId: counted })),
+              ),
+            ),
+          ),
+        );
     }
   });
 
@@ -1065,27 +1097,36 @@ const make = Effect.gen(function* () {
                 goal: { ...current.goal, status: "paused", needsYou: false, held: false },
               }))
             : end(goalId, "stopped", "person");
-          const interrupt =
-            shell == null || shell.activeRunId === null
-              ? Effect.void
-              : threads.dispatch({
-                  type: "run.interrupt",
-                  commandId: CommandId.make(`goal-${action.type}:${goalId}:${shell.activeRunId}`),
-                  threadId: goal.threadId,
-                  runId: shell.activeRunId,
-                  reason: action.type === "pause" ? GOAL_PAUSED : GOAL_STOPPED,
-                });
+          yield* takeBackMessages(goal);
+          const activeRunId = (yield* threads.getThreadShell(goal.threadId))?.activeRunId ?? null;
+          const interrupts =
+            activeRunId !== null &&
+            (activeRunId === shell?.activeRunId ||
+              isOwnMessage(goalId, yield* runOf(goal.threadId, activeRunId)));
+          if (interrupts && action.type === "pause") {
+            yield* change(goalId, (current) => ({ ...current, countedRunId: activeRunId }));
+          }
+          const interrupt = !interrupts
+            ? Effect.void
+            : threads.dispatch({
+                type: "run.interrupt",
+                commandId: CommandId.make(`goal-${action.type}:${goalId}:${activeRunId}`),
+                threadId: goal.threadId,
+                runId: activeRunId,
+                reason: action.type === "pause" ? GOAL_PAUSED : GOAL_STOPPED,
+              });
           const [, interrupted] = yield* Effect.all([stopWorkers(goal), Effect.exit(interrupt)], {
             concurrency: "unbounded",
           });
           if (
             Exit.isFailure(interrupted) &&
-            (yield* threads.getThreadShell(goal.threadId))?.activeRunId === shell?.activeRunId
+            (yield* threads.getThreadShell(goal.threadId))?.activeRunId === activeRunId
           ) {
             return yield* Effect.failCause(interrupted.cause);
           }
           return row?.goal ?? goal;
         }
+        if (action.type === "edit" && !over) yield* takeBackMessages(goal);
         const row = yield* change(goalId, (current) => {
           const edited =
             action.type === "edit"
