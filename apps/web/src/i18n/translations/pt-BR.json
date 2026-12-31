@@ -14735,5 +14735,10 @@
   "6d1433c7ab71db75": "Sem certeza, ficou como estava",
   "d3f14bae0a5b1fab": [["free"], " de ", ["total"], " GB de memória gráfica livres"],
   "ab08aafbad377d0b": [["size"], " GB para baixar, incluindo o programa de execução"],
-  "7fa1db359f6e9f59": "Esta cópia do Fox não inclui o programa que executa os modelos locais."
+  "7fa1db359f6e9f59": "Esta cópia do Fox não inclui o programa que executa os modelos locais.",
+  "d449e057ddcd9528": ["Adiada até ", ["time"]],
+  "4f82eafb6a2a54ce": ["Fox ", ["version"], " está pronto"],
+  "afa78c5868a40334": ["Instalação hoje à noite às ", ["time"]],
+  "f6eab7833ce33a41": ["Instalação às ", ["time"]],
+  "02158b469f43edf5": ["Agendado para ", ["time"]]
 }

@@ -14480,5 +14480,10 @@
   "6d1433c7ab71db75": "Osäkert, lämnades oförändrat",
   "d3f14bae0a5b1fab": [["free"], " av ", ["total"], " GB grafikminne ledigt"],
   "ab08aafbad377d0b": [["size"], " GB att ladda ner, inklusive körprogrammet"],
-  "7fa1db359f6e9f59": "Den här kopian av Fox innehåller inte programmet som kör lokala modeller."
+  "7fa1db359f6e9f59": "Den här kopian av Fox innehåller inte programmet som kör lokala modeller.",
+  "d449e057ddcd9528": ["Uppskjuten till ", ["time"]],
+  "4f82eafb6a2a54ce": ["Fox ", ["version"], " är redo"],
+  "afa78c5868a40334": ["Installeras i natt kl. ", ["time"]],
+  "f6eab7833ce33a41": ["Installeras kl. ", ["time"]],
+  "02158b469f43edf5": ["Schemalagd till ", ["time"]]
 }

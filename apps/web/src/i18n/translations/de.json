@@ -14944,5 +14944,10 @@
   "6d1433c7ab71db75": "Unsicher, unverändert gelassen",
   "d3f14bae0a5b1fab": [["free"], " von ", ["total"], " GB Grafikspeicher frei"],
   "ab08aafbad377d0b": [["size"], " GB Download inklusive Laufzeitprogramm"],
-  "7fa1db359f6e9f59": "Diese Version von Fox enthält kein Programm zum Ausführen lokaler Modelle."
+  "7fa1db359f6e9f59": "Diese Version von Fox enthält kein Programm zum Ausführen lokaler Modelle.",
+  "d449e057ddcd9528": ["Verschoben bis ", ["time"]],
+  "4f82eafb6a2a54ce": ["Fox ", ["version"], " ist bereit"],
+  "afa78c5868a40334": ["Wird heute Nacht um ", ["time"], " installiert"],
+  "f6eab7833ce33a41": ["Wird um ", ["time"], " installiert"],
+  "02158b469f43edf5": ["Geplant für ", ["time"]]
 }

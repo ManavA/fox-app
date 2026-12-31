@@ -414,6 +414,7 @@ function AboutVersionSection() {
     actionLabel[action] ??
     statusLabel[updateState?.status ?? ""] ??
     gt`Check now`;
+  const readyVersion = updateState?.status === "downloaded" ? updateState.downloadedVersion : null;
   const description =
     waiting !== undefined ? (
       <WaitingUpdateText waiting={waiting} />
@@ -481,11 +482,16 @@ function AboutVersionSection() {
     <>
       <SettingsRow
         id={setting("app-version").id}
-        title={<AboutVersionTitle />}
+        title={readyVersion ? gt`Fox ${{ version: readyVersion }} is ready` : <AboutVersionTitle />}
         description={
           <>
-            {description}
-            {updateState?.schedule ? <DesktopUpdateTiming schedule={updateState.schedule} /> : null}
+            {readyVersion ? <AboutVersionTitle /> : null}
+            {readyVersion === null || waiting !== undefined || updateState?.errorContext
+              ? description
+              : null}
+            {updateState?.schedule ? (
+              <DesktopUpdateTiming schedule={updateState.schedule} showInstallTime />
+            ) : null}
           </>
         }
         managed={updatesDenial}

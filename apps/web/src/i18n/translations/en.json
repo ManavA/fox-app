@@ -14169,5 +14169,10 @@
   "6d1433c7ab71db75": "Unsure, left as it was",
   "d3f14bae0a5b1fab": [["free"], " of ", ["total"], " GB graphics memory free"],
   "ab08aafbad377d0b": [["size"], " GB to download, including the runner"],
-  "7fa1db359f6e9f59": "This copy of Fox does not include the local model runner."
+  "7fa1db359f6e9f59": "This copy of Fox does not include the local model runner.",
+  "d449e057ddcd9528": ["Postponed until ", ["time"]],
+  "4f82eafb6a2a54ce": ["Fox ", ["version"], " is ready"],
+  "afa78c5868a40334": ["Installs tonight at ", ["time"]],
+  "f6eab7833ce33a41": ["Installs at ", ["time"]],
+  "02158b469f43edf5": ["Scheduled for ", ["time"]]
 }
