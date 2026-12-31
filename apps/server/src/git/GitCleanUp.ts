@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 import { inspect } from "./GitCopyBack.ts";
+import * as LocalFiles from "./localFiles.ts";
 
 const worktrees = (list: string) =>
   list
@@ -23,7 +24,8 @@ const worktrees = (list: string) =>
 
 /**
  * Deletes a branch whose work is merged, and the clean folder copy it is open in. Work that is
- * not in the merged commit, or not committed, keeps both.
+ * not in the merged commit, or not committed, keeps both. So do ignored files that no build tool
+ * makes again, until the person agrees to lose exactly those.
  */
 export const cleanUp = Effect.fn("GitCleanUp.cleanUp")(function* <R, S>(
   input: GitCleanUpInput,
@@ -71,10 +73,27 @@ export const cleanUp = Effect.fn("GitCleanUp.cleanUp")(function* <R, S>(
     folder,
     Effect.gen(function* () {
       const copy = yield* inspect("GitCleanUp.cleanUp", folder);
-      const status = yield* copy.run(["status", "--porcelain=v1", "--untracked-files=all"]);
-      if (status.text !== "") return keep("uncommitted");
+      const status = yield* copy.run([
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all",
+        "--ignore-submodules=none",
+      ]);
+      if (status.text !== "" || (yield* LocalFiles.hidesEdits(folder))) return keep("uncommitted");
       if ((yield* copy.head) !== tip) return keep("unmerged");
+      const own = LocalFiles.find(folder).pipe(
+        Effect.map((localFiles) =>
+          localFiles.count > 0 && localFiles.revision !== input.deleteLocalFiles
+            ? { ...keep("local"), localFiles }
+            : null,
+        ),
+      );
+      const before = yield* own;
+      if (before !== null) return before;
       yield* guards.beforeRemoval;
+      // A program that this just stopped can have written its last file.
+      const after = yield* own;
+      if (after !== null) return after;
       yield* git.removeWorktree({ cwd: project.root, path: folder, force: false });
       return yield* drop;
     }),

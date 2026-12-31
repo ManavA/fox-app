@@ -40,7 +40,12 @@ const setup = Effect.gen(function* () {
   yield* commit(copy, "Name the legend");
   const mergedHead = yield* run(copy, "rev-parse", "HEAD");
   const cleanUp = (
-    input: { branch?: string; folder?: string | null; mergedHead?: string } = {},
+    input: {
+      branch?: string;
+      folder?: string | null;
+      mergedHead?: string;
+      deleteLocalFiles?: string;
+    } = {},
     used = false,
   ) =>
     GitCleanUp.cleanUp(
@@ -97,6 +102,84 @@ describe("cleaning up after a merge", () => {
       expect((yield* cleanUp({ branch: "main", mergedHead: main, folder: null })).kept).toBe(
         "base",
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps ignored files that nothing makes again, and says which", () =>
+    Effect.gen(function* () {
+      const { fs, copy, run, write, commit, cleanUp, branches } = yield* setup;
+      const put = (name: string, text = "x") =>
+        fs
+          .makeDirectory(`${copy}/${name}`.replace(/\/[^/]*$/, ""), { recursive: true })
+          .pipe(Effect.andThen(write(copy, name, text)));
+      yield* write(
+        copy,
+        ".gitignore",
+        ["node_modules", "dist/", "build/", "cache/", ".next/", "data/", ".env", "*.log", ""].join(
+          "\n",
+        ),
+      );
+      yield* write(copy, "package.json", "{}");
+      yield* commit(copy, "Ignore");
+      const mergedHead = yield* run(copy, "rev-parse", "HEAD");
+      yield* put("node_modules/a/index.js");
+      yield* put("dist/app.js");
+      yield* put(".next/page.js");
+      yield* put("cache/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n");
+      const kept = Effect.map(cleanUp({ mergedHead }), (it) => it.localFiles?.files);
+
+      yield* put(".env", "KEY=1");
+      expect(yield* kept).toEqual([".env"]);
+      yield* put("data/local.db");
+      yield* put("notes.log");
+      yield* put("deep/build/result.txt");
+      expect(yield* kept).toEqual([".env", "data/", "deep/build/", "notes.log"]);
+      for (const name of [".env", "data", "deep", "notes.log"])
+        yield* fs.remove(`${copy}/${name}`, { recursive: true });
+      yield* put("dist/.env.local");
+      expect(yield* kept).toEqual(["dist/"]);
+
+      const first = yield* cleanUp({ mergedHead });
+      expect(first.kept).toBe("local");
+      yield* put(".env", "KEY=2");
+      const late = yield* cleanUp({
+        mergedHead,
+        deleteLocalFiles: first.localFiles?.revision ?? "",
+      });
+      expect(late.kept).toBe("local");
+      expect(yield* fs.exists(`${copy}/.env`)).toBe(true);
+      expect(yield* branches).toBe("legend\nmain");
+      const done = yield* cleanUp({
+        mergedHead,
+        deleteLocalFiles: late.localFiles?.revision ?? "",
+      });
+      expect(done).toMatchObject({ kept: null, folder: true, commit: mergedHead });
+      expect(yield* fs.exists(copy)).toBe(false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("removes a copy with only packages and build output", () =>
+    Effect.gen(function* () {
+      const { fs, copy, run, write, commit, cleanUp } = yield* setup;
+      yield* write(copy, ".gitignore", "node_modules\ndist/\n");
+      yield* write(copy, "package.json", "{}");
+      yield* commit(copy, "Ignore");
+      const mergedHead = yield* run(copy, "rev-parse", "HEAD");
+      for (const name of ["node_modules", "dist"]) {
+        yield* fs.makeDirectory(`${copy}/${name}`);
+        yield* write(copy, `${name}/a.js`, "x");
+      }
+      expect((yield* cleanUp({ mergedHead })).kept).toBe(null);
+      expect(yield* fs.exists(copy)).toBe(false);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("keeps edits that Git was told not to look at", () =>
+    Effect.gen(function* () {
+      const { copy, run, write, cleanUp } = yield* setup;
+      yield* run(copy, "update-index", "--skip-worktree", "legend.txt");
+      yield* write(copy, "legend.txt", "my own\n");
+      expect((yield* cleanUp()).kept).toBe("uncommitted");
     }).pipe(Effect.provide(testLayer)),
   );
 });

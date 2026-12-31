@@ -171,6 +171,8 @@ export const GitCleanUpInput = Schema.Struct({
   mergedHead: CommitId,
   folder: Schema.NullOr(NonBlankString),
   chats: Schema.Array(ThreadId),
+  /** The `localFiles.revision` that the person agreed to delete for good. */
+  deleteLocalFiles: Schema.optional(Schema.String),
   programsAnswer: Schema.optional(AgentProgramsAnswer),
 });
 export type GitCleanUpInput = typeof GitCleanUpInput.Type;
@@ -181,7 +183,15 @@ export const GitCleanUpResult = Schema.Struct({
   upstream: Schema.NullOr(Schema.String),
   folder: Schema.Boolean,
   kept: Schema.NullOr(
-    Schema.Literals(["uncommitted", "unmerged", "open", "shared", "several", "base"]),
+    Schema.Literals(["uncommitted", "unmerged", "open", "shared", "several", "base", "local"]),
+  ),
+  /** With `kept: "local"`: ignored files that exist only in the folder copy. */
+  localFiles: Schema.optional(
+    Schema.Struct({
+      files: Schema.Array(Schema.String),
+      count: Schema.Number,
+      revision: Schema.String,
+    }),
   ),
 });
 export type GitCleanUpResult = typeof GitCleanUpResult.Type;
