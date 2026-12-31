@@ -136,7 +136,27 @@ import FoxKit
     let snapshots = NativeSnapshots()
     var localSetup: EngineSetup?
     var backgroundServiceRunning: (() -> Bool)?
+    var mayStopHost: (() -> Bool)?
+    var quitEverything: (() -> Void)?
+    var shellArrived: (() -> Void)?
+    var crashNote: CrashNote?
     private var hasTerminalList = false
+
+    var quitWork: QuitWork {
+      QuitWork(chats: workspace.ownShell.chats, terminals: homeTerminals,
+        known: workspace.connected && workspace.hasShell && !workspace.ownShell.stale && hasTerminalList,
+        controlsComputer: localSetup?.hasComputerChannel == true)
+    }
+
+    /// The question comes next, so the shortcut need not be held first.
+    var quitAsks: Bool {
+      QuitStep.next(workspace.p.quitAction ?? .ask, mayStop: mayStopHost?() == true, everything: false, work: quitWork) == .ask
+    }
+
+    func rememberQuit(_ choice: QuitAction) {
+      for app in [root] + root.children { app.workspace.p.quitAction = choice }
+      root.saveDevicePreferences()
+    }
     var persistImportedDrafts: (() -> Void)?
     var updateStarted: (() -> Void)?
     var canRestartForUpdate: Bool {
@@ -177,6 +197,17 @@ import FoxKit
       let update = workspace.updater?.state
       if case .ready = update { workspace.readyUpdate = true }
       else { workspace.readyUpdate = false }
+      if let updater = workspace.updater {
+        let row = workspace.updateRow, counting = updater.countdown != nil
+        row.title = counting ? updater.text : NativeStrings.text("Update ready")
+        row.toolTip = updater.text
+        row.setAccessibilityLabel(updater.text)
+        row.run = { [weak self, weak row, weak updater] in
+          guard let self, let row, let updater else { return }
+          updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }
+            .popUp(positioning: nil, at: NSPoint(x: 0, y: row.bounds.height + 4), in: row)
+        }
+      }
       if let settings = preferences?.contentView as? Settings, settings.page == .about {
         settings.render()
       }
@@ -449,6 +480,8 @@ import FoxKit
               if !shell.stale {
                 updateStarted?()
                 updateStarted = nil
+                shellArrived?()
+                shellArrived = nil
               }
             #endif
             if !shell.stale, !shelfFilled {
@@ -718,61 +751,6 @@ import FoxKit
     if command.title == "Confirm Terminal Close" { item.state = workspace.confirmsTerminalClose ? .on : .off }
     if command.title == "Confirm Terminal Paste" { item.state = workspace.confirmsTerminalPaste ? .on : .off }
   }
-  func installMenus() {
-    #if !FOX_STORE
-      root.snapshots.configure(root)
-    #endif
-    let bar = AppMenu()
-    bar.allowsBareKeys = { [weak self] in self?.allowsBareMenuKeys ?? true }
-    func menu(_ title: String) -> NSMenu {
-      let displayedTitle = NativeStrings.text(title)
-      let m = NSMenu(title: displayedTitle)
-      m.delegate = self
-      bar.addItem(withTitle: displayedTitle, action: nil, keyEquivalent: "").submenu = m
-      for (index, c) in workspace.commands.enumerated() where c.group == title {
-        let item = m.addItem(
-          withTitle: NativeStrings.text(c.title), action: #selector(command(_:)), keyEquivalent: c.menuKey)
-        item.keyEquivalentModifierMask = c.flags
-        item.target = self
-        item.tag = index
-        if c.title == "Confirm Terminal Close" { item.state = workspace.confirmsTerminalClose ? .on : .off }
-        if c.title == "Confirm Terminal Paste" { item.state = workspace.confirmsTerminalPaste ? .on : .off }
-      }
-      return m
-    }
-    let app = menu(clientName)
-    let services = NSMenu(title: "Services")
-    app.addItem(withTitle: "Services", action: nil, keyEquivalent: "").submenu = services
-    NSApp.servicesMenu = services
-    app.addItem(.separator())
-    app.addItem(
-      withTitle: "Hide \(clientName)", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h"
-    )
-    app.addItem(
-      withTitle: "Quit \(clientName)", action: #selector(NSApplication.terminate(_:)),
-      keyEquivalent: "q")
-    _ = menu("File")
-    let edit = menu("Edit")
-    for (title, key, action) in [
-      ("Undo", "z", "undo:"), ("Redo", "Z", "redo:"), ("Cut", "x", "cut:"), ("Copy", "c", "copy:"),
-      ("Paste", "v", "paste:"), ("Select All", "a", "selectAll:"),
-    ] {
-      edit.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
-    }
-    for group in ["View", "Chat", "Tab", "Pane", "Terminal"] { _ = menu(group) }
-    let windows = menu("Window")
-    windows.addItem(
-      withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
-      keyEquivalent: "f"
-    ).keyEquivalentModifierMask = [.command, .control]
-    windows.addItem(
-      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
-    windows.addItem(
-      withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
-    NSApp.helpMenu = menu("Help")
-    NSApp.windowsMenu = windows
-    NSApp.mainMenu = bar
-  }
   func catalog() -> [Command] {
     var items = [Command]()
     func add(
@@ -837,6 +815,16 @@ import FoxKit
     #endif
     add("View", "Usage") { _, w in w.openUsage() }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
+    add(clientName, "About \(clientName)") { a, _ in a.root.openSettings(.about) }
+    #if !FOX_STORE
+      add(clientName, "Check for Updates…") { a, w in
+        a.root.openSettings(.about)
+        if let updater = a.root.workspace.updater, ![.checking, .downloading, .installing].contains(updater.state) {
+          updater.retry()
+        }
+      }
+    #endif
+    add("Help", "Keyboard shortcuts", "/") { a, _ in a.openKeyboardHelp() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
     #if FOX_STORE
@@ -941,13 +929,14 @@ import FoxKit
       } else if !w.usesWorkspaceTabs {
         a.main.close()
       } else if let zoom = w.effectiveZoom {
-        w.toggleZoom(zoom)
+        if w.leaves.count > 1, zoom.terminalRef != nil || zoom.dockSurface != nil { w.requestPaneClose(zoom) }
+        else { w.toggleZoom(zoom) }
       } else if w.leaves.count > 1, let key = w.selected,
         key.terminalRef != nil || key.dockSurface != nil
       {
         w.requestPaneClose(key)
       } else if let id = w.tabs.active {
-        w.close(id)
+        w.closeTab(endingTerminal: id)
       } else {
         a.main.close()
       }
