@@ -35,34 +35,68 @@ extension Screen {
     if count > 0 { return URL(string: String(decoding: bytes.prefix(count), as: UTF8.self)) }
     return Viewport().highlights(cells[y]).links[x]
   }
-  func fileLinkCandidates(at index: Int) -> [String] {
+  func fileLinkCandidates(at index: Int) -> [String] { fileLink(at: index)?.paths ?? [] }
+
+  func fileLink(at index: Int) -> (paths: [String], columns: ClosedRange<Int>)? {
     update()
     let row = index / size.cols - top
     let column = index % size.cols
-    guard cells.indices.contains(row), cells[row].indices.contains(column) else { return [] }
+    guard cells.indices.contains(row), cells[row].indices.contains(column) else { return nil }
     let cells = cells[row]
     let prefix = cells.prefix(column).map(\.text).joined()
     let line = cells.map(\.text).joined()
     let offset = prefix.utf16.count
     let matches = line.matches(of: /"[^"]+"|'[^']+'|`[^`]+`|[^\s<>"'`()\[\]{}|,;]+/)
     guard let match = matches.first(where: { NSLocationInRange(offset, NSRange($0.range, in: line)) })
-    else { return [] }
+    else { return nil }
     let raw = String(match.output)
     let quoted = raw.first == "'" || raw.first == "\"" || raw.first == "`"
     let path = quoted ? String(raw.dropFirst().dropLast()) : raw
     guard path != "Node.js", !path.contains("://") || path.hasPrefix("file:///"),
-      path.contains("/") || path.contains(".") else { return [] }
+      path.contains("/") || path.contains(".") else { return nil }
+    let span = NSRange(match.range, in: line)
+    var place = 0
+    var columns = [Int]()
+    for (number, cell) in cells.enumerated() {
+      let length = cell.text.utf16.count
+      if length > 0, place >= span.location, place < NSMaxRange(span) { columns.append(number) }
+      place += length
+    }
+    guard let first = columns.first, let last = columns.last else { return nil }
     let clean = String(path.reversed().drop(while: { ".,;".contains($0) }).reversed())
     let positions = line[match.range.upperBound...].prefixMatch(of: /(?:\(([1-9][0-9]*)(?:[,:] ?([1-9][0-9]*))?\)|[,:]?(?: on)? line ([1-9][0-9]*)\b)/)
     if let position = positions, let row = position.1 ?? position.3 {
-      return [clean + ":" + row + (position.2.map { ":" + $0 } ?? "")]
+      return ([clean + ":" + row + (position.2.map { ":" + $0 } ?? "")], first...last)
     }
-    if path == clean || clean.isEmpty || path == ".." { return [path] }
-    return [path, clean]
+    if path == clean || clean.isEmpty || path == ".." { return ([path], first...last) }
+    return ([path, clean], first...last)
   }
 
   var top: Int { Int(scroll(0).offset) }
   var count: Int { Int(scroll(0).total) * size.cols }
+
+  /// The start of the next word, or the end of this one.
+  func word(from index: Int, last: Int, end: Bool) -> Int {
+    let limit = min(last, index + size.cols * 50)
+    guard index < limit else { return last }
+    func isWord(_ place: Int) -> Bool {
+      guard let first = selected(place...place).unicodeScalars.first else { return false }
+      return !CharacterSet.whitespacesAndNewlines.contains(first)
+    }
+    var place = index
+    if end {
+      place += 1
+      while place < limit, !isWord(place) { place += 1 }
+      while place < limit, isWord(place + 1), (place + 1) % size.cols != 0 { place += 1 }
+      return place
+    }
+    while place < limit, isWord(place) {
+      place += 1
+      if place % size.cols == 0 { break }
+    }
+    while place < limit, !isWord(place) { place += 1 }
+    return isWord(place) ? place : index
+  }
 
   func selected(_ range: ClosedRange<Int>, block: Bool = false) -> String {
     guard range.lowerBound >= 0, range.upperBound < count else { return "" }
