@@ -170,6 +170,11 @@ private func asking(_ id: String, _ title: String, ago: TimeInterval) -> Chat {
   #expect(ChatLink(link) == .chat("a/b c", environment: "studio"))
   let address = try #require(URL(string: link)), prompt = try #require(URL(string: "fox-app://new?prompt=x"))
   #expect(ChatLink.handles(address) && !ChatLink.handles(prompt))
+  #expect(Workspace.readsLink(address) && Workspace.readsLink(prompt))
+  let shared = try #require(Workspace.palettePromptLink("Fix a + b", repositoryKey: "github.com/sample/trail", provider: "codex", model: "gpt-5.4"))
+  #expect(shared.absoluteString.hasPrefix("fox-app://new?prompt="))
+  let read = try DraftLink(shared)
+  #expect(read.prompt == "Fix a + b" && read.repository?.name == "sample/trail" && read.model == "gpt-5.4")
   let (w, window) = sideStage([sideChat("a", "First"), sideChat("b", "Second", ago: 60)])
   defer { window.close() }
   #expect(w.chatLink(w.shell.chats[0]) == nil)

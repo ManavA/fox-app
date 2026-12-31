@@ -122,7 +122,7 @@ extension Workspace {
 
   func askForDraftLink() {
     prompt("Open prompt link", "Paste a Fox prompt link.", submit: "Open") { [weak self] value in
-      if let url = URL(string: value) { self?.openDraftLink(url) }
+      if let url = URL(string: value) { self?.openLink(url) }
     }
   }
 }

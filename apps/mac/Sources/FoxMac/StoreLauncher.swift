@@ -76,7 +76,7 @@
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-      if let first = urls.first, (DraftLink.handles(first) || ChatLink.handles(first)) {
+      if let first = urls.first, Workspace.readsLink(first) {
         if let workspace = app?.workspace, workspace.hasShell { workspace.openLink(first) }
         else if let workspace = app?.workspace { workspace.pendingDraftLink = first }
         else { pendingPromptLink = first }

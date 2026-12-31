@@ -26,7 +26,9 @@ extension Workspace {
     return ChatLink.address(environment: environment, chat: ComputerID.local(chat.id))
   }
 
-  /// A link that macOS hands to Fox: a chat, or a prompt for a new one.
+  static func readsLink(_ url: URL) -> Bool { DraftLink.handles(url) || ChatLink.handles(url) }
+
+  /// The one reader for links to Fox: a chat, or a prompt for a new one.
   func openLink(_ url: URL) {
     guard case .chat(let id, let environment)? = ChatLink(address: url) else { return openDraftLink(url) }
     guard let link = linkedChat(id, environment: environment, from: "") else { return }

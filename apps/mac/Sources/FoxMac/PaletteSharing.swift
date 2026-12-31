@@ -44,7 +44,7 @@ extension Workspace {
       $0 == "\n" || $0 == "\t" || (!CharacterSet.controlCharacters.contains($0) && $0 != "\u{FFFC}")
     }
     let prompt = String(String.UnicodeScalarView(cleaned)).trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !prompt.isEmpty, var target = URLComponents(string: "https://app.t3.codes/new") else { return nil }
+    guard !prompt.isEmpty, var target = URLComponents(string: "fox-app://new") else { return nil }
     var query = [URLQueryItem(name: "prompt", value: prompt)]
     if let repositoryKey {
       guard let repo = webAddress("https://" + repositoryKey), let host = repo.host,
