@@ -436,6 +436,10 @@ export function LinkEnvironmentDialog({
       setAlsoLinkBack(false);
     }
   };
+  const linkName = machine?.label ?? prefilledExpected?.label;
+  const linkFailed = linkName
+    ? gt`Could not link ${{ label: linkName }}`
+    : gt`Could not link the computer`;
   // Settles to what to link with, or null after reporting why the linked machine gave no code.
   const resolveThrough = async (
     target: NonNullable<typeof through>,
@@ -472,7 +476,7 @@ export function LinkEnvironmentDialog({
     const minted = await mintPairingCodeOn(targetId, access);
     if (Result.isSuccess(minted)) return minted.success;
     setMintFailed((failed) => new Set(failed).add(targetId));
-    failureToast(gt`Could not link the computer`, linkRequestFailureMessage(minted.failure, m));
+    failureToast(linkFailed, linkRequestFailureMessage(minted.failure, m));
     return null;
   };
   const submit = async () => {
@@ -561,7 +565,7 @@ export function LinkEnvironmentDialog({
       handleOpenChange(false);
     } else if (!isAtomCommandInterrupted(result)) {
       linkFailureToast(
-        gt`Could not link the computer`,
+        linkFailed,
         squashAtomCommandFailure(result),
         atomCommandFailureMessage(result, await getMessages()),
       );
@@ -810,7 +814,7 @@ export function useForgetPeerLink(environmentId: EnvironmentId, link: PeerLinkSu
       }
     } else if (!isAtomCommandInterrupted(result)) {
       failureToast(
-        gt`Could not forget the link`,
+        gt`Could not forget the link to ${{ label: link.label }}`,
         atomCommandFailureMessage(result, await getMessages()),
       );
     }

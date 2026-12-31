@@ -5,7 +5,7 @@ import type {
   WorktreeCleanupRules,
 } from "@t3tools/contracts/settings";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { resolvePastedPath } from "@t3tools/shared/path";
+import { fileBasename, resolvePastedPath } from "@t3tools/shared/path";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import { useRef, useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
@@ -19,7 +19,8 @@ import { formatBytes } from "../../lib/formatBytes";
 import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { useAnyEnvironmentHiding, useEnvironmentThreadRefs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
-import { useEnvironmentQuery } from "../../state/query";
+import { bareReason } from "../../lib/bareReason";
+import { formatEnvironmentQueryError, useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { environmentThreadShells } from "../../state/threads";
 import { useThreadTitle } from "../../state/threadTitles";
@@ -520,7 +521,7 @@ function CleanupSection() {
       allowed: permissions[index]!,
       report: query._tag === "Success" ? query.value : null,
       loading: query.waiting,
-      failed: query._tag === "Failure",
+      failure: query._tag === "Failure" ? formatEnvironmentQueryError(query.cause, messages) : null,
     };
   });
   const hasRules = supported.some((environment) => {
@@ -566,8 +567,8 @@ function CleanupSection() {
               },
             )}`
           : gt`Last run ${{ when: formatRelativeTimeLabel(report.finishedAt, messages, nowMs) }}. ${{ bytes: formatBytes(report.bytesFreed) }} recovered.`
-        : query?.failed
-          ? gt`Could not load the last run.`
+        : query?.failure
+          ? gt`Could not load the last run: ${{ reason: bareReason(query.failure) }}.`
           : query?.loading
             ? gt`Loading last run…`
             : gt`Cleanup hasn't run yet.`,
@@ -585,12 +586,20 @@ function CleanupSection() {
           const result = await run({ environmentId: environment.environmentId, input: {} });
           if (result._tag === "Success") {
             const failures = result.value.entries.filter((entry) => entry.outcome === "failed");
-            if (failures.length > 0)
+            const first = failures[0];
+            if (first) {
+              const place = first.path === null ? "" : `${fileBasename(first.path)}: `;
+              const count = failures.length - 1;
+              const more =
+                count === 0
+                  ? ""
+                  : ` ${gt`${plural({ count }, { one: part`${{ count }} more failed.`, other: part`${{ count }} more failed.` })}`}`;
               toastManager.add({
                 type: "error",
                 title: gt`Cleanup failed on ${{ label: environment.label }}`,
-                description: failures[0]!.reason,
+                description: `${place}${bareReason(first.reason)}.${more}`,
               });
+            }
           } else if (!isAtomCommandInterrupted(result)) {
             toastManager.add({
               type: "error",
