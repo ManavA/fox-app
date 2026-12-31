@@ -365,7 +365,7 @@ extension Workspace {
       alert.messageText = "Project settings"
       alert.informativeText = project.path
       alert.icon = ProjectMark.image(project, style: s)
-      let name = NSTextField(string: project.name)
+      let name = LiteralTextField(string: project.name)
       name.frame.size.width = 260
       name.sizeToFit()
       name.frame.size.width = 260

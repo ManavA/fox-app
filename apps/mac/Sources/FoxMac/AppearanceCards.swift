@@ -240,7 +240,7 @@ import AppKit
   }
 }
 
-@MainActor final class AppearanceThemeCards: NSScrollView {
+@MainActor final class AppearanceThemeCards: OverlayScroll {
   private let maximumColumns: Int
   private var columns: Int
   private var query = ""

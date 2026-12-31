@@ -38,9 +38,9 @@ enum ChatFind {
   }
 }
 
-final class ChatFindBar: Surface, NSSearchFieldDelegate {
+final class ChatFindBar: Surface, NSTextFieldDelegate {
   weak var chat: Conversation?
-  let field = NSSearchField()
+  let field = LiteralTextField()
   let count: NSTextField
   let previous, next, close, retry: ActionButton
   private var state = TranscriptFindState.ready
@@ -59,7 +59,8 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
     super.init(frame: .zero)
     paintChrome(s.panel, radius: 0, edge: s.windowLine)
     field.delegate = self
-    field.sendsSearchStringImmediately = true
+    field.isEditable = true
+    field.isSelectable = true
     field.placeholderString = "Find in chat"
     field.setAccessibilityLabel("Find in chat")
     count.alignment = .right
@@ -69,7 +70,7 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
   required init?(coder: NSCoder) { fatalError() }
 
   func controlTextDidChange(_ notification: Notification) {
-    chat?.transcript.find(field.stringValue)
+    chat?.transcript.find((field.currentEditor() as? NSTextView)?.string ?? field.stringValue)
   }
 
   func control(
@@ -114,13 +115,14 @@ final class ChatFindBar: Surface, NSSearchFieldDelegate {
     super.layout()
     let width = min(420, bounds.width)
     let left = bounds.width - width
-    let retrySpace: CGFloat = retry.isHidden ? 0 : 28
-    put(field, left + 8, 6, max(20, width - 173 - retrySpace), 26)
-    put(count, bounds.width - 165 - retrySpace, 10, 73, 20)
-    put(retry, bounds.width - 119, 5, 26, 27)
-    for (index, button) in [previous, next, close].enumerated() {
-      put(button, bounds.width - 89 + CGFloat(index * 27), 5, 26, 27)
+    var right = bounds.width - 8
+    for button in [close, next, previous, retry] where !button.isHidden {
+      put(button, right - 24, 5, 24, 27)
+      right -= 32
     }
+    let countWidth: CGFloat = 72
+    put(count, right - countWidth, 10, countWidth, 20)
+    put(field, left + 8, 6, max(24, right - countWidth - left - 24), 26)
   }
 }
 

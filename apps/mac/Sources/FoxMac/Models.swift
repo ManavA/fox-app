@@ -45,102 +45,495 @@ extension Provider.Model {
   }
 
   func effort(_ selection: FoxModel) -> String? {
-    guard let option = options.first(where: { $0.role == "reasoning" || $0.id == "effort" }),
-      case .choice(let value) =
-        selection.options?.first(where: { $0.id == option.id })?.value ?? option.currentValue
+    guard let thinking = thinkingOption else { return nil }
+    return thinking.pickerValues.first { $0.value == thinking.value(in: selection) }?.label
+  }
+
+  var thinkingOption: Provider.Option? {
+    options.first { $0.role == "reasoning" || ["effort", "reasoningEffort", "reasoning", "variant", "reasoning_effort", "thinking_level", "thinking", "thought_level"].contains($0.id) }
+  }
+
+  func raceEffort(_ selection: FoxModel) -> RaceModelEffort? {
+    guard let option = thinkingOption,
+      case .choice(let value) = selection.options?.first(where: { $0.id == option.id })?.value,
+      let item = option.pickerValues.first(where: { $0.value == .choice(value) }) else { return nil }
+    return .init(id: option.id, value: value, label: item.label)
+  }
+
+  var speedOption: Provider.Option? {
+    options.first { ["serviceTier", "fastMode", "fast"].contains($0.id) && $0.pickerValues.count > 1 }
+  }
+
+  var moreOptions: [Provider.Option] {
+    options.filter {
+      $0.id != thinkingOption?.id && $0.id != speedOption?.id && $0.role != "mode" && $0.pickerValues.count > 1
+    }
+  }
+
+  func speed(_ selection: FoxModel) -> String? {
+    guard let option = speedOption,
+      let item = option.pickerValues.first(where: { $0.value == option.value(in: selection) }),
+      !item.isStandardSpeed
     else { return nil }
-    return option.options?.first { $0.id == value }?.label ?? value.capitalized
+    return item.label
+  }
+
+  func selecting(instance: String, replacing old: FoxModel?, previous: Provider.Model?,
+    saved: [ModelSetting]? = nil) -> (model: FoxModel, adjustment: String?)
+  {
+    if let old, old.instanceId == instance, old.model == slug { return (old, nil) }
+    var next = FoxModel(instanceId: instance, model: slug,
+      options: saved?.filter { setting in
+        options.contains { option in
+          option.id == setting.id && option.pickerValues.contains { $0.value == setting.value }
+        }
+      })
+    guard let old, let previous, let oldOption = previous.thinkingOption,
+      let oldValue = oldOption.value(in: old),
+      let oldStep = oldOption.pickerValues.first(where: { $0.value == oldValue }),
+      let thinkingOption,
+      let step = thinkingOption.nearestStep(to: oldStep)
+    else { return (next, nil) }
+    next = next.setting(thinkingOption.id, to: step.value)
+    let adjustment = step.label == oldStep.label ? nil : "Changed from \(oldStep.label) to \(step.label) for this model."
+    return (next, adjustment)
+  }
+}
+
+struct ModelPickerPromptThinking {
+  let label: String
+  let remaining: String
+  let isInBody: Bool
+
+  init?(prompt: String, option: Provider.Option?) {
+    guard let choice = option?.options?.first(where: { $0.id == "ultrathink" }),
+      option?.promptInjectedValues?.contains(choice.id) == true,
+      prompt.range(of: #"(?i)\bultrathink\b"#, options: .regularExpression) != nil
+    else { return nil }
+    label = choice.label
+    remaining = prompt.replacingOccurrences(of: #"(?i)^ultrathink:\s*"#, with: "", options: .regularExpression)
+    isInBody = remaining.range(of: #"(?i)\bultrathink\b"#, options: .regularExpression) != nil
+  }
+}
+
+struct ModelPickerValue: Equatable {
+  let value: ModelValue
+  let label: String
+  var detail: String? = nil
+
+  var rank: Int? {
+    if case .choice(let id) = value {
+      let order = ["none", "minimal", "low", "medium", "high", "extrahigh", "max", "ultra"]
+      func normalized(_ text: String) -> String {
+        let plain = text.lowercased().filter(\.isLetter)
+        return plain == "xhigh" ? "extrahigh" : plain
+      }
+      return order.firstIndex(of: normalized(id)) ?? order.firstIndex(of: normalized(label))
+    }
+    return nil
+  }
+
+  var isStandardSpeed: Bool {
+    value == .toggle(false) || value == .choice("default") || value == .choice("standard")
+      || ["standard", "normal", "default"].contains(label.lowercased())
+  }
+
+  var thinkingDetail: String {
+    if let detail, !detail.isEmpty { return detail }
+    switch rank {
+    case 0, 1, 2: return "Less time and lower usage for quick tasks."
+    case 3: return "Balances response time and usage."
+    case 4: return "Takes more time and uses more of your limit."
+    case 5, 6, 7: return "Allows more time and increases usage for harder tasks."
+    default: return "Response time and usage vary with the task."
+    }
+  }
+
+  var speedDetail: String? {
+    guard !isStandardSpeed, let detail else { return nil }
+    let text = detail.lowercased()
+    return ["limit", "more expensive", "usage", "cost"].contains(where: text.contains)
+      ? "Uses your limit faster" : detail
+  }
+}
+
+extension Provider.Option {
+  var pickerValues: [ModelPickerValue] {
+    if type == "boolean" {
+      let speed = ["fastMode", "fast"].contains(id)
+      return [.init(value: .toggle(false), label: speed ? "Standard" : "Off"),
+        .init(value: .toggle(true), label: speed ? "Fast" : "On", detail: description)]
+    }
+    return (options ?? []).filter { !(promptInjectedValues ?? []).contains($0.id) }.map {
+      .init(value: .choice($0.id), label: $0.label.localizedCaseInsensitiveCompare("extra high") == .orderedSame
+        ? "Extra high" : $0.label, detail: $0.description)
+    }
+  }
+
+  func value(in selection: FoxModel) -> ModelValue? {
+    let explicit = selection.options?.first { $0.id == id }?.value
+    let markedDefault = options?.first { $0.isDefault == true }.map { ModelValue.choice($0.id) }
+    let valid = pickerValues.map(\.value)
+    return [explicit, currentValue, markedDefault].compactMap { $0 }.first(where: valid.contains) ?? valid.first
+  }
+
+  func nearestStep(to step: ModelPickerValue) -> ModelPickerValue? {
+    let values = pickerValues
+    if let same = values.first(where: { $0.value == step.value || $0.label == step.label }) { return same }
+    if let rank = step.rank {
+      return values.filter { $0.rank != nil }.min {
+        let lhs = $0.rank ?? rank, rhs = $1.rank ?? rank
+        return (abs(lhs - rank), lhs) < (abs(rhs - rank), rhs)
+      } ?? preferredStep
+    }
+    return preferredStep
+  }
+
+  private var preferredStep: ModelPickerValue? {
+    let fallback = value(in: FoxModel(instanceId: "", model: ""))
+    return pickerValues.first { $0.value == fallback }
+  }
+}
+
+extension FoxModel {
+  var pickerKey: String { Self.pickerKey(instanceId, model) }
+
+  static func pickerKey(_ instance: String, _ model: String) -> String {
+    instance + "\u{1f}" + model
+  }
+
+  static func pickerFavorite(_ key: String) -> ProviderPickerPreferences.Favorite? {
+    let parts = key.split(separator: "\u{1f}", maxSplits: 1)
+    guard parts.count == 2 else { return nil }
+    return .init(provider: String(parts[0]), model: String(parts[1]))
+  }
+
+  func setting(_ id: String, to value: ModelValue) -> Self {
+    let settings = (options ?? []).filter { $0.id != id } + [ModelSetting(id, value)]
+    return .init(instanceId: instanceId, model: model, options: settings.sorted { $0.id < $1.id })
+  }
+}
+
+extension Provider {
+  func pickerModel(_ slug: String) -> Model? {
+    models.first { $0.slug == slug } ?? models.first { $0.aliases?.contains(slug) == true }
+  }
+
+  func scopedModels(cwd: String) -> Self {
+    guard let snapshot = workspaceSnapshots?.first(where: { $0.cwd == cwd }), let models = snapshot.models
+    else { return self }
+    var scoped = self
+    scoped.models = models
+    return scoped
+  }
+
+  var pickerStatus: String? {
+    if auth?.status == "unauthenticated" { return "Not signed in" }
+    if enabled == false || status == "disabled" { return "Turned off" }
+    if installed == false { return "Setup required" }
+    if availability == "unavailable" || (status == "error" && modelsRetained != true) {
+      return unavailableReason ?? "Unavailable"
+    }
+    return nil
+  }
+}
+
+struct ModelPickerProviderLock {
+  let active: Provider
+
+  func includes(_ provider: Provider) -> Bool {
+    if provider.instanceId == active.instanceId { return true }
+    guard provider.driver == active.driver else { return false }
+    if let group = active.continuation?.groupKey { return provider.continuation?.groupKey == group }
+    return active.driver != "antigravity"
+  }
+}
+
+enum ModelPickerShortcut: String, CaseIterable {
+  case previous = ","
+  case next = "."
+  case fast = "f"
+
+  var flags: NSEvent.ModifierFlags { [.control, .shift] }
+  var title: String {
+    switch self {
+    case .previous: "Previous thinking step"
+    case .next: "Next thinking step"
+    case .fast: "Toggle Fast"
+    }
+  }
+
+  var keys: String {
+    switch self {
+    case .previous: "⌃⇧,"
+    case .next: "⌃⇧."
+    case .fast: "⌃⇧F"
+    }
+  }
+
+  @MainActor func help(in workspace: Workspace?) -> String {
+    let keys = workspace?.commands.first { $0.title == title }?.shortcut ?? self.keys
+    return keys.isEmpty ? title : "\(title) \(keys)"
+  }
+
+  @MainActor static func thinkingHelp(in workspace: Workspace? = nil) -> String {
+    [previous.help(in: workspace), next.help(in: workspace)].joined(separator: " · ")
+  }
+}
+
+struct ModelPickerButtonLabel {
+  let common: String
+  let traits: [String]
+
+  var full: String { ([common] + traits).joined(separator: "  ") }
+
+  func display(available: CGFloat, font: NSFont, compact: Bool = false) -> String {
+    (compact ? [common] : [full, common]).first { text in
+      ceil((text as NSString).size(withAttributes: [.font: font]).width) + 37 <= available
+    } ?? ""
   }
 }
 
 extension Conversation {
   func configureModels(_ providers: [Provider], _ selected: FoxModel?) {
-    let usable = providers.filter(\.acceptsMessages)
     let selected = selected ?? draft.selection
-    if catalog.elementsEqual(usable, by: {
-      $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title
-        && $0.vendor == $1.vendor && $0.models == $1.models
+    let catalogChanged = !catalog.elementsEqual(providers, by: {
+      $0.instanceId == $1.instanceId && $0.driver == $1.driver && $0.title == $1.title && $0.vendor == $1.vendor
         && $0.supportedRuntimeModes == $1.supportedRuntimeModes
-    }), draft.selection == selected,
-      !catalog.isEmpty
-    {
-      return
+        && $0.models == $1.models && $0.pickerStatus == $1.pickerStatus && $0.subProviders == $1.subProviders
+        && $0.updateRequiredModels == $1.updateRequiredModels && $0.workspaceSnapshots == $1.workspaceSnapshots
+    })
+    if !catalogChanged, draft.selection == selected, !catalog.isEmpty { return }
+    if catalogChanged {
+      modelPopover?.close()
+      pickerWorkspaceProviders.removeAll()
     }
-    catalog = usable
+    catalog = providers
     draft.selection = selected
     refresh()
   }
-  var provider: Provider? { catalog.first { $0.instanceId == draft.selection?.instanceId } }
-  var currentModel: Provider.Model? { provider?.models.first { $0.slug == draft.selection?.model } }
 
-  func showModelMenu() {
-    if catalog.isEmpty { chooseAgent.performClick(nil); return }
-    if modelPopover?.isShown == true { modelPopover?.close(); return }
-    guard window != nil else { return }
-    if draft.newChat != nil {
-      let controller = NSHostingController(rootView: modelPicker())
-      controller.view.frame.size = NSSize(width: 554, height: 392)
-      showDraftFloatingMenu(controller, anchor: modelControl, placement: .trailing)
-      return
-    }
-    let popover = NSPopover()
-    popover.behavior = .transient
-    popover.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    popover.appearance = appearance ?? s.appearance
-    popover.contentViewController = NSHostingController(rootView: modelPicker())
-    modelPopover = popover
-    popover.show(relativeTo: modelControl.bounds, of: modelControl, preferredEdge: .minY)
+  var provider: Provider? { catalog.first { $0.instanceId == draft.selection?.instanceId } }
+
+  private var pickerDraftDirectory: String? {
+    guard let choices = draft.newChat else { return nil }
+    return choices.worktreePath ?? choices.folder
+      ?? workspace?.shell.projects.first { $0.id == choices.projectID }?.path
   }
 
-  func modelPicker() -> ComposerModelPicker {
-    ComposerModelPicker(catalog: catalog, style: s, choose: { [weak self] model in
-      guard let self else { return }
-      if draft.selection != model {
-        changeModel(model)
-        if draft.newChat == nil { modelPopover?.close() }
+  private var pickerScope: String {
+    if draft.newChat != nil { return "draft:" + (pickerDraftDirectory ?? "") }
+    return "chat:" + (existingCheckout?.worktreePath ?? id)
+  }
+
+  private func modelProvider(_ id: String) -> Provider? {
+    if let scoped = pickerWorkspaceProviders[id], scoped.scope == pickerScope { return scoped.provider }
+    return catalog.first { $0.instanceId == id }
+  }
+
+  var currentModel: Provider.Model? {
+    guard let selection = draft.selection, let provider = modelProvider(selection.instanceId),
+      let model = provider.pickerModel(selection.model),
+      ModelPickerEntry(provider: provider, model: model).available else { return nil }
+    return model
+  }
+
+  func updateModelButton(available: CGFloat = .greatestFiniteMagnitude, compact: Bool = false) {
+    let font = s.font(-1)
+    let value = pendingPickerModel ?? requestedPickerModel ?? draft.selection
+    let provider = value.flatMap { modelProvider($0.instanceId) }
+    let model = value.flatMap { provider?.pickerModel($0.model) }
+    let thinking = ModelPickerPromptThinking(prompt: draft.text, option: model?.thinkingOption)?.label
+      ?? value.flatMap { model?.effort($0) }
+    let speed = value.flatMap { model?.speed($0) }
+    let label = ModelPickerButtonLabel(common: model.map { $0.triggerName(driver: provider?.driver ?? "") }
+      ?? "Choose a model", traits: [
+        workspace?.p.effortDisplay == "bars" ? thinking.map(Style.effortBars) : thinking, speed,
+      ].compactMap { $0 })
+    let title = label.display(available: available, font: font, compact: compact)
+    if modelControl.title != title {
+      modelControl.title = title
+      let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: s.text])
+      if title == label.full && !label.traits.isEmpty {
+        attributed.addAttribute(.foregroundColor, value: s.muted,
+          range: NSRange(location: label.common.utf16.count, length: title.utf16.count - label.common.utf16.count))
       }
-    }, setUp: { [weak self] in
-      self?.closeDraftFloatingMenu()
-      self?.modelPopover?.close()
-      self?.openAgentSettings?()
-    }, saveFavorites: { [weak self] favorites in
-      guard let workspace = self?.workspace else { return }
-      let root = workspace.owner?.root.workspace ?? workspace
-      root.p.favoriteModels = favorites.sorted()
-      root.changed?()
-    }, permissionNames: permission.isEnabled ? availableDraftPermissions.filter { draftPermissionDenial($0) == nil }
-      .map { NewChatChoices.permissionNames[$0] } : [],
-      changePermission: { [weak self] name in
-        if let index = NewChatChoices.permissionNames.firstIndex(of: name) {
-          self?.selectDraftPermission(index)
+      modelControl.attributedTitle = attributed
+    }
+    modelControl.image = provider?.icon(s) ?? NSImage(systemSymbolName: "cpu", accessibilityDescription: nil)
+    modelControl.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+    let detail = [provider?.title, model?.name, thinking, speed].compactMap { $0 }.joined(separator: " · ")
+    modelControl.setAccessibilityValue(detail)
+    let help = [detail, thinking == nil ? nil : ModelPickerShortcut.thinkingHelp(in: workspace),
+      model?.speedOption == nil ? nil : ModelPickerShortcut.fast.help(in: workspace)].compactMap { $0 }
+    modelControl.toolTip = help.filter { !$0.isEmpty }.joined(separator: "\n")
+  }
+
+  @discardableResult func applyModelShortcut(_ shortcut: ModelPickerShortcut) -> Bool {
+    guard online, !draft.sending, let selection = pendingPickerModel ?? requestedPickerModel ?? draft.selection,
+      let agent = modelProvider(selection.instanceId),
+      let model = agent.pickerModel(selection.model), ModelPickerEntry(provider: agent, model: model).available,
+      let option = shortcut == .fast ? model.speedOption : model.thinkingOption
+    else { return false }
+    let prompt = shortcut == .fast ? nil : ModelPickerPromptThinking(prompt: draft.text, option: option)
+    if prompt?.isInBody == true { return false }
+    let values = option.pickerValues
+    guard values.count > 1, let index = values.firstIndex(where: { $0.value == option.value(in: selection) })
+    else { return false }
+    let next: ModelPickerValue
+    if shortcut == .fast {
+      guard let target = values.first(where: { $0.isStandardSpeed != values[index].isStandardSpeed })
+      else { return false }
+      next = target
+    } else {
+      next = values[min(values.count - 1, max(0, index + (shortcut == .next ? 1 : -1)))]
+    }
+    if let prompt { replaceComposerPrompt(prompt.remaining) }
+    if next.value != values[index].value { changeModel(selection.setting(option.id, to: next.value)) }
+    return true
+  }
+
+  func showModelMenu(focusThinking: Bool = false) {
+    if modelPopover?.isShown == true { modelPopover?.close(); if !focusThinking { return } }
+    if catalog.isEmpty { chooseAgent.performClick(nil); return }
+    guard let content = window?.contentView else { return }
+    closeDraftFloatingMenu()
+    let panel = ModelPickerOverlay(anchor: modelControl, content: content, style: s,
+      picker: modelPicker(close: { [weak self] in self?.modelPopover?.close() }, focusThinking: focusThinking))
+    modelPopover = panel
+    panel.show()
+  }
+
+  private func pickerProvider(_ instance: String) async -> Provider? {
+    guard online, let remote = server as? RemoteServer, !Task.isCancelled else { return nil }
+    let scope = pickerScope
+    let cwd = draft.newChat == nil ? await remote.directory(id) : pickerDraftDirectory
+    guard let cwd, !cwd.isEmpty, !Task.isCancelled, online else { return nil }
+    do {
+      let providers = try await remote.pickerProviders(instance: instance, cwd: cwd)
+      guard !Task.isCancelled, online, pickerScope == scope,
+        let agent = providers.first(where: { $0.instanceId == instance }) else { return nil }
+      let scoped = agent.scopedModels(cwd: cwd)
+      pickerWorkspaceProviders[instance] = (scope, scoped)
+      return scoped
+    } catch {
+      return nil
+    }
+  }
+
+  func modelPicker(close: @escaping () -> Void = {}, multiple: ModelPickerMultiple? = nil,
+    focusThinking: Bool = false) -> ComposerModelPicker
+  {
+    let root = workspace?.owner?.root.workspace ?? workspace
+    return ComposerModelPicker(baseCatalog: catalog, style: s, online: online,
+      favorites: Set(root?.p.favoriteModels ?? []), recent: root?.p.recentModels ?? [],
+      selection: multiple?.models.first ?? draft.selection, multiple: multiple, close: close,
+      refreshProvider: { [weak self] in await self?.pickerProvider($0) },
+      keybindings: workspace?.sharedKeybindings, prompt: draft.text,
+      canWriteFavorites: !(server is RemoteServer) || workspace?.permissions.contains("settings:write") == true,
+      initiallyFocusThinking: focusThinking,
+      thinkingHelp: ModelPickerShortcut.thinkingHelp(in: workspace), fastHelp: ModelPickerShortcut.fast.help(in: workspace),
+      loadProviderLock: { [weak self] in
+        guard let self, online, draft.newChat == nil, let provider, let remote = server as? RemoteServer,
+          let session = try? await remote.pickerSession(threadID: id), !session.allowsProviderSwitching
+        else { return nil }
+        return .init(active: provider)
+      },
+      loadPreferences: { [weak self] in
+        guard let self, online, let remote = server as? RemoteServer else { return nil }
+        await pickerFavoriteTask?.value
+        guard let settings = try? await remote.pickerPreferences(), !Task.isCancelled else { return nil }
+        return settings
+      },
+      updatePrompt: { [weak self] in self?.replaceComposerPrompt($0) },
+      notifyAdjustment: { [weak self] in self?.report?($0) },
+      choose: { [weak self] value in self?.changeModel(value) },
+      setUp: { [weak self] in close(); self?.openAgentSettings?() },
+      saveFavorites: { [weak self, weak root] favorites, key in
+        guard let root else { return }
+        let migration = (root.p.favoriteModels ?? []).compactMap(FoxModel.pickerFavorite)
+        root.p.favoriteModels = favorites.sorted()
+        root.changed?()
+        guard let self, online, let remote = server as? RemoteServer,
+          workspace?.permissions.contains("settings:write") == true,
+          let favorite = FoxModel.pickerFavorite(key) else { return }
+        let previous = pickerFavoriteTask
+        pickerFavoriteTask = Task { [weak self] in
+          await previous?.value
+          do {
+            try await remote.setPickerFavorite(favorite, enabled: favorites.contains(key), migrating: migration)
+          } catch {
+            self?.report?(error.localizedDescription)
+          }
         }
-      }, favorites: Set((workspace?.owner?.root.workspace ?? workspace)?.p.favoriteModels ?? []),
-      permission: permission.title, selection: draft.selection)
+      },
+      saveDefault: { [weak root] value, model in
+        guard let root else { return }
+        root.p.agent = value.instanceId
+        root.p.model = value.model
+        #if !FOX_STORE
+          root.p.agentModels = (root.p.agentModels ?? [:]).merging([value.instanceId: value.model]) { _, new in new }
+        #endif
+        let resolved = model.options.reduce(value) { selection, option in
+          guard option.role != "mode", let setting = option.value(in: selection) else { return selection }
+          return selection.setting(option.id, to: setting)
+        }
+        var options = root.p.agentOptions ?? [:]
+        options[value.instanceId, default: [:]][value.model] = resolved.options ?? []
+        root.p.agentOptions = options
+        root.changed?()
+      }, savedOptions: { [weak root] instance, model in root?.p.settingOptions(agent: instance, model: model) })
+  }
+
+  func rememberModel(_ value: FoxModel) {
+    let root = workspace?.owner?.root.workspace ?? workspace
+    guard let root, root.p.recentModels?.first != value.pickerKey else { return }
+    root.p.recentModels = Array(([value.pickerKey] + (root.p.recentModels ?? []).filter { $0 != value.pickerKey }).prefix(4))
+    root.changed?()
   }
 
   func changeModel(_ value: FoxModel) {
-    guard online, !changingModel, !draft.sending, draft.pendingFirstMessage == nil else { return }
+    guard online, !draft.sending, draft.pendingFirstMessage == nil else { return }
     if draft.newChat != nil {
       configureModels(catalog, value)
+      rememberModel(value)
       workspace?.rememberTerminalLaunchModel(value)
       return
     }
+    if changingModel {
+      pendingPickerModel = value
+      updateModelButton(available: modelControl.frame.width)
+      return
+    }
+    if value == draft.selection {
+      rememberModel(value)
+      return
+    }
     changingModel = true
+    requestedPickerModel = value
     refresh()
     Task {
+      var next: FoxModel? = value
       defer {
+        pendingPickerModel = nil
+        requestedPickerModel = nil
         changingModel = false
         refresh()
       }
-      do {
-        try await server.send(.selectModel(id, value))
-        configureModels(catalog, value)
-        workspace?.rememberTerminalLaunchModel(value)
-      } catch {
-        let list = catalog
-        catalog = []
-        configureModels(list, draft.selection)
-        report?(error.localizedDescription)
+      while let selection = next {
+        requestedPickerModel = selection
+        do {
+          try await server.send(.selectModel(id, selection))
+          configureModels(catalog, selection)
+          rememberModel(selection)
+          workspace?.rememberTerminalLaunchModel(selection)
+        } catch {
+          modelPopover?.close()
+          report?(error.localizedDescription)
+          return
+        }
+        next = pendingPickerModel
+        pendingPickerModel = nil
       }
     }
   }

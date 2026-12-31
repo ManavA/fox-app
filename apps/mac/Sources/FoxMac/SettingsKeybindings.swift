@@ -20,6 +20,9 @@ extension Workspace {
     case "thread.settle": "Settle"
     case "view.reopenClosed": "Reopen Closed Tab"
     case "modelPicker.toggle": "Choose Model"
+    case "composer.effort": "Choose Thinking"
+    case "composer.increaseEffort": ModelPickerShortcut.next.title
+    case "composer.decreaseEffort": ModelPickerShortcut.previous.title
     case "terminal.toggle": "Toggle Terminal"
     case "terminal.split": "Split with Terminal"
     case "terminal.splitVertical": "Split Down"
@@ -184,7 +187,17 @@ extension Settings {
       }
       y += CGFloat(rules.count) * 64 + 24
     }
-    if matches.isEmpty {
+    let fast = ModelPickerShortcut.fast
+    let fastCommand = workspace.commands.first { $0.title == fast.title }
+    let showFast = query.allSatisfy { (fast.title + " " + (fastCommand?.shortcut ?? fast.keys) + " Composer")
+      .localizedStandardContains(String($0)) }
+    if showFast {
+      document.put(style.label(fast.title, -1, style.text, .medium), 16, y, width - 165, 24)
+      document.put(style.label("Composer", -3, style.muted), 16, y + 24, width - 165, 20)
+      document.put(style.label(fastCommand?.shortcut ?? fast.keys, -1, style.muted), width - 136, y, 120, 24)
+      y += 56
+    }
+    if matches.isEmpty && !showFast {
       document.put(style.label("No keybindings match your search.", -2, style.muted), 12, y, width - 24, 24)
       y += 28
     }

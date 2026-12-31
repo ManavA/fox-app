@@ -23,6 +23,14 @@ enum AttentionKind: String, CaseIterable {
     }
   }
 
+  var symbol: String {
+    switch self {
+    case .request: "bell"
+    case .finished: "checkmark.circle"
+    case .failed: "exclamationmark.circle"
+    }
+  }
+
   static func outcome(previous: Chat?, current: Chat) -> Self? {
     if current.requestID != nil, current.requestID != previous?.requestID { return .request }
     guard let previous,

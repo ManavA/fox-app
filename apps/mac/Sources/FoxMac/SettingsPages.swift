@@ -6,7 +6,7 @@ import FoxKit
   }
 
   @MainActor
-  final class SettingsRows: NSScrollView {
+  final class SettingsRows: OverlayScroll {
     private let body = Surface()
     private let style: Style
     private let general: Bool
@@ -58,7 +58,8 @@ import FoxKit
     override func layout() {
       super.layout()
       if general && !embedded { put(fade, 0, 0, contentSize.width, 18) }
-      let width = max(0, min(778, contentSize.width - (embedded ? 4 : general ? 60 : 12)))
+      let margins: CGFloat = embedded ? 4 : chatPage ? 48 : general ? 60 : 12
+      let width = max(0, min(778, contentSize.width - margins))
       let left = floor((contentSize.width - width) / 2)
       var y: CGFloat = embedded ? 1 : appearancePage ? 34 : general ? 29 : 4
       for (sectionIndex, section) in sections.enumerated() {
@@ -390,7 +391,7 @@ import FoxKit
         let height = control is NSSwitch ? (general ? 22 : control.intrinsicContentSize.height)
           : control is AppearancePanelAnimation ? control.intrinsicContentSize.height : 28
         let controlContentWidth = control is NSSwitch ? (general ? 34 : intrinsic) : controlWidth
-        positions.append((control, right + controlWidth - controlContentWidth + (general && control is NSSwitch ? 2 : 0), controlContentWidth, height))
+        positions.append((control, right + controlWidth - controlContentWidth, controlContentWidth, height))
         right -= 12
       }
       let labelWidth = max(1, (stacked ? width - 16 : right) - left)

@@ -272,11 +272,9 @@ import SwiftUI
     }
     try await shot("new-chat", app, app.workspace)
     if let chat = app.workspace.primary {
-      let preview = NSHostingView(rootView: chat.modelPicker())
-      let anchor = chat.modelControl.convert(chat.modelControl.bounds, to: app.workspace)
-      app.workspace.put(preview, max(0, anchor.maxX - 550), max(0, anchor.minY - 400), 550, 390)
+      chat.showModelMenu()
       try await shot("new-chat-agent-model-menu", app, app.workspace)
-      preview.removeFromSuperview()
+      chat.modelPopover?.close()
     }
     if let chat = app.workspace.primary {
       chat.draft.files = [.init(name: "field-notes.txt", text: "Viewport results")]
@@ -561,7 +559,7 @@ private actor DraftServerProbe: FoxServer {
   chat.frame.size = NSSize(width: 1200, height: 850)
   chat.layoutSubtreeIfNeeded()
   #expect(allViews(chat.composer).compactMap { $0 as? NSButton }
-    .contains { $0.accessibilityLabel() == "Model and effort" && !$0.isHidden })
+    .contains { $0.accessibilityLabel() == "Model, thinking and speed" && !$0.isHidden })
   app.workspace.providers = []
   app.workspace.displayTab()
   let empty = try #require(app.workspace.primary)
@@ -594,7 +592,7 @@ private actor DraftServerProbe: FoxServer {
 }
 
 @Test(arguments: [ChatMessage.Role.assistant, .user]) @MainActor
-func messageCopyDoesNotIncreaseRowHeight(_ role: ChatMessage.Role) throws {
+func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   _ = NSApplication.shared
   let style = Style(Preferences())
   let row = MessageRow()
@@ -604,10 +602,10 @@ func messageCopyDoesNotIncreaseRowHeight(_ role: ChatMessage.Role) throws {
     toggleGroup: {}, failure: nil, toggle: {}, respond: { _ in })
   if role == .user {
     let timestamp = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
-    #expect(height == timestamp.frame.minY + 22)
+    #expect(height == timestamp.frame.maxY + 12)
   } else {
     let box = try #require(row.subviews.first)
-    #expect(height == box.frame.maxY + 8)
+    #expect(height == box.frame.maxY + 40)
   }
 
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: height),

@@ -105,6 +105,10 @@ extension Workspace {
     }
 
   func route(_ event: NSEvent) -> NSEvent? {
+    if let picker = subviews.compactMap({ $0 as? ModelPickerOverlay }).last {
+      if picker.route(event) { return nil }
+      if picker.isShown { return event }
+    }
     if let workspaceMenu {
       if event.type == .keyDown {
         if event.keyCode == 53 { workspaceMenu.dismiss(); return nil }
@@ -147,9 +151,9 @@ extension Workspace {
       }
     } else if event.type == .otherMouseUp {
       let point = convert(event.locationInWindow, from: nil)
-      if event.buttonNumber == 2, bar.frame.contains(point),
+      if event.buttonNumber == 2, !bar.isHidden, bar.frame.contains(point),
         let tab = tabs.ids.first(where: { id in
-          guard let cell = tabCells[id] else { return false }
+          guard let cell = tabCells[id], !cell.isHidden else { return false }
           return cell.bounds.contains(cell.convert(event.locationInWindow, from: nil))
         })
       {
@@ -173,7 +177,8 @@ extension Workspace {
   }
 
   func pane(at point: NSPoint) -> (Pane, PaneView)? {
-    panes.first {
+    guard !canvas.isHidden, canvas.bounds.contains(canvas.convert(point, from: nil)) else { return nil }
+    return panes.first {
       !$0.value.isHidden && $0.value.bounds.contains($0.value.convert(point, from: nil))
     }
   }
@@ -193,6 +198,11 @@ extension Workspace {
     if !drag.moving {
       guard hypot(point.x - drag.start.x, point.y - drag.start.y) >= 4 else { return }
       drag.moving = true
+      if !compactTabs.isHidden {
+        tabSizes.removeAll()
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+      }
       if drag.pane == nil, let cell = tabCells[drag.tab] { strip.raise(cell) }
       let timer = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self, weak drag] timer in
         let running = MainActor.assumeIsolated {

@@ -18,7 +18,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
   private let pin: (DraftProjectRow) -> Bool?
   private let add: () -> Void
   private let scratch: (() -> Void)?
-  let query = NSSearchField()
+  let query = LiteralSearchField()
   private let results = OverlayScroll()
   private let content = Surface()
   private var buttons = [NSView]()

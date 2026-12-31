@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 class OverlayScroll: NSScrollView {
   override init(frame: NSRect) {
@@ -69,5 +70,26 @@ class OverlayScroll: NSScrollView {
     scroll.hasVerticalScroller = true
     scroll.documentView = text
     return scroll
+  }
+}
+
+struct OverlayScrollers: NSViewRepresentable {
+  func makeNSView(context: Context) -> NSView { Probe() }
+  func updateNSView(_ view: NSView, context: Context) {}
+
+  private final class Probe: NSView {
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      NotificationCenter.default.removeObserver(self)
+      guard window != nil else { return }
+      NotificationCenter.default.addObserver(self, selector: #selector(applyOverlay),
+        name: NSScroller.preferredScrollerStyleDidChangeNotification, object: nil)
+      applyOverlay()
+    }
+
+    @objc private func applyOverlay() {
+      enclosingScrollView?.scrollerStyle = .overlay
+      enclosingScrollView?.autohidesScrollers = true
+    }
   }
 }

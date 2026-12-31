@@ -123,6 +123,10 @@ final class TranscriptText: NSTextView, NSTextViewDelegate {
       layoutManager.enumerateLineFragments(forGlyphRange: visibleRun) {
         fragment, _, _, line, _ in
         let segment = NSIntersectionRange(run, line)
+        guard segment.length > 0 else { return }
+        let range = layoutManager.characterRange(forGlyphRange: segment, actualGlyphRange: nil)
+        let text = (textStorage.string as NSString).substring(with: range)
+        guard text.contains(where: { !$0.isWhitespace }) else { return }
         let box = layoutManager.boundingRect(forGlyphRange: segment, in: textContainer)
         let baseline = fragment.minY + layoutManager.location(forGlyphAt: segment.location).y
         let vertical = font.pointSize * Measures.inlineCodeVerticalPadding
@@ -196,22 +200,35 @@ extension Transcript {
 }
 
 extension Style {
-  func transcriptPatch(_ source: String) -> NSAttributedString {
+  enum PatchSide { case before, after }
+
+  func isPatch(_ source: String) -> Bool {
+    source.hasPrefix("diff --git ") || source.hasPrefix("@@ ") || source.contains("\n@@ ")
+      || source.hasPrefix("+") || source.hasPrefix("-")
+  }
+
+  func transcriptPatch(_ source: String, limit: Int = 240, numberedSide: PatchSide? = nil) -> NSAttributedString {
     let result = NSMutableAttributedString()
     var old = 1
     var new = 1
-    for line in source.components(separatedBy: "\n").prefix(240) {
+    var inHunk = false
+    for line in source.components(separatedBy: "\n").prefix(limit) {
+      if line.hasPrefix("diff --git ") { inHunk = false }
       if let hunk = line.firstMatch(of: /^@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@/) {
+        inHunk = true
         old = Int(hunk.1) ?? 1
         new = Int(hunk.2) ?? 1
         continue
       }
-      if line.hasPrefix("--- ") || line.hasPrefix("+++ ") || line.hasPrefix("diff --git") {
+      if !inHunk, line.hasPrefix("--- ") || line.hasPrefix("+++ ") { continue }
+      if line.isEmpty {
+        if numberedSide != nil { result.append(NSAttributedString(string: "\n", attributes: [.font: font(-2, mono: true)])) }
         continue
       }
+      guard let prefix = line.first, " +-".contains(prefix) else { continue }
       let added = line.hasPrefix("+")
       let removed = line.hasPrefix("-")
-      let number = added ? new : old
+      let number = numberedSide == .after || (numberedSide == nil && added) ? new : old
       if !added { old += 1 }
       if !removed { new += 1 }
       let tint = added ? codeAdded : removed ? codeRemoved : code["foreground"] ?? text

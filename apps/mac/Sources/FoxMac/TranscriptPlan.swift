@@ -85,7 +85,7 @@ extension MessageRow {
     alert.messageText = "Save plan to workspace"
     alert.informativeText =
       "Enter a relative path in this chat’s workspace. Saving replaces a file at that path."
-    let path = NSTextField(string: "plan.md")
+    let path = LiteralTextField(string: "plan.md")
     path.setAccessibilityLabel("Workspace path")
     path.frame.size = NSSize(width: 350, height: 26)
     alert.accessoryView = path

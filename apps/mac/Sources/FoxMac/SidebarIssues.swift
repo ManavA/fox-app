@@ -6,8 +6,8 @@ final class SidebarIssueList: Surface {
   private let fetch: Fetch
   private let style: Style
   private let state = NSSegmentedControl(labels: ["Open", "Closed", "All"], trackingMode: .selectOne, target: nil, action: nil)
-  private let search = NSSearchField()
-  private let scroll = NSScrollView()
+  private let search = LiteralSearchField()
+  private let scroll = OverlayScroll()
   private let rows = NSStackView()
   private var entries = [SidebarIssues.Entry]()
   private var cursors = [String: String]()

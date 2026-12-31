@@ -159,7 +159,8 @@ final class InspectorDiffFile: Surface {
   func show(_ value: String, sideBySide: Bool, style: Style) {
     measured = nil
     renderedPatch = String(value.prefix(250_000))
-    split = sideBySide && !renderedPatch.isEmpty
+    let numbered = style.isPatch(renderedPatch) ? style.transcriptPatch(renderedPatch, limit: 20_000) : nil
+    split = sideBySide && (numbered?.length ?? 0) > 0
     for (field, label) in [(before, "Before"), (after, "After")] {
       field.isSelectable = true
       field.setAccessibilityLabel(label)
@@ -167,11 +168,12 @@ final class InspectorDiffFile: Surface {
     }
     if split {
       let columns = SplitDiff.columns(renderedPatch)
-      before.attributedStringValue = style.highlight(columns.old, language: "diff")
-      after.attributedStringValue = style.highlight(columns.new, language: "diff")
+      before.attributedStringValue = style.transcriptPatch(columns.old, limit: 20_000, numberedSide: .before)
+      after.attributedStringValue = style.transcriptPatch(columns.new, limit: 20_000, numberedSide: .after)
     } else {
-      after.attributedStringValue = style.highlight(
-        renderedPatch.isEmpty ? "No changes to show" : renderedPatch, language: "diff")
+      before.stringValue = ""
+      after.attributedStringValue = numbered.flatMap { $0.length > 0 ? $0 : nil }
+        ?? style.highlight(renderedPatch.isEmpty ? "No changes to show" : renderedPatch, language: "text")
     }
   }
 

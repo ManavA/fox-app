@@ -11,7 +11,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   private var freeAnswers = [String: String]()
   private let header, body, approvalCommand: NSTextField
   private let disclosure, dismiss: ActionButton
-  let answerField = NSTextField()
+  let answerField = LiteralTextField()
   let previous, next: ActionButton
   private let approve, decline, cancelApproval, implement: ActionButton
   var onAnswer: ((ChatMessage, [String: QuestionAnswer]) -> Void)?
@@ -32,9 +32,14 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     guard message != nil else { return 0 }
     if !expanded { return 36 }
     if let question { return 67 + CGFloat(min(7, question.choices.count) * 45) }
-    return message?.proposedPlan == true ? 144 : 152
+    if message?.proposedPlan == true { return 144 }
+    return body.stringValue.isEmpty ? 112 : 152
   }
   var questionActive: Bool { question != nil }
+  var canDecline: Bool {
+    guard case .approval(_, _, let choices, nil) = message?.detail else { return false }
+    return choices.contains { $0.decision == .decline }
+  }
   var showsAnswerField: Bool { question?.allowsText == true }
   var canDismiss = true { didSet { if canDismiss != oldValue { updateButtons() } } }
 
@@ -61,6 +66,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     previous.run = { [weak self] in self?.stepBack() }
     next.run = { [weak self] in self?.advance() }
     approve.run = { [weak self] in self?.approveRequest(.accept) }
+    for button in [approve, decline, cancelApproval] { button.handlesFirstClick = true }
     decline.run = { [weak self] in self?.approveRequest(.decline) }
     cancelApproval.run = { [weak self] in self?.approveRequest(.cancel) }
     implement.run = { [weak self] in self?.showPlanActions() }
@@ -206,7 +212,8 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       }
     } else if case .approval(let prompt, let command, _, nil) = message.detail {
       header.stringValue = command == nil ? "Approval" : "Command approval"
-      approvalCommand.stringValue = command ?? prompt
+      approvalCommand.stringValue = ChatMessage.shellCommand(command ?? prompt)
+      approvalCommand.toolTip = approvalCommand.stringValue
       body.stringValue = [message.directory, message.reason].compactMap { $0 }.joined(separator: "\n")
       body.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
     } else {
@@ -238,7 +245,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     }
     dismiss.isHidden = !questionActive || !canDismiss
     dismiss.isEnabled = enabled
-    body.isHidden = !expanded
+    body.isHidden = !expanded || body.stringValue.isEmpty
     approvalCommand.isHidden = !expanded || approvalCommand.stringValue.isEmpty
     disclosure.isHidden = message?.proposedPlan == true
     answerField.isHidden = !showsAnswerField
@@ -275,9 +282,12 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       optionDocument.put(row.1, 45, y + 24, w - 100, 16)
       optionDocument.put(row.2, w - 48, y + 4, 24, 17)
     }
-    put(approve, w - 127, bounds.height - 35, 85, 27)
-    put(decline, w - 215, bounds.height - 35, 80, 27)
-    put(cancelApproval, w - 36, bounds.height - 35, 28, 27)
+    var right = w - 16
+    for button in [cancelApproval, approve, decline] where !button.isHidden {
+      let width: CGFloat = button === cancelApproval ? 28 : 82
+      put(button, right - width, bounds.height - 35, width, 27)
+      right -= width + 8
+    }
     put(implement, w - 37, 9, 25, 25)
   }
 }
@@ -332,8 +342,12 @@ extension Conversation {
         let choice = choices.first(where: { $0.decision == decision }) else { return }
       confirmApproval(choice, in: window) { [weak self] in
         guard let self else { return }
-        let feedback = decision == .decline && !draft.text.isEmpty ? draft.text : nil
-        respond(row, choice.label, .approve(id, requestID: request, decision: decision, feedback: feedback))
+        let feedback = decision == .decline && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+          ? draft.text : nil
+        respond(row, choice.label) { [weak self, server, id] in
+          try await server.send(.approve(id, requestID: request, decision: decision, feedback: feedback))
+          if let self, let feedback, draft.text == feedback { replaceComposerPrompt("") }
+        }
       }
     }
     card.onImplement = { [weak self] row in self?.implementComposerPlan(row) }

@@ -290,7 +290,7 @@ final class Inspector: Surface {
     }
   }
   @objc private func syncDiffScroll(_ notification: Notification) {
-    guard sideBySide, !syncingDiff, let source = notification.object as? NSClipView else { return }
+    guard showsSplitPatch, !syncingDiff, let source = notification.object as? NSClipView else { return }
     let target = source === oldDetail.contentView ? detail : oldDetail
     let y = source.bounds.minY
     guard target.contentView.bounds.minY != y else { return }
@@ -300,20 +300,27 @@ final class Inspector: Surface {
     target.reflectScrolledClipView(target.contentView)
   }
 
+  private var showsSplitPatch = false
+
   func show(_ value: String) {
     patchText = String(value.prefix(250_000))
     let text = detail.documentView as? NSTextView
-    if showingChanges && sideBySide {
+    let numbered = showingChanges && s.isPatch(patchText) ? s.transcriptPatch(patchText, limit: 20_000) : nil
+    showsSplitPatch = sideBySide && (numbered?.length ?? 0) > 0
+    needsLayout = true
+    if showsSplitPatch {
       let columns = SplitDiff.columns(patchText)
       let old = oldDetail.documentView as? NSTextView
       old?.backgroundColor = s.canvas
-      old?.textStorage?.setAttributedString(s.highlight(columns.old, language: previewLanguage))
+      old?.textStorage?.setAttributedString(s.transcriptPatch(columns.old, limit: 20_000, numberedSide: .before))
       old?.scrollToBeginningOfDocument(nil)
       text?.setAccessibilityLabel("After")
-      text?.textStorage?.setAttributedString(s.highlight(columns.new, language: previewLanguage))
+      text?.textStorage?.setAttributedString(s.transcriptPatch(columns.new, limit: 20_000, numberedSide: .after))
     } else {
+      (oldDetail.documentView as? NSTextView)?.string = ""
       text?.setAccessibilityLabel("Diff")
-      text?.textStorage?.setAttributedString(s.highlight(patchText, language: previewLanguage))
+      text?.textStorage?.setAttributedString(numbered.flatMap { $0.length > 0 ? $0 : nil }
+        ?? s.highlight(patchText, language: previewLanguage))
     }
     text?.scrollToBeginningOfDocument(nil)
     for scroll in [oldDetail, detail] {
@@ -432,7 +439,7 @@ final class Inspector: Surface {
     status.stringValue =
       branch
       + (value.workingTree.filesOmitted == true
-        ? " (File list omitted by server)" : " (\(files.count) changed files)")
+        ? " (File list omitted by server)" : " (\(files.count) changed file\(files.count == 1 ? "" : "s"))")
     let canWrite =
       remote is RemoteServer && workspace?.permissions.contains("source-control:write") == true
       && value.refName != nil
@@ -696,7 +703,7 @@ final class Inspector: Surface {
         scopeControl.item(withTitle: scope.rawValue)?.isEnabled = canReadIndex
       }
       let split = floor(w / 2)
-      put(scopeControl, 12, 37, split - 16, 26)
+      put(scopeControl, 12, 37, split - 20, 26)
       put(layoutControl, split, 37, w - split - 12, 26)
     }
     put(status, 16, 39 + offset, w - 32, 22)
@@ -726,7 +733,7 @@ final class Inspector: Surface {
         row.put(row.subviews[0], 0, 2, 24, 26)
         let x: CGFloat = row.subviews[0].isHidden ? 9 : 26
         let stats = row.subviews[2]
-        let width = ceil(stats.intrinsicContentSize.width)
+        let width = ceil(stats.fittingSize.width) + 6
         row.put(row.subviews[1], x, 2, row.bounds.width - x - width - 16, 26)
         row.put(stats, row.bounds.width - width - 8, 7, width, 18)
       }
@@ -959,7 +966,7 @@ final class Inspector: Surface {
   }
 
   private func layoutDiff(at y: CGFloat) {
-    let side = showingChanges && sideBySide
+    let side = showsSplitPatch
     oldDetail.isHidden = !side
     let left = side ? floor(bounds.width / 2) : 1
     if side { put(oldDetail, 1, y, left - 2, bounds.height - y - 1) }

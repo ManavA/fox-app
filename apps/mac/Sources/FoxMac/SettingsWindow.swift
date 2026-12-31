@@ -3,7 +3,7 @@ import AppKit
 @MainActor
 final class SettingsWindow: NSWindow {
   static let initialSize = NSSize(width: 1080, height: 760)
-  static let minimumSize = NSSize(width: 700, height: 510)
+  static let minimumSize = NSSize(width: 500, height: 510)
 
   let settings: Settings
   private var hasPresented = false

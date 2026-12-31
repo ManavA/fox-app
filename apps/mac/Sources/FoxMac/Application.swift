@@ -548,8 +548,9 @@ import FoxKit
           ["localhost", "127.0.0.1", "::1"].contains(destination?.base.host ?? "")
           ? (Host.current().localizedName ?? info.name) : info.name
       #endif
-      w.status.stringValue = machine + " (Connected)"
-      w.status.toolTip = info.name + " " + info.version
+      w.status.stringValue = machine
+      w.connectionLabel = "Connected"
+      w.needsLayout = true
       w.report("")
       refreshProviders()
     } else {
@@ -561,7 +562,9 @@ import FoxKit
       w.permissions.removeAll()
       w.workspaceCapabilities = nil
       w.launchSettings = nil
-      w.status.stringValue = machine + " (Offline)"
+      w.status.stringValue = machine
+      w.connectionLabel = state == .connecting ? "Connecting…" : "Offline"
+      w.needsLayout = true
       switch state {
       case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
       case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")
@@ -1013,6 +1016,16 @@ import FoxKit
     add("Chat", "Choose Agent") { _, w in w.focused?.showModelMenu() }
     add("Chat", "Choose Model", "m", [.shift, .command]) { _, w in
       w.focused?.showModelMenu()
+    }
+    add("Chat", "Choose Thinking", "e", [.shift, .command]) { _, w in
+      w.focused?.showModelMenu(focusThinking: true)
+    }
+    for shortcut in ModelPickerShortcut.allCases {
+      add("Chat", shortcut.title, shortcut.rawValue, shortcut.flags) { _, workspace in
+        guard let chat = workspace.focused, let responder = chat.window?.firstResponder as? NSView,
+          responder.isDescendant(of: chat) else { return }
+        chat.applyModelShortcut(shortcut)
+      }
     }
     add("Chat", "Send", "\r") { _, w in w.focused?.submit() }
     add("Chat", "Queue Message") { _, w in w.focused?.submit(queue: true) }

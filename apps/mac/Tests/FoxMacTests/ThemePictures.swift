@@ -1026,13 +1026,10 @@ struct ThemePictures {
         settings.render()
 
         let conversation = try #require(workspace.primary)
-        let picker = conversation.modelControl
-        #expect(picker.title == "6.2 Sol Low")
-        let preview = NSHostingView(rootView: conversation.modelPicker())
-        let anchor = picker.convert(picker.bounds, to: workspace)
-        workspace.put(preview, max(0, anchor.maxX - 536), max(0, anchor.minY - 368), 536, 364)
+        #expect(conversation.modelControl.title == "6.2 Sol  Low")
+        conversation.showModelMenu()
         try await shot("models")
-        preview.removeFromSuperview()
+        conversation.modelPopover?.close()
 
         let panel = try #require(workspace.inspector("Changes"))
         panel.render(await fixture.checkout("/sample/trail-atlas"))
@@ -2222,15 +2219,12 @@ extension ThemePictures {
       let permissions = NSViewController()
       permissions.view = draft.makeDraftPermissions()
       try await shown("new-chat-permissions-menu", permissions, anchor: draft.permission, placement: .trailing)
-      func modelController(highlight: String? = nil) -> NSViewController {
-        var model = draft.modelPicker()
-        model.initialHoveredEffort = highlight
-        let controller = NSHostingController(rootView: model)
-        controller.view.frame.size = NSSize(width: 554, height: 392)
-        return controller
-      }
-      try await shown("new-chat-agent-model-menu", modelController(), anchor: draft.modelControl, placement: .trailing)
-      try await shown("new-chat-effort-menu", modelController(highlight: "High"), anchor: draft.modelControl, placement: .trailing)
+      draft.showModelMenu()
+      try await shot("new-chat-agent-model-menu")
+      draft.modelPopover?.close()
+      draft.showModelMenu(focusThinking: true)
+      try await shot("new-chat-effort-menu")
+      draft.modelPopover?.close()
       draft.draft.newChat?.projectID = nil
       draft.draft.newChat?.scratch = true
       draft.refresh()

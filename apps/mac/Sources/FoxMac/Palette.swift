@@ -64,7 +64,7 @@ import AppKit
   }
 }
 final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
-  let field = NSSearchField()
+  let field = LiteralSearchField()
   let scroll = OverlayScroll()
   let empty = NSTextField(labelWithString: "No matches")
   let table = NSTableView()
@@ -143,7 +143,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     guard centered, let parent = superview else { return }
     let shade = PaletteBackdrop(frame: parent.bounds)
     shade.autoresizingMask = [.width, .height]
-    shade.paint(.black.withAlphaComponent(s.dark ? 0.38 : 0.15))
+    shade.paint(s.canvas.withAlphaComponent(s.dark ? 0.22 : 0.16))
     shade.dismiss = { [weak self] in self?.dismiss?() }
     shade.drop = { [weak self] id, point in self?.dropChat?(id, point) == true }
     shade.registerForDraggedTypes([PaletteBackdrop.chatType])
@@ -217,7 +217,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     row == 0 || choices[row - 1].group != choices[row].group
   }
   private func rowHeight(_ row: Int) -> CGFloat {
-    table.rowHeight + (startsGroup(row) ? 23 : 0)
+    table.rowHeight + (choices[row].subtitle.isEmpty ? 0 : 12) + (startsGroup(row) ? 23 : 0)
   }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rowHeight(row) }
   func apply(_ style: Style) {
@@ -338,7 +338,8 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       cell.put(s.label(c.group, -2, s.muted, .medium), 9, 2, width - 18, 19)
     }
     let content = Surface()
-    cell.put(content, 0, header, width, table.rowHeight)
+    let height = cell.bounds.height - header
+    cell.put(content, 0, header, width, height)
     content.autoresizingMask = [.width]
     if row == table.selectedRow { content.paint(s.sidebarSelected, 6) }
     let icon = NSImageView()
@@ -346,7 +347,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       systemSymbolName: c.icon.isEmpty ? "arrow.turn.down.right" : c.icon,
       accessibilityDescription: nil)
     icon.contentTintColor = s.muted
-    content.put(icon, 9, (table.rowHeight - 15) / 2, 15, 15)
+    content.put(icon, 9, floor((height - 15) / 2), 15, 15)
     let keys = c.shortcutKeys
     let reserve = keys.reduce(CGFloat.zero) { sum, key in
       sum + max(19, s.label(key, -3, s.text, .medium).intrinsicContentSize.width + 9) + 4
@@ -355,17 +356,17 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     label.lineBreakMode = .byTruncatingTail
     let left: CGFloat = 33
     let available = max(0, width - left - reserve - 12)
-    let titleWidth = c.subtitle.isEmpty
-      ? available : min(available, ceil(label.intrinsicContentSize.width) + 10)
     label.toolTip = c.title
-    content.put(label, left, (table.rowHeight - 20) / 2, titleWidth, 20)
+    let titleHeight = ceil(label.fittingSize.height)
+    let subtitle = s.label(c.subtitle, -2, s.muted)
+    let subtitleHeight = c.subtitle.isEmpty ? 0 : ceil(subtitle.fittingSize.height) + 2
+    let top = floor((height - titleHeight - subtitleHeight) / 2)
+    content.put(label, left, top, available, titleHeight)
     if !c.subtitle.isEmpty {
-      let subtitle = s.label(c.subtitle, -2, s.muted)
       subtitle.lineBreakMode = .byTruncatingTail
-      content.put(subtitle, left + titleWidth + 6, (table.rowHeight - 18) / 2,
-        max(0, available - titleWidth - 6), 18)
+      content.put(subtitle, left, top + titleHeight + 2, available, subtitleHeight - 2)
     }
-    putKeys(keys, in: content, from: width - reserve - 7, y: (table.rowHeight - 20) / 2)
+    putKeys(keys, in: content, from: width - reserve - 7, y: (height - 20) / 2)
     if c.next != nil {
       content.put(s.label("›", 0, s.muted), width - 18, (table.rowHeight - 20) / 2, 15, 20)
     }

@@ -780,17 +780,20 @@ func workspaceMouse(
     state.chats.forEach { w.tabs.open($0.id) }
     w.update(state)
     w.layoutSubtreeIfNeeded()
-    let rightEdge = w.projectMenu.isHidden ? w.foxMenu.frame.minX : w.projectMenu.frame.minX
-    let available = rightEdge - w.bar.frame.minX - (w.undoClose.isHidden ? 28 : 56)
-    let expected = max(110, min(220, floor(available / CGFloat(count))))
+    app.main.setContentSize(NSSize(width: max(1440, CGFloat(count) * 145 + 400), height: 760))
+    w.layoutSubtreeIfNeeded()
+    #expect(w.compactTabs.isHidden)
+    #expect(!w.projectMenu.isHidden)
+    let budget = w.projectMenu.frame.minX - w.bar.frame.minX - 16 - 36
+    let expected = max(120, min(220, floor(budget / CGFloat(count))))
     #expect(w.tabWidth == expected)
     #expect(w.strip.subviews.count == count)
     #expect(w.tabCells.values.allSatisfy {
-      $0.frame.width == (count <= 3 ? $0.preferredWidth : expected - 2)
+      $0.frame.width == (count <= 3 ? $0.preferredWidth : expected - 8)
     })
     let active = try #require(w.tabs.active.flatMap { w.tabCells[$0] })
     #expect(w.bar.contentView.bounds.contains(active.frame))
-    #expect(w.newTab.frame.minX == w.bar.frame.maxX)
+    #expect(w.newTab.frame.minX == w.bar.frame.maxX + 8)
     #expect(!w.bar.hasHorizontalScroller && !w.bar.hasVerticalScroller)
     #expect(!active.close.isHidden)
     if count > 4 {
@@ -799,8 +802,16 @@ func workspaceMouse(
       #expect(inactive.title.frame.width == active.title.frame.width)
       #expect(inactive.title.lineBreakMode == .byTruncatingTail)
       #expect(inactive.title.layer?.mask == nil)
+      app.main.setContentSize(NSSize(width: 640, height: 760))
+      w.layoutSubtreeIfNeeded()
+      #expect(!w.compactTabs.isHidden)
+      #expect(w.tabCells.values.filter { !$0.isHidden }.map(ObjectIdentifier.init) == [ObjectIdentifier(active)])
+      #expect(w.bar.contentView.bounds.contains(active.frame))
+      #expect(active.title.frame.width > 0)
+      #expect(active.title.lineBreakMode == .byTruncatingTail)
+      #expect(w.compactTabs.frame.minX == w.bar.frame.maxX + 8)
+      #expect(w.newTab.frame.minX == w.compactTabs.frame.maxX + 8)
     }
-
   }
   let tab = try #require(w.tabs.active)
   let start = w.convert(NSPoint(x: w.bar.frame.midX, y: w.bar.frame.midY), to: nil)

@@ -235,7 +235,7 @@ struct NativeThemeTests {
       if workspace.compactTabs.isHidden {
         #expect(workspace.newTab.accessibilityLabel() == "New tab")
         #expect(!workspace.newTab.isHiddenOrHasHiddenAncestor)
-        #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX)
+        #expect(workspace.newTab.frame.minX == workspace.bar.frame.maxX + 8)
         lastTabButton = workspace.undoClose.isHidden ? workspace.newTab : workspace.undoClose
       } else {
         #expect(!workspace.compactTabs.isHiddenOrHasHiddenAncestor)
@@ -685,8 +685,8 @@ extension NativeThemeTests {
     #expect(conversation.modelControl.title == "Choose a model")
     conversation.configureModels(
       catalog, FoxModel(instanceId: provider.instanceId, model: model.slug))
-    #expect(conversation.modelControl.title == "Replay Low")
-    #expect(conversation.modelPicker().catalog.first?.title == provider.title)
+    #expect(conversation.modelControl.title == "Replay  Low")
+    #expect(conversation.modelPicker().baseCatalog.first?.title == provider.title)
     #expect(conversation.currentModel?.options.contains { $0.role == "reasoning" } == true)
     #expect(!conversation.send.isEnabled)
     conversation.draft.text = "Run the tests"

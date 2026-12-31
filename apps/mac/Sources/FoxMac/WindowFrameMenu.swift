@@ -4,10 +4,10 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
   private var actions: NSMenu
   private let style: Style
   private let width: CGFloat
-  private let search = NSSearchField()
+  private let search = LiteralSearchField()
   private var modelRows = [NSMenuItem]()
   private let list = Surface()
-  private let scroll = NSScrollView()
+  private let scroll = OverlayScroll()
   var selection: (() -> Void)?
   var cancelMenu: (() -> Void)?
   override var acceptsFirstResponder: Bool { cancelMenu != nil }

@@ -6,7 +6,7 @@ extension Workspace {
     guard
       let project = contextChat?.projectID, let panel = inspector("FoxDB")
     else { return }
-    let search = NSSearchField()
+    let search = LiteralSearchField()
     search.placeholderString = "Find decisions"
     search.sendsSearchStringImmediately = false
     search.sendsWholeSearchString = true

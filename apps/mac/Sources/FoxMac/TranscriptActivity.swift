@@ -8,11 +8,12 @@ struct TranscriptRun {
   let finished: Bool
   let expanded: Bool
   let ended: Date
+  var stopped = false
 
   var title: String {
     let seconds = Int(finished ? elapsed : max(elapsed, Date().timeIntervalSince(started)))
     let time = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
-    return (finished ? "Worked for " : "Working for ") + time
+    return (stopped ? "Stopped after " : finished ? "Worked for " : "Working for ") + time
   }
 }
 
@@ -34,9 +35,12 @@ extension ChatMessage {
 
   static func workSummary(_ steps: ArraySlice<Self>) -> String {
     let count = steps.count
-    let commands = steps.filter { $0.isCommand == true }.count
+    let commands = steps.count { $0.isCommand == true && !$0.activityInProgress }
+    let pending = steps.count { $0.isCommand == true && $0.activityInProgress }
     let files = steps.filter { $0.role == .diff }.count
-    let tools = steps.filter { $0.activityVerb != nil && $0.activityVerb != "Subagent" }.count
+    let tools = steps.count {
+      $0.isCommand != true && !$0.activityInProgress && $0.activityVerb != nil && $0.activityVerb != "Subagent"
+    }
     let agents = steps.filter { $0.activityVerb == "Subagent" && $0.activityInProgress }.count
     let elapsed = Int(
       steps.last.map {
@@ -46,6 +50,7 @@ extension ChatMessage {
             + ($0.duration ?? 0))
       } ?? 0)
     let actions = [
+      pending > 0 ? "Waiting on \(pending) command\(pending == 1 ? "" : "s")" : nil,
       commands > 0 ? "Ran \(commands) command\(commands == 1 ? "" : "s")" : nil,
       files > 0 ? "Changed \(files) file\(files == 1 ? "" : "s")" : nil,
       tools > 0 ? "Used \(tools) tool\(tools == 1 ? "" : "s")" : nil,
@@ -258,14 +263,12 @@ struct TranscriptProof {
     if case .diff(let path, _) = item.detail, item.state == .completed {
       files.insert(path)
       if let added = item.additions, let removed = item.deletions { fileCounts[path] = (added, removed) }
-      checks.removeAll(keepingCapacity: true)
-      checkOrder.removeAll(keepingCapacity: true)
     }
-    guard item.isCommand == true, case .tool(let command?, _, let exit?) = item.detail,
-      command.firstMatch(
-        of: /(?:^|\s)(?:test|tests|pytest|vitest|jest|lint|typecheck)(?:\s|$)|git\s+diff\s+--check/)
-        != nil
-    else { return }
+    guard item.isCommand == true, case .tool(let input, _, let exit?) = item.detail else { return }
+    let command = ChatMessage.shellCommand(input ?? item.text)
+    guard command.firstMatch(
+      of: /(?:^|\s)(?:test|tests|pytest|vitest|jest|lint|typecheck)(?=[\s;|&]|$)|git\s+diff\s+--check/)
+      != nil else { return }
     if checks[command] == nil { checkOrder.append(command) }
     checks[command] = exit
   }

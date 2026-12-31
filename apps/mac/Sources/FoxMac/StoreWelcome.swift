@@ -9,7 +9,7 @@
     let method = NSSegmentedControl(
       labels: ["Pairing link", "Address and code"], trackingMode: .selectOne, target: nil,
       action: nil)
-    let address = NSTextField()
+    let address = LiteralTextField()
     let secret = NSSecureTextField()
     let submit, sample, policy: ActionButton
     let recent = NSPopUpButton(frame: .zero, pullsDown: false)

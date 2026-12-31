@@ -131,7 +131,7 @@ public struct Provider: Decodable, Sendable {
   public let status: String?
   public let instanceId, driver: String
   public let displayName: String?
-  public let models: [Model]
+  public var models: [Model]
   package struct SlashCommand: Decodable, Sendable {
     package let name: String
     package let description: String?
@@ -151,10 +151,36 @@ public struct Provider: Decodable, Sendable {
   public var auth: Auth?
   public var installed: Bool?
   public var enabled: Bool?
+  package var availability: String?
+  package var unavailableReason: String?
+  package var modelsRetained: Bool?
+  package var continuation: Continuation?
+
+  package struct Continuation: Decodable, Sendable, Equatable {
+    package let groupKey: String
+  }
+  package var workspaceSnapshots: [WorkspaceSnapshot]?
+
+  package struct WorkspaceSnapshot: Decodable, Sendable, Equatable {
+    package let cwd, checkedAt: String
+    package let models: [Model]?
+    package let modelsPending: Bool?
+  }
+  package var subProviders: [SubProvider]?
+  package var updateRequiredModels: [UpdateRequiredModel]?
+
+  package struct SubProvider: Decodable, Sendable, Equatable {
+    package let name: String
+    package let unavailableReason: String?
+  }
+
+  package struct UpdateRequiredModel: Decodable, Sendable, Equatable {
+    package let slug, name, minVersion: String
+  }
 
   package var acceptsMessages: Bool {
-    !models.isEmpty && enabled != false && auth?.status != "unauthenticated"
-      && status != "disabled" && status != "error"
+    !models.isEmpty && availability != "unavailable" && installed != false && enabled != false
+      && auth?.status != "unauthenticated" && status != "disabled" && (status != "error" || modelsRetained == true)
   }
 
   public struct Model: Decodable, Sendable, Equatable {
@@ -163,6 +189,12 @@ public struct Provider: Decodable, Sendable {
     public var isDefault: Bool? = nil
     public let slug, name: String
     public let capabilities: Capabilities?
+    package var notice: String? = nil
+    package var description: String? = nil
+    package var contextWindowTokens: Int? = nil
+    package var isLegacy: Bool? = nil
+    package var aliases: [String]? = nil
+    package var badge: String? = nil
     public var options: [Option] { capabilities?.optionDescriptors ?? [] }
   }
   public struct Capabilities: Decodable, Sendable, Equatable { public let optionDescriptors: [Option]? }
@@ -171,12 +203,119 @@ public struct Provider: Decodable, Sendable {
     public let role: String?
     public let currentValue: ModelValue?
     public let options: [Choice]?
+    package var description: String? = nil
+    package var promptInjectedValues: [String]? = nil
   }
   public struct Choice: Decodable, Sendable, Equatable {
     public let id, label: String
+    package var description: String? = nil
     public var isDefault: Bool? = nil
   }
 }
+package struct ProviderPickerPreferences: Decodable, Sendable {
+  package struct Favorite: Codable, Sendable {
+    package let provider, model: String
+
+    package init(provider: String, model: String) {
+      self.provider = provider
+      self.model = model
+    }
+  }
+
+  package struct CatalogOrder: Decodable, Sendable {
+    package let hiddenModels, modelOrder: [String]?
+  }
+
+  package let favorites: [Favorite]?
+  package let providerModelPreferences: [String: CatalogOrder]?
+}
+
+package struct ModelPickerSession: Decodable, Sendable {
+  struct Thread: Decodable {
+    let id: String
+    let historyOrigin, activeProviderThreadId: String?
+  }
+
+  struct Run: Decodable {
+    let status: String
+    let providerThreadId: String?
+  }
+
+  struct ProviderThread: Decodable {
+    let id: String
+    let appThreadId, providerSessionId: String?
+  }
+
+  struct Session: Decodable {
+    struct Capabilities: Decodable {
+      struct Sessions: Decodable { let supportsProviderSwitchingViaHandoff: Bool }
+      let sessions: Sessions
+    }
+    let id, status: String
+    let capabilities: Capabilities?
+  }
+
+  let thread: Thread
+  let runs: [Run]
+  let providerThreads: [ProviderThread]
+  let providerSessions: [Session]
+
+  package var allowsProviderSwitching: Bool {
+    let active = runs.last { ["preparing", "starting", "running", "waiting"].contains($0.status) }
+    let threadID = active?.providerThreadId ?? thread.activeProviderThreadId
+    let attached = providerThreads.first { $0.id == threadID }
+      ?? providerThreads.first { $0.appThreadId == thread.id && $0.providerSessionId != nil }
+    let session = if let sessionID = attached?.providerSessionId {
+      providerSessions.first { $0.id == sessionID }
+    } else {
+      providerSessions.last { $0.status != "stopped" && $0.status != "error" }
+    }
+    if let session { return session.capabilities?.sessions.supportsProviderSwitchingViaHandoff == true }
+    if active != nil { return false }
+    return thread.historyOrigin == "v1_import" || runs.isEmpty
+      || providerThreads.contains { $0.id == threadID && $0.appThreadId == thread.id }
+  }
+}
+
+extension RemoteServer {
+  package func pickerSession(threadID: String) async throws -> ModelPickerSession {
+    struct Input: Encodable {
+      let threadId: String
+      let fields = ["runs", "providerThreads", "providerSessions"]
+      let acceptPrunedOffWindowMessages = true
+    }
+    return try await read("orchestration.getThreadProjection", Input(threadId: threadID))
+  }
+
+  package func pickerPreferences() async throws -> ProviderPickerPreferences {
+    try await read("server.getSettings", [String: String]())
+  }
+
+  package func setPickerFavorite(_ favorite: ProviderPickerPreferences.Favorite, enabled: Bool,
+    migrating: [ProviderPickerPreferences.Favorite]
+  ) async throws {
+    struct Change: Encodable {
+      let provider, model: String
+      let favorite: Bool
+    }
+    struct Migration: Encodable { let favorites: [ProviderPickerPreferences.Favorite] }
+    struct Patch: Encodable {
+      let setModelFavorites: [Change]
+      let migrateModelPreferences: Migration
+    }
+    struct Input: Encodable { let patch: Patch }
+    try await link.call("server.updateSettings", Input(patch: Patch(
+      setModelFavorites: [.init(provider: favorite.provider, model: favorite.model, favorite: enabled)],
+      migrateModelPreferences: .init(favorites: migrating))))
+  }
+
+  package func pickerProviders(instance: String, cwd: String) async throws -> [Provider] {
+    struct Result: Decodable, Sendable { let providers: [Provider] }
+    let result: Result = try await read("server.refreshProviders", ["instanceId": instance, "cwd": cwd])
+    return result.providers
+  }
+}
+
 package protocol ServerFolderReader: FoxServer {
   func browseFolders(_ path: String) async throws -> ServerFolders
 }

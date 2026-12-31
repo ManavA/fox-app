@@ -174,6 +174,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   let button = TabButton()
   let close: ActionButton
   let title: NSTextField
+  let count: NSTextField
   let mark = NSImageView(), muteMark = NSImageView()
   private var nameField: NSTextField?
   var isEditingName: Bool { nameField?.currentEditor() != nil }
@@ -188,6 +189,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   init(_ workspace: Workspace, _ id: String) {
     let s = workspace.s
     title = s.label("", -2)
+    count = s.label("", -4)
     close = s.button("Close tab", "xmark") { [weak workspace] in workspace?.close(id) }
     super.init(frame: .zero)
     button.workspace = workspace
@@ -200,8 +202,9 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     button.action = #selector(TabButton.activateTab)
     title.lineBreakMode = .byTruncatingTail
     title.cell?.truncatesLastVisibleLine = true
-    for view in [title, mark, muteMark] { view.setAccessibilityElement(false) }
-    button.subviews = [mark, muteMark, title]
+    count.alignment = .center
+    for view in [title, count, mark, muteMark] { view.setAccessibilityElement(false) }
+    button.subviews = [mark, muteMark, title, count]
     subviews = [button, close]
     setAccessibilityElement(false)
   }
@@ -221,6 +224,11 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     button.interaction = { [weak self] hover, pressed in
       self?.paint(pressed ? s.pressed : hover ? s.hover : background, 6, edge)
     }
+    count.stringValue = String(total)
+    count.font = s.font(-4, .medium)
+    count.paint(s.panel, 4)
+    count.textColor = s.muted
+    count.isHidden = total < 2
     title.stringValue = name
     title.textColor = active ? s.text : s.muted
     title.font = s.font(-3, active ? .medium : .regular)
@@ -332,23 +340,31 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   var preferredWidth: CGFloat {
     let symbol: CGFloat = mark.isHidden ? 0 : 18
     let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
-    return min(236, max(104, ceil(labelWidth) + 46 + symbol + (muteMark.isHidden ? 0 : 20)))
+    let badge: CGFloat = count.isHidden ? 0 : 23
+    return min(236, max(104, ceil(labelWidth) + 46 + symbol + badge + (muteMark.isHidden ? 0 : 20)))
   }
 
   override func layout() {
     super.layout()
     let w = bounds.width
     put(button, 0, 0, w, bounds.height)
-    put(close, w - 25, 3, 22, 23)
-    button.put(mark, 12, 7, 14, 15)
-    button.put(muteMark, mark.isHidden ? 12 : 32, 7, 14, 15)
+    let closeSize = Measures.tabCloseSize
+    put(close, w - Measures.tabCloseSlot, Measures.tabCloseInset, closeSize.width, closeSize.height)
+    let closeEdge = w - Measures.tabCloseSlot - 8
+    let showsMarks = w >= 104
+    let showsCount = w >= 120 && !count.isHidden
+    let badgeX = closeEdge - 15
+    let trailing = showsCount ? badgeX - 8 : closeEdge
+    button.put(mark, 8, 7, showsMarks ? 14 : 0, 15)
+    button.put(muteMark, mark.isHidden ? 8 : 28, 7, showsMarks ? 14 : 0, 15)
     if let nameField { put(nameField, 6, 3, max(0, w - 33), 22) }
-    let trailing = w - 25
     let titleHeight = ceil(title.fittingSize.height)
-    let titleStart: CGFloat = 12 + (mark.isHidden ? 0 : 20) + (muteMark.isHidden ? 0 : 20)
+    let leading: CGFloat = (mark.isHidden ? 0 : 20) + (muteMark.isHidden ? 0 : 20)
+    let titleStart: CGFloat = showsMarks ? 12 + leading : 8
     let titleWidth = max(0, trailing - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
-
+    let badgeHeight = ceil(count.fittingSize.height) + 2
+    button.put(count, badgeX, floor((bounds.height - badgeHeight) / 2), showsCount ? 15 : 0, badgeHeight)
   }
 }
 
@@ -477,42 +493,45 @@ extension Workspace {
     needsLayout = true
   }
 
-  func layoutTabs(left: CGFloat, available: CGFloat) {
+  func layoutTabs(left: CGFloat, available: CGFloat, showNewTab: Bool) {
+    let count = tabs.ids.count
+    let hasTabs = usesWorkspaceTabs && count > 0
+    bar.isHidden = !hasTabs
+    newTab.isHidden = !showNewTab
     compactTabs.isHidden = true
-    newTab.isHidden = !usesWorkspaceTabs
-    bar.isHidden = !usesWorkspaceTabs
-    guard usesWorkspaceTabs else { return }
-    let collapsed = bounds.width <= 800 || (tabs.ids.count > 1 && available < 170)
-    compactTabs.isHidden = !collapsed
-    bar.isHidden = collapsed
-    newTab.isHidden = collapsed
-    if collapsed {
-      let name = tabs.active.flatMap(tabSubject).map(paneTitle) ?? "Workspace tabs"
-      compactTabs.title = "\(name) (\(tabs.ids.count))"
-      compactTabs.setAccessibilityLabel("Workspace tabs")
-      compactTabs.imagePosition = .imageTrailing
-      compactTabs.alignment = .left
-      compactTabs.font = s.font(-2, .medium)
-      compactTabs.contentTintColor = s.text
-      compactTabs.setInteraction(hover: s.hover, pressed: s.pressed)
-      compactTabs.cell?.lineBreakMode = .byTruncatingTail
-      put(compactTabs, left, 8, min(available + 28, compactTabs.intrinsicContentSize.width + 16), 28)
+    let newTabSlot = showNewTab ? Measures.chromeControl + (hasTabs ? 8 : 0) : 0
+    let budget = max(0, available - newTabSlot)
+    let collapsed = hasTabs && count > 1 && dragSession?.moving != true
+      && (bounds.width <= 800 || budget < CGFloat(count) * 120)
+    if collapsed, let active = tabs.active {
+      compactTabs.isHidden = false
+      let width = max(0, budget - Measures.chromeControl - 8)
+      tabSizes = [active: width]
+      for (id, cell) in tabCells { cell.isHidden = id != active }
+      tabCells[active]?.frame = NSRect(x: 0, y: 0, width: width, height: Measures.tabHeight)
+      strip.frame = NSRect(x: 0, y: 0, width: width, height: Measures.tabHeight)
+      put(bar, left, Measures.tabInset, width, Measures.tabHeight)
+      bar.contentView.scroll(to: .zero)
+      put(compactTabs, bar.frame.maxX + 8, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
+      put(newTab, compactTabs.frame.maxX + 8, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
       return
     }
-    let fit = floor(available / CGFloat(max(1, tabs.ids.count)))
-    tabWidth = heldTabWidth ?? dragSession?.width ?? max(110, min(220, fit))
+    tabCells.values.forEach { $0.isHidden = false }
+    let fit = floor(budget / CGFloat(max(1, count)))
+    tabWidth = heldTabWidth ?? dragSession?.width ?? max(120, min(220, fit))
     if dragSession == nil && heldTabWidth == nil {
       tabSizes = Dictionary(uniqueKeysWithValues: tabs.ids.map { id in
         let ideal = tabCells[id]?.preferredWidth ?? tabWidth
-        return (id, tabs.ids.count <= 3 || titleSizedTab(id) ? ideal + 2 : tabWidth)
+        let width = count <= 3 || titleSizedTab(id) ? min(fit, ideal + 8) : tabWidth
+        return (id, width)
       })
     }
-    let total = tabBoundary(tabs.ids.count, order: tabs.ids)
-    let viewport = min(available, total)
+    let total = tabBoundary(count, order: tabs.ids)
+    let viewport = min(budget, total)
     if viewport != lastTabViewport { scrollActiveTab = true }
     lastTabViewport = viewport
     put(bar, left, Measures.tabInset, viewport, Measures.tabHeight)
-    put(newTab, bar.frame.maxX, Measures.tabInset, Measures.tabHeight, Measures.tabHeight)
+    put(newTab, left + viewport + (hasTabs ? 8 : 0), Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
     strip.frame = NSRect(x: 0, y: 0, width: total, height: Measures.tabHeight)
     placeTabs()
     if scrollActiveTab, dragSession?.moving != true {
@@ -537,7 +556,7 @@ extension Workspace {
         } else {
           x = tabBoundary(index, order: order)
         }
-        let rect = NSRect(x: x, y: 0, width: tabExtent(id) - 2, height: Measures.tabHeight)
+        let rect = NSRect(x: x, y: 0, width: max(0, tabExtent(id) - 8), height: Measures.tabHeight)
         cell.layer?.zPosition = moving && drag?.inStrip == true ? 1 : 0
         cell.layer?.shadowColor = NSColor.black.cgColor
         cell.layer?.shadowRadius = 4
@@ -689,13 +708,13 @@ extension Workspace {
     case .detach: owner?.detach(id, nil)
     case .rename:
       guard let pane = tabSubject(id) else { return }
-      if compactTabs.isHidden {
+      if !bar.isHidden, tabCells[id]?.isHidden == false {
         tabCells[id]?.editName(s, initial: paneTitle(pane)) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
       } else {
         let field = WorkspaceNameField(paneTitle(pane), label: "Tab name", style: s,
           returnFocus: compactTabs) { [weak self] name in self?.renameTab(id, pane: pane, to: name) }
         addSubview(field, positioned: .above, relativeTo: compactTabs)
-        field.frame = compactTabs.frame
+        field.frame = bar.frame.union(compactTabs.frame)
         field.begin()
       }
     case .unread:

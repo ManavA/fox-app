@@ -1,0 +1,94 @@
+import AppKit
+
+extension NSTextView {
+  func useLiteralInput() {
+    isAutomaticDashSubstitutionEnabled = false
+    isAutomaticQuoteSubstitutionEnabled = false
+    isAutomaticTextReplacementEnabled = false
+  }
+}
+
+private final class LiteralTextCell: NSTextFieldCell {
+  override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+    let editor = super.setUpFieldEditorAttributes(textObj)
+    (editor as? NSTextView)?.useLiteralInput()
+    return editor
+  }
+}
+
+private final class LiteralSearchCell: NSSearchFieldCell {
+  override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
+    let editor = super.setUpFieldEditorAttributes(textObj)
+    (editor as? NSTextView)?.useLiteralInput()
+    return editor
+  }
+}
+
+final class LiteralTextField: NSTextField {
+  override class var cellClass: AnyClass? {
+    get { LiteralTextCell.self }
+    set {}
+  }
+}
+
+final class LiteralSearchField: NSSearchField {
+  override class var cellClass: AnyClass? {
+    get { LiteralSearchCell.self }
+    set {}
+  }
+}
+
+import SwiftUI
+
+struct LiteralSearchBox: NSViewRepresentable {
+  let prompt: String
+  @SwiftUI.Binding var text: String
+  var focus = false
+  var submit: (() -> Void)?
+
+  init(_ prompt: String, text: SwiftUI.Binding<String>, focus: Bool = false, submit: (() -> Void)? = nil) {
+    self.prompt = prompt
+    _text = text
+    self.focus = focus
+    self.submit = submit
+  }
+
+  func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+  func makeNSView(context: Context) -> LiteralSearchField {
+    let field = LiteralSearchField()
+    field.placeholderString = prompt
+    field.setAccessibilityLabel(prompt)
+    field.delegate = context.coordinator
+    field.target = context.coordinator
+    field.action = #selector(Coordinator.send)
+    field.sendsWholeSearchString = true
+    if focus {
+      Task { @MainActor [weak field] in
+        guard let field else { return }
+        field.window?.makeFirstResponder(field)
+      }
+    }
+    return field
+  }
+
+  func updateNSView(_ field: LiteralSearchField, context: Context) {
+    context.coordinator.parent = self
+    if field.stringValue != text, (field.currentEditor() as? NSTextView)?.string != text {
+      field.stringValue = text
+    }
+  }
+
+  final class Coordinator: NSObject, NSSearchFieldDelegate {
+    var parent: LiteralSearchBox
+
+    init(_ parent: LiteralSearchBox) { self.parent = parent }
+
+    func controlTextDidChange(_ notification: Notification) {
+      guard let field = notification.object as? NSSearchField else { return }
+      parent.text = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+    }
+
+    @objc func send() { parent.submit?() }
+  }
+}

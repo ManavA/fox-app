@@ -10,7 +10,7 @@ extension NSView {
     let panel = NSAlert()
     panel.messageText = title
     panel.informativeText = hint
-    let field = NSTextField(string: initial)
+    let field = LiteralTextField(string: initial)
     field.frame = NSRect(x: 0, y: 0, width: 350, height: 26)
     field.setAccessibilityLabel(title)
     panel.accessoryView = field

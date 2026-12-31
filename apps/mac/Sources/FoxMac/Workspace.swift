@@ -74,7 +74,7 @@ final class Workspace: Surface {
   lazy var back = s.button("Back", "chevron.left") { [weak self] in self?.navigateHistory(-1) }
   lazy var forward = s.button("Forward", "chevron.right") { [weak self] in self?.navigateHistory(1) }
   lazy var sidebarQuery: NSTextField = {
-    let field = NSTextField()
+    let field = LiteralTextField()
     field.setAccessibilityLabel("Search chats")
     field.isBezeled = false
     field.drawsBackground = false
@@ -234,7 +234,7 @@ final class Workspace: Surface {
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
-    (surface, s.button(surface.rawValue) { [weak self] in self?.toggleWorkspaceSplit(surface) })
+    (surface, s.button(surface.rawValue, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
   })
   let projectChevron = NSImageView()
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
@@ -397,13 +397,9 @@ final class Workspace: Surface {
     guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
       let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
     else { return nil }
-    #if FOX_STORE
-      return .init(instanceId: agent.instanceId, model: model.slug)
-    #else
-      return .init(
-        instanceId: agent.instanceId, model: model.slug,
-        options: p.settingOptions(agent: agent.instanceId, model: model.slug))
-    #endif
+    return .init(
+      instanceId: agent.instanceId, model: model.slug,
+      options: p.settingOptions(agent: agent.instanceId, model: model.slug))
   }
   lazy var add = SidebarAction("Add project", nil, s) { [weak self] in
     self?.addProject()
@@ -427,9 +423,6 @@ final class Workspace: Surface {
   let startHint = NSTextField(labelWithString: "")
   lazy var reopenHint = s.button("Reopen Closed Tab") { [weak self] in self?.reopenClosedTab() }
   lazy var switchPane = s.button("Switch pane") { [weak self] in self?.showPaneSelection() }
-  lazy var compactTabs: ActionButton = s.button("Workspace tabs", "chevron.down") { [weak self] in
-    self?.showCompactTabMenu()
-  }
   var connected = true {
     didSet {
       sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
@@ -454,6 +447,31 @@ final class Workspace: Surface {
   let rail = SidebarSurface(), bar = TabScroll(), strip = TabStrip()
   let divider = DragHandle()
   var status: NSTextField
+  let connectionDot = Surface()
+  let connectionState = NSTextField(labelWithString: "")
+  var connectionLabel = "Connected"
+  lazy var moreChrome: ActionButton = s.button("More actions", "ellipsis") { [weak self] in
+    self?.showMoreChrome()
+  }
+  lazy var compactTabs: ActionButton = s.button("Workspace tabs", "chevron.down") { [weak self] in
+    self?.showCompactTabMenu()
+  }
+
+  private func showMoreChrome() {
+    let menu = NSMenu()
+    for (title, button) in overflowActions {
+      if button === details {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        item.submenu = chatDetailMenu()
+        menu.addItem(item)
+        continue
+      }
+      menu.chatAction(title, enabled: button.isEnabled) { [weak button] in button?.invoke() }
+    }
+    menu.popUp(positioning: nil, at: .zero, in: moreChrome)
+  }
+
+  var overflowActions = [(String, ActionButton)]()
   var settings, newTab: ActionButton
   let environmentBadge = NSTextField(labelWithString: "")
   let environmentArtwork = SidebarEnvironmentArtwork()
@@ -571,11 +589,7 @@ final class Workspace: Surface {
     let style = Style(p)
     s = style
     sidebar = SourceList(style)
-    #if FOX_STORE
-      status = style.label("Connecting…", -3, style.muted)
-    #else
-      status = style.label("", -3, style.muted)
-    #endif
+    status = style.label("", -3, style.muted)
     settings = style.button("Settings", "gearshape") {}
     newTab = style.button("New tab", "plus") {}
     super.init(frame: .zero)
@@ -962,9 +976,6 @@ final class Workspace: Surface {
     split.label.font = s.font(-2)
     split.icon.contentTintColor = s.muted
     projectMenu.imagePosition = .imageLeading
-    projectChevron.image = s.symbol("chevron.down", size: Measures.foldSymbol)
-    projectChevron.contentTintColor = s.muted
-    projectChevron.setAccessibilityElement(false)
     sidebarQuery.font = s.font(-1)
     sidebarQuery.textColor = s.sidebarText
     sidebarPlaceholder.font = s.font(-1)
@@ -974,8 +985,11 @@ final class Workspace: Surface {
     sidebarSearchIcon.menu = sidebarHistoryMenu()
     sidebarSearchIcon.imagePosition = .imageOnly
     sidebarClear.contentTintColor = s.sidebarMuted
-    let chrome = [toggle, split, settings, newTab, undoClose, back, forward, sidebarFilter, foxMenu,
+    let chrome = [toggle, split, settings, newTab, undoClose, moreChrome, compactTabs, back, forward, sidebarFilter, foxMenu,
       details, rightPanel, projectMenu, revealTerminal] + footerButtons + Array(workspaceShortcuts.values)
+    projectChevron.image = s.symbol("chevron.down", size: Measures.foldSymbol)
+    projectChevron.contentTintColor = s.muted
+    projectChevron.setAccessibilityElement(false)
     if projectChevron.superview == nil { addSubview(projectChevron) }
     for button in chrome {
       button.image = button.image?.withSymbolConfiguration(.init(pointSize: Measures.compactSymbol, weight: Measures.symbolWeight))
@@ -1202,7 +1216,7 @@ final class Workspace: Surface {
     for id in tabs.ids {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
-        if let chat = pane.chatID, !ids.contains(chat), !pendingChats.contains(chat), drafts[chat]?.newChat == nil,
+        if case .chat(let chat) = pane, !ids.contains(chat), !pendingChats.contains(chat), drafts[chat]?.newChat == nil,
           owner?.root.archivedPaletteChats[chat] == nil
         {
           if let shelf = state.olderSettled, let remote = server as? RemoteServer,
@@ -1720,7 +1734,7 @@ final class Workspace: Surface {
     if !compact { overlay = false }
     let sw: CGFloat =
       !compact && tabs.sidebar ? min(tabs.sideWidth, w - 485) : 0
-    let rw = overlay ? min(w - 64, tabs.sideWidth) : sw
+    let rw = overlay ? min(w - 232, tabs.sideWidth) : sw
     shade.isHidden = !overlay
     put(shade, 0, 0, w, h)
     rail.isHidden = rw == 0
@@ -1731,7 +1745,7 @@ final class Workspace: Surface {
     let hasProjects = shell.projects.contains { $0.path != scratchRoot }
     sidebarListSwitch.isHidden = !hasProjects
     sidebarFilter.isHidden = !hasProjects
-    add.isHidden = !hasProjects
+    add.isHidden = false
     newChatAction.isEnabled = sidebar.canWriteSidebar
     let count = sidebar.attentionChats.count
     let attentionHeight: CGFloat = count == 0 ? 0 : 25
@@ -1745,13 +1759,13 @@ final class Workspace: Surface {
     rail.put(needsAttention, Measures.sidebarInset + 6, Measures.toolbarHeight + 6, rw - 22, 26)
     let searchControl = hasProjects ? Measures.sidebarFilterWidth : 0
     let filtersX = rw - Measures.sidebarInset - searchControl
-    let switchX = filtersX - searchControl
+    let switchX = filtersX - searchControl - (hasProjects ? 6 : 0)
     let filtersY = Measures.sidebarSearchY - 3 + attentionHeight
     let searchX = Measures.sidebarInset + SidebarAction.labelX + 2
     let searchY = Measures.sidebarSearchY - 3 + attentionHeight
     let searchHeight: CGFloat = 24
     let searching = !sidebarQuery.stringValue.isEmpty
-    let searchWidth = switchX - searchX - (searching ? 22 : 0)
+    let searchWidth = switchX - searchX - (searching ? 34 : 6)
     sidebarPlaceholder.isHidden = searching
     sidebarClear.isHidden = !searching
     let placeholderHeight = ceil(sidebarPlaceholder.fittingSize.height)
@@ -1760,16 +1774,18 @@ final class Workspace: Surface {
     rail.put(sidebarQuery, searchX, searchY + floor((searchHeight - placeholderHeight) / 2),
       searchWidth, placeholderHeight)
     rail.put(sidebarSearchIcon, Measures.sidebarInset + Measures.rowInset - 6, searchY - 1, 22, searchHeight)
-    rail.put(sidebarClear, switchX - 22, searchY, 22, searchHeight)
+    rail.put(sidebarClear, switchX - 28, searchY, 22, searchHeight)
     rail.put(sidebarListSwitch, switchX, filtersY, searchControl, Measures.tabHeight)
     rail.put(sidebarFilter, filtersX, filtersY, searchControl, Measures.tabHeight)
     for (index, button) in [newChatAction, add].enumerated() {
       rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + attentionHeight + CGFloat(index) * Measures.sidebarActionPitch,
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
+    let undoHeight: CGFloat = sidebarUndo == nil ? 0 : 30
     let listBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
+      + undoHeight + (connected ? 0 : 24)
     let folderOffset: CGFloat = sidebar.usesFolderList && hasProjects ? 4 : 0
-    let listStart = Measures.sidebarListY + attentionHeight + folderOffset - (hasProjects ? 0 : Measures.sidebarActionPitch)
+    let listStart = Measures.sidebarListY + attentionHeight + folderOffset
     let scoped = sidebar.scope != .all
     sidebarFilter.state = scoped ? .on : .off
     sidebarFilter.paint(s.chromeFill(selected: scoped, hovering: false), Measures.rowRadius)
@@ -1802,14 +1818,18 @@ final class Workspace: Surface {
     }
     footerButtons[1].isHidden = footerButtons[1].isHidden || live && sidebarIssueFetch == nil
     footerButtons[1].isEnabled = connected && sidebarIssueFetch != nil
-    for (index, button) in ([settings] + footerButtons.filter { !$0.isHidden }).enumerated() {
-      rail.put(button, Measures.sidebarFooterInset + CGFloat(index) * footerSize,
-        h - footerSize - Measures.sidebarFooterInset, footerSize, footerSize)
+    let footerControls = [settings] + footerButtons.filter { !$0.isHidden }
+    let footerPitch = footerSize + 6
+    let footerY = h - footerSize - Measures.sidebarFooterInset
+    for (index, button) in footerControls.enumerated() {
+      rail.put(button, Measures.sidebarFooterInset + CGFloat(index) * footerPitch,
+        footerY, footerSize, footerSize)
     }
+    let statusLeft = Measures.sidebarFooterInset + CGFloat(footerControls.count) * footerPitch
     sidebarUndoButton.isHidden = sidebarUndo == nil
     if let label = sidebarUndoLabel {
-      let leading = Measures.sidebarFooterInset + CGFloat(1 + footerButtons.filter { !$0.isHidden }.count) * footerSize
-      let width = max(0, rw - leading - Measures.sidebarFooterInset)
+      let leading = Measures.sidebarFooterInset
+      let width = min(140, max(0, rw - 2 * leading))
       sidebarUndoButton.setAccessibilityLabel(label)
       sidebarUndoButton.toolTip = label
       sidebarUndoButton.title = label
@@ -1818,16 +1838,32 @@ final class Workspace: Surface {
       sidebarUndoButton.isEnabled = sidebar.canWriteSidebar
       sidebarUndoButton.imagePosition = .noImage
       if width < sidebarUndoButton.intrinsicContentSize.width { sidebarUndoButton.imagePosition = .imageOnly }
-      rail.put(sidebarUndoButton, leading, h - footerSize - Measures.sidebarFooterInset, width, footerSize)
+      rail.put(sidebarUndoButton, leading, footerY - undoHeight, width, 24)
     }
-    status.isHidden = sidebarUndo != nil
-    let statusLeft = Measures.sidebarFooterStatusLeading
-      + CGFloat(footerButtons.filter { !$0.isHidden }.count) * Measures.sidebarFooterStatusPitch
-    rail.put(status, statusLeft, h - Measures.sidebarFooterStatusBottom,
-      rw - statusLeft - Measures.sidebarInset, Measures.sidebarFooterStatusHeight)
+    status.isHidden = status.stringValue.isEmpty
+    status.lineBreakMode = .byTruncatingTail
+    status.toolTip = status.stringValue
+    let dotX = rw - Measures.sidebarInset - 8
+    connectionDot.isHidden = status.isHidden
+    connectionDot.toolTip = connectionLabel
+    connectionDot.setAccessibilityLabel(connectionLabel)
+    connectionDot.paint(connected ? .systemGreen : s.amber, 4)
+    rail.put(connectionDot, dotX, footerY + 10, 8, 8)
+    connectionState.stringValue = connected ? "" : connectionLabel
+    connectionState.font = s.font(-3)
+    connectionState.textColor = s.sidebarMuted
+    connectionState.lineBreakMode = .byTruncatingTail
+    let footerAvailable = max(0, dotX - 6 - statusLeft)
+    let stateWidth = ceil(connectionState.intrinsicContentSize.width)
+    let showStateAbove = !connected && footerAvailable < stateWidth + 32
+    connectionState.isHidden = connected || connectionDot.isHidden
+    let nameWidth = connected || showStateAbove ? footerAvailable : footerAvailable - stateWidth - 6
+    rail.put(status, statusLeft, footerY + 4, nameWidth, 20)
+    let stateX = showStateAbove ? Measures.sidebarFooterInset : dotX - 6 - stateWidth
+    rail.put(connectionState, stateX, footerY + (showStateAbove ? -24 - undoHeight : 4), stateWidth, 20)
     put(divider, rw - Measures.sidebarResizeWidth / 2, 0, Measures.sidebarResizeWidth, h)
     let room = w - sw
-    let nav = sw > 0 ? sw + Measures.tabInset : lights + Measures.windowControlsGap
+    let nav = rw > 0 ? rw + Measures.tabInset : lights + Measures.chromeControl + 16
     let left = nav
     let scratch = focused?.isScratchChat == true
     let projectName = scratch ? "No project" : chromeProject?.name ?? focused?.draft.newChat?.folder.map {
@@ -1844,8 +1880,10 @@ final class Workspace: Surface {
     let changeCount = server is RemoteServer ? hostBranchChangesCount : chromeChangesCount
     rightPanel.title = changeCount.map { "Changes \($0)" } ?? "Changes"
     let projectWidth = projectName == nil ? 0 : min(Measures.toolbarProjectMaximum, projectMenu.intrinsicContentSize.width + (focused?.isHero == true ? 0 : Measures.toolbarProjectInset))
+    rightPanel.image = s.symbol("arrow.triangle.branch")
     let showChanges = canReadWorkspaceFiles && (changeCount ?? 0) > 0
       && !isWorkspaceSplitOpen(.changes) && overlayInspector?.showingChanges != true
+    rightPanel.imagePosition = .imageLeading
     let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + Measures.toolbarChangesInset : 0
     let detailsWidth = current == nil ? 0 : Measures.chromeControl
     let hasWorkspaceTab = selected != nil
@@ -1855,6 +1893,8 @@ final class Workspace: Surface {
     pinnedChatPane.contentTintColor = s.text
     let pinVisible = usesWorkspaceTabs && current != nil && pin != .none
     if pin == .changes { pinnedChatPane.title = rightPanel.title }
+    pinnedChatPane.image = s.symbol(pin == .changes ? "arrow.triangle.branch" : "sidebar.right")
+    pinnedChatPane.imagePosition = .imageLeading
     let pinWidth = pinVisible ? pinnedChatPane.intrinsicContentSize.width + 12 : 0
     foxMenu.setAccessibilityRole(.checkBox)
     foxMenu.state = foxPanelOpen ? .on : .off
@@ -1868,7 +1908,6 @@ final class Workspace: Surface {
     details.setAccessibilityLabel(detailLabel)
     details.toolTip = detailLabel
     let hasSplitMenu = usesWorkspaceTabs && (!workspaceSplitSurfaces.isEmpty || leaves.count > 1)
-    rightPanel.isHidden = true
     let shortcuts = usesWorkspaceTabs ? workspaceQuickActions : []
     for (surface, button) in workspaceShortcuts {
       button.isHidden = true
@@ -1877,16 +1916,54 @@ final class Workspace: Surface {
       button.paint(isWorkspaceSplitOpen(surface) ? s.activeTab : .clear, 6)
     }
     let showsPinned = shortcuts.first == tabs.pinnedWorkspaceSurface && !shortcuts.isEmpty
-    let buttons = shortcuts.compactMap { workspaceShortcuts[$0] }
-    let quickActions = buttons.map { ($0, min(128, $0.intrinsicContentSize.width + 12)) }
-    let changes = (rightPanel, pinVisible && pin == .changes ? 0 : changesWidth)
-    let actions = showsPinned
+    let quickActions = shortcuts.compactMap { surface -> (ActionButton, CGFloat, String)? in
+      guard let button = workspaceShortcuts[surface] else { return nil }
+      button.imagePosition = .imageLeading
+      return (button, min(128, button.intrinsicContentSize.width + 12), surface.rawValue)
+    }
+    let changes = (rightPanel, pinVisible && pin == .changes ? 0 : changesWidth, rightPanel.title)
+    let workspaceActions = showsPinned
       ? Array(quickActions.prefix(1)) + [changes] + Array(quickActions.dropFirst())
       : [changes] + quickActions
-    let controls: [(ActionButton, CGFloat)] = [
-      (projectMenu, projectWidth), (foxMenu, hasWorkspaceTab && !scratch && canReadWorkspaceFiles && chromeProject != nil ? Measures.chromeControl : 0), (details, detailsWidth), (pinnedChatPane, pinWidth),
-    ] + actions + [(split, hasSplitMenu ? 62 : 0)]
-    let toolbarLeft = w - Measures.toolbarTrailingInset - controls.reduce(0) { $0 + $1.1 }
+    let actions: [(ActionButton, CGFloat, String)] = [
+      (foxMenu, hasWorkspaceTab && !scratch && canReadWorkspaceFiles && chromeProject != nil ? Measures.chromeControl : 0, "Project tools"),
+      (details, detailsWidth, detailLabel), (pinnedChatPane, pinWidth, pin.title),
+    ] + workspaceActions + [
+      (undoClose, usesWorkspaceTabs && !tabs.recentlyClosed.isEmpty ? Measures.chromeControl : 0, "Reopen Closed Tab"),
+    ]
+    let splitWidth = hasSplitMenu ? Measures.splitControlWidth : 0
+    let hasNewTab = usesWorkspaceTabs && (!hasShell || hasProjects || hasWorkspaceTab)
+    let tabCount = usesWorkspaceTabs ? tabs.ids.count : 0
+    let available = max(0, w - Measures.toolbarTrailingInset - left)
+    let tabBudget = CGFloat(tabCount) * 120 + (hasNewTab ? 52 : 0)
+    let visibleActions = actions.filter { $0.1 > 0 }
+    let wideActions = tabBudget + projectWidth + splitWidth
+      + visibleActions.reduce(0) { $0 + $1.1 + 8 } + 32 <= available
+    let iconWidth = Measures.chromeControl
+    let foldActions = !wideActions && tabBudget + projectWidth
+      + CGFloat(visibleActions.count + (splitWidth > 0 ? 1 : 0)) * (iconWidth + 8) + 32 > available
+    overflowActions = foldActions ? visibleActions.map { ($0.2, $0.0) } : []
+    let selectedSplitWidth = wideActions ? splitWidth : splitWidth > 0 ? iconWidth : 0
+    split.label.isHidden = !wideActions
+    split.leadingIconX = wideActions ? SidebarAction.iconX : (iconWidth - split.iconSize) / 2
+    pinnedChatPane.imagePosition = wideActions ? .imageLeading : .imageOnly
+    rightPanel.imagePosition = wideActions ? .imageLeading : .imageOnly
+    quickActions.forEach { $0.0.imagePosition = wideActions ? .imageLeading : .imageOnly }
+    let controls = visibleActions.filter { _ in !foldActions }.map {
+      ($0.0, wideActions ? $0.1 : iconWidth)
+    } + (overflowActions.isEmpty ? [] : [(moreChrome, iconWidth)])
+      + (selectedSplitWidth == 0 ? [] : [(split, selectedSplitWidth)])
+    let controlWidth = controls.reduce(CGFloat(0)) { $0 + $1.1 + 8 } - (controls.isEmpty ? 0 : 8)
+    let showProject = projectWidth > 0 && tabBudget + projectWidth + controlWidth + 32 <= available
+    let groupGaps: CGFloat = (showProject ? 16 : 0) + (controls.isEmpty ? 0 : 16)
+    let toolbarLeft = w - Measures.toolbarTrailingInset - controlWidth
+      - (showProject ? projectWidth + (controls.isEmpty ? 0 : 16) : 0)
+    let tabsAvailable = max(0, available - groupGaps - controlWidth - (showProject ? projectWidth : 0))
+    actions.forEach { $0.0.isHidden = true }
+    moreChrome.isHidden = true
+    split.isHidden = true
+    projectMenu.isHidden = !showProject
+    projectMenu.lineBreakMode = .byTruncatingTail
     let rule = Measures.hairline(in: window)
     put(header, sw, 0, room, Measures.toolbarHeight)
     headerRule.isHidden = !hasWorkspaceTab && hasShell && !hasProjects
@@ -1903,51 +1980,48 @@ final class Workspace: Surface {
     back.isHidden = true
     forward.isHidden = true
     var x = toolbarLeft
-    for (button, width) in controls {
-      button.isHidden = width == 0
-      put(button, x, Measures.tabInset, width, Measures.tabHeight)
-      x += width
+    if showProject {
+      put(projectMenu, x, Measures.tabInset, projectWidth, Measures.tabHeight)
+      x += projectWidth + 16
     }
     projectChevron.isHidden = projectMenu.isHidden || focused?.isHero == true
     let disclosure = Measures.disclosureSymbol
     put(projectChevron, projectMenu.frame.maxX - Measures.toolbarProjectInset,
       projectMenu.frame.midY - disclosure / 2, disclosure, disclosure)
-    undoClose.isHidden = !usesWorkspaceTabs || tabs.recentlyClosed.isEmpty
-    layoutTabs(left: left, available: max(0, toolbarLeft - left - (undoClose.isHidden ? 28 : 56)))
-    put(undoClose, newTab.frame.maxX, 8, 28, 28)
-    undoClose.isHidden = undoClose.isHidden || !compactTabs.isHidden
-    if hasShell && !hasProjects && !hasWorkspaceTab { newTab.isHidden = true }
+    for (button, width) in controls {
+      button.isHidden = false
+      put(button, x, Measures.tabInset, width, Measures.tabHeight)
+      x += width + 8
+    }
+    layoutTabs(left: left, available: tabsAvailable, showNewTab: hasNewTab)
     notice.isHidden = warning.isEmpty
     let warningInset = Measures.toolbarWarningInset
     put(notice, sw + warningInset, Measures.toolbarHeight, room - 2 * warningInset, Measures.toolbarWarningHeight)
     let top: CGFloat = warning.isEmpty ? Measures.toolbarHeight : Measures.toolbarHeight + Measures.tabHeight
     #if FOX_STORE
-      let maximized = overlayInspector?.maximized == true
-      let reserved = maximized ? Int(room) : overlayInspector != nil && room >= 920 ? 500 : 0
-      put(canvas, sw, top, room - CGFloat(reserved), h - top)
-      layoutPanes()
-      if let overlayInspector {
-        let width = maximized ? room : min(500, room)
-        put(overlayInspector, w - width, top, width, h - top)
-      }
+      let preferredInspectorWidth: CGFloat = 500
     #else
-      let preferred = overlayInspector?.sideBySide == true || overlayInspector?.files != nil
+      let preferredInspectorWidth = overlayInspector?.sideBySide == true || overlayInspector?.files != nil
         ? max(510, inspectorWidth) : inspectorWidth
-      let maximized = overlayInspector?.maximized == true
-      let width = maximized ? room : overlayInspector == nil ? 0 : min(preferred, max(330, room - 470), room)
-      let docked = room - width >= 470
-      put(canvas, sw, top, maximized ? 0 : room - (docked ? width : 0), h - top)
-      layoutPanes()
-      if let overlayInspector {
-        put(overlayInspector, w - width, top, width, h - top)
-        inspectorHandle.isHidden = maximized
-        inspectorHandle.width = width
-        put(inspectorHandle, w - width - 3, top, 7, h - top)
+    #endif
+    let inspectorFillsCanvas = overlayInspector?.maximized == true || overlayInspector != nil && room < 650
+    let panelWidth: CGFloat = inspectorFillsCanvas ? room
+      : overlayInspector == nil ? 0 : min(preferredInspectorWidth, max(330, room - 320))
+    put(canvas, sw, top, room - panelWidth, h - top)
+    canvas.isHidden = inspectorFillsCanvas
+    layoutPanes()
+    if let overlayInspector {
+      put(overlayInspector, w - panelWidth, top, panelWidth, h - top)
+    }
+    #if !FOX_STORE
+      if overlayInspector != nil {
+        inspectorHandle.isHidden = inspectorFillsCanvas
+        inspectorHandle.width = panelWidth
+        put(inspectorHandle, w - panelWidth - 3, top, 7, h - top)
       } else if inspectorHandle.superview === self {
         inspectorHandle.removeFromSuperview()
       }
     #endif
-    canvas.isHidden = overlayInspector?.maximized == true
     updateEnvironmentBadge(sidebarWidth: sw)
     let ready = hasShell && leaves.isEmpty && connected
     let empty = ready && !shell.projects.contains { $0.path != scratchRoot }
