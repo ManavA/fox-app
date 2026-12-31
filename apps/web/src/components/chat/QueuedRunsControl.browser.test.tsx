@@ -277,3 +277,22 @@ it("shows model mentions in a queued message as chips", async () => {
     .element(page.getByText("model:codex/gpt-6.1", { exact: false }))
     .not.toBeInTheDocument();
 });
+
+it("says that a message runs after the update, and lets the person run it now", async () => {
+  setup();
+  const queued = (id: string, waitsForUpdate: boolean) => ({
+    run: { id, userMessageId: `message:${id}`, ...(waitsForUpdate ? { waitsForUpdate } : {}) },
+    text: `Text of ${id}`,
+    attachments: [],
+  });
+  state.workflow = { activeRun: null, canSendNow: true, queuedRuns: [queued("run:held", true)] };
+  await using screen = await renderQueue();
+  await expect.element(page.getByText("Runs after the update", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Run now, update later" }).click();
+  expect(state.commandCalls).toBe(1);
+
+  state.workflow = { activeRun: null, canSendNow: true, queuedRuns: [queued("run:other", false)] };
+  await screen.rerender(<QueuedRunsControl {...baseProps} editingRunId={null} />);
+  await expect.element(page.getByRole("button", { name: "Send now" })).toBeVisible();
+  await expect.element(page.getByText("Runs after the update")).not.toBeInTheDocument();
+});
