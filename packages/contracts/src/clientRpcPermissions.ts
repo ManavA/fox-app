@@ -26,6 +26,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.skillLearningAct]: AuthSettingsWriteScope,
   [WS_METHODS.raceStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.raceAction]: AuthSourceControlWriteScope,
+  [WS_METHODS.runStepsBranch]: AuthOrchestrationOperateScope,
+  // The command runs on this computer, as one typed in a terminal does.
+  [WS_METHODS.runStepsSearchStart]: AuthTerminalOperateScope,
+  [WS_METHODS.runStepsSearchStop]: AuthTerminalOperateScope,
   [WS_METHODS.swarmStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmSend]: AuthOrchestrationOperateScope,
   [WS_METHODS.swarmTellClash]: AuthOrchestrationOperateScope,

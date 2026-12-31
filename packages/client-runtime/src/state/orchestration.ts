@@ -208,6 +208,38 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         });
       }),
     }),
+    runSteps: {
+      subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:run-steps",
+        tag: WS_METHODS.runStepsSubscribe,
+        idleTtlMs: 0,
+      }),
+      diff: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:run-steps:diff",
+        tag: WS_METHODS.runStepsDiff,
+      }),
+      file: createEnvironmentRpcQueryAtomFamily(runtime, {
+        label: "environment-data:run-steps:file",
+        tag: WS_METHODS.runStepsFile,
+      }),
+      branch: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:run-steps:branch",
+        tag: WS_METHODS.runStepsBranch,
+      }),
+      searchStart: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:run-steps:search-start",
+        tag: WS_METHODS.runStepsSearchStart,
+      }),
+      searchStop: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:run-steps:search-stop",
+        tag: WS_METHODS.runStepsSearchStop,
+      }),
+      search: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:run-steps:search",
+        tag: WS_METHODS.runStepsSearchSubscribe,
+        idleTtlMs: 0,
+      }),
+    },
     swarm: {
       raceStart: createEnvironmentRpcCommand(runtime, {
         label: "environment-data:race:start",

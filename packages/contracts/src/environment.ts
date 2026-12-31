@@ -151,6 +151,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   threadSnooze: Schema.optionalKey(Schema.Boolean),
   /** Serves `orchestration.forceStopThread`; hide Force stop where it is absent. */
   threadForceStop: Schema.optionalKey(Schema.Boolean),
+  /** Saves the files after each step and serves `runSteps.*`. */
+  runSteps: Schema.optionalKey(Schema.Boolean),
   /** Serves `terminal.continueThread`; hide Continue in terminal where it is absent. */
   threadContinueInTerminal: Schema.optionalKey(Schema.Boolean),
   nativeTerminalAgents: Schema.optionalKey(ForwardCompatibleArray(NativeTerminalAgent)),

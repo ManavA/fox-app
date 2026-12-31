@@ -646,6 +646,19 @@ import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 import { OrchestratorMcpFailure } from "./orchestratorMcp.ts";
 import {
+  RunStepBranchInput,
+  RunStepBranchResult,
+  RunStepDiff,
+  RunStepDiffInput,
+  RunStepFile,
+  RunStepFileInput,
+  RunStepList,
+  RunStepSearch,
+  RunStepSearchInput,
+  RunStepsError,
+  RunStepsTarget,
+} from "./runSteps.ts";
+import {
   RaceAction,
   RaceActionResult,
   RaceStart,
@@ -671,6 +684,13 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
+  runStepsSubscribe: "runSteps.subscribe",
+  runStepsDiff: "runSteps.diff",
+  runStepsFile: "runSteps.file",
+  runStepsBranch: "runSteps.branch",
+  runStepsSearchStart: "runSteps.searchStart",
+  runStepsSearchStop: "runSteps.searchStop",
+  runStepsSearchSubscribe: "runSteps.searchSubscribe",
   swarmSubscribe: "swarm.subscribe",
   swarmStart: "swarm.start",
   raceStart: "race.start",
@@ -3179,6 +3199,45 @@ const WsOrchestrationV2SubscribeActivityLinesRpc = Rpc.make(
   },
 );
 
+const RunStepsRpcError = Schema.Union([RunStepsError, EnvironmentAuthorizationError]);
+const WsRunStepsSubscribeRpc = Rpc.make(WS_METHODS.runStepsSubscribe, {
+  payload: RunStepsTarget,
+  success: RunStepList,
+  error: RunStepsRpcError,
+  stream: true,
+});
+const WsRunStepsDiffRpc = Rpc.make(WS_METHODS.runStepsDiff, {
+  payload: RunStepDiffInput,
+  success: RunStepDiff,
+  error: RunStepsRpcError,
+});
+const WsRunStepsFileRpc = Rpc.make(WS_METHODS.runStepsFile, {
+  payload: RunStepFileInput,
+  success: RunStepFile,
+  error: RunStepsRpcError,
+});
+const WsRunStepsBranchRpc = Rpc.make(WS_METHODS.runStepsBranch, {
+  payload: RunStepBranchInput,
+  success: RunStepBranchResult,
+  error: RunStepsRpcError,
+});
+const WsRunStepsSearchStartRpc = Rpc.make(WS_METHODS.runStepsSearchStart, {
+  payload: RunStepSearchInput,
+  success: RunStepSearch,
+  error: RunStepsRpcError,
+});
+const WsRunStepsSearchStopRpc = Rpc.make(WS_METHODS.runStepsSearchStop, {
+  payload: RunStepsTarget,
+  success: Schema.Void,
+  error: RunStepsRpcError,
+});
+const WsRunStepsSearchSubscribeRpc = Rpc.make(WS_METHODS.runStepsSearchSubscribe, {
+  payload: RunStepsTarget,
+  success: Schema.NullOr(RunStepSearch),
+  error: RunStepsRpcError,
+  stream: true,
+});
+
 const SwarmRpcError = Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]);
 const SwarmTarget = {
   swarmId: Schema.optionalKey(TrimmedNonEmptyString),
@@ -3891,6 +3950,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsRaceActionRpc,
   WsSwarmSendRpc,
   WsSwarmTellClashRpc,
+  WsRunStepsSubscribeRpc,
+  WsRunStepsDiffRpc,
+  WsRunStepsFileRpc,
+  WsRunStepsBranchRpc,
+  WsRunStepsSearchStartRpc,
+  WsRunStepsSearchStopRpc,
+  WsRunStepsSearchSubscribeRpc,
   WsSwarmStopRpc,
   WsSwarmSetRunOnRpc,
   WsOrchestrationV2SubscribePromptSuggestionRpc,
