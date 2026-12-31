@@ -24,6 +24,7 @@ import {
   type SourceControlRepositoryLookupInput,
 } from "@t3tools/contracts/sourceControl";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import * as ServerConfig from "../config.ts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
@@ -681,6 +682,7 @@ export const make = Effect.gen(function* () {
         status: "pushed" as const,
       };
     },
+    holdsUpdate("git-action"),
   );
 
   const publishHost = Effect.fn("SourceControlRepositoryService.publishHost")(function* (

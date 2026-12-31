@@ -3,7 +3,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { UpdateHolder } from "@t3tools/shared/updateHolders";
 
 type LongName =
-  `${string}${"install" | "Install" | "import" | "Import" | "clone" | "Clone" | "UpdateProvider" | "PrepareAcp"}${string}`;
+  `${string}${"install" | "Install" | "import" | "Import" | "clone" | "Clone" | "UpdateProvider" | "PrepareAcp" | "Publish" | "StackedAction" | "vcsPull" | "CreateRef" | "SwitchRef" | "PreparePullRequest"}${string}`;
 type LongRequest = Extract<keyof typeof WS_METHODS, LongName>;
 
 /** A new request of this sort does not compile until it says whether an update waits for it. */
@@ -18,6 +18,13 @@ const holderOf = {
   sourceControlCloneRepository: "repository-clone",
   projectCloneStart: "repository-clone",
   projectCloneRetry: "repository-clone",
+  gitRunStackedAction: "git-action",
+  gitPreparePullRequestThread: "git-action",
+  vcsPull: "git-action",
+  vcsCreateRef: "git-action",
+  vcsSwitchRef: "git-action",
+  sourceControlPublishRepository: "git-action",
+  sourceControlPublishHost: { none: "only looks" },
   projectCloneCancel: { none: "ends work" },
   providerInstallCancel: { none: "ends work" },
   providerInstallSubscribe: { none: "only looks" },
@@ -28,9 +35,11 @@ const holderOf = {
   cloudInstallRelayClient: { none: "puts the file in place only when complete" },
 } satisfies Record<LongRequest, UpdateHolder | { readonly none: string }>;
 
-it("every request that installs, imports or clones says whether an update waits for it", () => {
+it("every request that installs, imports, clones or changes a checkout says whether an update waits for it", () => {
   const long = Object.keys(WS_METHODS).filter((name) =>
-    /install|import|clone|UpdateProvider|PrepareAcp/iu.test(name),
+    /install|import|clone|UpdateProvider|PrepareAcp|publish|StackedAction|vcsPull|CreateRef|SwitchRef|PreparePullRequest/iu.test(
+      name,
+    ),
   );
   expect(Object.keys(holderOf).toSorted()).toEqual(long.toSorted());
 });

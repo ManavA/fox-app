@@ -7,6 +7,7 @@ const TITLES = {
   "agent-update": (agent, m) =>
     agent ? m(msg`Update of ${{ agent }}`) : m(msg("Update of an agent")),
   "chat-import": (_, m) => m(msg("Import of chats")),
+  "git-action": (_, m) => m(msg("Git action")),
   "repository-clone": (_, m) => m(msg("Clone of a repository")),
   "settle-script": (_, m) => m(msg("Script of a settled chat")),
   "task-draft": (_, m) => m(msg("Unsaved task")),

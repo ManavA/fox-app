@@ -30,6 +30,7 @@ import {
 } from "@t3tools/contracts/git";
 import type { VcsError } from "@t3tools/contracts/vcs";
 
+import { holdsUpdate } from "../background/memoryWork.ts";
 import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
 import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -491,35 +492,36 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       return withPullCheckoutLease("GitWorkflowService.pullCurrentBranch", cwd, () =>
         (options?.beforeCheckout ?? Effect.void).pipe(Effect.andThen(git.pullCurrentBranch(cwd))),
       );
-    }),
-    autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(
-      function (cwd, expectedBranch) {
-        return withPullCheckoutLease(
-          "GitWorkflowService.autoPullDefaultBranch",
-          cwd,
-          Effect.fnUntraced(function* (root) {
-            const local = yield* git.statusDetailsLocal(cwd, {
-              includeNumstat: false,
-              fullStatCheck: true,
-            });
-            if (
-              !local.isRepo ||
-              local.branch !== expectedBranch ||
-              !local.hasUpstream ||
-              local.aheadCount > 0 ||
-              local.behindCount <= 0
-            )
-              return "checkout-changed" as const;
-            if (!local.isDefaultBranch) return "not-on-default-branch" as const;
-            if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
-            // Nobody is there to ask, so the next automatic pull tries again.
-            const free = yield* folderPrograms.prepare([root]).pipe(Effect.result);
-            if (free._tag === "Failure") return "agent-programs" as const;
-            return yield* git.pullCurrentBranch(cwd);
-          }),
-        );
-      },
-    ),
+    }, holdsUpdate("git-action")),
+    autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(function (
+      cwd,
+      expectedBranch,
+    ) {
+      return withPullCheckoutLease(
+        "GitWorkflowService.autoPullDefaultBranch",
+        cwd,
+        Effect.fnUntraced(function* (root) {
+          const local = yield* git.statusDetailsLocal(cwd, {
+            includeNumstat: false,
+            fullStatCheck: true,
+          });
+          if (
+            !local.isRepo ||
+            local.branch !== expectedBranch ||
+            !local.hasUpstream ||
+            local.aheadCount > 0 ||
+            local.behindCount <= 0
+          )
+            return "checkout-changed" as const;
+          if (!local.isDefaultBranch) return "not-on-default-branch" as const;
+          if (local.hasWorkingTreeChanges) return "working-tree-changes" as const;
+          // Nobody is there to ask, so the next automatic pull tries again.
+          const free = yield* folderPrograms.prepare([root]).pipe(Effect.result);
+          if (free._tag === "Failure") return "agent-programs" as const;
+          return yield* git.pullCurrentBranch(cwd);
+        }),
+      );
+    }, holdsUpdate("git-action")),
     runStackedAction: Effect.fn("GitWorkflowService.runStackedAction")(function (input, options) {
       return ensureGit("GitWorkflowService.runStackedAction", input.cwd).pipe(
         Effect.flatMap((handle) => checkoutRoot(handle.repository.rootPath)),
@@ -534,22 +536,23 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       "GitWorkflowService.resolvePullRequest",
       gitManager.resolvePullRequest,
     ),
-    preparePullRequestThread: Effect.fn("GitWorkflowService.preparePullRequestThread")(
-      function (input, options) {
-        return ensureGit("GitWorkflowService.preparePullRequestThread", input.cwd).pipe(
-          Effect.flatMap((handle) =>
-            input.mode === "local"
-              ? withCheckoutLease(
-                  handle.repository.rootPath,
-                  (options?.beforeCheckout ?? Effect.void).pipe(
-                    Effect.andThen(gitManager.preparePullRequestThread(input)),
-                  ),
-                )
-              : gitManager.preparePullRequestThread(input),
-          ),
-        );
-      },
-    ),
+    preparePullRequestThread: Effect.fn("GitWorkflowService.preparePullRequestThread")(function (
+      input,
+      options,
+    ) {
+      return ensureGit("GitWorkflowService.preparePullRequestThread", input.cwd).pipe(
+        Effect.flatMap((handle) =>
+          input.mode === "local"
+            ? withCheckoutLease(
+                handle.repository.rootPath,
+                (options?.beforeCheckout ?? Effect.void).pipe(
+                  Effect.andThen(gitManager.preparePullRequestThread(input)),
+                ),
+              )
+            : gitManager.preparePullRequestThread(input),
+        ),
+      );
+    }, holdsUpdate("git-action")),
     listRefs: Effect.fn("GitWorkflowService.listRefs")(function (input) {
       return detectGitRepositoryForCommand("GitWorkflowService.listRefs", input.cwd).pipe(
         Effect.flatMap((isGitRepository) =>
@@ -670,7 +673,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             : git.createRef(input),
         ),
       );
-    }),
+    }, holdsUpdate("git-action")),
     switchRef: Effect.fn("GitWorkflowService.switchRef")(function (input, options) {
       return ensureGitCommand("GitWorkflowService.switchRef", input.cwd).pipe(
         Effect.flatMap((handle) =>
@@ -682,7 +685,7 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           ),
         ),
       );
-    }),
+    }, holdsUpdate("git-action")),
     renameBranch: Effect.fn("GitWorkflowService.renameBranch")(function (input) {
       return ensureGit("GitWorkflowService.renameBranch", input.cwd).pipe(
         Effect.andThen(git.renameBranch(input)),
