@@ -68,7 +68,7 @@ extension Workspace {
       return
     }
     if let terminal {
-      terminal.findNext(older: direction > 0)
+      terminal.findNext(older: direction < 0)
     } else if let chat = focused {
       if chat.finding { chat.transcript.stepMatch(direction) } else { chat.showFind() }
     }
@@ -113,7 +113,7 @@ extension Workspace {
     guard terminal == nil, selected?.isBrowser != true else { return false }
     if let chat = focused {
       #if !FOX_STORE
-        if chat.speech.active { chat.speech.cancel(); return true }
+        if chat.speech.active { chat.sendAfterSpeech = nil; chat.speech.cancel(); return true }
       #endif
       if chat.draft.heldAttachmentSend != nil { chat.cancelHeldAttachmentSend(); return true }
       if chat.draft.queueEdit != nil { chat.cancelQueueEdit(); return true }
@@ -131,7 +131,7 @@ extension Workspace {
         else { return false }
       }
       if chat.working && chat.online {
-        chat.stopRun()
+        chat.escapeRun()
         return true
       }
     }

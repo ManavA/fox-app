@@ -44,9 +44,7 @@ import Testing
         try await settle { view.diff != nil && view.state.viewed != nil }
         w.layoutSubtreeIfNeeded()
         try shot("code")
-        view.choose("Summary")
-        view.state.reviewing = true
-        view.rebuild()
+        view.toggleReview()
         try shot("review")
         w.openPage(.issues)
         let issues = try #require(w.page as? IssuesPage)

@@ -446,8 +446,9 @@ extension Workspace {
       dragPreview.put(view, 0, 0, size.width, size.height)
       dragPreview.paint(.clear)
       dragPreview.layer?.zPosition = 5
-      dragPreview.layer?.shadowOpacity = 0.27
-      dragPreview.layer?.shadowRadius = 5
+      dragPreview.layer?.shadowOpacity = s.dark ? 0.45 : 0.18
+      dragPreview.layer?.shadowRadius = 10
+      dragPreview.layer?.shadowOffset = CGSize(width: 0, height: 3)
       let place = drag.pictured ? NSPoint(x: local.x + 12, y: local.y + 26) : NSPoint(
         x: local.x - min(max(6, drag.grab.x), size.width - 6), y: local.y - min(max(4, drag.grab.y), size.height - 4))
       put(dragPreview, min(bounds.width - size.width, max(0, place.x)),
@@ -776,7 +777,7 @@ extension Application: NSWindowDelegate {
     }
     sync(child)
     w.focus(w.selected, markRead: false)
-    if saved.frame == nil { child.main.setContentSize(Measures.poppedWindow) }
+    if saved.frame == nil { child.main.setContentSize(w.isTerminalWindow ? Measures.poppedTerminal : Measures.poppedWindow) }
     child.main.center()
     if let frame = saved.frame { child.main.setFrame(from: frame) }
     if let point { child.main.setFrameTopLeftPoint(point) }

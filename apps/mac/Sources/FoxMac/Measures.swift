@@ -27,6 +27,7 @@ import AppKit
   static let toolbarProjectInset: CGFloat = 14
   static let toolbarChangesInset: CGFloat = 22
   static let poppedWindow = NSSize(width: 720, height: 820)
+  static let poppedTerminal = NSSize(width: 720, height: 480)
   static let promptAttachmentGap: CGFloat = 8
   static let emptyWorkspaceListWidth: CGFloat = 360
   static let emptyWorkspaceListGap: CGFloat = 18

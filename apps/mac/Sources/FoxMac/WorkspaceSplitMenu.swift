@@ -7,13 +7,31 @@ struct TerminalLaunchFailure: Codable {
   let worktree: String?
   let model: FoxModel?
   var stopped: Bool? = nil
+  var continues: Bool? = nil
   var startIn: String? = nil
   var projectRoot: String? = nil
   var worktreeFrom: String? = nil
 }
 
+/// A server that can make a separate folder copy of a project.
+protocol FolderCopyHost: Sendable {
+  func createWorktree(_ cwd: String, _ name: String, newRef: String?) async throws -> String
+}
+
+extension RemoteServer: FolderCopyHost {}
+
 extension NSMenuItem {
   @MainActor private static var dragKey: UInt8 = 0
+  @MainActor private static var stateKey: UInt8 = 0
+  @MainActor private static var tintKey: UInt8 = 0
+  @MainActor var stateTint: NSColor? {
+    get { objc_getAssociatedObject(self, &Self.tintKey) as? NSColor }
+    set { objc_setAssociatedObject(self, &Self.tintKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+  @MainActor var stateWords: String? {
+    get { objc_getAssociatedObject(self, &Self.stateKey) as? String }
+    set { objc_setAssociatedObject(self, &Self.stateKey, newValue, .OBJC_ASSOCIATION_COPY_NONATOMIC) }
+  }
   /// What a drag of this row carries to a pane, the tab strip or another place.
   @MainActor var dragSource: DragSource? {
     get { objc_getAssociatedObject(self, &Self.dragKey) as? DragSource }
@@ -190,20 +208,19 @@ extension Workspace {
   }
 
   func showWorkspaceLaunchMenu() {
-    showLaunching(workspaceLaunchMenu()) { menu in
+    showLaunching({ $0.workspaceLaunchMenu() }) { menu in
       self.showWorkspaceMenu(menu, at: self.newTab.isHidden ? self.compactTabs : self.newTab, trailing: false)
     }
   }
 
   /// Shows the menu in the event of the click. The row for a folder copy wakes up when the branch is known.
-  func showLaunching(_ menu: NSMenu, _ show: (NSMenu) -> Void) {
-    show(menu)
+  func showLaunching(_ build: @escaping (Workspace) -> NSMenu, _ show: (NSMenu) -> Void) {
+    show(build(self))
+    workspaceMenu?.refill = { [weak self] in self.map(build) }
     let project = workspaceLaunchProject?.id
     withWorkspaceProjectRef { [weak self] in
-      guard let self, let project else { return }
-      let copies = (menu.items + menu.items.compactMap(\.submenu).flatMap(\.items)).first { $0.title == "New folder copy" }
-      copies?.isEnabled = launchBranches[project] != nil
-      workspaceMenu?.refreshRows()
+      guard let self, project != nil else { return }
+      refillLaunchMenu()
     }
   }
 
@@ -262,7 +279,7 @@ extension Workspace {
     zoomed = nil
     displayTab()
     focus(pane)
-    let remote = hereServer as? RemoteServer
+    let remote = hereServer as? any FolderCopyHost
     return Task {
       var worktree: String?
       var failure: TerminalLaunchFailure?
@@ -282,7 +299,7 @@ extension Workspace {
   }
 
   private func makeWorktree(for draft: Draft?, id: String, project: String, from source: String,
-    on remote: RemoteServer
+    on remote: any FolderCopyHost
   ) async throws -> String {
     let name = "terminal/\(id)"
     let path = try await remote.createWorktree(project, source, newRef: name)
@@ -321,7 +338,8 @@ extension Workspace {
       })?.path
     else { return }
     tabs.terminalLaunchFailures[pane] = .init(message: message, directory: directory,
-      worktree: info?.worktreePath ?? checkout?.worktreePath, model: draft?.selection, stopped: ref.agent != nil)
+      worktree: info?.worktreePath ?? checkout?.worktreePath, model: draft?.selection, stopped: ref.agent != nil,
+      continues: ref.agent != nil && info?.conversationContinues == true)
     panes.removeValue(forKey: pane)?.removeFromSuperview()
     parked[pane] = nil
     if tabs.active == tab {
@@ -341,9 +359,11 @@ extension Workspace {
     return Task {
       do {
         var worktree = failure.worktree
-        if worktree == nil, let source = failure.worktreeFrom, let remote = hereServer as? RemoteServer {
+        if worktree == nil, let source = failure.worktreeFrom, let remote = hereServer as? any FolderCopyHost {
           worktree = try await makeWorktree(for: drafts[ref.chatID], id: ref.chatID, project: failure.directory,
             from: source, on: remote)
+          tabs.terminalLaunchFailures[pane] = .init(message: failure.message, directory: worktree ?? failure.directory,
+            worktree: worktree, model: failure.model, startIn: failure.startIn, projectRoot: failure.projectRoot)
         }
         try await server.send(.openTerminal(ref, cwd: worktree ?? failure.directory, size: .init(cols: 90, rows: 28),
           model: failure.model, worktree: worktree, startIn: failure.startIn, retry: true,
@@ -399,6 +419,7 @@ extension Workspace {
     if let group {
       if split && group.leaves.count < Layout.limit {
         updated = current.replacingGroup(group, with: group.adding(pane, beside: anchor, down: stack))
+          .balanced(around: pane, down: stack, keeping: tabs.placedDividers)
       } else {
         tabs.inactiveTerminalGroups.append(group)
         updated = current.replacingGroup(group, with: .pane(pane))
@@ -567,8 +588,10 @@ extension Workspace {
 
   func paneSelectionMenu() -> NSMenu {
     let menu = NSMenu()
-    for pane in leaves where panes[pane]?.isHidden == true {
+    let states = leaves.filter { panes[$0]?.isHidden == true }.map { (pane: $0, state: attention(for: $0)) }
+    for (pane, state) in states.filter({ $0.state == .needsYou }) + states.filter({ $0.state != .needsYou }) {
       menu.chatAction(paneTitle(pane)) { [weak self] in self?.focus(pane) }
+      menu.items.last?.mark(state, or: pane.symbol, s)
     }
     return menu
   }
@@ -775,6 +798,7 @@ final class WorkspaceMenuView: Surface {
   private var index: Int?
   private let style: Style
   private var parentMenu: (() -> Void)?
+  var refill: (() -> NSMenu?)?
   private let reopen: () -> Void
 
   override var acceptsFirstResponder: Bool { true }
@@ -793,6 +817,22 @@ final class WorkspaceMenuView: Surface {
     layer?.shadowOffset = CGSize(width: 0, height: -8)
     layer?.shadowRadius = 16
     setAccessibilityRole(.menu)
+    fill(menu, width)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  /// The row under the keys stays chosen.
+  func replaceRows(_ menu: NSMenu) {
+    let chosen = index.map { rows[$0].item.title }
+    subviews.forEach { $0.removeFromSuperview() }
+    rows = []
+    fill(menu, max(frame.width, Self.fittingWidth(menu, style)))
+    index = chosen.flatMap { title in rows.firstIndex { $0.item.title == title && $0.item.isEnabled } }
+    if let index { rows[index].button.paint(style.hover, style.corner(4)) }
+  }
+
+  private func fill(_ menu: NSMenu, _ width: CGFloat) {
     var y: CGFloat = 4
     for item in menu.items {
       if item.isSeparatorItem {
@@ -814,7 +854,7 @@ final class WorkspaceMenuView: Surface {
       row.toolTip = item.toolTip
       row.menu = rowActions?.menu ?? item.representedObject as? NSMenu
       row.title = ""
-      row.setAccessibilityLabel(item.title)
+      row.setAccessibilityLabel([item.title, item.stateWords].compactMap { $0 }.joined(separator: ", "))
       row.setAccessibilityRole(.menuItem)
       row.setInteraction(hover: style.hover, pressed: style.pressed)
       let activeTerminal = rowActions != nil && item.state == .on
@@ -842,7 +882,7 @@ final class WorkspaceMenuView: Surface {
       row.put(label, leading, 5, width - leading - trailing - 8, 18)
       if let image = item.image, rowActions == nil {
         let icon = NSImageView(image: image)
-        icon.contentTintColor = style.text
+        icon.contentTintColor = item.stateTint ?? style.text
         icon.alphaValue = item.badge == nil ? 1 : 0.5
         row.put(icon, 8, 6, 16, 16)
       }
@@ -878,21 +918,12 @@ final class WorkspaceMenuView: Surface {
     frame.size = NSSize(width: width, height: y + 4)
   }
 
-  required init?(coder: NSCoder) { fatalError() }
-
   static func fittingWidth(_ menu: NSMenu, _ style: Style) -> CGFloat {
     menu.items.map { item in
       guard let badge = item.badge?.stringValue else { return 0 }
       let words = [(item.title, style.font(-1)), (badge, style.font(-2))]
       return words.reduce(72) { $0 + ceil(($1.0 as NSString).size(withAttributes: [.font: $1.1]).width) }
     }.max() ?? 0
-  }
-
-  func refreshRows() {
-    for (item, button) in rows where button.isEnabled != item.isEnabled {
-      button.isEnabled = item.isEnabled
-      button.subviews.compactMap { $0 as? NSTextField }.first?.textColor = item.isEnabled ? style.text : style.muted
-    }
   }
 
   func rename(_ pane: Pane) {
@@ -927,9 +958,17 @@ final class WorkspaceMenuView: Surface {
     {
       let point = row.convert(NSPoint(x: row.bounds.maxX + 2, y: 0), to: nil)
       let parent = reopen
+      let refill = refill
+      let title = item.title
       dismiss()
       workspace.showWorkspaceMenu(submenu, at: workspace.newTab, trailing: false, pointer: point)
-      workspace.workspaceMenu?.parentMenu = parent
+      guard let refill else { workspace.workspaceMenu?.parentMenu = parent; return }
+      workspace.workspaceMenu?.refill = { refill()?.item(withTitle: title)?.submenu }
+      workspace.workspaceMenu?.parentMenu = { [weak workspace] in
+        parent()
+        workspace?.workspaceMenu?.refill = refill
+        workspace?.refillLaunchMenu()
+      }
     } else {
       dismiss()
       if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }

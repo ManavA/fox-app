@@ -571,7 +571,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       hints.stringValue =
         prefix
         ? "C tab, % right, \" down, Z zoom, X close\nArrows or HJKL pane, , rename, N/P cycle, 1–9 tab\n[ copy, / find, ⌃B send, Esc close"
-        : "Copy mode (↑↓ move, V select, Y copy, Esc exit)"
+        : NativeStrings.text("Copy mode: arrows move, W next word, E end of word, V select, / find, N next match, Y copy, Esc ends")
       if prefix, let prefixMiss {
         hints.stringValue = String(format: NativeStrings.text("No action for %@"), prefixMiss) + "\n" + hints.stringValue
       }
@@ -922,6 +922,7 @@ extension Workspace {
         if initial > 0 { updated = updated.resized(divider, 1 - initial / room.width) }
       }
     #endif
+    if tree.leaves.count > 1 { updated = updated.balanced(around: value, down: vertical, keeping: tabs.placedDividers) }
     tabs.replace(id, with: updated)
     tabs.remember(value, in: id)
     zoomed = nil
@@ -937,7 +938,10 @@ extension Workspace {
       closeTabs([id])
       return
     }
-    tabs.replace(id, with: next)
+    let beside = tree.neighbor(of: value)
+    tabs.replace(id, with: beside.map {
+      next.balanced(around: $0.pane, down: $0.down, keeping: tabs.placedDividers)
+    } ?? next)
     if tabs.active == id {
       zoomed = nil
       displayTab()
@@ -1026,6 +1030,7 @@ extension Workspace {
           self?.openFailedTerminalAsChat(key)
         }
         host = PaneView(TerminalLaunchPanel(s, message: failure.message, stopped: failure.stopped == true,
+          continues: failure.continues == true,
           retry: { [weak self] in self?.retryTerminalLaunch(key) }, openChat: openChat), "Terminal", s)
         break
       }
@@ -1146,6 +1151,9 @@ extension Workspace {
       terminal.onAddToChat = { [weak host] text, lines in
         host?.workspace?.addTerminalContext(text, lines: lines, from: key)
       }
+      terminal.menuWords = { NativeStrings.text($0) }
+      terminal.onFind = { [weak host] in host?.search(true) }
+      terminal.placeItems = { [weak host] in host?.workspace?.terminalPlaceItems(key) ?? [] }
     }
     if let browser = host.content as? Browser {
       browser.titleChanged = { [weak host] in
@@ -1237,10 +1245,9 @@ extension Workspace {
           driver: provider?.driver ?? chat.rememberedModel?.driver ?? instance,
           vendor: provider?.vendor ?? chat.rememberedModel?.vendor)
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
-        chat.openAgentSettings = { [weak self, weak chat] in
-          guard let self, let owner, let chat else { return }
-          if chat.draft.newChat != nil { owner.showAgentOnboarding() }
-          else { owner.openSettings(.agents) }
+        chat.openAgentSettings = { [weak self] in
+          guard let self, let owner else { return }
+          owner.showAgentOnboarding()
         }
         chat.configureModels(place.providers, info?.model ?? (chat.draft.newChat != nil
           ? chat.draft.selection ?? place.defaultModel(root.p) : nil))
@@ -1303,6 +1310,8 @@ extension Workspace {
     let shown = presentedRatios(tree, in: canvas.bounds)
     let next = resize(shown)
     guard next != shown else { return }
+    if next == shown.equalized() { tabs.placedDividers.subtract(next.dividers) }
+    else { tabs.placedDividers.formUnion(next.moved(since: shown)) }
     func saveWidths(_ updated: Layout, _ former: Layout, in rect: NSRect) {
       guard case .split(_, let down, let ratio, let a, let b) = updated,
         case .split(_, _, let oldRatio, let oldA, let oldB) = former else { return }
@@ -1393,6 +1402,7 @@ extension Workspace {
             tabs.dockWidths[rightDock.rawValue] = min(max(300, length - a.least(down: down)), max(260, width))
           }
           tabs.replace(id, with: tree.resized(key, fraction))
+          tabs.placedDividers.insert(key)
           pointerSettles = true
           needsLayout = true
           changed?()

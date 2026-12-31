@@ -93,7 +93,11 @@ extension Workspace {
     let button = ceil(undo.intrinsicContentSize.width) + 12
     let width = words + button + 26
     let room = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0.frame } ?? canvas.bounds
-    canvas.put(moveNotice, floor(room.midX - width / 2), floor(room.maxY - 16 - 30), width, 30)
+    var floor = room.maxY - 16
+    if let chat = selected.flatMap({ panes[$0] })?.content as? Conversation, !chat.isHidden, room != canvas.bounds {
+      floor = canvas.convert(NSPoint(x: 0, y: chat.noticeFloor(30)), from: chat).y
+    }
+    canvas.put(moveNotice, (room.midX - width / 2).rounded(.down), (floor - 30).rounded(.down), width, 30)
     moveNotice.paint(s.panel, s.corner(15))
     moveNotice.layer?.zPosition = 3
     moveNotice.layer?.shadowColor = NSColor.black.cgColor
@@ -142,6 +146,17 @@ extension Workspace {
     guard let tab = tabs.containing(pane), (tabs.layouts[tab]?.leaves.count ?? 0) > 1,
       let index = tabs.ids.firstIndex(of: tab) else { return }
     recordMove(from: tabs.arrangement) { separate(tab, pane, at: index + 1) }
+  }
+
+  func terminalPlaceItems(_ pane: Pane) -> [NSMenuItem] {
+    let menu = NSMenu()
+    menu.chatAction(NativeStrings.text("Split right"), enabled: canSplitPane(pane)) { [weak self] in self?.splitPane(pane) }
+    menu.chatAction(NativeStrings.text("Close"), enabled: allowsWorkspaceOperation("terminal:operate")) { [weak self] in
+      self?.requestPaneClose(pane)
+    }
+    let items = menu.items
+    menu.removeAllItems()
+    return items
   }
 
   func paneMenu(_ pane: Pane) -> NSMenu {

@@ -117,6 +117,10 @@ package struct PullRequestDetail: Codable, Equatable, Sendable {
   }
 }
 
+package struct PullRequestCheckLog: Decodable, Equatable, Sendable {
+  package let log, detail: String?
+}
+
 package struct PullRequestActivity: Codable, Equatable, Sendable {
   package struct Comment: Codable, Equatable, Sendable {
     package let id: String
@@ -330,6 +334,12 @@ package enum PullRequestHandoff {
 
   private static func single(_ detail: PullRequestDetail, _ opening: String, _ quote: String) -> String {
     [opening, context(detail), "Work in the prepared checkout and keep the change focused.", quote].joined(separator: "\n")
+  }
+
+  package static func fix(_ detail: PullRequestDetail, checks: [PullRequestCheck]) -> String {
+    if checks.count == 1 { return fix(detail, check: checks[0]) }
+    return single(detail, "Fix the failing checks quoted below. Reproduce them locally first. The names are all the host reported, and a run may fail for a reason the code cannot show.",
+      checks.prefix(20).map { "> " + PageText.field([$0.name, $0.description].compactMap { $0 }.joined(separator: ": ")) }.joined(separator: "\n"))
   }
 
   package static func fix(_ detail: PullRequestDetail, check: PullRequestCheck) -> String {

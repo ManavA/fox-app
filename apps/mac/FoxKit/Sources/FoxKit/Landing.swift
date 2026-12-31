@@ -128,6 +128,30 @@ package protocol GitLander: ProjectReader {
   func threadWorktree(_ id: String) async -> String?
   func addToProject(copy: String, branch: String, project: String) async throws -> GitAdded
   func undoAddToProject(project: String, _ added: GitAdded) async throws
+  func discard(_ paths: [String], cwd: String, branch: String) async throws -> GitDiscarded
+  func undoDiscard(_ discarded: GitDiscarded, cwd: String, branch: String) async throws
+}
+
+/// What thrown away files held. Git keeps the contents, so they can come back.
+package struct GitDiscarded: Codable, Equatable, Sendable {
+  package struct Stored: Codable, Equatable, Sendable { package let mode, object: String }
+  package struct File: Codable, Equatable, Sendable {
+    package let path: String
+    package let index, work: Stored?
+    package init(path: String, index: Stored?, work: Stored?) {
+      self.path = path
+      self.index = index
+      self.work = work
+    }
+    package func encode(to encoder: any Encoder) throws {
+      var box = encoder.container(keyedBy: CodingKeys.self)
+      try box.encode(path, forKey: .path)
+      try box.encode(index, forKey: .index)
+      try box.encode(work, forKey: .work)
+    }
+  }
+  package let files: [File]
+  package init(files: [File]) { self.files = files }
 }
 
 /// The branch of the project before and after the work of a folder copy came in.
@@ -152,6 +176,16 @@ extension RemoteServer: GitLander {
   package func undoAddToProject(project: String, _ added: GitAdded) async throws {
     try await link.call("git.undoAddToProject",
       ["cwd": project, "expectedBranch": added.branch, "before": added.before, "after": added.after])
+  }
+
+  package func discard(_ paths: [String], cwd: String, branch: String) async throws -> GitDiscarded {
+    struct Input: Encodable { let cwd, expectedBranch: String; let paths: [String] }
+    return try await read("git.discard", Input(cwd: cwd, expectedBranch: branch, paths: paths))
+  }
+
+  package func undoDiscard(_ discarded: GitDiscarded, cwd: String, branch: String) async throws {
+    struct Input: Encodable, Sendable { let cwd, expectedBranch: String; let files: [GitDiscarded.File] }
+    try await link.call("git.undoDiscard", Input(cwd: cwd, expectedBranch: branch, files: discarded.files))
   }
 
   /// Ending the stream stops the work on the server.

@@ -4,6 +4,7 @@ import FoxKit
 struct TerminalCloseOffer {
   let id = UUID()
   let count: Int
+  let name: String?
   let restore: () -> Bool
   let finish: () -> Void
 }
@@ -125,7 +126,8 @@ extension Workspace {
   func offerTerminalClose(_ live: Set<TerminalRef>, restore: @escaping () -> Bool) {
     guard !live.isEmpty else { return }
     closingTerminals.formUnion(live)
-    let offer = TerminalCloseOffer(count: live.count, restore: { [weak self] in
+    let name = live.count == 1 ? live.first.map(closedTerminalName) : nil
+    let offer = TerminalCloseOffer(count: live.count, name: name, restore: { [weak self] in
       guard restore() else { return false }
       self?.closingTerminals.subtract(live)
       return true
@@ -175,17 +177,26 @@ extension Workspace {
     needsLayout = true
   }
 
+  private func closedTerminalName(_ ref: TerminalRef) -> String {
+    guard let info = terminals.first(where: { $0.ref == ref }) else {
+      return paneTitle(.terminal(ref.chatID, ref.terminalID))
+    }
+    return (info.hasRunningSubprocess == true ? info.programName : nil) ?? info.label
+  }
+
   func placeTerminalCloseOffer() {
     guard let offer = terminalCloseOffer else { terminalCloseBanner.removeFromSuperview(); return }
     if terminalCloseBanner.superview == nil {
       canvas.addSubview(terminalCloseBanner, positioned: .above, relativeTo: nil)
     }
-    let width = min(250, canvas.bounds.width)
+    let title = String(format: NativeStrings.text(offer.count == 1 ? "%@ closed." : "%@ terminals closed."),
+      offer.name ?? "\(offer.count)")
+    let words = ceil((title as NSString).size(withAttributes: [.font: s.font(-2)]).width)
+    let width = min(max(200, min(420, words + 100)), canvas.bounds.width - 24)
     canvas.put(terminalCloseBanner, canvas.bounds.width - width - 12, canvas.bounds.height - 52, width, 40)
     terminalCloseBanner.paint(s.panel, s.corner(8), s.line)
-    let title = offer.count == 1 ? "Terminal closed" : "\(offer.count) terminals closed"
     if (terminalCloseBanner.subviews.first as? NSTextField)?.stringValue != title {
-      terminalCloseBanner.subviews = [s.label(title, -2), s.button("Undo") { [weak self] in
+      terminalCloseBanner.subviews = [s.label(title, -2), s.button(NativeStrings.text("Undo")) { [weak self] in
         self?.finishTerminalClose(undo: true)
       }]
     }

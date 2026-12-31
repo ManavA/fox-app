@@ -8,7 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { withGitCheckoutLease } from "../workspace/workspaceLease.ts";
 
-const inspect = Effect.fnUntraced(function* (operation: string, cwd: string) {
+export const inspect = Effect.fnUntraced(function* (operation: string, cwd: string) {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fs = yield* FileSystem.FileSystem;
   const fail = (detail: string) => new GitCommandError({ operation, command: "git", cwd, detail });

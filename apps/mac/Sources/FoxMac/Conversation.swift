@@ -8,6 +8,8 @@ import UniformTypeIdentifiers
   var files = [Attachment]()
   var uploadedFiles = [Int: FoxKit.Attachment]()
   var failedUploads = Set<Int>()
+  var runningUploads = [RunningUpload]()
+  var uploadDates = [String: Date]()
   var answers = [String: String]()
   var selection: FoxModel?
   var newChat: NewChatChoices?
@@ -21,6 +23,7 @@ import UniformTypeIdentifiers
   var sending = false
   var sendHeld = false
   var notSent: String?
+  var group: HeldGroup?
   var heldAttachmentSend: (queue: Bool, delivery: Delivery?)?
   var keepFullHistory = false
   var queueEdit: QueuedPromptEdit?
@@ -35,6 +38,7 @@ final class Editor: NSTextView {
   var intake: ((NSPasteboard) -> Bool)?
   var mention: ((String, String) -> Bool)?
   override func paste(_ sender: Any?) {
+    if let text = NSPasteboard.general.string(forType: .string), chat?.pasteLong(text) == true { return }
     if intake?(.general) != true { pasteAsPlainText(sender) }
   }
   override func copy(_ sender: Any?) {
@@ -353,6 +357,8 @@ final class Conversation: Surface, NSTextViewDelegate {
   var stoppingRun = false
   private var workingSince: Date?
   private var stopNotice = false
+  private(set) var escapeArmed = false
+  private var escapeTimer: Task<Void, Never>?
   private var workingClock: Task<Void, Never>?
   let files = OverlayScroll()
   lazy var suggestions = ComposerSuggestions(s)
@@ -387,6 +393,10 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   var displayed = [Attachment]()
   var displayedFailedUploads = Set<Int>()
+  var displayedUploads = [Bool]()
+  var nextPrompt: PromptSuggestion?
+  var teamAddresses = [TeamAddress]()
+  var nextPromptTask: Task<Void, Never>?
   var displaysInlineFile = false
   lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
@@ -408,12 +418,15 @@ final class Conversation: Surface, NSTextViewDelegate {
       self?.showChatActions()
     }
     var completionTask: Task<Void, Never>?
+    var voicePlace: VoicePlace?
+    var sendAfterSpeech: (() -> Void)?
   #endif
   var online = true {
     didSet {
       if online != oldValue {
         modelPopover?.close()
         pickerWorkspaceProviders.removeAll()
+        startUploads()
         refresh()
       }
     }
@@ -451,6 +464,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         }
       } else if !working {
         stoppingRun = false
+        disarmEscape()
         workingClock?.cancel()
         workingClock = nil
       }
@@ -606,6 +620,7 @@ final class Conversation: Surface, NSTextViewDelegate {
 
   private func listen() {
     watchRaces()
+    watchNextPrompt()
     stream?.cancel()
     stream = Task { [weak self, server, id] in
       do {
@@ -760,10 +775,17 @@ final class Conversation: Surface, NSTextViewDelegate {
     workspace?.refreshSupplement(for: self)
   }
   required init?(coder: NSCoder) { fatalError() }
-  deinit { projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  deinit { nextPromptTask?.cancel(); escapeTimer?.cancel(); projectToolsTask?.cancel(); contextUsageTask?.cancel(); stream?.cancel(); raceTask?.cancel(); suggestionTask?.cancel(); resumeTask?.cancel(); checkoutTask?.cancel(); draftBranchTask?.cancel(); scratchTask?.cancel() }
+  #if !FOX_STORE
+    func textView(_ view: NSTextView, shouldChangeTextIn range: NSRange, replacementString text: String?) -> Bool {
+      if let text { voicePlace?.edit(range, length: (text as NSString).length) }
+      return true
+    }
+  #endif
   func textDidChange(_ notification: Notification) {
     draft.text = editor.promptText
     draft.notSent = nil
+    if !draft.text.isEmpty { nextPrompt = nil }
     editor.styleMarkdown(s)
     if !applyingHistory { historyPosition = nil }
     refresh()
@@ -796,13 +818,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     #if !FOX_STORE
       let dictation = speech.active ? "Stop dictation" : "Dictate"
       if microphone.accessibilityLabel() != dictation || microphone.image == nil {
-        microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
+        microphone.image = NSImage(systemSymbolName: speech.active ? "mic.fill" : "mic",
           accessibilityDescription: nil)
         microphone.setAccessibilityLabel(dictation)
       }
       microphone.contentTintColor = speech.active ? s.accent : s.muted
       microphone.isEnabled = !draft.sending && !draft.pendingLaunch
-      microphone.toolTip = speech.active ? "Stop voice input. Esc discards the recording." : "Dictate"
+      microphone.toolTip = speech.active ? "Stop voice input. Return stops and sends. Esc discards the recording." : "Dictate"
       voiceStatus.stringValue = speech.status ?? ""
       voiceStatus.isHidden = voiceStatus.stringValue.isEmpty
       cancelVoiceDownload.isHidden = pendingVoiceDownload == nil
@@ -825,6 +847,15 @@ final class Conversation: Surface, NSTextViewDelegate {
         && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
     if planWaits { hint.stringValue = NativeStrings.text("Say what to change in the plan") }
+    if !online {
+      hint.stringValue = awayName.map { said("%1$@ is offline. Your message waits here.", $0) }
+        ?? NativeStrings.text("Not connected. Your message waits here.")
+    }
+    let suggested = shownNextPrompt
+    if let suggested { hint.stringValue = suggested.split(whereSeparator: \.isNewline).joined(separator: " ") + "  \u{21E5}" }
+    hint.lineBreakMode = .byTruncatingTail
+    editor.setAccessibilityHelp(suggested.map { said("Suggested: %1$@. Press Tab to use it.", $0) })
+    if escapeArmed { hint.stringValue = NativeStrings.text("Esc again to stop") }
     let stopOnly = working && !draft.pendingLaunch
       && draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.files.isEmpty
     send.isHidden = canResume || composerRequest.questionActive || stopOnly
@@ -845,6 +876,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     contextLabel.isHidden = !s.terminal || contextLabel.stringValue.isEmpty || draft.freshContext
     let status = composerStatus ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
     sendingStatus.stringValue = online ? status ?? "" : ""
+    if escapeArmed, hint.isHidden, runStatus.isHidden { sendingStatus.stringValue = NativeStrings.text("Esc again to stop") }
     sendingStatus.isHidden = sendingStatus.stringValue.isEmpty
     let draftSendStatus = draftSendBusy
       ? (draft.sendHeld || draft.heldAttachmentSend != nil ? "Sending when ready" : "Submitting message") : nil
@@ -867,6 +899,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     attach.isEnabled = !draft.sending && !draft.pendingLaunch && !isMovedAway
     send.refreshInteraction()
     previews()
+    workspace?.showTightLimit(for: self)
     needsLayout = true
   }
   private func paintSend(hovering: Bool, pressing: Bool) {
@@ -910,9 +943,33 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   func clearFiles() {
     draft.files = []
-    draft.uploadedFiles.removeAll()
-    draft.failedUploads.removeAll()
+    draft.dropUploads()
     refresh()
+  }
+  /// The first Escape asks, the second one within two seconds stops.
+  func escapeRun() {
+    if escapeArmed {
+      disarmEscape()
+      stopRun()
+      return
+    }
+    guard !stoppingRun else { return }
+    escapeArmed = true
+    refresh()
+    updateRunStatus()
+    announceChat("Esc again to stop")
+    escapeTimer = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(2))
+      if !Task.isCancelled { self?.disarmEscape() }
+    }
+  }
+  func disarmEscape() {
+    guard escapeArmed else { return }
+    escapeTimer?.cancel()
+    escapeTimer = nil
+    escapeArmed = false
+    refresh()
+    updateRunStatus()
   }
   @discardableResult
   func stopRun() -> Task<Void, Never>? {
@@ -955,12 +1012,20 @@ final class Conversation: Surface, NSTextViewDelegate {
   }
   func submit(queue: Bool = false, delivery: Delivery? = nil, afterSend: (() -> Void)? = nil) {
     if composerRequest.questionActive { composerRequest.advance(); return }
+    #if !FOX_STORE
+      if speech.active {
+        sendAfterSpeech = { [weak self] in self?.submit(queue: queue, delivery: delivery, afterSend: afterSend) }
+        speech.stop()
+        return
+      }
+    #endif
     guard send.isEnabled, !editor.hasMarkedText() else { return }
     if composerRequest.canDecline {
       declineWithDraft()
       return
     }
     if let edit = draft.queueEdit { submitQueueEdit(edit); return }
+    if saveRepeat() || sendToTeam() { return }
     if holdForSignIn() { return }
     draft.notSent = nil
     if draft.loadingFiles > 0 {
@@ -1005,7 +1070,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         var refs = [FoxKit.Attachment]()
         for index in pending == nil ? uploads : [] {
           let file = urls[index]
-          if let remote = server as? RemoteServer {
+          if let remote = server as? any TeamServer {
             refs.append(try await uploadComposerFile(index) { file in
               try await remote.upload(name: file.name, mime: file.mime, data: file.data)
             })
@@ -1026,8 +1091,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         if enqueue, let view = draft.visible, view.stream != nil { view.listen() }
         if (pending == nil || retriesCurrentFiles), draft.files == urls {
           draft.files = []
-          draft.uploadedFiles.removeAll()
-          draft.failedUploads.removeAll()
+          draft.dropUploads()
         }
         if clear, pending == nil || pending?.text == message { draft.freshContext = false }
         if (pending == nil || pending?.text == message), draft.text == raw {
@@ -1036,9 +1100,11 @@ final class Conversation: Surface, NSTextViewDelegate {
           draft.visible?.editor.edits.removeAllActions()
         }
         report?("")
+        if choices != nil, let group = draft.group { (draft.visible ?? self).launchGroup(group, fresh: true) }
         afterSend?()
       } catch {
         if let choices {
+          (draft.visible ?? self).returnGroup()
           let detail = if let path = choices.worktreePath {
             "Folder copy: \(path)\n" + error.localizedDescription
           } else if choices.worktree {
@@ -1054,7 +1120,9 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
   }
   private func updateRunStatus() {
-    if stopNotice {
+    if escapeArmed {
+      runStatus.stringValue = NativeStrings.text("Esc again to stop")
+    } else if stopNotice {
       runStatus.stringValue = "Stop requested. Shell commands may still be running."
     } else if let runningCommand {
       runStatus.stringValue = "Running " + runningCommand + " · Esc to stop"
@@ -1107,10 +1175,11 @@ final class Conversation: Surface, NSTextViewDelegate {
     let typed = extraText != textGrowth
     if typed { flight = nil }
     textGrowth = extraText
-    let h = resting + extraText
+    let left = isLeftCopy
+    let h = left ? 0 : resting + extraText
     let noticeHeight = notice.height(for: w)
     let noticeSpace = noticeHeight == 0 ? 0 : noticeHeight + 6
-    let statusHeight: CGFloat = isHero ? 0 : Measures.composerStatusHeight
+    let statusHeight: CGFloat = isHero || left ? 0 : Measures.composerStatusHeight
     let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
     let heroTop = max(118 + awayHeight, floor(bounds.midY - 80 + awayHeight / 2))
     let base = isHero ? min(heroTop, max(118 + awayHeight, bounds.height - h - 70)) : bounds.height - h - Measures.composerBottomInset - statusHeight
@@ -1199,7 +1268,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     draftFolder.contentTintColor = s.muted
     draftFolder.image = ChromeGlyph.shared(.folder, size: Measures.compactSymbol)
     draftFolder.isEnabled = online && !draft.sending && !draft.pendingLaunch
-    if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
+    if left {
+      for view in [checkout, branch, draftFolder, draftMachineButton, draftRepositoryButton, draftRepositoryBaseLabel,
+        changeInsertions, changeDeletions, changesLink, requestLink, requestLabel] as [NSView] { view.isHidden = true }
+    } else if !checkout.isHidden || !branch.isHidden || !permission.isHidden || !draftFolder.isHidden {
       let x = composerX
       let rowY = base + h + (isHero ? Measures.composerContextGap + 2 : 0)
       let folderWidth: CGFloat = draftFolder.isHidden ? 0 : 26
@@ -1239,7 +1311,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         put(draftRepositoryBaseLabel, left, labelY, fits ? width : min(width, rowWidth), height)
       }
       let totals = shownChangeLines
-      let showsChanges = !isHero && (totals?.0 ?? 0) + (totals?.1 ?? 0) > 0
+      let showsChanges = !isHero && workspace?.countsInMessageRow == true && (totals?.0 ?? 0) + (totals?.1 ?? 0) > 0
       changeInsertions.isHidden = !showsChanges
       changeDeletions.isHidden = !showsChanges
       changeInsertions.stringValue = totals.map { "+\($0.0)" } ?? ""
@@ -1288,6 +1360,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
     }
     put(composer, composerX, base, w, h)
+    composer.isHidden = left
     composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
@@ -1343,8 +1416,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       composer.put(microphone, right - Measures.composerMicrophoneWidth, y, Measures.composerMicrophoneWidth, actionHeight)
       composer.put(voiceStatus, 43, y + 5, 119, 19)
       composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
-      microphone.isHidden = draft.newChat != nil && !speech.active
-      if !microphone.isHidden { overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap }
+      overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap
     #endif
     let trailing = overflowRight - Measures.composerOverflowWidth - 6
     composer.put(composerOverflow, trailing + 6, y, Measures.composerOverflowWidth, actionHeight)
@@ -1406,12 +1478,20 @@ final class Conversation: Surface, NSTextViewDelegate {
       if subviews.last !== dropCover { addSubview(dropCover, positioned: .above, relativeTo: nil) }
     }
     if !suggestions.isHidden {
-      let height = CGFloat(suggestions.lineCount * 25 + 10)
-      put(suggestions, composer.frame.minX + 10, max(0, base - height - 3), min(w - 20, 400), height)
+      let height = CGFloat(suggestions.lineCount) * ComposerSuggestions.rowHeight + 10
+      put(suggestions, composer.frame.minX + 10, max(0, base - height - 3), min(w - 20, 460), height)
       if subviews.last !== suggestions {
         addSubview(suggestions, positioned: .above, relativeTo: composer)
       }
     }
+    if workspace?.moveNotice.superview != nil { workspace?.placeMoveNotice() }
+  }
+
+  /// Where a short notice may end without covering the message box, its rows or a question.
+  func noticeFloor(_ height: CGFloat) -> CGFloat {
+    guard isHero else { return max(height, transcript.frame.maxY - transcript.jumpRoom - 8) }
+    let used = subviews.filter { !$0.isHidden && $0 !== transcript && $0.frame.height > 0 }.map(\.frame.maxY).max() ?? 0
+    return bounds.height - used >= height + 24 ? bounds.height - 16 : height + 8
   }
 
   /// How much taller than at rest the box is, so that the text fits.

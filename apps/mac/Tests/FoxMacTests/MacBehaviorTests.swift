@@ -169,8 +169,12 @@ import Testing
       {"isRepo":true,"hasPrimaryRemote":false,"isDefaultRef":true,"refName":"main",
         "workingTree":{"files":[{"path":"new.txt","insertions":5,"deletions":0},{"path":"a.ts","insertions":0,"deletions":3}]}}
       """#.utf8))
+    chat.workspace?.countsInMessageRow = false
     chat.refresh()
-    chat.layoutSubtreeIfNeeded()
+    chat.layout()
+    #expect(chat.changeInsertions.isHidden && chat.changesLink.isHidden)
+    chat.workspace?.countsInMessageRow = true
+    chat.layout()
     #expect(chat.changeInsertions.stringValue == "+5" && !chat.changeScope.isHidden)
     #expect(chat.changeScope.stringValue == "in this folder")
     #expect(chat.changeScope.frame.minX >= chat.changeDeletions.frame.maxX)

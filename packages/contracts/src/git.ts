@@ -163,6 +163,37 @@ export const GitUndoAddToProjectInput = Schema.Struct({
 });
 export type GitUndoAddToProjectInput = typeof GitUndoAddToProjectInput.Type;
 
+export const GitDiscardInput = Schema.Struct({
+  ...GitIndexInput.fields,
+  paths: Schema.Array(NonBlankString),
+  programsAnswer: Schema.optional(AgentProgramsAnswer),
+});
+export type GitDiscardInput = typeof GitDiscardInput.Type;
+
+const GitStoredFile = Schema.NullOr(
+  Schema.Struct({
+    mode: Schema.String.check(Schema.isPattern(/^(100644|100755|120000)$/)),
+    object: CommitId,
+  }),
+);
+
+/** What a file held in the index and in the folder. Null where it did not exist. */
+export const GitDiscardedFile = Schema.Struct({
+  path: NonBlankString,
+  index: GitStoredFile,
+  work: GitStoredFile,
+});
+export type GitDiscardedFile = typeof GitDiscardedFile.Type;
+
+export const GitDiscardResult = Schema.Struct({ files: Schema.Array(GitDiscardedFile) });
+
+export const GitUndoDiscardInput = Schema.Struct({
+  ...GitIndexInput.fields,
+  files: Schema.Array(GitDiscardedFile),
+  programsAnswer: Schema.optional(AgentProgramsAnswer),
+});
+export type GitUndoDiscardInput = typeof GitUndoDiscardInput.Type;
+
 export const GitIndexState = Schema.Struct({
   paths: Schema.Array(Schema.String),
 });
