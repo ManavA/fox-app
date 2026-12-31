@@ -70,12 +70,12 @@ test(
     const dialog = screen.getByRole("alertdialog");
     await dialog.getByText(`Delete chat "${title}"?`, { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
-    await dialog.getByText("Delete the worktree too?", { exact: false }).waitFor();
+    await dialog.getByText("Delete the folder copy too?", { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
 
     const worktreeExists = () =>
       runPromise(Effect.flatMap(FileSystem.FileSystem, (fs) => fs.exists(worktree)));
-    const failure = screen.getByText("Failed to delete worktree", { exact: true });
+    const failure = screen.getByText("Failed to delete folder copy", { exact: true });
     await expect
       .poll(async () => (await failure.isVisible()) || !(await worktreeExists()))
       .toBe(true);

@@ -90,7 +90,7 @@ test(
     await screen.getByRole("option", checkout).tap();
     const dialog = screen.getByRole("dialog", checkout);
     await dialog.getByText("Changes in the package", { exact: true }).waitFor();
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "Folder copy", { exact: true }).tap();
     const refusal = dialog.getByText(/already checked out in the main repo/);
     await expect
       .poll(async () => (await dialog.count()) === 0 || (await refusal.count()) > 0)

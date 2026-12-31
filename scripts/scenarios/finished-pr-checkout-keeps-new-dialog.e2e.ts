@@ -109,7 +109,7 @@ test(
     };
 
     const first = await openCheckout("Source", 42);
-    await first.getByRole("button", "Worktree", { exact: true }).tap();
+    await first.getByRole("button", "Folder copy", { exact: true }).tap();
     await browser.locator('html[data-source-checkout="pending"]').waitFor();
     await browser.evaluate(() => {
       history.back();
