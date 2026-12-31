@@ -9,6 +9,7 @@ import {
   ZapIcon,
 } from "lucide-react";
 
+import { useComposerHandleContext } from "../composerHandleContext";
 import { runMainWindowCommand } from "../shortcuts/dispatcher";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -22,6 +23,7 @@ export function useCommandPaletteEverydayItems(
   afterClose: (run: () => void) => void,
 ): CommandPaletteActionItem[] {
   const gt = useGT();
+  const composer = useComposerHandleContext();
   const navigate = useNavigate();
   const openHelp = useOpenHelp();
   const { shownTarget } = useShownThreadRouteTarget();
@@ -70,8 +72,7 @@ export function useCommandPaletteEverydayItems(
       title: gt`Speed`,
       description: gt`How fast the model answers`,
       icon: <ZapIcon className={ITEM_ICON_CLASS} />,
-      run: async () =>
-        afterClose(() => runMainWindowCommand("modelPicker.toggle", new KeyboardEvent("keydown"))),
+      run: async () => afterClose(() => composer?.current?.openControl("composer.effort")),
     });
   }
   if (shownTarget?.kind === "server") {

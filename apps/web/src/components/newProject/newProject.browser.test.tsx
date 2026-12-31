@@ -212,3 +212,20 @@ it("offers the ways to start on the page while there is no project", async () =>
   await userEvent.keyboard("{Enter}");
   await expect.element(page.getByRole("combobox", { name: "First", exact: true })).toBeVisible();
 });
+
+it("finds the speed of the model in the search panel", async () => {
+  using _environment = environment();
+  const draftId = startDraft("draft-speed-palette");
+  await page.viewport(1280, 900);
+  await using _app = await openApp(`/draft/${draftId}`);
+  await expect.element(trigger()).toBeVisible();
+  await act(() => openCommandPalette());
+  await page.getByRole("dialog").getByRole("combobox").fill("speed");
+  await vi.waitFor(() =>
+    expect(document.querySelector("[role=option][data-highlighted]")?.textContent).toMatch(
+      /^Speed/,
+    ),
+  );
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByText("Speed: Standard only")).toBeVisible();
+});
