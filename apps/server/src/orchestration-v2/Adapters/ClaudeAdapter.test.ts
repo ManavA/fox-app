@@ -1831,6 +1831,22 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       }).pipe(Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("starts Claude before the turn once, without a prompt, and the turn uses it", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const input = yield* h.buildTurnInput("Check");
+      yield* h.harness.session.prepareTurn!(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      assert.lengthOf(h.claude.offers(), 0);
+      yield* h.harness.session.startTurn(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      assert.lengthOf(h.claude.offers(), 1);
+      yield* h.harness.session.prepareTurn!(input);
+      assert.lengthOf(h.claude.openedInputs(), 1);
+      yield* h.finishTurn();
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("syncs session title only when changed and retries a timed-out rename next turn", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness();

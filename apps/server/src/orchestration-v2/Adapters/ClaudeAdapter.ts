@@ -18060,6 +18060,38 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           return context;
         });
 
+        const prepareTurn = Effect.fn("ClaudeAdapter.prepareTurn")(
+          function* (turnInput: ProviderAdapter.ProviderAdapterTurnInput) {
+            if (
+              turnInput.resume ||
+              isClaudeProviderContinuationTurn(turnInput) ||
+              (yield* Ref.get(activeTurn)) !== null ||
+              (yield* Ref.get(queryContext)) !== null
+            )
+              return;
+            modelCatalog = yield* loadModelCatalog;
+            yield* openQuery(
+              turnInput,
+              yield* getNativeThreadId(turnInput.providerThread),
+              yield* queryPolicyForTurn(turnInput),
+            );
+          },
+          (effect, turnInput) =>
+            effect.pipe(
+              Effect.onError(() => reportStartupPhase(undefined)),
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterTurnStartError({
+                    driver: CLAUDE_PROVIDER,
+                    threadId: turnInput.threadId,
+                    providerThreadId: turnInput.providerThread.id,
+                    runId: turnInput.runId,
+                    cause,
+                  }),
+              ),
+            ),
+        );
+
         const startTurn = Effect.fn("ClaudeAdapter.startTurn")(
           function* (turnInput: ProviderAdapter.ProviderAdapterTurnInput) {
             const turnCatalog = yield* loadModelCatalog;
@@ -19839,6 +19871,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ),
           ),
           resumeTurn: (input) => startTurn(ProviderAdapter.resumeTurnInput(input)),
+          prepareTurn,
           startTurn,
           compactThread: (turnInput) =>
             startTurn({
