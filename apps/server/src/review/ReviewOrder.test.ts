@@ -154,9 +154,14 @@ describe("ReviewOrder", () => {
         const input = { cwd: root, sourceKind: "working-tree" as const };
         const undo = (path: string) => order.undo({ order: input, file: { path } });
         const bytes = (name: string) =>
-          fs.readFile(`${root}/${name}`).pipe(Effect.map((all) => Buffer.from(all).toString("hex")));
+          fs
+            .readFile(`${root}/${name}`)
+            .pipe(Effect.map((all) => Buffer.from(all).toString("hex")));
         const { undoId } = yield* undo("mark.txt");
-        assert.strictEqual(yield* bytes("mark.txt"), Buffer.from("\uFEFFone\ntwo\n").toString("hex"));
+        assert.strictEqual(
+          yield* bytes("mark.txt"),
+          Buffer.from("\uFEFFone\ntwo\n").toString("hex"),
+        );
         yield* order.redo({ cwd: root, undoId });
         assert.strictEqual(yield* bytes("mark.txt"), Buffer.from("\uFEFF1\ntwo\n").toString("hex"));
         assert.strictEqual((yield* undo("latin.txt").pipe(Effect.flip))._tag, "ReviewPartError");
