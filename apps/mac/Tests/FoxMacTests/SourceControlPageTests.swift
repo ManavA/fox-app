@@ -325,7 +325,7 @@ extension SourceControlPageTests {
     }
     let visible = textFields(rows)
     #expect(visible.contains("trail-map"))
-    #expect(visible.contains("Connected as field-notes · 1 project linked"))
+    #expect(visible.contains("Connected as field-notes. Linked projects: 1."))
     #expect(visible.contains("Credential rejected"))
     #expect(visible.contains("The token expired."))
   }
@@ -376,7 +376,7 @@ extension SourceControlPageTests {
     let save = try #require(descendants(rows).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == "Save Jira API token" })
     draft.fields["site"]?.stringValue = ""
     save.invoke()
-    #expect(draft.status.stringValue == "Enter the site first.")
+    #expect(draft.status.stringValue == "Enter this first: Site.")
     #expect(await fixture.host.requests("issueTrackers.connect").isEmpty)
     draft.fields["site"]?.stringValue = "https://trail-map.example"
     await fixture.host.failNext("issueTrackers.connect")

@@ -34,6 +34,10 @@ final class ChangesInlineDiff: Surface {
   private var targets = [String: Int]()
   private(set) var items = [Item]()
   private var tops: [CGFloat] = [0]
+  var changeAt: Int?
+  private let pin = Surface()
+  private var pinned: DiffFileHeader?
+  private(set) var pinnedPath: String?
   private var texts = [String: DiffFileRows]()
   private var headers = [String: DiffFileHeader]()
   private var live = [Slot: NSView]()
@@ -95,6 +99,7 @@ final class ChangesInlineDiff: Surface {
       cellWidth = measuredCell()
       texts.values.forEach { $0.forgetColours() }
       headers.removeAll()
+      dropPin()
       forgetViews()
       needsLayout = true
     }
@@ -114,6 +119,55 @@ final class ChangesInlineDiff: Surface {
     treeScroll.drawsBackground = false
     treeScroll.hasVerticalScroller = true
     addSubview(treeScroll)
+    pin.isHidden = true
+    pin.clipsToBounds = true
+    pin.setAccessibilityElement(false)
+    pin.setAccessibilityHidden(true)
+    addSubview(pin)
+  }
+
+  override var acceptsFirstResponder: Bool { true }
+  override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self) }
+  override func keyDown(with event: NSEvent) {
+    let step = event.charactersIgnoringModifiers == "]" ? 1 : event.charactersIgnoringModifiers == "[" ? -1 : 0
+    guard step != 0, event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return super.keyDown(with: event) }
+    moveChange(step)
+  }
+
+  private func dropPin() {
+    pinned?.removeFromSuperview()
+    pinned = nil
+    pinnedPath = nil
+    pin.isHidden = true
+  }
+
+  /// Keeps the name of the file on screen until the next file pushes it out.
+  private func placePin() {
+    let view = scroll.contentView.bounds
+    guard view.minY > 0, !items.isEmpty, let index = items[...row(at: view.minY)].lastIndex(where: { if case .header = $0 { true } else { false } }),
+      case .header(let file) = items[index], !collapsed.contains(file.path), tops[index + 1] - 32 < view.minY
+    else { dropPin(); return }
+    let look = header(file).look
+    if pinnedPath != file.path || pinned?.look != look {
+      dropPin()
+      let made = DiffFileHeader(file, look, style: style, owner: self)
+      pin.addSubview(made)
+      pinned = made
+      pinnedPath = file.path
+    }
+    let next = items[(index + 1)...].firstIndex { if case .header = $0 { true } else { false } }
+    let push = next.map { min(0, tops[$0] - view.minY - 24) } ?? 0
+    pin.paint(style.canvas)
+    pin.isHidden = push <= -32
+    put(pin, 0, 0, view.width, max(0, 33 + push))
+    pinned?.place(push, view.width)
+  }
+
+  func itemTop(_ index: Int) -> CGFloat { tops[index] }
+  func rowsOf(_ path: String) -> DiffFileRows? { texts[path] }
+  func showItem(_ index: Int) {
+    if case .header = items[index] { scrollTo(tops[index]) } else { scrollTo(tops[index] - 72) }
+    tile()
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -325,6 +379,7 @@ final class ChangesInlineDiff: Surface {
     let comments = Dictionary(grouping: (draftAttachments?() ?? []).filter {
       $0.terminalContext?.sectionId == section && $0.terminalContext?.filePath != nil
     }) { $0.terminalContext?.filePath ?? "" }
+    changeAt = nil
     items.removeAll(keepingCapacity: true)
     targets.removeAll(keepingCapacity: true)
     tops.removeAll(keepingCapacity: true)
@@ -438,11 +493,12 @@ final class ChangesInlineDiff: Surface {
   /// Puts the rows on screen into place. The rows one screen above and below follow in small steps.
   private func tile(prunes: Bool = false) {
     guard !tiling, !items.isEmpty else {
-      if items.isEmpty { forgetViews() }
+      if items.isEmpty { forgetViews(); dropPin() }
       return
     }
     tiling = true
     defer { tiling = false }
+    defer { placePin() }
     let view = scroll.contentView.bounds
     var first = row(at: view.minY), last = row(at: view.maxY)
     while wraps, settleHeights(first, last) {
@@ -569,7 +625,7 @@ final class ChangesInlineDiff: Surface {
 
   private func mark(_ cell: DiffCell, _ text: DiffFileRows, _ row: Int, old: Bool) {
     let side = split ? old : text.rows[row].oldSide, line = text.line(row, old: old)
-    cell.marked = isMarked(text.path, oldSide: side, side ? line?.old : line?.new) ? style.accent.withAlphaComponent(0.16) : nil
+    cell.marked = isMarked(text.path, oldSide: side, side ? line?.old : line?.new) || isCurrentChange(text.path, line) ? style.accent.withAlphaComponent(0.16) : nil
   }
 
   func markCells() {

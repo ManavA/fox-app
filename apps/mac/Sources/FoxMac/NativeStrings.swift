@@ -45,6 +45,11 @@ enum NativeStrings {
     choice.map { languages.contains($0) ? $0 : language(preferred: Locale.preferredLanguages) } ?? "en"
   }
 
+  static var locale: Locale {
+    let language = resolvedLanguage
+    return Locale.current.identifier(.bcp47).hasPrefix(language) ? .current : Locale(identifier: language)
+  }
+
   static func text(_ source: String) -> String { text(source, language: choice) }
 
   static func parts(_ source: String) -> String {

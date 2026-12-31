@@ -943,51 +943,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     return preview + (text.count > 2_000 ? "…" : "")
   }
 
-  package static func pastePreviewView(_ text: String) -> NSScrollView {
-    let scroll = NSTextView.scrollableTextView()
-    scroll.frame = NSRect(x: 0, y: 0, width: 380, height: 116)
-    scroll.hasVerticalScroller = true
-    scroll.autohidesScrollers = true
-    if let preview = scroll.documentView as? NSTextView {
-      preview.string = pastePreview(text)
-      preview.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-      preview.isEditable = false
-      preview.isSelectable = true
-      preview.textContainerInset = NSSize(width: 6, height: 6)
-      preview.setAccessibilityLabel("Paste preview")
-    }
-    return scroll
-  }
-
-  private func pasteAlert(_ text: String, canEdit: Bool = false) -> NSAlert {
-    let alert = NSAlert()
-    alert.messageText = "Paste this text into the terminal?"
-    alert.informativeText = "It has line breaks or control characters, and the program may run each line as you paste."
-    alert.accessoryView = Self.pastePreviewView(text)
-    alert.addButton(withTitle: "Paste")
-    alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-    if canEdit { alert.addButton(withTitle: "Edit first") }
-    if let colors = messageColors {
-      if let preview = (alert.accessoryView as? NSScrollView)?.documentView as? NSTextView {
-        preview.backgroundColor = colors.background
-        preview.textColor = colors.foreground
-      }
-      for (index, button) in alert.buttons.enumerated() {
-        button.isBordered = false
-        button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-          .font: NSFont.systemFont(ofSize: 13, weight: .medium),
-          .foregroundColor: colors.foreground,
-        ])
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 6
-        button.layer?.borderWidth = 1
-        button.layer?.borderColor = colors.line.cgColor
-        button.layer?.backgroundColor = index == 0
-          ? colors.foreground.withAlphaComponent(0.10).cgColor : colors.background.cgColor
-      }
-    }
-    return alert
-  }
+  package enum PasteAnswer { case paste, edit, cancel }
+  /// Shows the question about a risky paste. The second value says if the text can be edited first.
+  package var askPaste: ((String, Bool, @escaping (PasteAnswer) -> Void) -> Void)?
 
   private func pasteText(_ text: String) {
     guard !text.isEmpty, canWrite() else { return }
@@ -998,14 +956,12 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
       send(engine.access { $0.paste(text) })
       return
     }
-    guard let window, window.attachedSheet == nil else { return }
-    let alert = pasteAlert(text, canEdit: true)
-    alert.beginSheetModal(for: window) { [weak self, weak engine] response in
+    askPaste?(text, true) { [weak self, weak engine] answer in
       guard let self, self.engine === engine, canWrite() else { return }
-      if response == .alertFirstButtonReturn {
-        send(self.engine.access { $0.paste(text) })
-      } else if response == .alertThirdButtonReturn {
-        editMessage(text)
+      switch answer {
+      case .paste: send(self.engine.access { $0.paste(text) })
+      case .edit: editMessage(text)
+      case .cancel: break
       }
     }
   }
@@ -1108,11 +1064,7 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
           }
         }
         if Self.riskyMessage(text) && !engine.access({ $0.acceptsPasteAsBlock }) {
-          guard let window, window.attachedSheet == nil else { return }
-          let alert = pasteAlert(text)
-          alert.beginSheetModal(for: window) { response in
-            if response == .alertFirstButtonReturn { send() }
-          }
+          askPaste?(text, false) { if $0 == .paste { send() } }
         } else { send() }
       }
       storeMessage(editor.text, target: target)

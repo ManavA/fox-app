@@ -325,8 +325,11 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       case .newProject: newProjectRows()
       case .repository:
         let address = Self.repositoryName(Self.normalizedCloneURL(input)) != nil
-        addRow(address ? text("Clone “%@”", input) : text("Clone"), detail: address ? "" : text("owner/name or an address"),
-          icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in self?.runPrimary() }
+        if address { cloneRows() } else {
+          addRow(text("Clone"), detail: text("owner/name or an address"), icon: "arrow.down.to.line", enabled: actions.canClone) {
+            [weak self] in self?.runPrimary()
+          }
+        }
         if !forges.isEmpty { section(text("Find a repository on")) }
         for forge in forges {
           addRow(forge.label, detail: forge.canRead ? "" : text("Sign in to %@", forge.label), icon: "folder",
@@ -379,12 +382,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     switch inputKind {
     case .folder: folderRows()
     case .address:
-      addRow(text("Clone “%@”", input), icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in
-        guard let self else { return }
-        let value = input
-        open(.repository, input: value)
-        runPrimary()
-      }
+      cloneRows()
     case .words:
       if input.isEmpty { section(machine ?? text("Add a project")) }
       func offers(_ title: String) -> Bool { input.isEmpty || title.localizedStandardContains(input) }
@@ -429,6 +427,22 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
         addRow(text("New project “%@”", name), icon: "plus.square") { [weak self] in self?.open(.newProject, input: name) }
       }
     }
+  }
+
+  private func cloneRows() {
+    let value = input
+    let place = cloneDestination(Self.normalizedCloneURL(value))
+    let enabled = actions.canClone && Self.repositoryName(Self.normalizedCloneURL(value)) != nil
+    addRow(text("Clone “%@”", value), detail: Self.shortPath(place), icon: "arrow.down.to.line", enabled: enabled, path: true) { [weak self] in
+      self?.choosePlace(for: value)
+      if !place.isEmpty { self?.runPrimary() }
+    }
+    if enabled, !place.isEmpty { addRow(text("Clone to another folder…"), icon: "folder") { [weak self] in self?.choosePlace(for: value) } }
+  }
+
+  func choosePlace(for address: String) {
+    open(.repository, input: address)
+    runPrimary()
   }
 
   private func folderRows() {
@@ -892,9 +906,7 @@ extension Workspace {
   }
 
   func registerFolder(_ path: String, on computer: String?, server: any FoxServer) async throws -> Project {
-    if let known = shell.projects.first(where: {
-      $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == computer
-    }) { return known }
+    if let known = try await listedProject(at: path, on: computer) { return known }
     let id = ComputerID.join(computer, UUID().uuidString)
     let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
     let project: Project
@@ -1001,8 +1013,9 @@ extension Workspace {
         return try await registerFolder(path, on: place.id, server: remote)
       }, folders: { try await remote.browseFolders($0) }, found: { [weak self] in
         let candidates = try await remote.agentImportCandidates()
-        let known = Set((self?.shell.projects ?? []).filter { ComputerID.computer($0.id) == place.id }.map(\.path))
-        return candidates.filter { $0.projectId == nil && !known.contains($0.path) && !$0.path.contains("/.") }
+        let own = (self?.shell.projects ?? []).filter { ComputerID.computer($0.id) == place.id }
+        let known = Set(own.filter { $0.archivedAt == nil }.map(\.path)), removed = Set(own.map(\.path)).subtracting(known)
+        return candidates.filter { ($0.projectId == nil || removed.contains($0.path)) && !known.contains($0.path) && !$0.path.contains("/.") }
           .sorted { ($0.lastActiveAt ?? "") > ($1.lastActiveAt ?? "") }
           .map { FoundFolder(title: $0.title, path: $0.path) }
       }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish, browse: browse,

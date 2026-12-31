@@ -56,10 +56,10 @@ struct ProjectSettingsTests {
       host: nil, server: nil, permissions: [])
     let other = ProjectSettingsState.Member(environment: remote, project: project)
     let plan = try await Settings.projectRemovalPlan([checkout], all: [checkout, other])
-    #expect(plan.title == #"Remove checkout "trail-map" and delete its 2 chats?"#)
+    #expect(plan.title == "Remove the folder “trail-map”?")
     #expect(plan.message.contains("/sample/trail-map"))
     #expect(plan.message.contains(target.label))
-    #expect(plan.message.contains("archived chats"))
+    #expect(plan.message.contains("Chats deleted from Fox: 2"))
     #expect(plan.sequences[target.id] == 84)
     try await settings.removeProjectCheckouts(plan.removals, all: [checkout, other], sequences: plan.sequences)
     let mutation = await host.requests("projects.mutate").last
@@ -631,6 +631,16 @@ struct ProjectSettingsTests {
     #expect(imported?["async"] == .bool(false))
     #expect(imported?["runOnSettle"] == .bool(true))
     #expect(imported?["id"] == .string(retained ? "check-route-2" : "check-route"))
+  }
+
+  @MainActor @Test func aRefusedProjectChangeSaysWhy() async throws {
+    let settings = try page(ProjectSettingsTestHost())
+    settings.projectOperation("Failed to pin project") { throw FoxClientError.rejected("No folder selected.") }
+    await settings.projectSettings.operation?.value
+    #expect(settings.projectSettings.error == "Failed to pin project: No folder selected.")
+    settings.projectOperation("Failed to pin project") { throw FoxClientError.rejected("RPC") }
+    await settings.projectSettings.operation?.value
+    #expect(settings.projectSettings.error == "Failed to pin project: The request failed.")
   }
 
   @MainActor @Test func removingCheckoutRehomesEveryUnsentDraftAndKeepsAttachments() async throws {

@@ -7,6 +7,8 @@ final class KeyboardShortcutDraft {
   var when: String
   var recording = false
   var error: String?
+  /// Keys pressed that another command holds; the old keys stay until the person moves them.
+  var clash: (key: String, rows: [KeyboardShortcutRows.Row])?
   let original: KeyboardShortcutRows.Row?
 
   init(_ row: KeyboardShortcutRows.Row? = nil, recording: Bool = false) {
@@ -16,6 +18,8 @@ final class KeyboardShortcutDraft {
     when = row?.isUnassigned == false ? row?.when ?? "" : ""
     self.recording = recording
   }
+
+  var changedCondition: Bool { when != (original?.isUnassigned == false ? original?.when ?? "" : "") }
 }
 
 protocol KeyboardSettingsHost: Sendable {

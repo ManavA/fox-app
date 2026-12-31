@@ -801,6 +801,41 @@ it.layer(layerTest)("ProjectService", (it) => {
     }),
   );
 
+  it.effect("keeps the folder of a hidden project taken until the project is shown again", () =>
+    Effect.gen(function* () {
+      const service = yield* ProjectService.ProjectService;
+      const hidden = ProjectId.make("project:hidden");
+      const workspaceRoot = "/work/hidden";
+      yield* service.create({
+        commandId: CommandId.make("command:hidden:create"),
+        projectId: hidden,
+        title: "Hidden",
+        workspaceRoot,
+      });
+      yield* service.update({
+        commandId: CommandId.make("command:hidden:hide"),
+        projectId: hidden,
+        archived: true,
+      });
+      const second = yield* service
+        .create({
+          commandId: CommandId.make("command:hidden:again"),
+          projectId: ProjectId.make("project:hidden:again"),
+          title: "Hidden",
+          workspaceRoot,
+        })
+        .pipe(Effect.flip);
+      assert.equal(second._tag, "ProjectConflictError");
+      const shown = yield* service.update({
+        commandId: CommandId.make("command:hidden:show"),
+        projectId: hidden,
+        archived: false,
+      });
+      assert.equal(shown.archivedAt, null);
+      assert.equal(Option.getOrThrow(yield* service.getByWorkspaceRoot(workspaceRoot)).id, hidden);
+    }),
+  );
+
   it.effect("treats a deleted project as missing for updates and new deletes", () =>
     Effect.gen(function* () {
       const service = yield* ProjectService.ProjectService;

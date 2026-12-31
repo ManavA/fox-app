@@ -2,13 +2,26 @@ import AppKit
 import FoxKit
 
 extension Workspace {
+  /// A new chat that has a project, so the panes of the project can open beside it.
+  var draftWithProject: (id: String, project: Project)? {
+    guard contextChat == nil, let id = selected?.chatID ?? leaves.lazy.compactMap(\.chatID).first,
+      let project = shell.projects.first(where: { $0.id == drafts[id]?.newChat?.projectID }), !isScratch(project)
+    else { return nil }
+    return (id, project)
+  }
+
   func inspector(_ title: String, chatID: String? = nil) -> Inspector? {
-    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id,
+    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id ?? draftWithProject?.id,
       restoringInspector != nil || facts(for: chat).connected,
       let remote = server(for: chat) as? any ProjectReader
     else {
       if restoringInspector == nil { report("Connect and open a chat first.") }
       return nil
+    }
+    if let draft = drafts[chat]?.newChat, let remote = remote as? RemoteServer,
+      let folder = draft.worktreePath ?? shell.projects.first(where: { $0.id == draft.projectID })?.path
+    {
+      remote.draftFolders.withLock { $0[chat] = folder }
     }
     guard usesWorkspaceTabs, let surface = title == "FoxDB" ? .ready : WorkspaceSplitSurface(rawValue: title) else {
       overlayInspector?.dismiss()
@@ -17,7 +30,7 @@ extension Workspace {
       if let name = shell.chats.first(where: { $0.id == chat })?.title, !name.isEmpty {
         panel.titleLabel.stringValue = title + " for " + name
       }
-      if title == "FoxDB" { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
+      if title == "FoxDB" { panel.titleLabel.stringValue = title }
       if title == "Subagents" { panel.titleLabel.stringValue = NativeStrings.text("Helpers") }
       motion.begin()
       defer { motion.end() }
@@ -28,7 +41,7 @@ extension Workspace {
     }
     let pane = Pane.dock(surface, chat)
     let panel = Inspector(surface.rawValue, chat, remote, self)
-    if surface == .ready { panel.titleLabel.stringValue = NativeStrings.text("Memory") }
+    if surface == .ready { panel.titleLabel.stringValue = surface.title }
     panel.dockPane = pane
     pendingInspector = panel
     if restoringInspector == nil {
@@ -599,7 +612,26 @@ final class Inspector: Surface {
       sendComments()
       return true
     }
+    if opensPointedFile(event) { return true }
     return super.performKeyEquivalent(with: event)
+  }
+
+  /// Command Shift O belongs to the file while the pointer or the keyboard is in this panel.
+  func opensPointedFile(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown, event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
+      event.charactersIgnoringModifiers?.lowercased() == "o", showingChanges || files != nil, let window, window.attachedSheet == nil,
+      holdsFocus || bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    else { return false }
+    return files?.openPointedFile() ?? openPointedFile()
+  }
+
+  func openPointedFile() -> Bool {
+    guard showingChanges, let window, let workspace,
+      let place = inlineDiff.place(at: window.mouseLocationOutsideOfEventStream) else { return false }
+    openCurrent(place.path) { path, root in
+      workspace.openInEditor(path, line: place.line, cwd: root, chat: self.chat)
+    }
+    return true
   }
 
   override func layout() {

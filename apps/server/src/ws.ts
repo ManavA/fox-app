@@ -355,6 +355,7 @@ import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import * as GitCopyBack from "./git/GitCopyBack.ts";
+import * as GitCleanUp from "./git/GitCleanUp.ts";
 import * as GitDiscard from "./git/GitDiscard.ts";
 import * as GitIndex from "./git/GitIndex.ts";
 import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
@@ -419,7 +420,7 @@ import * as SessionStore from "./auth/SessionStore.ts";
 import { failEnvironmentAuthInvalid, failEnvironmentInternal } from "./auth/http.ts";
 import { isDirectRouteRequest, isTailscalePeerRequest } from "./auth/utils.ts";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import { isNetworkPath } from "@t3tools/shared/path";
+import { isSameOrInsideProjectPath, isNetworkPath } from "@t3tools/shared/path";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import {
   parseSocketAckWindow,
@@ -5558,6 +5559,36 @@ const layerWsRpc = (
           [WS_METHODS.gitUndoAddToProject]: (input) =>
             captureBeforeCheckout(currentSession, "GitCopyBack.undo", input).pipe(
               Effect.flatMap((beforeCheckout) => GitCopyBack.undo(input, beforeCheckout)),
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
+          [WS_METHODS.gitCleanUp]: (input) =>
+            captureBeforeCheckout(currentSession, "GitCleanUp.cleanUp", {
+              ...input,
+              cwd: input.folder ?? input.cwd,
+            }).pipe(
+              Effect.flatMap((beforeRemoval) =>
+                GitCleanUp.cleanUp(input, {
+                  beforeRemoval,
+                  keepFolder: Effect.fn("GitCleanUp.keepFolder")(
+                    function* (folder) {
+                      if ((yield* taskFolders.find(folder)) !== null) return "several" as const;
+                      const used = yield* taskFolders.worktreeThreadIds(folder);
+                      const projects = yield* projectStore.listShells();
+                      return used.some((id) => !input.chats.includes(id)) ||
+                        projects.some((project) =>
+                          isSameOrInsideProjectPath(folder, project.workspaceRoot),
+                        )
+                        ? ("shared" as const)
+                        : null;
+                    },
+                    Effect.orElseSucceed(() => "shared" as const),
+                  ),
+                }),
+              ),
+              Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
+            ),
+          [WS_METHODS.gitUndoCleanUp]: (input) =>
+            GitCleanUp.undo(input).pipe(
               Effect.tap(() => refreshStatusForCwd(input.cwd).pipe(Effect.ignore({ log: true }))),
             ),
           [WS_METHODS.gitDiscard]: (input) =>

@@ -17,6 +17,7 @@ final class SettingsHostState {
   var provider: String?
   var optionModel: String?
   var toolSource: String?
+  var licenses: [LicenseEntry]?
 }
 
 struct HostQuery: Sendable {
@@ -401,6 +402,7 @@ final class SettingsUnit: NSTextField, SettingsSized {
   let settingsWidth: CGFloat
 
   init(_ text: String, style: Style) {
+    let text = NativeStrings.text(text)
     settingsWidth = ceil((text as NSString).size(withAttributes: [.font: style.settingsRowFont]).width) + 4
     super.init(frame: .zero)
     stringValue = text

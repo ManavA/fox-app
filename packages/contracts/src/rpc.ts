@@ -215,6 +215,9 @@ import {
   GitAddToProjectInput,
   GitAddToProjectResult,
   GitUndoAddToProjectInput,
+  GitCleanUpInput,
+  GitCleanUpResult,
+  GitUndoCleanUpInput,
   GitDiscardInput,
   GitDiscardResult,
   GitUndoDiscardInput,
@@ -763,6 +766,8 @@ export const WS_METHODS = {
   gitCommitIndex: "git.commitIndex",
   gitAddToProject: "git.addToProject",
   gitUndoAddToProject: "git.undoAddToProject",
+  gitCleanUp: "git.cleanUp",
+  gitUndoCleanUp: "git.undoCleanUp",
   gitDiscard: "git.discard",
   gitUndoDiscard: "git.undoDiscard",
   gitRunStackedAction: "git.runStackedAction",
@@ -2648,6 +2653,18 @@ const WsGitUndoAddToProjectRpc = Rpc.make(WS_METHODS.gitUndoAddToProject, {
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
+const WsGitCleanUpRpc = Rpc.make(WS_METHODS.gitCleanUp, {
+  payload: GitCleanUpInput,
+  success: GitCleanUpResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitUndoCleanUpRpc = Rpc.make(WS_METHODS.gitUndoCleanUp, {
+  payload: GitUndoCleanUpInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
 const WsGitDiscardRpc = Rpc.make(WS_METHODS.gitDiscard, {
   payload: GitDiscardInput,
   success: GitDiscardResult,
@@ -3868,6 +3885,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsGitEditIndexRpc,
   WsGitAddToProjectRpc,
   WsGitUndoAddToProjectRpc,
+  WsGitCleanUpRpc,
+  WsGitUndoCleanUpRpc,
   WsGitDiscardRpc,
   WsGitUndoDiscardRpc,
   WsGitCommitIndexRpc,

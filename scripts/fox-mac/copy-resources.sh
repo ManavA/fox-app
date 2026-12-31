@@ -2,7 +2,7 @@
 set -euo pipefail
 source=${1:?Pass the folder with the built product}/Fox_FoxMac.bundle
 target=${2:?Pass the Resources folder}/Fox_FoxMac.bundle
-for file in Localizable.xcstrings ProjectArtwork/Lucide.json ProjectArtwork/SourceControl/github.svg; do
+for file in Localizable.xcstrings ToolWords.json ProjectArtwork/Lucide.json ProjectArtwork/SourceControl/github.svg; do
   if [[ ! -f "$source/$file" ]]; then
     echo "error: Fox_FoxMac.bundle has no $file" >&2
     exit 1

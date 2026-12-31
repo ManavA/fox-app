@@ -93,13 +93,12 @@ final class Workspace: Surface {
     return field
   }()
   private lazy var sidebarSearchIcon = s.button("Search chats") { [weak self] in self?.focusSidebarSearch() }
-  private lazy var sidebarPlaceholder = s.label("Search", -1, s.sidebarMuted)
+  private lazy var sidebarPlaceholder = s.label(NativeStrings.text("Search"), -1, s.sidebarMuted)
   private lazy var sidebarClear = s.button("Clear chat search", "xmark") { [weak self] in
     guard let self else { return }
     clearSidebarSearch()
     window?.makeFirstResponder(sidebarQuery)
   }
-  private var sidebarStateOverride: Bool?
   private var sidebarSearchTask: Task<Void, Never>?
   var sidebarMessageSearch: ((String) async throws -> [ChatSearchMatch])?
   private var sidebarSearchResults = [String: String]()
@@ -146,12 +145,7 @@ final class Workspace: Surface {
   var sidebarTerminalClose: ((TerminalRef) async throws -> Void)?
   var sidebarTerminalConfirmation: (([String]) async -> Bool)?
   var closingOtherTabs = false
-  lazy var sidebarListSwitch = s.button("List agents by state", "dot.circle") { [weak self] in
-    guard let self else { return }
-    sidebarStateOverride = !sidebar.s.sidebarAgentsByState
-    refreshSidebarListStyle()
-    updateSidebar()
-  }
+  lazy var sidebarViewButton = s.button("Organize chats", "slider.horizontal.3") { [weak self] in self?.showSidebarView() }
 
   lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.showSidebarAttention() }
 
@@ -279,7 +273,7 @@ final class Workspace: Surface {
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
-    (surface, s.button(surface.rawValue, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
+    (surface, s.button(surface.title, surface.symbol) { [weak self] in self?.toggleWorkspaceSplit(surface) })
   })
   let projectChevron = NSImageView()
   lazy var projectMenu = s.button("Project") { [weak self] in self?.openProjectMenu() }
@@ -482,13 +476,13 @@ final class Workspace: Surface {
   var defaultModel: FoxModel? {
     homeFacts.defaultModel(root.p)
   }
-  lazy var add = SidebarAction("Add project", nil, s) { [weak self] in
+  lazy var add = SidebarAction(NativeStrings.text("Add project"), nil, s) { [weak self] in
     self?.addProject()
   }
   lazy var start = s.button("New Chat", "square.and.pencil") { [weak self] in self?.newChat() }
   private let emptyProjectActions = Surface()
-  private lazy var emptyHeading = s.label("Add a project", 15, nil, .semibold)
-  private lazy var emptyAdd = s.button("Add project", "plus") { [weak self] in
+  private lazy var emptyHeading = s.label(NativeStrings.text("Add a project"), 15, nil, .semibold)
+  private lazy var emptyAdd = s.button(NativeStrings.text("Add project"), "plus") { [weak self] in
     self?.addProject()
   }
   #if !FOX_STORE
@@ -600,7 +594,7 @@ final class Workspace: Surface {
     s.button("Usage") { [weak self] in self?.openUsage() },
   ]
   var navigationPopover: NSPopover?
-  lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
+  lazy var newChatAction = SidebarAction(NativeStrings.text("New chat"), "square.and.pencil", s) { [weak self] in
     self?.startNewChat()
   }
   var overlayInspector: Inspector?
@@ -644,6 +638,8 @@ final class Workspace: Surface {
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
   var sharedKeybindings: SettingsKeybindings?
+  var pairingForm: PairingForm?
+  var phoneSheet: PhoneSheet?
   var changed: (() -> Void)?
   private(set) var s: Style
   init(_ server: any FoxServer, _ p: Preferences, _ tabs: Tabs, live: Bool = true) {
@@ -801,6 +797,11 @@ final class Workspace: Surface {
       ? .all : .projects(tabs.sidebarProjectScope, includesNoProject: tabs.sidebarIncludesNoProject)
   }
 
+  private func showSidebarView() {
+    if sidebarFilterPopover?.isShown == true { sidebarFilterPopover?.close(); return }
+    showSidebarPopup(sidebarViewMenu(), anchor: sidebarViewButton, width: sidebarViewWidth, reload: { [weak self] in self?.sidebarViewMenu() })
+  }
+
   private func showSidebarFilters() {
     if sidebarFilterPopover?.isShown == true {
       sidebarFilterPopover?.close()
@@ -809,7 +810,8 @@ final class Workspace: Surface {
     showSidebarPopup(sidebarFilterMenu(), anchor: sidebarFilter, width: 280, searchProjects: true)
   }
 
-  private func showSidebarPopup(_ menu: NSMenu, anchor: NSView, width: CGFloat, searchProjects: Bool = false) {
+  private func showSidebarPopup(_ menu: NSMenu, anchor: NSView, width: CGFloat, searchProjects: Bool = false,
+    reload: (() -> NSMenu?)? = nil) {
     sidebarFilterPopover?.close()
     let content = WindowFrameMenu(menu, style: s, width: width, searchProjects: searchProjects)
     let controller = NSViewController()
@@ -823,9 +825,14 @@ final class Workspace: Surface {
     content.resized = { [weak popover] in popover?.contentSize = $0 }
     content.selection = { [weak popover] in popover?.close() }
     if searchProjects { content.reloadActions = { [weak self] in self?.sidebarFilterMenu() ?? NSMenu() } }
+    if let reload {
+      content.reloadActions = { reload() ?? NSMenu() }
+      content.staysOpen = true
+      content.cancelMenu = { [weak popover] in popover?.close() }
+    }
     sidebarFilterPopover = popover
     popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-    content.focusSearch()
+    if reload == nil { content.focusSearch() } else { content.focusMenu(at: 0) }
   }
 
   func sidebarFilterMenu() -> NSMenu {
@@ -883,7 +890,7 @@ final class Workspace: Surface {
   var foxPanelOpen: Bool {
     if isWorkspaceSplitOpen(.ready) { return true }
     guard let title = inspector?.titleLabel.stringValue else { return false }
-    return title == NativeStrings.text("Memory")
+    return title == WorkspaceSplitSurface.ready.title
   }
 
   func toggleFoxPanel() {
@@ -927,6 +934,8 @@ final class Workspace: Surface {
       self?.tabs.expandedSidebarShelves = $0
       self?.changed?()
     }
+    sidebar.bringBack = { [weak self] id in self?.runSidebarRequest { try await self?.bringBack(id) } }
+    sidebar.showFinished = { [weak self] in self?.changeList { $0.hidesFinished = false } }
     sidebar.clearScope = { [weak self] in self?.sidebar.scope = .all }
     sidebar.chooseRecentSearch = { [weak self] query in
       guard let self else { return }
@@ -1167,21 +1176,13 @@ final class Workspace: Surface {
     return image
   }
 
-  private func refreshSidebarListStyle() {
-    var preferences = p
-    let folders = p.boringSidebarEnabled ?? true
-    preferences.boringSidebarEnabled = folders
-    sidebar.s = Style(preferences, sidebarState: sidebarStateOverride ?? true)
+  func refreshSidebarListStyle() {
+    sidebar.s = Style(p, sidebarState: true)
     sidebar.confirmDelete = p.confirmThreadDelete != false
-    let byState = sidebar.s.sidebarAgentsByState
-    let label = !byState ? "List agents by state" : folders ? "Show project folders" : "Show the plain chat list"
-    sidebarListSwitch.image = byState && folders ? ChromeGlyph.folderTree : s.symbol(
-      byState ? "list.bullet.indent" : "dot.circle", label: label)
-    sidebarListSwitch.setAccessibilityLabel(label)
-    sidebarListSwitch.toolTip = label
-    sidebarListSwitch.contentTintColor = s.sidebarMuted
-    sidebarListSwitch.setInteraction(hover: s.hover, pressed: s.pressed)
-    sidebarListSwitch.setChromeFocus(s.accent)
+    sidebarViewButton.toolTip = "Organize chats"
+    sidebarViewButton.contentTintColor = s.sidebarMuted
+    sidebarViewButton.setInteraction(hover: s.hover, pressed: s.pressed)
+    sidebarViewButton.setChromeFocus(s.accent)
   }
 
   private func sidebarShortcuts() {
@@ -1261,6 +1262,7 @@ final class Workspace: Surface {
       inspector?.apply(s)
     }
     if previous.pinnedWorkspacePane != value.pinnedWorkspacePane { needsLayout = true }
+    if previous.sidebarView != value.sidebarView { applyList(value.sidebarView) }
     if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
     for host in Array(panes.values) + Array(parked.values) {
       if let conversation = host.content as? Conversation {
@@ -1539,7 +1541,8 @@ final class Workspace: Surface {
   }
 
   func newChat(_ project: String? = nil, group: NamedChatGroup? = nil, prepare: ((Draft) -> Void)? = nil) {
-    let selected = project ?? current?.projectID ?? focused?.draft.newChat?.projectID
+    let selected = project ?? [current?.projectID, focused?.draft.newChat?.projectID].compactMap { $0 }
+      .first { id in !shell.projects.contains { $0.id == id && $0.archivedAt != nil } }
       ?? shell.projects.first { !isScratch($0) && $0.archivedAt == nil }?.id
     openNewChat(selected, on: ComputerID.computer(selected), group: group, prepare: prepare)
   }
@@ -1597,10 +1600,11 @@ final class Workspace: Surface {
       }
     }
     view.transcript.setDetail(p.detail(of: id), terminal: terminalTranscriptChats.contains(id))
-    view.transcript.activity = { [weak self, weak view] command in
-      view?.runningCommand = command
+    view.transcript.activity = { [weak self, weak view] now in
+      view?.runningCommand = now?.command
+      view?.runningStep = now?.step
       guard let self else { return }
-      sidebar.running[id] = command
+      sidebar.running[id] = now?.text
       needsLayout = true
       updateSidebar()
     }
@@ -1645,9 +1649,9 @@ final class Workspace: Surface {
   private lazy var headerQuiet = Quiet.attach(header) { [weak self] in self?.restingHeaderActions ?? [] }
   private lazy var sidebarQuiet = Quiet.attach(rail) { [weak self] in
     guard let self else { return [] }
-    guard sidebar.scope != .all else { return [sidebarListSwitch, sidebarFilter] }
+    guard sidebar.scope != .all else { return [sidebarFilter] }
     sidebarFilter.alphaValue = 1
-    return [sidebarListSwitch]
+    return []
   }
   func settlePointer() {
     headerQuiet.look()
@@ -1809,7 +1813,7 @@ final class Workspace: Surface {
       }
     }
     if contextChat != nil, canReadWorkspaceFiles {
-      choice("Memory", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
+      choice("FoxDB", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
@@ -1976,7 +1980,7 @@ final class Workspace: Surface {
     let toggleRoom = isTerminalWindow ? 0 : Measures.chromeControl
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     let hasProjects = shell.projects.contains { !isScratch($0) }
-    sidebarListSwitch.isHidden = !hasProjects
+    sidebarViewButton.isHidden = !hasProjects
     sidebarFilter.isHidden = !hasProjects
     add.isHidden = false
     newChatAction.isEnabled = mayOperate(nil) || computers.contains { mayOperate(ComputerID.join($0.id, "chat")) }
@@ -2013,8 +2017,8 @@ final class Workspace: Surface {
       searchWidth, placeholderHeight)
     rail.put(sidebarSearchIcon, Measures.sidebarInset + SidebarAction.iconX, searchY, 16, searchHeight)
     rail.put(sidebarClear, switchX - 28, searchY, 22, searchHeight)
-    rail.put(sidebarListSwitch, switchX, filtersY, searchControl, Measures.tabHeight)
-    rail.put(sidebarFilter, filtersX, filtersY, searchControl, Measures.tabHeight)
+    rail.put(sidebarViewButton, filtersX, filtersY, searchControl, Measures.tabHeight)
+    rail.put(sidebarFilter, switchX, filtersY, searchControl, Measures.tabHeight)
     for (index, button) in [newChatAction, add].enumerated() {
       button.leadingLabelX = SidebarAction.projectLabelX
       button.textStep = -2
@@ -2022,12 +2026,13 @@ final class Workspace: Surface {
       rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + CGFloat(index) * Measures.sidebarActionPitch,
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
-    let undoHeight: CGFloat = sidebarUndo == nil || shownWidth == 0 ? 0 : SidebarUndoLine.height + 6
+    let undoHeight: CGFloat = shownWidth == 0 ? 0 : sidebarUndoLabel.map {
+      sidebarUndoLine.fit($0, short: sidebarUndoShortLabel, s, width: rw - 2 * Measures.sidebarInset) + 6
+    } ?? 0
     let lineBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
       + undoHeight + (plainComputers.isEmpty ? 0 : 24)
     let listBottom = lineBottom + placeBackgroundLine(bottom: h - lineBottom, width: rw)
-    let folderOffset: CGFloat = sidebar.usesFolderList && hasProjects ? 4 : 0
-    let listStart = Measures.sidebarListY + folderOffset
+    let listStart = Measures.sidebarListY
     let scoped = sidebar.scope != .all
     sidebarFilter.state = scoped ? .on : .off
     sidebarFilter.paint(s.chromeFill(selected: scoped, hovering: false), s.corner(Measures.rowRadius))
@@ -2104,12 +2109,12 @@ final class Workspace: Surface {
     sidebarUndoLine.isHidden = sidebarUndo == nil
     if let label = sidebarUndoLabel {
       let folded = shownWidth == 0
-      sidebarUndoLine.show(label, s, floating: folded)
       if folded {
+        sidebarUndoLine.show(label, s, floating: true)
         if sidebarUndoLine.superview !== canvas { canvas.addSubview(sidebarUndoLine) }
       } else {
         if sidebarUndoLine.superview !== rail { rail.addSubview(sidebarUndoLine) }
-        rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, SidebarUndoLine.height)
+        rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, undoHeight - 6)
       }
     }
     let connectedToPeer = owner?.destination.map { destination in
@@ -2207,7 +2212,7 @@ final class Workspace: Surface {
     let quickActions = shortcuts.compactMap { surface -> (ActionButton, CGFloat, String)? in
       guard let button = workspaceShortcuts[surface] else { return nil }
       button.imagePosition = .imageLeading
-      return (button, min(128, button.intrinsicContentSize.width + 12), surface.rawValue)
+      return (button, min(128, button.intrinsicContentSize.width + 12), surface.title)
     }
     let changes = (rightPanel, pinVisible && pin == .changes ? 0 : changesWidth, rightPanel.title)
     let workspaceActions = showsPinned

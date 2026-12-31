@@ -106,11 +106,11 @@ enum DraftFeedback: Equatable {
     return "Try again"
   }
 
-  var detail: String {
+  @MainActor var detail: String {
     switch self {
     case .opening: ""
     case .failed(let error):
-      ["The project is still available. Try opening the draft again.", error]
+      [NativeStrings.text("The project is still available. Try opening the draft again."), error]
         .filter { !$0.isEmpty }.joined(separator: "\n")
     case .notice(let notice): notice
     case .link(_, let detail, _): detail
@@ -311,9 +311,8 @@ extension Conversation {
 
   func setDraftFolder(_ path: String) {
     guard let workspace, draft.newChat != nil, !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
-    let existing = workspace.shell.projects.first {
-      $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == ComputerID.computer(id)
-    }
+    let existing = workspace.project(at: path, on: ComputerID.computer(id))
+    if let existing, existing.archivedAt != nil { workspace.runSidebarRequest { try await workspace.bringBack(existing.id) } }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
     selectDraftProject(existing, id: existing?.id ?? ComputerID.join(ComputerID.computer(id), UUID().uuidString), folder: existing == nil ? path : nil)
     workspace.recentDraftFolders.removeAll { $0 == path }
@@ -354,9 +353,9 @@ extension Conversation {
     triageMachine.stringValue = triage?.label(connected: online) ?? ""
     triageMachine.isHidden = !empty || triage == nil
     triageCommand.isHidden = triageMachine.isHidden
-    heroHeading.stringValue = hasDraftProject ? "What should we build?" : "Add a project to start"
+    heroHeading.stringValue = NativeStrings.text(hasDraftProject ? "What should we build?" : "Add a project to start")
     let title = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
-    heroProject.title = isScratchChat ? "No project" : title ?? "Open Folder…"
+    heroProject.title = isScratchChat ? NativeStrings.text("No project") : title ?? NativeStrings.text("Open Folder…")
     scratchLink.isHidden = triage != nil || !empty || isScratchChat || !offersScratch
       || draft.newChat == nil || (!hasDraftProject && !hasPickableDraftProject)
     heroProject.setAccessibilityLabel(heroProject.title)
@@ -373,11 +372,11 @@ extension Conversation {
       let files = message.attachments.map(\.name).joined(separator: ", ")
       return [text, files].filter { !$0.isEmpty }.joined(separator: "\n")
     }
-    draftFeedbackHeading.stringValue = pending == nil ? draftFeedback?.heading ?? "" : "First message awaiting confirmation"
+    draftFeedbackHeading.stringValue = NativeStrings.text(pending == nil ? draftFeedback?.heading ?? "" : "First message awaiting confirmation")
     draftFeedbackHeading.isHidden = !empty || draftFeedbackHeading.stringValue.isEmpty
     draftFeedbackDetail.stringValue = [frozenPrompt, draftFeedback?.detail].compactMap { $0 }.joined(separator: "\n")
     draftFeedbackDetail.isHidden = !empty || draftFeedbackDetail.stringValue.isEmpty
-    draftRetry.title = pending == nil ? draftFeedback?.action ?? "Try again" : "Retry first message"
+    draftRetry.title = NativeStrings.text(pending == nil ? draftFeedback?.action ?? "Try again" : "Retry first message")
     draftRetry.toolTip = frozenPrompt
     draftRetry.isEnabled = online && !draft.sending
     draftRetry.isHidden = !empty || (pending == nil && retryDraft == nil)
@@ -389,9 +388,8 @@ extension Conversation {
       let savedIndex = NewChatChoices.permissions.firstIndex(of: choices.permission) ?? 0
       draftPermissionIndex = availableDraftPermissions.contains(savedIndex) ? savedIndex : availableDraftPermissions[0]
       let separateWorktrees = choices.selectedModels != nil
-      checkout.title = if separateWorktrees { "New folder copy" }
-        else if choices.worktreePath != nil { "Previous folder copy" }
-        else { choices.worktree ? "New folder copy" : "Project folder" }
+      let makesCopy = separateWorktrees || choices.worktreePath == nil && choices.worktree
+      checkout.title = NativeStrings.text(makesCopy ? "New folder copy" : choices.worktreePath != nil ? "Previous folder copy" : "Project folder")
       let change = separateWorktrees ? nil : choices.switchTo
       let switches = change.map { choices.raceAgents == nil && !draftFolderChanged && !worksElsewhere(in: $0.folder) } == true
       checkoutExplanation.stringValue = if separateWorktrees { NativeStrings.text("Each model gets its own folder copy.") }
@@ -400,7 +398,7 @@ extension Conversation {
         } else { NativeStrings.text("Fox creates a folder copy when you send.") }
       checkoutExplanation.isHidden = draftFeedback != nil
         || (!separateWorktrees && change == nil && (!choices.worktree || choices.worktreePath != nil))
-      branch.title = change?.local ?? choices.branch ?? draftBranchName ?? "Current branch"
+      branch.title = change?.local ?? choices.branch ?? draftBranchName ?? NativeStrings.text("Current branch")
       branch.isEnabled = hasDraftProject && editable && online && !switchingDraftBranch
       checkout.isEnabled = hasDraftProject && editable && !separateWorktrees && !switchingDraftBranch
       permission.isEnabled = editable && online
@@ -408,7 +406,7 @@ extension Conversation {
       checkout.title = "Project folder"
       checkoutExplanation.isHidden = true
       checkout.isEnabled = false
-      branch.title = existingCheckout?.branch ?? "Current branch"
+      branch.title = existingCheckout?.branch ?? NativeStrings.text("Current branch")
       branch.isEnabled = false
       draftPermissionIndex = NewChatChoices.permissions.firstIndex(of: existingCheckout?.runtimeMode ?? "") ?? 0
       #if FOX_STORE
@@ -423,25 +421,25 @@ extension Conversation {
     }
     draftMachineButton.isHidden = !new || isScratchChat || (workspace?.draftComputers(for: id).count ?? 0) < 2
     draftMachineButton.isEnabled = editable && online && !switchingDraftBranch
-    draftMachineButton.title = place.name ?? "Run on"
+    draftMachineButton.title = place.name ?? NativeStrings.text("Run on")
     updateDraftRepositoryControls()
     if new {
-      checkout.image = checkout.title == "New folder copy" ? s.symbol("folder.badge.plus", size: 12)
+      checkout.image = checkout.title == NativeStrings.text("New folder copy") ? s.symbol("folder.badge.plus", size: 12)
         : ChromeGlyph.shared(.folder, size: Measures.disclosureSymbol, trailing: 3)
       draftFolder.image = s.symbol("folder", size: 12)
     }
-    permission.title = NewChatChoices.permissionNames[draftPermissionIndex]
+    permission.title = NativeStrings.text(NewChatChoices.permissionNames[draftPermissionIndex])
     permission.imageHugsTitle = true
     permission.image = ChromeGlyph.spaced(
       s.symbol(NewChatChoices.permissionSymbols[draftPermissionIndex], size: new ? 11 : 12), trailing: 4)
-    permission.toolTip = permission.title + " · " + NewChatChoices.permissionDescriptions[draftPermissionIndex]
-    permission.setAccessibilityHelp(NewChatChoices.permissionDescriptions[draftPermissionIndex])
+    permission.toolTip = permission.title + " · " + NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex])
+    permission.setAccessibilityHelp(NativeStrings.text(NewChatChoices.permissionDescriptions[draftPermissionIndex]))
     permission.setAccessibilityValue(permission.title)
     hint.font = s.hintFont()
     hint.stringValue = if new && !canLaunchDraft {
-      "Choose a project above to start a chat"
+      NativeStrings.text("Choose a project above to start a chat")
     } else {
-      "Ask anything. @ files, $ skills, / commands"
+      NativeStrings.text("Ask anything. @ files, $ skills, / commands")
     }
     #if !FOX_STORE
       chatActions.isHidden = new
@@ -455,7 +453,8 @@ extension Conversation {
     var targets = [String: Project]()
     let rows = workspace.projectPickerGroups.flatMap { group -> [DraftProjectRow] in
       let heading = group.count > 1 ? group.first?.name : nil
-      return group.compactMap { choice in
+      let last = group.lazy.compactMap(\.project.repositoryKey).first.flatMap { workspace.root.p.lastCopies?[$0] }
+      return (group.filter { $0.project.id == last } + group.filter { $0.project.id != last }).compactMap { choice in
         let project = choice.project, facts = workspace.facts(for: project.id)
         guard facts.connected || ComputerID.computer(project.id) == ComputerID.computer(id) else { return nil }
         targets[project.id] = project
@@ -514,7 +513,7 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     menu.autoenablesItems = false
-    let current = draftBranchName ?? "Current branch"
+    let current = draftBranchName ?? NativeStrings.text("Current branch")
     menu.chatAction("\(current)   Current") { [weak self] in self?.selectDraftBranch(nil) }
     switch draftBranches {
     case .loading:
@@ -562,7 +561,7 @@ extension Conversation {
         && $0.worktreePath != nil && $0.worktreePath != draft.newChat?.worktreePath
     }.max { $0.updatedAt < $1.updatedAt }
     if let previous, let path = previous.worktreePath {
-      let title = previous.branch.map { "Previous folder copy (\($0))" } ?? "Previous folder copy"
+      let title = previous.branch.map { said("Previous folder copy (%1$@)", $0) } ?? "Previous folder copy"
       menu.chatAction(title) { [weak self] in
         guard let self else { return }
         draft.worktreeManuallyChosen = true

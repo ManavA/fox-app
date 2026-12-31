@@ -151,7 +151,7 @@ export const generate = Effect.gen(function* () {
       record(
         "ShellCapabilities",
         document(env.ExecutionEnvironmentCapabilities),
-        "shellOlderSettled shellThreadFamilies commandOutputStreaming requiredWorktreeBootstrap",
+        "shellOlderSettled shellThreadFamilies commandOutputStreaming activityLines requiredWorktreeBootstrap",
       ),
       record(
         "Descriptor",
@@ -350,11 +350,13 @@ export const generate = Effect.gen(function* () {
       ),
       record("DeferredWork", itemProperty("deferredWork"), "itemCount"),
       record("ProviderRetry", document(o.OrchestrationV2ProviderRetry), "attempt maxAttempts"),
-      record("ToolSource", itemProperty("toolSource"), "name"),
+      record("ToolSource", itemProperty("toolSource"), "name kind icon", {
+        icon: "WireToolIcon",
+      }),
       record(
         "FileChange",
         { ...itemProperty("changes").anyOf![0]!.items, required: [] },
-        "operation path",
+        "operation path oldPath",
         {
           operation: "String",
         },
@@ -362,7 +364,7 @@ export const generate = Effect.gen(function* () {
       record(
         "Item",
         shapes.Item,
-        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown steps reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments operation changes",
+        "id type title startedAt updatedAt requestId questions diffStr fileName status input output text streaming prompt options decision runId checkpointId scopeId toolName scheduledTaskId inputIntent targetThreadId childThreadId driver phase command exitCode completedAt requestKind oldStr newStr additions deletions outputOmitted textOmitted markdown steps reason deferredWork failure retry message summary detail pattern patterns result progress raceWorker toolSource toolSurface toolIcon label acceptedLabel continuedAfterLimit beforeTokenCount afterTokenCount toProviderInstanceId messageId attachments operation changes",
         {
           questions: "[WireQuestion]",
           status: "String",
@@ -378,6 +380,7 @@ export const generate = Effect.gen(function* () {
           failure: "JSONValue",
           retry: "WireProviderRetry",
           toolSource: "WireToolSource",
+          toolIcon: "WireToolIcon",
           operation: "String",
           changes: "[WireFileChange]",
           steps: "[PlanStep]",

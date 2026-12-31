@@ -199,13 +199,6 @@ struct DailyPartTwoTests {
 }
 
 extension DailyPartTwoTests {
-  @Test func sourcePreviewKeepsItsLineNumbersAcrossBlankLines() {
-    let source = ProjectFilesView.numbered("one\n\nthree\n", style: Style(Preferences()), language: "txt")
-    #expect(source.string == "1  one\n2  \n3  three\n4  ")
-  }
-}
-
-extension DailyPartTwoTests {
   @Test func composerChipsKeepTheOriginalWireText() {
     let editor = Editor(frame: .zero)
     let text = "Check " + Conversation.fileReference("sources/a [copy].swift") + " today"
@@ -261,7 +254,7 @@ extension DailyPartTwoTests {
     preferences.boringSidebarEnabled = true
     let workspace = Workspace(fixture, preferences, Tabs(), live: false)
     workspace.update(state)
-    workspace.sidebarListSwitch.performClick(nil)
+    workspace.flipProjects()
     let first = state.projects[0].id, second = state.projects[1].id
     workspace.moveProject(second, before: first)
     #expect(workspace.sidebar.entries.compactMap(\.project).map(\.id) == [second, first])

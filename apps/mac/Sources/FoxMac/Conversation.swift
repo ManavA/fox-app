@@ -358,6 +358,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   }()
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
+  var runningStep: String? { didSet { if runningStep != oldValue { needsLayout = true } } }
   var runningCommand: String? { didSet { if runningCommand != oldValue { needsLayout = true } } }
   var queuedComposerItems = [ChatMessage]()
   var pendingComposerRequests = [ChatMessage]()
@@ -663,7 +664,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     if screenReaderAnnouncements == .everything, row.role == .tool || row.role == .diff {
       if row.state == .failed || row.state == .interrupted { return }
-      let (verb, subject) = row.activityTitle
+      let (verb, subject) = row.rowTitle
       let text = [verb, subject].compactMap { $0 }.joined(separator: " ")
       guard !text.isEmpty, lastSpokenStep != row.id else { return }
       lastSpokenStep = row.id
@@ -817,7 +818,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint.isHidden = !draft.text.isEmpty
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
     if !chooseAgent.isHidden {
-      chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
+      chooseAgent.title = NativeStrings.text(isHero ? "Set up an agent" : "Choose agent")
       chooseAgent.attributedTitle = NSAttributedString(
         string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
           .foregroundColor: s.muted.readable(on: [s.boxFill], minimum: 4.55)])
@@ -1138,6 +1139,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       runStatus.stringValue = "Stop requested. Shell commands may still be running."
     } else if let runningCommand {
       runStatus.stringValue = "Running " + runningCommand + " · Esc to stop"
+    } else if let runningStep {
+      runStatus.stringValue = runningStep + " · Esc to stop"
     } else {
       let elapsed = Int(max(0, Date().timeIntervalSince(workingSince ?? .now)))
       runStatus.stringValue = "Working for \(elapsed)s"
@@ -1205,12 +1208,13 @@ final class Conversation: Surface, NSTextViewDelegate {
       let inline = !triage && !isScratchChat && hasDraftProject && bounds.width >= 650
       let chooseProject = !triage && draft.newChat != nil && !hasDraftProject && !isScratchChat
       let inlineChoice = chooseProject && bounds.width >= 650
-      heroHeading.stringValue = triage ? "What went wrong?" : inline ? "What should we build in"
+      heroHeading.stringValue = NativeStrings.text(triage ? "What went wrong?" : inline ? "What should we build in"
         : hasDraftProject ? "What should we build?" : inlineChoice ? "to start"
         : chooseProject ? (hasPickableDraftProject ? "Choose a project to start" : "Add a project to start")
-        : "What should we work on?"
+        : "What should we work on?")
       let name = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
-      heroProject.title = inline ? (name ?? "Project") + "?" : isScratchChat ? "No project" : chooseProject ? (hasPickableDraftProject ? "Choose a project" : "Add a project") : name ?? "Choose a project"
+      heroProject.title = inline ? (name ?? NativeStrings.text("Project")) + "?" : isScratchChat ? NativeStrings.text("No project")
+        : chooseProject ? NativeStrings.text(hasPickableDraftProject ? "Choose a project" : "Add a project") : name ?? NativeStrings.text("Choose a project")
       heroProject.setAccessibilityLabel(heroProject.title)
       heroProject.toolTip = isScratchChat ? nil : name
       heroProject.lineBreakMode = .byTruncatingTail

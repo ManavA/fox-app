@@ -92,7 +92,7 @@ def check_app(root, app):
             raise ValueError("Fox.app must be built for Apple silicon")
     if native:
         for name in ("engine/server/bin.mjs", "engine/bin/node", "engine/import-desktop.mjs",
-                      "Fox-LICENSE", "Ghostty-LICENSE"):
+                      "engine/server/client/third-party-licenses.json", "Fox-LICENSE", "Ghostty-LICENSE"):
             if not (resources / name).is_file():
                 raise ValueError(f"missing Contents/Resources/{name}")
         opener = app / "Contents/Frameworks/Squirrel.framework/Resources/ShipIt"

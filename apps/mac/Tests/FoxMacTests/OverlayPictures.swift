@@ -73,13 +73,40 @@ struct OverlayPictures {
       try await projects(w, shot: shot)
       try models(w, shot: shot)
       try await menus(w, shot: shot, panel: dialogShot)
-      let dialog = GeneralDialog.confirmation(w.s, title: "Delete “Fix the distance function”?",
-        message: "This permanently removes the selected chats.", action: "Delete", destructive: true) {}
+      let dialog = GeneralDialog.confirmation(w.s, title: said("Delete “%1$@”?", "Fix the distance function"),
+        message: Workspace.deleteWords(1), action: "Delete", destructive: true) {}
       try dialogShot("delete", try #require(dialog.panel.contentView))
-      let archive = GeneralDialog.confirmation(w.s, title: "Archive 3 chats?", message: "", action: "Archive") {}
+      let archive = GeneralDialog.confirmation(w.s, title: said("Archive %1$@ chats?", "3"), message: "", action: "Archive") {}
       try dialogShot("archive", try #require(archive.panel.contentView))
+      try questions(w, panel: dialogShot)
       try dialogShot("quit", try #require(quitDialog(w.s, work: QuitWork(agents: ["Fix the distance function", "Check the hut list"], terminals: ["Server"])) { _, _ in }.panel.contentView))
     }
+  }
+
+  private func questions(_ w: Workspace, panel: (String, NSView) throws -> Void) throws {
+    func save(_ name: String, _ dialog: GeneralDialog?) throws {
+      guard let dialog else { return }
+      dialog.layout()
+      try panel("ask-" + name, try #require(dialog.panel.contentView))
+    }
+    let s = w.s
+    try save("control", EngineAnswers.approval(s) { _ in })
+    try save("connect", GeneralDialog.consent(s, title: said("Connect to %1$@?", "studio"),
+      message: "http://studio:3773\n\n" + NativeStrings.text(PlainAddress.warning), allow: "Allow and Connect") { _ in })
+    try save("paste", GeneralDialog.paste(s, text: "git status\nswift test --filter Distance\n", canEdit: true) { _ in })
+    let question = Question(id: "one", text: "Which trails should the map show?",
+      choices: ["All trails", "Marked trails", "Only the loop"].map { .init(label: $0, value: $0, description: nil) }, allowsText: true, multiple: true)
+    try save("question", try #require(w.focused).questionDialog(question, message: said("Question %1$@ of %2$@", "1", "2"),
+      existing: ["Marked trails"], buttons: [("Cancel", .cancel), ("Dismiss questions", .plain), ("Next", .primary)]) { _, _, _ in })
+    let form = SettingsForm(s, title: "Save as skill", verb: "Save skill")
+    form.note("A skill tells agents how to do this kind of work again. Nothing is saved until you press Save skill.")
+    form.field("Name", value: "release-notes")
+    form.multiline("When agents use it", value: "Before a release").scrollRangeToVisible(NSRange())
+    form.multiline("Instructions", value: "Read the commits and write short notes.").scrollRangeToVisible(NSRange())
+    form.finish { nil }
+    try save("skill", form.dialog)
+    let rows = SidebarAppearanceEditor(s, layout: AppearanceSidebarRows())
+    try save("rows", rows.dialog)
   }
 
   private func projects(_ w: Workspace, shot: (String) throws -> Void) async throws {

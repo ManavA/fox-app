@@ -302,7 +302,7 @@ package struct ProjectFileEntries: Decodable, Sendable {
 package protocol ProjectFilesReader: ProjectReader {
   func projectEntries(cwd: String, directory: String?, query: String) async throws -> ProjectFileEntries
   func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool)
-  func openProjectFile(cwd: String, path: String, line: Int?) async throws
+  func openProjectFile(cwd: String, path: String, line: Int?, editor: String) async throws
   func fetchFile(_ path: String, cwd: String, chat: String, to file: URL,
     progress: @escaping @Sendable (FileFetchProgress) -> Void) async throws
 }
@@ -321,16 +321,15 @@ extension RemoteServer: ProjectFilesReader {
     return try await read("projects.listEntries", input)
   }
 
-  package func openProjectFile(cwd: String, path: String, line: Int?) async throws {
+  package func openProjectFile(cwd: String, path: String, line: Int?, editor: String) async throws {
     struct Input: Encodable, Sendable {
       struct Position: Encodable, Sendable { let line: Int? }
-      let cwd, projectRoot: String
-      let editor = "vscode"
+      let cwd, projectRoot, editor: String
       let position: Position
     }
     let separator = cwd.hasPrefix("/") ? "/" : "\\"
     let relative = path.replacingOccurrences(of: "/", with: separator)
     let fullPath = cwd + (cwd.hasSuffix(separator) ? "" : separator) + relative
-    try await link.call("shell.openInEditor", Input(cwd: fullPath, projectRoot: cwd, position: .init(line: line)))
+    try await link.call("shell.openInEditor", Input(cwd: fullPath, projectRoot: cwd, editor: editor, position: .init(line: line)))
   }
 }

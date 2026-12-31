@@ -36,6 +36,7 @@ import FoxKit
   #if !FOX_STORE
     var phoneNetworkURL: (() -> URL?)?
     var allowPhoneNetwork: (() async throws -> Void)?
+    var allowPhoneTailscale: ((Int?) async throws -> Void)?
   #endif
   private var pendingFirstRun: FirstRunProgress?
   @objc private func rememberComposerActivity() {
@@ -118,6 +119,7 @@ import FoxKit
   var archivedPaletteChats: [String: String] = [:]
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
+  let liveLines = LiveLines()
   private var keybindingsTask: Task<Void, Never>?
   private var providersTask: Task<Void, Never>?
   private var appearanceThemesTask: Task<Void, Never>?
@@ -579,6 +581,7 @@ import FoxKit
     let wasConnected = w.connected, wasKnown = w.connected && w.serverInfo != nil
     if case .ready(let info) = state {
       workspace.serverInfo = info
+      if let remote = w.server as? RemoteServer { followLines(of: remote, info, "") }
       if let remote = w.server as? RemoteServer, info.permissions.contains("orchestration:operate") {
         Task { [weak w] in w?.canStoreComposerSecret = (try? await remote.composerSecretAvailability()) == true }
       } else {
@@ -1144,7 +1147,7 @@ import FoxKit
       }
     }
     for surface in WorkspaceSplitSurface.allCases {
-      add("Pane", "Pin " + surface.rawValue + " to Toolbar") { _, w in
+      add("Pane", "Pin " + surface.title + " to Toolbar") { _, w in
         w.tabs.pinnedWorkspaceSurface = surface
         w.needsLayout = true
         w.changed?()
@@ -1197,7 +1200,7 @@ import FoxKit
       add("Pane", "Forward in Browser", "]") { _, w in w.focusedBrowser?.forward.performClick(nil) }
 
     #else
-      add(clientName, "Privacy Policy…") { _, _ in StoreWelcome.privacy() }
+      add(clientName, "Privacy Policy…") { _, w in StoreWelcome.privacy(w.s) }
       if root.destination == nil { items.removeAll { $0.title == "Sign Out" } }
     #endif
     add("Help", "Set Up Fox…") { a, _ in a.root.showFirstRun() }

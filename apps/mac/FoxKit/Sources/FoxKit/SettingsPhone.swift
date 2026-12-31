@@ -3,6 +3,7 @@ import Foundation
 package struct PhoneAlertsSetup: Decodable, Sendable, Equatable {
   package let state: String
   package let url: URL?
+  package let servePort: Int?
 }
 
 extension RemoteServer {

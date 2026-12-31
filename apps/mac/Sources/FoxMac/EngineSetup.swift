@@ -105,6 +105,7 @@
       terminalRow = row
       terminalView = view
       let style = controller?.workspace.s ?? Style(Preferences())
+      view.asksPaste { style }
       let stack = SetupTerminalContent(style: style, command: command.text, terminal: view) {
         [weak self] in
         guard let self else { return }
@@ -213,16 +214,7 @@
       }
       panel.beginSheetModal(for: controller.main) { [weak controller] answer in
         guard answer == .OK, let folder = panel.url, let controller else { return }
-        let workspace = controller.workspace
-        if let existing = workspace.ownShell.projects.first(where: { $0.path == folder.path }) {
-          workspace.openAddedProject(existing.id)
-          return
-        }
-        let id = UUID().uuidString
-        workspace.dispatch(.newProject(id: id, title: folder.lastPathComponent, path: folder.path))
-        {
-          workspace.openAddedProject(id)
-        }
+        controller.workspace.addFolder(folder)
       }
     }
 
@@ -262,21 +254,17 @@
       }
     }
 
-    static func missingPermissionsPrompt() -> NSAlert {
-      let prompt = NSAlert()
-      prompt.messageText = "Allow Fox in System Settings"
-      prompt.informativeText =
-        "Computer control needs Accessibility and Screen Recording on this Mac."
-      prompt.addButton(withTitle: "Open Mac Permissions")
-      prompt.addButton(withTitle: "Not Now")
-      return prompt
+    static func missingPermissionsPrompt(_ style: Style, open: @escaping () -> Void) -> GeneralDialog {
+      GeneralDialog.ask(style, title: "Allow Fox in System Settings",
+        message: "Computer control needs Accessibility and Screen Recording on this Mac.", symbol: "hand.raised", width: 460,
+        buttons: [("Not Now", .cancel), ("Open Mac Permissions", .primary)]) { if $0 == 1 { open() } }
     }
 
     func explainComputerPermissions() {
       guard let main = controller?.main, main.isVisible, main.attachedSheet == nil else { return }
-      Self.missingPermissionsPrompt().beginSheetModal(for: main) { [weak self] result in
-        if result == .alertFirstButtonReturn { self?.controller?.openSettings(.permissions) }
-      }
+      Self.missingPermissionsPrompt(controller?.workspace.s ?? main.dialogStyle) { [weak self] in
+        self?.controller?.openSettings(.permissions)
+      }.present(on: main)
     }
 
     func permissionCard(start: String? = nil) { permissions.open(start: start) }

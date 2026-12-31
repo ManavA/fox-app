@@ -128,7 +128,7 @@ enum PinnedChatPane: String, Codable, CaseIterable {
 
   var title: String {
     switch self {
-    case .ready: "Memory"
+    case .ready: "FoxDB"
     case .output: "Live output"
     case .plan: "Plan and tasks"
     default: rawValue.capitalized
@@ -137,14 +137,13 @@ enum PinnedChatPane: String, Codable, CaseIterable {
 }
 
 extension FollowUpBehavior {
-  static func help(for shortcut: SendShortcut) -> String {
-    let keys: String
-    switch shortcut {
-    case .enter: keys = "⌘ + Enter"
-    case .multiline: keys = "⌘ + Enter, or ⌘ + Shift + Enter for multiline prompts,"
-    case .modifier: keys = "⌘ + Shift + Enter"
+  @MainActor static func help(for shortcut: SendShortcut) -> String {
+    let keys = switch shortcut {
+    case .enter: "⌘ + Enter"
+    case .multiline: "⌘ + Enter / ⌘ + Shift + Enter"
+    case .modifier: "⌘ + Shift + Enter"
     }
-    return "Steer: the agent reads them at once. Queue: they wait for the answer. " + keys + " does the opposite once."
+    return NativeStrings.format("Steer: the agent reads them at once. Queue: they wait for the answer. For the opposite, once: %@.", keys)
   }
 }
 

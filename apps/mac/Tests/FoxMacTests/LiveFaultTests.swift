@@ -442,3 +442,20 @@ extension LandingServer: TerminalDetailReader {
   }
   func stopTerminalServer(pid: Int, port: UInt16) async throws {}
 }
+
+@Test @MainActor func theFadeAboveTheMessageBoxHasNoNoise() throws {
+  let fade = EdgeFade(frame: NSRect(x: 0, y: 0, width: 120, height: 28))
+  fade.color = NSColor(srgbRed: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+  let rep = try #require(fade.bitmapImageRepForCachingDisplay(in: fade.bounds))
+  fade.cacheDisplay(in: fade.bounds, to: rep)
+  let rows = (0..<rep.pixelsHigh).map { y in
+    (0..<rep.pixelsWide).map { x -> [Int] in
+      var pixel = [Int](repeating: 0, count: 4)
+      rep.getPixel(&pixel, atX: x, y: y)
+      return pixel
+    }
+  }
+  #expect(rows.allSatisfy { row in row.allSatisfy { $0 == row[0] } })
+  let alpha = rows.map { $0[0][3] }
+  #expect(alpha == alpha.sorted() && alpha[0] < 10 && alpha[alpha.count - 1] > 245)
+}

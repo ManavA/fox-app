@@ -79,11 +79,33 @@ extension SidebarAction {
       ])
       label.lineBreakMode = .byTruncatingTail
     }
-    for view in subviews where view !== label {
+    icon.contentTintColor = quiet
+    icon.plate = lit && icon.image?.isTemplate == false ? style.overlaySurface : nil
+    for view in subviews where view !== label && view !== icon {
       if let text = view as? NSTextField { text.textColor = quiet }
-      if let image = view as? NSImageView {
-        image.contentTintColor = quiet
-        if image.image?.isTemplate == false { image.paint(lit ? style.overlaySurface : .clear, style.corner(4)) }
+      if let image = view as? NSImageView { image.contentTintColor = quiet }
+    }
+  }
+}
+
+/// The mark of a project. A plate behind it keeps its colours readable on a chosen row.
+final class MarkView: NSImageView {
+  private var bare: NSImage?
+  var plate: NSColor? {
+    didSet {
+      guard plate != oldValue else { return }
+      if oldValue == nil { bare = image }
+      guard let plate, let bare else {
+        image = bare
+        return
+      }
+      image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+        plate.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4).fill()
+        let scale = min(1, 16 / max(bare.size.width, bare.size.height, 1))
+        let size = NSSize(width: bare.size.width * scale, height: bare.size.height * scale)
+        bare.draw(in: NSRect(x: (16 - size.width) / 2, y: (16 - size.height) / 2, width: size.width, height: size.height))
+        return true
       }
     }
   }
@@ -125,7 +147,7 @@ final class OverlayRow: Surface {
   let title: NSTextField
   let detail: NSTextField
   private let keys: NSTextField
-  private let icon = NSImageView()
+  private let icon = MarkView()
   private let mark = NSImageView()
   private let style: Style
   private let colored, aside: Bool
@@ -171,7 +193,7 @@ final class OverlayRow: Surface {
       title.lineBreakMode = .byTruncatingTail
     }
     for label in [detail, keys] { label.textColor = lit ? style.overlayChosenInk : style.overlayMuted }
-    if colored { icon.paint(lit ? style.overlaySurface : .clear, style.corner(4)) }
+    icon.plate = lit && colored ? style.overlaySurface : nil
     if !colored { icon.contentTintColor = lit ? style.overlayChosenInk : style.overlayMuted }
     mark.contentTintColor = lit ? style.overlayChosenInk : style.overlayMuted
   }

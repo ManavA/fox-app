@@ -38,6 +38,7 @@ struct ReviewDraftComment: Equatable {
   var method: String?
   var reviewHead: String?
   var note: String?
+  var cleaned: PullRequestCleaned?
   var linked = [(id: String, title: String)]()
   var editors = [String: PageEditor]()
   var collapsed = Set<String>()
@@ -52,7 +53,7 @@ final class PullRequestView: PageDetail {
   let key: String
   let ref: [String: JSONValue]
   let host: any PagesHost
-  private(set) var state = PullRequestState()
+  var state = PullRequestState()
   private var entry: PullRequestEntry?
   private var s: Style { page.s }
   lazy var head = PullRequestHead(page.s)
@@ -61,7 +62,7 @@ final class PullRequestView: PageDetail {
   let codeBar = PageFlow()
   private(set) var diff: ChangesInlineDiff?
   private var tasks = [Task<Void, Never>]()
-  private var busy = false
+  var busy = false
 
   init(_ page: PullRequestsPage, _ key: String, _ ref: [String: JSONValue], _ entry: PullRequestEntry?, _ host: any PagesHost) {
     self.page = page
@@ -103,7 +104,7 @@ final class PullRequestView: PageDetail {
     if state.loaded.map({ Date.now.timeIntervalSince($0) > 30 }) ?? true { load() }
   }
 
-  private func run(_ work: @escaping @MainActor (PullRequestView) async -> Void) {
+  func run(_ work: @escaping @MainActor (PullRequestView) async -> Void) {
     tasks.append(Task { [weak self] in if let self { await work(self) } })
   }
 
@@ -121,6 +122,7 @@ final class PullRequestView: PageDetail {
       } catch { view.state.problem = pageMessage(error) }
       view.rebuild()
       if view.state.tab == "Code" { view.loadDiff() }
+      if view.state.detail?.capabilities.artifacts == true, view.state.artifacts == nil { view.loadArtifacts() }
     }
     run { view in
       do {
@@ -312,6 +314,25 @@ final class PullRequestView: PageDetail {
     head.facts.toolTip = "\(repository) #\(number), \(line.string)"
     head.tools.items = actions(detail)
     if let note = state.note { head.extra.add(text(note, -2, s.red, selectable: true), gap: 6) }
+    if let cleaned = state.cleaned {
+      let color = cleaned.whole ? s.green : s.amber
+      if cleaned.undo.isEmpty {
+        head.extra.add(text(cleaned.text, -2, color), gap: 6)
+      } else {
+        let undo = PageControl(s, NativeStrings.text("Undo"), look: .quiet) { [weak self] in self?.undoCleanUp() }
+        undo.isEnabled = !busy
+        head.extra.add(PageFlow([s.label(cleaned.text, -2, color), undo]), gap: 6)
+      }
+      if let files = cleaned.localFiles {
+        head.extra.add(text(files.words, -2, s.muted, selectable: true), gap: 4)
+        let delete = PageControl(s, NativeStrings.text("Delete the folder copy too"), look: .danger) { [weak self] in
+          self?.cleanUp(deleting: files)
+        }
+        delete.isEnabled = !busy
+        head.extra.add(PageFlow([delete]), gap: 4)
+        head.extra.add(text(NativeStrings.text("Deletes these files for good. Undo does not bring them back."), -2, s.muted), gap: 4)
+      }
+    }
     if let problem = state.problem { head.extra.add(text(problem + " Showing the last answer.", -2, s.amber), gap: 6) }
     if let old = state.reviewHead {
       head.extra.add(PageFlow([s.label("New commits were pushed. A merge or review still applies to \(old.prefix(7)).", -2, s.amber),
@@ -323,9 +344,9 @@ final class PullRequestView: PageDetail {
           if state.tab == "Code" { loadDiff() }
         }]), gap: 6)
     }
-    var tabs = ["Summary", "Guide", "Timeline", "Code"]
-    if !detail.capabilities.diff { tabs.removeAll { $0 == "Code" } }
-    if detail.capabilities.artifacts == true { tabs.append("Artifacts") }
+    var tabs = detail.capabilities.diff ? ["Summary", "Code", "Timeline"] : ["Summary", "Timeline"]
+    if guidesOn(detail) || state.guide?.guide != nil || state.tab == "Guide" { tabs.append("Guide") }
+    if state.artifacts?.items.isEmpty == false || state.tab == "Artifacts" { tabs.append("Artifacts") }
     head.tabs.items = tabs.map { name in
       let tab = PageControl(s, name == "Code" && !state.pending.isEmpty ? "Code (\(state.pending.count))" : name, look: .quiet) { [weak self] in self?.choose(name) }
       tab.on = state.tab == name
@@ -339,6 +360,10 @@ final class PullRequestView: PageDetail {
       head.review.items = [review]
     }
     if state.reviewing { buildReview(detail) }
+  }
+
+  private func guidesOn(_ detail: PullRequestDetail) -> Bool {
+    page.workspace?.facts(for: detail.projectId).projectDefaults["reviewGuidesEnabled"] == .bool(true)
   }
 
   private func canReview(_ detail: PullRequestDetail) -> Bool {
@@ -377,6 +402,10 @@ final class PullRequestView: PageDetail {
       row.append(PageControl(s, NativeStrings.text("Fix checks"), look: .primary) { [weak self] in
         self?.work(PullRequestHandoff.fix(detail, checks: detail.checks.filter(\.failed)), worktree: true)
       })
+    case .cleanUp:
+      let button = PageControl(s, NativeStrings.text("Clean up"), look: .primary) { [weak self] in self?.cleanUp() }
+      button.toolTip = NativeStrings.text("Deletes the merged branch and its folder copy, and settles the chat.")
+      row.append(button)
     case .ready: row.append(PageControl(s, NativeStrings.text("Ready for review"), look: .primary) { [weak self] in self?.act("ready") })
     case .autoMerge: row.append(asking("Enable auto-merge", "Confirm auto-merge?") { [weak self] in self?.merge(auto: true) })
     case .merge(let blocked):
@@ -392,11 +421,12 @@ final class PullRequestView: PageDetail {
     return row
   }
 
-  enum Main: Equatable { case review, conflicts, checks, ready, autoMerge, merge(blocked: String?), none }
+  enum Main: Equatable { case review, conflicts, checks, ready, autoMerge, merge(blocked: String?), cleanUp, none }
 
   /// The one step the state of the request asks for. The others stay in the menu.
   func main(_ detail: PullRequestDetail) -> Main {
     if !state.pending.isEmpty, canReview(detail) { return .review }
+    if detail.state == "merged", state.cleaned == nil, !chatsToSettle(detail).isEmpty { return .cleanUp }
     switch detail.primary {
     case .conflicts: return .conflicts
     case .ready: return .ready
@@ -454,7 +484,7 @@ final class PullRequestView: PageDetail {
     if let activity = state.activity {
       menu.chatAction("Fix findings in a chat") { [weak self] in self?.work(PullRequestHandoff.fix(detail, activity), worktree: true) }
     }
-    menu.chatAction(state.guide?.guide == nil ? "Write guide" : "Rewrite guide") { [weak self] in self?.choose("Guide"); self?.writeGuide() }
+    if guidesOn(detail) { menu.chatAction(state.guide?.guide == nil ? "Write guide" : "Rewrite guide") { [weak self] in self?.choose("Guide"); self?.writeGuide() } }
     if let allowed = detail.maintainerCanModify, detail.capabilities.edit?.maintainerEdits == true {
       menu.chatAction("Allow edits from maintainers") { [weak self] in
         self?.send("pullRequests.update", ["maintainerCanModify": .bool(!allowed)]) { $0.state.detail?.maintainerCanModify = !allowed }
@@ -648,12 +678,13 @@ final class PullRequestView: PageDetail {
         let tint = check.failed ? s.red : check.status == "success" ? s.green : ["pending", "action-required"].contains(check.status) ? s.amber : s.muted
         let mark = NSImageView(image: s.symbol(check.failed ? "xmark.circle.fill" : check.status == "success" ? "checkmark.circle.fill" : "circle.dashed", size: 12) ?? NSImage())
         mark.contentTintColor = tint
-        var row: [NSView] = [mark, check.failed
+        let row: [NSView] = [mark, check.failed
           ? PageControl(s, check.name, look: .quiet) { [weak self] in self?.toggleLog(check) } : s.label(check.name, -1, s.text),
           s.label(check.description ?? check.word, -2, s.muted)]
-        if let url = check.url { row.append(PageControl.icon(s, "Open \(check.name)", "arrow.up.right") { openWeb(url) }) }
-        if check.failed { row.append(PageControl(s, "Fix", look: .quiet) { [weak self] in self?.work(PullRequestHandoff.fix(detail, check: check), worktree: true) }) }
-        column.add(PageFlow(row, gap: 8), gap: 4)
+        var actions = [NSView]()
+        if let url = check.url { actions.append(PageControl.icon(s, "Open \(check.name)", "arrow.up.right") { openWeb(url) }) }
+        if check.failed { actions.append(PageControl(s, NativeStrings.text("Fix"), look: .quiet) { [weak self] in self?.work(PullRequestHandoff.fix(detail, check: check), worktree: true) }) }
+        column.add(PullRequestCheckRow(row, actions: actions), gap: 4)
         if let log = state.logs[check.name] {
           if let log {
             let card = PageColumn()
@@ -987,8 +1018,10 @@ final class PullRequestView: PageDetail {
   }
 
   private func loadArtifacts() {
-    state.artifacts = nil
-    rebuild()
+    if state.tab == "Artifacts" {
+      state.artifacts = nil
+      rebuild()
+    }
     run { view in
       var input: [String: JSONValue] = ["page": .number(Double(view.state.artifactPage))]
       input["headSha"] = view.state.detail?.headSha.map(JSONValue.string)
@@ -996,7 +1029,7 @@ final class PullRequestView: PageDetail {
         view.state.artifacts = try await view.host.page("pullRequests.artifacts", view.ref.merging(input) { $1 })
         view.state.problems["artifacts"] = nil
       } catch { view.state.problems["artifacts"] = pageMessage(error) }
-      view.rebuild()
+      if view.state.tab == "Artifacts" || view.state.artifacts?.items.isEmpty == false { view.rebuild() }
     }
   }
   private func buildArtifacts() {

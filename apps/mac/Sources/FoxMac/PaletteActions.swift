@@ -48,7 +48,7 @@ extension Workspace {
     } + actions.filter { $0.group == "Recent chats" && !shown.contains($0.chatID ?? "") }.prefix(6)
     let commands = actions.filter { $0.group == "Actions" }
     let usual = ["Add project", "Open settings", "Change theme"]
-    let newChat = commands.first { $0.title.hasPrefix("New chat in ") && $0.next == nil }
+    let newChat = commands.first { $0.icon == "square.and.pencil" && $0.next == nil && $0.title != "New chat without a project" }
       ?? commands.first { $0.title == "New chat without a project" }
     var titles = Set([newChat?.title].compactMap { $0 })
     let recent = (Self.recentPaletteCommands + usual).filter { titles.insert($0).inserted }
@@ -117,6 +117,7 @@ extension Workspace {
     if leaves.count > 1, let zoom = menuAction("Zoom pane", matching: "Zoom Pane", icon: "arrow.up.left.and.arrow.down.right") {
       items.append(zoom)
     }
+    items += paneCommands(group)
     if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()
@@ -124,7 +125,7 @@ extension Workspace {
     }
     if here.connected, let active {
       items.append(Command(
-        group, "New chat in " + active.name, "n", [.shift, .command],
+        group, said("New chat in %1$@", active.name), "n", [.shift, .command],
         icon: "square.and.pencil", searchTerms: "new thread create draft"
       ) { [weak self] in self?.newChat(active.id) })
       items.append(Command(
@@ -260,16 +261,7 @@ extension Workspace {
       items.append(Command(group, NativeStrings.text("Choose where a new chat runs…"), icon: "desktopcomputer",
         searchTerms: "new chat computer host remote") { [weak self] in self?.askWhereToRun() })
     }
-    items.append(Command(group,
-      p.sidebarAgentsByState == true ? "Stop listing agents by state" : "List agents by state",
-      icon: "list.bullet", searchTerms: "agents by state needs you sidebar") { [weak self] in
-        self?.changePaletteAppearance { $0.sidebarAgentsByState = $0.sidebarAgentsByState != true }
-      })
-    items.append(Command(group,
-      p.boringSidebarEnabled == true ? "Stop grouping chats by project" : "Group chats by project",
-      icon: "folder", searchTerms: "sidebar group project folders") { [weak self] in
-        self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
-      })
+    items += sidebarViewCommands(group)
     items += conversationLookActions + [speedAction].compactMap { $0 }
     items.append(Command(group,
       p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
@@ -278,12 +270,12 @@ extension Workspace {
       })
     if let chat = contextChat {
       for level in ChatDetail.allCases where level != p.detail(of: chat.id) {
-        items.append(Command(group, "Show: " + level.title, icon: "text.alignleft",
+        items.append(Command(group, NativeStrings.text("Show") + ": " + NativeStrings.text(level.title), icon: "text.alignleft",
           searchTerms: "chat detail amount output steps thinking brief normal everything") { [weak self] in self?.setChatDetail(level) })
       }
       let look = p.appLook ?? .standard
       for style in AppLook.allCases where style != look {
-        items.append(Command(group, "Style: " + style.title, icon: "textformat",
+        items.append(Command(group, NativeStrings.text("Style") + ": " + NativeStrings.text(style.title), icon: "textformat",
           searchTerms: "look terminal monospace standard font") { [weak self] in
             self?.changePaletteAppearance { $0.appLook = style }
           })
@@ -315,12 +307,6 @@ extension Workspace {
       if let active, contextChat != nil, let app = owner?.root {
         items.append(Command(group, "Project settings", icon: "folder.badge.gearshape") { [weak app] in
           app?.openSettings(.projects, project: active.id)
-        })
-      }
-      if contextChat != nil, here.permissions.contains("filesystem:read"), hereServer is RemoteServer {
-        items.append(Command(group, "Open Fox", icon: "point.3.connected.trianglepath.dotted",
-          searchTerms: "foxdb ready callers tests code graph memory panel") { [weak self] in
-          self?.inspectDatabase()
         })
       }
       if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
@@ -540,7 +526,7 @@ extension Workspace {
       guard project.archivedAt == nil, facts(for: project.id).connected else { return false }
       return PaletteMatch.rank(project.name, phrase) != nil
     }.map { project in
-      Command("Projects", "New chat in " + project.name, icon: "folder", subtitle: markStyle(for: project.id)?.summary ?? "",
+      Command("Projects", said("New chat in %1$@", project.name), icon: "folder", subtitle: markStyle(for: project.id)?.summary ?? "",
         image: ProjectMark.image(project, style: s)) { [weak self] in
         self?.newChat(project.id)
       }
@@ -638,13 +624,10 @@ extension Workspace {
 
   func sharePaletteChat(_ chat: Chat, via remote: RemoteServer) {
     guard let window else { return }
-    let alert = NSAlert()
-    alert.messageText = "Share “" + chat.title + "” with a guest?"
-    alert.informativeText = "The guest can read this chat and suggest messages. The link expires in 24 hours."
-    alert.addButton(withTitle: "Create link")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertFirstButtonReturn else { return }
+    GeneralDialog.ask(s, title: said("Share “%1$@” with a guest?", chat.title),
+      message: "The guest can read this chat and suggest messages. The link expires in 24 hours.", symbol: "person.badge.plus",
+      buttons: [("Cancel", .cancel), ("Create link", .primary)]) { [weak self] pressed in
+      guard pressed == 1 else { return }
       Task { [weak self] in
         do {
           let url = try await remote.createGuestLink(for: chat.id)
@@ -653,7 +636,7 @@ extension Workspace {
           self?.report("Guest link copied.")
         } catch { self?.report(error.localizedDescription) }
       }
-    }
+    }.present(on: window)
   }
 
   private func dropPaletteChat(_ id: String, at screenPoint: NSPoint) -> Bool {

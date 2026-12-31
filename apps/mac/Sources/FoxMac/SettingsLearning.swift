@@ -1,5 +1,6 @@
 import FoxKit
 
+@MainActor
 struct LearningPage {
   struct Act {
     let action, label: String
@@ -31,7 +32,7 @@ struct LearningPage {
     func tested(_ rule: JSONValue) -> String { rule["tested"]?.bool == true ? "Tested" : "Not tested" }
     func rule(_ rule: JSONValue, _ lines: [String], _ acts: [Act]) -> Row {
       Row(id: rule["id"]?.string ?? "", text: rule["text"]?.string ?? "",
-        lines: ["From a failed check in " + (rule["project"]?.string ?? "")]
+        lines: [NativeStrings.format("From a failed check in %@", rule["project"]?.string ?? "")]
           + (rule["source"]?.string == "repository" ? ["Contains a file name from the project"] : []) + lines,
         acts: acts, thread: rule["threadId"]?.string)
     }
@@ -53,7 +54,7 @@ struct LearningPage {
     let undo = Act(action: "undo", label: "Undo")
     func change(_ entry: JSONValue, _ acts: [Act]) -> Row {
       let name = entry["name"]?.string ?? ""
-      var lines = [entry["removed"]?.string.map { "Before: " + $0 }, entry["added"]?.string.map { "After: " + $0 }]
+      var lines = [entry["removed"]?.string.map { NativeStrings.format("Before: %@", $0) }, entry["added"]?.string.map { NativeStrings.format("After: %@", $0) }]
         .compactMap { $0 } + Self.proof(entry)
       if entry["status"]?.string == "waiting", allowed, let reason = view["unavailable"]?.string {
         lines.append(Self.unavailable[reason] ?? reason)
@@ -94,7 +95,7 @@ struct LearningPage {
       }),
     ].filter { !$0.rows.isEmpty }
     pastTasks = tests?["pastTasks"]?.number.map {
-      "Tasks to test with: \(Int($0)) from past work, \(Int(tests?["madeUpTasks"]?.number ?? 0)) with made-up faults."
+      NativeStrings.format("Tasks to test with: %1$@ from past work, %2$@ with made-up faults.", String(Int($0)), String(Int(tests?["madeUpTasks"]?.number ?? 0)))
     } ?? "Fox has not counted tasks to test with yet."
   }
 
@@ -109,9 +110,9 @@ struct LearningPage {
   private static func uses(_ rule: JSONValue) -> [String] {
     guard let uses = rule["uses"], uses != .null else { return [] }
     func number(_ key: String) -> Int { Int(uses[key]?.number ?? 0) }
-    return ["Chats that used it and ran the check: \(number("given"))",
+    return [NativeStrings.format("Chats that used it and ran the check: %@", String(number("given"))),
       rule["effect"]?.string == "insufficient" ? "Too early to tell"
-        : "The check failed in \(number("givenFailures")) of \(number("given")) chats with it, and in \(number("heldOutFailures")) of \(number("heldOut")) without it."]
+        : NativeStrings.format("The check failed in %1$@ of %2$@ chats with it, and in %3$@ of %4$@ without it.", String(number("givenFailures")), String(number("given")), String(number("heldOutFailures")), String(number("heldOut")))]
   }
 
   private static func proof(_ entry: JSONValue) -> [String] {
@@ -127,10 +128,10 @@ struct LearningPage {
     else if verdict != "kept" { lines.append("Not tested") }
     let writer = entry["writer"]?.bool == true
     if status == "waiting", !writer, let size = entry["examSize"]?.number, size < 8 {
-      lines.append("Tasks to test with: \(Int(size)). A test needs 8.")
+      lines.append(NativeStrings.format("Tasks to test with: %@. A test needs 8.", String(Int(size))))
     }
     if let problem = entry["problem"]?.string {
-      lines.append("The last test could not run: " + (problems[problem] ?? problem))
+      lines.append(NativeStrings.format("The last test could not run: %@", NativeStrings.text(problems[problem] ?? problem)))
     }
     let measure = entry["measure"]
     let decided = number(measure, "of") > 0
@@ -138,19 +139,20 @@ struct LearningPage {
       let count = number(measure, "count"), of = number(measure, "of"), without = number(measure, "without")
       let percent = number(measure, "percent")
       switch measure?["by"]?.string {
-      case "result": lines.append("Solved \(count) of \(of) tasks with it, \(without) without it")
-      case "habit": lines.append("Kept to it in \(count) of \(of) tasks, and in \(without) without it")
+      case "result": lines.append(NativeStrings.format("Solved %1$@ of %2$@ tasks with it, %3$@ without it", String(count), String(of), String(without)))
+      case "habit": lines.append(NativeStrings.format("Kept to it in %1$@ of %2$@ tasks, and in %3$@ without it", String(count), String(of), String(without)))
       default: lines.append(verdict == "not-proven" ? "Same result, no clear difference in work"
-        : "Same result with \(abs(percent))% \(percent > 0 ? "more" : "less") work in \(count) of \(of) tasks")
+        : NativeStrings.format(percent > 0 ? "Same result with %1$@%% more work in %2$@ of %3$@ tasks"
+          : "Same result with %1$@%% less work in %2$@ of %3$@ tasks", String(abs(percent)), String(count), String(of)))
       }
     }
     let total = number(entry, "total"), after = number(entry, "candidate"), before = number(entry, "baseline")
     if total > 0 {
-      if writer { lines.append("\(after) of \(total) children passed") }
+      if writer { lines.append(NativeStrings.format("%1$@ of %2$@ children passed", String(after), String(total))) }
       else if let source = entry["testedOn"]?.string {
-        lines.append("Tested on \(source == "past" ? "past work" : "made-up faults"): \(after) of \(total)")
-        if !decided { lines.append("Without it: \(before) of \(total)") }
-      } else { lines.append("\(before) of \(total) checks before, \(after) of \(total) after") }
+        lines.append(NativeStrings.format(source == "past" ? "Tested on past work: %1$@ of %2$@" : "Tested on made-up faults: %1$@ of %2$@", String(after), String(total)))
+        if !decided { lines.append(NativeStrings.format("Without it: %1$@ of %2$@", String(before), String(total))) }
+      } else { lines.append(NativeStrings.format("%1$@ of %2$@ checks before, %3$@ of %2$@ after", String(before), String(total), String(after))) }
     }
     if entry["uncheckable"]?.bool == true {
       lines.append("Cannot be tested further: Fox cannot see whether agents keep to it.")

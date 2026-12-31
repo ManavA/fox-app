@@ -351,3 +351,126 @@ private final class ShownWindow: NSWindow {
   try press(.keyDown, 2.5)
   #expect(quits == 1)
 }
+
+@Test(arguments: [false, true]) @MainActor func aNarrowStartKeepsThePaneThatWasInView(shownEarly: Bool) throws {
+  let w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+  let window = ShownWindow(contentRect: NSRect(x: 0, y: 0, width: 1230, height: 820), styleMask: [.titled], backing: .buffered, defer: true)
+  window.shown = shownEarly
+  window.contentView = w
+  var tabs = Tabs()
+  let tab = tabs.insert(.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(shell)))
+  tabs.remember(shell, in: tab)
+  w.tabs = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(tabs))
+  var state = ShellState(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)])
+  state.stale = shownEarly
+  w.update(state)
+  w.displayTab()
+  w.layoutSubtreeIfNeeded()
+  #expect(w.panes.values.filter { !$0.isHidden }.count == 2)
+  w.setFrameSize(NSSize(width: 779, height: 820))
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  window.shown = true
+  state.stale = false
+  w.update(state)
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  #expect(w.selected == shell)
+  #expect(w.panes[shell]?.isHidden == false && w.panes[.chat("a")]?.isHidden == true)
+}
+
+@Test @MainActor func theSearchPanelOpensEachPane() throws {
+  let w = stage()
+  w.connected = true
+  let offered = w.workspaceSplitSurfaces
+  #expect(offered.contains(.changes) && offered.contains(.files) && offered.contains(.terminal))
+  func entry(_ surface: WorkspaceSplitSurface) throws -> Command {
+    let entries = w.commandPaletteActions().filter { $0.group == "Actions" && $0.title == surface.title }
+    #expect(entries.count == 1)
+    return try #require(entries.first)
+  }
+  for surface in offered { _ = try entry(surface) }
+  try entry(.files).run()
+  #expect(w.isWorkspaceSplitOpen(.files))
+  w.focus(.chat("a"))
+  try entry(.files).run()
+  #expect(w.isWorkspaceSplitOpen(.files) && w.selected?.dockSurface == .files)
+  try entry(.terminal).run()
+  #expect(w.isWorkspaceSplitOpen(.terminal))
+}
+
+@Test @MainActor func theDatabasePaneHasOneNameEverywhere() throws {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  let w = app.workspace
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Fix the distance function", status: .idle, updatedAt: .now)]))
+  w.open("a")
+  w.connected = true
+  let entries = w.commandPaletteActions().filter {
+    ["FoxDB", "Ready check", "Open Fox", "Memory"].contains($0.title)
+  }
+  #expect(entries.map(\.title) == ["FoxDB"])
+  let terms = try #require(entries.first).searchTerms
+  for word in ["ready", "check", "callers", "tests", "graph", "memory", "fox"] { #expect(terms.contains(word), "\(word)") }
+  #expect(w.workspaceSplitMenu().items.map(\.title).contains("FoxDB"))
+  #expect(w.splitMenu().items.map(\.title).contains("FoxDB"))
+  #expect(w.workspaceShortcuts[.ready]?.title == "FoxDB")
+  #expect(PinnedChatPane.ready.title == "FoxDB")
+  #expect(w.commands.contains { $0.title == "Pin FoxDB to Toolbar" })
+  #expect(!w.foxPanelOpen)
+  w.inspectDatabase()
+  #expect(w.foxPanelOpen && w.inspector?.titleLabel.stringValue == "FoxDB")
+  let pane = Pane.dock(.ready, "a")
+  #expect(w.paneTitle(pane) == "FoxDB")
+}
+
+@Test func aSavedDatabasePaneStillOpens() throws {
+  #expect(try JSONDecoder().decode([WorkspaceSplitSurface].self, from: Data(#"["Ready check"]"#.utf8)) == [.ready])
+}
+
+@Test @MainActor func aNewChatWithAProjectOffersThePanesOfTheProject() throws {
+  for surface in [WorkspaceSplitSurface.ready, .changes, .files] {
+    let w = stage()
+    w.connected = true
+    w.newChat("trail")
+    w.layoutSubtreeIfNeeded()
+    let draft = try #require(w.draftWithProject?.id)
+    let entries = w.commandPaletteActions().filter { $0.group == "Actions" && $0.title == surface.title }
+    #expect(entries.count == 1)
+    try #require(entries.first).run()
+    w.layoutSubtreeIfNeeded()
+    #expect(w.leaves == [.chat(draft), .dock(surface, draft)])
+    #expect(w.inspector?.chat == draft)
+  }
+  let w = stage()
+  w.connected = true
+  w.newChat()
+  w.focused?.draft.newChat?.projectID = nil
+  #expect(w.draftWithProject == nil)
+  #expect(!w.commandPaletteActions().contains { $0.title == WorkspaceSplitSurface.ready.title })
+}
+
+@Test(.enabled(if: ComputerServer.node != nil), .timeLimit(.minutes(1))) func aNewChatReadsTheFolderOfItsProject() async throws {
+  let fake = try await ComputerServer("home", "Home")
+  defer { fake.stop() }
+  let server = try fake.client()
+  let list = Task { for try await _ in server.shell() {} }
+  defer { list.cancel() }
+  for _ in 0..<200 where await server.directory("chat-1") == nil { try await Task.sleep(for: .milliseconds(25)) }
+  server.draftFolders.withLock { $0 = ["draft": "/sample/trail-map-copy", "chat-1": "/sample/other"] }
+  #expect(await server.directory("draft") == "/sample/trail-map-copy")
+  #expect(await server.directory("chat-1") == "/sample/trail-map")
+  let asks = Task {
+    _ = try? await server.readiness("trail", "draft")
+    _ = try? await server.readiness("trail", "chat-1")
+  }
+  defer { asks.cancel() }
+  var sent = [[String: Any]]()
+  for _ in 0..<200 where sent.count < 2 {
+    try await Task.sleep(for: .milliseconds(25))
+    sent = try await fake.requests("fox.ready")
+  }
+  #expect(sent.map { $0["threadId"] as? String } == [nil, "chat-1"])
+}

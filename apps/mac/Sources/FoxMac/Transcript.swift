@@ -22,16 +22,19 @@ final class Transcript: OverlayScroll {
     for i in visible.keys where items[i].role == .question { changed.insert(i) }
     refresh(follow: following)
   }
-  var activity: ((String?) -> Void)?
+  var activity: ((TranscriptActivity?) -> Void)?
   var workspaceChanged: (() -> Void)?
-  private var lastCommand: String?
+  private var lastActivity: TranscriptActivity?
   private func reportActivity() {
-    let command = items.suffix(32).last { $0.isCommand == true && $0.state == .running }
-    let input: String?
-    if case .tool(let text, _, _) = command?.detail { input = text.map(ChatMessage.shellCommand) } else { input = nil }
-    if input != lastCommand {
-      lastCommand = input
-      activity?(input)
+    let step = items.suffix(32).last {
+      $0.activityInProgress && ($0.isCommand == true ? $0.state == .running : $0.isTranscriptWork && $0.stepWords != nil)
+    }
+    let now: TranscriptActivity? = if step?.isCommand == true, case .tool(let text?, _, _)? = step?.detail {
+      .command(ChatMessage.shellCommand(text))
+    } else { step?.stepWords.map(TranscriptActivity.step) }
+    if now != lastActivity {
+      lastActivity = now
+      activity?(now)
     }
   }
   func approveVisible(_ index: Int) -> Bool {
@@ -70,6 +73,9 @@ final class Transcript: OverlayScroll {
         result.state == item.state
       {
         pending[id] = nil
+        var result = result
+        // The steps before it told where it happened, which its body alone does not.
+        result.computerStep = item.computerStep ?? result.computerStep
         items[i] = result
         if let dirty = regroup([GroupScope(result, turn: turnByRow[i])]) { reindex(dirty) }
       } else {
@@ -188,6 +194,7 @@ final class Transcript: OverlayScroll {
     let thought: Bool
     if case .thinking = item.detail { thought = true } else { thought = item.role == .assistant && item.text.hasPrefix("<think>") }
     let opensByDefault = thought ? chatDetail == .everything
+      : item.computerStep != nil && item.stepPictures == nil ? chatDetail == .everything
       : chatDetail != .brief && (item.role == .tool || item.role == .diff) && !item.repeatsCommand
     return detailOverrides[item.id] ?? (opensByDefault || item.workFailed && !item.repeatsCommand)
   }
@@ -1279,11 +1286,12 @@ final class Transcript: OverlayScroll {
           row.lastStep = lastSteps.contains(i)
           row.summaryOnly = summaryRows.contains(i)
           row.toggleRun = { [weak self] run in self?.toggleRun(run) }
-          if open && (item.isCommand == true || item.role == .diff), outputStates[id] == nil {
+          if open && (item.isCommand == true || item.role == .diff || item.computerStep != nil), outputStates[id] == nil {
             let state = TranscriptOutputState()
             let command = item.activityTitle.subject ?? ""
             state.allLines = chatDetail == .everything && item.role == .diff
-            state.showCommand = command.count > 90 || command.contains(where: \.isNewline)
+            state.showsDetails = item.workFailed
+            state.showCommand = item.computerStep != nil || command.count > 90 || command.contains(where: \.isNewline)
             outputStates[id] = state
           }
           row.outputState = outputStates[id]
@@ -1449,7 +1457,11 @@ final class EdgeFade: NSView {
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func draw(_ dirtyRect: NSRect) {
-    NSGradient(starting: color.withAlphaComponent(0), ending: color)?
-      .draw(from: .zero, to: NSPoint(x: 0, y: bounds.maxY), options: [])
+    // A system gradient adds noise that differs with each drawing, so the same frame never looks the same twice.
+    let step = convertFromBacking(NSSize(width: 1, height: 1)).height
+    for y in stride(from: 0, to: bounds.maxY, by: step) {
+      color.withAlphaComponent(color.alphaComponent * (y + step / 2) / bounds.maxY).setFill()
+      NSRect(x: 0, y: y, width: bounds.width, height: step).fill(using: .sourceOver)
+    }
   }
 }

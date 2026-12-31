@@ -204,7 +204,7 @@ actor SignIn {
     }
   #endif
 
-  struct PhoneCredential: Decodable, Sendable { let id, credential: String }
+  struct PhoneCredential: Decodable, Sendable { let id, credential: String; let expiresAt: String? }
 
   func pairingToken() async throws -> String {
     struct Pair: Decodable { let credential: String }
@@ -214,11 +214,11 @@ actor SignIn {
     return response.credential
   }
 
-  func phoneCredential() async throws -> PhoneCredential {
+  func phoneCredential(scopes: [String]? = nil) async throws -> PhoneCredential {
     guard let grant else { throw FoxClientError.disconnected }
     let identity: Session = try await fetch("api/auth/session", token: grant.token)
     guard identity.authenticated else { throw FoxClientError.needsPairing }
-    let input = PhoneCredentialInput(permissions: Set(identity.permissions ?? identity.scopes ?? []))
+    let input = PhoneCredentialInput(permissions: Set(identity.permissions ?? identity.scopes ?? []), only: scopes)
     return try await fetch(
       "api/auth/pairing-token", token: grant.token, json: JSONEncoder().encode(input))
   }
@@ -352,6 +352,7 @@ actor SignIn {
         pagedSettledChats: descriptor.capabilities?.shellOlderSettled == true
           && descriptor.capabilities?.shellThreadFamilies == true,
         commandOutputStreaming: descriptor.capabilities?.commandOutputStreaming == true,
+        activityLines: descriptor.capabilities?.activityLines == true,
         requiredWorktreeBootstrap: descriptor.capabilities?.requiredWorktreeBootstrap == true)
     )
   }
@@ -436,15 +437,14 @@ extension SignIn {
 
 
 struct PhoneCredentialInput: Encodable {
-  let label = "Phone"
   let scopes: [String]
 
-  init(permissions: Set<String>) {
+  init(permissions: Set<String>, only wanted: [String]? = nil) {
     scopes = [
       "orchestration:read", "orchestration:operate", "settings:write", "providers:manage",
       "environment:maintain", "preview:operate", "diagnostics:read", "terminal:read",
       "terminal:operate", "source-control:write", "filesystem:read", "filesystem:write",
       "relay:read", "access:read", "access:write", "relay:write",
-    ].filter(permissions.contains)
+    ].filter { permissions.contains($0) && wanted?.contains($0) != false }
   }
 }

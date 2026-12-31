@@ -623,8 +623,10 @@ import Testing
     loud.w.layoutSubtreeIfNeeded()
     before.append(loud.w.visibleControlCount)
     print("COUNT one chat", before[0], "->", counts[0], "two panes", before[1], "->", counts[1])
-    #expect(counts[0] * 3 <= before[0] * 2)
-    #expect(counts[1] * 3 <= before[1] * 2)
+    // The button that organizes the chats always shows.
+    #expect(w.sidebarViewButton.alphaValue == 1)
+    #expect((counts[0] - 1) * 3 <= before[0] * 2)
+    #expect((counts[1] - 1) * 3 <= before[1] * 2)
   }
 
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FEEL_PICTURES"] != nil)) func restCostsNothing() async throws {

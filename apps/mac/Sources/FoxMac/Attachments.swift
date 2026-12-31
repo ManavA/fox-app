@@ -225,6 +225,10 @@ final class PreviewButton: NSButton {
       vc.view = v
     }
     vc.view.frame.size = NSSize(width: 480, height: 320)
+    if let image, vc.view is NSImageView, let room = window?.contentView?.bounds.size {
+      let scale = min(1, room.width * 0.9 / image.size.width, room.height * 0.8 / image.size.height)
+      vc.view.frame.size = NSSize(width: max(240, image.size.width * scale), height: max(120, image.size.height * scale))
+    }
     pop.contentViewController = vc
     pop.behavior = .transient
     pop.appearance = effectiveAppearance
@@ -335,28 +339,15 @@ extension Conversation {
 
   func askForComposerSecret() {
     guard let remote = server as? RemoteServer, let window else { return }
-    let name = LiteralTextField()
-    name.placeholderString = "Name, for example API_KEY"
-    let value = NSSecureTextField()
-    value.placeholderString = "Secret value"
-    let fields = Surface(frame: NSRect(x: 0, y: 0, width: 300, height: 62))
-    fields.put(name, 0, 0, 300, 26)
-    fields.put(value, 0, 34, 300, 26)
-    let alert = NSAlert()
-    alert.messageText = "Attach secret"
-    alert.informativeText = "Fox saves the value on the connected computer and puts a reference in the prompt."
-    alert.accessoryView = fields
-    alert.addButton(withTitle: "Add secret")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      let secret = value.stringValue
+    let form = SettingsForm(s, title: "Attach secret", verb: "Add secret")
+    form.note("Fox saves the value on the connected computer and puts a reference in the prompt.")
+    let name = form.field("Name, for example API_KEY")
+    let value = form.field("Secret value", secure: true)
+    form.present(on: window, onClose: { value.stringValue = "" }) { [weak self] in
+      let secret = value.stringValue, key = name.stringValue
+      guard Self.validComposerSecretName(key), !secret.isEmpty else { return "Enter a name and a secret value." }
       value.stringValue = ""
-      guard response == .alertFirstButtonReturn, let self else { return }
-      let key = name.stringValue
-      guard Self.validComposerSecretName(key), !secret.isEmpty else {
-        report?("Enter a name and a secret value.")
-        return
-      }
+      guard let self else { return nil }
       draft.loadingFiles += 1
       refresh()
       Task {
@@ -369,6 +360,7 @@ extension Conversation {
           report?("Could not secure the secret. Try again.")
         }
       }
+      return nil
     }
   }
 

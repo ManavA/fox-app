@@ -50,6 +50,10 @@ extension Settings {
     sheet.present(on: window, submit: "Close") { nil }
   }
 
+  private func computerMark(_ target: ProjectSettingsState.Target) -> String? {
+    workspace.computers.contains { $0.id == target.id } ? target.id : nil
+  }
+
   private func showRemoteProjectFolder(_ target: ProjectSettingsState.Target) {
     guard let server = target.server as? any ServerFolderReader, let window else { return }
     let sheet = ProjectSettingsSheet("Local folder", "Choose a folder on \(target.label).", style: workspace.s)
@@ -62,7 +66,8 @@ extension Settings {
         let directory = try await server.browseFolders(path.hasSuffix(separator) ? path : path + separator)
         let name = directory.parentPath.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init)
           ?? directory.parentPath
-        try await server.send(.newProject(id: UUID().uuidString, title: name, path: directory.parentPath))
+        guard let self else { return }
+        _ = try await self.workspace.addProject(at: directory.parentPath, named: name, on: self.computerMark(target), server: server)
       }
       return nil
     }
@@ -181,6 +186,7 @@ extension Settings {
               bar.doubleValue = Double(index) + Double(progress.done) / Double(max(1, progress.total))
             }
             if !Task.isCancelled, latest == nil { throw FoxClientError.invalidFrame }
+            try await self.workspace.bringBack(ComputerID.join(self.computerMark(target), id))
           } catch {
             if !Task.isCancelled { failures.append(candidate.title + ": " + error.localizedDescription) }
           }

@@ -125,23 +125,17 @@ extension Settings {
     host.fold("Advanced", targets: ["Update agent programs by themselves", "Shorten long idle chats", "Check agents every"]) {
       let updates = host.settings["autoUpdateProviders"]?.bool == true
       host.toggle("Update agent programs by themselves",
-        "Install newer provider CLIs when no agent is working. Pinned or manually installed CLIs are left alone.",
+        "While no agent works. Not for programs you installed yourself.",
         on: updates, enabled: editable) { host.patch(["autoUpdateProviders": .bool($0)]) }
-      let activity = host.settings["backgroundActivity"]?.fields ?? [:]
-      let override = activity["overrides"]?["providerHealthRefreshInterval"]?.number
-      let profile = activity["profile"]?.string == "custom" ? activity["baseProfile"]?.string : activity["profile"]?.string
-      let usual: Double = switch profile { case "performance": 60_000; case "battery-saver": 900_000; default: 300_000 }
+      let work = IdleWork(host.settings["backgroundActivity"])
       rows.item("Check agents every",
-        "Refresh provider status, versions, and models in the background, in seconds. Set to 0 to disable.",
-        controls: [host.number("Health check interval in seconds", value: Int((override ?? usual) / 1000), range: 0...86_400,
+        "In seconds. 0 turns it off.",
+        controls: [host.number("Health check interval in seconds", value: work["providerHealthRefreshInterval"].number.map { Int($0 / 1000) }, range: 0...86_400,
           enabled: scope.reason("backgroundActivity") == nil) { seconds in
-          var overrides = activity["overrides"]?.fields ?? [:]
-          overrides["providerHealthRefreshInterval"] = .number(Double(seconds) * 1000)
-          host.patch(["backgroundActivity": .object(["schemaVersion": .number(1), "profile": .string("custom"),
-            "baseProfile": .string(profile ?? "balanced"), "overrides": .object(overrides)])])
+          host.patch(["backgroundActivity": work.setting("providerHealthRefreshInterval", .number(Double(seconds) * 1000))])
         }])
       scope.choice("idleCompaction", "Shorten long idle chats",
-        "When to compact an idle Claude chat over 200,000 tokens.",
+        "For Claude chats over 200,000 tokens.",
         choices: [("When you return", .string("onReturn")),
           ("Before the cache expires (beta)", .string("beforeCacheExpires")), ("Never", .string("off"))],
         default: .string("onReturn"), width: 240)
@@ -157,7 +151,7 @@ extension Settings {
     rows.section(provider.name)
     rows.item(NativeStrings.parts(provider.headline), [provider.version, provider.detail.map(NativeStrings.text)].compactMap { $0 }.joined(separator: " · "),
       image: workspace.s.providerIcon(driver: driver, name: provider.name),
-      controls: [SettingsSwitch("Enable " + provider.name, on: provider.enabled, enabled: editable) { [weak self] on in
+      controls: [SettingsSwitch(NativeStrings.format("Enable %@", provider.name), on: provider.enabled, enabled: editable) { [weak self] on in
         self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
       }])
     var next: [NSView] = []
@@ -178,7 +172,7 @@ extension Settings {
           host.call("provider.install.start", ["instanceId": .string(id)])
         })
       }
-      rows.item(provider.installed ? "Account" : "Set up " + provider.name,
+      rows.item(provider.installed ? "Account" : NativeStrings.format("Set up %@", provider.name),
         !provider.installed ? "Install the command on this computer, then sign in."
           : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key.",
         controls: next)
@@ -293,7 +287,7 @@ extension Settings {
       modelOptions(host, provider)
     #endif
     if shown.count < models.count {
-      rows.item("Showing \(shown.count) of \(models.count)", controls: [host.button("Show all", for: "models") { [weak self] in
+      rows.item(NativeStrings.format("Showing %1$@ of %2$@", String(shown.count), String(models.count)), controls: [host.button("Show all", for: "models") { [weak self] in
         self?.hostState.open.insert("models|" + provider.id)
         self?.redrawHostPage()
       }])
@@ -376,10 +370,10 @@ extension Settings {
       host.rows.item(name, [service.key == "usageLimitSources" ? known?.title : nil, url].compactMap { $0 }
         .filter { !$0.isEmpty }.joined(separator: " · "), controls: [
         host.button("Remove", for: name, enabled: editable, destructive: true) {
-          host.confirm("Remove \(name)?", service.removal, "Remove") { host.patch([service.key: .object([id: .null])]) }
+          host.confirm(NativeStrings.format("Remove %@?", name), service.removal, "Remove") { host.patch([service.key: .object([id: .null])]) }
         },
         host.button("Edit", for: name, enabled: editable) { [weak self] in self?.editService(host, service, id: id, entry: entry) },
-        SettingsSwitch("Enable " + name, on: entry["enabled"]?.bool != false, enabled: editable) { on in
+        SettingsSwitch(NativeStrings.format("Enable %@", name), on: entry["enabled"]?.bool != false, enabled: editable) { on in
           var next = entry.fields
           next["enabled"] = .bool(on)
           host.patch([service.key: .object([id: service.key == "textGenerators" ? .object(["update": .object(next)]) : .object(next)])])
@@ -392,7 +386,7 @@ extension Settings {
     guard let window else { return }
     let field = service.key == "textGenerators" ? "baseUrl" : "url"
     let old = entry?[field]?.string ?? ""
-    let form = SettingsForm(workspace.s, title: entry == nil ? service.add : "Edit " + (entry?["label"]?.string ?? service.title.lowercased()),
+    let form = SettingsForm(workspace.s, title: entry == nil ? service.add : NativeStrings.format("Edit %@", entry?["label"]?.string ?? NativeStrings.text(service.title)),
       language: workspace.p.language)
     var picker: Choice?
     let address: NSTextField
@@ -467,13 +461,13 @@ extension Settings {
       let text = [foxdb[agent["foxdb"]?.string ?? ""], skills[state]].compactMap { $0.map(NativeStrings.text) }.joined(separator: " · ")
       var controls: [NSView] = []
       if let pack = agent["skillPack"]?.string, ["fox", "off", "other-pack"].contains(state) {
-        controls.append(host.choice("Fox skills for \(name)",
-          [("Fox first", "fox-first"), ("Only \(pack)", "only-pack"), ("Both, no order", "both")],
+        controls.append(host.choice(NativeStrings.format("Fox skills for %@", name),
+          [("Fox first", "fox-first"), (NativeStrings.format("Only %@", pack), "only-pack"), ("Both, no order", "both")],
           selected: agent["skillOrder"]?.string ?? (state == "other-pack" ? "only-pack" : nil), enabled: canChoose) {
           choose(id, .string($0))
         })
       } else if ["fox", "off"].contains(state) {
-        controls.append(SettingsSwitch("Fox skills for \(name)", on: state == "fox", enabled: canChoose) { choose(id, .bool($0)) })
+        controls.append(SettingsSwitch(NativeStrings.format("Fox skills for %@", name), on: state == "fox", enabled: canChoose) { choose(id, .bool($0)) })
       }
       rows.item(name, text, controls: controls)
     }
@@ -487,7 +481,7 @@ extension Settings {
           ?? "All projects"
         rows.item(name, skill["description"]?.string ?? "", details: [place], controls: [
           host.button("Remove", for: name, enabled: operates, destructive: true) {
-            host.confirm("Remove the skill \(name)?", "It goes to the trash of the computer that runs Fox.", "Remove") {
+            host.confirm(NativeStrings.format("Remove the skill %@?", name), "It goes to the trash of the computer that runs Fox.", "Remove") {
               host.call("savedSkills.remove", ["projectId": skill["projectId"] ?? .null, "name": .string(name)])
             }
           },

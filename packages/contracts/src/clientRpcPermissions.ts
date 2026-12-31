@@ -95,6 +95,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.vcsPull]: AuthSourceControlWriteScope,
   [WS_METHODS.gitAddToProject]: AuthSourceControlWriteScope,
   [WS_METHODS.gitUndoAddToProject]: AuthSourceControlWriteScope,
+  [WS_METHODS.gitCleanUp]: AuthSourceControlWriteScope,
+  [WS_METHODS.gitUndoCleanUp]: AuthSourceControlWriteScope,
   [WS_METHODS.gitDiscard]: AuthSourceControlWriteScope,
   [WS_METHODS.gitUndoDiscard]: AuthSourceControlWriteScope,
   [WS_METHODS.gitCommitIndex]: AuthSourceControlWriteScope,

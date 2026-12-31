@@ -88,7 +88,7 @@ extension Chat {
 extension SourceList {
   func settingsInboxSections(_ chats: [Chat]) -> [(title: String, chats: [Chat])] {
     let working = s.sidebarWorkingShelfEnabled && !s.sidebarGroupChatsByProject && !s.sidebarAgentsByState
-    let ranked = inboxReturns.isEmpty && !chats.contains(where: { $0.activeOrderKey != nil }) ? chats : chats.sorted {
+    let ranked = inboxReturns.isEmpty || (s.sidebarView.sort ?? .activity) != .activity ? chats : chats.sorted {
       let left = inboxReturns[$0.id] ?? $0.updatedAt
       let right = inboxReturns[$1.id] ?? $1.updatedAt
       return left > right
@@ -107,7 +107,7 @@ extension SourceList {
 
   func confirmSettingsUnpin(_ chat: Chat) -> Bool {
     guard let window else { return false }
-    GeneralDialog.confirmation(s, title: "Unpin “" + chat.title + "”?", message: "",
+    GeneralDialog.confirmation(s, title: NativeStrings.format("Unpin “%@”?", chat.title), message: "",
       action: "Unpin") { [weak self] in
       if self?.pins.contains(chat.id) == true { self?.togglePin(chat, confirmed: true) }
     }.present(on: window)
@@ -129,7 +129,7 @@ func settingsArchiveButton(_ style: Style, _ chat: Chat, archive: @escaping () -
     }
     armed = true
     button?.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)
-    button?.toolTip = "Confirm archive “" + chat.title + "”"
+    button?.toolTip = NativeStrings.format("Confirm archive “%@”", chat.title)
     button?.setAccessibilityLabel("Confirm archive")
   }
   button.interaction = { [weak button] hovering, pressed in
@@ -163,7 +163,7 @@ extension Settings {
     if !phones.isEmpty { generalPhoneOptions(rows, status.options) }
   }
 
-  private func showPhoneAlertsSetup() {
+  func showPhoneAlertsSetup() {
     guard let window, window.attachedSheet == nil, workspace.connected,
       let server = generalAPI else { return }
     let dialog = GeneralPhoneDialog(settings: self, server: server)
@@ -307,6 +307,14 @@ extension Settings {
   func generalSettings(_ rows: SettingsRows) {
     let p = workspace.p
     rows.section("Alerts")
+    if Self.alertsBlocked {
+      rows.item("macOS blocks Fox’s notifications.", controls: [
+        rows.action("Open System Settings", for: "Notifications") {
+          let page = "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=" + (Bundle.main.bundleIdentifier ?? "")
+          if let url = URL(string: page) { NSWorkspace.shared.open(url) }
+        },
+      ])
+    }
     for kind in AttentionKind.allCases {
       let choice = Choice(kind.settingTitle, AlertMode.allCases.map(\.title), p.alertMode(kind).title) {
         [weak self] title in
@@ -381,6 +389,23 @@ extension Settings {
       "Choose which links show in the side list. Settings always shows. Saved on this device.",
       controls: [navigation], reset: resetNavigation)
 
+    generalChoice(rows, "Organize chats by", "The groups of the side list. The button next to the search has the same choices.",
+      choices: SidebarOrganization.allCases, selection: p.list.organize, defaultValue: .status,
+      key: \.listOrganize, title: \.title)
+    generalChoice(rows, "Sort chats by", "The order of the chats in each group.",
+      choices: p.list.organize.sorts, selection: workspace.listSort, defaultValue: .activity,
+      key: \.listSort, title: \.title)
+    generalToggle(rows, "Finished chats", "Show chats that are marked as done at the end of the list.",
+      value: !p.list.hidesFinished, key: \.listFinished, defaultValue: true)
+    generalToggle(rows, "Helper agents", "Show helpers under the chat that started them. A helper that needs you always shows.",
+      value: !p.list.hidesHelpers, key: \.listHelpers, defaultValue: true)
+    generalToggle(rows, "Projects without chats", "Show projects that have no chat yet.",
+      value: !p.list.hidesEmptyProjects, key: \.listEmptyProjects, defaultValue: true)
+    if p.sidebarRowLayout == nil {
+      generalToggle(rows, "Two lines per chat", "Show what a chat is doing under its name.",
+        value: !p.list.oneLine, key: \.listTwoLines, defaultValue: true)
+    }
+
     let groupingReset = generalReset((p.sidebarProjectGroupingMode ?? .repository) != .repository,
       "Combine the same project from all computers") { [weak self] in
       self?.change {
@@ -400,8 +425,8 @@ extension Settings {
       choices: ProjectSortOrder.allCases, selection: order, defaultValue: .updated,
       key: \.sidebarProjectSortOrder, title: \.title)
     generalToggle(rows, "Own section for working chats",
-      "Working chats go to their own section and come back to the top when they need you. Off while chats are grouped by project.",
-      value: p.sidebarWorkingShelfEnabled != false, key: \.sidebarWorkingShelfEnabled, defaultValue: true)
+      "Working chats go to their own section and come back to the top when they need you. It shows only in One list.",
+      value: p.sidebarWorkingShelfEnabled == true, key: \.sidebarWorkingShelfEnabled, defaultValue: false)
 
     rows.section("Confirmations")
     generalToggle(rows, "Ask before unpinning", "Ask before unpinning a chat from the pinned section.",

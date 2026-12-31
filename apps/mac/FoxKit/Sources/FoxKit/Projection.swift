@@ -219,7 +219,11 @@ extension WireItem {
         ? "Read" : toolSource?.name ?? "Used"
       row.activityVerb = verb
       row.activitySubject = verb == "Read" ? toolPath ?? title ?? name : title ?? name
-      row.detail = .tool(input: input?.display, output: output?.display, exitCode: nil)
+      let shown = ComputerStepReader.withoutTyped(self)
+      let code = ComputerStepReader.isScript(toolName) ? shown.input?.record?["code"]?.words : nil
+      row.detail = .tool(input: code ?? shown.input?.display, output: shown.output?.withoutPictures.display, exitCode: nil)
+      if FoxTool.id(toolName) != nil, output?.saysFailed() == true { row.resultFailed = true }
+      row.stepPictures = output.map(\.pictures).flatMap { $0 == 0 ? nil : $0 }
     case "file_search", "web_search":
       row.activityVerb = type == "file_search" ? "Searched files" : "Searched the web"
       row.activitySubject = pattern ?? patterns?.joined(separator: ", ") ?? title
@@ -330,6 +334,7 @@ extension WireItem {
       row.outputOmitted = outputOmitted ?? textOmitted
     #endif
     row.isCommand = type == "command_execution"
+    row.stepLine = StepLine(self)
     if let completedAt, startedAt != nil {
       row.duration = max(0, date(completedAt).timeIntervalSince(time))
     }
@@ -466,6 +471,7 @@ struct Cursor {
   private var compactPrompts: Set<String> = []
   private var compactions: Set<String> = []
   private var compactStops: [String: String] = [:]
+  private var steps = ComputerStepReader()
   var sequence: Int?
   var log: String?
   init(sequence: Int? = nil, log: String? = nil) {
@@ -719,7 +725,11 @@ extension Cursor {
   private mutating func project(
     _ item: WireItem, remove: (ChatUpdate) -> Void = { _ in }
   ) -> ChatMessage? {
-    guard let run = item.runId, compactPrompts.contains(run) else { return item.row }
+    guard let run = item.runId, compactPrompts.contains(run) else {
+      var row = item.row
+      row?.computerStep = steps.read(item)
+      return row
+    }
     if item.type == "compaction" {
       compactions.insert(run)
       if let stop = compactStops.removeValue(forKey: run) {

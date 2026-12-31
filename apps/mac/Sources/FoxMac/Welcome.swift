@@ -470,7 +470,14 @@ final class Welcome: Surface {
               if engine.ownsRunningHost {
                 controller.allowPhoneNetwork = { [weak self, weak controller] in
                   guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
-                  try await allowPhonePairing(controller, server: server, destination: destination)
+                  guard Engine.localNetworkAddress() != nil else {
+                    throw FoxClientError.rejected("Connect this Mac to a private network and try again.")
+                  }
+                  try await allowPhonePairing(controller, server: server, destination: destination) { $0.allowLocalNetwork = true }
+                }
+                controller.allowPhoneTailscale = { [weak self, weak controller] port in
+                  guard let self, let controller, app === controller else { throw FoxClientError.disconnected }
+                  try await allowPhonePairing(controller, server: server, destination: destination) { $0.tailscalePort = port ?? 443 }
                 }
               }
               controller.localSetup?.permissions.restart = { [weak self] in
@@ -499,7 +506,7 @@ final class Welcome: Surface {
             controller.offerFirstRun(upgraded: upgraded)
             if resumePhonePairing {
               resumePhonePairing = false
-              controller.firstRun?.pairPhone()
+              if let firstRun = controller.firstRun { firstRun.pairPhone() } else { controller.workspace.openOnDevice() }
             }
             continue
           }
@@ -548,11 +555,9 @@ final class Welcome: Surface {
     return previous
   }
   private func allowPhonePairing(
-    _ controller: Application, server: RemoteServer, destination: Destination
+    _ controller: Application, server: RemoteServer, destination: Destination, open: (Engine) -> Void
   ) async throws {
-    guard destination.local, engine.ownsRunningHost, Engine.localNetworkAddress() != nil else {
-      throw FoxClientError.rejected("Connect this Mac to a private network and try again.")
-    }
+    guard destination.local, engine.ownsRunningHost else { throw FoxClientError.disconnected }
     let handoff = UUID()
     guard await server.reserveDesktopHandoff(handoff) else {
       throw FoxClientError.rejected("Fox is busy. Try again after current work finishes.")
@@ -566,7 +571,7 @@ final class Welcome: Surface {
       await server.releaseDesktopHandoff(handoff)
       throw error
     }
-    engine.allowLocalNetwork = true
+    open(engine)
     engine.resetRetryLimit()
     resumePhonePairing = true
     showWelcome()
@@ -665,6 +670,10 @@ final class Welcome: Surface {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences())) { [weak self] in self?.quitReply(sender) ?? .terminateNow }
+  }
+
+  private func quitReply(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if updatePipe != nil { return .terminateNow }
     let everything = quitsEverything
     quitsEverything = false

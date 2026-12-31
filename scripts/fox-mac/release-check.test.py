@@ -102,7 +102,7 @@ class ReleaseCheckTest(unittest.TestCase):
                     CFBundleExecutable="FoxMac", FoxReleaseVersion="2.0.0-beta.6")
         self.info.write_bytes(plistlib.dumps(info))
         for name in ("engine/server/bin.mjs", "engine/bin/node", "engine/import-desktop.mjs",
-                     "Fox-LICENSE", "Ghostty-LICENSE"):
+                     "engine/server/client/third-party-licenses.json", "Fox-LICENSE", "Ghostty-LICENSE"):
             resource = self.resources / name
             resource.parent.mkdir(parents=True, exist_ok=True)
             resource.write_text("Native resource.\n")

@@ -349,7 +349,9 @@ extension GeneralSettingsTests {
   }
 
   @Test func workingShelfHoldsMonitoringAndReturnsItToTheTop() throws {
-    let sidebar = SourceList(Style(Preferences()))
+    var shelved = Preferences()
+    shelved.sidebarWorkingShelfEnabled = true
+    let sidebar = SourceList(Style(shelved))
     let now = Date()
     let monitor = Chat(id: "trail-map", projectID: "trail-map", title: "Check the distance function",
       status: .idle, updatedAt: now.addingTimeInterval(-500), monitoring: true)

@@ -1044,7 +1044,7 @@ final class MessageRow: Surface {
     let activityInset = insideGroup ? Measures.stepInset : 0
     let interrupted = item.role == .tool && item.isCommand != true && item.text == "Run interrupted"
     if disclosure && !summaryOnly {
-      var (verb, subject) = item.activityTitle
+      var (verb, subject) = item.rowTitle
       if insideGroup && item.isCommand == true { verb = "$" }
       if interrupted {
         verb = item.text
@@ -1141,6 +1141,12 @@ final class MessageRow: Surface {
         status: item.needsBody ? failure ?? "Loading…" : nil)
       box.put(panel, activityInset, y, panel.frame.width, panel.frame.height)
       y += panel.frame.height + 4
+    } else if open, item.computerStep != nil, let outputState, let resizeOutput {
+      body.isHidden = true
+      let edge = activityInset + (insideGroup ? Measures.stepTextInset - 2 : ActivityRow.iconColumn)
+      let shown = stepDetails(item, width: w - edge - inset, style: s, state: outputState, resize: resizeOutput, failure: failure)
+      box.put(shown, edge, y, shown.frame.width, shown.frame.height)
+      y += shown.frame.height + 4
     } else if !disclosure && (!foldPrompt || open) || open {
       body.isHidden = false
       body.isSelectable = true

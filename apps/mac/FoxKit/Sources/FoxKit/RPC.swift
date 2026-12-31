@@ -20,6 +20,7 @@ package func issueTrackerFailureDetail(_ data: Data) -> String? {
   let exit = (try? JSONDecoder().decode(JSONValue.self, from: data))?.fields["exit"]?.fields
   let failure = exit?["cause"]?.elements.first { $0.fields["_tag"] == .string("Fail") }
   let detail = failure?.fields["error"]?.fields
+  if detail?["failure"] == .string(changedOnDisk) { return changedOnDisk }
   if let tag = detail?["_tag"]?.string,
     ["OrchestratorMcpFailure", "ProjectCreateNewError", "OrchestrationDispatchCommandError"].contains(tag)
   { return detail?["message"]?.string }
@@ -564,7 +565,7 @@ actor Link {
 
   func pairingToken() async throws -> String { try await auth.pairingToken() }
   func setDeviceTelemetry(_ choice: DeviceTelemetry) async { await auth.setDeviceTelemetry(choice) }
-  func phoneCredential() async throws -> SignIn.PhoneCredential { try await auth.phoneCredential() }
+  func phoneCredential(scopes: [String]? = nil) async throws -> SignIn.PhoneCredential { try await auth.phoneCredential(scopes: scopes) }
   func revokePhoneCredential(_ id: String) async throws { try await auth.revokePhoneCredential(id) }
   func revoke(_ id: String) async throws { try await auth.revoke(id) }
   func refresh() async throws {

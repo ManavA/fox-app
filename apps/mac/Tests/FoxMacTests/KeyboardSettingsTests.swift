@@ -149,6 +149,57 @@ struct KeyboardSettingsTests {
     #expect(edit.error?.hasPrefix("Unable to save the shortcut") == true)
   }
 
+  @Test func pressedKeysAreSavedAtOnceAndAClashWaitsForTheChoice() async throws {
+    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    workspace.connected = true
+    let settings = Settings(workspace), host = try KeyboardHostFake()
+    settings.keyboardHostFixtures = [.init(id: "map", name: "trail-map", server: host, permissions: ["settings:write"])]
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = settings
+    settings.select(.keyboard)
+    await settings.hostTask?.value
+    func row(_ command: String) throws -> KeyboardShortcutRows.Row {
+      try #require(KeyboardShortcutRows.groups(config: nil, send: .enter, search: command).flatMap(\.rows).first { $0.command == command })
+    }
+    let files = try row("filePicker.toggle"), sidebar = try row("sidebar.toggle")
+    settings.beginKeyboardEdit(files, recording: true)
+    settings.recordedKeyboard("mod+alt+shift+9", for: try #require(settings.keyboardDraft))
+    await settings.keyboardMutation?.value
+    #expect(await host.actions == [.save("filePicker.toggle", "mod+alt+shift+9", files.rule?.target.when, replacing: "mod+p")])
+    #expect(settings.keyboardDraft == nil)
+
+    settings.undoManager?.undo()
+    await settings.keyboardMutation?.value
+    #expect(await host.actions.last == .save("filePicker.toggle", "mod+p", files.rule?.target.when, replacing: "mod+alt+shift+9"))
+
+    let taken = try #require(sidebar.rule?.shortcut.source)
+    settings.beginKeyboardEdit(files, recording: true)
+    let draft = try #require(settings.keyboardDraft)
+    settings.recordedKeyboard(taken, for: draft)
+    #expect(await host.actions.count == 2)
+    #expect(draft.key == "mod+p")
+    #expect(draft.clash?.rows.map(\.command) == ["sidebar.toggle"])
+    func texts(_ view: NSView) -> [String] {
+      [(view as? NSTextField)?.stringValue, (view as? NSButton)?.title].compactMap { $0 } + view.subviews.flatMap(texts)
+    }
+    #expect(texts(settings).contains("⌘B is used by \(sidebar.label)."))
+    #expect(texts(settings).contains("Use here instead"))
+
+    settings.takeKeyboardKeys(draft)
+    await settings.keyboardMutation?.value
+    #expect(await host.actions.suffix(2) == [
+      .save("sidebar.toggle", taken, "false", replacing: taken),
+      .save("filePicker.toggle", taken, files.rule?.target.when, replacing: "mod+p"),
+    ])
+    settings.undoManager?.undo()
+    await settings.keyboardMutation?.value
+    #expect(await host.actions.suffix(2) == [
+      .save("filePicker.toggle", "mod+p", files.rule?.target.when, replacing: taken),
+      .save("sidebar.toggle", taken, sidebar.rule?.target.when, replacing: taken),
+    ])
+  }
+
   @Test func recentChatsHaveRowsWithoutAKey() {
     let rows = KeyboardShortcutRows.groups(config: nil, send: .enter, search: "recent chat").flatMap(\.rows)
     #expect(rows.map(\.label) == ["Next recent chat", "Previous recent chat"])

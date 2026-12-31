@@ -267,12 +267,12 @@ extension Settings {
       }
     }
     context.toggle("defaultAutoPull", "Keep projects up to date", project == nil
-      ? "Keeps the default branch current when the folder has no local changes or commits. Projects can override it."
+      ? "Updates the main branch when the folder has no changes of yours. A project can have its own choice."
       : "Keeps this project's default branch current when the folder has no local changes or commits.")
     context.toggle("removeAgentCreditsOnMerge", "Remove agent credits when merging",
-      "Remove recognized agent credit lines from merge and squash messages on hosts that support it, keeping human co-authors. Includes auto-merge. Excludes merge queues, stack merges, and existing commits.")
+      "From merge and squash messages. People stay. Not in merge queues, and not in commits that exist.")
     context.choice("pullRequestMergeMethod", "Default merge method", project == nil
-      ? "Pull requests start with this method. Last selected reuses whatever you chose most recently on this device."
+      ? "Pull requests start with it. Last selected takes your latest choice."
       : "Pull requests in this project start with this method.",
       choices: [("Last selected", .null), ("Merge", .string("merge")),
         ("Squash and merge", .string("squash")), ("Rebase and merge", .string("rebase"))], default: .null)
@@ -349,7 +349,7 @@ extension Settings {
     let enabledBeforeSave = controls.map { ($0, $0.isEnabled) }
     for control in controls { control.isEnabled = false }
     let generation = hostGeneration
-    status.stringValue = "Saving…"
+    status.stringValue = NativeStrings.text("Saving…")
     rows.needsLayout = true
     sourceControl.mutation = Task { [weak self, weak rows] in
       defer { self?.sourceControl.inlineSaving = false }
@@ -359,7 +359,7 @@ extension Settings {
         guard let self, let rows, hostGeneration == generation else { return }
         reloadSourceControl(rows.contentView.bounds.minY)
       } catch {
-        status.stringValue = failure(error)
+        status.stringValue = NativeStrings.text(failure(error))
         for (control, enabled) in enabledBeforeSave { control.isEnabled = enabled }
         rows?.needsLayout = true
       }
@@ -397,7 +397,7 @@ struct SourceControlScope {
       return "This setting applies to the whole computer and cannot be overridden by a project."
     }
     if let policy = destinations.compactMap({ configs[$0.id]?.managedPolicy }).first(where: { $0.locks(key) }) {
-      return "Managed by \(policy.organization)."
+      return NativeStrings.format("Managed by %@.", policy.organization)
     }
     if destinations.isEmpty { return "Reconnect the selected computer to change this setting." }
     if destinations.contains(where: { configs[$0.id] == nil }) {
@@ -405,7 +405,7 @@ struct SourceControlScope {
       return "Settings are unavailable on the selected computer."
     }
     if let target = destinations.first(where: { !$0.permissions.contains("settings:write") }) {
-      return "This connection lacks permission to change settings on \(target.label)."
+      return NativeStrings.format("This connection lacks permission to change settings on %@.", target.label)
     }
     return nil
   }

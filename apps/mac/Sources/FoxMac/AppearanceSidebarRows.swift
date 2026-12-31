@@ -86,23 +86,24 @@ final class SidebarAppearanceEditor: Surface {
   private static let tokenPasteboard = NSPasteboard.PasteboardType("com.fox.appearance-sidebar-token")
   private let destinationOutline = Surface()
   private let insertionMarker = Surface()
-  private let alert = NSAlert()
+  let dialog: GeneralDialog
 
   init(_ style: Style, layout: AppearanceSidebarRows) {
     self.style = style
     self.model = layout
-    super.init(frame: NSRect(x: 0, y: 0, width: 878, height: 493))
-    alert.messageText = "Chat rows in the side list"
-    alert.informativeText = "Choose what each chat row shows, and where."
-    alert.addButton(withTitle: "Done")
-    alert.accessoryView = self
+    dialog = GeneralDialog(style, width: 930)
+    super.init(frame: NSRect(x: 0, y: 0, width: 878, height: 440))
+    dialog.note("Chat rows in the side list", heading: true)
+    dialog.note("Choose what each chat row shows, and where.")
+    dialog.add(self, height: bounds.height)
+    dialog.button("Done", primary: true, footer: true) { [weak dialog] in dialog?.close() }
     registerForDraggedTypes([Self.tokenPasteboard])
     rebuild()
   }
 
   func show(_ window: NSWindow, change: @escaping (AppearanceSidebarRows) -> Void) {
     changed = change
-    alert.beginSheetModal(for: window) { [self] _ in changed = nil }
+    dialog.present(on: window) { [self] in changed = nil }
   }
 
   private func rebuild(focusChip: Bool = false) {
@@ -111,12 +112,11 @@ final class SidebarAppearanceEditor: Surface {
     placements.removeAll()
     laneFrames.removeAll()
     func button(_ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ run: @escaping () -> Void) -> ActionButton {
-      let view = style.button(title, nil, run)
-      view.paint(style.panel, style.corner(7), style.line)
+      let view = SoftButton(NativeStrings.text(title), .second, style: style, height: 24, action: run)
       put(view, x, y, w, 26)
       return view
     }
-    put(style.label("Layout · drag items to move them", -3, style.muted), 3, 4, 310, 21)
+    put(style.label(NativeStrings.text("Layout · drag items to move them"), -3, style.muted), 3, 4, 310, 21)
     let spacer = button("+ Spacer", 426, 1, 75) { [weak self] in
       guard let self else { return }
       model.values["bottom", default: []].append("spacer")
@@ -130,11 +130,11 @@ final class SidebarAppearanceEditor: Surface {
     }
     var y: CGFloat = 35
     for (row, location) in AppearanceSidebarRows.lanes.enumerated() {
-      put(style.label(AppearanceSidebarRows.titles[row], -2, style.muted), 3, y, 120, 20)
+      put(style.label(NativeStrings.text(AppearanceSidebarRows.titles[row]), -2, style.muted), 3, y, 120, 20)
       let values = model.values[location] ?? []
       let names = values.map { token in
         let id = AppearanceSidebarRows.id(token)
-        return AppearanceSidebarRows.items.first { $0.0 == id }?.1 ?? id
+        return NativeStrings.text(AppearanceSidebarRows.items.first { $0.0 == id }?.1 ?? id)
       }
       let font = style.font(-3, .medium)
       let widths = names.map { max(30, ceil(($0 as NSString).size(withAttributes: [.font: font]).width) + 17) }
@@ -144,10 +144,10 @@ final class SidebarAppearanceEditor: Surface {
       laneFrames[location] = laneFrame
       placements[location] = frames
       let background = Surface()
-      background.paint(style.canvas, style.corner(7), style.line)
+      background.paint(style.text.withAlphaComponent(0.05), style.corner(8))
       put(background, laneFrame.minX, laneFrame.minY, laneFrame.width, laneFrame.height)
       if values.isEmpty && location == "hidden" {
-        put(style.label("Drop an item here to hide it.", -3, style.muted), 7, y + 24, 280, 19)
+        put(style.label(NativeStrings.text("Drop an item here to hide it."), -3, style.muted), 7, y + 24, 280, 19)
       }
       for (item, token) in values.enumerated() {
         let name = names[item]
@@ -155,7 +155,7 @@ final class SidebarAppearanceEditor: Surface {
         view.isBordered = false
         view.font = style.font(-3, .medium)
         view.contentTintColor = style.text
-        view.setAccessibilityLabel("Move " + name)
+        view.setAccessibilityLabel(NativeStrings.format("Move %@", NativeStrings.text(name)))
         view.payload = "\(location):\(item)"
         view.run = { [weak self] in
           self?.lane = location
@@ -163,7 +163,7 @@ final class SidebarAppearanceEditor: Surface {
           self?.rebuild(focusChip: true)
         }
         view.move = { [weak self] key in self?.keyboardMove(token, from: location, at: item, key: key) }
-        view.paint(style.panel, style.corner(7), style.line)
+        view.paint(style.text.withAlphaComponent(0.09), style.corner(7))
         let frame = frames[item]
         put(view, frame.minX, frame.minY, frame.width, frame.height)
         if location == lane && item == index {
@@ -173,9 +173,9 @@ final class SidebarAppearanceEditor: Surface {
       }
       y = bottom + 8
     }
-    put(style.label("A chat's status, such as Working or Done, shows in place of its time.",
+    put(style.label(NativeStrings.text("A chat's status, such as Working or Done, shows in place of its time."),
       -3, style.muted), 3, y + 49, 499, 21)
-    put(style.label("Preview", -3, style.muted), 521, 4, 151, 20)
+    put(style.label(NativeStrings.text("Preview"), -3, style.muted), 521, 4, 151, 20)
     let mode = Choice("Preview computers", ["One computer", "Multiple computers"],
       several ? "Multiple computers" : "One computer") { [weak self] value in
       self?.several = value == "Multiple computers"
@@ -194,7 +194,7 @@ final class SidebarAppearanceEditor: Surface {
       step: 1, unit: " px", style: style, preview: { [weak self] value in
         self?.updatePreviewWidth(value)
       }) { [weak self] value in self?.updatePreviewWidth(value) }
-    put(style.label("Preview width", -2, style.muted), 520, 393, 114, 28)
+    put(style.label(NativeStrings.text("Preview width"), -2, style.muted), 520, 393, 114, 28)
     put(width, 638, 393, 225, 28)
     let fixed = model.values["keep"]?.isEmpty == false
     let height = Choice("Row height", ["Fit each chat", "Same height"], fixed ? "Same height" : "Fit each chat") {
@@ -203,7 +203,7 @@ final class SidebarAppearanceEditor: Surface {
       self?.save()
     }
     height.useSettingsStyle(style)
-    put(style.label("Row height", -2, style.muted), 3, y + 83, 85, 26)
+    put(style.label(NativeStrings.text("Row height"), -2, style.muted), 3, y + 83, 85, 26)
     put(height, 90, y + 83, 155, 27)
     _ = button("Reset", 426, y + 83, 75) { [weak self] in
       self?.model = AppearanceSidebarRows()

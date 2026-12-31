@@ -26,7 +26,7 @@ extension Settings {
     var summary = "A far higher GitHub API rate limit than a personal token or gh login."
     if signedIn {
       summary = overridden ? "Signed in, but the token saved below is used while it can be read."
-        : account.map { "Signed in as " + (revealed ? $0 : "••••••") } ?? "Signed in"
+        : account.map { NativeStrings.format("Signed in as %@", revealed ? $0 : "••••••") } ?? "Signed in"
       if account != nil, !overridden {
         controls.insert(rows.action(revealed ? "Hide account" : "Show account", for: "GitHub") { [weak self, weak rows] in
           guard let self, let rows else { return }
@@ -51,14 +51,30 @@ extension Settings {
     let generation = hostGeneration
     let position = rows.contentView.bounds.minY
     let input: [String: JSONValue] = ["provider": .string("github"), "host": .string("github.com")]
-    let alert = NSAlert()
-    alert.messageText = "Sign in with GitHub"
-    alert.informativeText = "Starting…"
-    alert.addButton(withTitle: "Copy code & open GitHub").isEnabled = false
-    alert.addButton(withTitle: "Copy code").isEnabled = false
-    alert.addButton(withTitle: "Cancel")
-    var prompt: GitHubSignIn?
+    let dialog = GeneralDialog(workspace.s, language: workspace.p.language)
     var wait: Task<Void, Never>?
+    var signedIn = false
+    func show(_ text: String, code: GitHubSignIn? = nil) {
+      dialog.clear()
+      dialog.icon("person.badge.key", .blue)
+      dialog.note("Sign in with GitHub", heading: true)
+      if let code { dialog.note(code.userCode, heading: true).isSelectable = true }
+      dialog.note(text)
+      dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
+      if let code {
+        let copy = {
+          NSPasteboard.general.clearContents()
+          NSPasteboard.general.setString(code.userCode, forType: .string)
+        }
+        dialog.button("Copy code", footer: true, copy)
+        dialog.button("Copy code & open GitHub", primary: true, footer: true) { [weak self] in
+          copy()
+          if let url = self?.sourceWebURL(code.verificationUri) { NSWorkspace.shared.open(url) }
+        }
+      }
+      dialog.layout()
+    }
+    show("Starting…")
     let flow = Task { [weak self] in
       do {
         let result = try await host.projectSettingsRequest("sourceControl.signInStart", input)
@@ -68,52 +84,33 @@ extension Settings {
           try? await host.cancelSourceSignIn(input)
           return
         }
-        prompt = decoded
         let expires = Date(timeIntervalSince1970: decoded.expiresAt / 1_000)
-        let expiry = expires.formatted(date: .omitted, time: .shortened)
-        alert.informativeText = decoded.userCode + "\nApprove the app on GitHub to finish signing in."
-          + "\nWaiting for approval · code expires at " + expiry
-        alert.buttons[0].isEnabled = true
-        alert.buttons[1].isEnabled = true
-        alert.layout()
+        show(NativeStrings.text("Approve the app on GitHub to finish signing in.") + "\n"
+          + NativeStrings.format("The code expires at %@.", settingsMoment(expires, day: .omitted)), code: decoded)
         wait = Task { [weak self] in
           do {
             try await host.waitForSourceSignIn(input, expiresAt: expires)
             guard !Task.isCancelled else { return }
-            if let sheet = window.attachedSheet, sheet == alert.window { window.endSheet(sheet, returnCode: .OK) }
+            signedIn = true
+            dialog.close()
             guard let self, hostGeneration == generation else { return }
             reloadSourceControl(position)
           } catch {
             guard !Task.isCancelled else { return }
-            alert.informativeText = "Could not sign in. Close this dialog to try again."
-            alert.buttons[0].isEnabled = false
-            alert.buttons[1].isEnabled = false
-            alert.layout()
+            show("Could not sign in. Close this dialog to try again.")
           }
         }
       } catch {
         guard !Task.isCancelled else { return }
-        alert.informativeText = "Could not start sign-in. Close this dialog to try again."
-        alert.layout()
+        show("Could not start sign-in. Close this dialog to try again.")
       }
     }
-    func present() {
-      alert.beginSheetModal(for: window) { [weak self] response in
-        if (response == .alertFirstButtonReturn || response == .alertSecondButtonReturn), let prompt {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(prompt.userCode, forType: .string)
-          if response == .alertFirstButtonReturn, let url = self?.sourceWebURL(prompt.verificationUri) {
-            NSWorkspace.shared.open(url)
-          }
-          present()
-        } else if response != .OK {
-          flow.cancel()
-          wait?.cancel()
-          Task { try? await host.cancelSourceSignIn(input) }
-        }
-      }
+    dialog.present(on: window) {
+      guard !signedIn else { return }
+      flow.cancel()
+      wait?.cancel()
+      Task { try? await host.cancelSourceSignIn(input) }
     }
-    present()
   }
 
   func sourceHostAccounts(_ rows: SettingsRows, target: SourceTarget, label: String, kind: String,
@@ -124,7 +121,7 @@ extension Settings {
     let known = Set(hosts.keys).union(groups.keys).sorted()
     guard !known.isEmpty else {
       let command = kind == "github" ? "gh auth login" : "src auth login --web"
-      rows.item("Sign in with \(command) on the server host, then rescan to choose accounts here.",
+      rows.item(NativeStrings.format("Sign in with %@ on the server host, then rescan to choose accounts here.", command),
         icon: "", multilineTitle: true)
       return
     }
@@ -134,7 +131,7 @@ extension Settings {
       guard let self, let rows else { return }
       toggleSourceDisclosure(revealKey, rows: rows)
     }
-    rows.item("Accounts", "Choose which \(login.cli) login each \(label) host uses, or turn a host off.", icon: "", controls: [reveal])
+    rows.item("Accounts", NativeStrings.format("Choose which %1$@ login each %2$@ host uses, or turn a host off.", login.cli, label), icon: "", controls: [reveal])
     for domain in known {
       let entries = groups[domain] ?? []
       let available = SourceAccountRules.selectable(entries)
@@ -160,28 +157,28 @@ extension Settings {
         }
         patchSourceHost(rows, target, kind, ["hosts": .object(updated)])
       }
-      let toggle = SettingsSwitch("Use \(label) on \(domain)", on: enabled, enabled: writable) { save(["enabled": .bool($0)]) }
-      let signedInAs = available.count == 1 ? "Signed in as " + (revealed ? available[0] : "••••••") : ""
+      let toggle = SettingsSwitch(NativeStrings.format("Use %1$@ on %2$@", label, domain), on: enabled, enabled: writable) { save(["enabled": .bool($0)]) }
+      let signedInAs = available.count == 1 ? NativeStrings.format("Signed in as %@", revealed ? available[0] : "••••••") : ""
       rows.item(domain, signedInAs,
         icon: "", controls: [toggle])
       if available.count > 1 {
         sourceAccountPicker(rows, title: kind == "github" ? "Default account" : "Account",
-          defaultTitle: "Active \(login.cli) account", accounts: available, current: pinned,
+          defaultTitle: NativeStrings.format("Active %@ account", login.cli), accounts: available, current: pinned,
           enabled: enabled && writable, revealed: revealed, showStale: false) { value in save(["account": value ?? .null]) }
       }
       if let pinned, !available.contains(pinned) {
         let active = rows.action("Use active login", for: label) { save(["account": .null]) }
         active.isEnabled = writable
-        rows.item("The chosen login is no longer signed in, so the active \(login.cli) login is used.",
+        rows.item(NativeStrings.format("The chosen login is no longer signed in, so the active %@ login is used.", login.cli),
           icon: "", controls: [active], multilineTitle: true)
       }
       for entry in entries where entry["authenticated"] != .bool(true) && entry["environmentVariable"]?.string == nil {
         let name = revealed ? entry["account"]?.string ?? "Account" : "••••••"
-        let problem = entry["error"]?.string ?? "\(login.cli) reports this login as invalid."
-        rows.item(name + " can't be used: " + problem, icon: "", multilineTitle: true)
+        let problem = entry["error"]?.string ?? NativeStrings.format("%@ reports this login as invalid.", login.cli)
+        rows.item(NativeStrings.format("%1$@ can’t be used: %2$@", name, problem), icon: "", multilineTitle: true)
       }
       if let environment {
-        rows.item("\(environment) is set on the server, so it overrides this choice until it is unset.",
+        rows.item(NativeStrings.format("%@ is set on the server, so it overrides this choice until it is unset.", environment),
           icon: "", multilineTitle: true)
       }
       let hasRules = !(state["owners"]?.fields ?? [:]).isEmpty || !(state["repositories"]?.fields ?? [:]).isEmpty
@@ -239,7 +236,7 @@ extension Settings {
 
   private func sourceAccountPicker(_ rows: SettingsRows, title: String, defaultTitle: String, accounts: [String],
     current: String?, enabled: Bool, revealed: Bool, showStale: Bool = true, canClear: Bool? = nil, leading: [NSView] = [], detail: String = "", change: @escaping (JSONValue?) -> Void) {
-    let labels = distinctDisplayNames([defaultTitle] + (revealed ? accounts : accounts.indices.map { "Account \($0 + 1)" }))
+    let labels = distinctDisplayNames([defaultTitle] + (revealed ? accounts : accounts.indices.map { NativeStrings.format("Account %@", String($0 + 1)) }))
     let index = accounts.firstIndex { $0 == current }.map { $0 + 1 } ?? 0
     let choice = SourceSettingsChoice(title, labels, labels[index], width: 224) { selected in
       guard let index = labels.firstIndex(of: selected) else { return }
@@ -288,7 +285,7 @@ extension Settings {
       }?["account"]?.string ?? available.first
       let inherited = [state["owners"]?.fields[owner]?.string, state["account"]?.string, active]
         .compactMap { $0 }.first(where: available.contains)
-      let defaultTitle = inherited.map { "Default (" + (revealed ? $0 : "••••••") + ")" } ?? "Default"
+      let defaultTitle = inherited.map { NativeStrings.format("Default (%@)", revealed ? $0 : "••••••") } ?? "Default"
       let writable = target.permissions.contains("settings:write")
         && config.managedPolicy?.locks("sourceControlHosts.github") != true
       sourceAccountPicker(rows, title: "GitHub account", defaultTitle: defaultTitle, accounts: available,

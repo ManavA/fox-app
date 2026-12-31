@@ -95,7 +95,7 @@ final class AppearanceHTMLView: Surface, WKNavigationDelegate {
     options.websiteDataStore = .nonPersistent()
     options.defaultWebpagePreferences.allowsContentJavaScript = false
     browser = WKWebView(frame: .zero, configuration: options)
-    status = style.label(source == nil ? "Connect to load " + file.name : "Loading " + file.name + "…", -2, style.muted)
+    status = style.label(NativeStrings.format(source == nil ? "Connect to load %@" : "Loading %@…", file.name), -2, style.muted)
     super.init(frame: .zero)
     browser.navigationDelegate = self
     browser.isHidden = true
@@ -110,12 +110,12 @@ final class AppearanceHTMLView: Surface, WKNavigationDelegate {
         let bytes = try await source.asset(["_tag": "attachment", "attachmentId": file.id])
         guard let self, !Task.isCancelled else { return }
         guard bytes.count <= 5_000_000, let html = String(data: bytes, encoding: .utf8) else {
-          status.stringValue = "Couldn’t load " + file.name
+          status.stringValue = NativeStrings.format("Couldn’t load %@", file.name)
           return
         }
         initialNavigation = browser.loadHTMLString(Self.restrictedDocument(html), baseURL: nil)
       } catch {
-        self?.status.stringValue = "Couldn’t load " + file.name
+        self?.status.stringValue = NativeStrings.format("Couldn’t load %@", file.name)
       }
     }
   }

@@ -23,6 +23,8 @@ final class GeneralDialog {
   private var leading: CGFloat { tile == nil ? 24 : 88 }
   var contentWidth: CGFloat { width - leading - 28 }
   private var options: [NSButton] = []
+  private(set) var answers: [ActionButton] = []
+  private var ended: (() -> Void)?
   private var width: CGFloat { panel.contentView?.bounds.width ?? 520 }
 
   init(_ style: Style, language: String? = nil, width: CGFloat = 520) {
@@ -147,7 +149,10 @@ final class GeneralDialog {
         spaced.isTemplate = true
         return spaced
       }
-      button.contentTintColor = checked ? style.accent : style.overlayMuted
+      button.contentTintColor = checked ? style.accent : style.text
+      button.attributedTitle = NSAttributedString(string: button.title, attributes: [
+        .font: button.font ?? style.font(-2), .foregroundColor: checked ? style.accent : style.text,
+      ])
       button.setAccessibilityValue(checked ? 1 : 0)
     }
     update(button)
@@ -207,6 +212,7 @@ final class GeneralDialog {
     window.beginSheet(panel) { [self] _ in
       presentingWindow = nil
       panel.orderOut(nil)
+      finish()
       completion()
     }
   }
@@ -221,11 +227,19 @@ final class GeneralDialog {
     NSApp.runModal(for: panel)
     alone = false
     panel.orderOut(nil)
+    finish()
+  }
+
+  private func finish() {
+    let run = ended
+    ended = nil
+    run?()
   }
 
   func close() {
     if alone { NSApp.stopModal() }
-    presentingWindow?.endSheet(panel, returnCode: .OK)
+    else if let presentingWindow { presentingWindow.endSheet(panel, returnCode: .OK) }
+    else { finish() }
   }
 }
 
@@ -244,6 +258,55 @@ private final class GeneralOptionDetail: NSTextField {
 }
 
 extension GeneralDialog {
+  enum Kind { case cancel, plain, primary, danger }
+
+  /// `answer` runs once after the dialog has closed, with the number of the pressed button or nil.
+  static func ask(_ style: Style, title: String, message: String = "", symbol: String = "questionmark",
+    hue: SoftHue = .blue, width: CGFloat = 420, buttons: [(title: String, kind: Kind)],
+    answer: @escaping (Int?) -> Void
+  ) -> GeneralDialog {
+    let dialog = GeneralDialog(style, width: width)
+    dialog.icon(symbol, hue)
+    dialog.note(title, heading: true)
+    if !message.isEmpty { dialog.note(message) }
+    var pressed: Int?
+    dialog.ended = { answer(pressed) }
+    dialog.answers = buttons.enumerated().map { index, item in
+      let button = dialog.button(item.title, primary: item.kind == .primary || item.kind == .danger,
+        destructive: item.kind == .danger, footer: true) { [weak dialog] in
+        pressed = index
+        dialog?.close()
+      }
+      if item.kind == .cancel { button.keyEquivalent = "\u{1b}" }
+      if item.kind == .danger { button.keyEquivalent = "" }
+      return button
+    }
+    dialog.layout()
+    return dialog
+  }
+
+  /// A question about access. Escape declines it and no key allows it.
+  static func consent(_ style: Style, title: String, message: String, allow: String, decline: String = "Cancel",
+    symbol: String = "lock.shield", answer: @escaping (Bool) -> Void
+  ) -> GeneralDialog {
+    ask(style, title: title, message: message, symbol: symbol, hue: .orange, width: 460,
+      buttons: [(decline, .cancel), (allow, .plain)]) { answer($0 == 1) }
+  }
+
+  func well(_ field: NSTextField, label: String) {
+    field.font = style.soft(13)
+    field.textColor = style.text
+    field.isBezeled = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.setAccessibilityLabel(text(label))
+    let well = Surface()
+    well.paint(style.text.withAlphaComponent(0.08), style.corner(9))
+    let height = ceil(field.intrinsicContentSize.height)
+    well.put(field, 8, floor((Overlay.field - height) / 2), contentWidth - 16, height)
+    add(well, height: Overlay.field)
+  }
+
   static func confirmation(_ style: Style, title: String, message: String,
     action: String, destructive: Bool = false, language: String? = nil, symbol: String? = nil,
     perform: @escaping () -> Void
@@ -270,17 +333,7 @@ extension GeneralDialog {
     dialog.note(title, heading: true)
     dialog.note(message)
     let field = LiteralTextField(string: initial)
-    field.font = style.soft(13)
-    field.textColor = style.text
-    field.isBezeled = false
-    field.drawsBackground = false
-    field.focusRingType = .none
-    field.setAccessibilityLabel(dialog.text(title))
-    let well = Surface()
-    well.paint(style.text.withAlphaComponent(0.08), style.corner(9))
-    let height = ceil(field.intrinsicContentSize.height)
-    well.put(field, 8, floor((Overlay.field - height) / 2), dialog.contentWidth - 16, height)
-    dialog.add(well, height: Overlay.field)
+    dialog.well(field, label: title)
     dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
     dialog.button(action, primary: true, footer: true) { [weak dialog, weak field] in
       let value = field?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""

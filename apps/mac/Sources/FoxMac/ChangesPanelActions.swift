@@ -32,11 +32,12 @@ extension Inspector {
       }
       return Self.changesPath(path, relativeTo: cwd)
     }
-    inlineDiff.openFile = { [weak self] path in
-      guard let self, let workspace,
-        changesScope == .branch || changesScope == .uncommitted
-      else { return }
-      workspace.inspectFiles(path: path)
+    inlineDiff.openFile = { [weak self] shown in
+      self?.openCurrent(shown) { path, root in
+        guard let self, let workspace = self.workspace else { return }
+        let line = self.inlineDiff.firstChange(in: shown)
+        workspace.inspectFiles(path: root == self.cwd ? path : Self.changesPath(path, relativeTo: root), line: line, chat: self.chat)
+      }
     }
     inlineDiff.discard = { [weak self] in self?.discard($0) }
     inlineDiff.canDiscard = { [weak self] in
@@ -48,6 +49,24 @@ extension Inspector {
       self?.workspace?.tabs.changesDiffOptions.hideTests = false
       self?.workspace?.changed?()
       self?.needsLayout = true
+    }
+  }
+
+  /// Names the file as it is in the folder now. A file that is gone is said, not opened.
+  func openCurrent(_ path: String, then open: @escaping @MainActor (_ path: String, _ root: String) -> Void) {
+    var name = path, root = cwd
+    if let turnRepository, !turnRepository.isEmpty { root = turnRepository }
+    else if let reviewRepository, !reviewRepository.isEmpty { root = reviewRepository }
+    else if let repository = turnPatch?.repositories?.first(where: { path.hasPrefix($0.name + "/") }) {
+      root = repository.repositoryPath
+      name = String(path.dropFirst(repository.name.count + 1))
+    }
+    let full = root == cwd ? name : Self.changesPath(name, relativeTo: root)
+    guard let files = remote as? any ProjectFileWriter else { open(name, root); return }
+    Task { [weak self, chat] in
+      if let file = try? await files.editableFile(full, chat: chat), !file.exists {
+        self?.workspace?.report(NativeStrings.text("This file is no longer in the folder."))
+      } else { open(name, root) }
     }
   }
 

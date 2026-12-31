@@ -291,14 +291,11 @@ extension Conversation {
 
   private func deleteDraftScript(_ script: ComposerProjectScript, project: Project, remote: RemoteServer) {
     guard let window else { return }
-    let alert = NSAlert()
-    alert.messageText = "Delete “" + script.name + "”?"
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Delete")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertSecondButtonReturn else { return }
+    GeneralDialog.ask(s, title: said("Delete “%1$@”?", script.name), symbol: "trash", hue: .red,
+      buttons: [("Cancel", .cancel), ("Delete", .danger)]) { [weak self] pressed in
+      guard pressed == 1 else { return }
       self?.saveDraftScripts(project, remote: remote) { $0.filter { $0.id != script.id } }
-    }
+    }.present(on: window)
   }
 
   private func saveDraftScripts(_ project: Project, remote: RemoteServer,

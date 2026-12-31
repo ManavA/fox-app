@@ -23,12 +23,9 @@ enum PlainAddress {
 
   @MainActor static func ask(_ base: URL, _ window: NSWindow, _ connect: @escaping () -> Void) {
     guard window.attachedSheet == nil else { return }
-    let alert = NSAlert()
-    alert.messageText = "Connect to \(base.host ?? "")?"
-    alert.informativeText = base.absoluteString + "\n\n" + warning
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Allow and Connect")
-    alert.beginSheetModal(for: window) { if $0 == .alertSecondButtonReturn { connect() } }
+    GeneralDialog.consent(window.dialogStyle, title: said("Connect to %1$@?", base.host ?? ""),
+      message: base.absoluteString + "\n\n" + NativeStrings.text(warning), allow: "Allow and Connect",
+      symbol: "lock.open") { if $0 { connect() } }.present(on: window)
   }
 }
 

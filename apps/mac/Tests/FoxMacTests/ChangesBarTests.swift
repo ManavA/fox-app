@@ -49,7 +49,7 @@ import Testing
   func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool) {
     try await base.projectFile(path, chat: chat)
   }
-  func openProjectFile(cwd: String, path: String, line: Int?) async throws {}
+  func openProjectFile(cwd: String, path: String, line: Int?, editor: String) async throws {}
 
   private var files: [[String: Any]] {
     patches.keys.sorted().map { path in

@@ -31,6 +31,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var sessionID: String?
   package var pagedSettledChats = false
   package var commandOutputStreaming = false
+  package var activityLines = false
   package var requiredWorktreeBootstrap = false
 }
 
@@ -206,6 +207,11 @@ public struct ChatMessage: Codable, Sendable, Identifiable, Equatable {
   package var runState: String?
   package var runStartedAt: Date?
   package var runCompletedAt: Date?
+  package var computerStep: ComputerStep?
+  package var stepLine: StepLine?
+  package var stepPictures: Int?
+  /// The agent finished the call, but its result reports an error.
+  package var resultFailed: Bool?
 }
 
 extension ChatMessage {

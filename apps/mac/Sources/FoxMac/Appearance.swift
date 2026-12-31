@@ -154,6 +154,7 @@ struct Preferences: Codable {
   var usageHiddenProviders: [String]?
   var sidebarWorkingShelfEnabled: Bool?
   var boringSidebarEnabled: Bool?
+  var sidebarView: SidebarView?
   var mutedChats: Set<String>?
   var timestampFormat: TimestampFormat?
   var browserDefaultZoomFactor: Double?
@@ -273,6 +274,8 @@ struct Preferences: Codable {
   var lastDraftPermission: String?
   var lastComputer: String?
   var lastProjects: [String: String]?
+  /// The project copy that was used last, by repository.
+  var lastCopies: [String: String]?
   var favoriteModels: [String]?
   var rememberedModelOptions: [String: [ModelSetting]]?
   var draftWorktreeRepositories: [String: [String]]?
@@ -415,6 +418,7 @@ extension NSColor {
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
+  let sidebarView: SidebarView
   let browserZoom: Double
   let browserAppearance: String?
   let browserSearchEngine: BrowserSearchEngine
@@ -455,9 +459,15 @@ extension NSColor {
     confirmThreadArchive = p.confirmThreadArchive == true
     timestampFormat = p.timestampFormat ?? .locale
     compactList = p.density == .compact
-    sidebarAgentsByState = sidebarState ?? (p.sidebarAgentsByState == true)
-    sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled != false
-    sidebarGroupChatsByProject = p.boringSidebarEnabled == true && sidebarState != true
+    var list = p.list
+    if p.sidebarView == nil {
+      list.organize = p.boringSidebarEnabled == true && sidebarState != true ? .project
+        : sidebarState ?? (p.sidebarAgentsByState == true) ? .status : .list
+    }
+    sidebarView = list
+    sidebarAgentsByState = list.organize == .status
+    sidebarGroupChatsByProject = list.organize == .project
+    sidebarWorkingShelfEnabled = p.sidebarWorkingShelfEnabled == true
     browserZoom = p.browserDefaultZoomFactor ?? 1
     browserAppearance = p.browserDefaultAppearance
     browserSearchEngine = p.browserSearchEngine ?? .duckduckgo

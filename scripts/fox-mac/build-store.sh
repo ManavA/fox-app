@@ -30,6 +30,7 @@ for arch in arm64 x86_64; do
   cp "$bin/FoxMac" "$out/Fox-$arch"
   products="$bin"
 done
+python3 "$scripts/theme-licenses.py" "$out/third-party-licenses.json"
 lipo -create "$out/Fox-arm64" "$out/Fox-x86_64" -output "$out/Fox"
 archive="$out/FoxApp-$1-$2.xcarchive"
 signing=(CODE_SIGNING_ALLOWED=NO)

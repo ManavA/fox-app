@@ -4,7 +4,8 @@ import FoxKit
 extension Workspace {
   func inspectDatabase() {
     let chat = restoringInspector.flatMap { pane in shell.chats.first { $0.id == pane.chatID } } ?? contextChat
-    guard let project = chat?.projectID, let panel = inspector("FoxDB") else { return }
+    let draft = restoringInspector?.chatID.flatMap { drafts[$0]?.newChat?.projectID } ?? draftWithProject?.project.id
+    guard let project = chat?.projectID ?? draft, let panel = inspector("FoxDB") else { return }
     let search = LiteralSearchField()
     search.placeholderString = NativeStrings.text("Find decisions")
     search.sendsSearchStringImmediately = false

@@ -2,7 +2,7 @@ import AppKit
 import FoxKit
 
 struct SidebarUndo {
-  enum Kind { case done, archived, snoozed, unpinned }
+  enum Kind: Equatable { case done, archived, snoozed, unpinned, removed(String) }
   static let time = 10
   let kind: Kind
   let operations: [@MainActor () async throws -> Void]
@@ -17,9 +17,18 @@ extension Workspace {
       case .archived: NativeStrings.counted(count, one: "Chat archived", many: "{count} chats archived")
       case .snoozed: NativeStrings.counted(count, one: "Chat snoozed", many: "{count} chats snoozed")
       case .unpinned: NativeStrings.counted(count, one: "Chat unpinned", many: "{count} chats unpinned")
+      case .removed(let project): said("%1$@ removed from the list. The files stay.", Self.shortName(project))
       }
     }
   }
+
+  /// The line without the word on the files, for a place too narrow for both.
+  var sidebarUndoShortLabel: String? {
+    guard case .removed(let project) = sidebarUndo?.kind else { return nil }
+    return said("%1$@ removed from the list", Self.shortName(project))
+  }
+
+  private static func shortName(_ name: String) -> String { name.count > 28 ? name.prefix(27) + "…" : name }
 
   func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
     guard !operations.isEmpty else { return }
@@ -50,7 +59,7 @@ extension Workspace {
     }])
   }
 
-  private func undoSidebarSettle(_ chat: Chat) async throws {
+  func undoSidebarSettle(_ chat: Chat) async throws {
     if let restore = sidebarRestoreSettle {
       try await restore(chat.id, chat.unsettledAt)
     } else {
@@ -202,7 +211,7 @@ extension Workspace {
       }
       if p.confirmThreadArchive == true, !archiveConfirmed {
         guard let window else { return }
-        let title = chats.count == 1 ? "Archive “" + chats[0].title + "”?" : "Archive \(chats.count) chats?"
+        let title = chats.count == 1 ? said("Archive “%1$@”?", chats[0].title) : said("Archive %1$@ chats?", String(chats.count))
         GeneralDialog.confirmation(s, title: title, message: "", action: "Archive", perform: archive)
           .present(on: window)
       } else { archive() }
@@ -283,7 +292,7 @@ extension Workspace {
         return
       }
       guard let window else { return }
-      let title = chats.count == 1 ? "Delete “" + chats[0].title + "”?" : "Delete \(chats.count) chats?"
+      let title = chats.count == 1 ? said("Delete “%1$@”?", chats[0].title) : said("Delete %1$@ chats?", String(chats.count))
       GeneralDialog.confirmation(s, title: title, message: Self.deleteWords(chats.count),
         action: "Delete", destructive: true) { [weak self] in self?.deleteSidebarChats(chats) }
         .present(on: window)
@@ -418,7 +427,53 @@ extension Workspace {
     guard let change = projectChange(project) else { return }
     runSidebarRequest {
       try await change(ProjectSettingsValues.command("project.update", project: ComputerID.local(project.id), fields: ["archived": .bool(true)]))
+      self.markRemoved(project.id, true)
+      self.presentSidebarUndo(.removed(project.name), operations: [{ [weak self] in try await self?.bringBack(project.id) }])
     }
+  }
+
+  /// Lists a removed project again, with its chats.
+  func bringBack(_ id: String) async throws {
+    guard let project = shell.projects.first(where: { $0.id == id }), project.archivedAt != nil else { return }
+    guard let change = projectChange(project) else { throw FoxClientError.rejected("The project is unavailable.") }
+    try await change(ProjectSettingsValues.command("project.update", project: ComputerID.local(id), fields: ["archived": .bool(false)]))
+    markRemoved(id, false)
+  }
+
+  private func markRemoved(_ id: String, _ removed: Bool) {
+    guard let index = shell.projects.firstIndex(where: { $0.id == id }),
+      (shell.projects[index].archivedAt != nil) != removed else { return }
+    var state = shell
+    state.projects[index].archivedAt = removed ? .now : nil
+    update(state)
+  }
+
+  /// The project of this folder. A removed one counts too, the listed one comes first.
+  func project(at path: String, on computer: String?) -> Project? {
+    let wanted = folderKey(path, on: computer)
+    let same = shell.projects.filter { ComputerID.computer($0.id) == computer && folderKey($0.path, on: computer) == wanted }
+    return same.first { $0.archivedAt == nil } ?? same.first
+  }
+
+  private func folderKey(_ path: String, on computer: String?) -> String {
+    let full = computer == nil ? (path as NSString).expandingTildeInPath : path
+    let clean = full.count > 1 && (full.hasSuffix("/") || full.hasSuffix("\\")) ? String(full.dropLast()) : full
+    return clean.contains("\\") ? clean.lowercased() : clean
+  }
+
+  /// Adding the folder of a removed project brings that project back. The server allows one project for a folder.
+  func listedProject(at path: String, on computer: String?) async throws -> Project? {
+    guard let known = project(at: path, on: computer) else { return nil }
+    try await bringBack(known.id)
+    return shell.projects.first { $0.id == known.id } ?? known
+  }
+
+  func addProject(at path: String, named name: String, on computer: String? = nil, createRoot: Bool? = nil,
+    server: any FoxServer) async throws -> String {
+    if let known = try await listedProject(at: path, on: computer) { return known.id }
+    let id = ComputerID.join(computer, UUID().uuidString)
+    try await server.send(.newProject(id: id, title: name, path: path, createRoot: createRoot))
+    return id
   }
 
   private func openProjectTerminal(_ project: Project) {
@@ -429,33 +484,23 @@ extension Workspace {
   private func showSidebarProjectSettings(_ project: Project) {
     #if FOX_STORE
       guard let window, window.attachedSheet == nil else { return }
-      let alert = NSAlert()
-      alert.messageText = "Project settings"
-      alert.informativeText = project.path
-      alert.icon = ProjectMark.image(project, style: s)
-      let name = LiteralTextField(string: project.name)
-      name.frame.size.width = 260
-      name.sizeToFit()
-      name.frame.size.width = 260
-      name.setAccessibilityLabel("Project name")
       let canRename = mayOperate(project.id) && server is RemoteServer
-      name.isEditable = canRename
-      alert.accessoryView = name
-      if canRename { alert.addButton(withTitle: "Save") }
-      alert.addButton(withTitle: canRename ? "Cancel" : "Done")
-      let web = facts(for: project.id).destination.map { Self.sidebarProjectWebURL(project, destination: $0) }
-      if web != nil { alert.addButton(withTitle: "Open Project Settings in Browser") }
-      if canRename { alert.window.initialFirstResponder = name }
-      alert.beginSheetModal(for: window) { [weak self] response in
-        if let web, response == (canRename ? .alertThirdButtonReturn : .alertSecondButtonReturn) {
+      let form = SettingsForm(s, title: "Project settings", verb: canRename ? "Save" : "Done", language: p.language)
+      form.note(project.path)
+      let name = canRename ? form.field("Project name", value: project.name) : nil
+      if name == nil { form.note(project.name) }
+      if let web = facts(for: project.id).destination.map({ Self.sidebarProjectWebURL(project, destination: $0) }) {
+        form.dialog.button("Open Project Settings in Browser") { [weak form] in
+          form?.dismiss()
           NSWorkspace.shared.open(web)
-          return
         }
-        guard let self, canRename, response == .alertFirstButtonReturn,
-          mayOperate(project.id), let remote = server as? RemoteServer else { return }
+      }
+      form.present(on: window) { [weak self] in
+        guard let self, let name, mayOperate(project.id), let remote = server as? RemoteServer else { return nil }
         let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, title != project.name else { return }
+        guard !title.isEmpty, title != project.name else { return nil }
         runSidebarRequest { try await remote.updatePaletteProject(project.id, title: title) }
+        return nil
       }
     #else
       owner?.root.openSettings(.projects, project: project.id)
@@ -495,15 +540,18 @@ extension Workspace {
     picker.minDate = .now
     picker.dateValue = .now.addingTimeInterval(3600)
     picker.sizeToFit()
-    let alert = NSAlert()
-    alert.messageText = "Snooze until"
-    alert.accessoryView = picker
-    alert.addButton(withTitle: "Snooze")
-    alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard response == .alertFirstButtonReturn, picker.dateValue > .now else { return }
+    picker.isBezeled = false
+    picker.drawsBackground = false
+    picker.font = s.soft(14)
+    picker.textColor = s.text
+    picker.setAccessibilityLabel(NativeStrings.text("Snooze until"))
+    let dialog = GeneralDialog.ask(s, title: "Snooze until", symbol: "moon.zzz",
+      buttons: [("Cancel", .cancel), ("Snooze", .primary)]) { [weak self] pressed in
+      guard pressed == 1, picker.dateValue > .now else { return }
       self?.mutateSidebar("thread.snooze", chats: chats, until: picker.dateValue)
     }
+    dialog.add(picker, height: ceil(picker.fittingSize.height), width: ceil(picker.fittingSize.width))
+    dialog.present(on: window)
   }
 }
 

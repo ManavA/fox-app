@@ -14,6 +14,11 @@ func settingsDate(_ value: String?) -> Date? {
   return format.date(from: value)
 }
 
+@MainActor func settingsMoment(_ date: Date, day: Date.FormatStyle.DateStyle = .abbreviated,
+  time: Date.FormatStyle.TimeStyle = .shortened) -> String {
+  date.formatted(Date.FormatStyle(date: day, time: time, locale: NativeStrings.locale))
+}
+
 @MainActor func settingsRelativeDate(_ value: String?, now: Date = .now) -> String? {
   guard let date = settingsDate(value) else { return nil }
   let seconds = max(0, now.timeIntervalSince(date))
@@ -21,7 +26,7 @@ func settingsDate(_ value: String?) -> Date? {
   if seconds < 3600 { return NativeStrings.format("%dm ago", Int(seconds / 60)) }
   if seconds < 86_400 { return NativeStrings.format("%dh ago", Int(seconds / 3600)) }
   if seconds < 86_400 * 7 { return NativeStrings.format("%dd ago", Int(seconds / 86_400)) }
-  return date.formatted(date: .abbreviated, time: .omitted)
+  return settingsMoment(date, time: .omitted)
 }
 
 func settingsGigabytes(_ bytes: Double) -> String {
@@ -93,17 +98,17 @@ extension Settings {
     }
     rows.section("New chats")
     sourceModel(scope, key: "defaultModelSelection", title: "Model",
-      description: everywhere ? "Default model for new chats. Projects can override it."
+      description: everywhere ? "For new chats. A project can have its own."
         : "Model for new chats in this project.", agentsOnly: true, empty: "Automatic")
     sourceModel(scope, key: "fallbackModelSelection", title: "Model when the limit is reached",
-      description: "Used for new chats when the default model's provider is out of usage.",
+      description: "For new chats when the usual model has nothing left.",
       agentsOnly: true, empty: "None")
     scope.choice("defaultRuntimeMode", "Permissions",
-      everywhere ? "Default permissions for new chats. Projects can override them."
+      everywhere ? "What agents may do in new chats. A project can have its own."
         : "Permissions for new chats in this project.",
       choices: (Self.permissionModes + [("Full access", "full-access")]).map { ($0.0, .string($0.1)) }, default: .string("full-access"))
     scope.choice("defaultThreadEnvMode", "Where a chat works",
-      everywhere ? "Where new chats start. Projects and their t3.json can override it."
+      everywhere ? "For new chats. A project can have its own choice."
         : "Where new chats in this project start.",
       choices: [("Project folder", .string("local")), ("New folder copy", .string("worktree"))],
       default: .string("local"))
@@ -116,7 +121,7 @@ extension Settings {
     if everywhere {
       rows.section("Agent groups")
       sourceModel(scope, key: "swarmWorkerModelSelection", title: "Swarm workers",
-        description: "Default model for workers that have no agent or model specified.",
+        description: "For workers without a model of their own.",
         agentsOnly: true, empty: "Automatic")
       if host.environments.count > 1 {
         scope.choice("swarmRunOn", "Run workers on",
@@ -127,19 +132,19 @@ extension Settings {
       }
       scope.toggle("swarmTellClashes", "Tell both agents about clashes automatically", "")
       scope.toggle("acceptRemoteSwarmWorkers", "Accept workers from paired computers",
-        "Let every linked computer start group workers here. Paired computers need only their own access.")
+        "Every linked computer may start workers here.")
       host.number(setting: "swarmWorkerLimit", "Agents working at once",
-        "How many workers of agent groups run at the same time on this computer. More tasks wait for a free place.",
+        "On this computer. Other tasks wait.",
         range: 1...64, default: 16)
       host.number(setting: "swarmDepthLimit", "Levels of agents in a group",
-        "1: only the leading agent starts workers. 2: its workers may start workers too.", range: 1...4, default: 2)
+        "1: only the leading agent starts workers. 2: workers may too.", range: 1...4, default: 2)
     }
     rows.section("Done by itself")
     scope.toggle("sidebarAutoSettleOnMerge", "Merged chats are done",
-      "A chat is done when its pull request merges. A closed pull request always marks it as done.", default: true)
+      "When its pull request is merged. Closing it always marks the chat as done.", default: true)
     let days = scope.values("sidebarAutoSettleAfterDays", default: .null)
     let reason = scope.reason("sidebarAutoSettleAfterDays")
-    host.toggle("Quiet chats are done", "Chats with no activity for this long are marked as done.",
+    host.toggle("Quiet chats are done", "After some days without activity.",
       on: days.first?.number != nil, enabled: reason == nil, status: reason) {
       scope.save("sidebarAutoSettleAfterDays", $0 ? .number(7) : .null)
     }
@@ -148,22 +153,22 @@ extension Settings {
         "Any new activity brings a chat back.", range: 1...90, default: 7)
     }
     scope.toggle("sidebarAutoSettleKeepPullRequests", "Keep chats with an open pull request",
-      "Quiet chats with a pull request stay. Merging or closing it marks them as done.")
+      "Until it is merged or closed.")
     rows.section("Text generation")
     sourceModel(scope, key: "textGenerationModelSelection", title: "Model for titles and short texts",
-      description: "For chat titles and other generated text. Source control has its own setting. Text generators from Providers also appear here.",
+      description: "Commits and pull requests have their own choice under Git and issues.",
       agentsOnly: false, empty: "Automatic")
     scope.toggle("promptSuggestionsEnabled", "Suggest the next message",
-      "Show a predicted next message in the empty composer after a turn, for providers that support it.", default: true)
+      "In the empty message field after an answer. Not every provider can do it.", default: true)
     host.fold("Advanced", targets: ["Chat title instructions", "Show answers"]) {
       sourceInstructions(scope, key: "threadTitleInstructions", title: "Chat title instructions",
-        description: "Appended to the prompt for new and regenerated chat titles.",
+        description: "Extra wishes for chat titles.",
         example: "Keep titles to a few words. Lead with the main subject.")
       if everywhere {
         let turn = scope.values("responseStreamingMode", default: .string("paragraph")).first == .string("turn")
         scope.choice("responseStreamingMode", "Show answers",
           turn ? "Text appears once the agent finishes its turn."
-            : "Each paragraph or code block appears as soon as it is complete.",
+            : "Each paragraph appears when it is complete.",
           choices: [("Wait for the full response", .string("turn")), ("Show finished paragraphs", .string("paragraph"))],
           default: .string("paragraph"), width: 224)
       }
@@ -186,7 +191,7 @@ extension Settings {
       save(presets + [.object(["kind": .string("after"), "minutes": .number(30)])])
     }
     rows.item("Snooze options",
-      "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.",
+      "What the snooze menus offer. A weekday means the next one.",
       controls: [scope.reset("snoozePresets", "Snooze options", to: .array(fallback)), add].compactMap { $0 },
       status: all.contains { $0 != all.first } ? "Mixed" : scope.reason("snoozePresets"))
     let days = ["today", "tomorrow", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -225,16 +230,20 @@ extension Settings {
         next.remove(at: index)
         save(next)
       })
-      let label = after ? "In \(Self.duration(Int(preset["minutes"]?.number ?? 60)))"
-        : (preset["day"]?.string ?? "").capitalized + " at " + (preset["time"]?.string ?? "")
+      let label = after ? NativeStrings.format("In %@", Self.duration(Int(preset["minutes"]?.number ?? 60)))
+        : NativeStrings.format("%1$@ at %2$@", NativeStrings.text((preset["day"]?.string ?? "").capitalized), preset["time"]?.string ?? "")
       rows.item(label, controls: controls)
     }
   }
 
-  nonisolated static func duration(_ minutes: Int) -> String {
-    let (count, unit) = minutes.isMultiple(of: 1440) ? (minutes / 1440, "day")
-      : minutes.isMultiple(of: 60) ? (minutes / 60, "hour") : (minutes, "minute")
-    return "\(count) \(unit)" + (count == 1 ? "" : "s")
+  static func duration(_ minutes: Int) -> String {
+    let units = DateComponentsFormatter()
+    var calendar = Calendar.current
+    calendar.locale = NativeStrings.locale
+    units.calendar = calendar
+    units.unitsStyle = .full
+    units.allowedUnits = minutes.isMultiple(of: 1440) ? .day : minutes.isMultiple(of: 60) ? .hour : .minute
+    return units.string(from: TimeInterval(minutes * 60)) ?? ""
   }
 
   // MARK: Tools
@@ -264,7 +273,7 @@ extension Settings {
       let name = server["name"]?.string ?? ""
       let on = server["enabled"]?.bool != false
       var controls: [NSView] = [host.button("Remove", for: name, enabled: editable, destructive: true) {
-        host.confirm("Remove \(name)?", "New agent sessions will stop using this MCP server.", "Remove") {
+        host.confirm(NativeStrings.format("Remove %@?", name), "New agent sessions will stop using this MCP server.", "Remove") {
           host.patch(["mcpServers": .object([name: .null])])
         }
       }]
@@ -281,7 +290,7 @@ extension Settings {
     let discovered = found?["servers"]?.elements ?? found?.elements ?? []
     let agents = Array(Set(discovered.flatMap { $0["sources"]?.elements.compactMap { $0["agent"]?.string } ?? [] })).sorted()
     let source = hostState.toolSource.flatMap { agents.contains($0) ? $0 : nil }
-    rows.section("Found in your agents", subtitle: "Servers from your agents' own configs. Adding one copies it to Fox without changing their files.")
+    rows.section("Found in your agents", subtitle: "Set up in the agents themselves. Add copies one to Fox; their files stay as they are.")
     if agents.count > 1 {
       rows.item("Show servers from", controls: [host.choice("Show servers from",
         [("All agents", "")] + agents.map { ($0, $0) }, selected: source ?? "") { [weak self] value in
@@ -308,11 +317,21 @@ extension Settings {
           host.patch(["mcpServers": .object([name: .object(["enabled": .bool(true), "transport": transport])])])
         })
       }
+      let off = host.settings["disabledAgentMcpServers"]?.elements ?? []
+      let isOff = off.contains(.string(name))
+      if isOff {
+        controls.append(host.button("Turn on", for: name, enabled: host.can()) {
+          host.patch(host.config["environment"]?["capabilities"]?["agentMcpServerUpdates"]?.bool == true
+            ? ["setAgentMcpServerOff": .object(["name": .string(name), "off": .bool(false)])]
+            : ["disabledAgentMcpServers": .array(off.filter { $0 != .string(name) })])
+        })
+      }
       rows.item(name, origins.compactMap { $0["agent"]?.string }.joined(separator: ", "), controls: controls,
-        status: already ? "Already in Fox." : unsupported ? "Uses SSE, which Fox doesn't support." : nil)
+        status: isOff ? "Off for agents in Fox." : already ? "Already in Fox." : unsupported ? "Uses SSE, which Fox doesn't support." : nil)
     }
     rows.section("FoxDB")
     rows.item("Shared with the FoxDB on this computer")
+    toolApprovalRows(host)
   }
 
   private func editTool(_ host: HostPage) {
@@ -359,7 +378,7 @@ extension Settings {
       host.call("skillLearning.act", ["id": .string(id), "action": .string(action)])
     }
     rows.section("")
-    host.toggle("Recursive learning and self-improvement", on: mode != "off", enabled: editable) {
+    host.toggle("Learning and getting better", on: mode != "off", enabled: editable) {
       host.call("skillLearning.setMode", ["mode": .string($0 ? "ask" : "off")])
     }
     guard let view else {
@@ -399,14 +418,15 @@ extension Settings {
         rows.item("Local model", local ?? "No local model found")
         let allowed = tests["allowed"]?.bool == true
         func number(_ key: String) -> Int { Int(tests[key]?.number ?? 0) }
-        let limit = "at most \(number("runsPerWeek")) runs a week, \(number("minutesPerRun")) minutes each."
+        let runs = String(number("runsPerWeek")), minutes = String(number("minutesPerRun"))
         host.toggle("Test skill changes",
-          allowed ? "\(number("usedThisWeek")) of \(number("runsPerWeek")) runs used this week, \(number("minutesPerRun")) minutes each at most."
-            : (tests["local"]?.bool == true ? "Uses the local model: " : "Uses your Codex subscription: ") + limit,
+          allowed ? NativeStrings.format("%1$@ of %2$@ runs used this week, %3$@ minutes each at most.", String(number("usedThisWeek")), runs, minutes)
+            : NativeStrings.format(tests["local"]?.bool == true ? "Uses the local model: at most %1$@ runs a week, %2$@ minutes each."
+              : "Uses your Codex subscription: at most %1$@ runs a week, %2$@ minutes each.", runs, minutes),
           on: allowed, enabled: editable) { act($0 ? "allow-tests" : "stop-tests") }
         if let on = tests["local"]?.bool {
           host.toggle("Test with the local model",
-            local.map { "Runs Codex with \($0), not your subscription." } ?? "No local model found",
+            local.map { NativeStrings.format("Runs Codex with %@, not your subscription.", $0) } ?? "No local model found",
             on: on, enabled: editable && (on || local != nil)) { act($0 ? "test-locally" : "test-with-codex") }
         }
         host.toggle("Start tests without asking", "Every change still waits for you.", on: mode == "automatic",
@@ -447,11 +467,11 @@ extension Settings {
     let unavailable = hardware["platform"]?.string == "unsupported" || memory == nil
     var parts = [hardware["chip"]?.string ?? (mac ? "Apple silicon" : nil), hardware["gpuName"]?.string]
     if let memory, let free = hardware["freeMemoryBytes"]?.number {
-      parts.append("\(settingsGigabytes(free)) of \(settingsGigabytes(memory)) GB graphics memory free")
+      parts.append(NativeStrings.format("%1$@ of %2$@ GB graphics memory free", settingsGigabytes(free), settingsGigabytes(memory)))
     }
-    if let shown = hardware["systemMemoryBytes"]?.number ?? memory { parts.append(settingsGigabytes(shown) + " GB memory") }
-    if let disk = hardware["diskBytes"]?.number { parts.append(settingsGigabytes(disk) + " GB free") }
-    let detail = parts.compactMap { $0 }.joined(separator: ", ")
+    if let shown = hardware["systemMemoryBytes"]?.number ?? memory { parts.append(NativeStrings.format("%@ GB memory", settingsGigabytes(shown))) }
+    if let disk = hardware["diskBytes"]?.number { parts.append(NativeStrings.format("%@ GB free", settingsGigabytes(disk))) }
+    let detail = parts.compactMap { $0 }.joined(separator: " · ")
     rows.section("")
     rows.item("This computer", detail.isEmpty ? "Hardware details unavailable" : detail,
       details: [unavailable ? large.first?["fit"]?["reason"]?.string : nil,
@@ -471,7 +491,7 @@ extension Settings {
     }
     rows.section("")
     host.fold("Advanced") {
-      let labels = ["missing": "The program that runs local models is missing", "stopped": "Runner stopped",
+      let labels = ["missing": "The program that runs local models is missing", "stopped": "The local model is not running",
         "starting": "Runner starting", "running": "Runner running",
         "low-memory": "Runner stopped due to low memory", "failed": "Runner failed"]
       rows.item("Path to llama-server", runner == "missing" && mac ? "" : labels[runner] ?? "",
@@ -498,7 +518,7 @@ extension Settings {
     var controls: [NSView] = []
     if row.canRemove {
       controls.append(host.button("Remove", for: row.name, enabled: enabled && !row.inUse, destructive: true) {
-        host.confirm("Remove \(row.name)?", "You can download it again.", "Remove") { send("remove") }
+        host.confirm(NativeStrings.format("Remove %@?", row.name), "You can download it again.", "Remove") { send("remove") }
       })
     }
     if row.canTryAgain {
@@ -541,9 +561,9 @@ extension Settings {
     let chosen = settings["modelId"]?.string
     let visible = trials.filter { $0["modelId"]?.string == chosen ?? latest?["modelId"]?.string }
     let kinds = [
-      ("worker-question", "Worker questions", "A worker that asks something indirectly shows up under Needs you."),
-      ("lesson-relevance", "Lesson relevance", "A saved lesson that fits a task can be offered to the agent when a chat starts."),
-      ("check-focus", "Check focus", "Checks for the callers most likely to matter appear first."),
+      ("worker-question", "Worker questions", "A worker with a hidden question shows up under Needs you."),
+      ("lesson-relevance", "Lesson relevance", "Offers the agent a saved lesson that fits, when a chat starts."),
+      ("check-focus", "Check focus", "The checks most likely to matter come first."),
     ]
     rows.section("Decision kinds")
     for (kind, title, detail) in kinds {
@@ -581,12 +601,13 @@ extension Settings {
         let by = item["by"]?.string
         let sure = Int(((item["confidence"]?.number ?? 0) * 100).rounded())
         rows.item(kinds.first { $0.0 == item["kind"]?.string }?.1 ?? "",
-          by == "rules" ? "Rules were enough" : by == "model" ? "Model, \(sure) percent sure" : "Unsure, left as it was")
+          by == "rules" ? "Rules were enough" : by == "model" ? NativeStrings.format("Model, %@ percent sure", String(sure)) : "Unsure, left as it was")
       }
     }
   }
 }
 
+@MainActor
 struct LocalModelRow {
   static let textModel = "qwen3.5-4b"
   let id, name, purpose, tryLabel: String
@@ -626,8 +647,8 @@ struct LocalModelRow {
     canRemove = !busy && (installed || partial)
     canTryAgain = installed && !text && !trials.isEmpty
     inUse = download["inUse"]?.bool == true
-    purpose = text ? "Writes chat titles, commit messages, and pull request text on this computer."
-      : "Helps spot worker questions, match saved lessons, and prioritize caller checks."
+    purpose = text ? "Writes chat titles, commit messages and pull requests on this computer."
+      : "Finds questions of workers, fitting lessons and the checks that matter."
     if state == "downloading" { button = ("Pause", "cancel", true) }
     else if state == "checking" { button = nil }
     else if installed, runner != "missing" {
@@ -641,10 +662,10 @@ struct LocalModelRow {
     }
     let size = (entry["files"]?.elements ?? []).reduce(0) { $0 + ($1["bytes"]?.number ?? 0) }
     let license = entry["license"]?.string ?? ""
-    var lines = [settingsGigabytes(size) + " GB, " + (license.lowercased() == "apache-2.0" ? "Apache 2.0" : license)]
+    var lines = [settingsGigabytes(size) + " GB · " + (license.lowercased() == "apache-2.0" ? "Apache 2.0" : license)]
     let extra = mac ? 0 : all["runnerDownloadBytes"]?.number ?? 0
     if extra > 0, compatible, !busy {
-      lines.append(settingsGigabytes(max(0, total - done) + extra) + " GB to download, including the runner")
+      lines.append(NativeStrings.format("%@ GB to download", settingsGigabytes(max(0, total - done) + extra)))
     }
     if let reason = fit["reason"]?.string { lines.append(reason) }
     if installed, text {
@@ -656,26 +677,27 @@ struct LocalModelRow {
     }
     self.lines = lines
     status = download["error"]?.string ?? (state == "downloading"
-      ? "\(total > 0 ? min(100, Int(done / total * 100)) : 0) percent" : state == "checking" ? "Checking the file" : nil)
+      ? NativeStrings.format("%@ percent downloaded", String(total > 0 ? min(100, Int(done / total * 100)) : 0)) : state == "checking" ? "Checking the file" : nil)
   }
 }
 
 enum DecisionTrialText {
-  static func lines(_ trial: JSONValue, model: String, expanded: Bool) -> [String] {
+  @MainActor static func lines(_ trial: JSONValue, model: String, expanded: Bool) -> [String] {
     func number(_ score: JSONValue?, _ key: String) -> Int { Int(score?[key]?.number ?? 0) }
     func total(_ score: JSONValue?) -> Int { number(score, "right") + number(score, "wrong") }
     let held = trial["heldOut"]
     func sum(_ key: String) -> String {
-      "\(number(trial[key], "right") + number(held?[key], "right")) of \(total(trial[key]) + total(held?[key]))."
+      NativeStrings.format("%1$@ of %2$@", String(number(trial[key], "right") + number(held?[key], "right")), String(total(trial[key]) + total(held?[key])))
     }
-    var lines = ["With rules: \(sum("rules")) With \(model): \(sum("model"))"]
+    var lines = [NativeStrings.format("With rules: %1$@. With %2$@: %3$@.", sum("rules"), model, sum("model"))]
     guard expanded else { return lines }
-    for (title, source) in [("First set", Optional(trial)), ("Independent set", held)] {
-      for (name, score) in [("rules", source?["rules"]), (model, source?["model"])] {
-        lines.append("\(title), with \(name): \(number(score, "right")) of \(total(score)). "
-          + "\(number(score, "wrong")) wrong, \(number(score, "unsure")) unsure, \(number(score, "harmful")) harmful")
+    for (title, source) in [(NativeStrings.text("First set"), Optional(trial)), (NativeStrings.text("Independent set"), held)] {
+      for (name, score) in [(NativeStrings.text("rules"), source?["rules"]), (model, source?["model"])] {
+        lines.append(NativeStrings.format("%1$@, with %2$@: %3$@ of %4$@. %5$@ wrong, %6$@ unsure, %7$@ harmful", title, name,
+          String(number(score, "right")), String(total(score)), String(number(score, "wrong")),
+          String(number(score, "unsure")), String(number(score, "harmful"))))
       }
-      lines.append("\(number(source?["model"], "modelCalls")) model calls, \(number(source?["model"], "medianMs")) ms median")
+      lines.append(NativeStrings.format("%1$@ model calls, %2$@ ms median", String(number(source?["model"], "modelCalls")), String(number(source?["model"], "medianMs"))))
     }
     return lines
   }

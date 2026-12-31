@@ -303,6 +303,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.gitIndexState]: "git",
   [WS_METHODS.gitAddToProject]: "git",
   [WS_METHODS.gitUndoAddToProject]: "git",
+  [WS_METHODS.gitCleanUp]: "git",
+  [WS_METHODS.gitUndoCleanUp]: "git",
   [WS_METHODS.gitDiscard]: "git",
   [WS_METHODS.gitUndoDiscard]: "git",
   [WS_METHODS.gitCommitIndex]: "git",
