@@ -805,10 +805,18 @@ final class Transcript: OverlayScroll {
       object: contentView)
   }
   required init?(coder: NSCoder) { fatalError() }
+  private var leftEnd = false
+  private var formerTop: CGFloat = 0
+  override func scrollWheel(with event: NSEvent) {
+    if event.scrollingDeltaY > 0, fillsView, event.modifierFlags.isDisjoint(with: .shift) { leftEnd = true }
+    super.scrollWheel(with: event)
+  }
+  private var atEnd: Bool { sheet.frame.height - contentView.bounds.maxY < 4 }
   var following: Bool {
+    guard !leftEnd || !fillsView else { return false }
     let end = offsets.last ?? 0
     let padded = openingAnchor != nil && sheet.frame.height > max(contentSize.height, end) + 1
-    return !padded && sheet.frame.height - contentView.bounds.maxY < 4
+    return !padded && atEnd
   }
   var fillsView: Bool { (offsets.last ?? 0) > contentSize.height }
   var lastLine: CGFloat { min(offsets.last ?? 0, contentSize.height) }
@@ -1026,6 +1034,7 @@ final class Transcript: OverlayScroll {
   }
 
   func scrollToEnd() {
+    leftEnd = false
     openingAnchor = nil
     refresh(follow: true)
   }
@@ -1118,7 +1127,12 @@ final class Transcript: OverlayScroll {
     refresh(follow: following)
   }
   @objc private func scrolled() {
+    let top = contentView.bounds.minY
     if followResize == nil && contentSize.width == lastWidth && contentSize.height == lastHeight {
+      if !rendering {
+        if top < formerTop { leftEnd = true } else if top > formerTop, atEnd { leftEnd = false }
+      }
+      formerTop = top
       refresh(follow: false)
     }
   }
