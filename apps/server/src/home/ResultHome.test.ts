@@ -490,3 +490,35 @@ it.live("counts only the branch as the result of a copy that came back without i
     }).pipe(Effect.provide(machine.serverLayer())),
   ),
 );
+
+it.live("keeps the list of files with marks when the server stopped while fitting", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const home = yield* ResultHome.ResultHome;
+        const store = yield* makeHomeStore;
+        yield* openProject(machine);
+        const chat = yield* launch(machine, "fitting", true);
+        yield* fs.writeFileString(`${chat.copy}/list.txt`, NUMBERS.replace("line 1\n", "mine\n"));
+        yield* fs.writeFileString(`${machine.cwd}/list.txt`, NUMBERS.replace("line 1\n", "ours\n"));
+        yield* machine.end(chat.threadId, ["list.txt"]);
+        yield* home.status(chat.threadId);
+        const before = yield* store.copy(chat.threadId);
+        yield* home.fit(chat.threadId);
+        yield* machine.started(chat.threadId, 2);
+        yield* machine.end(chat.threadId);
+        // As a stop leaves it: the files written, nothing else noted.
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE home_operations SET state = 'adding'`;
+        yield* store.saveCopy(before!);
+        // The copy lives in the first server's folder, so that one stays open.
+        yield* Effect.gen(function* () {
+        const next = yield* ResultHome.ResultHome;
+        expect(yield* next.status(chat.threadId)).toMatchObject({
+          state: "clash",
+          clashes: [{ path: "list.txt", reason: "lines" }],
+        });
+      }).pipe(Effect.provide(machine.serverLayer()));
+    }).pipe(Effect.provide(machine.serverLayer())),
+  ),
+);

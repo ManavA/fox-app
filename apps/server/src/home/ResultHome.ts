@@ -39,7 +39,7 @@ import { withWorkspaceLeases } from "../workspace/workspaceLease.ts";
 import { type ChatRef, ownFiles, type TurnPeer } from "./chatChanges.ts";
 import { failClash, makeHomeGit } from "./homeGit.ts";
 import { branchStart, refOf, saveStart } from "./copyStart.ts";
-import { type HomeRow, makeHomeStore, type PeerRun } from "./homeStore.ts";
+import { type HomeCopy, type HomeRow, makeHomeStore, type PeerRun } from "./homeStore.ts";
 
 export interface BringInput {
   readonly threadId: ThreadId;
@@ -193,8 +193,14 @@ const make = Effect.gen(function* () {
               yield* stored(store.settle(row.id, finished ? "undone" : "added"));
               if (finished) yield* moveBase(row, row.base);
             } else if (finished) {
+              if (row.kind === "fit")
+                yield* noteFit(
+                  row,
+                  yield* stored(store.copy(row.threadId)),
+                  row.operation.files.map((file) => file.path),
+                );
+              else yield* moveBase(row, row.result);
               yield* stored(store.settle(row.id, "added"));
-              yield* moveBase(row, row.kind === "fit" ? row.base : row.result);
             } else {
               yield* stored(store.forget(row.id));
             }
@@ -214,6 +220,18 @@ const make = Effect.gen(function* () {
     if (copy === null) return;
     yield* git.keepTree(row.operation.root, base, refOf(row.threadId, "base"));
     yield* stored(store.saveCopy({ ...copy, base, fit: row.kind === "fit" ? copy.fit : null }));
+  });
+
+  /** The copy now holds the project's files, and these are the ones to settle. */
+  const noteFit = Effect.fnUntraced(function* (
+    row: HomeRow,
+    copy: HomeCopy | null,
+    fit: ReadonlyArray<string>,
+  ) {
+    if (copy === null) return;
+    yield* git.keepTree(row.operation.root, row.base, refOf(row.threadId, "base"));
+    yield* git.keepTree(row.operation.root, row.base, refOf(row.threadId, "start"));
+    yield* stored(store.saveCopy({ ...copy, start: row.base, base: row.base, fit }));
   });
 
   /** What a stop left half done is settled before anything reads or changes a folder. */
@@ -498,12 +516,8 @@ const make = Effect.gen(function* () {
           yield* git
             .perform(operation)
             .pipe(Effect.onError(() => stored(store.forget(id)).pipe(Effect.ignore)));
+          yield* noteFit(row, start, paths);
           yield* stored(store.settle(id, "added"));
-          yield* git.keepTree(operation.root, project.tree, refOf(threadId, "base"));
-          yield* git.keepTree(operation.root, project.tree, refOf(threadId, "start"));
-          yield* stored(
-            store.saveCopy({ ...start, start: project.tree, base: project.tree, fit: paths }),
-          );
           const open = yield* git.markedFiles(copy, paths);
           message = fitMessage({
             marked: open,
