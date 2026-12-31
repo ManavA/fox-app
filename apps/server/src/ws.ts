@@ -5329,9 +5329,10 @@ const layerWsRpc = (
             managedFolders
               .createNamedProject(input)
               .pipe(
-                Effect.mapError(
-                  (cause) =>
-                    new OrchestrationDispatchCommandError({ message: cause.message, cause }),
+                Effect.mapError((cause) =>
+                  cause._tag === "ProjectCreateNewError"
+                    ? cause
+                    : new OrchestrationDispatchCommandError({ message: cause.message, cause }),
                 ),
               ),
           [WS_METHODS.threadsMoveWorkspace]: (input) =>
@@ -5734,6 +5735,7 @@ const layerWsRpc = (
                 cwd: input.cwd,
                 path: input.path,
                 force: input.force === true,
+                ...(input.seen === undefined ? {} : { seen: input.seen }),
                 projectCommands,
               })
               .pipe(
@@ -5756,6 +5758,19 @@ const layerWsRpc = (
                     .pipe(Effect.ignoreCause({ log: true }), Effect.forkDetach, Effect.asVoid),
                 ),
               ),
+          [WS_METHODS.vcsCheckWorktreeRemoval]: (input) =>
+            taskFolders.checkWorktreeRemoval(input).pipe(
+              Effect.mapError((cause) =>
+                cause._tag === "TaskFolderError"
+                  ? new GitCommandError({
+                      operation: "TaskFolders.checkWorktreeRemoval",
+                      command: "git status",
+                      cwd: input.cwd,
+                      detail: cause.detail,
+                    })
+                  : cause,
+              ),
+            ),
           [WS_METHODS.vcsCreateRef]: (input) =>
             (input.switchRef
               ? captureBeforeCheckout(currentSession, "GitWorkflowService.createRef", input).pipe(

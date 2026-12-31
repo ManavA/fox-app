@@ -24,7 +24,7 @@ test(
       t3.trackProject(projectId);
       await t3.open("/");
       await screen.getByRole("button", "New chat in demo", { exact: true }).first().tap();
-      const checkout = screen.getByRole("button", "Checkout", { exact: true });
+      const checkout = screen.getByRole("button", "Folder", { exact: true });
       await checkout.tap();
       const initialize = screen.getByRole("menuitem", "Initialize Git", { exact: true });
       await initialize.waitFor();

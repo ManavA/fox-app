@@ -84,7 +84,7 @@ test(
       }).observe(document.body, { childList: true, characterData: true, subtree: true });
       return null;
     });
-    await dialog.getByRole("button", "Worktree", { exact: true }).tap();
+    await dialog.getByRole("button", "Folder copy", { exact: true }).tap();
     await dialog.waitFor({ state: "hidden" });
 
     const checkedOut = (await git("worktree", "list", "--porcelain")).stdout;

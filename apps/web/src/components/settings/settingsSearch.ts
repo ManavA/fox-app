@@ -617,16 +617,26 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("hide fold running monitoring chats inbox sidebar shelf")],
   },
   {
-    id: "agents-by-state",
-    title: msg("Agents by state"),
-    to: "/settings/labs",
-    searchTerms: [msg("beta sidebar needs you waiting approval working idle done list")],
+    id: "chat-organization",
+    title: msg("Organize chats by"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("sidebar view group by status state needs you project folders date today one list"),
+    ],
   },
   {
-    id: "boring-sidebar",
-    title: msg("Group chats by project"),
-    to: "/settings/labs",
-    searchTerms: [msg("beta folders project tree classic sidebar")],
+    id: "chat-sort",
+    title: msg("Sort chats by"),
+    to: "/settings/general",
+    searchTerms: [msg("sidebar view order last activity created name by hand drag")],
+  },
+  {
+    id: "chat-list-shows",
+    title: msg("Show in the chat list"),
+    to: "/settings/general",
+    searchTerms: [
+      msg("sidebar view hide done finished chats helpers subagents empty projects two lines rows"),
+    ],
   },
   {
     id: "thread-groups",
@@ -646,14 +656,6 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("beta chat group tint colour background highlight sidebar")],
   },
   {
-    id: "boring-sidebar-multiline",
-    title: msg("Two-line folder rows"),
-    to: "/settings/labs",
-    // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
-    targetId: "boring-sidebar",
-    searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
-  },
-  {
     id: "broadcast-mode",
     title: msg("Broadcast mode"),
     to: "/settings/labs",
@@ -669,7 +671,7 @@ const SETTINGS_ROWS = [
   {
     id: "fold-background-updates",
     title: msg("Fold background updates"),
-    to: "/settings/labs",
+    to: "/settings/chat",
     searchTerms: [msg("beta collapse hide subagent review pull request watch status replies chat")],
   },
 
@@ -698,7 +700,9 @@ const SETTINGS_ROWS = [
     id: "chat-detail",
     title: msg("Chat detail"),
     to: "/settings/chat",
-    searchTerms: [msg("verbose verbosity thinking reasoning steps output brief normal everything")],
+    searchTerms: [
+      msg("verbose verbosity thinking reasoning steps output answer first every step full output"),
+    ],
   },
   {
     id: "tool-call-visibility",
@@ -2173,7 +2177,15 @@ const SETTINGS_SUBSECTIONS = {
   },
   sidebar: {
     title: msg("Sidebar"),
-    rows: ["navigation-entries", "project-grouping", "project-order", "working-shelf"],
+    rows: [
+      "chat-organization",
+      "chat-sort",
+      "chat-list-shows",
+      "navigation-entries",
+      "project-grouping",
+      "project-order",
+      "working-shelf",
+    ],
   },
   confirmations: {
     title: msg("Confirmations"),
@@ -2206,7 +2218,10 @@ const SETTINGS_SUBSECTIONS = {
       "pull-request-links-open-in-app",
     ],
   },
-  activity: { title: msg("Activity"), rows: ["chat-detail", "tool-call-visibility"] },
+  activity: {
+    title: msg("Activity"),
+    rows: ["chat-detail", "tool-call-visibility", "fold-background-updates"],
+  },
   "screen-reader": {
     title: msg("Screen reader"),
     rows: ["screen-reader-announcements", "screen-reader-window-title"],
@@ -2378,14 +2393,10 @@ const SETTINGS_SUBSECTIONS = {
   beta: {
     title: msg("Beta"),
     rows: [
-      "agents-by-state",
-      "boring-sidebar",
-      "boring-sidebar-multiline",
       "thread-groups",
       "thread-group-tint",
       "broadcast-mode",
       "thread-popout-windows",
-      "fold-background-updates",
       "guest-links",
       "workflows-beta",
       "workflow-skipped-runs",

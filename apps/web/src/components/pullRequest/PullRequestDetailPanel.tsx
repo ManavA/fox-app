@@ -1,3 +1,5 @@
+import { notChangedText } from "./pullRequestFailure";
+import { showPullRequestFailure } from "./pullRequestFailure";
 import {
   parsePullRequestAnchor,
   pullRequestLinkCommit,
@@ -1099,7 +1101,12 @@ export function PullRequestDetailPanel({
     });
     if (commentResult._tag === "Failure") {
       setPendingAction(null);
-      toastManager.add({ type: "error", title: resolve(msg("Could not post the comment")) });
+      showPullRequestFailure(
+        commentResult,
+        resolve(msg("Could not post the comment")),
+        resolve,
+        notChangedText(action, changeRequestTermKind(terminology), resolve),
+      );
       return { commentPosted: false };
     }
     const actionSucceeded = await finishAction(action);

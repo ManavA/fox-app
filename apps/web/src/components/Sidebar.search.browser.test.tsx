@@ -338,8 +338,8 @@ it("opens from the command palette, and Close goes back without finishing", asyn
   await using _app = app;
   await expect.element(screen.getByText("Welcome page")).toBeVisible();
   openCommandPalette();
-  await userEvent.fill(page.getByRole("combobox"), "tour");
-  await page.getByRole("option", { name: /Open setup/ }).click();
+  await userEvent.fill(page.getByTestId("command-palette").getByRole("combobox"), "tour");
+  await page.getByRole("option", { name: /^Open setup/ }).click();
   await expect.element(title).toHaveTextContent("Welcome to Fox");
 
   await screen.getByRole("button", { name: "Close setup" }).click();
@@ -383,7 +383,7 @@ function pushStream<A>(first: ReadonlyArray<A>) {
   };
 }
 
-/** Setup's phone step for the owner of this computer, with a device list the test can change. */
+/** The phone page of Sharing & access for the owner of this computer, with a device list the test can change. */
 async function openPhoneStep(address: () => PhoneAlertAddress) {
   await using stack = new AsyncDisposableStack();
   const revoked: Array<unknown> = [];
@@ -413,12 +413,14 @@ async function openPhoneStep(address: () => PhoneAlertAddress) {
       .mockResolvedValue({ status: "authenticated" }),
   );
   stack.use(answerRpc("phoneAlerts.address", () => Effect.sync(address)));
-  localStorage.setItem(setupStepKey(ENVIRONMENT_ID), JSON.stringify("work"));
-  stack.defer(() => localStorage.removeItem(setupStepKey(ENVIRONMENT_ID)));
   await page.viewport(1280, 800);
-  const screen = stack.use(await openApp("/welcome"));
+  const screen = stack.use(await openApp("/settings/access"));
   await screen.getByRole("button", { name: "Pair a phone or tablet" }).click();
-  return { app: stack.move(), dialog: page.getByRole("dialog"), revoked };
+  // The settings are a dialog too.
+  const dialog = page
+    .getByRole("dialog")
+    .filter({ hasNot: page.getByRole("navigation", { name: "Settings sections" }) });
+  return { app: stack.move(), dialog, revoked };
 }
 
 it("pairs a phone: shows a code, names the phone that joins, and withdraws the code", async () => {

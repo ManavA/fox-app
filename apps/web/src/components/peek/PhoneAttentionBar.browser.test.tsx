@@ -7,8 +7,11 @@ import { AttentionBar } from "./PhoneAttentionBar";
 
 const item = (threadId: string, name: string) =>
   ({
+    kind: "chat",
+    reason: "question",
     key: threadId,
     name,
+    computer: "Workshop",
     ref: { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make(threadId) },
   }) as AttentionItem;
 
@@ -22,7 +25,7 @@ it("counts the waiting requests and opens the first one", async () => {
   expect(open).toHaveBeenCalledExactlyOnceWith(items[0]);
 
   await screen.rerender(<AttentionBar items={items.slice(1)} onOpen={open} />);
-  await expect.element(screen.getByRole("button", { name: /1 needs you/ })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /Add a page/ })).toBeVisible();
   await screen.rerender(<AttentionBar items={[]} onOpen={open} />);
   await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
 });

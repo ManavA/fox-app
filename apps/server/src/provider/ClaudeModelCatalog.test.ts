@@ -2,6 +2,7 @@ import { assert, describe, it } from "@effect/vitest";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
+import { compileClaudeModelSelection } from "../claudeModelOptions.ts";
 import { resolveProviderCatalog, type ModelManifestData } from "./ModelManifest.ts";
 import {
   BUNDLED_CLAUDE_MODEL_CATALOG,
@@ -20,6 +21,7 @@ import {
   scopeClaudeModelCatalog,
   scopeClaudeUpgradeMessageToChannel,
   withClaudeCodeModelRoutes,
+  withClaudeReportedFastMode,
 } from "./ClaudeModelCatalog.ts";
 
 const manifest = (): ModelManifestData => ({
@@ -403,5 +405,54 @@ describe("Claude model catalog", () => {
       { value: "haiku", resolvedModel: "claude-haiku-4-5-20251001" },
     ]);
     assert.strictEqual(firstParty, BUNDLED_CLAUDE_MODEL_CATALOG);
+  });
+
+  it("offers Fast on the models Claude Code reports it for", () => {
+    const row = (slug: string, supportsFastMode?: boolean) => ({
+      value: slug,
+      resolvedModel: slug,
+      displayName: slug,
+      description: "",
+      ...(supportsFastMode ? { supportsFastMode } : {}),
+    });
+    const fastOf = (catalog: ClaudeModelCatalog, slug: string) =>
+      catalog.models
+        .find(({ model }) => model.slug === slug)
+        ?.model.capabilities?.optionDescriptors?.find(({ id }) => id === "fastMode");
+    const reported = withClaudeReportedFastMode(BUNDLED_CLAUDE_MODEL_CATALOG, [
+      row("claude-opus-5-6"),
+      row("claude-opus-4-7"),
+      row("claude-sonnet-5-6", true),
+      { ...row("opus[1m]", true), resolvedModel: "claude-opus-5-5[1m]" },
+    ]);
+    assert.isUndefined(fastOf(reported, "claude-opus-5-6"));
+    assert.isUndefined(fastOf(reported, "claude-opus-4-7"));
+    assert.include(fastOf(reported, "claude-sonnet-5-6")?.description, "usage credits");
+    assert.isDefined(fastOf(reported, "claude-opus-5-5"));
+    assert.isDefined(fastOf(reported, "claude-opus-4-8"), "a model left out keeps its entry");
+    const select = (value: boolean) =>
+      compileClaudeModelSelection(
+        {
+          instanceId: ProviderInstanceId.make("claudeAgent"),
+          model: "claude-sonnet-5-6",
+          options: value ? [{ id: "fastMode", value }] : [],
+        },
+        reported,
+      ).settings.fastMode;
+    assert.deepStrictEqual([select(false), select(true)], [false, true]);
+
+    assert.strictEqual(
+      withClaudeReportedFastMode(BUNDLED_CLAUDE_MODEL_CATALOG, [row("claude-opus-5-5")]),
+      BUNDLED_CLAUDE_MODEL_CATALOG,
+    );
+    const { models } = claudeReportedModels(
+      BUNDLED_CLAUDE_MODEL_CATALOG,
+      [],
+      [row("claude-new-9", true)],
+    );
+    assert.deepStrictEqual(
+      models[0]?.capabilities?.optionDescriptors?.map(({ id }) => id),
+      ["fastMode"],
+    );
   });
 });

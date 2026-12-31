@@ -102,7 +102,7 @@ test(
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
 
     // The archived thread still owns the checkout, so nothing may offer to remove it.
-    const offer = screen.getByText("Delete the worktree too?", { exact: false });
+    const offer = screen.getByText("Delete the folder copy too?", { exact: false });
     const deleted = screen.getByRole("button", "Chat actions for Active thread");
     await expect
       .poll(async () => (await offer.isVisible()) || !(await deleted.isVisible()))

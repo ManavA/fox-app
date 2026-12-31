@@ -149,7 +149,7 @@ extension WireThread {
       id: id, projectID: projectId, title: title, status: state, updatedAt: date(updatedAt),
       parentID: lineage.relationshipToParent == "subagent" ? lineage.parentThreadId : nil,
       model: modelSelection, activeRunID: activeRunId,
-      pendingSummary: pendingRuntimeRequest?.summary,
+      pendingSummary: pendingRuntimeRequest?.summary, pendingKind: pendingRuntimeRequest?.kind,
       unread: status != "cancelled" && status != "interrupted" && lastVisitedAt != nil
         && date(completion ?? "") > date(lastVisitedAt ?? ""))
   }

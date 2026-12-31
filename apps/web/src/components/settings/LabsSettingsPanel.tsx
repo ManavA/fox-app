@@ -48,13 +48,10 @@ export function LabsSettingsPanel() {
   return (
     <SettingsPageContainer banner={<LabsNotice />}>
       <SettingsSection {...subsection("beta")}>
-        <AgentsByStateRow />
-        <BoringSidebarRow />
         <ThreadGroupsRow />
         <ThreadGroupTintRow />
         <BroadcastModeRow />
         {threadPopoutsSupported ? <ThreadPopoutWindowsRow /> : null}
-        <FoldBackgroundUpdatesRow />
         {/* Clerk is only mounted when this build has Fox Connect. */}
         {hasCloudPublicConfig() ? <GuestLinksRowWithSignIn /> : <GuestLinksRow />}
         <WorkflowsRow />
@@ -93,54 +90,6 @@ function LabsNotice() {
         </Button>
       </AlertAction>
     </Alert>
-  );
-}
-
-function BoringSidebarRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("boring-sidebar")}
-      devicePreference
-      description={gt`Group sidebar chats into project folders. Pinned chats stay on top, and Snoozed and Done stay below the folders.`}
-      control={
-        <Switch
-          checked={settings.boringSidebarEnabled}
-          onCheckedChange={(checked) => updateSettings({ boringSidebarEnabled: Boolean(checked) })}
-          aria-label={gt`Group chats by project`}
-        />
-      }
-    >
-      {settings.boringSidebarEnabled ? (
-        <div className="mt-2 mb-2 border-l-2 border-border/60 ps-3">
-          <BoringSidebarMultilineRow />
-        </div>
-      ) : null}
-    </SettingsRow>
-  );
-}
-
-function AgentsByStateRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("agents-by-state")}
-      devicePreference
-      description={gt`List chats by what their agent is doing: Needs you, Done, Working, then Idle. Replaces project folders, chat groups and your own order until you turn it off.`}
-      control={
-        <Switch
-          checked={settings.sidebarAgentsByState}
-          onCheckedChange={(checked) => updateSettings({ sidebarAgentsByState: Boolean(checked) })}
-          aria-label={gt`Agents by state`}
-        />
-      }
-    />
   );
 }
 
@@ -184,30 +133,6 @@ function ThreadGroupTintRow() {
             updateSettings({ sidebarThreadGroupTint: Boolean(checked) })
           }
           aria-label={gt`Group color background`}
-        />
-      }
-    />
-  );
-}
-
-function BoringSidebarMultilineRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("boring-sidebar-multiline")}
-      devicePreference
-      className="px-0 py-2 sm:px-0"
-      description={gt`Show folder chats on two lines: the title, then the items you place on the sidebar chat card in Appearance.`}
-      control={
-        <Switch
-          checked={settings.boringSidebarMultilineRows}
-          onCheckedChange={(checked) =>
-            updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
-          }
-          aria-label={gt`Two-line folder rows`}
         />
       }
     />
@@ -291,27 +216,6 @@ function ThreadPopoutWindowsRow() {
             updateSettings({ threadPopoutWindowsEnabled: Boolean(checked) })
           }
           aria-label={gt`Chat pop-out windows`}
-        />
-      }
-    />
-  );
-}
-
-function FoldBackgroundUpdatesRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("fold-background-updates")}
-      devicePreference
-      description={gt`Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.`}
-      control={
-        <Switch
-          checked={settings.foldBackgroundUpdates}
-          onCheckedChange={(checked) => updateSettings({ foldBackgroundUpdates: Boolean(checked) })}
-          aria-label={gt`Fold background updates`}
         />
       }
     />

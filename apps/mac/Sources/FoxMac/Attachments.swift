@@ -2,6 +2,11 @@ import AppKit
 import FoxKit
 import UniformTypeIdentifiers
 
+struct AttachmentError: LocalizedError {
+  let errorDescription: String?
+  init(_ text: String) { errorDescription = text }
+}
+
 struct Attachment: Codable, Sendable, Equatable {
   let name: String
   var text = ""
@@ -20,16 +25,19 @@ struct Attachment: Codable, Sendable, Equatable {
   static func read(_ urls: [URL], remaining: Int) throws -> [Self] {
     var budget = remaining
     return try urls.map { url in
+      let name = url.lastPathComponent
       let access = url.startAccessingSecurityScopedResource()
       defer { if access { url.stopAccessingSecurityScopedResource() } }
       guard url.isFileURL,
         try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
-      else { throw CocoaError(.fileReadUnknown) }
+      else { throw AttachmentError(name + " is not a regular file.") }
       let handle = try FileHandle(forReadingFrom: url)
       defer { try? handle.close() }
       let data = try handle.read(upToCount: min(budget, 52_428_800) + 1) ?? Data()
-      guard !data.isEmpty, data.count <= min(budget, 52_428_800) else {
-        throw CocoaError(.fileReadTooLarge)
+      if data.isEmpty { throw AttachmentError(name + " is empty.") }
+      if data.count > 52_428_800 { throw AttachmentError(name + " is larger than 50 MB.") }
+      if data.count > budget {
+        throw AttachmentError("These files are larger than 80 MB together.")
       }
       budget -= data.count
       return Self(name: url.lastPathComponent, bytes: data)
@@ -157,7 +165,7 @@ extension Conversation {
         let files = try await Task.detached { try Attachment.read(urls, remaining: 83_886_080) }
           .value
         append(files)
-      } catch { report?("Choose nonempty files up to 50 MB each and 80 MB total.") }
+      } catch { report?(error.localizedDescription) }
     }
   }
   func append(_ values: [Attachment]) {

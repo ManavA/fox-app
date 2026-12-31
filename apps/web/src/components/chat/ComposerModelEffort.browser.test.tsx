@@ -1,4 +1,4 @@
-import type { ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { createModelCapabilities } from "@t3tools/shared/model";
@@ -207,7 +207,7 @@ function PinnedControls({ ultracodeOnly = false }: { ultracodeOnly?: boolean }) 
 it("uses one tab stop per pinned radio group and selects adjacent options with arrows", async () => {
   await using screen = await render(<PinnedControls />, { router: false });
   const thinking = screen.getByRole("radiogroup", { name: "Thinking" });
-  const speed = screen.getByRole("radiogroup", { name: "Response speed" });
+  const speed = screen.getByRole("radiogroup", { name: "Speed" });
   await expect.element(screen.getByText(/response time|your limit/)).toBeVisible();
   await userEvent.tab();
   await expect.element(thinking.getByRole("radio", { name: "Medium" })).toHaveFocus();
@@ -234,4 +234,108 @@ it("makes the Ultracode switch reachable when it is the only model option", asyn
   const ultracode = screen.getByRole("button", { name: "Ultracode" });
   await ultracode.click();
   await expect.element(ultracode).toHaveAttribute("aria-pressed", "true");
+});
+
+const SPEED = {
+  id: "serviceTier",
+  label: "Speed",
+  type: "select" as const,
+  currentValue: "default",
+  options: [
+    { id: "default", label: "Standard" },
+    { id: "priority", label: "Fast", description: "2x speed, increased usage" },
+    { id: "ultrafast", label: "Ultrafast" },
+  ],
+};
+
+function SpeedPicker(props: {
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  saved?: ReadonlyArray<ProviderOptionSelection>;
+  listArrived?: boolean;
+  provider?: string;
+}) {
+  const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>(props.saved ?? []);
+  const traits = traitsInput(options, (next) => setOptions(next ?? []));
+  if (props.provider) traits.provider = ProviderDriverKind.make(props.provider);
+  traits.models =
+    props.listArrived === false
+      ? []
+      : [
+          {
+            ...models[0]!,
+            capabilities: createModelCapabilities({ optionDescriptors: [...props.descriptors] }),
+          },
+        ];
+  const effort = describeComposerEffort(traits, "bars", "sm");
+  return (
+    <div className="w-95">
+      <ComposerEffortColumn traits={traits} horizontal />
+      <p role="status">{effort.suffix}</p>
+    </div>
+  );
+}
+
+it("shows the speeds of the model, what Fast costs, and Fast in the button", async () => {
+  await using screen = await render(<SpeedPicker descriptors={[SPEED]} />, { router: false });
+  const speed = screen.getByRole("radiogroup", { name: "Speed" });
+  expect(
+    speed
+      .getByRole("radio")
+      .elements()
+      .map((choice) => choice.textContent),
+  ).toEqual(["Standard", "Fast", "Ultrafast"]);
+  await expect.element(speed.getByRole("radio", { name: "Standard" })).toBeChecked();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("");
+  await speed.getByRole("radio", { name: "Fast", exact: true }).click();
+  await expect.element(screen.getByText("2x speed, increased usage")).toBeVisible();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Fast");
+});
+
+it.each([
+  ["fastMode", { id: "fastMode", label: "Fast Mode", type: "boolean" as const }],
+  [
+    "its own speed option",
+    {
+      id: "speed",
+      label: "Pace",
+      type: "select" as const,
+      currentValue: "standard",
+      options: [
+        { id: "standard", label: "Standard" },
+        { id: "fast", label: "Fast" },
+      ],
+    },
+  ],
+])("shows the speeds of an agent that reports %s", async (_name, descriptor) => {
+  await using screen = await render(<SpeedPicker descriptors={[descriptor]} />, { router: false });
+  await screen
+    .getByRole("radiogroup", { name: "Speed" })
+    .getByRole("radio", { name: "Fast" })
+    .click();
+  await expect.element(screen.getByRole("status")).toHaveTextContent("Fast");
+});
+
+it("keeps the line for a model with one speed and while the model list is on its way", async () => {
+  await using one = await render(<SpeedPicker descriptors={[]} />, { router: false });
+  await expect.element(one.getByText("Speed: Standard only")).toBeVisible();
+  await one.rerender(<SpeedPicker descriptors={[SPEED]} listArrived={false} />);
+  await expect.element(one.getByText("Speed: Standard", { exact: true })).toBeVisible();
+  await one.rerender(<SpeedPicker descriptors={[SPEED]} />);
+  await expect.element(one.getByRole("radiogroup", { name: "Speed" })).toBeVisible();
+});
+
+it("says in the reader's words that Fast can cost extra with Claude", async () => {
+  const fast = {
+    id: "fastMode",
+    label: "Fast Mode",
+    type: "boolean" as const,
+    description: "From the server",
+  };
+  await using screen = await render(<SpeedPicker descriptors={[fast]} provider="claudeAgent" />, {
+    router: false,
+  });
+  const cost = screen.getByText("Can cost extra: it draws from your usage credits.");
+  await expect.element(cost).not.toBeInTheDocument();
+  await screen.getByRole("radio", { name: "Fast" }).click();
+  await expect.element(cost).toBeVisible();
 });

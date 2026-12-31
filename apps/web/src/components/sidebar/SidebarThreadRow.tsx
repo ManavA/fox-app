@@ -1,10 +1,10 @@
 import { WorkingMark } from "../ui/working-mark";
 import { useMotionSortable } from "../../hooks/useMotionSortable";
 import { useAttentionItem } from "../../state/attention";
-import { attentionReasonLabel } from "../../state/attention.logic";
 import { ClashMark } from "../fox/CollisionRows";
 import { AgentActivityLine, useActivityLinesSupported } from "../AgentActivityLine";
-import { agentWorkingSince } from "../../state/agentList";
+import { agentWorkingSince, describeChatAttention, usageLimitText } from "../../state/agentList";
+import { firstTextLine } from "@t3tools/client-runtime/state/agent-list";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -502,8 +502,8 @@ function SidebarThreadTooltip({
             <CircleAlertIcon className="size-3 shrink-0 stroke-current" />
             <div className="min-w-0 truncate">
               {thread.runtime.lastErrorClass === "usage_limit"
-                ? gt`Usage limit reached`
-                : gt`Error occurred`}
+                ? usageLimitText(thread, m)
+                : (firstTextLine(thread.runtime.lastError) ?? gt`Error occurred`)}
             </div>
           </div>
         ) : null}
@@ -1090,9 +1090,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const attention = useAttentionItem(threadRef);
   const attentionLabel =
-    attention === undefined
-      ? null
-      : attentionReasonLabel(attention.reason, attention.name, messages, attention.computer);
+    attention === undefined ? null : describeChatAttention(attention, thread, messages);
   const attentionMark =
     attentionLabel === null ? null : (
       <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />

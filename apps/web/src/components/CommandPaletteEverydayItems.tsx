@@ -7,8 +7,10 @@ import {
   FlagIcon,
   FootprintsIcon,
   GitCompareIcon,
+  ZapIcon,
 } from "lucide-react";
 
+import { useComposerHandleContext } from "../composerHandleContext";
 import { runMainWindowCommand } from "../shortcuts/dispatcher";
 import { useShownThreadRouteTarget } from "../hooks/useShownThreadRouteTarget";
 import { usePrimaryEnvironmentId } from "../state/environments";
@@ -24,6 +26,7 @@ export function useCommandPaletteEverydayItems(
   afterClose: (run: () => void) => void,
 ): CommandPaletteActionItem[] {
   const gt = useGT();
+  const composer = useComposerHandleContext();
   const navigate = useNavigate();
   const openHelp = useOpenHelp();
   const { shownTarget } = useShownThreadRouteTarget();
@@ -76,6 +79,17 @@ export function useCommandPaletteEverydayItems(
       run: async () => {
         await navigate({ to: "/memory" });
       },
+    });
+  }
+  if (shownTarget) {
+    items.push({
+      kind: "action",
+      value: "action:model-speed",
+      searchTerms: ["speed", "fast", "ultrafast"],
+      title: gt`Speed`,
+      description: gt`How fast the model answers`,
+      icon: <ZapIcon className={ITEM_ICON_CLASS} />,
+      run: async () => afterClose(() => composer?.current?.openControl("composer.effort")),
     });
   }
   if (shownTarget?.kind === "server") {

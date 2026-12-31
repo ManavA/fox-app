@@ -1,3 +1,4 @@
+import { showCommandFailure } from "../../lib/commandFailure";
 import { useAtomValue } from "@effect/atom-react";
 import { textDirection } from "~/textDirection";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -84,7 +85,6 @@ import { MiddleTruncate } from "../ui/middle-truncate";
 import { ScrollArea } from "../ui/scroll-area";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { Spinner } from "../ui/spinner";
-import { toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { AgentElapsed, WorkflowMemberElapsed } from "./AgentElapsed";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
@@ -950,11 +950,11 @@ function EnabledThreadSubagentsPanel({ threadRef }: { readonly threadRef: Scoped
         : await interruptTurn({ environmentId, input: target.input });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({
-        type: "error",
-        title:
-          target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
-      });
+      showCommandFailure(
+        result,
+        target.kind === "workflow" ? gt`Could not stop workflow` : gt`Could not stop subagent`,
+        m,
+      );
     }
   };
 

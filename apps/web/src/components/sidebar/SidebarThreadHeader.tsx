@@ -22,7 +22,7 @@ import {
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
-  listSwitch: ReactNode;
+  viewMenu: ReactNode;
   projectScope: ReactNode;
   onNewThread: (event: ReactMouseEvent) => void;
   onNewProject?: (() => void) | undefined;
@@ -43,7 +43,7 @@ export interface SidebarThreadHeaderProps {
 
 export function SidebarThreadHeader({
   hasProjects,
-  listSwitch,
+  viewMenu,
   projectScope,
   onNewThread,
   onNewProject,
@@ -98,10 +98,12 @@ export function SidebarThreadHeader({
           ) : null}
         </div>
         {hasProjects ? (
-          <div data-calm-reveal="" className="flex shrink-0 items-center">
-            {listSwitch}
-            {projectScope}
-          </div>
+          <>
+            <div data-calm-reveal="" className="flex shrink-0 items-center">
+              {projectScope}
+            </div>
+            {viewMenu}
+          </>
         ) : null}
       </div>
       <div className="flex flex-col gap-0.5">

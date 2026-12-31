@@ -1,6 +1,15 @@
 import AppKit
 import FoxKit
 
+/// The first line with text in it, cut for one row.
+func firstLine(_ text: String?) -> String? {
+  guard
+    let line = text?.split(whereSeparator: \.isNewline)
+      .map({ $0.trimmingCharacters(in: .whitespaces) }).first(where: { !$0.isEmpty })
+  else { return nil }
+  return line.count > 80 ? String(line.prefix(80)) + "…" : line
+}
+
 extension ChatMessage {
   var needsBody: Bool {
     if case .diff(_, nil) = detail { return true }
@@ -8,7 +17,8 @@ extension ChatMessage {
   }
   func approvalHeading(_ agent: String) -> String {
     guard case .approval(let prompt, let command, _, nil) = detail else { return "" }
-    let name = (prompt as NSString).lastPathComponent
+    let several = prompt.contains(where: \.isNewline)
+    let name = several ? "files" : (prompt as NSString).lastPathComponent
     switch requestKind {
     case "file-change": return agent + " wants to edit " + name
     case "file-read": return agent + " wants to read " + name
@@ -61,8 +71,10 @@ extension ChatMessage {
     case .approval(let prompt, let command, _, let decision):
       if let decision {
         let accepted = [.accept, .acceptAlways, .acceptForSession].contains(decision)
-        return (accepted ? "Approved" : "Declined") + "  ·  "
-          + (prompt as NSString).lastPathComponent
+        let lines = prompt.split(whereSeparator: \.isNewline)
+        let file = lines.count == 1 && ["file-change", "file-read"].contains(requestKind)
+        let what = command ?? (file ? (prompt as NSString).lastPathComponent : prompt)
+        return (accepted ? "Approved" : "Declined") + "  ·  " + (firstLine(what) ?? "")
       }
       return [prompt == command ? nil : prompt, reason, directory, command].compactMap { $0 }
         .joined(separator: "\n")

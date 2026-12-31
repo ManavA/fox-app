@@ -54,7 +54,7 @@ test(
     const dialog = screen.getByRole("alertdialog");
     await dialog.getByText('Delete thread "Work to delete"?', { exact: false }).waitFor();
     await dialog.getByRole("button", "Confirm", { exact: true }).tap();
-    await dialog.getByText("Delete the worktree too?", { exact: false }).waitFor();
+    await dialog.getByText("Delete the folder copy too?", { exact: false }).waitFor();
 
     const newOwner = await runPromise(
       Effect.gen(function* () {

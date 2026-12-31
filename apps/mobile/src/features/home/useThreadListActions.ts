@@ -414,6 +414,7 @@ export function useThreadListActions(): {
   ) =>
     showThreadUndoNotice({
       action,
+      name: thread.title,
       sequence,
       claim,
       undo: async () => {

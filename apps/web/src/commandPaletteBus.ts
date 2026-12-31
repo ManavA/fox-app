@@ -18,6 +18,8 @@ export interface CommandPaletteOpenDetail {
   readonly open?: "add-project" | "new-thread-in";
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
+  /** With add-project: opens on the folders of this computer. */
+  readonly browseEnvironmentId?: EnvironmentId;
   readonly query?: string;
   readonly linkedThreads?: CommandPaletteLinkedThreads;
 }
@@ -32,6 +34,7 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
     dispatchCommandPalette({
       _tag: "OpenAddProject",
       ...(detail.draftId ? { draftId: detail.draftId } : {}),
+      ...(detail.browseEnvironmentId ? { browseEnvironmentId: detail.browseEnvironmentId } : {}),
     });
   } else if (detail.query !== undefined) {
     dispatchCommandPalette({

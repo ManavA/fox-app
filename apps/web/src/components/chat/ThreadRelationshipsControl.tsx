@@ -1,3 +1,4 @@
+import { showCommandFailure } from "../../lib/commandFailure";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -444,6 +445,7 @@ function DelegatedFromRow(props: {
   readonly anyInstanceBadge: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const navigate = useNavigate();
   const router = useRouter();
   const { delegatedFrom } = props;
@@ -470,7 +472,7 @@ function DelegatedFromRow(props: {
     // The read can outlast the user's stay on this thread; a late answer must not pull them back.
     if (router.latestLocation !== location) return;
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not open the parent chat` });
+      showCommandFailure(result, gt`Could not open ${{ name: title }}`, m);
       return;
     }
     // Deleted and unknown threads are absent from the titles.
@@ -891,10 +893,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setBusyAction(null);
     if (result._tag === "Failure") {
-      mergeErrorToastId.current = toastManager.add({
-        type: "error",
-        title: gt`Could not merge back`,
-      });
+      mergeErrorToastId.current = showCommandFailure(result, gt`Could not merge back`, m);
       return;
     }
     openThread(mergeTargetThreadId);
@@ -913,10 +912,11 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setBusyAction(null);
     if (result._tag === "Failure") {
-      detachErrorToastId.current = toastManager.add({
-        type: "error",
-        title: gt`Could not disconnect agent session`,
-      });
+      detachErrorToastId.current = showCommandFailure(
+        result,
+        gt`Could not disconnect agent session`,
+        m,
+      );
     }
   };
 
@@ -932,7 +932,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not stop subagent` });
+      showCommandFailure(result, gt`Could not stop subagent`, m);
     }
   };
 
@@ -945,7 +945,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
     });
     setStoppingId(null);
     if (result._tag === "Failure") {
-      toastManager.add({ type: "error", title: gt`Could not stop workflow` });
+      showCommandFailure(result, gt`Could not stop workflow`, m);
     }
   };
 

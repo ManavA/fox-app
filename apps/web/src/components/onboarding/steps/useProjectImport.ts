@@ -2,7 +2,10 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, type ProjectId, CommandId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import {
+  isAtomCommandInterrupted,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
 import { msg } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -28,6 +31,10 @@ export interface ProjectImportResult {
   readonly importedCount: number;
   readonly skippedCount: number;
   readonly failed: boolean;
+  /** What stopped it. Null when the import was interrupted. */
+  readonly cause?: unknown;
+  /** The project is there, only its chats did not come over. */
+  readonly created?: boolean;
 }
 
 const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects or chat history.");
@@ -145,7 +152,10 @@ export function useProjectImport({
       return;
     }
     setIsImporting(true);
-    const problems = new Map<string, Pick<ProjectImportResult, "skippedCount" | "failed">>();
+    const problems = new Map<
+      string,
+      Pick<ProjectImportResult, "skippedCount" | "failed" | "cause" | "created">
+    >();
     lastImportSelectionRef.current = selection.map((candidate) => candidate.key);
     const importGeneration = importGenerationRef.current;
     const importedThreads = importedThreadsRef.current;
@@ -191,7 +201,11 @@ export function useProjectImport({
               projectAttempts.delete(candidate.key);
               refreshEnvironments.add(environmentId);
             }
-            problems.set(candidate.key, { skippedCount: 0, failed: true });
+            problems.set(candidate.key, {
+              skippedCount: 0,
+              failed: true,
+              cause: isAtomCommandInterrupted(result) ? null : squashAtomCommandFailure(result),
+            });
             continue;
           }
         }
@@ -223,7 +237,14 @@ export function useProjectImport({
             problems.set(candidate.key, { skippedCount, failed: false });
           }
         } else {
-          problems.set(candidate.key, { skippedCount: 0, failed: true });
+          problems.set(candidate.key, {
+            skippedCount: 0,
+            failed: true,
+            created: true,
+            cause: isAtomCommandInterrupted(threadImportResult)
+              ? null
+              : squashAtomCommandFailure(threadImportResult),
+          });
           if (!isAtomCommandInterrupted(threadImportResult)) {
             projectAttempts.delete(candidate.key);
             refreshEnvironments.add(environmentId);

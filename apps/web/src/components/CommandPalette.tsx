@@ -1,3 +1,5 @@
+import { chatViewCommands } from "./sidebar/chatViewCommands";
+import { useChatView, useTabsLayout } from "./sidebar/useChatView";
 import { WORKSPACE_TAB_COMMANDS } from "@t3tools/contracts/keybindings";
 import { runMainWindowCommand } from "../shortcuts/dispatcher";
 import {
@@ -31,7 +33,8 @@ import { MAX_PANES_PER_TAB, paneIds } from "../panes/paneTree";
 import { workspaceLayoutStore } from "../workspaceLayoutStore";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { openImport } from "../importDialogStore";
-import { cycleChatDetail } from "./chat/ChatDetailMenu";
+import { cycleChatDetail, setChatDetail } from "../chatDetailStore";
+import { CHAT_DETAIL_LABELS } from "./chat/chatDetailLabels";
 import { toggleTerminalView } from "../terminalViewStore";
 import { WRAPPED_OFFERED } from "@t3tools/shared/wrappedEveryone";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -179,7 +182,7 @@ import {
   copyPromptLink,
   promptLinkRepositoryOf,
 } from "./promptLinks/copyPromptLink";
-import { AppLook } from "@t3tools/contracts/settings";
+import { AppLook, ChatDetail } from "@t3tools/contracts/settings";
 import { updateClientSettings, useClientSettings } from "../hooks/useSettings";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { readLocalApi } from "../localApi";
@@ -229,6 +232,7 @@ import {
   threadHasStarted,
 } from "../lib/chatThreadActions";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { askForNewProject } from "./newProject/newProjectStore";
 import {
   appendBrowsePathSegment,
   findProjectByPath,
@@ -537,7 +541,26 @@ function OpenCommandPaletteDialog(props: {
   const linkedEnvironmentId = linkedThreadSearch?.linkedThreads?.environmentId ?? null;
   const hidingAnywhere = useAnyEnvironmentHiding();
   const linkedThreadRefs = useEnvironmentThreadRefs(linkedEnvironmentId);
+  const [browseIntentEnvironmentId] = useState(() =>
+    props.openIntent?.kind === "add-project" && !props.initialContext
+      ? (props.openIntent.browseEnvironmentId ?? null)
+      : null,
+  );
   const [searchState, dispatchSearch] = useReducer(reduceCommandPaletteSearchState, null, () => {
+    if (browseIntentEnvironmentId !== null) {
+      const owner = environments.find(
+        ({ environmentId }) => environmentId === browseIntentEnvironmentId,
+      );
+      const query = getAddProjectInitialQuery(
+        owner?.serverConfig?.settings.addProjectBaseDirectory,
+      );
+      const view: CommandPaletteView = {
+        addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
+        groups: [],
+        initialQuery: query,
+      };
+      return { query, views: [{ view, parentQuery: "" }] };
+    }
     const view = props.initialContext ? null : openIntentView(props.openIntent, messages);
     return view
       ? { query: "", views: [{ view, parentQuery: "" }] }
@@ -578,8 +601,7 @@ function OpenCommandPaletteDialog(props: {
   const terminalLook = useClientSettings((settings) => settings.look === "terminal");
   const workspaceEnabled = useClientSettings((settings) => settings.windowLayout === "tabs");
   const workspaceLayout = useStore(workspaceLayoutStore, (state) => state.layout);
-  const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
-  const agentsByState = useClientSettings((settings) => settings.sidebarAgentsByState);
+  const chatView = useChatView(useTabsLayout());
   const moveWorkspace = useAtomCommand(projectEnvironment.moveThreadWorkspace, {
     reportFailure: false,
   });
@@ -711,7 +733,7 @@ function OpenCommandPaletteDialog(props: {
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
   const [pendingBrowseItemValue, setPendingBrowseItemValue] = useState<string | null>(null);
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+    browseIntentEnvironmentId,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -1650,11 +1672,17 @@ function OpenCommandPaletteDialog(props: {
     }
   };
 
-  const openNewProjectFlow = () => {
-    const defaultOption = newProjectEnvironmentOptions.toSorted(
-      compareAddProjectEnvironmentBaseOrder,
-    )[0];
-    if (defaultOption) startNewProject(defaultOption.environmentId, null);
+  // The name is asked on the page of a new chat, so what is typed there stays.
+  const openNewProjectField = async () => {
+    const draftOnScreen = () =>
+      router.state.matches.map(({ params }) => (params as { draftId?: DraftId }).draftId).at(-1);
+    if (draftOnScreen() === undefined) {
+      if (defaultProjectRef) await handleNewThread(readNewThreadProjectRef(defaultProjectRef));
+      else if (scratchTargetEnvironmentId !== null)
+        await startScratchThread(scratchTargetEnvironmentId);
+      else await navigate({ to: "/" });
+    }
+    askForNewProject(draftOnScreen() ?? null);
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
@@ -1965,16 +1993,27 @@ function OpenCommandPaletteDialog(props: {
     });
   }
 
-  if (activeThreadKey !== null && !terminalLook) {
+  if (activeThread) {
+    const chat = scopeThreadRef(activeThread.environmentId, activeThread.id);
     actionItems.push({
       kind: "action",
       value: "change-chat-detail",
       title: gt`Change chat detail`,
-      searchTerms: ["verbose", "thinking", "steps", "brief", "normal", "everything"],
+      searchTerms: ["verbose", "thinking", "steps"],
       icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
       shortcutCommand: "chat.cycleDetail",
-      run: async () => cycleChatDetail(),
+      run: async () => cycleChatDetail(chat),
     });
+    for (const level of ChatDetail.literals) {
+      actionItems.push({
+        kind: "action",
+        value: `chat-detail-${level}`,
+        title: gt`Chat detail: ${{ level: messages(CHAT_DETAIL_LABELS[level]) }}`,
+        searchTerms: [messages(CHAT_DETAIL_LABELS[level]), level],
+        icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
+        run: async () => setChatDetail(chat, level),
+      });
+    }
   }
 
   const lookTitles = {
@@ -2326,9 +2365,8 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["new project", "create project", "empty", "repository", "repo", "git init"],
       title: gt`New project`,
       icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
-      keepOpen: true,
       run: async () => {
-        openNewProjectFlow();
+        runAfterCommandPalette(() => void openNewProjectField());
       },
     });
   }
@@ -2405,28 +2443,7 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  actionItems.push({
-    kind: "action",
-    value: "action:toggle-agents-by-state",
-    title: agentsByState ? gt`Stop listing agents by state` : gt`List agents by state`,
-    searchTerms: ["agents by state", "needs you", "sidebar", gt`Agents by state`],
-    icon: <ListTreeIcon className={ITEM_ICON_CLASS} />,
-    run: () => updateClientSettings({ sidebarAgentsByState: !agentsByState }),
-  });
-
-  actionItems.push({
-    kind: "action",
-    value: "action:toggle-boring-sidebar",
-    title: boringSidebarEnabled ? gt`Stop grouping chats by project` : gt`Group chats by project`,
-    searchTerms: [
-      "toggle boring sidebar",
-      "group by project",
-      "project folders",
-      gt`Group chats by project`,
-    ],
-    icon: <FolderIcon className={ITEM_ICON_CLASS} />,
-    run: () => updateClientSettings({ boringSidebarEnabled: !boringSidebarEnabled }),
-  });
+  actionItems.push(...chatViewCommands(chatView, messages, ITEM_ICON_CLASS));
 
   if (environments.some((environment) => environment.serverConfig !== null)) {
     actionItems.push({
@@ -2585,10 +2602,9 @@ function OpenCommandPaletteDialog(props: {
         "import",
         "agents",
         "permissions",
-        "phone",
       ],
       title: gt`Open setup`,
-      description: gt`Look, agents, permissions, projects and phone, step by step`,
+      description: gt`Look, agents, permissions and projects, step by step`,
       icon: <ListChecksIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         await navigate({ to: "/welcome", hash: `agents:${primaryEnvironmentId}` });

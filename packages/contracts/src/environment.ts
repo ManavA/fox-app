@@ -108,6 +108,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   sessionKeyPairing: Schema.optionalKey(Schema.Boolean),
   /** A person can show a task once, and Fox repeats it. */
   taughtTasks: Schema.optionalKey(Schema.Boolean),
+  /** `vcs.checkWorktreeRemoval` says what deleting a folder copy would lose. */
+  worktreeLoss: Schema.optionalKey(Schema.Boolean),
   attachmentUploads: Schema.optionalKey(Schema.Boolean),
   questionAttachments: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(
@@ -293,6 +295,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   memoryNotes: Schema.optionalKey(Schema.Boolean),
   /** Makes and removes the sample project, `sample.*`. */
   sampleProject: Schema.optionalKey(Schema.Boolean),
+  /** `projects.createNew` takes `parentPath` and `exactName`. */
+  newProjectPlace: Schema.optionalKey(Schema.Boolean),
   /** Server saves and runs scheduled task `gateScript`; older servers ignore it. */
   scheduledTaskGateScripts: Schema.optionalKey(Schema.Boolean),
   /** Server can transcribe 16 kHz mono PCM audio on the environment machine. */

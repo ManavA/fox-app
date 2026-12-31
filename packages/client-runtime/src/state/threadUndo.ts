@@ -1,3 +1,4 @@
+import { type Msg, msg } from "gt-i18n";
 import * as Cause from "effect/Cause";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 
@@ -174,4 +175,22 @@ export async function executeThreadUndo<Result>(
     result = await execute(step);
   }
   return result;
+}
+
+/** One chat by name, with the action first where a long title can be cut. */
+export function describeThreadUndo(
+  action: "Settled" | "Snoozed" | "Unpinned" | "Archived",
+  title: string,
+): string | Msg {
+  const name = title.length > 40 ? `${title.slice(0, 40).trimEnd()}…` : title;
+  switch (action) {
+    case "Settled":
+      return msg`${{ name }} is done`;
+    case "Snoozed":
+      return msg`Snoozed ${{ name }}`;
+    case "Unpinned":
+      return msg`Unpinned ${{ name }}`;
+    case "Archived":
+      return msg`Archived ${{ name }}`;
+  }
 }

@@ -12,6 +12,7 @@ import { fixPath } from "./os-jank.ts";
 import * as ProcessLauncher from "./process/ProcessLauncher.ts";
 import * as SpawnWorker from "./process/SpawnWorker.ts";
 import * as ProcessRunner from "./processRunner.ts";
+import { bringBackNewerDatabase } from "./persistence/newerDatabase.ts";
 import * as FoxdbInstall from "./project/FoxdbInstall.ts";
 import * as ServerOwnership from "./serverOwnership.ts";
 
@@ -21,6 +22,8 @@ const layerServer = Layer.unwrap(
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     yield* ServerOwnership.claimServerOwnerMachine(config.serverRuntimeStatePath);
+
+    yield* bringBackNewerDatabase(config.dbPath);
 
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);

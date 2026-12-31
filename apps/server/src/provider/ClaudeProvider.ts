@@ -80,6 +80,7 @@ import {
   type ClaudeEffortLevel,
   type ClaudeModelCatalog,
   claudeReportedModels,
+  withClaudeReportedFastMode,
   formatClaudeVersionUpgradeMessage,
   resolveClaudeModelsForVersion,
   resolveClaudeUpdateRequiredModels,
@@ -1027,6 +1028,10 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
     probeResult && Result.isSuccess(probeResult) ? probeResult.success : undefined;
   const probeFailure =
     probeResult && Result.isFailure(probeResult) ? probeResult.failure : undefined;
+  const speedCatalog =
+    vendor === undefined
+      ? withClaudeReportedFastMode(modelCatalog, capabilities?.models ?? [])
+      : modelCatalog;
   const { models: reportedModels, hasNonCatalogModels } = claudeReportedModels(
     modelCatalog,
     claudeSettings.customModels,
@@ -1036,7 +1041,7 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
   const models = capClaudeCatalogEffort(
     modelCatalog,
     claudeProviderModels(
-      [...resolveClaudeModelsForVersion(modelCatalog, parsedVersion), ...reportedModels],
+      [...resolveClaudeModelsForVersion(speedCatalog, parsedVersion), ...reportedModels],
       claudeSettings.customModels,
     ),
     capabilities?.effortCapSources ?? [],

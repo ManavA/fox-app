@@ -249,6 +249,8 @@ import {
   GitPullRequestRefInput,
   VcsPullResult,
   VcsRemoveWorktreeInput,
+  VcsCheckWorktreeRemovalInput,
+  VcsWorktreeLoss,
   GitResolvePullRequestResult,
   GitRunStackedActionInput,
   VcsStatusInput,
@@ -406,6 +408,7 @@ import {
   CodeGraphError,
   CodeGraphInput,
   CodeGraphResult,
+  ProjectCreateNewError,
   ProjectCreateNewInput,
   ProjectCreateNewResult,
   ProjectCreateFromThreadInput,
@@ -834,6 +837,7 @@ export const WS_METHODS = {
   vcsListRefs: "vcs.listRefs",
   vcsCreateWorktree: "vcs.createWorktree",
   vcsRemoveWorktree: "vcs.removeWorktree",
+  vcsCheckWorktreeRemoval: "vcs.checkWorktreeRemoval",
   vcsCreateRef: "vcs.createRef",
   vcsSwitchRef: "vcs.switchRef",
   vcsInit: "vcs.init",
@@ -2443,7 +2447,11 @@ const WsFoxdbIndexProjectRpc = Rpc.make(WS_METHODS.foxdbIndexProject, {
 const WsProjectsCreateNewRpc = Rpc.make(WS_METHODS.projectsCreateNew, {
   payload: ProjectCreateNewInput,
   success: ProjectCreateNewResult,
-  error: Schema.Union([OrchestrationDispatchCommandError, EnvironmentAuthorizationError]),
+  error: Schema.Union([
+    ProjectCreateNewError,
+    OrchestrationDispatchCommandError,
+    EnvironmentAuthorizationError,
+  ]),
 });
 
 const WsProjectsCreateFromThreadRpc = Rpc.make(WS_METHODS.projectsCreateFromThread, {
@@ -2750,6 +2758,12 @@ const WsVcsCreateWorktreeRpc = Rpc.make(WS_METHODS.vcsCreateWorktree, {
 
 const WsVcsRemoveWorktreeRpc = Rpc.make(WS_METHODS.vcsRemoveWorktree, {
   payload: VcsRemoveWorktreeInput,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsVcsCheckWorktreeRemovalRpc = Rpc.make(WS_METHODS.vcsCheckWorktreeRemoval, {
+  payload: VcsCheckWorktreeRemovalInput,
+  success: VcsWorktreeLoss,
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
 
@@ -4153,6 +4167,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsVcsListRefsRpc,
   WsVcsCreateWorktreeRpc,
   WsVcsRemoveWorktreeRpc,
+  WsVcsCheckWorktreeRemovalRpc,
   WsVcsCreateRefRpc,
   WsVcsSwitchRefRpc,
   WsVcsInitRpc,

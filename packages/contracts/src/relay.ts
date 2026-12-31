@@ -140,6 +140,8 @@ export const RelayAgentActivityState = Schema.Struct({
   threadTitle: TrimmedNonEmptyString,
   phase: RelayAgentAwarenessPhase,
   headline: TrimmedNonEmptyString,
+  /** What a waiting chat asks for; newer kinds are plain text to older relays. */
+  asks: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
   detail: Schema.optional(TrimmedNonEmptyString),
   modelTitle: TrimmedNonEmptyString,
   updatedAt: TrimmedNonEmptyString,
@@ -155,6 +157,7 @@ export const RelayAgentActivityAggregateRow = Schema.Struct({
   modelTitle: TrimmedNonEmptyString,
   phase: RelayAgentAwarenessPhase,
   status: TrimmedNonEmptyString,
+  asks: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(40))),
   updatedAt: TrimmedNonEmptyString,
   deepLink: TrimmedNonEmptyString,
 });

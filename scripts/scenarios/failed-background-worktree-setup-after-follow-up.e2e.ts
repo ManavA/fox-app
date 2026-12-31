@@ -104,7 +104,7 @@ test(
     );
     await app.screenshot("setup-failed-after-follow-up");
     await expect(
-      screen.getByText("Worktree ready, setup script failed", { exact: true }),
+      screen.getByText("Folder copy ready, setup script failed", { exact: true }),
     ).toBeVisible();
   },
 );

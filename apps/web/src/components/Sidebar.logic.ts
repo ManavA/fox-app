@@ -22,7 +22,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -1207,6 +1207,40 @@ export function groupSidebarThreadsByProject<
     folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
   }
   return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
+}
+
+/** The groups that have no chat to show, newest first. `older` counts chats that are not loaded. */
+export function projectsWithoutChats<
+  TGroup extends {
+    readonly archived: boolean;
+    readonly isScratch?: boolean | undefined;
+    readonly createdAt: string;
+    readonly memberProjectRefs: ReadonlyArray<{
+      readonly environmentId: EnvironmentId;
+      readonly projectId: ProjectId;
+    }>;
+  },
+>(
+  groups: readonly TGroup[],
+  threads: ReadonlyArray<Pick<SidebarThreadSummary, "environmentId" | "projectId" | "archivedAt">>,
+  older: (environmentId: EnvironmentId, projectId: ProjectId) => number,
+): TGroup[] {
+  const withChats = new Set(
+    threads.flatMap((thread) =>
+      thread.archivedAt === null ? [`${thread.environmentId}:${thread.projectId}`] : [],
+    ),
+  );
+  return groups
+    .filter(
+      (group) =>
+        !group.archived &&
+        !group.isScratch &&
+        !group.memberProjectRefs.some(
+          ({ environmentId, projectId }) =>
+            withChats.has(`${environmentId}:${projectId}`) || older(environmentId, projectId) > 0,
+        ),
+    )
+    .toSorted((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
 }
 
 export type SidebarTopStatusKind =

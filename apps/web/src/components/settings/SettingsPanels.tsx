@@ -1,8 +1,14 @@
+import {
+  DEFAULT_CHAT_VIEW,
+  isDefaultChatView,
+  projectOrderPatch,
+} from "@t3tools/client-runtime/state/chat-view";
+import { ChatViewSettingsRows } from "./ChatViewSettingsRows";
 import { changedAlertModeLabels } from "../../alertSettings";
 import { PinnedWorkspacePane } from "@t3tools/contracts/settings";
 import { WORKSPACE_SPLIT_PANES } from "../../workspace/SplitMenu";
 import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
-import { CHAT_DETAIL_LABELS } from "../chat/ChatDetailMenu";
+import { CHAT_DETAIL_LABELS } from "../chat/chatDetailLabels";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -729,6 +735,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.sidebarProjectSortOrder !== DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder
       ? [gt`Project order`]
       : []),
+    ...(isDefaultChatView(settings, settings.windowLayout === "tabs") ? [] : [gt`Chat list view`]),
     ...(settings.sidebarWorkingShelfEnabled !== DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled
       ? [gt`Working section`]
       : []),
@@ -786,6 +793,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.chatDetail !== DEFAULT_UNIFIED_SETTINGS.chatDetail ? [gt`Chat detail`] : []),
     ...(settings.toolCallVisibility !== DEFAULT_UNIFIED_SETTINGS.toolCallVisibility
       ? [gt`Tool calls in chat`]
+      : []),
+    ...(settings.foldBackgroundUpdates !== DEFAULT_UNIFIED_SETTINGS.foldBackgroundUpdates
+      ? [gt`Fold background updates`]
       : []),
     ...(settings.openThreadsAtLastUserMessage !==
     DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage
@@ -936,6 +946,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       fileLinkOpenTarget: DEFAULT_UNIFIED_SETTINGS.fileLinkOpenTarget,
       chatDetail: DEFAULT_UNIFIED_SETTINGS.chatDetail,
       toolCallVisibility: DEFAULT_UNIFIED_SETTINGS.toolCallVisibility,
+      foldBackgroundUpdates: DEFAULT_UNIFIED_SETTINGS.foldBackgroundUpdates,
       openThreadsAtLastUserMessage: DEFAULT_UNIFIED_SETTINGS.openThreadsAtLastUserMessage,
       screenReaderAnnouncements: DEFAULT_UNIFIED_SETTINGS.screenReaderAnnouncements,
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
@@ -943,7 +954,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       motion: DEFAULT_UNIFIED_SETTINGS.motion,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
-      sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
+      ...DEFAULT_CHAT_VIEW,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
       sidebarAutoSettleAfterDays: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleAfterDays,
       sidebarAutoSettleKeepPullRequests: DEFAULT_UNIFIED_SETTINGS.sidebarAutoSettleKeepPullRequests,
@@ -1114,6 +1125,7 @@ export function GeneralSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection {...subsection("sidebar")}>
+        <ChatViewSettingsRows />
         <SidebarNavigationSettings />
         <SettingsRow
           {...setting("project-grouping")}
@@ -1159,9 +1171,9 @@ export function GeneralSettingsPanel() {
               <SettingResetButton
                 ariaLabel={gt`Reset project order to default`}
                 onClick={() =>
-                  updateSettings({
-                    sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
-                  })
+                  updateSettings(
+                    projectOrderPatch(settings, DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder),
+                  )
                 }
               />
             ) : null
@@ -1171,7 +1183,7 @@ export function GeneralSettingsPanel() {
               value={settings.sidebarProjectSortOrder}
               onValueChange={(value) => {
                 if (isSidebarProjectSortOrder(value)) {
-                  updateSettings({ sidebarProjectSortOrder: value });
+                  updateSettings(projectOrderPatch(settings, value));
                 }
               }}
             >
@@ -1846,7 +1858,13 @@ export function ChatSettingsPanel() {
 
       <SettingsSection {...subsection("activity")}>
         <ChatDetailRow />
-        <ToolCallVisibilityRow />
+        <AdvancedSettings
+          label={gt`More`}
+          targetIds={[setting("tool-call-visibility").id, setting("fold-background-updates").id]}
+        >
+          <ToolCallVisibilityRow />
+          <FoldBackgroundUpdatesRow />
+        </AdvancedSettings>
       </SettingsSection>
 
       <DiffSection />
@@ -1870,7 +1888,7 @@ export function ChatDetailRow() {
   return (
     <SettingsRow
       {...setting("chat-detail")}
-      description={gt`How much of the agent's work a chat shows. Brief folds steps into summaries. Normal shows thinking and each step. Everything opens it all.`}
+      description={gt`For every chat without a choice of its own.`}
       resetAction={
         settings.chatDetail !== DEFAULT_UNIFIED_SETTINGS.chatDetail ? (
           <SettingResetButton
@@ -1951,6 +1969,27 @@ function ToolCallVisibilityRow() {
             ))}
           </SelectPopup>
         </Select>
+      }
+    />
+  );
+}
+
+function FoldBackgroundUpdatesRow() {
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const gt = useGT();
+  return (
+    <SettingsRow
+      {...setting("fold-background-updates")}
+      devicePreference
+      description={gt`Fold short subagent and pull request updates once a newer reply replaces them. Expand the work duration to see them again.`}
+      control={
+        <Switch
+          checked={settings.foldBackgroundUpdates}
+          onCheckedChange={(checked) => updateSettings({ foldBackgroundUpdates: Boolean(checked) })}
+          aria-label={gt`Fold background updates`}
+        />
       }
     />
   );
