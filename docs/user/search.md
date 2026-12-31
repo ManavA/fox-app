@@ -1,6 +1,6 @@
 # Find and do anything
 
-Press `Cmd+K` on macOS or `Ctrl+K` elsewhere, or tap the search button on a phone. Say what you want in your own words and press `Enter`. The first row does it.
+Press `Cmd+K` on macOS or `Ctrl+K` elsewhere, or tap the search button on a phone. Say what you want, look at the first row, and press `Enter` to do it. Common words, word forms and small typing errors work. If the row is not what you meant, try another word or choose **Show all results**.
 
 | You type                                   | What the first row does                                      |
 | ------------------------------------------ | ------------------------------------------------------------ |

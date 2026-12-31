@@ -89,6 +89,7 @@ export function AskSettingField({ id, title }: { id: string; title: string }) {
             {messages(control.choices.find(({ value }) => value === state.value)?.label ?? "")}
           </span>
           <ToggleGroup
+            variant="default"
             className="max-sm:hidden"
             aria-label={title}
             value={state.value === null ? [] : [state.value]}

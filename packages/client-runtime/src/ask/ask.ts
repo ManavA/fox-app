@@ -290,10 +290,7 @@ export function rankAsk(query: string, index: AskIndex, options: AskOptions = {}
       (pick === -1 ? 0 : 2 - pick * 0.01) +
       (wantsFailure && doc.failing === true ? 1 : 0);
     if (score < LOWEST) continue;
-    const showsWhy = words.some(
-      ({ found, amount }) =>
-        amount > LIGHT && [...found.keys()].some((stem) => fields[0]!.words.has(stem)),
-    );
+    const showsWhy = typed.some(({ stem, light }) => !light && fields[0]!.words.has(stem));
     rows.push({
       id: doc.id,
       kind: doc.kind,
