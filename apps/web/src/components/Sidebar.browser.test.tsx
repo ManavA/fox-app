@@ -148,7 +148,7 @@ describe("sidebar header new thread", () => {
       </SidebarProvider>,
     );
 
-    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }), {
+    await userEvent.click(screen.getByRole("button", { name: "New chat", exact: true }).first(), {
       modifiers: scenario.shift ? ["Shift"] : [],
     });
 
@@ -178,27 +178,27 @@ it("lists a project that has no threads by default", async () => {
   await expect.element(screen.getByRole("button", { name: "New chat in empty" })).toBeVisible();
 });
 
-it.each([false, true])(
-  "shows one Add project action when projects exist: %s",
-  async (hasProjects) => {
-    const projects = hasProjects ? [project("one")] : [];
-    using cleanup = new DisposableStack();
-    vi.mocked(useProjects).mockReturnValue(projects);
-    cleanup.defer(() => vi.mocked(useProjects).mockRestore());
-    vi.mocked(openCommandPalette).mockClear();
-    await using screen = await render(
-      <SidebarProvider>
-        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
-        {hasProjects ? null : <NoProjectsHero />}
-      </SidebarProvider>,
-    );
+it.each([
+  [false, "Open a folder"],
+  [true, "Add project"],
+])("shows one way to add a folder when projects exist: %s", async (hasProjects, name) => {
+  const projects = hasProjects ? [project("one")] : [];
+  using cleanup = new DisposableStack();
+  vi.mocked(useProjects).mockReturnValue(projects);
+  cleanup.defer(() => vi.mocked(useProjects).mockRestore());
+  vi.mocked(openCommandPalette).mockClear();
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      {hasProjects ? null : <NoProjectsHero />}
+    </SidebarProvider>,
+  );
 
-    const add = screen.getByRole("button", { name: "Add project", exact: true });
-    await expect.element(add).toHaveLength(1);
-    await userEvent.click(add);
-    expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
-  },
-);
+  const add = screen.getByRole("button", { name, exact: true });
+  await expect.element(add).toHaveLength(1);
+  await userEvent.click(add);
+  expect(openCommandPalette).toHaveBeenCalledExactlyOnceWith({ open: "add-project" });
+});
 
 it("hides and restores an environment's threads and drafts from the project picker", async () => {
   using stack = new DisposableStack();

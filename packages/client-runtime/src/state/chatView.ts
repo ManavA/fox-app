@@ -150,7 +150,7 @@ export const isDefaultChatView = (settings: ChatViewSettings, tabs = false) =>
 export const CHAT_VIEW_SWITCHES = {
   sidebarShowFinished: ["status", "project", "date", "list"],
   sidebarShowHelpers: ["status"],
-  sidebarShowEmptyProjects: ["project"],
+  sidebarShowEmptyProjects: ["status", "project", "date", "list"],
   boringSidebarMultilineRows: ["project", "date"],
 } as const satisfies Partial<Record<keyof ChatViewSettings, readonly ChatOrganization[]>>;
 export type ChatViewSwitch = keyof typeof CHAT_VIEW_SWITCHES;

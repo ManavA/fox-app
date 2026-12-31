@@ -59,6 +59,15 @@ function splitSpeed(
   };
 }
 
+/** The option that sets the speed; some agents report it under their own name. */
+function findSpeedSelect(selects: ReadonlyArray<SelectDescriptor>): SelectDescriptor | null {
+  return (
+    selects.find(({ id }) => id === "serviceTier") ??
+    selects.find(({ id, options }) => id === "speed" && options.some(serviceTierSpeed)) ??
+    null
+  );
+}
+
 type ColumnControl =
   | { kind: "select"; descriptor: SelectDescriptor }
   | { kind: "boolean"; descriptor: BooleanDescriptor };
@@ -90,10 +99,16 @@ export function describeComposerEffort(
   effortDisplay: EffortDisplay,
   size: ComposerControlSize,
   resolve: MessageResolver = mSource,
-): { suffix: ReactNode; detail: string | null } {
-  if (!traits) return { suffix: null, detail: null };
+): {
+  suffix: ReactNode;
+  detail: string | null;
+  standardSpeed: boolean;
+  speed: "fast" | "ultrafast" | null;
+} {
+  if (!traits) return { suffix: null, detail: null, standardSpeed: false, speed: null };
   const visibility = getTraitsSectionVisibility({ ...traits, resolve });
-  if (!visibility.hasAnyControls) return { suffix: null, detail: null };
+  if (!visibility.hasAnyControls)
+    return { suffix: null, detail: null, standardSpeed: true, speed: null };
   const modelSelection =
     traits.instanceId && traits.model
       ? { instanceId: traits.instanceId, model: traits.model, options: traits.modelOptions ?? [] }
@@ -109,6 +124,17 @@ export function describeComposerEffort(
     },
     resolve,
   );
+  const speedSelect = findSpeedSelect(visibility.selectDescriptors);
+  const speed =
+    display.speedIcon ??
+    (speedSelect &&
+      serviceTierSpeed(
+        speedSelect.options.find(
+          ({ id }) =>
+            id ===
+            getDescriptorStringValue(speedSelect, modelSelection, traits.reportedModelSelection),
+        ),
+      ));
   // The same reasoning control the column lists, wherever the agent put it among its options.
   const reasoning =
     columnControls(visibility.selectDescriptors, visibility.booleanDescriptors).effort
@@ -147,10 +173,12 @@ export function describeComposerEffort(
       modelSelection,
       traits.reportedModelSelection,
     );
-  if (!word && !glyph && !display.speedIcon && !display.ultracode && !contextWindow)
-    return { suffix: null, detail: display.label };
+  if (!word && !glyph && !speed && !display.ultracode && !contextWindow)
+    return { suffix: null, detail: display.label, standardSpeed: true, speed: null };
   return {
     detail: display.label,
+    standardSpeed: speed === null,
+    speed,
     suffix: (
       <span
         className={cn(
@@ -166,7 +194,16 @@ export function describeComposerEffort(
         ) : glyph ? (
           <EffortGlyph count={glyph.count} filled={glyph.filled} size={size} />
         ) : null}
-        {display.speedIcon ? <FastBolt ultra={display.speedIcon === "ultrafast"} /> : null}
+        {speed ? (
+          <>
+            <FastBolt ultra={speed === "ultrafast"} />
+            <span data-composer-control-label data-composer-secondary-trait>
+              {speed === "ultrafast"
+                ? resolve(msg({ context: "model speed" })`Ultrafast`)
+                : resolve(msg({ context: "model speed" })`Fast`)}
+            </span>
+          </>
+        ) : null}
         {display.ultracode ? (
           <WorkflowIcon aria-hidden="true" data-composer-control-icon className="size-3" />
         ) : null}
@@ -655,7 +692,12 @@ export function ComposerEffortColumn(props: {
       ? columnControls(visibility.selectDescriptors, visibility.booleanDescriptors)
       : null;
   if (props.horizontal) {
-    return props.traits ? <EffortLevels traits={props.traits} horizontal /> : null;
+    return props.traits ? (
+      <div className="flex flex-col gap-2">
+        <EffortLevels traits={props.traits} horizontal />
+        <SpeedControl traits={props.traits} />
+      </div>
+    ) : null;
   }
   return (
     <>
@@ -751,30 +793,54 @@ function SpeedSegment(props: {
   );
 }
 
+function savedSpeed(
+  speedSelect: SelectDescriptor | null,
+  fastToggle: BooleanDescriptor | null,
+): "fast" | "ultrafast" | null {
+  if (!speedSelect) return fastToggle?.currentValue === true ? "fast" : null;
+  return serviceTierSpeed(speedSelect.options.find(({ id }) => id === speedSelect.currentValue));
+}
+
 function SpeedControl(props: { traits: TraitsSelectionInput }) {
   const gt = useGT();
   const traits = useTraitsSelection(props.traits);
-  const { speedSelect, fastToggle } = splitSpeed(
-    traits.selectDescriptors,
-    traits.booleanDescriptors,
-  );
-  if (traits.modelIsUnavailable || (!speedSelect && !fastToggle)) return null;
+  const { fastToggle } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
+  const speedSelect = findSpeedSelect(traits.selectDescriptors);
   const tiers = speedSelect ? selectableProviderOptionChoices(speedSelect) : [];
+  // Until the model list arrives only the saved speed is known, not the choices.
+  const choicesUnknown = traits.modelIsUnavailable || props.traits.models.length === 0;
+  if (choicesUnknown || (tiers.length < 2 && !fastToggle)) {
+    const saved = choicesUnknown ? savedSpeed(speedSelect, fastToggle) : null;
+    return (
+      <p className="text-xs text-muted-foreground">
+        {saved === "ultrafast" ? (
+          <T>Speed: Ultrafast</T>
+        ) : saved === "fast" ? (
+          <T>Speed: Fast</T>
+        ) : choicesUnknown ? (
+          <T>Speed: Standard</T>
+        ) : (
+          <T>Speed: Standard only</T>
+        )}
+      </p>
+    );
+  }
   const currentTierIndex = speedSelect
     ? tiers.findIndex((option) => option.id === traits.selectValue(speedSelect))
     : -1;
   const currentTier = tiers[currentTierIndex];
-  const usesLimitFaster = /(?:credit|usage|limit|cost|pric|×|\d\s*x)/iu.test(
-    currentTier?.description ?? "",
-  );
+  // The agent's own words for what the speed costs.
+  const cost = speedSelect
+    ? serviceTierSpeed(currentTier) && currentTier?.description
+    : fastToggle?.currentValue === true && fastToggle.description;
   return (
     <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
       <span className="text-xs font-medium text-foreground">
-        {speedSelect?.label ?? fastToggle?.label}
+        <T>Speed</T>
       </span>
       <div
         role="radiogroup"
-        aria-label={speedSelect?.label ?? fastToggle?.label}
+        aria-label={gt`Speed`}
         className="flex flex-wrap rounded-lg bg-foreground/5 p-0.5"
         onKeyDown={stepSegment}
       >
@@ -806,9 +872,7 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
               ))
             : null}
       </div>
-      {usesLimitFaster ? (
-        <span className="text-xs text-muted-foreground">{gt`Uses your limit faster`}</span>
-      ) : null}
+      {cost ? <p className="w-full text-xs text-muted-foreground">{cost}</p> : null}
     </div>
   );
 }
@@ -843,9 +907,12 @@ function EffortCost(props: {
 function MoreOptions(props: { traits: TraitsSelectionInput }) {
   const traits = useTraitsSelection(props.traits);
   const { others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
+  const speedSelect = findSpeedSelect(traits.selectDescriptors);
   const selectable = others.filter(
     (control) =>
-      control.kind === "boolean" || selectableProviderOptionChoices(control.descriptor).length >= 2,
+      control.descriptor !== speedSelect &&
+      (control.kind === "boolean" ||
+        selectableProviderOptionChoices(control.descriptor).length >= 2),
   );
   const { ultracodeToggle } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
   if (traits.modelIsUnavailable || (selectable.length === 0 && !ultracodeToggle)) return null;
@@ -909,7 +976,6 @@ export function ComposerPickerFooter(props: {
 }) {
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-2 pb-2">
-      {props.traits ? <SpeedControl traits={props.traits} /> : null}
       {props.traits ? <MoreOptions traits={props.traits} /> : null}
       <div className="ms-auto flex flex-wrap gap-2">
         {props.onRace ? (

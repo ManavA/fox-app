@@ -575,6 +575,59 @@ it.effect("starts a named project as a committed repository, and suffixes a take
   ),
 );
 
+it.effect("makes a project of exactly this name in the chosen folder, or says why not", () =>
+  withScratch(({ baseDir }) =>
+    withGitEnv(
+      TEST_IDENTITY,
+      Effect.gen(function* () {
+        const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+        const store = yield* ProjectService.ProjectService;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const parentPath = path.join(baseDir, "work");
+        const reasonOf = (name: string, parent = parentPath) =>
+          folders.createNamedProject({ name, parentPath: parent, exactName: true }).pipe(
+            Effect.flip,
+            Effect.map((error) => (error._tag === "ProjectCreateNewError" ? error.reason : error)),
+          );
+
+        assert.equal(yield* reasonOf("Bakery"), "no-parent");
+        assert.isFalse(yield* fileSystem.exists(parentPath));
+        yield* fileSystem.makeDirectory(parentPath);
+
+        const made = yield* folders.createNamedProject({
+          name: "Bakery",
+          parentPath,
+          exactName: true,
+        });
+        assert.equal(made.workspaceRoot, path.join(parentPath, "bakery"));
+        assert.equal(
+          yield* gitOutput(made.workspaceRoot, ["log", "--format=%s"]),
+          "Initial commit",
+        );
+
+        assert.equal(yield* reasonOf("bakery"), "name-taken");
+        assert.equal(yield* reasonOf("a/b"), "bad-name");
+        assert.equal(yield* reasonOf(".."), "bad-name");
+        yield* fileSystem.chmod(parentPath, 0o500);
+        assert.equal(yield* reasonOf("Closed"), "no-permission");
+        yield* fileSystem.chmod(parentPath, 0o700);
+        assert.deepEqual(yield* fileSystem.readDirectory(parentPath), ["bakery"]);
+        assert.isTrue(Option.isSome(yield* store.getById(made.projectId)));
+
+        for (const suffix of ["project", "project-2"]) {
+          const other = yield* folders.createNamedProject({
+            name: "\u30d1\u30f3\u5c4b",
+            parentPath,
+            exactName: true,
+          });
+          assert.equal(other.workspaceRoot, path.join(parentPath, suffix));
+        }
+      }),
+    ),
+  ),
+);
+
 it.effect("keeps a named project and reports why when Git cannot commit", () =>
   withScratch(({ baseDir }) =>
     withGitEnv(

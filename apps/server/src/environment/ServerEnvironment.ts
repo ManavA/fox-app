@@ -380,6 +380,7 @@ export const make = Effect.gen(function* () {
       scheduledTaskSendMode: true,
       scheduledTaskGateScripts: true,
       memoryNotes: true,
+      newProjectPlace: true,
       chatUsage: true,
       ...(published ? { npmReleaseLookup: true } : {}),
       voiceTranscription: isSpeechPlatformSupported(hostPlatform, hostArchitecture, hostLibc),

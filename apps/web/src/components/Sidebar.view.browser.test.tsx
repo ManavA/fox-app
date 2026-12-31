@@ -277,3 +277,20 @@ it("goes to the next day at midnight without a restart", async () => {
   await act(() => vi.advanceTimersByTime(2000));
   expect(Number(screen.container.textContent)).toBeGreaterThan(midnight);
 });
+
+it("hides projects without chats by status too, and offers only switches that do something", async () => {
+  using _environment = installFakeEnvironment(CHATS, PROJECTS);
+  await page.viewport(1400, 1000);
+  await using _app = await openList(CHATS, "Search index", { sidebarAgentsByState: true });
+  const empty = page.getByTestId("sidebar-empty-project");
+  await expect.element(empty).toBeVisible();
+  await openMenu();
+  const helpers = page.getByRole("menuitemcheckbox", { name: "Helper agents" });
+  await expect.element(helpers).toBeVisible();
+  await page.getByRole("menuitemcheckbox", { name: "Projects without chats" }).click();
+  await expect.element(empty).not.toBeInTheDocument();
+  await choose("Date");
+  await expect.element(page.getByTestId("sidebar-date-today")).toBeVisible();
+  await expect.element(helpers).not.toBeInTheDocument();
+  await expect.element(empty).not.toBeInTheDocument();
+});

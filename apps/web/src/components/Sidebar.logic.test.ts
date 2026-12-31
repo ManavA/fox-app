@@ -34,6 +34,7 @@ import {
   type SidebarSection,
   resolveSidebarDropVerb,
   groupSidebarThreadsByProject,
+  projectsWithoutChats,
   withoutRemovedCheckout,
 } from "./Sidebar.logic";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1121,5 +1122,42 @@ describe("applySidebarThreadDrop", () => {
         (thread) => thread.id,
       ),
     ).toEqual(["b1", "a2"]);
+  });
+});
+
+describe("projectsWithoutChats", () => {
+  const environmentId = EnvironmentId.make("local");
+  const group = (id: string, createdAt: string, rest = {}) => ({
+    id,
+    createdAt,
+    archived: false,
+    memberProjectRefs: [{ environmentId, projectId: ProjectId.make(id) }],
+    ...rest,
+  });
+  const chat = (id: string, archivedAt: string | null) => ({
+    environmentId,
+    projectId: ProjectId.make(id),
+    archivedAt,
+  });
+  const groups = [
+    group("old", "2026-01-01T00:00:00.000Z"),
+    group("new", "2026-01-02T00:00:00.000Z"),
+    group("hidden", "2026-01-03T00:00:00.000Z", { archived: true }),
+    group("scratch", "2026-01-04T00:00:00.000Z", { isScratch: true }),
+  ];
+  const ids = (...input: Parameters<typeof projectsWithoutChats<(typeof groups)[number]>>) =>
+    projectsWithoutChats(...input).map(({ id }) => id);
+
+  it("lists the newest first, without hidden and scratch projects", () => {
+    expect(ids(groups, [], () => 0)).toEqual(["new", "old"]);
+  });
+
+  it("leaves with the first chat and returns when the last one is archived", () => {
+    expect(ids(groups, [chat("new", null)], () => 0)).toEqual(["old"]);
+    expect(ids(groups, [chat("new", "2026-01-05T00:00:00.000Z")], () => 0)).toEqual(["new", "old"]);
+  });
+
+  it("counts done chats that are not loaded", () => {
+    expect(ids(groups, [], (_, projectId) => (projectId === "old" ? 3 : 0))).toEqual(["new"]);
   });
 });

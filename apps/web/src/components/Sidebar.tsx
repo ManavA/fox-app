@@ -23,7 +23,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { AuthOrchestrationOperateScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuItem, ContextMenuSource, LocalApi } from "@t3tools/contracts/ipc";
@@ -49,6 +49,7 @@ import { requestCustomSnooze } from "./customSnoozeDialogStore";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
+import * as Schema from "effect/Schema";
 import {
   DndContext,
   useSensor,
@@ -175,7 +176,12 @@ import {
   useThreadActions,
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
-import { useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useProjectGroupUpdate, useProjectPin } from "../hooks/useProjectGroupUpdate";
+import { useRemoteOpenResolution } from "../remoteOpen";
+import { normalizeSearchText } from "../lib/utils";
+import { shellEnvironment } from "../state/shell";
+import { useAtomCommand } from "../state/use-atom-command";
+import { revealInFileExplorerLabelForOs } from "./preview/fileExplorerLabel";
 import { useSidebarProjectGroups } from "../hooks/useSidebarProjectGroups";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { registerAdvanceToNextThread } from "../advanceToNextThread";
@@ -184,7 +190,9 @@ import { resolveThreadActionProjectRef, startNewThreadFromContext } from "../lib
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { useClientSettings } from "../hooks/useSettings";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useLocalStorage } from "../hooks/useLocalStorage";
 import {
+  readEnvironment,
   useEnvironmentIdentities,
   useConnectedEnvironmentIds,
   useEnvironmentMachines,
@@ -245,6 +253,7 @@ import { popOutThread } from "../threadPopoutActions";
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
+  projectsWithoutChats,
   sidebarFolderExpansionKeys,
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
@@ -344,6 +353,7 @@ import {
   SidebarProjectFolderHeader,
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
+import { SidebarEmptyProjects, SidebarNewChatRow } from "./sidebar/SidebarEmptyProjects";
 import {
   SidebarDragBoundary,
   SidebarSectionHeader,
@@ -1682,7 +1692,9 @@ export default function Sidebar({
       }),
     });
     const target = entry?.targetProject ?? group;
-    void handleNewThread(readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)));
+    return handleNewThread(
+      readNewThreadProjectRef(scopeProjectRef(target.environmentId, target.id)),
+    );
   });
   const folderOrder = (groups: readonly SidebarProjectSnapshot[]) =>
     view.sort === "name"
@@ -1761,6 +1773,29 @@ export default function Sidebar({
       scopedProjectGroups.length > 0 ||
       (!group.archived && (view.settings.sidebarShowEmptyProjects || group.pinned)),
   });
+
+  const [emptyProjectsExpanded, setEmptyProjectsExpanded] = useLocalStorage(
+    "fox:sidebar:projects-expanded",
+    true,
+    Schema.Boolean,
+  );
+  // Before every computer has sent its chats, a project only looks empty.
+  const emptyProjects = allShellsBootstrapped
+    ? projectsWithoutChats(
+        scopedProjectGroups.length > 0 ? scopedProjectGroups : scopeGroups,
+        allThreads,
+        olderSettledShelf.olderIn,
+      )
+    : [];
+  const shownEmptyProjects = view.settings.sidebarShowEmptyProjects
+    ? emptyProjects
+    : emptyProjects.filter(({ pinned }) => pinned);
+  const projectQuery = normalizeSearchText(threadSearchQuery);
+  const foundEmptyProjects = isSearchingThreads
+    ? emptyProjects.filter(({ displayName }) =>
+        normalizeSearchText(displayName).includes(projectQuery),
+      )
+    : [];
 
   const setThreadGroups = useSetThreadGroups();
   const { outlines, groupOutlines, groupOutlinesByGroup, toggleGroup, orderedThreadKeys } =
@@ -2000,6 +2035,28 @@ export default function Sidebar({
     if (target) void navigateToThread(target);
     else void handleNewThread(project);
   });
+  const openInEditor = useAtomCommand(shellEnvironment.openInEditor);
+  const primaryOpen = useRemoteOpenResolution(primaryEnvironmentId);
+  const { updateProjectGroup } = useProjectGroupUpdate();
+  // The project is put away, not deleted: its folder and its settings stay.
+  const removeProjectFromList = async (group: SidebarProjectSnapshot) => {
+    const failure = gt`The project could not be removed from the list`;
+    const result = await updateProjectGroup(group.memberProjects, { archived: true }, failure);
+    if (result._tag === "Failure") return;
+    toastManager.add({
+      type: "success",
+      title: gt`${{ project: group.displayName }} is no longer in the list`,
+      actionProps: {
+        children: gt`Undo`,
+        onClick: () =>
+          void updateProjectGroup(
+            group.memberProjects,
+            { archived: false },
+            gt`The project could not be put back`,
+          ),
+      },
+    });
+  };
   const handleProjectFolderContextMenu = useStableCallback(
     (
       group: SidebarProjectSnapshot,
@@ -2009,6 +2066,16 @@ export default function Sidebar({
       const api = readLocalApi();
       if (!api) return;
       const members = group.memberProjects.filter(({ archivedAt }) => archivedAt == null);
+      const canOpenTerminal = readEnvironmentScope(group.environmentId, AuthTerminalOperateScope);
+      const localFolder = members.find(
+        ({ environmentId }) => environmentId === primaryEnvironmentId,
+      );
+      const folderConfig = localFolder && readEnvironment(localFolder.environmentId)?.serverConfig;
+      const serverOs = folderConfig?.environment.platform.os ?? "unknown";
+      const folderOnThisComputer =
+        primaryOpen.isResolved &&
+        primaryOpen.state.mode === "local-exec" &&
+        folderConfig?.availableEditors.includes("file-manager") === true;
       const tabActions = workspaceTabs
         ? members.map((project, index) => ({
             id: `project-tabs-${index}`,
@@ -2026,6 +2093,10 @@ export default function Sidebar({
             [
               ...tabActions.map(({ id, label }) => ({ id, label })),
               { id: "new-thread", label: gt`New chat` },
+              ...(canOpenTerminal ? [{ id: "terminal", label: gt`Open terminal` }] : []),
+              ...(folderOnThisComputer
+                ? [{ id: "reveal", label: revealInFileExplorerLabelForOs(serverOs, messages) }]
+                : []),
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -2035,6 +2106,10 @@ export default function Sidebar({
                   ]
                 : []),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
+              ...(emptyProjects.some(({ projectKey }) => projectKey === group.projectKey) &&
+              canPinProject(group)
+                ? [{ id: "remove", label: gt`Remove from the list` }]
+                : []),
             ],
             position,
             source,
@@ -2049,6 +2124,26 @@ export default function Sidebar({
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
+            return;
+          case "terminal": {
+            const draft = await startThreadInProjectFolder(group);
+            const session =
+              draft && useComposerDraftStore.getState().getDraftSession(draft.draftId);
+            if (session)
+              useTerminalUiStateStore
+                .getState()
+                .setTerminalOpen(scopeThreadRef(session.environmentId, session.threadId), true);
+            return;
+          }
+          case "reveal":
+            if (!localFolder) return;
+            void openInEditor({
+              environmentId: localFolder.environmentId,
+              input: { cwd: localFolder.workspaceRoot, editor: "file-manager" },
+            });
+            return;
+          case "remove":
+            void removeProjectFromList(group);
             return;
           case "copy-path":
             copyPathToClipboard(group.workspaceRoot, { path: group.workspaceRoot });
@@ -2833,6 +2928,7 @@ export default function Sidebar({
     showThreadList &&
     draftIds.length === 0 &&
     !hasProjectFolders &&
+    (shownEmptyProjects.length === 0 || scopedProjectGroups.length > 0) &&
     pinnedThreads.length + openCount + snoozedThreads.length === 0 &&
     (settledCount === 0 || scopedProjectGroups.length > 0);
   const showEmptyState = useComposerDraftStore(
@@ -4276,6 +4372,18 @@ export default function Sidebar({
               </div>
             </>
           ) : null}
+          {foundEmptyProjects.length > 0 ? (
+            <ul className="mb-1">
+              <SidebarEmptyProjects
+                groups={foundEmptyProjects}
+                all
+                expanded
+                onToggle={undefined}
+                onOpen={startThreadInProjectFolder}
+                onContextMenu={handleProjectFolderContextMenu}
+              />
+            </ul>
+          ) : null}
           {isSearchingThreads ? (
             threadSearchResults.length > 0 ? (
               <DndContext
@@ -4308,7 +4416,7 @@ export default function Sidebar({
                   onFileDropThreads={handleFileDrop}
                 />
               </DndContext>
-            ) : (
+            ) : foundEmptyProjects.length > 0 && !threadSearch.isPending ? null : (
               <p
                 role="status"
                 className="px-2 py-6 text-center text-xs text-sidebar-muted-foreground"
@@ -4785,6 +4893,19 @@ export default function Sidebar({
                               folderRow,
                             );
                           }
+                          if (
+                            !folder.collapsed &&
+                            folder.threads.length === 0 &&
+                            !folder.group.archived
+                          ) {
+                            items.push(
+                              <SidebarNewChatRow
+                                key={`project-folder-new:${folder.group.projectKey}`}
+                                group={folder.group}
+                                onOpen={startThreadInProjectFolder}
+                              />,
+                            );
+                          }
                           if (showMore || folder.canShowLess) {
                             items.push(
                               <li
@@ -4973,6 +5094,15 @@ export default function Sidebar({
                               )}`}
                       </button>
                     </li>
+                  ) : null}
+                  {projectFolders === null ? (
+                    <SidebarEmptyProjects
+                      groups={shownEmptyProjects}
+                      expanded={emptyProjectsExpanded}
+                      onToggle={() => setEmptyProjectsExpanded((value) => !value)}
+                      onOpen={startThreadInProjectFolder}
+                      onContextMenu={handleProjectFolderContextMenu}
+                    />
                   ) : null}
                 </ul>
               </SidebarSortableContext>

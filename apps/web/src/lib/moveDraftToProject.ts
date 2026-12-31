@@ -25,8 +25,13 @@ import { seedDraftModelSelection } from "./seedDraftModelSelection";
  * Moves an unsent draft with content, preparing images, pending keys or active dictation to
  * `project`. For an empty draft with none of these, the caller should open the project's own
  * draft to avoid replacing it and stranding browser tabs on it.
+ * A project made for this chat has no draft of its own yet, so `isNew` moves an empty draft too.
  */
-export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject): boolean {
+export function moveDraftToProject(
+  draftId: DraftId,
+  project: EnvironmentProject,
+  { isNew = false } = {},
+): boolean {
   const store = useComposerDraftStore.getState();
   const session = store.getDraftSession(draftId);
   const draft = store.getComposerDraft(draftId);
@@ -35,7 +40,8 @@ export function moveDraftToProject(draftId: DraftId, project: EnvironmentProject
     session.promotedTo != null ||
     (session.environmentId !== project.environmentId &&
       pastedSecretReferenceFiles(draft?.prompt ?? "").length > 0) ||
-    (!composerDraftHasUserContent(draft) &&
+    (!isNew &&
+      !composerDraftHasUserContent(draft) &&
       countPreparingComposerImages(composerTargetKey(draftId)) === 0 &&
       !hasPendingKeys(composerTargetKey(draftId)) &&
       !hasActiveVoiceInput(composerTargetKey(draftId)))
