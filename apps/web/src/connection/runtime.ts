@@ -15,6 +15,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { isGuestPage } from "../guestPage";
 import { isLocalEnvironmentDisabled } from "../localEnvironment";
 
+import { isPageInView } from "../lib/documentActivity";
 import * as Runtime from "../lib/runtime";
 import * as BackgroundActivityReporter from "../lib/backgroundActivityReporter";
 import * as ConnectionPlatform from "./platform";
@@ -64,6 +65,12 @@ const layerProvidedClientConnection = layerClientState.pipe(
     Connection.layerWithOptions({
       ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
       pingInterval: "10 seconds",
+      // A phone or laptop often loses its network without the browser saying so.
+      visiblePing: {
+        interval: "5 seconds",
+        timeout: "10 seconds",
+        isVisible: () => isPageInView(window),
+      },
     }),
   ),
   Layer.provideMerge(

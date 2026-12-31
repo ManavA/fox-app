@@ -90,7 +90,10 @@ function withIdleOnlyClientPings(
   options: {
     readonly pingInterval: Duration.Duration;
     readonly pingTimeout: Duration.Duration;
+    readonly visiblePing: RpcSessionOptions["visiblePing"];
     readonly onPingTimeout: (silence: Duration.Duration) => void;
+    readonly onPingSent: () => void;
+    readonly onPingReady: (ping: Effect.Effect<void>) => void;
     readonly pingCohort: PingCohort;
   },
 ): Socket.Socket {
@@ -99,21 +102,37 @@ function withIdleOnlyClientPings(
   if (!Number.isFinite(intervalMillis) || intervalMillis <= 0 || !Number.isFinite(timeoutMillis)) {
     return socket;
   }
-  const intervalNanos = Duration.toNanosUnsafe(options.pingInterval);
+  const { visiblePing } = options;
+  const visibleIntervalNanos =
+    visiblePing === undefined ? undefined : Duration.toNanosUnsafe(visiblePing.interval);
+  const currentIntervalNanos = () =>
+    visiblePing !== undefined && visibleIntervalNanos !== undefined && visiblePing.isVisible()
+      ? visibleIntervalNanos
+      : Duration.toNanosUnsafe(options.pingInterval);
+  const currentPingTimeout = () =>
+    visiblePing !== undefined && visiblePing.isVisible()
+      ? Duration.fromInputUnsafe(visiblePing.timeout)
+      : options.pingTimeout;
   // A delayed first tick still needs time for a reply, but a longer idle interval
   // must not extend the silence deadline by another full interval after sleep.
-  const probeReplyWindowNanos = minBigInt(intervalNanos, MAX_PING_REPLY_GRACE_NANOS);
+  const probeReplyWindowNanos = () => minBigInt(currentIntervalNanos(), MAX_PING_REPLY_GRACE_NANOS);
   // Sockets that just received a frame stay quiet while other idle sockets share the burst.
-  const minCoalescedIdleNanos = minBigInt(intervalNanos / 4n, MIN_COALESCED_PING_IDLE_NANOS);
+  const minCoalescedIdleNanos = () =>
+    minBigInt(currentIntervalNanos() / 4n, MIN_COALESCED_PING_IDLE_NANOS);
   return Socket.make({
     reader: Effect.gen(function* () {
       const reader = yield* socket.reader;
       const writer = yield* socket.writer;
+      options.onPingReady(writer.write(CLIENT_PING_FRAME).pipe(Effect.ignore));
       type PullResult = Effect.Success<typeof reader.pull>;
       type PullError = Effect.Error<typeof reader.pull>;
       let lastInboundNanos = clock.monotonicTimeNanosUnsafe();
       // Until a socket delivers its first frame, a longer timeout would only hold up the next route.
-      let silenceLimit = Duration.min(options.pingTimeout, Duration.fromInputUnsafe(PING_TIMEOUT));
+      let receivedFrame = false;
+      const silenceLimit = () =>
+        receivedFrame
+          ? currentPingTimeout()
+          : Duration.min(currentPingTimeout(), Duration.fromInputUnsafe(PING_TIMEOUT));
       let firstPingSentNanos: bigint | undefined;
       let lastPingSentNanos: bigint | undefined;
       let closed = false;
@@ -152,6 +171,7 @@ function withIdleOnlyClientPings(
       // Only a due ping wakes the cohort, so early pings never cascade.
       const sendPing = (now: bigint, due: boolean) => {
         lastPingSentNanos = now;
+        options.onPingSent();
         if (due) {
           for (const wake of pingCohort) {
             if (wake !== wakeForCoalescedPing) wake();
@@ -198,7 +218,7 @@ function withIdleOnlyClientPings(
           }
           if (closed) return;
           lastInboundNanos = clock.monotonicTimeNanosUnsafe();
-          silenceLimit = options.pingTimeout;
+          receivedFrame = true;
           firstPingSentNanos = undefined;
           lastPingSentNanos = undefined;
           if (consumerWaiter !== undefined) {
@@ -222,14 +242,15 @@ function withIdleOnlyClientPings(
           const coalesced = coalescedPingRequested;
           coalescedPingRequested = false;
           if (firstPingSentNanos !== undefined) {
+            const limit = silenceLimit();
             const timeoutAt = maxBigInt(
-              lastInboundNanos + Duration.toNanosUnsafe(silenceLimit),
-              firstPingSentNanos + probeReplyWindowNanos,
+              lastInboundNanos + Duration.toNanosUnsafe(limit),
+              firstPingSentNanos + probeReplyWindowNanos(),
             );
             if (now >= timeoutAt) {
               closed = true;
               readyBatch = undefined;
-              options.onPingTimeout(silenceLimit);
+              options.onPingTimeout(limit);
               failPull(
                 Effect.fail(
                   new Socket.SocketError({
@@ -244,9 +265,9 @@ function withIdleOnlyClientPings(
               return;
             }
             const lastPingAt = lastPingSentNanos ?? firstPingSentNanos;
-            const nextPingAt = lastPingAt + intervalNanos;
+            const nextPingAt = lastPingAt + currentIntervalNanos();
             const due = now >= nextPingAt;
-            if (due || (coalesced && now - lastPingAt >= minCoalescedIdleNanos)) {
+            if (due || (coalesced && now - lastPingAt >= minCoalescedIdleNanos())) {
               yield* sendPing(now, due);
               continue;
             }
@@ -254,9 +275,9 @@ function withIdleOnlyClientPings(
             continue;
           }
 
-          const nextPingAt = lastInboundNanos + intervalNanos;
+          const nextPingAt = lastInboundNanos + currentIntervalNanos();
           const due = now >= nextPingAt;
-          if (due || (coalesced && now - lastInboundNanos >= minCoalescedIdleNanos)) {
+          if (due || (coalesced && now - lastInboundNanos >= minCoalescedIdleNanos())) {
             firstPingSentNanos = now;
             yield* sendPing(now, due);
             continue;
@@ -310,6 +331,10 @@ export interface RpcSession {
   readonly awaitingReply: Effect.Effect<boolean>;
   /** Wakes the supervisor on the first request after a frame, including one already sent. */
   readonly awaitRequest?: Effect.Effect<void>;
+  /** Asks the socket for a frame, which a host too busy for a probe still sends. */
+  readonly ping?: Effect.Effect<void>;
+  /** Whether the socket has opened, which an unanswered dial never does. */
+  readonly opened?: Effect.Effect<boolean>;
   readonly closed: Effect.Effect<never, ConnectionAttemptError>;
 }
 
@@ -328,12 +353,18 @@ export interface RpcSessionOptions {
   readonly pingInterval?: Duration.Input;
   /** Silence that drops the socket once a ping went unanswered. Defaults to `PING_TIMEOUT`. */
   readonly pingTimeout?: Duration.Input;
+  /** Tighter limits for as long as somebody looks at the app. */
+  readonly visiblePing?: {
+    readonly interval: Duration.Input;
+    readonly timeout: Duration.Input;
+    readonly isVisible: () => boolean;
+  };
   readonly onInitialConfig?: () => void;
 }
 
 export type ServerConfigSubscriptionDefaults = Omit<
   RpcSessionOptions,
-  "pingInterval" | "pingTimeout" | "onInitialConfig"
+  "pingInterval" | "pingTimeout" | "visiblePing" | "onInitialConfig"
 >;
 
 /** Config subscription options the connection's sessions were opened with. */
@@ -541,6 +572,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
     const connected = yield* Deferred.make<void>();
     const disconnected = yield* Deferred.make<never, ConnectionTransientError>();
     let pingTimedOutAfter: Duration.Duration | undefined;
+    let ping: Effect.Effect<void> = Effect.void;
     const socketFailure = () =>
       new ConnectionTransientErrorClass({
         reason: "transport",
@@ -596,8 +628,14 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
         return withIdleOnlyClientPings(socket, clock, {
           pingInterval,
           pingTimeout,
+          visiblePing: options.visiblePing,
           onPingTimeout: (silence) => {
             pingTimedOutAfter = silence;
+          },
+          // The supervisor asks the host when a ping stays unanswered, well before the limit.
+          onPingSent: () => awaitingReply.openUnsafe(),
+          onPingReady: (ready) => {
+            ping = ready;
           },
           pingCohort,
         });
@@ -1124,6 +1162,8 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       inboundFrames: Effect.sync(() => inboundFrames),
       awaitingReply: Effect.sync(() => awaitingReply.isOpen()),
       awaitRequest: awaitingReply.await,
+      ping: Effect.suspend(() => ping),
+      opened: Effect.sync(() => Deferred.isDoneUnsafe(connected)),
       // The config stream also fails on disconnect, and only it can report a decode failure.
       closed: Deferred.await(configSubscriptionClosed),
     } satisfies RpcSession;

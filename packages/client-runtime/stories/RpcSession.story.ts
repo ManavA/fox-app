@@ -373,13 +373,12 @@ describe("Spec: RPC Session, Wire Protocol, and Server Config Stream", () => {
         Rpc.expectPings(hostB, 3),
         Rpc.expectPings(hostC, 2),
 
-        Story.Host.configure(hostB, "suppress automatic Pong", (h) => {
-          h.endpointBehavior(h.httpBaseUrl).suppressPong = true;
-        }),
+        // Silent everywhere: a host that still answered would keep its socket or get a new one.
+        Story.Host.setSilent(hostB, true),
         Story.advance("19999 millis"),
         Story.Client.awaitPhase(hostB, "connected"),
         Story.advance("1 millis"),
-        Story.Client.awaitPhase(hostB, "backoff"),
+        Story.Client.expectPhase(hostB, "connecting"),
       );
     },
   );

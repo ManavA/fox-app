@@ -51,7 +51,7 @@ import { getClientLabs, getClientTelemetryTier } from "../cloud/publicConfig";
 import { requestSessionStateEffect } from "../environments/primary/auth";
 import { readDesktopPrimaryBearerToken } from "../environments/primary/desktopAuth";
 import * as PrimaryEnvironmentHttpLayer from "../environments/primary/httpLayer";
-import { subscribePageReturn } from "../lib/documentActivity";
+import { isPageInView, subscribePageReturn } from "../lib/documentActivity";
 import { primaryHttpLayer } from "../lib/runtime";
 import {
   readPrimaryEnvironmentTarget,
@@ -181,7 +181,7 @@ const layerWakeups = Layer.effect(
   ).pipe(
     // All environments and subscriptions share one Electron listener.
     Stream.share({ capacity: "unbounded" }),
-    Effect.map((changes) => ({ changes })),
+    Effect.map((changes) => ({ changes, isVisible: () => isPageInView(window) })),
   ),
 );
 

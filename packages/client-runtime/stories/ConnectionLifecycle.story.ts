@@ -6,6 +6,10 @@ import { setBackgroundUse } from "../src/connection/backgroundUse.ts";
 import * as Story from "../testkit/story/Story.ts";
 
 const { Auth, Connection } = Story;
+const VISIBLE_PING = {
+  pingInterval: "10 seconds",
+  visiblePing: { interval: "5 seconds", timeout: "10 seconds", isVisible: () => true },
+} as const;
 
 describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
   it.effect(
@@ -1133,6 +1137,82 @@ describe("Spec: Connection Lifecycle, Routing, Wakeups, and Registry", () => {
       Story.advance("100 millis"),
       Story.Client.awaitConnected(box, { minGeneration: 7 }),
       Story.Client.awaitConnected(other, { minGeneration: 4 }),
+    );
+  });
+
+  for (const outage of ["5 seconds", "1 minute", "10 minutes"] as const) {
+    it.effect(`a visible window is current soon after ${outage} of silent loss`, () => {
+      const box = Story.Host.define("env-silent-loss", {
+        label: "Workstation",
+        httpBaseUrl: "https://silent-loss.example.test",
+      });
+      const setLineDead = (dead: boolean) => [
+        Story.Host.setSilent(box, dead),
+        Story.Host.configure(box, `new sockets ${dead ? "hang" : "open"}`, (host) => {
+          host.endpointBehavior().socketOpenSilent = dead;
+          if (dead) host.sockets.forEach((socket) => (socket.send = () => undefined));
+        }),
+      ];
+      return Story.make({
+        name: "silent-loss-while-visible",
+        connection: VISIBLE_PING,
+        hosts: [box],
+      })(
+        Story.Client.registerBearer(box),
+        Story.Client.awaitConnected(box, { minGeneration: 1 }),
+        Story.advance("30 seconds"),
+
+        ...setLineDead(true),
+        ...(outage === "5 seconds"
+          ? [Story.advance(outage)]
+          : [
+              Story.advance("11 seconds"),
+              Connection.expectState(box, {
+                presented: { phase: ["connecting", "reconnecting"] },
+              }),
+              Story.advance(outage),
+            ]),
+        ...setLineDead(false),
+        Story.advance("10 seconds"),
+        Story.Client.awaitConnected(box, { minGeneration: 2 }),
+      );
+    });
+  }
+
+  it.effect("a phone app replaces a dead socket once its ping goes unanswered", () => {
+    const box = Story.Host.define("env-phone-dead-socket", {
+      label: "Workstation",
+      httpBaseUrl: "https://phone-dead-socket.example.test",
+    });
+    return Story.make({
+      name: "phone-dead-socket",
+      connection: { pingInterval: "10 seconds", pingTimeout: "20 seconds" },
+      hosts: [box],
+    })(
+      Story.Client.registerBearer(box),
+      Story.Client.awaitConnected(box, { minGeneration: 1 }),
+      Story.Host.configure(box, "the open socket dies", (host) => {
+        host.sockets.forEach((socket) => (socket.send = () => undefined));
+      }),
+      Story.advance("15 seconds"),
+      Story.Client.awaitConnected(box, { minGeneration: 2 }),
+    );
+  });
+
+  it.effect("a window that becomes visible replaces a dead socket within seconds", () => {
+    const box = Story.Host.define("env-dead-while-hidden", {
+      label: "Workstation",
+      httpBaseUrl: "https://dead-while-hidden.example.test",
+    });
+    return Story.make({ name: "dead-socket-on-return", hosts: [box] })(
+      Story.Client.registerBearer(box),
+      Story.Client.awaitConnected(box, { minGeneration: 1 }),
+      Story.Host.configure(box, "the open socket dies", (host) => {
+        host.sockets.forEach((socket) => (socket.send = () => undefined));
+      }),
+      Story.Network.wakeup("application-active"),
+      Story.advance("4 seconds"),
+      Story.Client.awaitConnected(box, { minGeneration: 2 }),
     );
   });
 });
