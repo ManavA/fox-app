@@ -29,8 +29,12 @@
     private var app: String?
     private var approval: Task<Void, Never>?
     private var superApproval: Task<Void, Never>?
+    private var pageYesUntil: ContinuousClock.Instant?
 
     init(_ ports: Ports) { self.ports = ports }
+
+    /// A yes from the setup page counts for the request that the page sends right after it.
+    func allowFromPage() { pageYesUntil = .now + .seconds(10) }
 
     func handle(_ command: ComputerControlCommand) {
       switch command.type {
@@ -75,6 +79,16 @@
       if !ask {
         answer(superAgent: superAgent, ask: false, approved: superAgent ? self.superAgent : allowed)
         return
+      }
+      if !superAgent, let until = pageYesUntil {
+        pageYesUntil = nil
+        if ContinuousClock.now < until {
+          approval?.cancel()
+          approval = nil
+          allowed = true
+          answer(superAgent: false, ask: true, approved: true)
+          return
+        }
       }
       guard (superAgent ? superApproval : approval) == nil else { return }
       let task = Task { [weak self] in
@@ -152,6 +166,8 @@
       childOutput = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
       self.helper = helper
     }
+
+    func allowFromPage() { session?.allowFromPage() }
 
     func configure(_ process: Process) {
       guard let executable = process.executableURL else { return }
