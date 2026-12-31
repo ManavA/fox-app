@@ -139,3 +139,23 @@ it.live("reads the start of each run by itself, and a short run waits for its ow
     assert.equal(snapshot.runs[0]?.runId, "run:first");
   }).pipe(Effect.scoped),
 );
+
+it.live("starts while old checkouts are still being removed, and makes no new one before", () =>
+  Effect.gen(function* () {
+    const release = yield* Deferred.make<void>();
+    const { changes, calls } = yield* setup({
+      status: () => Effect.succeed(""),
+      cleanUp: Deferred.await(release),
+    }).pipe(Effect.timeout("5 seconds"));
+    const comparing = yield* changes
+      .compare({ threadId: ThreadId.make("chat"), allowCommand: START.command })
+      .pipe(Effect.exit, Effect.forkChild);
+    // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- shows that nothing happens meanwhile
+    yield* Effect.sleep("200 millis");
+    assert.include(calls, "pageChanges.status");
+    assert.notInclude(calls, "pageChanges.checkout");
+    yield* Deferred.succeed(release, undefined);
+    yield* Fiber.join(comparing).pipe(Effect.timeout("5 seconds"));
+    assert.include(calls, "pageChanges.checkout");
+  }).pipe(Effect.scoped),
+);

@@ -31,7 +31,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewBrowser from "../preview/PreviewBrowser.ts";
 import * as ServerBrowser from "../preview/ServerBrowser.ts";
-import { forkParked } from "../serverActivation.ts";
+import { forkParked, forkParkedFiber } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { joinAreas } from "./areas.ts";
@@ -375,6 +375,12 @@ const make = Effect.gen(function* () {
     return baselines.get(threadId);
   });
 
+  const folder = path.join(worktreesDir, ".page-changes");
+  /** A killed server can leave a checkout with all its packages, which takes long to delete. */
+  const cleanedUp = yield* forkParkedFiber(
+    fs.remove(folder, { recursive: true, force: true }).pipe(Effect.ignore({ log: true })),
+  );
+
   const settle = (baseline: Baseline) =>
     baseline.taking === null ? Effect.void : Fiber.await(baseline.taking).pipe(Effect.asVoid);
 
@@ -418,12 +424,14 @@ const make = Effect.gen(function* () {
           viewKey({ url, width: PAGE_WIDTHS[0].width, scheme: baseline.scheme }),
         ),
     );
-    const folder = path.join(worktreesDir, ".page-changes");
     let baseReason: string | null = null;
     const baseServer =
       !lacksBefore || base === null
         ? null
-        : yield* checkoutCommit({ cwd: workspace.cwd, commit: base.commit, parent: folder }).pipe(
+        : yield* Fiber.await(cleanedUp).pipe(
+            Effect.andThen(
+              checkoutCommit({ cwd: workspace.cwd, commit: base.commit, parent: folder }),
+            ),
             Effect.flatMap((cwd) =>
               startProject({ cwd, command: base.start.command, previewUrl: base.start.url }),
             ),
@@ -777,9 +785,6 @@ const make = Effect.gen(function* () {
       ),
     );
 
-  yield* fs
-    .remove(path.join(worktreesDir, ".page-changes"), { recursive: true, force: true })
-    .pipe(Effect.ignore({ log: true }));
   yield* forkParked(
     threads.streamReactorEvents("withTurnItems").pipe(
       Stream.runForEach((event) => {
