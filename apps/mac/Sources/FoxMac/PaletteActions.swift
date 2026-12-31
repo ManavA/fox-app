@@ -178,12 +178,7 @@ extension Workspace {
     items += paletteAppearanceActions
     items.append(Command(group, "Next agent that needs you", icon: "bell",
       searchTerms: "next agent waiting approval question needs you") { [weak self] in
-      guard let self else { return }
-      if let next = shell.chats.first(where: { $0.status == .needsYou && $0.id != current?.id }) {
-        open(next.id)
-      } else {
-        report("No agent needs you")
-      }
+      self?.openNextAttention()
     })
     items.append(Command(group,
       p.sidebarAgentsByState == true ? "Stop listing agents by state" : "List agents by state",

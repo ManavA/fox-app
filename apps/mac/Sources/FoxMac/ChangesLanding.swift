@@ -16,6 +16,12 @@ import FoxKit
 }
 
 extension Workspace {
+  func endedTurns(in next: ShellState) -> [String] {
+    let running = Set(shell.chats.lazy.filter { $0.activeRunID != nil || $0.status == .working }.map(\.id))
+    guard !running.isEmpty else { return [] }
+    return next.chats.filter { running.contains($0.id) && $0.activeRunID == nil && $0.status != .working }.map(\.id)
+  }
+
   /// The files of this chat moved: a turn ended, or the server saw a change in the folder.
   func changesMoved(in chat: String?) {
     let open = panes.values.compactMap { $0.content as? Inspector } + [overlayInspector].compactMap { $0 }

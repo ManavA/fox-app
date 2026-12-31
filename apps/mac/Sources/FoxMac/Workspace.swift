@@ -1277,7 +1277,9 @@ final class Workspace: Surface {
       resetOlderSidebarPage()
       missingOlderTabs.removeAll()
     }
+    let ended = initial ? [] : endedTurns(in: state)
     shell = state
+    ended.forEach { changesMoved(in: $0) }
     askForInterruptedWork()
     defer { peek?.refresh() }
     if let current = contextChat, previous?.id == current.id,
