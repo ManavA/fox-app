@@ -9,8 +9,10 @@ struct TranscriptRun {
   let expanded: Bool
   let ended: Date
   var stopped = false
+  var waiting = false
 
   var title: String {
+    if waiting && !finished { return "Waiting for you" }
     let seconds = Int(finished ? elapsed : max(elapsed, Date().timeIntervalSince(started)))
     let time = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
     return (stopped ? "You stopped after " : finished ? "Worked for " : "Working for ") + time
@@ -44,6 +46,11 @@ extension ChatMessage {
     return false
   }
 
+  var repeatsCommand: Bool {
+    guard isCommand == true, case .tool(_, let output, _) = detail else { return false }
+    return output?.isEmpty != false
+  }
+
   var stepSymbol: ChromeGlyph.Name {
     if role == .diff { return .squarePen }
     if isCommand == true || resolvedCommandApproval != nil { return .terminal }
@@ -64,10 +71,10 @@ extension ChatMessage {
     return tools.allSatisfy { $0 == first } ? first : .hammer
   }
 
-  static func workSummary(_ steps: ArraySlice<Self>) -> String {
+  static func workSummary(_ steps: ArraySlice<Self>, declined ids: Set<String> = []) -> String {
     let count = steps.count
-    let commands = steps.count { $0.isCommand == true && !$0.activityInProgress }
-    let declined = steps.count { $0.resolvedCommandApproval?.state == "Declined" }
+    let commands = steps.count { $0.isCommand == true && !$0.activityInProgress && !ids.contains($0.id) }
+    let declined = steps.count { ids.contains($0.id) || $0.resolvedCommandApproval?.state == "Declined" }
     let pending = steps.count { $0.isCommand == true && $0.activityInProgress }
     let files = steps.filter { $0.role == .diff }.count
     let tools = steps.count {
@@ -84,14 +91,16 @@ extension ChatMessage {
     let actions = [
       pending > 0 ? "Waiting on \(pending) command\(pending == 1 ? "" : "s")" : nil,
       commands > 0 ? "Ran \(commands) command\(commands == 1 ? "" : "s")" : nil,
-      declined > 0 ? "Tried to run \(declined) command\(declined == 1 ? "" : "s")" : nil,
+      declined > 0 ? "declined \(declined) command\(declined == 1 ? "" : "s")" : nil,
       files > 0 ? "changed \(files) file\(files == 1 ? "" : "s")" : nil,
-      tools > 0 ? "Used \(tools) tool\(tools == 1 ? "" : "s")" : nil,
+      tools > 0 ? "used \(tools) tool\(tools == 1 ? "" : "s")" : nil,
     ].compactMap { $0 }
     let headline = "\(count) step\(count == 1 ? "" : "s")"
     let active = agents == 0 ? nil : "\(agents) active agent\(agents == 1 ? "" : "s")"
-    let time = elapsed == 0 && pending > 0 ? nil : "\(elapsed)s"
-    return [headline, actions.isEmpty ? nil : actions.joined(separator: " and "), active, time]
+    let sentence = actions.count > 2
+      ? actions.dropLast().joined(separator: ", ") + " and " + (actions.last ?? "") : actions.joined(separator: " and ")
+    let summary = sentence.isEmpty ? nil : sentence.prefix(1).uppercased() + sentence.dropFirst()
+    return [headline, summary, active, activityTime(Double(elapsed))]
       .compactMap { $0 }.joined(separator: " · ")
   }
 }

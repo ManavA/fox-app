@@ -275,8 +275,8 @@ import Testing
   let queued = ChatMessage(id: "queued", role: .user, text: "Queued prompt", createdAt: .now,
     runID: "run", state: .queued)
   chat.acceptChatUpdate(.upsert(queued))
-  #expect(chat.queueControlMenu().items.first?.submenu?.items.map(\.title)
-    == ["Edit queued message", "Run now", "Remove queued message"])
+  #expect(chat.queueControlMenu(for: queued).items.map(\.title)
+    == ["Send now", "Edit queued message", "Remove queued message"])
   chat.beginQueueEdit(queued)
   #expect(chat.draft.text == "Queued prompt")
   chat.replaceComposerPrompt("Edited queued prompt")

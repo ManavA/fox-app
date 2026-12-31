@@ -345,9 +345,29 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
     let badge: CGFloat = count.isHidden ? 0 : 23
     let decorated = symbol + badge > 0 || !muteMark.isHidden
-    return max(decorated ? 120 : Measures.tabMinimumWidth,
-      min(Measures.tabTitleMaximum, ceil(labelWidth)) + 12 + Measures.tabCloseSlot + Measures.tabCloseGap
-        + symbol + badge + (muteMark.isHidden ? 0 : 20))
+    return max(decorated ? 96 : Measures.tabMinimumWidth, min(Measures.tabMaximumWidth,
+      ceil(labelWidth) + 20 + Measures.tabCloseSlot + Measures.tabCloseGap
+        + symbol + badge + (muteMark.isHidden ? 0 : 20)))
+  }
+
+  private func fadeTitle(until end: CGFloat) {
+    let length = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
+    guard end < title.bounds.width, length + 4 > end, title.bounds.width > 0 else {
+      title.layer?.mask = nil
+      return
+    }
+    title.wantsLayer = true
+    let mask = title.layer?.mask as? CAGradientLayer ?? CAGradientLayer()
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    mask.frame = title.bounds
+    mask.startPoint = CGPoint(x: 0, y: 0.5)
+    mask.endPoint = CGPoint(x: 1, y: 0.5)
+    mask.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor]
+    mask.locations = [0, NSNumber(value: max(0, end - Measures.tabFade) / title.bounds.width),
+      NSNumber(value: max(0, end) / title.bounds.width)]
+    title.layer?.mask = mask
+    CATransaction.commit()
   }
 
   override func layout() {
@@ -357,10 +377,10 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let closeSize = Measures.tabCloseSize
     put(close, w - Measures.tabCloseSlot, (bounds.height - closeSize.height) / 2, closeSize.width, closeSize.height)
     let closeEdge = w - Measures.tabCloseSlot - Measures.tabCloseGap
-    let showsMarks = w >= 104
+    let showsMarks = w >= 88
     let showsCount = w >= 120 && !count.isHidden
-    let badgeX = closeEdge - 15
-    let trailing = showsCount ? badgeX - 8 : closeEdge
+    let badgeX = showsClose ? closeEdge - 15 : w - 25
+    let trailing = showsCount ? badgeX - 8 : w - 10
     button.put(mark, 8, 7, showsMarks ? 14 : 0, 15)
     button.put(muteMark, mark.isHidden ? 8 : 28, 7, showsMarks ? 14 : 0, 15)
     if let nameField { put(nameField, 6, 3, max(0, w - 33), 22) }
@@ -371,6 +391,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     let titleStart: CGFloat = showsMarks ? 10 + leading : 10
     let titleWidth = max(0, trailing + 2 - titleStart)
     button.put(title, titleStart, floor((bounds.height - titleHeight) / 2), titleWidth, titleHeight)
+    fadeTitle(until: showsClose && !showsCount ? closeEdge - titleStart : titleWidth)
     let badgeHeight = ceil(count.fittingSize.height) + 2
     button.put(count, badgeX, floor((bounds.height - badgeHeight) / 2), showsCount ? 15 : 0, badgeHeight)
   }
@@ -503,6 +524,19 @@ extension Workspace {
     needsLayout = true
   }
 
+  var preferredTabsWidth: CGFloat {
+    tabs.ids.reduce(0) { $0 + (tabCells[$1]?.preferredWidth ?? Measures.tabMinimumWidth) + Measures.tabGap }
+  }
+
+  private var compactTabsTitle: String {
+    let name = tabs.active.flatMap { tabCells[$0]?.title.stringValue } ?? ""
+    return tabs.ids.count > 1 ? name + " (\(tabs.ids.count))" : name
+  }
+
+  var compactTabsWidth: CGFloat {
+    ceil((compactTabsTitle as NSString).size(withAttributes: [.font: compactTabs.font ?? s.font(-2)]).width) + 32
+  }
+
   func layoutTabs(left: CGFloat, available: CGFloat, showNewTab: Bool) {
     let count = tabs.ids.count
     let hasTabs = usesWorkspaceTabs && count > 0
@@ -511,13 +545,15 @@ extension Workspace {
     compactTabs.isHidden = true
     let newTabSlot = showNewTab ? Measures.chromeControl : 0
     let budget = max(0, available - newTabSlot)
-    if hasTabs, compact, let active = tabs.active, let cell = tabCells[active], dragSession?.moving != true {
+    if hasTabs, compact, tabs.active != nil, dragSession?.moving != true {
       bar.isHidden = true
       tabCells.values.forEach { $0.isHidden = true }
       newTab.isHidden = true
       compactTabs.isHidden = false
-      compactTabs.title = cell.title.stringValue + " (\(count))"
+      compactTabs.title = compactTabsTitle
+      compactTabs.contentTintColor = s.text
       compactTabs.imagePosition = .imageTrailing
+      compactTabs.imageHugsTitle = true
       compactTabs.alignment = .left
       compactTabs.lineBreakMode = .byTruncatingTail
       put(bar, left, Measures.tabInset, 0, Measures.tabHeight)
@@ -526,6 +562,7 @@ extension Workspace {
       return
     }
     compactTabs.title = ""
+    compactTabs.contentTintColor = s.muted
     compactTabs.imagePosition = .imageOnly
     let collapsed = hasTabs && count > 1 && dragSession?.moving != true && budget < CGFloat(count) * 72
     if collapsed, let active = tabs.active {

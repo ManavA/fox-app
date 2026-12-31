@@ -262,7 +262,11 @@ extension ComputersTests {
     #expect(chat.awayNotice.label.frame.width >= (chat.awayNotice.label.cell?.cellSize.width ?? .infinity))
     #expect(!chat.awayNotice.isHidden && chat.awayNotice.action.title == "Connect again")
     #expect(chat.composerRequest.message != nil && !chat.composerRequest.enabled)
-    #expect(chat.composerRequest.reason == "Laptop is offline")
+    #expect(chat.composerRequest.reasonLabel.stringValue == "Laptop is offline" && !chat.composerRequest.reasonLabel.isHidden)
+    #expect(chat.composerStatus == nil && chat.sendingStatus.isHidden)
+    chat.awayNotice.isHidden = true
+    #expect(chat.composerStatus == "Laptop is not connected")
+    chat.refreshAwayNotice()
     w.open(never)
     #expect(w.focused?.awayNotice.label.stringValue == "Laptop is offline. Its messages appear when it is back.")
 

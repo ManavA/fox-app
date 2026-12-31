@@ -44,6 +44,12 @@ struct NewChatChoices: Codable, Equatable {
     "Supported providers approve routine actions. ACP agents run without asking; others still ask.",
     "Allow commands and edits without prompts.",
   ]
+  static let permissionLines = [
+    "Ask before commands and file changes.",
+    "Approve edits, ask before other actions.",
+    "Approve routine actions, ask for the rest.",
+    "Run commands and edits without asking.",
+  ]
 }
 
 enum DraftBranches {

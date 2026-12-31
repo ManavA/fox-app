@@ -136,7 +136,7 @@ final class Transcript: OverlayScroll {
 
   func detailIsOpen(_ item: ChatMessage) -> Bool {
     let opensByDefault = opensAllWork && (item.role == .tool || item.role == .diff)
-    return detailOverrides[item.id] ?? (opensByDefault || item.workFailed)
+    return detailOverrides[item.id] ?? (opensByDefault || item.workFailed && !item.repeatsCommand)
   }
 
   func setToolCallVisibility(_ value: ToolCallVisibility) {
@@ -179,6 +179,8 @@ final class Transcript: OverlayScroll {
   private var groupTitles = [Int: String]()
   private var outputStates = [String: TranscriptOutputState]()
   private let codeWrap = TranscriptCodeWrap()
+  let pictures = TranscriptPictures()
+  private var headedAnswers = Set<Int>()
   private lazy var speech: TranscriptSpeech = {
     let value = TranscriptSpeech()
     value.changed = { [weak self] id in self?.invalidate(id) }
@@ -190,7 +192,7 @@ final class Transcript: OverlayScroll {
   private var questionDrafts = [String: TranscriptQuestionDraft]()
   private var latestAnswerID: String?
   private func suppress(_ item: ChatMessage) -> Bool {
-    hidesTool(item) || item.streaming && emptyAnswer(item)
+    hidesTool(item) || item.awaitsPerson || item.streaming && emptyAnswer(item)
   }
   private func isInterruptResult(_ row: ChatMessage) -> Bool {
     row.role == .tool && row.isCommand != true && row.text == "Run interrupted"
@@ -292,7 +294,10 @@ final class Transcript: OverlayScroll {
     let previous = latestAnswerID
     latestAnswerID = finalAnswers.last.map { items[$0].id }
     if previous != latestAnswerID {
-      if let previous, let index = indices[previous] { changed.insert(index) }
+      if let previous, let index = indices[previous] {
+        changed.insert(index)
+        if index + 1 < items.count { changed.insert(index + 1) }
+      }
       if let latestAnswerID, let index = indices[latestAnswerID] { changed.insert(index) }
     }
   }
@@ -323,12 +328,14 @@ final class Transcript: OverlayScroll {
         foldedRows.remove(i)
         indentedRows.remove(i)
         hiddenAnswers.remove(i)
+        headedAnswers.remove(i)
       }
 
       var answer: Date?
       var proof = TranscriptProof()
       var start: Date?
       var active = false
+      var waiting = false
       var completed: Date?
       var stopped: Date?
       var latestZenAnswer: Int?
@@ -354,6 +361,7 @@ final class Transcript: OverlayScroll {
           stopped = stopped ?? row.createdAt
         }
         active = active || row.activityInProgress || row.streaming
+        waiting = waiting || row.awaitsPerson
         if row.isTranscriptWork { proof.record(row) }
         if row.isAnswer, !row.streaming, !row.text.isEmpty || !row.attachments.isEmpty {
           answer = row.createdAt
@@ -391,7 +399,7 @@ final class Transcript: OverlayScroll {
           let started = start ?? items[first].createdAt
           let ended = stopped ?? completed ?? answer ?? Date()
           runs[first] = TranscriptRun(id: run, started: started, elapsed: max(0, ended.timeIntervalSince(started)),
-            finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil)
+            finished: finished, expanded: expanded, ended: ended, stopped: stopped != nil, waiting: waiting)
           changed.insert(first)
         }
       }
@@ -411,7 +419,8 @@ final class Transcript: OverlayScroll {
           let summary = work.filter { !isInterruptResult(items[$0]) }
           groupSizes[i] = end - i
           if finished && chatDetail == .normal && work.count > 5 { longCompletedGroups.insert(i) }
-          groupTitles[i] = summary.isEmpty ? nil : ChatMessage.workSummary(summary.map { items[$0] }[...])
+          groupTitles[i] = summary.isEmpty ? nil : ChatMessage.workSummary(summary.map { items[$0] }[...],
+            declined: Set(summary.filter { commandApprovals[$0] == "Declined" }.map { items[$0].id }))
           changed.insert(i)
           indentedRows.formUnion(work)
           groupSymbols[i] = ChatMessage.workSymbol(summary.map { items[$0] })
@@ -448,6 +457,13 @@ final class Transcript: OverlayScroll {
           } else {
             foldedRows.formUnion((i + 1)..<end)
           }
+        }
+      }
+      if stopped == nil {
+        var work = false
+        for i in rows {
+          if items[i].isTranscriptWork { work = work || !foldedRows.contains(i) && !suppress(items[i]) }
+          else if items[i].isAnswer, work { headedAnswers.insert(i) }
         }
       }
       for i in rows {
@@ -660,8 +676,9 @@ final class Transcript: OverlayScroll {
   private func revealDestination(_ id: String) {
     guard let row = indices[id] else { return }
     refresh(follow: false)
-    let top = max(0, offsets[row] - 12)
-    if offsets[row] < contentView.bounds.minY || offsets[row + 1] > contentView.bounds.maxY {
+    let clear = conversation?.finding == true ? Measures.findHeight + 2 * Measures.findInset : 12
+    let top = max(0, offsets[row] - clear)
+    if offsets[row] < contentView.bounds.minY + (row == 0 ? 0 : clear) || offsets[row + 1] > contentView.bounds.maxY {
       contentView.scroll(to: NSPoint(x: 0, y: top))
       reflectScrolledClipView(contentView)
       refresh(follow: false)
@@ -743,6 +760,7 @@ final class Transcript: OverlayScroll {
     changed.removeAll()
     heights = items.map { suppress($0) ? 0 : $0.role == .tool ? ActivityRow.minimumHeight : 64 }
     hiddenAnswers.removeAll()
+    headedAnswers.removeAll()
     offsets = Array(repeating: 0, count: items.count + 1)
     turnIndices.removeAll()
     groupSizes.removeAll()
@@ -1002,6 +1020,11 @@ final class Transcript: OverlayScroll {
     }
     return item
   }
+  private func trailingSpace(_ item: ChatMessage) -> CGFloat {
+    if item.isAnswer { return item.id == latestAnswerID ? 0 : Measures.messageGap }
+    return item.role == .tool || item.role == .diff ? 0 : Measures.messageBottomGap
+  }
+
   private func refresh(follow: Bool, anchor proposed: (index: Int, distance: CGFloat)? = nil) {
     let w = contentSize.width
     let h = contentSize.height
@@ -1060,6 +1083,8 @@ final class Transcript: OverlayScroll {
             self?.invalidate(id)
           } : nil
           row.runHeader = runs[i]
+          row.showsAnswerHeading = headedAnswers.contains(i)
+          row.pictures = pictures
           row.workSummary = groupTitles[i]
           row.workSymbol = groupSymbols[i] ?? .hammer
           row.commandApproval = commandApprovals[i]
@@ -1067,7 +1092,10 @@ final class Transcript: OverlayScroll {
           row.summaryOnly = summaryRows.contains(i)
           row.toggleRun = { [weak self] run in self?.toggleRun(run) }
           if open && item.isCommand == true, outputStates[id] == nil {
-            outputStates[id] = TranscriptOutputState()
+            let state = TranscriptOutputState()
+            let command = item.activityTitle.subject ?? ""
+            state.showCommand = command.count > 90 || command.contains(where: \.isNewline)
+            outputStates[id] = state
           }
           row.outputState = outputStates[id]
           row.resizeOutput = { [weak self] in self?.invalidate(id) }
@@ -1168,14 +1196,15 @@ final class Transcript: OverlayScroll {
             ?? selectedMatch.map { matches[$0] }
           row.searchQuery = query
           row.selectedOccurrence = current?.id == id ? current?.occurrence : nil
-          let previous = i > 0 ? items[i - 1].role : nil
+          let before = (0..<i).last { heights[$0] > 0 }
+          let previous = before.map { items[$0].role }
           let gap: CGFloat =
-            i == 0 ? Measures.conversationTopGap
-            : previous == .user && runs[i] != nil ? Measures.promptRunGap - Measures.promptActionSpace - Measures.messageBottomGap
-            : item.role == .user ? Measures.messageBottomGap
-            : previous == .user ? Measures.answerRuleGap - 3
+            before == nil ? Measures.conversationTopGap
+            : previous == .user ? 0
+            : item.role == .user ? Measures.messageGap - (before.map { trailingSpace(items[$0]) } ?? 0)
+            : item.proposedPlan == true ? Measures.blockGap
             : item.isAnswer && previous != .assistant ? Measures.answerRuleGap
-            : groupTitles[i] != nil && i > 0 && items[i - 1].isAnswer ? Measures.stepParagraphGap - 2
+            : groupTitles[i] != nil && before.map({ items[$0].isAnswer }) == true ? 0
             : groupTitles[i] != nil && previous == .assistant ? Measures.stepParagraphGap - Measures.messageBottomGap
             : 0
           let height = row.bind(

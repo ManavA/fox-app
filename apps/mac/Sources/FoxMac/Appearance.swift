@@ -437,7 +437,7 @@ extension NSColor {
     sidebar = sidebarBase
     panel = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.05) : NSColor(rgb: colors.panel)
     raised = terminalLook ? panel : NSColor(rgb: colors.raised)
-    message = terminalLook ? terminalCanvas : NSColor(rgb: colors.message)
+    message = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12) : NSColor(rgb: colors.message)
     let ink = terminalLook ? terminalForeground : NSColor(rgb: colors.text)
     hover = terminalLook ? panel : NSColor(rgb: colors.hover)
     let selection = terminalLook ? terminalCanvas.mixed(toward: terminalForeground, amount: 0.12)
@@ -474,7 +474,7 @@ extension NSColor {
     titlebarLine = contrast ? text : look == .oled && dark && adjustment == 0 ? ink.withAlphaComponent(0.3) : input
     proofLine = contrast ? text : line
     tabEdge = contrast ? text : nil
-    sidebarSelectionEdge = contrast ? text : dark ? nil : line.withAlphaComponent(0.7)
+    sidebarSelectionEdge = contrast ? text : nil
     composerLine = contrast ? text : dark ? canvas.mixed(toward: line, amount: 0.4) : line
     composerHighlight = dark && !contrast
       ? composerBackdrop.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)

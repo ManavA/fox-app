@@ -53,7 +53,7 @@ extension Conversation {
   var composerStatus: String? {
     guard let availability = composerAvailability else { return nil }
     guard availability == .disconnected, let name = workspace?.markStyle(for: id)?.name else { return availability.title }
-    return name + " is not connected"
+    return awayNotice.isHidden ? name + " is not connected" : nil
   }
 
   func composerToolsMenu() -> NSMenu {
@@ -278,10 +278,6 @@ extension Conversation {
     }
   }
 
-  func showQueueControl() {
-    queueControlMenu().popUp(positioning: nil, at: .zero, in: queueControl)
-  }
-
   func activateComposerFolder() {
     guard draft.newChat != nil else { workspace?.inspectFiles(); return }
     guard online, let remote = server as? RemoteServer,
@@ -318,18 +314,13 @@ extension Conversation {
     }
   }
 
-  func queueControlMenu() -> NSMenu {
+  func queueControlMenu(for item: ChatMessage) -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    for item in queuedComposerItems {
-      guard let run = item.runID else { continue }
-      let row = NSMenu()
-      row.chatAction("Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
-      row.chatAction("Run now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
-      row.chatAction("Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
-      let title = item.text.split(whereSeparator: \.isNewline).first.map { String($0.prefix(70)) } ?? "Queued attachment"
-      menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = row
-    }
+    guard let run = item.runID else { return menu }
+    menu.chatAction("Send now", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .start) }
+    menu.chatAction("Edit queued message", enabled: online) { [weak self] in self?.beginQueueEdit(item) }
+    menu.chatAction("Remove queued message", enabled: online) { [weak self] in self?.changeQueuedRun(run, action: .remove) }
     return menu
   }
 

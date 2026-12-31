@@ -606,7 +606,7 @@ import Testing
   preferences.boringSidebarEnabled = true
   sidebar.s = Style(preferences)
   sidebar.update(shell.state, nil)
-  try expectSections([("No project", []), ("Project", ["pin", "wait"]), ("Empty", []), ("Settled", ["done"])])
+  try expectSections([("Project", ["pin", "wait"]), ("Empty", []), ("Settled", ["done"])])
   let removed = Data(
     #"""
     {"kind":"thread.removed","sequence":2,"location":"active","threadId":"pin"}

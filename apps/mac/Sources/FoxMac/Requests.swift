@@ -20,14 +20,39 @@ extension ChatMessage {
   }
 
   static func shellCommand(_ input: String) -> String {
-    let prefixes = ["/bin/zsh -lc ", "/bin/bash -lc ", "/bin/sh -lc "]
-    guard let prefix = prefixes.first(where: { input.hasPrefix($0) }) else { return input }
-    let argument = input.dropFirst(prefix.count)
-    guard argument.count >= 2, argument.first == "'", argument.last == "'" else { return input }
-    let body = String(argument.dropFirst().dropLast())
-    let escaped = "'\\''"
-    guard !body.replacingOccurrences(of: escaped, with: "").contains("'") else { return input }
-    return body.replacingOccurrences(of: escaped, with: "'")
+    guard let wrapper = input.firstMatch(of: /^\s*(?:\/\S*\/)?(?:ba|da|k|z)?sh\s+(?:-l\s+)?-(?:l?c|cl)\s+/),
+      let inner = shellWord(input[wrapper.range.upperBound...]), !inner.isEmpty
+    else { return input }
+    return inner
+  }
+
+  private static func shellWord(_ source: Substring) -> String? {
+    var word = ""
+    var quote: Character?
+    var rest = source.drop(while: \.isWhitespace)
+    while let next = rest.popFirst() {
+      if quote == "'" {
+        if next == "'" { quote = nil } else { word.append(next) }
+      } else if next == "\\" {
+        guard let escaped = rest.popFirst() else { return nil }
+        if escaped == "\n" { continue }
+        if quote == "\"", !"\\\"$`".contains(escaped) { word.append(next) }
+        word.append(escaped)
+      } else if next == quote {
+        quote = nil
+      } else if quote == nil, next == "'" || next == "\"" {
+        quote = next
+      } else if quote == nil, next.isWhitespace {
+        return rest.allSatisfy(\.isWhitespace) ? word : nil
+      } else {
+        word.append(next)
+      }
+    }
+    return quote == nil ? word : nil
+  }
+
+  var awaitsPerson: Bool {
+    activityInProgress && (activityVerb == "Approval requested" || activityVerb == "Input requested")
   }
 
   var approvalDecisionLine: String? {
@@ -86,7 +111,7 @@ extension ChatMessage {
       plus.map { "+\($0)" }, minus.map { "−\($0)" }
     )
   }
-  private static func activityTime(_ seconds: Double) -> String? {
+  static func activityTime(_ seconds: Double) -> String? {
     guard seconds >= 1, let whole = Int(exactly: seconds.rounded(.down)) else { return nil }
     if whole < 60 { return "\(whole)s" }
     let hours = whole / 3600
@@ -115,7 +140,8 @@ extension ChatMessage {
     if state == .queued { return "Queued\n" + text }
     switch detail {
     case .tool(let input, let output, let code):
-      return [input ?? text, output, code.flatMap { $0 == 0 ? nil : "Exit \($0)" }].compactMap {
+      let command = input ?? text
+      return [isCommand == true ? Self.shellCommand(command) : command, output, code.flatMap { $0 == 0 ? nil : "Exit \($0)" }].compactMap {
         $0
       }.joined(
         separator: "\n")
@@ -333,5 +359,14 @@ func confirmApproval(_ choice: ApprovalChoice, in window: NSWindow?, run: @escap
   alert.addButton(withTitle: choice.label)
   alert.beginSheetModal(for: window) { result in
     if result == .alertSecondButtonReturn { run() }
+  }
+}
+
+extension String {
+  var readsAsTitle: Bool {
+    let words = split(whereSeparator: \.isWhitespace)
+    guard words.count > 1, let first = words.first, let initial = first.first, initial.isUppercase,
+      first.allSatisfy(\.isLetter), first != "R", first != "Rscript" else { return false }
+    return !contains(where: { "|&;<>$=`\\".contains($0) }) && !words.contains { $0.hasPrefix("-") }
   }
 }

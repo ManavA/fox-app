@@ -242,6 +242,8 @@ extension Style {
           Self.numericCell.firstMatch(in: $0, range: NSRange($0.startIndex..., in: $0)) != nil
         } ? .right : .left
     }
+    let widths = columnWidths(rows, count: separators.count)
+    let narrow = widths.reduce(0, +) <= Measures.tableNaturalWidth
     for (row, cells) in rows.enumerated() {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
@@ -253,6 +255,7 @@ extension Style {
         block.setWidth(column == cells.count - 1 ? Measures.tableOuterPadding : Measures.tableCellPadding,
           type: .absoluteValueType, for: .padding, edge: .maxX)
         block.setWidth(rule, type: .absoluteValueType, for: .border, edge: .maxY)
+        if narrow { block.setContentWidth(widths[column], type: .absoluteValueType) }
         block.setBorderColor(windowLine, for: .maxY)
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
@@ -299,29 +302,54 @@ extension Style {
       && !path.contains(where: { "&',!%".contains($0) })
   }
 
+  func badge(_ text: String, tint: NSColor, on surface: NSColor, size: CGFloat, trailing: CGFloat = 0) -> NSImage {
+    let fill = surface.mixed(toward: tint, amount: 0.18)
+    let ink = tint.readable(on: [fill])
+    let face = NSFont.systemFont(ofSize: Measures.codeBadgeType * size / Measures.codeBadgeSize, weight: .medium)
+    let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
+    let mark = text as NSString
+    let markSize = mark.size(withAttributes: attributes)
+    let width = max(size, ceil(markSize.width) + 4)
+    return NSImage(size: NSSize(width: width + trailing, height: size), flipped: true) { _ in
+      fill.setFill()
+      NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: size),
+        xRadius: size / 6, yRadius: size / 6).fill()
+      mark.draw(at: NSPoint(x: (width - markSize.width) / 2, y: (size - markSize.height) / 2),
+        withAttributes: attributes)
+      return true
+    }
+  }
+
+  func tableWidth(_ markdown: String) -> CGFloat {
+    let rows = markdown.components(separatedBy: "\n").compactMap(Self.tableCells)
+    guard let header = rows.first else { return 0 }
+    let widths = columnWidths([header] + rows.dropFirst(2), count: header.count)
+    return widths.reduce(0, +) + CGFloat(widths.count - 1) * 2 * Measures.tableCellPadding + Measures.tableOuterPadding
+  }
+
+  private func columnWidths(_ rows: [[String]], count: Int) -> [CGFloat] {
+    var widths = [CGFloat](repeating: 0, count: count)
+    for (index, row) in rows.enumerated() {
+      for (column, cell) in row.enumerated() where column < widths.count {
+        let value = NSMutableAttributedString()
+        appendLine(cell.isEmpty ? " " : cell, font: font(-1, index == 0 ? .semibold : .regular),
+          paragraph: NSParagraphStyle(), markdown: true, to: value)
+        widths[column] = max(widths[column], ceil(value.size().width) + 4)
+      }
+    }
+    return widths
+  }
+
   private func appendFile(
     _ file: TranscriptFileLink, font: NSFont, attributes: [NSAttributedString.Key: Any],
     to body: NSMutableAttributedString
   ) {
     let size = Measures.codeBadgeSize
-    let tint = file.badge == "JS" ? red : fileInk
-    let fill = canvas.mixed(toward: tint, amount: 0.18)
-    let ink = tint.readable(on: [fill])
-    let image = NSImage(size: NSSize(width: size + Measures.fileBadgeGap, height: size), flipped: true) { _ in
-      let bounds = NSRect(x: 0, y: 0, width: size, height: size)
-      fill.setFill()
-      NSBezierPath(roundedRect: bounds, xRadius: Measures.fileBadgeRadius, yRadius: Measures.fileBadgeRadius).fill()
-      let face = NSFont.systemFont(ofSize: Measures.codeBadgeType, weight: .medium)
-      let attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: ink]
-      let mark = file.badge as NSString
-      let markSize = mark.size(withAttributes: attributes)
-      mark.draw(at: NSPoint(x: (size - markSize.width) / 2, y: (size - markSize.height) / 2),
-        withAttributes: attributes)
-      return true
-    }
+    let image = badge(file.badge, tint: file.badge == "JS" ? red : fileInk, on: canvas, size: size,
+      trailing: Measures.fileBadgeGap)
     let attachment = NSTextAttachment()
     attachment.image = image
-    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: size + Measures.fileBadgeGap, height: size)
+    attachment.bounds = NSRect(x: 0, y: (font.xHeight - size) / 2, width: image.size.width, height: size)
     let tile = NSMutableAttributedString(attachment: attachment)
     tile.addAttributes(attributes, range: NSRange(location: 0, length: tile.length))
     body.append(tile)
@@ -486,6 +514,9 @@ final class ActivityRow: ActionButton {
           }
         }
       }
+      let cut = NSMutableParagraphStyle()
+      cut.lineBreakMode = .byTruncatingTail
+      tokens.addAttribute(.paragraphStyle, value: cut, range: NSRange(location: 0, length: tokens.length))
       subject.attributedStringValue = tokens
     }
     verb.font = step && command ? style.font(1, .semibold, mono: true) : font
@@ -650,6 +681,8 @@ final class MessageRow: Surface {
   }
 
   var codeWrapState: TranscriptCodeWrap?
+  var showsAnswerHeading = false
+  var pictures: TranscriptPictures?
   var terminalTranscript = false
   var questionCard: (([Question], CGFloat) -> TranscriptQuestionCard)?
   var activityActions: [(String, String, () -> Void)] = []
@@ -799,17 +832,22 @@ final class MessageRow: Surface {
     let user = item.role == .user
     let inset: CGFloat = user ? Measures.promptInset : question ? 14 : 0
     var bubbleMessage = item
-    if user { bubbleMessage.text = item.state == .queued ? "Queued\n" + item.promptText : item.promptText }
+    if user { bubbleMessage.text = item.promptText }
     let userContent = user ? (terminalTranscript
       ? s.highlight(bubbleMessage.text, language: "text") : s.rich(bubbleMessage)) : nil
     var foldPrompt = false
+    let promptSign = user && (s.terminal || terminalTranscript)
+    let character = ceil(("0" as NSString).size(withAttributes: [.font: s.font(-1)]).width)
+    let lead = promptSign ? 3 * character : inset
     let leadingPrompt = s.column > Measures.narrowColumn || s.terminal || terminalTranscript
     if let userContent {
       let cap = leadingPrompt ? column : floor(column * 0.8)
-      let natural = ceil(userContent.size().width) + 2 * inset
-      let attachment = item.attachments.isEmpty ? 0 : min(220, cap)
-      foldPrompt = item.automation || natural > cap || bubbleMessage.text.contains("\n")
-      w = foldPrompt ? cap : min(cap, max(natural, attachment))
+      let natural = ceil(userContent.size().width) + lead + inset
+      let widest = item.attachments.map { file in
+        file.type == .image && item.sending != true ? pictures?.frame(file.id, maximum: cap - lead - inset).width ?? 220 : 220
+      }.max() ?? 0
+      foldPrompt = item.automation
+      w = foldPrompt || promptSign ? cap : min(cap, max(natural, widest == 0 ? 0 : widest + lead + inset))
     }
     let x = user && !leadingPrompt ? left + column - w : left
     var y: CGFloat = inset
@@ -834,9 +872,15 @@ final class MessageRow: Surface {
       }
       box.put(header, 0, y, w, height)
       y += height
-      if item.isAnswer { y += Measures.stoppedAnswerGap } else if !insideGroup { y += Measures.runBodyGap }
+      if item.isAnswer { y += Measures.stoppedAnswerGap } else { y += insideGroup ? Measures.runStepsGap : Measures.runBodyGap }
     }
-    if item.isAnswer, !thinking {
+    if promptSign {
+      let sign = s.label(">", -1, s.terminal ? s.accent : s.muted, s.terminal ? .bold : .regular)
+      sign.setAccessibilityElement(false)
+      let signHeight = ceil(sign.fittingSize.height)
+      box.put(sign, character - 2, y + (Measures.promptLineHeight + s.size - 15 - signHeight) / 2 + 1, character + 4, signHeight)
+    }
+    if item.isAnswer, !thinking, showsAnswerHeading {
       let heading = TranscriptLabel(labelWithString: "Answer")
       heading.font = s.font(-3, .medium)
       heading.textColor = s.text
@@ -851,12 +895,12 @@ final class MessageRow: Surface {
     if user, let delivery = item.deliveryLabel {
       let ink = item.deliveryState == .failed || item.deliveryState == .cancelled ? s.red : s.muted
       let status = s.label(delivery, -2, ink)
-      box.put(status, inset, y, max(1, w - inset * 2), 16)
+      box.put(status, lead, y, max(1, w - lead - inset), 16)
       y += 20
     }
     if user, item.automation {
       let author = s.label("Automation", -2, s.muted, .semibold)
-      box.put(author, inset, y, max(1, w - inset * 2), 16)
+      box.put(author, lead, y, max(1, w - lead - inset), 16)
       y += 18
     }
     if foldPrompt {
@@ -869,7 +913,7 @@ final class MessageRow: Surface {
       prompt.imagePosition = .imageTrailing
       prompt.lineBreakMode = .byTruncatingTail
       prompt.setAccessibilityLabel(open ? "Show less" : "Show full message")
-      box.put(prompt, inset, y, max(1, w - inset * 2), 20)
+      box.put(prompt, lead, y, max(1, w - lead - inset), 20)
       y += open ? 24 : 20
     }
     let groupTop = y
@@ -922,19 +966,22 @@ final class MessageRow: Surface {
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
       y += height
       if item.activityVerb == "Subagent" {
+        disclosureButton.chevron.isHidden = true
+        let textX = activityInset + (insideGroup ? Measures.stepTextInset - 2 : ActivityRow.iconColumn)
         let icon = ProviderLogo.view(ProviderLogo.image(
           item.activityDriver ?? agentLogo, name: relative ?? agent, ink: s.logoInk, dark: s.dark))
-        box.put(icon, activityInset + 1, y - height + 6, 14, 14)
+        box.put(icon, activityInset + (insideGroup ? Measures.stepSymbolInset + 1 : 1), y - height + (height - 14) / 2, 14, 14)
         let state = item.activityInProgress ? "Running" : item.workFailed ? "Failed" : "Completed"
         let status = NSImageView(image: NSImage(systemSymbolName: item.activityInProgress
           ? "circle.dotted" : item.workFailed ? "exclamationmark.circle" : "checkmark",
           accessibilityDescription: state) ?? NSImage())
         status.contentTintColor = item.activityInProgress ? s.muted : item.workFailed ? s.red : s.green
-        box.put(status, w - 12, y - height + 8, 10, 10)
+        box.put(status, w - 14, y - height + (height - 11) / 2, 11, 11)
         if case .tool(_, let outcome?, _) = item.detail, !outcome.isEmpty, !open {
           let result = s.label(outcome, -2, s.muted)
-          box.put(result, activityInset + ActivityRow.iconColumn, y, w - activityInset - 20, 19)
-          y += 19
+          result.font = s.font(-1, mono: insideGroup)
+          box.put(result, textX, y, w - textX - Measures.stepTrailingInset, 19)
+          y += 20
         }
       }
       if open, item.isCommand == true, case .tool(let command?, let output?, _) = item.detail,
@@ -980,7 +1027,7 @@ final class MessageRow: Surface {
       y += height + 6
       let show = s.button("Open diff") { [openDiff] in openDiff?(path) }
       show.paint(s.canvas, 8, s.line)
-      box.put(show, activityInset + 5, y, 74, 23)
+      box.put(show, activityInset + (insideGroup ? Measures.stepTextInset : 5), y, ceil(show.intrinsicContentSize.width) + 20, 23)
       y += 28
     } else if open, item.isCommand == true, let outputState, let resizeOutput,
       case .tool(let input, let output?, _) = item.detail, !output.isEmpty {
@@ -1064,7 +1111,7 @@ final class MessageRow: Surface {
       }
       body.attributedStringValue = decorate(value, in: body, style: s)
       body.setAccessibilityLabel(user ? "You" : item.role.rawValue.capitalized)
-      let bodyInset = disclosure ? ActivityRow.iconColumn + activityInset : inset
+      let bodyInset = disclosure ? activityInset + (insideGroup ? Measures.stepTextInset - 2 : ActivityRow.iconColumn) : lead
       let measure = w - bodyInset - inset
       let height =
         ceil(
@@ -1073,8 +1120,31 @@ final class MessageRow: Surface {
       body.isHidden = value.length == 0
       if !body.isHidden {
         let bodyHeight = user ? max(Measures.promptLineHeight + s.size - 15, height - 2) : height
-        box.put(body, user ? bodyInset - 2 : bodyInset, y, user ? measure + 4 : measure, bodyHeight)
-        y += bodyHeight
+        if user, bodyHeight >= Measures.promptFoldHeight, !open {
+          let line = Measures.promptLineHeight + s.size - 15
+          let folded = floor(Measures.promptFoldedHeight / line) * line
+          let clip = Surface()
+          clip.paint(.clear)
+          clip.layer?.masksToBounds = true
+          clip.put(body, 0, 0, measure + 4, bodyHeight)
+          let fade = Surface()
+          fade.paint(.clear)
+          fade.setSurfaceGradient(from: s.message.withAlphaComponent(0), to: s.message)
+          clip.put(fade, 0, folded - 2 * line, measure + 4, 2 * line + 4)
+          box.put(clip, bodyInset - 2, y, measure + 4, folded)
+          y += folded + 4
+        } else {
+          box.put(body, user ? bodyInset - 2 : bodyInset, y, user ? measure + 4 : measure, bodyHeight)
+          y += bodyHeight
+        }
+        if user, !item.automation, bodyHeight >= Measures.promptFoldHeight {
+          let fold = s.button(open ? "Show less" : "Show full message", nil, toggle)
+          fold.alignment = .left
+          fold.contentTintColor = s.muted
+          y += 4
+          box.put(fold, bodyInset, y, ceil(fold.intrinsicContentSize.width), 20)
+          y += 20
+        }
       }
       if let command, !command.isEmpty {
         if !body.isHidden { y += 6 }
@@ -1102,7 +1172,39 @@ final class MessageRow: Surface {
       box.put(preview, (w - width) / 2, y, width, CGFloat(render.height))
       y += CGFloat(render.height) + 10
     }
-    for file in item.attachments where file.id != item.htmlRender?.attachmentId {
+    var pictureX = lead
+    var pictureRow: CGFloat = 0
+    let sentPictures = item.attachments.filter { $0.type == .image && item.sending != true }
+    if user, !sentPictures.isEmpty { y += bubbleMessage.text.isEmpty ? 0 : 8 }
+    for file in sentPictures {
+      let size = pictures?.frame(file.id, maximum: w - lead - inset) ?? NSSize(width: 220, height: 120)
+      if pictureX > lead, pictureX + size.width > w - inset {
+        pictureX = lead
+        y += pictureRow + 8
+        pictureRow = 0
+      }
+      let tile = PictureTile(file.name, style: s) { [weak self] in self?.saveAttachment(file, data: $0) }
+      box.put(tile, pictureX, y, size.width, size.height)
+      pictureX += size.width + 8
+      pictureRow = max(pictureRow, size.height)
+      if let data = pictures?.data(file.id) {
+        tile.show(data)
+      } else if let remote {
+        tile.preview.task = Task { [weak self, weak tile, pictures, resizeOutput] in
+          do {
+            let data = try await remote.asset(["_tag": "attachment", "attachmentId": file.id])
+            if pictures?.store(data, for: file.id) == true, self != nil { resizeOutput?() } else { tile?.show(data) }
+          } catch {
+            tile?.preview.imagePosition = .noImage
+            tile?.preview.alignment = .center
+            tile?.preview.title = file.name + " (preview unavailable)"
+          }
+        }
+      }
+    }
+    y += pictureRow
+    if !sentPictures.isEmpty, !user { y += 8 }
+    for file in item.attachments where file.id != item.htmlRender?.attachmentId && !sentPictures.contains(file) {
       if item.role == .assistant && file.mimeType.lowercased().hasPrefix("text/html") {
         let previewWidth = s.htmlAttachmentWidth(available: width, chat: w - 2 * inset)
         let preview = AppearanceHTMLView(file, source: remote, style: s)
@@ -1114,19 +1216,19 @@ final class MessageRow: Surface {
       let button = PreviewButton(file.name, style: s)
       button.setAccessibilityLabel(sending ? "Sending attachment" : "Preview " + file.name)
       button.isEnabled = !sending
-      let h: CGFloat = file.type == .image && !sending ? 120 : 34
+      let h: CGFloat = 34
       let download = s.button("Download " + file.name, "arrow.down.to.line") { [weak self, weak button] in
         guard let data = button?.data else { return }
         self?.saveAttachment(file, data: data)
       }
       download.isEnabled = false
-      if !sending && file.type != .image {
+      if !sending {
         let document = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil) ?? NSImage())
         document.contentTintColor = s.muted
-        box.put(document, inset, y + (h - 14) / 2, 14, 14)
+        box.put(document, lead, y + (h - 14) / 2, 14, 14)
       }
-      let iconInset: CGFloat = sending || file.type == .image ? 0 : 19
-      box.put(button, inset + iconInset, y, w - 2 * inset - iconInset - (sending ? 0 : 28), h)
+      let iconInset: CGFloat = sending ? 0 : 19
+      box.put(button, lead + iconInset, y, w - lead - inset - iconInset - (sending ? 0 : 28), h)
       if !sending { box.put(download, w - inset - 24, y + (h - 24) / 2, 24, 24) }
       y += h + 4
       if !sending, let remote {
@@ -1146,15 +1248,17 @@ final class MessageRow: Surface {
       y += 22
     }
     if !activityActions.isEmpty {
-      var controlX = activityInset + ActivityRow.iconColumn
+      let actionInset = activityInset + (insideGroup ? Measures.stepTextInset : ActivityRow.iconColumn)
+      var controlX = actionInset
       for (title, icon, action) in activityActions {
         let button = s.button(title, icon, action)
         button.imagePosition = .imageLeading
+        button.imageHugsTitle = true
         button.paint(s.panel, 8, s.line)
-        let available = max(1, w - activityInset - ActivityRow.iconColumn - 6)
-        let size = min(available, ceil(button.intrinsicContentSize.width) + 16)
-        if controlX + size > w && controlX > activityInset + ActivityRow.iconColumn {
-          controlX = activityInset + ActivityRow.iconColumn
+        let available = max(1, w - actionInset - 6)
+        let size = min(available, ceil(button.intrinsicContentSize.width) + 20)
+        if controlX + size > w && controlX > actionInset {
+          controlX = actionInset
           y += 30
         }
         box.put(button, controlX, y + 2, size, 26)
@@ -1222,19 +1326,17 @@ final class MessageRow: Surface {
       }
       y += 30
     }
-    if item.isAnswer, !thinking, !item.streaming {
-      if !item.text.isEmpty || !item.attachments.isEmpty {
-        answerActionY = y
-        y += Measures.promptActionSpace
-      }
-      if let proof, let toggleProof {
+    if item.isAnswer, !thinking {
+      if let proof, let toggleProof, !item.streaming {
         y += Measures.proofTopGap
         let card = proof.view(style: s, width: w, expanded: proofOpened, toggle: toggleProof)
         box.put(card, 0, y, w, card.frame.height)
-        y += card.frame.height + Measures.proofBottomGap
+        y += card.frame.height
       }
-      if let toggleDetails {
-        if proof == nil { y += Measures.detailsTopGap }
+      answerActionY = y
+      if let toggleDetails, !item.streaming {
+        y += Measures.detailsTopGap
+        answerActionY = y + (Measures.chatDetailsHeight - 24) / 2
         let details = s.button("Chat details", nil, toggleDetails)
         details.image = ChromeGlyph.shared(detailsOpened ? .chevronDown : .chevronRight,
           size: Measures.disclosureSymbol, leading: Measures.detailsSymbolInset, trailing: Measures.symbolTextGap / 2)
@@ -1247,7 +1349,7 @@ final class MessageRow: Surface {
         details.setChromeFocus(s.accent)
         let detailsWidth = max(Measures.chatDetailsWidth, ceil(details.intrinsicContentSize.width) + 6)
         box.put(details, 0, y, min(w, detailsWidth), Measures.chatDetailsHeight)
-        y += Measures.chatDetailsHeight + Measures.detailsBottomGap
+        y += Measures.chatDetailsHeight
         if detailsOpened {
           let date = s.timestampFormat.display(item.createdAt)
           let metadata = s.label(agent + " · " + date, -2, s.muted)
@@ -1259,6 +1361,8 @@ final class MessageRow: Surface {
             y += 21
           }
         }
+      } else {
+        y += Measures.messageGap
       }
     }
     y += inset
@@ -1281,7 +1385,8 @@ final class MessageRow: Surface {
       box.paint(.clear)
       tinted = false
     }
-    let bottom: CGFloat = disclosure && (!open || insideGroup) ? 0 : Measures.messageBottomGap
+    let bottom: CGFloat = user ? Measures.messageGap : disclosure && (!open || insideGroup) || item.isAnswer && !thinking
+      ? 0 : Measures.messageBottomGap
     put(box, x, topGap, w, y)
     if (user || item.role == .assistant), item.proposedPlan != true, !thinking,
       !item.text.isEmpty || !item.attachments.isEmpty {
@@ -1304,7 +1409,8 @@ final class MessageRow: Surface {
       actions += extraActions
       body.menu = menu
       box.menu = menu
-      for (index, (title, icon, action)) in actions.enumerated() {
+      let actionY = topGap + (answerActionY ?? y)
+      for (index, (title, icon, action)) in (user || answerActionY != nil ? actions : []).enumerated() {
         let button = MessageCopyButton(title: title, target: nil, action: nil)
         button.setAccessibilityLabel(title)
         button.toolTip = title
@@ -1322,18 +1428,18 @@ final class MessageRow: Surface {
         button.menu = menu
         messageActions.append(button)
         let actionX = max(left, left + column - 24 - CGFloat(index) * 32)
-        put(button, actionX, topGap + (answerActionY ?? y) + 8, 24, 24)
+        put(button, actionX, actionY, 24, 24)
       }
-      if user, !foldPrompt || open {
+      if user {
         let date = s.label(s.timestampFormat.clock(item.createdAt), -3, s.muted)
         date.toolTip = s.timestampFormat.display(item.createdAt)
         date.setAccessibilityLabel(date.toolTip)
         timestamp = date
         date.alphaValue = hovering ? 1 : 0
         let timestampWidth = min(column, ceil(date.intrinsicContentSize.width) + 8)
-        put(date, left + column * 0.7 - timestampWidth, topGap + y + 10, timestampWidth, 18)
+        let first = max(left, left + column - 24 - CGFloat(actions.count - 1) * 32)
+        put(date, max(left, first - timestampWidth - 4), actionY + 4, timestampWidth, 16)
       }
-      if user { y += Measures.promptActionSpace }
     }
     return topGap + y + bottom
   }

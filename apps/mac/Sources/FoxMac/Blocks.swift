@@ -89,14 +89,14 @@ extension MessageRow {
     let stack = Surface()
     var y: CGFloat = 0
     for (index, part) in Block.split(item.text).enumerated() {
-      if index > 0 { y += Measures.tableTopGap }
+      if index > 0 { y += Measures.blockGap }
       switch part {
       case .prose(let value), .table(let value):
         var segment = item
         segment.text = value
         let table: Bool
         if case .table = part { table = true } else { table = false }
-        let measure = table ? width : min(width, s.readingMeasure)
+        let measure = table ? min(width - Measures.tableCopySpace, s.tableWidth(value)) : min(width, s.readingMeasure)
         let prose = TranscriptText()
         prose.openFile = openFileLink
         prose.openLink = openLink
@@ -112,13 +112,14 @@ extension MessageRow {
             Self.tableCopyMenu(value, view: prose, button: copy, style: s)
               .popUp(positioning: nil, at: .zero, in: copy)
           }
-          stack.put(copy, width - 20, y + 2, 24, 24)
-          y += 26
+          copy.contentTintColor = s.muted
+          copy.setInteraction(hover: s.hover, pressed: s.pressed)
+          stack.put(copy, measure + 4, y - height + 8, 24, 24)
         }
       case .picture(let alt, let path):
         let button = PreviewButton(alt.isEmpty ? "Image" : alt, style: s)
         stack.put(button, 0, y, width, 142)
-        y += 150
+        y += 142
         if let url = webAddress(path) {
           button.title = "Load image from " + (url.host ?? "")
           button.external = url
@@ -163,7 +164,7 @@ extension MessageRow {
         let lineHeight = Measures.codeBaselineStep + s.size - 15
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = lineHeight
-        let highlighted = NSMutableAttributedString(attributedString: s.highlight(source, language: language))
+        let highlighted = NSMutableAttributedString(attributedString: s.highlight(source, language: language, inlineShell: true))
         highlighted.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: highlighted.length))
         text.textStorage?.setAttributedString(decorate(highlighted, in: text, style: s))
         let wrap = s.button("Wrap lines") {}
@@ -177,19 +178,17 @@ extension MessageRow {
         let languages = ["typescript": "TS", "ts": "TS", "javascript": "JS", "js": "JS",
           "swift": "SW", "bash": "$", "sh": "$", "zsh": "$", "shell": "$", "python": "PY"]
         let tag = languages[language.lowercased()]
-        let name = s.label(tag ?? (language.isEmpty ? "Code" : language), -3, s.codeMuted)
-        name.setAccessibilityLabel(language.isEmpty ? "Code" : language)
+        let name: NSView
         if let tag {
-          let ink = tag == "$" ? s.green : s.blue
-          let fill = s.codeBackground.mixed(toward: ink, amount: 0.18)
-          name.font = .systemFont(ofSize: Measures.codeBadgeType, weight: .medium)
-          name.alignment = .center
-          name.textColor = ink.readable(on: [fill])
-          name.paint(fill, Measures.highlightRadius)
+          name = NSImageView(image: s.badge(tag, tint: tag == "$" ? s.green : s.blue, on: s.codeBackground,
+            size: Measures.codeHeaderBadge))
+        } else {
+          name = s.label(language.isEmpty ? "Code" : language, -3, s.codeMuted)
         }
-        let nameHeight = tag == nil ? ceil(name.fittingSize.height) : Measures.codeBadgeSize
-        card.put(name, Measures.codePadding, floor((Measures.codeHeaderHeight - nameHeight) / 2),
-          tag == nil ? width - 82 : Measures.codeBadgeSize, nameHeight)
+        name.setAccessibilityLabel(language.isEmpty ? "Code" : language)
+        let nameHeight = tag == nil ? ceil(name.fittingSize.height) : Measures.codeHeaderBadge
+        card.put(name, Measures.codePadding - (tag == nil ? 2 : 0), floor((Measures.codeHeaderHeight - nameHeight) / 2),
+          tag == nil ? width - 82 : name.fittingSize.width, nameHeight)
         let control = Measures.codeHeaderControl
         let controlY = (Measures.codeHeaderHeight - control) / 2
         card.put(copy, width - control - Measures.codeHeaderTrailingInset, controlY, control, control)
@@ -255,7 +254,7 @@ extension MessageRow {
           h += 30
         }
         stack.put(card, 0, y, width, h)
-        y += h + Measures.blockGap
+        y += h
       }
     }
     stack.frame.size = NSSize(width: width, height: y)

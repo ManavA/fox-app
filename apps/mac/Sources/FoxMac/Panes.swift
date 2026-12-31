@@ -58,11 +58,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     edge.isHidden = chatHeaderHidden || standalone || !focused
     close.alphaValue = focused || hovered ? 1 : 0.68
     zoom.alphaValue = close.alphaValue
-    tools.alphaValue = finding || focused || hovered ? 1 : 0.68
   }
   private let folderLabel = NSTextField(labelWithString: "")
   private let historyScroller = TerminalHistoryScroller()
   private let findBar = Surface()
+  private var findControls = [ActionButton]()
   private let find = LiteralSearchField()
   private let findStatus = NSTextField(labelWithString: "")
   private let dropBanner = Surface()
@@ -77,7 +77,6 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     (self?.content as? TerminalView)?.useMySize(nil)
   }
   private weak var renameField: WorkspaceNameField?
-  private let tools = Surface()
   private let hints = NSTextField(wrappingLabelWithString: "")
   private(set) var finding = false
   private var prefix = false
@@ -158,10 +157,16 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     find.delegate = self
     find.placeholderString = "Find in terminal"
     find.setAccessibilityLabel("Find in terminal")
-    find.font = s.font(-2)
+    find.font = s.font(-1)
+    find.textColor = s.text
+    find.isBordered = false
+    find.drawsBackground = false
     find.focusRingType = .none
-    findBar.paint(s.panel, 8, s.line)
-    findStatus.font = s.font(-3)
+    (find.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+    (find.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
+    findBar.paintChrome(s.panel, radius: Measures.cardRadius, edge: s.line)
+    findStatus.font = s.font(-2)
+    findStatus.alignment = .right
     findStatus.textColor = s.muted
     dropLabel.textColor = s.text
     dropLabel.font = s.font(-2)
@@ -169,8 +174,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     dropBanner.paint(s.panel, 6, s.line)
     term.onFindStatus = { [weak self] selected, total in
       guard let self else { return }
-      findStatus.stringValue = find.stringValue.isEmpty ? "" : total == 0 ? "No results" : "\(selected) of \(total)"
-      for button in tools.subviews.prefix(2) { (button as? ActionButton)?.isEnabled = total > 0 }
+      findStatus.stringValue = find.stringValue.isEmpty ? "" : total == 0 ? "0 matches" : "\(selected) of \(total)"
+      for button in findControls.prefix(2) { button.isEnabled = total > 0 }
+      needsLayout = true
     }
     historyScroller.scrollerStyle = .overlay
     historyScroller.ink = s.muted.withAlphaComponent(s.dark ? 0.68 : 0.44)
@@ -201,12 +207,13 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       dropBanner.subviews = [dropLabel, dropProgress] + [dropAction, copy].compactMap { $0 }
       needsLayout = true
     }
-    tools.subviews = [
+    findControls = [
       s.button("Previous match", "chevron.up") { [weak term] in term?.findNext() },
       s.button("Next match", "chevron.down") { [weak term] in term?.findNext(older: false) },
-      s.button("Close search", "xmark.circle") { [weak self] in self?.search(false) },
+      s.button("Close search", "xmark") { [weak self] in self?.search(false) },
     ]
-    for button in tools.subviews.prefix(2) { (button as? ActionButton)?.isEnabled = false }
+    for button in findControls { button.setInteraction(hover: s.hover, pressed: s.pressed) }
+    for button in findControls.prefix(2) { button.isEnabled = false }
     term.modeChanged = { [weak self] prefix, copy in
       guard let self else { return }
       prefixHelp?.cancel()
@@ -381,7 +388,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     edge.wantsLayer = true
     dropBanner.isHidden = true
     findBar.isHidden = true
-    findBar.subviews = [find, findStatus, tools]
+    findBar.subviews = [find, findStatus] + findControls
     historyScroller.isHidden = true
     subviews = [content, header, edge, historyScroller, dropBanner, findBar]
   }
@@ -457,17 +464,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }
     findBar.isHidden = !finding
     if finding {
-      let width = min(332, max(0, w - 16))
-      let stacked = width < 218
-      let toolsWidth: CGFloat = 72
-      let countWidth: CGFloat = stacked ? max(0, width - toolsWidth - 12) : 65
-      put(findBar, w - width - 8, start + 8, width, stacked ? 56 : 32)
-      findBar.put(find, 6, 4, max(0, width - (stacked ? 12 : toolsWidth + countWidth + 10)), 24)
-      findBar.put(findStatus, width - toolsWidth - countWidth - 3, stacked ? 31 : 7, countWidth, 18)
-      findBar.put(tools, width - toolsWidth - 3, stacked ? 28 : 4, toolsWidth, 24)
-      for (index, button) in tools.subviews.enumerated() {
-        tools.put(button, CGFloat(index) * 24, 0, 24, 24)
-      }
+      let size = Surface.findSize(in: w)
+      put(findBar, w - size.width - Measures.findInset, start + Measures.findInset, size.width, size.height)
+      findBar.arrangeFind(find, findStatus, findControls.reversed())
     }
     let x: CGFloat = docked ? 3 : 10
     var terminalTop = start
