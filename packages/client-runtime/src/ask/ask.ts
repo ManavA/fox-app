@@ -67,12 +67,12 @@ const PREFIX_WEIGHT = 0.8;
 const TYPO_WEIGHT = 0.75;
 const PART_WEIGHT = 0.6;
 const LEAST_RARITY = 0.35;
-const LOWEST = 0.3;
+const LOWEST = 0.2;
 /** A doc its own search found by meaning may share no word with the request. */
 const LIFT_WEIGHT = 0.5;
 /** The code search always answers, so its order alone says little unless code was asked for. */
-const UNASKED_CODE = 0.5;
-const OTHER_ASKED_CODE = 0.25;
+const UNASKED_CODE = 0.3;
+const OTHER_ASKED_CODE = 0.15;
 /** A named number of agents or a plan is plain; a verb alone gives way to a good match. */
 const TASK_SCORE = { race: 1.5, plan: 1.1, send: 0.62 } as const;
 const MINOR = 0.8;

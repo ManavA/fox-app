@@ -32,7 +32,7 @@ const NUMBERS: Readonly<Record<string, number>> = {
 };
 const COUNT = `(?:\\d{1,2}|${Object.keys(NUMBERS).join("|")})`;
 const RACERS =
-  "(?:different |other |parallel )?(?:agents?|models?|ais?|bots?|agenten|modelle|agentes|modelos|modeles)";
+  "(?:different |other |parallel )?(?:agents?|models?|ais?|bots?|helpers?|workers?|assistants?|agenten|modelle|helfer|agentes|modelos|modeles)";
 const RACE = new RegExp(
   `^(?:please )?(?:(?:let|have|ask|get|put|use|start|run|send|lass|lasse|nimm) )?(${COUNT}) ${RACERS}(?: (?:to|on|for|at|work|working|try|trying|race|compete|an|fur|en|sur|para))*\\s+(.+)$`,
   "u",
@@ -41,6 +41,14 @@ const RACE_LAST = new RegExp(
   `^(.+?) (?:with|by|using|mit|con|avec) (${COUNT}) ${RACERS}(?: at once| in parallel| gleichzeitig)?$`,
   "u",
 );
+const TRIES = new RegExp(
+  `^(?:please )?(?:try|compare|get|give me|make|probiere?|vergleiche?|prueba|essaie) (${COUNT}|a few|different) (?:different )?(?:solutions?|approaches|ways|versions?|attempts|variants?|ideas|options|losungen|varianten|wege|soluciones|solutions)\\b.*$`,
+  "u",
+);
+const PLAN_FIRST =
+  /\b(?:plan|sketch|outline|think|design)\b.*\b(?:first|before)\b|\bbefore (?:coding|writing code|changing anything|you start|building)\b|\b(?:zuerst|erst) (?:einen )?plan|\bplan(?:en)?\b.*\bzuerst\b/u;
+const TELL =
+  /^(?:please )?(?:(?:ask|tell|have|get|let|send|start) (?:an?|the|one|some|another|new)? ?(?:new )?(?:agent|helper|assistant|bot|worker|someone|somebody)|give (?:an?|one|another|the) (?:agent|helper|assistant|bot|worker)|(?:sag|lass|bitte) (?:einen?|einem|dem) (?:agenten|helfer))\b/u;
 const PLAN =
   /^(?:please )?(?:(?:(?:make|write|draft|create|give me|i need|show me|work out|come up with|mach|erstelle|schreib)(?: me)? )?(?:a |an |the |einen? )?plan(?: out)?(?: how)?(?: (?:for|to|of|fur|zum|zur))?|think (?:through|about) (?:how )?(?:to )?)\s+(.+)$/u;
 const TASK_VERB =
@@ -69,7 +77,12 @@ export function askTask(query: string): AskTask | null {
   }
   const plan = PLAN.exec(folded)?.[1];
   if (plan) return { mode: "plan", agents: 1, text: cutLike(original, folded, plan) };
-  return TASK_VERB.test(folded) ? { mode: "send", agents: 1, text: original } : null;
+  if (PLAN_FIRST.test(folded)) return { mode: "plan", agents: 1, text: original };
+  const tries = TRIES.exec(folded)?.[1];
+  if (tries) return { mode: "race", agents: Math.min(4, NUMBERS[tries] ?? 3), text: original };
+  return TASK_VERB.test(folded) || TELL.test(folded)
+    ? { mode: "send", agents: 1, text: original }
+    : null;
 }
 
 type Hints = Partial<Record<AskKind, number>>;

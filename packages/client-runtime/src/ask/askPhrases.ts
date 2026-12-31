@@ -44,7 +44,7 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:interface-font":
     "make text bigger; font size; text too small; larger letters; smaller text; text size; zoom; bigger writing; can not read it; other font; schrift größer; schriftgröße; text zu klein; letra más grande; tamaño del texto; texte plus grand; taille du texte; 文字を大きく; 文字サイズ; フォント",
   "setting:prompt-font":
-    "font of the message field; bigger text where I type; letters in the input",
+    "message text size; letters where I write; schrift im eingabefeld; font of the message field; bigger text where I type; letters in the input",
   "setting:code-font":
     "font of code; monospace font; ligatures; code text size; bigger code; schrift für code",
   "setting:terminal-font":
@@ -52,7 +52,7 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:terminal-colors": "colors of the terminal; ansi palette; terminal background color",
   "setting:terminal-readable-colors": "terminal text hard to read; dim terminal text",
   "setting:terminal-cursor":
-    "blinking cursor; cursor shape; bar or block cursor; stop the cursor blinking",
+    "blinking line in the terminal; cursor shape; form des cursors; blinking cursor; cursor shape; bar or block cursor; stop the cursor blinking",
   "setting:separate-fonts": "different fonts for menus and messages",
   "setting:terminal-look": "smaller tool steps; steps take too much space",
   "setting:app-look": "look like a terminal; monospace everywhere; retro look; hacker style",
@@ -109,7 +109,7 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:delete-old-tool-calls":
     "make the database smaller; remove old command output; history takes too much space",
   "setting:voice-transcription-destination":
-    "where speech is turned into text; local or cloud speech recognition; speech to text; private dictation; spracherkennung",
+    "where dictation runs; who turns speech into text; where speech is turned into text; local or cloud speech recognition; speech to text; private dictation; spracherkennung",
   "setting:read-aloud":
     "read answers out loud; speak replies; voice of answers; listen to the answer; talk to me; vorlesen; antworten vorlesen; leer en voz alta; lire à voix haute; 読み上げ",
   "setting:voice-microphone":
@@ -117,8 +117,9 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:dictation-shortcut-mode":
     "hold to talk; push to talk; key for dictation; press to speak",
   "setting:speech-language":
-    "which language I speak; dictate in german; spoken language; diktiersprache; idioma de voz",
-  "setting:speech-translate-to-english": "speak german and write english; translate what I say",
+    "language I speak; sprache der spracheingabe; idioma del dictado; langue de la dictée; 音声入力の言語; which language I speak; dictate in german; spoken language; diktiersprache; idioma de voz",
+  "setting:speech-translate-to-english":
+    "speak another language, get English; ins englische übersetzen; traducir al inglés; traduire en anglais; 英語に翻訳; 英語にする; speak german and write english; translate what I say",
   "setting:speech-dictionary":
     "names are heard wrong; teach it words; it misspells my name; special words for dictation; wörterbuch",
   "setting:speech-project-dictionary": "words from the project for dictation",
@@ -170,10 +171,10 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:telemetry":
     "stop sending usage data; turn off tracking; privacy; do not collect data; analytics; phone home; keine daten senden; datenschutz; privacidad; confidentialité; プライバシー",
   "setting:language":
-    "change language; switch to german; english please; other language; sprache ändern; auf deutsch; sprache; idioma; cambiar idioma; langue; changer la langue; 言語; 日本語",
+    "app language; interface in another language; idioma de la aplicación; langue de l'application; sprache der app; 言語; 日本語にする; change language; switch to german; english please; other language; sprache ändern; auf deutsch; sprache; idioma; cambiar idioma; langue; changer la langue; 言語; 日本語",
   "setting:usage-limits-show-used": "show used instead of left; percent used; how limits are shown",
   "setting:time-format":
-    "24 hour clock; am pm; military time; clock; uhrzeit; 24 stunden; hora; heure",
+    "24 hour clock; am or pm; 24 stunden; formato de hora; format de l'heure; 時刻; 24 hour clock; am pm; military time; clock; uhrzeit; 24 stunden; hora; heure",
   "setting:response-streaming":
     "answers word by word; show text as it is written; wait for the full answer",
   "setting:hide-whitespace-changes":
@@ -231,11 +232,13 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:swarm-run-on": "which computer helpers use; run helpers on another machine",
   "setting:remote-swarm-workers": "let other computers send work here",
   "setting:swarm-worker-limit":
-    "how many agents at once; too many agents; limit parallel agents; wie viele agenten gleichzeitig",
-  "setting:swarm-depth-limit": "helpers may start helpers; how deep groups go",
+    "how many agents at the same time; maximum number of agents; wie viele agenten gleichzeitig; cuántos agentes; combien d'agents; how many agents at once; too many agents; limit parallel agents; wie viele agenten gleichzeitig",
+  "setting:swarm-depth-limit":
+    "agents that start agents; how deep agents may nest; wie tief agenten verschachtelt; helpers may start helpers; how deep groups go",
   "setting:text-generation-model":
     "model for titles and summaries; who writes the chat names; cheap model for small texts",
-  "setting:terminal-input-highlighting": "color commands while I type in the terminal",
+  "setting:terminal-input-highlighting":
+    "color what I type in the terminal; eingaben farbig; color commands while I type in the terminal",
   "setting:terminal-command-marks": "jump between commands in the terminal; mark failed commands",
   "setting:terminal-history":
     "how much terminal output is kept; scroll back further; more lines in the terminal; scrollback",
@@ -252,7 +255,7 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:app-version":
     "which version is this; version number; build number; about this app; welche version; qué versión; quelle version; バージョン",
   "setting:automatic-updates":
-    "update by itself; install new versions automatically; stop updating; do not update; automatische updates; actualizar; mise à jour; 更新",
+    "turn off automatic updates; stop updating by itself; automatisch aktualisieren; actualizaciones automáticas; mises à jour automatiques; 自動更新; update by itself; install new versions automatically; stop updating; do not update; automatische updates; actualizar; mise à jour; 更新",
   "setting:beta-versions":
     "get beta versions; try new features early; preview versions; testversionen",
   "setting:update-track":
@@ -369,27 +372,27 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "setting:archive":
     "find old chats; bring back a chat; deleted chats; where did my chat go; archivierte chats; alte chats; chats archivados; anciennes conversations",
   "action:new-thread":
-    "start a new conversation; begin again; fresh start; ask something new; blank chat; new chat; neuer chat; neues gespräch; von vorn; nuevo chat; nouvelle conversation; 新しいチャット",
+    "start from scratch; start over; blank chat; fresh conversation; neues gespräch; nuevo chat; nouveau chat; 新しいチャット; start a new conversation; begin again; fresh start; ask something new; blank chat; new chat; neuer chat; neues gespräch; von vorn; nuevo chat; nouvelle conversation; 新しいチャット",
   "action:new-thread-without-project":
     "talk without a project; just a question; quick question; ask something general; ohne projekt",
   "action:new-thread-in": "new chat in another project; choose project for a chat",
   "action:stop-everything":
     "stop everything; stop all agents; kill all; halt; abort all; emergency stop; cancel all work; pause everything; shut them all down; alles anhalten; alles stoppen; alle agenten stoppen; parar todo; detener todo; tout arrêter; すべて停止; 全部止める",
   "action:stop-thread":
-    "stop this chat; stop the agent; cancel this; interrupt; stop it; abort; it is doing the wrong thing; anhalten; abbrechen; stoppen; parar; arrêter; 停止",
+    "stop this one; only stop this agent; nur diesen anhalten; detener este; arrêter celui-ci; これを停止; stop this chat; stop the agent; cancel this; interrupt; stop it; abort; it is doing the wrong thing; anhalten; abbrechen; stoppen; parar; arrêter; 停止",
   "action:next-agent-needs-you":
-    "who is waiting for me; which agent needs an answer; open questions; what do I have to approve; anything for me; wer wartet auf mich; wer braucht mich; quién me espera; qui attend",
+    "who is waiting for me; jump to a waiting chat; which agent is stuck; wer wartet auf mich; who is waiting for me; which agent needs an answer; open questions; what do I have to approve; anything for me; wer wartet auf mich; wer braucht mich; quién me espera; qui attend",
   "find-current-thread":
     "find a word in this chat; search here; look for text in the conversation; in diesem chat suchen",
   "change-chat-detail":
     "show less detail; hide the steps; show everything the agent does; only the answers",
   "action:open-file-picker": "open a file by name; jump to a file; datei öffnen",
   "action:search-project-contents":
-    "search inside all files; text in the code; grep; find this text everywhere; in allen dateien suchen",
+    "search the repo; look through the code; grep; find text in all files; im code suchen; buscar en el código; search inside all files; text in the code; grep; find this text everywhere; in allen dateien suchen",
   "action:add-project":
-    "open a folder; clone a repository; add my code; get a repo from github; import a repository; ordner öffnen; projekt hinzufügen; abrir carpeta; ouvrir un dossier; フォルダを開く",
+    "open a folder; bring in a folder; use an existing repo; ordner öffnen; abrir carpeta; ouvrir un dossier; open a folder; clone a repository; add my code; get a repo from github; import a repository; ordner öffnen; projekt hinzufügen; abrir carpeta; ouvrir un dossier; フォルダを開く",
   "action:new-project":
-    "start from nothing; empty project; new app; new repository; neues projekt; nuevo proyecto; nouveau projet",
+    "empty project; new workspace; leeres projekt; proyecto vacío; projet vide; 新しいプロジェクト; start from nothing; empty project; new app; new repository; neues projekt; nuevo proyecto; nouveau projet",
   "action:import":
     "bring my old chats; chats from chatgpt; move over from claude; get history from codex; alte chats übernehmen",
   "action:change-theme":
@@ -406,7 +409,7 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "action:issues": "open tickets; bug list; tasks from github; offene fehler",
   "action:workflows": "automations; runs with several steps",
   "action:usage":
-    "how much did I spend; tokens left; cost; bill; limits; how much is left; money spent; quota; kosten; verbrauch; wie viel habe ich verbraucht; cuánto he gastado; combien j'ai dépensé; 使用量; 料金",
+    "how much have I spent; token bill; cost so far; wie viel habe ich verbraucht; cuánto he gastado; combien ai-je dépensé; 使用量; how much did I spend; tokens left; cost; bill; limits; how much is left; money spent; quota; kosten; verbrauch; wie viel habe ich verbraucht; cuánto he gastado; combien j'ai dépensé; 使用量; 料金",
   "action:settings": "options; preferences; configure; einstellungen; ajustes; réglages; 設定",
   "action:project-settings":
     "rename the project; icon of the project; remove the project; projekt umbenennen",
@@ -414,18 +417,18 @@ export const ASK_PHRASES: Readonly<Record<string, string>> = {
   "action:triage":
     "report a bug in fox; something is broken in this app; contact support; send feedback; help; fehler melden; ayuda; signaler un problème; hilfe",
   "action:copy-thread-link":
-    "link to this chat; send someone the address of this chat; url of the conversation; link kopieren",
+    "link to this chat; copy url of this conversation; link kopieren; copiar enlace; copier le lien; リンクをコピー; link to this chat; send someone the address of this chat; url of the conversation; link kopieren",
   "action:share-thread-with-guest":
     "invite a colleague; show this chat to someone; let a friend watch; share this; chat teilen; compartir; partager",
   "action:restart-agent-session":
     "restart the agent; agent is stuck; reload skills; it hangs; agent neu starten; reiniciar; redémarrer",
   "action:link-pull-request": "attach a pull request to this chat; this chat belongs to pr",
   "action:open-thread-subagents":
-    "what the helpers are doing; show helpers; other agents of this chat; children",
+    "helpers of this chat; who works for this chat; child agents; helfer anzeigen; what the helpers are doing; show helpers; other agents of this chat; children",
   "action:open-fox":
     "map of the code; is it ready; what breaks if I change this; what the project remembers",
   "thread-action:archive":
-    "put this chat in the archive; put this away; I am done with this chat; archivieren; archivar; archiver",
+    "put away; done with this chat; gespräch weglegen; archivieren; archivar; archiver; アーカイブ; put this chat in the archive; put this away; I am done with this chat; archivieren; archivar; archiver",
   "thread-action:delete":
     "delete this chat; throw this chat away; remove this conversation; get rid of this; erase; löschen; chat löschen; borrar; eliminar chat; supprimer; 削除",
   "thread-action:pin":

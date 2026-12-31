@@ -78,6 +78,110 @@ card visa mastercard
 discount rabatt coupon
 store stored save saved keep
 deploy release ship deployment
+agent helper assistant bot worker subagent helfer assistent agente ayudante ouvrier
+model brain llm engine modell modelo modele
+worktree checkout workspace arbeitskopie arbeitsbaum
+setting option preference configuration config einstellung ajuste reglage
+update upgrade updates upgrades version aktualisieren aktualisierung actualizar
+automatic auto automatically automatisch automatico automatique
+font letters text type writing schrift schriftart buchstaben letra lettre lettres police fuente
+size larger bigger increase enlarge grosser agrandir agrandar aumentar scale zoom
+wide wider width broad breit breiter ancho large
+narrow slim tight compact dense
+cursor caret blinking strich
+speech dictation dictate voice speaking spoken transcription transcribe diktat sprache stimme voz voix parole
+language idioma langue sprache
+time clock hour hours uhr uhrzeit hora heure
+number count amount many limit maximum max most cap anzahl
+simultaneous together parallel concurrently once gleichzeitig
+nested depth deep levels verschachtelt tief tiefe
+whitespace space spaces blank indentation leerzeichen
+highlight coloured colored farbig
+history log past previous verlauf
+readable legible easier clear lesbar
+command commands befehl comando commande
+browser web internet website site
+page tab seite pagina
+archive shelve stash away weglegen archivieren archivar archiver
+pin sticky anheften fijar epingler
+snooze later postpone remind spater
+project repo repository codebase projekt proyecto projet
+new create start begin fresh blank empty scratch neu nuevo nueva nouveau nouvelle vide leer
+add bring import insert hinzufugen anadir ajouter
+open launch show view see display offnen anzeigen abrir ouvrir afficher ver
+hide collapse conceal verbergen ausblenden ocultar masquer
+copy duplicate clipboard kopieren copiar copier
+link url address verknupfung enlace lien
+share send invite teilen compartir partager
+guest visitor outsider gast invitado invite
+search find look locate suchen buscar chercher
+usage tokens cost costs spending quota consumption bills budget verbrauch kosten uso gasto consommation
+waiting blocked needs attention stuck wartet
+someone person people
+branch branches zweig rama branche
+commit commits
+summary changelog notes recap
+restore restoring recovery
+wage pay
+database schema table tables
+table tables tabelle
+lock locks
+chart charts graph graphs diagramm
+dark black night dunkel oscuro sombre schwarz
+bright light white hell claro clair
+theme skin look style appearance design aussehen aspecto apparence thema
+semicolon semicolons separator delimiter
+finance bookkeeping accounting bookkeeper accountant buchhaltung contabilidad
+download downloads export exports
+price prices money currency preis precio prix
+decimal float floating cents
+subject subjects title titles headline titel titulo titre
+day days weekday friday
+cache redis
+local localhost dev development lokal
+server backend
+file document datei archivo fichier
+instructions guide docs manual documentation anleitung
+country region prefix
+greeting welcome willkommen
+buyer customer
+shrink smaller reduced
+shift shifted moved
+token session cookie
+microphone mic mikrofon microfono
+picture photo attachment
+quit exit close leave beenden cerrar fermer salir
+awake sleep sleeping
+restart reboot relaunch reload neustart reiniciar redemarrer
+tray background hintergrund
+private privacy tracking telemetry analytics
+account login credentials konto cuenta compte
+key secret token credential
+beta preview experimental early
+review inspect audit
+merge combine
+tool tools
+skill ability recipe
+schedule scheduled recurring cron timer regelmassig
+terminal console shell konsole
+window fenster ventana fenetre
+panel pane sidebar
+animation motion movement
+confirm confirmation ask warn warning bestatigung
+flash blink
+recording record video aufnahme
+device devices gerat dispositivo appareil
+pair connect link verbinden koppeln conectar connecter
+network lan wifi netz red reseau
+remote distant other
+simulator emulator
+order sort arrange sortieren ordenar trier
+group cluster gruppe grupo groupe
+fallback backup alternative ersatz
+default standard usual normal predeterminado defaut
+fail fails failed failing broken breaks down
+paste einfugen pegar coller
+spelling dictionary vocabulary words worterbuch diccionario
 `
   .trim()
   .split("\n")
