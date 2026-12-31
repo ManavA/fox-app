@@ -113,6 +113,8 @@ const REST_CHATS = 30;
 const REST_TERMINALS = 6;
 /** Work that opening the chats started is over by then. */
 const REST_SETTLE_SECONDS = 60;
+const REST_TRACE_SECONDS = 30;
+const REST_PROFILE_SECONDS = 60;
 
 const browserPromise = <A>(what: string, evaluate: () => Promise<A>) =>
   Effect.tryPromise({
@@ -183,6 +185,8 @@ interface Seeded {
   readonly threads: Readonly<Record<ThreadName, string>>;
   /** More chats for the rest window. */
   readonly restThreads: ReadonlyArray<string>;
+  readonly inspectorUrl: string | undefined;
+  readonly serverTrace: string;
   readonly pid: number;
   readonly fixtureUrl: string;
   /** The working thread's status from the server, `running` while its replayed turn streams. */
@@ -283,7 +287,17 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   const child = yield* spawner.spawn(
     ChildProcess.make(
       node,
-      ["src/bin.ts", "serve", "--base-dir", baseDir, "--port", `${port}`, "--host", "127.0.0.1"],
+      [
+        "--inspect=127.0.0.1:0",
+        "src/bin.ts",
+        "serve",
+        "--base-dir",
+        baseDir,
+        "--port",
+        `${port}`,
+        "--host",
+        "127.0.0.1",
+      ],
       {
         cwd: serverDir,
         env,
@@ -297,9 +311,15 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
   );
   const pid = Number(child.pid);
   const stderr = yield* Ref.make("");
+  const inspector = yield* Ref.make("");
   yield* child.stderr.pipe(
     Stream.decodeText(),
-    Stream.runForEach((chunk) => Ref.update(stderr, (text) => (text + chunk).slice(-8_000))),
+    Stream.runForEach((chunk) =>
+      Effect.andThen(
+        Ref.update(stderr, (text) => (text + chunk).slice(-8_000)),
+        Ref.update(inspector, (text) => (text + chunk).slice(0, 2_000)),
+      ),
+    ),
     Effect.ignore,
     Effect.forkScoped,
   );
@@ -456,7 +476,10 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     Effect.map(({ environmentId }) => environmentId),
     Effect.mapError((error) => new MetricsError({ message: `environment id: ${error}` })),
   );
+  const inspectorUrl = /ws:\/\/127\.0\.0\.1:\d+\/[\w-]+/.exec(yield* Ref.get(inspector))?.[0];
   const seeded: Seeded = {
+    inspectorUrl,
+    serverTrace: path.join(baseDir, "userdata/logs/server.trace.ndjson"),
     origin,
     environmentId,
     pairingUrl,
@@ -914,27 +937,77 @@ const runStep = Effect.fn("clientMetrics.step")(function* (
 });
 
 /** Opens every chat and the terminals, then watches the whole app do nothing. */
+/** What still runs at rest: a page trace and a server CPU profile, after the numbers are taken. */
+const profileRest = Effect.fn("clientMetrics.profileRest")(function* (
+  { page, seeded }: Harness,
+  artifacts: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const browser = page.context().browser()!;
+  yield* browserPromise("trace the page at rest", () =>
+    browser.startTracing(page, { screenshots: false, categories: TRACE_CATEGORIES }),
+  );
+  yield* Effect.sleep(Duration.seconds(REST_TRACE_SECONDS));
+  const trace = yield* browserPromise("stop the rest trace", () => browser.stopTracing());
+  yield* fs.writeFile(path.join(artifacts, "rest-page.trace.json"), trace);
+  const { inspectorUrl } = seeded;
+  if (inspectorUrl === undefined) return;
+  const profile = yield* browserPromise("profile the server at rest", async () => {
+    const socket = new WebSocket(inspectorUrl);
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve, { once: true });
+      socket.addEventListener("error", reject, { once: true });
+    });
+    let id = 0;
+    const send = (method: string) =>
+      new Promise<string>((resolve) => {
+        const sent = ++id;
+        const onMessage = (event: MessageEvent) => {
+          if (!String(event.data).startsWith(`{"id":${sent},`)) return;
+          socket.removeEventListener("message", onMessage);
+          resolve(String(event.data));
+        };
+        socket.addEventListener("message", onMessage);
+        socket.send(`{"id":${sent},"method":"${method}"}`);
+      });
+    await send("Profiler.enable");
+    await send("Profiler.start");
+    await page.waitForTimeout(REST_PROFILE_SECONDS * 1_000);
+    const answer = await send("Profiler.stop");
+    socket.close();
+    return answer;
+  });
+  yield* fs.writeFileString(path.join(artifacts, "rest-server.cpuprofile.json"), profile);
+  yield* fs.copyFile(seeded.serverTrace, path.join(artifacts, "rest-server.trace.ndjson"));
+});
+
 const measureRest = Effect.fn("clientMetrics.measureRest")(function* (
   h: Harness,
   cdp: CDPSession,
-  seconds: number,
+  options: Pick<MeasureOptions, "restSeconds" | "restChats" | "restTerminals" | "artifacts">,
 ) {
   const { page, seeded } = h;
+  const seconds = options.restSeconds;
   const fs = yield* FileSystem.FileSystem;
-  const chats = [...seeded.restThreads, ...Object.values(seeded.threads)];
+  const others = [...seeded.restThreads, ...Object.values(seeded.threads)].filter(
+    (id) => id !== seeded.threads.hub,
+  );
+  const chats = [...others.slice(0, options.restChats - 1), seeded.threads.hub];
   for (const thread of chats.filter((id) => id !== seeded.threads.hub)) {
     yield* browserPromise("open a chat", async () => {
       await page.goto(`${seeded.origin}/${seeded.environmentId}/${thread}`);
       await page.waitForSelector("[data-timeline-row-id]", { timeout: 60_000 });
     });
   }
-  yield* browserPromise("open the terminals", async () => {
+  yield* browserPromise("open the last chat and the terminals", async () => {
     await page.goto(`${seeded.origin}/${seeded.environmentId}/${seeded.threads.hub}`);
     await page.waitForSelector("[data-timeline-row-id]", { timeout: 60_000 });
+    if (options.restTerminals === 0) return;
     await page.waitForTimeout(2_000);
     await page.keyboard.press("ControlOrMeta+j");
     await page.locator('aside[data-terminal-owner="drawer"]').waitFor({ timeout: 30_000 });
-    for (let count = 1; count < REST_TERMINALS; count++) {
+    for (let count = 1; count < options.restTerminals; count++) {
       await page.waitForTimeout(2_000);
       await page.keyboard.press("ControlOrMeta+n");
     }
@@ -993,6 +1066,7 @@ const measureRest = Effect.fn("clientMetrics.measureRest")(function* (
     page: loadOf("page"),
   };
   yield* Console.error(`at rest: ${encodeJson(rest)}`);
+  if (options.artifacts !== undefined) yield* profileRest(h, options.artifacts);
   return rest;
 });
 
@@ -1425,6 +1499,8 @@ const loadSourceMaps = Effect.fn("clientMetrics.loadSourceMaps")(function* (
 interface MeasureOptions {
   readonly longRows: number;
   readonly restSeconds: number;
+  readonly restChats: number;
+  readonly restTerminals: number;
   readonly checkout: string;
   readonly root: string;
   readonly cases: ReadonlyArray<Case>;
@@ -1490,7 +1566,7 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
     options.root,
     options.longTurns,
     options.longRows,
-    options.restSeconds > 0 ? REST_CHATS : 0,
+    options.restSeconds > 0 ? options.restChats : 0,
   );
   if (options.artifacts !== undefined) {
     yield* fs.makeDirectory(options.artifacts, { recursive: true });
@@ -1728,8 +1804,7 @@ const measurePass = Effect.fn("clientMetrics.measurePass")(function* (options: M
     }
   }
 
-  const rest =
-    options.restSeconds > 0 ? yield* measureRest(h, cdp, options.restSeconds) : undefined;
+  const rest = options.restSeconds > 0 ? yield* measureRest(h, cdp, options) : undefined;
 
   let soak: SoakSample[] | undefined;
   if (options.soak > 0) {
@@ -1891,9 +1966,19 @@ const measureFlags = {
   restSeconds: Flag.Int("rest-seconds").pipe(
     Flag.withSchema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
     Flag.withDescription(
-      `Last, open ${REST_CHATS} chats and ${REST_TERMINALS} terminals, touch nothing for this long, and record CPU and memory of the server, its children and the page. Linux only.`,
+      `Last, open --rest-chats chats and --rest-terminals terminals, touch nothing for this long, and record CPU and memory of the server, its children and the page. Linux only.`,
     ),
     Flag.withDefault(0),
+  ),
+  restChats: Flag.Int("rest-chats").pipe(
+    Flag.withSchema(PositiveInt),
+    Flag.withDescription("Chats opened before the rest window."),
+    Flag.withDefault(REST_CHATS),
+  ),
+  restTerminals: Flag.Int("rest-terminals").pipe(
+    Flag.withSchema(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    Flag.withDescription("Terminals open in the rest window."),
+    Flag.withDefault(REST_TERMINALS),
   ),
   cases: Flag.String("cases").pipe(
     Flag.withDescription(
@@ -2029,6 +2114,8 @@ const runCommand = Command.make(
       longTurns: input.longTurns,
       longRows: input.longRows,
       restSeconds: input.restSeconds,
+      restChats: input.restChats,
+      restTerminals: input.restTerminals,
       trace: input.trace,
       renders: input.renders,
       slotNames: slotNamesOf(input.slotDiff),
@@ -2110,6 +2197,8 @@ const abCommand = Command.make(
           longTurns: input.longTurns,
           longRows: input.longRows,
           restSeconds: input.restSeconds,
+          restChats: input.restChats,
+          restTerminals: input.restTerminals,
           trace: input.trace,
           renders: input.renders,
           slotNames: slotNamesOf(input.slotDiff),
