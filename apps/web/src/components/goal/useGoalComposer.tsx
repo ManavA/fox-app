@@ -2,7 +2,7 @@ import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/base
 import { parseGoalCommand } from "@t3tools/contracts/orchestrationV2";
 import { isGoalOver, type GoalAction } from "@t3tools/contracts/goal";
 import { useAtomValue } from "@effect/atom-react";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -22,6 +22,7 @@ export function useGoalComposer({
   isServerThread,
   hasProviderGoal,
   available,
+  questionOpen,
   prompt,
   onPromptChange,
   onSend,
@@ -33,10 +34,13 @@ export function useGoalComposer({
   /** A goal that the provider itself keeps; `/goal` still talks to that one. */
   readonly hasProviderGoal: boolean;
   readonly available: boolean;
+  /** The agent waits for an answer, so a goal cannot start now. */
+  readonly questionOpen: boolean;
   readonly prompt: string;
   readonly onPromptChange: (prompt: string) => void;
-  readonly onSend: (goal: GoalSettings) => Promise<void>;
+  readonly onSend: (goal: GoalSettings, onStarted: () => void) => Promise<void>;
 }) {
+  const gt = useGT();
   const m = useMessages();
   const [openFor, setOpenFor] = useState<ThreadId | null>(null);
   const supported = useGoalsSupported(environmentId);
@@ -44,7 +48,7 @@ export function useGoalComposer({
   const act = useAtomCommand(orchestrationEnvironment.goal.act, { reportFailure: false });
   const goal = useThreadGoals(environmentId, isServerThread ? threadId : null).data?.goals[0];
   const openGoal = goal !== undefined && !isGoalOver(goal.status) ? goal : null;
-  const canOpen =
+  const canShow =
     supported &&
     canStart &&
     available &&
@@ -52,7 +56,8 @@ export function useGoalComposer({
     openGoal === null &&
     threadId !== null &&
     projectId != null;
-  const isOpen = canOpen && openFor === threadId;
+  const canOpen = canShow && !questionOpen;
+  const isOpen = canShow && openFor === threadId;
   const proposal = useEnvironmentQuery(
     isOpen && projectId != null
       ? orchestrationEnvironment.goal.propose({
@@ -76,7 +81,15 @@ export function useGoalComposer({
     const command = parseGoalCommand({ text });
     if (command === null || !supported || hasProviderGoal) return false;
     if (command.type === "set" || (command.type === "show" && openGoal === null)) {
-      if (!canOpen) return openGoal !== null;
+      if (!canOpen) {
+        if (openGoal === null) return false;
+        toastManager.add({
+          type: "info",
+          title: gt`This chat already has a goal`,
+          description: gt`Choose Edit on the goal to change it.`,
+        });
+        return true;
+      }
       onPromptChange(command.type === "set" ? command.objective : "");
       open();
       return true;
@@ -116,11 +129,13 @@ export function useGoalComposer({
             error: proposal.error,
             retry: proposal.refresh,
           }}
+          busy={questionOpen}
           onClose={() => setOpenFor(null)}
-          onSubmit={(settings) => {
-            setOpenFor(null);
-            void onSend(settings);
-          }}
+          onSubmit={(settings) =>
+            void onSend(settings, () =>
+              setOpenFor((current) => (current === threadId ? null : current)),
+            )
+          }
         />
       </Suspense>
     ) : null,

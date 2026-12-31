@@ -3903,8 +3903,7 @@ it("keeps concurrent approvals actionable outside collapsed work and restores se
   await expect
     .element(
       screen.getByRole("button", {
-        name: `Approved command · ${approvals[0]!.detail!}`,
-        exact: true,
+        name: /^Approved command · printf 'long-command/,
       }),
     )
     .toBeVisible();

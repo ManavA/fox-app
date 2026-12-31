@@ -2,7 +2,6 @@
   "95ef14a49eac3b5d": "Kontynuować zadania po zamknięciu aplikacji?",
   "6a6826623eeda0bb": "Wyświetl uruchomione zadania",
   "786bd779a6a629ec": "Nie udało się uruchomić Fox",
-  "eb7a98801da6a8d7": "Ten katalog domowy T3 jest niedostępny",
   "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Przełączenie zamknie ", ["runningApp"], ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."],
   "ca6445ddae9080f7": ["Przełącz na ", ["requestedApp"]],
@@ -66,29 +65,10 @@
   "ac2e2fa60718fa13": "Otwórz Fox ponownie, aby je kontynuować.",
   "f9c428d926118b34": "Fox nie mógł zatrzymać swojej usługi w tle",
   "6493dde8cb0d4bd3": "Agenci i terminale mogą nadal działać. Otwórz Fox i zamknij go ponownie, aby spróbować jeszcze raz.",
-  "4eed6ca63b2b66c2": "Inny serwer Fox, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer albo usuń usługę: uruchom `fox-app service uninstall` i podaj `--base-dir` z katalogiem T3 tej usługi. Następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem.",
   "458aa3c915e83ec0": [
     "Inny serwer Fox, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer albo usuń usługę poleceniem `fox-app service uninstall ",
     ["flag"],
     "`. Następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
-  ],
-  "6a64649936565fad": ["Usługa w tle Fox korzysta z tego katalogu domowego T3 (PID ", ["pid"], ", port ", ["port"], ", wersja ", ["version"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
-  "c597c4e9191d57bb": ["Usługa w tle Fox korzysta z tego katalogu domowego T3 (PID ", ["pid"], ", port ", ["port"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
-  "cd55cb4ce226d310": [
-    "Inny serwer Fox (na przykład `fox-app serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", wersja ",
-    ["version"],
-    "). Jeśli aplikacja Fox na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
-  ],
-  "d595fd069aaf760d": [
-    "Inny serwer Fox (na przykład `fox-app serve` albo serwer uruchomiony przez SSH) korzysta z tego katalogu domowego T3 (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Jeśli aplikacja Fox na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
   ],
   "f087a8c668603e77": "Wyłączyć środowisko lokalne?",
   "c773dcef109defe7": "Usługa w tle już działa, więc Fox nie może uruchomić własnego serwera. Usługa będzie nadal działać i możesz się z nią połączyć w sekcji Ustawienia → Środowiska.",
@@ -295,5 +275,27 @@
   "b735e7e1037e8c2a": ["Dostępny jest Fox ", ["version"], "."],
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9145a516edab8a43": "Nie teraz",
-  "9836bb67559ddebc": "Otwórz stronę pobierania"
+  "9836bb67559ddebc": "Otwórz stronę pobierania",
+  "aa40c247d1de3359": "Ten folder danych Fox jest niedostępny",
+  "c9784ee7dbf350e9": ["Serwer raz za razem zatrzymywał się zaraz po uruchomieniu (", ["reason"], ")."],
+  "2e040e883d65855a": "Inny serwer Fox, na przykład usługa w tle, korzysta z tego katalogu danych albo jest dla niego skonfigurowana starsza usługa w tle. Zatrzymaj ten serwer albo usuń usługę: uruchom `fox-app service uninstall` i podaj `--base-dir` z folderem danych tej usługi. Następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem.",
+  "9673fa4973b3a3fe": ["Usługa w tle Fox korzysta z tego folderu danych Fox (PID ", ["pid"], ", port ", ["port"], ", wersja ", ["version"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
+  "0c311a922052fd61": ["Usługa w tle Fox korzysta z tego folderu danych Fox (PID ", ["pid"], ", port ", ["port"], "). Zatrzymaj ją poleceniem `", ["command"], "`, a następnie otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."],
+  "d2e9e8aa3038d6bc": [
+    "Inny serwer Fox (na przykład `fox-app serve` albo serwer uruchomiony przez SSH) korzysta z tego folderu danych Fox (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", wersja ",
+    ["version"],
+    "). Jeśli aplikacja Fox na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "95a0228ae6171091": [
+    "Inny serwer Fox (na przykład `fox-app serve` albo serwer uruchomiony przez SSH) korzysta z tego folderu danych Fox (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Jeśli aplikacja Fox na innym komputerze uruchomiła go przez SSH, ta aplikacja zrestartuje go ponownie: usuń lub rozłącz tam to środowisko SSH albo zamknij tę aplikację. Następnie zatrzymaj serwer i otwórz Fox ponownie. Możesz też ustawić oddzielne T3CODE_HOME i sparować się z uruchomionym serwerem."
+  ],
+  "75e01c0e838593e4": "Fox nie uruchomi go ponownie samodzielnie. Spróbuj ponownie albo sprawdź stronę z wydaniami."
 }

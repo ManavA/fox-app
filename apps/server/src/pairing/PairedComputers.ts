@@ -548,8 +548,9 @@ const make = Effect.gen(function* () {
     let contactAt = 0;
     yield* Effect.gen(function* () {
       const now = yield* Clock.currentTimeMillis;
-      // With no paired computer there is nobody to look for when the network changes.
-      if (alone && now >= lookedAt && now < contactAt) return;
+      // With no paired computer and no line for a browser, nobody waits for the network.
+      const unused = alone && (yield* relay.view).state === "off";
+      if (unused && now >= lookedAt && now < contactAt) return;
       const before = network;
       network = (yield* door.addresses).join();
       const late =

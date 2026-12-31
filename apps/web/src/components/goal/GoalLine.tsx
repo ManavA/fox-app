@@ -40,6 +40,7 @@ export function GoalLine({
   canAct,
   busy = false,
   error = null,
+  racer = null,
   onAction,
   onEdit,
   onOpenThread,
@@ -50,6 +51,8 @@ export function GoalLine({
   readonly canAct: boolean;
   readonly busy?: boolean;
   readonly error?: string | null;
+  /** The chat of an agent in a race that goes on in this chat. */
+  readonly racer?: ThreadId | null;
   readonly onAction: (action: Action) => void;
   readonly onEdit: () => void;
   readonly onOpenThread: (threadId: ThreadId) => void;
@@ -93,7 +96,16 @@ export function GoalLine({
             {goal.text}
           </span>
           <span role="status" className={cn("shrink-0", TONES[state])}>
-            {labels.states[state]}
+            {state !== "stopped" || !goal.stopReason ? (
+              labels.states[state]
+            ) : goal.stopReason === "changed" ? (
+              labels.reasons.changed
+            ) : (
+              <>
+                {labels.states[state]}
+                <span className="max-sm:sr-only"> · {labels.reasons[goal.stopReason]}</span>
+              </>
+            )}
           </span>
           <span className="shrink-0 tabular-nums max-sm:sr-only">{labels.proof(goal)}</span>
           {time}
@@ -144,6 +156,16 @@ export function GoalLine({
           {error}
         </p>
       )}
+      {racer !== null && (goal.status === "paused" || goal.status === "stopped") ? (
+        <p className="flex flex-wrap items-center gap-2 px-1 pt-1">
+          <span>
+            <T>A race is still running</T>
+          </span>
+          <InlineButton onClick={() => onOpenThread(racer)}>
+            <T context="verb, opens the chat">Open chat</T>
+          </InlineButton>
+        </p>
+      ) : null}
       <div
         id={panelId}
         hidden={!open}

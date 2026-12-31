@@ -47,6 +47,7 @@ export function RememberDialog() {
     }
     finishRemembering();
     tellTour("note-saved");
+    request.onSaved?.();
     toastManager.add({
       type: "success",
       title:

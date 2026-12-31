@@ -6,6 +6,7 @@ import { T, useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
+import { requestConfirmDialog } from "../../confirmDialog";
 import { useQuietThreadShell } from "../../state/entities";
 import { useEnvironmentQuery } from "../../state/query";
 import { Button } from "../ui/button";
@@ -84,7 +85,7 @@ export function AddToProject({
       onAdd={(kind) => run(() => actions.add(kind))}
       onUndo={(id) => run(() => actions.undo(id))}
       onFit={() => run(actions.fit)}
-      onRemoveCopy={() => run(actions.removeCopy)}
+      onRemoveCopy={(seen) => run(() => actions.removeCopy(seen))}
     />
   );
 }
@@ -106,7 +107,7 @@ export function AddToProjectView({
   readonly onAdd: (kind: "changes" | "commit") => void;
   readonly onUndo: (id: string) => void;
   readonly onFit: () => void;
-  readonly onRemoveCopy: () => void;
+  readonly onRemoveCopy: (seen?: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -122,6 +123,19 @@ export function AddToProjectView({
   const offersAdd =
     status.state === "ready" || status.state === "working" || status.state === "clash";
   const target = status.target?.title;
+  const removeCopy = async () => {
+    const { ignored } = status;
+    if (ignored && ignored.count > 0) {
+      const question = [
+        gt`Remove the copy? Git ignores these files, so they are only there and go away with it:`,
+        ...ignored.files.slice(0, SHOWN_CLASHES),
+      ];
+      const more = ignored.count - Math.min(ignored.files.length, SHOWN_CLASHES);
+      if (more > 0) question.push(gt`${{ count: more }} more`);
+      if (!(await requestConfirmDialog(question.join("\n"), { variant: "destructive" }))) return;
+    }
+    onRemoveCopy(ignored?.revision);
+  };
   return (
     <div
       data-add-to-project={status.state}
@@ -146,13 +160,13 @@ export function AddToProjectView({
             gt`${{ count: status.files }} files`
           )}
         </span>
-        {added && canAdd ? (
+        {added && status.copyExists && canAdd ? (
           <Button size="xs" variant="ghost" disabled={busy} onClick={() => onUndo(added.id)}>
             <T>Undo</T>
           </Button>
         ) : null}
         {status.state === "added" && status.copyExists && canAdd ? (
-          <Button size="xs" variant="secondary" disabled={busy} onClick={onRemoveCopy}>
+          <Button size="xs" variant="secondary" disabled={busy} onClick={removeCopy}>
             <T>Remove the copy</T>
           </Button>
         ) : null}

@@ -490,14 +490,11 @@ export const layer: Layer.Layer<
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const workspaceLocks = yield* KeyedLock.make<string>();
     // A step's snapshot gives the folder up at once: a prompt or a turn's own checkpoint wants it.
-    const stepCaptures = new Map<string, Deferred.Deferred<void>>();
+    const stepCaptures = new Map<string, Set<Deferred.Deferred<void>>>();
     const withWorkspaceLock = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
       Effect.suspend(() => {
-        const step = stepCaptures.get(cwd);
-        const locked = workspaceLocks.withLock(cwd, effect);
-        return step === undefined
-          ? locked
-          : Deferred.succeed(step, undefined).pipe(Effect.andThen(locked));
+        for (const step of stepCaptures.get(cwd) ?? []) Deferred.doneUnsafe(step, Effect.void);
+        return workspaceLocks.withLock(cwd, effect);
       });
 
     const captureTimeouts = yield* Cache.make<string, number>({
@@ -1172,7 +1169,8 @@ export const layer: Layer.Layer<
         );
       const ref = yield* named(input.name);
       const wanted = yield* Deferred.make<void>();
-      stepCaptures.set(cwd, wanted);
+      const captures = stepCaptures.get(cwd) ?? new Set();
+      stepCaptures.set(cwd, captures.add(wanted));
       return yield* workspaceLocks
         .withLock(
           cwd,
@@ -1235,7 +1233,8 @@ export const layer: Layer.Layer<
         .pipe(
           Effect.ensuring(
             Effect.sync(() => {
-              if (stepCaptures.get(cwd) === wanted) stepCaptures.delete(cwd);
+              captures.delete(wanted);
+              if (captures.size === 0) stepCaptures.delete(cwd);
             }),
           ),
         );

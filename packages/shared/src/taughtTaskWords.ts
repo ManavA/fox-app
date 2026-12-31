@@ -63,8 +63,8 @@ const roleOf = ({ role }: TaskControl) => ROLES[role] ?? role;
 
 const nameOf = (control: TaskControl | undefined) => {
   if (control === undefined) return "";
-  if (control.role === "row" || (control.name === "" && control.row !== undefined)) {
-    const row = control.row?.cells.find((cell) => cell !== "") ?? control.name;
+  const row = control.row?.cells.find((cell) => cell !== "") ?? control.name;
+  if (row !== "" && (control.role === "row" || control.name === "")) {
     return control.role === "row" ? `the row "${row}"` : `the ${roleOf(control)} of "${row}"`;
   }
   return control.name === "" ? `the ${roleOf(control)}` : `"${control.name}"`;
@@ -115,6 +115,8 @@ export const stepWords = (
 ) => {
   const name = nameOf(step.control);
   const where = step.window === "" ? step.app.name : step.window;
+  if ((step.do === "set" || step.do === "type") && step.text === undefined)
+    return `Types text in ${step.app.name}`;
   const said = () => {
     switch (step.do) {
       case "click":
@@ -141,6 +143,45 @@ export const stepWords = (
   };
   return show(`${said()} in ${where}`);
 };
+
+/** The name of a row, field or text is content, which can be what a person typed before. */
+const withoutContent = ({ row: _row, ...control }: TaskControl): TaskControl => {
+  const { role, nth } = control;
+  return ["row", "field", "text"].includes(role)
+    ? { role, name: "", path: [], nth }
+    : { ...control, path: [] };
+};
+
+/** A window is often named after its text, so its title goes too. */
+const stepWithoutTyped = (step: TaskStep): TaskStep => {
+  const { text: _text, around: _around, windows: _windows, control, to, ...rest } = step;
+  return {
+    ...rest,
+    window: "",
+    ...(control === undefined ? {} : { control: withoutContent(control) }),
+    ...(to === undefined ? {} : { to: withoutContent(to) }),
+  };
+};
+
+/** A step of the task as it was saved, for someone who may not see what was typed. */
+export const stepWordsWithoutText = (step: TaskStep, system?: TaughtTask["system"]) =>
+  stepWords(stepWithoutTyped(step), (text) => text.replaceAll(MARK, "…"), system);
+
+/** A whole task for someone who may not see what was typed. `stepWords` still names its steps. */
+export const taskWithoutTyped = (task: TaughtTask): TaughtTask => ({
+  ...task,
+  fields: task.fields.map((field) => ({ ...field, value: "" })),
+  items: task.items.map((item) => {
+    if (item.do !== "each") return stepWithoutTyped(item);
+    const { over } = item;
+    return {
+      ...item,
+      over:
+        over.kind === "rows" ? { ...over, window: "", table: withoutContent(over.table) } : over,
+      steps: item.steps.map(stepWithoutTyped),
+    };
+  }),
+});
 
 export const showMarks = (task: TaughtTask) => {
   const names = new Map(task.fields.map(({ id, name }) => [id, name]));

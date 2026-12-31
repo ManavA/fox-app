@@ -47,6 +47,20 @@ it("does not offer a downgrade after a startup failure", () => {
   ).toEqual({ _tag: "Releases" });
 });
 
+it("offers a new start when the server ended again and again and there is no update", () => {
+  expect(resolveStartupRecoveryOffer(updateState({ status: "up-to-date" }), "stops-early")).toEqual(
+    {
+      _tag: "Restart",
+    },
+  );
+  expect(
+    resolveStartupRecoveryOffer(
+      updateState({ status: "available", availableVersion: "0.1.4" }),
+      "stops-early",
+    ),
+  ).toEqual({ _tag: "Update", version: "0.1.4" });
+});
+
 it("offers only a Fox that can open the newer data", () => {
   const newer = { databaseHead: 204, buildHead: 185, version: "2.0.0-beta.5" };
   const other = { path: "/Applications/Fox.app", version: "2.0.0-beta.5" };
@@ -148,6 +162,90 @@ it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (st
       yield* Deferred.await(closed);
     }),
   ).pipe(Effect.provide(DesktopState.layer)),
+);
+
+it.effect(
+  "explains a server that keeps ending, also over a visible window, and starts it on request",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const loaded = yield* Queue.unbounded<string>();
+        const retried = yield* Deferred.make<void>();
+        const mainSeen = yield* Deferred.make<void>();
+        let navigate: ((event: { preventDefault: () => void }, url: string) => void) | undefined;
+        const recovery = {
+          isDestroyed: () => false,
+          close: () => {},
+          loadURL: (url: string) => {
+            Queue.offerUnsafe(loaded, decodeURIComponent(url));
+            return Promise.resolve();
+          },
+          once: () => {},
+          webContents: {
+            setWindowOpenHandler: () => {},
+            on: (_event: string, listener: typeof navigate) => {
+              navigate = listener;
+            },
+          },
+        } as unknown as Electron.BrowserWindow;
+        const main = {
+          isDestroyed: () => false,
+          isVisible: () => true,
+        } as unknown as Electron.BrowserWindow;
+        const state = yield* DesktopState.DesktopState;
+        yield* SubscriptionRef.set(state.primaryBackendStartup, { _tag: "Ready" });
+        yield* listen(Deferred.succeed(retried, undefined), Effect.void).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              NodeServices.layer,
+              Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
+                appVersion: "0.1.3",
+                stateDir: "/task/none",
+                path: joinOnly,
+                logDir: "/task/logs",
+              } as DesktopEnvironment.DesktopEnvironment["Service"]),
+              Layer.succeed(ElectronApp.ElectronApp, {
+                on: () => Effect.void,
+              } as unknown as ElectronApp.ElectronApp["Service"]),
+              Layer.succeed(
+                ElectronShell.ElectronShell,
+                {} as ElectronShell.ElectronShell["Service"],
+              ),
+              Layer.succeed(ElectronTheme.ElectronTheme, {
+                shouldUseDarkColors: Effect.succeed(false),
+              } as ElectronTheme.ElectronTheme["Service"]),
+              Layer.succeed(ElectronWindow.ElectronWindow, {
+                main: Deferred.succeed(mainSeen, undefined).pipe(Effect.as(Option.some(main))),
+                create: () => Effect.succeed(recovery),
+                reveal: () => Effect.void,
+              } as unknown as ElectronWindow.ElectronWindow["Service"]),
+              Layer.succeed(DesktopUpdates.DesktopUpdates, {
+                subscribe: Effect.succeed({
+                  latest: updateState({ status: "up-to-date" }),
+                  changes: Stream.empty,
+                }),
+                check: () => Effect.void,
+              } as unknown as DesktopUpdates.DesktopUpdates["Service"]),
+            ),
+          ),
+        );
+        yield* Deferred.await(mainSeen);
+        yield* SubscriptionRef.set(state.primaryBackendStartup, {
+          _tag: "Failing",
+          reason: "The server ended again (code=1).",
+          kind: "stops-early",
+          output: "lost its database",
+        });
+        const html = yield* Queue.take(loaded);
+        expect(html).toContain("The server ended again (code=1).");
+        expect(html).toContain("lost its database");
+        expect(html).toContain("Try again");
+        expect(html).toContain("Open releases");
+        expect(html).not.toContain("tries again in the background");
+        navigate!({ preventDefault: () => {} }, "https://startup-recovery.invalid/retry");
+        yield* Deferred.await(retried);
+      }),
+    ).pipe(Effect.provide(DesktopState.layer)),
 );
 
 it.effect(

@@ -1,13 +1,15 @@
 import type { Goal, GoalCheckResult, GoalTurn } from "@t3tools/contracts/goal";
 import { goalPassed, type GoalState } from "@t3tools/client-runtime/state/goals";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
+import { goalStopReasons, type GoalStopReason } from "./goalStopReasons";
 
 export function useGoalLabels() {
   const gt = useGT();
+  const m = useMessages();
   const states = {
     working: gt`Working`,
     "needs-you": gt`Needs you`,
-    held: gt`Waiting for power`,
+    held: gt`Waiting for the computer`,
     checking: gt`Checking`,
     reviewing: gt`Another agent is looking`,
     paused: gt`Paused`,
@@ -17,17 +19,9 @@ export function useGoalLabels() {
     "changed-since": gt`Changed since`,
     stopped: gt`Not reached`,
   } satisfies Record<GoalState, string>;
-  const reasons = {
-    time: gt`Time limit`,
-    turns: gt`Turn limit`,
-    tokens: gt`Token limit`,
-    "no-progress": gt`No progress`,
-    "agent-failed": gt`The agent failed`,
-    "no-reviewer": gt`No agent could decide`,
-    changed: gt`Changed since it was reached`,
-    person: gt`You stopped it`,
-    "chat-closed": gt`The chat was closed`,
-  } satisfies Record<NonNullable<Goal["stopReason"]>, string>;
+  const reasons = Object.fromEntries(
+    Object.entries(goalStopReasons).map(([reason, text]) => [reason, m(text)]),
+  ) as Record<GoalStopReason, string>;
   const results = {
     passed: gt`Passed`,
     failed: gt`Failed`,

@@ -1072,7 +1072,7 @@ function ThreadDetailBody(
     if (childInput && contentPresentationKind === "ready") {
       return {
         kind: "child-input",
-        label: childThreadInputsTitle(childThreadInputs, messages),
+        label: childThreadInputsTitle(childThreadInputs, messages, true),
         accessibilityLabel: childInput.hasPendingApprovals
           ? gt`Open approval from ${{ title: childInput.title }}`
           : gt`Open question from ${{ title: childInput.title }}`,

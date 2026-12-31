@@ -111,8 +111,8 @@ function EmptyMobileClients() {
         </EmptyTitle>
         <EmptyDescription>
           <T>
-            Install T3 Code on your phone and sign in to Fox Connect to get push notifications and
-            Live Activities.
+            Install Fox on your phone and sign in to Fox Connect to get push notifications and Live
+            Activities.
           </T>
         </EmptyDescription>
       </EmptyHeader>

@@ -500,7 +500,7 @@ function SidebarThreadTooltip({
             )}
           >
             <CircleAlertIcon className="size-3 shrink-0 stroke-current" />
-            <div className="min-w-0 truncate">
+            <div className="line-clamp-3 min-w-0 wrap-anywhere" dir="auto">
               {thread.runtime.lastErrorClass === "usage_limit"
                 ? usageLimitText(thread, m)
                 : (firstTextLine(thread.runtime.lastError) ?? gt`Error occurred`)}

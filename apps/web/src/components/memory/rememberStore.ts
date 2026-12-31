@@ -6,13 +6,14 @@ import { noteText } from "./noteText";
 interface RememberRequest {
   readonly text: string;
   readonly project: ScopedProjectRef;
+  readonly onSaved?: (() => void) | undefined;
 }
 
 export const useRememberRequest = create<{ readonly request: RememberRequest | null }>(() => ({
   request: null,
 }));
 
-export const askToRemember = (project: ScopedProjectRef, message: string) =>
-  useRememberRequest.setState({ request: { project, text: noteText(message) } });
+export const askToRemember = (project: ScopedProjectRef, message: string, onSaved?: () => void) =>
+  useRememberRequest.setState({ request: { project, text: noteText(message), onSaved } });
 
 export const finishRemembering = () => useRememberRequest.setState({ request: null });

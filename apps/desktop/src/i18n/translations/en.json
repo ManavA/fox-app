@@ -2,7 +2,6 @@
   "95ef14a49eac3b5d": "Keep your work running after you quit?",
   "6a6826623eeda0bb": "Review running work",
   "786bd779a6a629ec": "Fox failed to start",
-  "eb7a98801da6a8d7": "This T3 home is unavailable",
   "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
   "0ce4afa127b42905": ["Switching will close ", ["runningApp"], ". Commands in local terminals will stop, and running agents may be interrupted."],
   "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
@@ -66,29 +65,10 @@
   "ac2e2fa60718fa13": "Open Fox again to go on with them.",
   "f9c428d926118b34": "Fox could not stop its background service",
   "6493dde8cb0d4bd3": "Agents and terminals may still be running. Open Fox and quit again to retry.",
-  "4eed6ca63b2b66c2": "Another Fox server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server, or remove the service: run `fox-app service uninstall` and pass `--base-dir` with the service's T3 home. Then reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.",
   "458aa3c915e83ec0": [
     "Another Fox server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server, or remove the service with `fox-app service uninstall ",
     ["flag"],
     "`. Then reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "6a64649936565fad": ["The Fox background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."],
-  "c597c4e9191d57bb": ["The Fox background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."],
-  "cd55cb4ce226d310": [
-    "Another Fox server (for example `fox-app serve`, or one started over SSH) is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "d595fd069aaf760d": [
-    "Another Fox server (for example `fox-app serve`, or one started over SSH) is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "f087a8c668603e77": "Stop running agents on this computer?",
   "c773dcef109defe7": "The background service is already running, so Fox can't start its own server. The service keeps running, and you can connect to it in Settings → Computers.",
@@ -295,5 +275,27 @@
   "b735e7e1037e8c2a": ["Fox ", ["version"], " is available."],
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "9145a516edab8a43": "Not now",
-  "9836bb67559ddebc": "Open downloads"
+  "9836bb67559ddebc": "Open downloads",
+  "aa40c247d1de3359": "This Fox data folder is unavailable",
+  "c9784ee7dbf350e9": ["The server stopped again and again right after it started (", ["reason"], ")."],
+  "2e040e883d65855a": "Another Fox server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server, or remove the service: run `fox-app service uninstall` and pass `--base-dir` with the service's data folder. Then reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.",
+  "9673fa4973b3a3fe": ["The Fox background service is using this Fox data folder (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "0c311a922052fd61": ["The Fox background service is using this Fox data folder (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "d2e9e8aa3038d6bc": [
+    "Another Fox server (for example `fox-app serve`, or one started over SSH) is using this Fox data folder (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "95a0228ae6171091": [
+    "Another Fox server (for example `fox-app serve`, or one started over SSH) is using this Fox data folder (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "75e01c0e838593e4": "Fox does not start it again by itself. Try again, or check the releases page."
 }

@@ -54,7 +54,7 @@ export function useAskStart(input: {
     return {
       kind: "action",
       value: `waiting:${item.key}`,
-      title: attentionReasonLabel(item.reason, item.name, messages, item.computer),
+      title: attentionReasonLabel(item.reason, item.name, messages, item.computer, item.stopReason),
       ...(item.project ? { description: item.project } : {}),
       searchTerms: [],
       icon: <CircleAlertIcon className={ITEM_ICON_CLASS} />,

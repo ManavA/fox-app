@@ -3,6 +3,7 @@ import {
   OrchestrationV2CommandOutputError,
   type OrchestrationV2ActivityLine,
   type OrchestrationV2ActivityLinesFrame,
+  type OrchestrationV2ActivityStep,
   type OrchestrationV2CommandOutputFrame,
   type OrchestrationV2SubscribeCommandOutputInput,
   type OrchestrationV2TurnItem,
@@ -13,6 +14,12 @@ import {
   TERMINAL_OUTPUT_TAIL_CHARS,
   TerminalOutputBuffer,
 } from "@t3tools/shared/terminalOutput";
+import { activityStepKey, activityStepOf, WEB_SEARCH_LINE } from "@t3tools/shared/activityStep";
+import {
+  nextComputerStep,
+  type ComputerStep,
+  type StepContext,
+} from "@t3tools/shared/computerSteps";
 import { commandItemOutput } from "@t3tools/shared/commandOutput";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -54,7 +61,7 @@ interface Subscriber {
   readonly wake: Queue.Queue<void>;
 }
 
-type ActivityText = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output">;
+type ActivityText = Pick<OrchestrationV2ActivityLine, "kind" | "text" | "output" | "step">;
 
 interface LineSubscriber {
   /** Each thread's newest step since the last frame. Null reads the command's live output. */
@@ -108,7 +115,13 @@ function newestLine(text: string): string {
   return "";
 }
 
-function itemActivityLine(item: OrchestrationV2TurnItem): ActivityText | null {
+const withStep = (line: ActivityText | null, step: OrchestrationV2ActivityStep | undefined) =>
+  line === null || step === undefined ? line : { ...line, step };
+
+function itemActivityLine(
+  item: OrchestrationV2TurnItem,
+  computerStep?: ComputerStep,
+): ActivityText | null {
   const line = (kind: OrchestrationV2ActivityLine["kind"], text: string | null | undefined) => {
     const newest = newestLine(text ?? "");
     return newest === "" ? null : { kind, text: newest };
@@ -125,8 +138,13 @@ function itemActivityLine(item: OrchestrationV2TurnItem): ActivityText | null {
       return line("thinking", item.text);
     case "file_change":
       return line("edit", item.changes?.[0]?.path ?? item.fileName);
+    case "web_search":
+      return withStep(line("tool", WEB_SEARCH_LINE), activityStepOf(item));
     case "dynamic_tool":
-      return line("tool", item.toolName ?? item.title);
+      return withStep(
+        line("tool", item.toolName ?? item.title),
+        activityStepOf(item, computerStep),
+      );
     case "file_search":
       return line("tool", item.pattern);
     default:
@@ -402,6 +420,7 @@ export const make = Effect.gen(function* () {
         });
       }
       if (subscriber.changed.size > 0) yield* Queue.offer(wake, undefined);
+      const computerContexts = new Map<ThreadId, StepContext>();
       yield* eventSink
         .stream({
           afterSequence: yield* eventSink.latestSequence(),
@@ -415,7 +434,15 @@ export const make = Effect.gen(function* () {
             ) {
               return Effect.void;
             }
-            const line = itemActivityLine(event.payload);
+            const item = event.payload;
+            const steps =
+              item.type === "dynamic_tool"
+                ? nextComputerStep(item, computerContexts.get(item.threadId))
+                : undefined;
+            if (steps?.step !== undefined) {
+              setBounded(computerContexts, item.threadId, steps.after, MAX_ACTIVITY_THREADS);
+            }
+            const line = itemActivityLine(item, steps?.step);
             if (line === null) return Effect.void;
             subscriber.changed.set(event.payload.threadId, { itemId: event.payload.id, line });
             return Queue.offer(wake, undefined);
@@ -458,7 +485,7 @@ export const make = Effect.gen(function* () {
               : { kind: "output", text: output };
           }
           const { kind, text, output } = activity;
-          const step = `${itemId}\u0000${kind}\u0000${text}\u0000${output ?? ""}`;
+          const step = `${itemId}\u0000${kind}\u0000${text}\u0000${output ?? ""}\u0000${activityStepKey(activity.step)}`;
           if (text === "" || sent.get(threadId) === step) continue;
           setBounded(sent, threadId, step, MAX_ACTIVITY_THREADS);
           frame.push({ threadId, ...activity, at });

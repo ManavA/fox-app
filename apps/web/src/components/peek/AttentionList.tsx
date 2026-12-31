@@ -64,24 +64,29 @@ export function SidebarAttention() {
     return () => window.removeEventListener(SHOW_ATTENTION_LIST, show);
   }, [show]);
   if (items.length === 0 || sectionInView) return null;
-  const label = gt`${plural(
-    { count: items.length },
-    {
-      one: part`${{ count: items.length }} needs you`,
-      other: part`${{ count: items.length }} need you`,
-    },
-  )}`;
+  const label =
+    items.length === 1
+      ? gt`${{ name: items[0]!.name }} needs you`
+      : gt`${plural(
+          { count: items.length },
+          {
+            one: part`${{ count: items.length }} needs you`,
+            other: part`${{ count: items.length }} need you`,
+          },
+        )}`;
   const openItem = (item: AttentionItem) => {
     setOpen(false);
     setOpenMobile(false);
     void openAttentionItem(router, item);
   };
   const className =
-    "mx-2 flex items-center gap-1.5 rounded px-2 py-1 text-start text-xs text-sidebar-foreground hover:bg-sidebar-row-hover";
+    "mx-2 flex min-w-0 items-center gap-1.5 rounded px-2 py-1 text-start text-xs text-sidebar-foreground hover:bg-sidebar-row-hover";
   const content = (
     <>
-      <CircleAlertIcon aria-hidden className="size-3.5 text-warning-foreground" />
-      {label}
+      <CircleAlertIcon aria-hidden className="size-3.5 shrink-0 text-warning-foreground" />
+      <span className="min-w-0 truncate" dir="auto">
+        {label}
+      </span>
     </>
   );
   if (items.length === 1) {

@@ -793,6 +793,11 @@ export const RUN_STOPPED_BY_PROVIDER_REASON = "Stopped by the provider";
 
 /** The notice of a run that offers to go on after a restart. Clients show these translated. */
 export const RESTART_CUT_NOTICE = "Fox restarted while this was running.";
+/** The same for a chat that waited for the person when an update took the gap between turns. */
+export const UPDATE_CLOSED_REQUEST_NOTICE =
+  "An update ended this turn and closed its request. The agent can ask again when the chat goes on.";
+export const UPDATE_KEPT_QUESTION_NOTICE =
+  "An update ended this turn. Its question stays open: your answer starts the next turn.";
 export const RESTART_CONTINUED_SUMMARY = "Fox restarted and continued.";
 export const RESTART_STOPPED_WORK_SUMMARY = "Fox restarted and stopped background work";
 
@@ -4801,12 +4806,39 @@ export const OrchestrationV2CommandOutputFrame = Schema.Struct({
 });
 export type OrchestrationV2CommandOutputFrame = typeof OrchestrationV2CommandOutputFrame.Type;
 
+/**
+ * What a running step is about, for the client to put into words. `kind` is open, so an older
+ * client shows the plain line for a kind it does not know.
+ */
+export const OrchestrationV2ActivityStep = Schema.Struct({
+  kind: Schema.String,
+  /** The file, the words looked for, the skill or a title. Never typed text or a full address. */
+  text: Schema.optional(Schema.String),
+  /** The folder or the website. */
+  place: Schema.optional(Schema.String),
+  /** What a step does on the computer or in the browser. */
+  actions: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        kind: Schema.String,
+        app: Schema.optional(Schema.String),
+        site: Schema.optional(Schema.String),
+        target: Schema.optional(Schema.String),
+        keys: Schema.optional(Schema.String),
+        count: Schema.optional(Schema.Number),
+      }),
+    ),
+  ),
+});
+export type OrchestrationV2ActivityStep = typeof OrchestrationV2ActivityStep.Type;
+
 /** The newest line of what an agent does, as plain text for one row. Never persisted. */
 export const OrchestrationV2ActivityLine = Schema.Struct({
   threadId: ThreadId,
   kind: Schema.Literals(["output", "command", "thinking", "edit", "tool"]),
   text: Schema.String,
   output: Schema.optional(Schema.String),
+  step: Schema.optional(OrchestrationV2ActivityStep),
   /** A line from before the thread's present turn is out of date. */
   at: IsoDateTime,
 });

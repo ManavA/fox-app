@@ -1270,11 +1270,9 @@ const layerMakeRoutes = Layer.mergeAll(
 ).pipe(
   Layer.provide(
     Layer.merge(
-      Layer.merge(
-        PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+      PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
+      Layer.mergeAll(
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
-      ),
-      Layer.merge(
         RunStepsRpc.layerServices.pipe(Layer.provideMerge(RunStepRecorder.layer)),
         ReviewOrder.layer.pipe(Layer.provide(FoxWorkspace.layer)),
       ).pipe(

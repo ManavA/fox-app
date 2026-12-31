@@ -1,14 +1,21 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   DesktopComputerCommand,
   DesktopComputerEvent,
 } from "@t3tools/contracts/computerControl";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { SavedSkillSaveInput } from "@t3tools/contracts/savedSkills";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import type { SavedSkillSaveInput, SkillImprovementEntry } from "@t3tools/contracts/savedSkills";
 import type { TaughtTasksState } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { stepWords } from "@t3tools/shared/taughtTaskWords";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -17,18 +24,57 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
+import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ComputerControl from "../computerControl/ComputerControl.ts";
 import * as ComputerHelper from "../computerControl/ComputerHelper.ts";
 import * as DesktopComputerChannel from "../computerControl/DesktopComputerChannel.ts";
 import * as TaskRecorder from "../computerControl/TaskRecorder.ts";
 import * as ServerConfig from "../config.ts";
-import { savedSkillFolder, writeSavedSkill } from "../savedSkills/savedSkillFiles.ts";
+import {
+  listSavedSkills,
+  savedSkillFolder,
+  writeSavedSkill,
+} from "../savedSkills/savedSkillFiles.ts";
 import * as SavedSkills from "../savedSkills/SavedSkills.ts";
+import * as SkillLearning from "../savedSkills/SkillLearning.ts";
 import { samples } from "./sampleTasks.testkit.ts";
+import * as Ws from "../ws.ts";
 import * as TaughtTasks from "./TaughtTasks.ts";
 import { type Change, handsFor, person, type TestApp } from "./TestApp.testkit.ts";
+
+type Tag = keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES;
+const pickRpcs = <const Tags extends ReadonlyArray<Tag>>(tags: Tags) =>
+  WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<Tag, Tags[number]> => !(tags as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+const watchRpcs = pickRpcs([WS_METHODS.taughtTasksSubscribe]);
+const skillTextRpcs = pickRpcs([WS_METHODS.savedSkillsList, WS_METHODS.skillLearningView]);
+
+/** A device with these permissions, through the request handler of the server. */
+const clientWith = (
+  tasks: TaughtTasks.TaughtTasks["Service"],
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) =>
+  RpcTest.makeClient(watchRpcs).pipe(
+    Effect.provide(
+      Ws.layerTaughtTasksWsRpc({
+        sessionId: AuthSessionId.make("phone"),
+        subject: "phone",
+        method: "bearer-access-token",
+        scopes: [...scopes],
+      }).pipe(
+        Layer.provide(Layer.succeed(TaughtTasks.TaughtTasks, tasks)),
+        Layer.merge(RpcAuthorization.layer([...scopes])),
+      ),
+    ),
+  );
+const seenBy = (client: Effect.Success<ReturnType<typeof clientWith>>) =>
+  client[WS_METHODS.taughtTasksSubscribe]({}).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
 const sample = (name: string) => samples.find((sample) => sample.name.includes(name))!;
 
@@ -113,7 +159,7 @@ const setup = Effect.fn("setup")(function* (app: TestApp, change: Change = {}, s
   // Steps wait on the clock, and the clock of a test stands still by itself.
   const until = (test: (state: TaughtTasksState) => boolean) =>
     tasks
-      .states(true)
+      .states(true, true)
       .pipe(
         Stream.filter(test),
         Stream.runHead,
@@ -129,6 +175,7 @@ const setup = Effect.fn("setup")(function* (app: TestApp, change: Change = {}, s
     events,
     recorded,
     fs,
+    stateDir,
     isOccupied: () => occupied,
     folder: (name: string) => path.join(savedSkillFolder(path, stateDir, null), "skills", name),
   };
@@ -165,6 +212,195 @@ it.effect("records only with its sign on the screen and with agents kept away", 
     expect((yield* Fiber.join(start)).code).toBe("no_indicator");
     expect(hidden.asked).toEqual([]);
     expect(hidden.isOccupied()).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("keeps what a person types while teaching from a device that may only watch", () =>
+  Effect.gen(function* () {
+    const { tasks, recorded, until } = yield* setup(sample("reminder").make({}));
+    const watched = tasks.states(false, false).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+    const teacher = person(sample("reminder").make({}));
+    sample("reminder").show(teacher);
+    yield* tasks.record("start");
+    yield* PubSub.publishAll(recorded, teacher.items);
+    const steps = teacher.items.length;
+    const { recording } = yield* until(({ recording }) => recording?.steps === steps);
+    expect(recording?.last).not.toBeNull();
+    expect((yield* watched).recording).toEqual({ paused: false, steps, last: null });
+    yield* tasks.record("stop");
+    yield* until(({ draft }) => draft !== null);
+    expect((yield* watched).draft).toBeNull();
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("the request handler shows a run without its typed text to who may only watch", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks, until } = world;
+    const watcher = yield* clientWith(tasks, [AuthOrchestrationReadScope]);
+    const helper = yield* clientWith(tasks, [
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
+    const teacher = person(sample("reminder").make({}));
+    sample("reminder").show(teacher);
+    yield* tasks.record("start");
+    yield* PubSub.publishAll(world.recorded, teacher.items);
+    yield* until(({ recording }) => recording?.steps === teacher.items.length);
+    expect((yield* seenBy(helper)).recording?.last).not.toBeNull();
+    expect((yield* seenBy(watcher)).recording?.last).toBeNull();
+    yield* tasks.record("stop");
+    const { draft } = yield* until(({ draft }) => draft !== null);
+    expect((yield* seenBy(helper)).draft).not.toBeNull();
+
+    const run = yield* tasks.run({
+      task: { draft: draft! },
+      values: [{ field: "Subject", value: "Private words" }],
+      stepwise: true,
+    });
+    const shown: Array<string | undefined> = [];
+    let typed = 0;
+    for (let done = 0; done < draft!.items.length; done += 1) {
+      const { run: now } = yield* until(({ run }) => run?.status === "next" && run.done === done);
+      const watched = yield* seenBy(watcher);
+      expect(watched.draft).toBeNull();
+      expect(watched.run).toMatchObject({ id: run.id, status: "next", done });
+      expect(JSON.stringify(watched.run)).not.toMatch(/Private words|ada@example/u);
+      expect((yield* seenBy(helper)).run?.words).toBe(now?.words);
+      if (now?.words?.includes("Private words")) typed += 1;
+      shown.push(watched.run?.words);
+      yield* tasks.answer({ run: run.id, answer: "continue" });
+      if (done === draft!.items.length - 1) {
+        yield* until(({ run }) => run?.status === "asks");
+        expect((yield* seenBy(watcher)).run).not.toHaveProperty("message");
+      }
+    }
+    expect(typed).toBeGreaterThan(0);
+    expect(shown).toContain("Types text in Post");
+    expect(shown.at(-1)).toBe('Click "Send" in Post');
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("the request handler lists saved tasks without typed text to who may only watch", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks } = world;
+    const draft = yield* teach(world, sample("reminder"));
+    yield* tasks.save({
+      projectId: null,
+      name: "remind",
+      description: "Sends a reminder",
+      task: {
+        ...draft,
+        fields: draft.fields.map((field) => ({ ...field, value: "Private value" })),
+        items: draft.items.map((item) =>
+          item.do === "set" ? { ...item, text: "Private words" } : item,
+        ),
+      },
+      replaces: null,
+    });
+    const helper = yield* clientWith(tasks, [
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
+    expect(JSON.stringify((yield* seenBy(helper)).tasks)).toContain("Private words");
+
+    const watcher = yield* clientWith(tasks, [AuthOrchestrationReadScope]);
+    const [saved] = (yield* seenBy(watcher)).tasks;
+    expect(saved).toMatchObject({ name: "remind", description: "Sends a reminder" });
+    expect(JSON.stringify(saved)).not.toMatch(/Private|ada@example|Untitled message/u);
+    const words = saved!.task.items.map((item) => (item.do === "each" ? "" : stepWords(item)));
+    expect(words).toHaveLength(draft.items.length);
+    expect(words).toContain("Types text in Post");
+    expect(words.at(-1)).toBe('Click "Send" in Post');
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("the request handler hides typed text in documents of taught tasks, and only there", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks, stateDir, fs } = world;
+    const draft = yield* teach(world, sample("reminder"));
+    const task = {
+      ...draft,
+      items: draft.items.map((item) =>
+        item.do === "set" ? { ...item, text: "Private words" } : item,
+      ),
+    };
+    for (const name of ["remind", "remind-edited", "remind-broken"])
+      yield* tasks.save({ projectId: null, name, description: "Reminds", task, replaces: null });
+    const edited = `${world.folder("remind-edited")}/SKILL.md`;
+    yield* fs.writeFileString(edited, `${yield* fs.readFileString(edited)}\nAnd be kind.\n`);
+    yield* fs.writeFileString(`${world.folder("remind-broken")}/task.json`, "{");
+    const written = {
+      name: "by-hand",
+      description: "Written by a person",
+      instructions: 'Write "Private words" in the subject.',
+    };
+    yield* writeSavedSkill(stateDir, null, written);
+    const projectId = ProjectId.make("project");
+    yield* tasks.save({ projectId, name: "remind", description: "Reminds", task, replaces: null });
+
+    const entry = (name: string): SkillImprovementEntry => ({
+      id: "1",
+      projectId,
+      name,
+      evidence: [],
+      baseline: 0,
+      candidate: 0,
+      added: 'Write "Private words"',
+      removed: 'Write "Private words"',
+      summary: "Private words",
+      status: "ready",
+    });
+    const view = { mode: "ask" as const, entries: [entry("remind"), entry("by-hand")] };
+    const services = Layer.mergeAll(
+      Layer.succeed(TaughtTasks.TaughtTasks, tasks),
+      Layer.succeed(SavedSkills.SavedSkills, {
+        list: listSavedSkills(stateDir).pipe(
+          Effect.provideService(FileSystem.FileSystem, fs),
+          Effect.provideService(Path.Path, yield* Path.Path),
+        ),
+      } as never),
+      Layer.succeed(SkillLearning.SkillLearning, { view: Effect.succeed(view) } as never),
+    );
+    const skillTexts = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+      Effect.gen(function* () {
+        const client = yield* RpcTest.makeClient(skillTextRpcs);
+        return {
+          skills: yield* client[WS_METHODS.savedSkillsList]({}),
+          entries: (yield* client[WS_METHODS.skillLearningView]({})).entries,
+        };
+      }).pipe(
+        Effect.provide(
+          Ws.layerSkillTextWsRpc(scopes).pipe(
+            Layer.provide(services),
+            Layer.merge(RpcAuthorization.layer([...scopes])),
+          ),
+        ),
+      );
+
+    const full = yield* skillTexts([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
+    expect(full.skills).toHaveLength(5);
+    for (const { instructions } of full.skills) expect(instructions).toContain("Private words");
+    expect(full.entries).toEqual(view.entries);
+
+    const watched = yield* skillTexts([AuthOrchestrationReadScope]);
+    expect(watched.skills.map(({ name }) => name)).toEqual(full.skills.map(({ name }) => name));
+    const taught = watched.skills.filter(({ name }) => name !== "by-hand");
+    expect(JSON.stringify(taught)).not.toMatch(/Private words|ada@example|Untitled message/u);
+    for (const { name, instructions } of taught) {
+      if (name === "remind") {
+        expect(instructions).toContain("tool `computer_task` and `task`: `remind`");
+        expect(instructions).toContain("Types text in Post");
+      } else expect(instructions).toMatch(/^This document of a taught task was changed.*\.$/u);
+    }
+    expect(watched.skills.find(({ name }) => name === "by-hand")).toEqual({
+      projectId: null,
+      ...written,
+    });
+    expect(JSON.stringify(watched.entries[0])).not.toContain("Private words");
+    expect(watched.entries[1]).toEqual(view.entries[1]);
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

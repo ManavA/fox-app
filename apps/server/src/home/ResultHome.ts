@@ -9,6 +9,7 @@ import {
   HomeFailure,
   type HomeFolder,
   type HomeKind,
+  type HomeRemoveCopyInput,
   type HomeStatus,
   type HomeUndoInput,
 } from "@t3tools/contracts/home";
@@ -29,6 +30,7 @@ import {
 } from "../orchestration-v2/CheckpointService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as LocalFiles from "../git/localFiles.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
@@ -38,8 +40,8 @@ import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLeases } from "../workspace/workspaceLease.ts";
 import { type ChatRef, ownFiles, type TurnPeer } from "./chatChanges.ts";
 import { failClash, makeHomeGit } from "./homeGit.ts";
-import { refOf, saveStart } from "./copyStart.ts";
-import { type HomeRow, makeHomeStore, type PeerRun } from "./homeStore.ts";
+import { branchStart, refOf, saveStart } from "./copyStart.ts";
+import { type HomeCopy, type HomeRow, makeHomeStore, type PeerRun } from "./homeStore.ts";
 
 export interface BringInput {
   readonly threadId: ThreadId;
@@ -60,7 +62,7 @@ export class ResultHome extends Context.Service<
     readonly undo: (input: HomeUndoInput) => Effect.Effect<HomeStatus, HomeFailure>;
     /** Puts the project's present files into the copy and asks its agent to settle the rest. */
     readonly fit: (threadId: ThreadId) => Effect.Effect<HomeStatus, HomeFailure>;
-    readonly removeCopy: (threadId: ThreadId) => Effect.Effect<HomeStatus, HomeFailure>;
+    readonly removeCopy: (input: HomeRemoveCopyInput) => Effect.Effect<HomeStatus, HomeFailure>;
     readonly folder: (projectId: ProjectId) => Effect.Effect<HomeFolder, HomeFailure>;
     /** For a new copy that holds the files of an earlier step: its result also has what came before. */
     readonly continueFrom: (input: {
@@ -193,8 +195,14 @@ const make = Effect.gen(function* () {
               yield* stored(store.settle(row.id, finished ? "undone" : "added"));
               if (finished) yield* moveBase(row, row.base);
             } else if (finished) {
+              if (row.kind === "fit")
+                yield* noteFit(
+                  row,
+                  yield* stored(store.copy(row.threadId)),
+                  row.operation.files.map((file) => file.path),
+                );
+              else yield* moveBase(row, row.result);
               yield* stored(store.settle(row.id, "added"));
-              yield* moveBase(row, row.kind === "fit" ? row.base : row.result);
             } else {
               yield* stored(store.forget(row.id));
             }
@@ -214,6 +222,18 @@ const make = Effect.gen(function* () {
     if (copy === null) return;
     yield* git.keepTree(row.operation.root, base, refOf(row.threadId, "base"));
     yield* stored(store.saveCopy({ ...copy, base, fit: row.kind === "fit" ? copy.fit : null }));
+  });
+
+  /** The copy now holds the project's files, and these are the ones to settle. */
+  const noteFit = Effect.fnUntraced(function* (
+    row: HomeRow,
+    copy: HomeCopy | null,
+    fit: ReadonlyArray<string>,
+  ) {
+    if (copy === null) return;
+    yield* git.keepTree(row.operation.root, row.base, refOf(row.threadId, "base"));
+    yield* git.keepTree(row.operation.root, row.base, refOf(row.threadId, "start"));
+    yield* stored(store.saveCopy({ ...copy, start: row.base, base: row.base, fit }));
   });
 
   /** What a stop left half done is settled before anything reads or changes a folder. */
@@ -244,12 +264,7 @@ const make = Effect.gen(function* () {
             Effect.flatMap((ref) => git.treeOfCommit(root, ref)),
             Effect.orElseSucceed(() => null),
           );
-    const [mine, theirs] = [yield* git.headOf(root), yield* git.headOf(folder)];
-    const shared =
-      first !== null || mine === null || theirs === null
-        ? null
-        : yield* git.mergeBase(root, mine, theirs);
-    const start = first ?? (yield* git.treeOfCommit(root, shared ?? mine));
+    const start = first ?? (yield* branchStart(git, root, folder));
     return yield* saveStart(git, store, shell.id, copy, start);
   });
   const continueFrom: ResultHome["Service"]["continueFrom"] = Effect.fn("ResultHome.continueFrom")(
@@ -278,6 +293,22 @@ const make = Effect.gen(function* () {
           ...(row.operation.head?.new ? { commit: row.operation.head.new } : {}),
           ...(row.hooksNotRun.length === 0 ? {} : { hooksNotRun: row.hooksNotRun }),
         };
+
+  const localGit = Effect.provideContext(
+    Context.make(GitVcsDriver.GitVcsDriver, driver).pipe(
+      Context.add(FileSystem.FileSystem, fs),
+      Context.add(Path.Path, path),
+    ),
+  );
+  /** Ignored files that no tool makes again. */
+  const onlyThere = (copy: string) =>
+    git
+      .rootOf(copy)
+      .pipe(
+        Effect.flatMap(LocalFiles.find),
+        localGit,
+        Effect.mapError(failed("Fox could not check the ignored files of this copy.")),
+      );
 
   const status: ResultHome["Service"]["status"] = Effect.fn("ResultHome.status")(
     function* (threadId) {
@@ -315,10 +346,13 @@ const make = Effect.gen(function* () {
           state: "clash",
           clashes: marked.map((file) => ({ path: file, reason: "lines" })),
         };
-      if (start.base === result) return { ...base, state: added === null ? "empty" : "added" };
+      const settledBase = Effect.gen(function* () {
+        if (added === null) return { ...base, state: "empty" as const };
+        return { ...base, state: "added" as const, ignored: yield* onlyThere(copy) };
+      });
+      if (start.base === result) return yield* settledBase;
       const found = yield* git.preview({ cwd: target.folder, base: start.base, result });
-      if (found.clashes.length === 0 && found.files === 0)
-        return { ...base, state: added === null ? "empty" : "added" };
+      if (found.clashes.length === 0 && found.files === 0) return yield* settledBase;
       return {
         ...base,
         state: found.clashes.length > 0 ? "clash" : "ready",
@@ -426,10 +460,29 @@ const make = Effect.gen(function* () {
     return yield* status(input.threadId);
   });
 
+  /** Whether the copy was made again from its branch after this result was added. */
+  const cameBackWithout = Effect.fnUntraced(function* (
+    shell: OrchestrationV2ThreadShell,
+    copy: string,
+    row: HomeRow,
+  ) {
+    const known = yield* stored(store.copy(shell.id));
+    if (known === null || known.base === row.result) return false;
+    const project = yield* folderOf({ ...shell, worktreePath: null });
+    return known.base === (yield* branchStart(git, copy, project));
+  });
+
   const undo: ResultHome["Service"]["undo"] = Effect.fn("ResultHome.undo")(function* (input) {
     const row = yield* stored(store.operation(input.id));
     if (row === null || row.threadId !== input.threadId)
       return yield* fail("not-added", "This result is not in the folder.");
+    const shell = yield* openShell(input.threadId);
+    const copy = shell.worktreePath;
+    if (copy === null || !(yield* exists(copy)) || (yield* cameBackWithout(shell, copy, row)))
+      return yield* fail(
+        "no-copy",
+        "The copy was removed, so this is the only place with the result.",
+      );
     yield* withWorkspaceLeases([row.operation.root], takeBack(input.id));
     return yield* status(input.threadId);
   });
@@ -478,12 +531,8 @@ const make = Effect.gen(function* () {
           yield* git
             .perform(operation)
             .pipe(Effect.onError(() => stored(store.forget(id)).pipe(Effect.ignore)));
+          yield* noteFit(row, start, paths);
           yield* stored(store.settle(id, "added"));
-          yield* git.keepTree(operation.root, project.tree, refOf(threadId, "base"));
-          yield* git.keepTree(operation.root, project.tree, refOf(threadId, "start"));
-          yield* stored(
-            store.saveCopy({ ...start, start: project.tree, base: project.tree, fit: paths }),
-          );
           const open = yield* git.markedFiles(copy, paths);
           message = fitMessage({
             marked: open,
@@ -527,7 +576,7 @@ const make = Effect.gen(function* () {
   });
 
   const removeCopy: ResultHome["Service"]["removeCopy"] = Effect.fn("ResultHome.removeCopy")(
-    function* (threadId) {
+    function* ({ threadId, seen: agreed }) {
       const { copy, shell, target } = yield* ready(threadId);
       const seen = yield* status(threadId);
       if ((seen.state !== "added" && seen.state !== "empty") || seen.leftOut.length > 0)
@@ -542,9 +591,26 @@ const make = Effect.gen(function* () {
         return yield* fail("in-use", "Another chat works in this copy.");
       yield* withWorkspaceLeases(
         [copy],
-        driver
-          .removeWorktree({ cwd: target.folder, path: copy, force: true })
-          .pipe(Effect.mapError((error) => fail("git", error.detail))),
+        Effect.gen(function* () {
+          const { files, count, revision } = yield* onlyThere(copy);
+          if (count > 0 && revision !== agreed)
+            return yield* fail(
+              "has-work",
+              `Git ignores these files, so they are only in the copy:\n${list(files)}`,
+            );
+          const hidden = yield* git
+            .rootOf(copy)
+            .pipe(
+              Effect.flatMap(LocalFiles.hidesEdits),
+              localGit,
+              Effect.mapError(failed("Fox could not check the files of this copy.")),
+            );
+          if (hidden)
+            return yield* fail("has-work", "Git was told to hide edits to some files of the copy.");
+          yield* driver
+            .removeWorktree({ cwd: target.folder, path: copy, force: true })
+            .pipe(Effect.mapError((error) => fail("git", error.detail)));
+        }),
       );
       yield* stored(store.forgetCopy(shell.id));
       return yield* status(threadId);

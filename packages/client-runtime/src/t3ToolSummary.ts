@@ -1,4 +1,4 @@
-import { mSource, msg, plural, part, select } from "gt-i18n";
+import { mSource, msg, plural, part } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { T3McpToolSummaryAction } from "@t3tools/shared/t3McpToolPresentation";
 
@@ -87,40 +87,6 @@ function computerApp(
     id(asRecord(output?.front)?.app) ??
     opened ??
     id(input?.app)
-  );
-}
-
-/** Who controls what, such as "Fox is controlling Safari". */
-export function computerToolSentence(
-  kind: "look" | "act",
-  status: "inProgress" | "completed" | "failed" | "declined" | "stopped" | "other",
-  call: { readonly input: unknown; readonly output: unknown },
-  resolve: M = mSource,
-): string {
-  const app =
-    computerApp(readInput(call.input), readResult(call.output).data) ?? resolve(THIS_COMPUTER);
-  return resolve(
-    kind === "act"
-      ? msg`${select(
-          { status },
-          {
-            completed: part`Fox controlled ${{ app }}`,
-            failed: part`Fox could not control ${{ app }}`,
-            declined: part`Fox was not allowed to control ${{ app }}`,
-            stopped: part`Fox stopped controlling ${{ app }}`,
-            other: part`Fox is controlling ${{ app }}`,
-          },
-        )}`
-      : msg`${select(
-          { status },
-          {
-            completed: part`Fox looked at ${{ app }}`,
-            failed: part`Fox could not look at ${{ app }}`,
-            declined: part`Fox was not allowed to look at ${{ app }}`,
-            stopped: part`Fox stopped looking at ${{ app }}`,
-            other: part`Fox is looking at ${{ app }}`,
-          },
-        )}`,
   );
 }
 
@@ -1295,8 +1261,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Wrote ${{ count }} T3 feedback report`,
-                other: part`Wrote ${{ count }} T3 feedback reports`,
+                one: part`Wrote ${{ count }} Fox feedback report`,
+                other: part`Wrote ${{ count }} Fox feedback reports`,
               },
             )}`,
           )
@@ -1304,8 +1270,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to write ${{ count }} T3 feedback report`,
-                other: part`Tried to write ${{ count }} T3 feedback reports`,
+                one: part`Tried to write ${{ count }} Fox feedback report`,
+                other: part`Tried to write ${{ count }} Fox feedback reports`,
               },
             )}`,
           );
@@ -1318,8 +1284,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Searched T3 tools ${{ count }} time`,
-                other: part`Searched T3 tools ${{ count }} times`,
+                one: part`Searched Fox tools ${{ count }} time`,
+                other: part`Searched Fox tools ${{ count }} times`,
               },
             )}`,
           )
@@ -1327,8 +1293,8 @@ export function summarizeT3ToolCalls(
             msg`${plural(
               { count },
               {
-                one: part`Tried to search T3 tools ${{ count }} time`,
-                other: part`Tried to search T3 tools ${{ count }} times`,
+                one: part`Tried to search Fox tools ${{ count }} time`,
+                other: part`Tried to search Fox tools ${{ count }} times`,
               },
             )}`,
           );

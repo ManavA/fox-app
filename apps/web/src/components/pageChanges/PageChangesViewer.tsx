@@ -392,6 +392,9 @@ export default function PageChangesViewer({
             {gt`${{ position }} of ${{ count: changed.length }}`}
           </span>
         ) : null}
+        {run?.fromLastCommit ? (
+          <span className="text-xs text-muted-foreground">{gt`Compared with the last commit`}</span>
+        ) : null}
         <div className="ms-auto flex flex-wrap items-center gap-2">
           {both ? (
             <ToggleGroup

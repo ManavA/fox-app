@@ -516,12 +516,13 @@ const make = Effect.gen(function* () {
     return alert("completed", options.showContents ? yield* answerOf(event) : undefined);
   });
 
-  /** A turn is not the end while Fox still works towards the chat's goal. */
+  /** A turn is not the end while Fox works towards the chat's goal and nothing holds it back. */
   const goalDecides = Effect.fnUntraced(function* (threadId: ThreadId, runId: RunId) {
     while (
       (yield* sql`
         SELECT 1 FROM fox_goals WHERE thread_id = ${threadId} AND open = 1
           AND json_extract(goal_json, '$.goal.status') IN ('working', 'checking', 'reviewing')
+          AND json_extract(goal_json, '$.goal.held') = 0
         LIMIT 1
       `.pipe(Effect.orElseSucceed(() => []))).length > 0 &&
       (yield* projections.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null)))

@@ -16,6 +16,8 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   RESTART_CUT_NOTICE,
+  UPDATE_CLOSED_REQUEST_NOTICE,
+  UPDATE_KEPT_QUESTION_NOTICE,
 } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -32,6 +34,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UpdateGap from "./UpdateGap.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -486,6 +489,15 @@ export const make = Effect.gen(function* () {
           ),
       );
       const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+      // Behind a cut turn, as one that asked the person something, the person decides.
+      const updatesInGap = yield* UpdateGap.KeepsQueuedTurns;
+      const keepsQueue = updatesInGap && nonterminalRuns(projection).length === 0;
+      // The gap is free only while every open turn waits for the person.
+      const cutNotice = !updatesInGap
+        ? RESTART_CUT_NOTICE
+        : questions.length > 0
+          ? UPDATE_KEPT_QUESTION_NOTICE
+          : UPDATE_CLOSED_REQUEST_NOTICE;
       const pendingRuns = [...unstartedRuns, ...queuedRuns];
       const queuedMessages =
         pendingRuns.length === 0
@@ -754,7 +766,7 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
-        if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        if ((keepsQueue || run.queueHeld === true) && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -1077,7 +1089,7 @@ export const make = Effect.gen(function* () {
                   type: "system_notice" as const,
                   status: "completed" as const,
                   title: trigger === "startup" ? "Server restarted" : "Server shut down",
-                  message: cutByRestart ? RESTART_CUT_NOTICE : detail,
+                  message: cutByRestart ? cutNotice : detail,
                   ...(cutByRestart ? { level: "info" as const } : {}),
                 }),
           },

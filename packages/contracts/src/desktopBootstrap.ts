@@ -70,10 +70,20 @@ export const DESKTOP_SERVICE_ACTIVITY_PATH = "/api/desktop/activity";
 export const SERVICE_RESTART_PATH = "/api/service/restart";
 export const ServiceRestartInput = Schema.Struct({ targetVersion: TrimmedNonEmptyString });
 export const DESKTOP_HANDOFF_HEADER = "x-t3-desktop-handoff";
+/**
+ * For an update that has waited its day. Only turns and what agents wait for count as work then.
+ * "hold" also keeps new turns in their queues until the update is in or nobody asks any more.
+ */
+export const DESKTOP_HANDOFF_GAP_PARAM = "gap";
+export const DesktopHandoffGap = Schema.Literals(["look", "hold"]);
+export type DesktopHandoffGap = typeof DesktopHandoffGap.Type;
+
 /** Something a restart of the server would stop. "unknown" is work the server could not rule out. */
 export const RunningWork = Schema.Struct({
   kind: Schema.Literals(["chat", "terminal", "agent", "unknown"]),
   title: Schema.String,
+  /** When a turn or an agent's work began. */
+  since: Schema.optionalKey(Schema.String),
 });
 export type RunningWork = typeof RunningWork.Type;
 

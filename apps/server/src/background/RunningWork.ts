@@ -47,6 +47,69 @@ const chatWork = Effect.fn("RunningWork.chatWork")(function* (includeSubagents: 
   `.pipe(NodeSqliteClient.readOnly);
 });
 
+/** Turns that run, and background work that agents wait for. A person's answer can take days. */
+const turnWork = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  return yield* sql<{ readonly title: string; readonly since: string }>`
+    WITH active AS (
+      SELECT run.thread_id, COALESCE(
+        CASE WHEN json_valid(run.payload_json) THEN json_extract(run.payload_json, '$.startedAt') END,
+        run.requested_at
+      ) AS since
+      FROM orchestration_v2_projection_runs AS run
+      WHERE run.status IN ('preparing', 'starting', 'running')
+        AND (
+          NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runtime_requests AS request
+            WHERE request.thread_id = run.thread_id AND request.status = 'pending'
+          )
+          OR EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_turn_items AS item
+            WHERE item.run_id = run.run_id AND item.type = 'command_execution'
+              AND item.status = 'running'
+          )
+        )
+      UNION ALL
+      SELECT thread_id, COALESCE(started_at, updated_at) FROM orchestration_v2_projection_subagents
+      WHERE origin = 'provider_native' AND status = 'running'
+      UNION ALL
+      SELECT provider_thread.thread_id, provider_thread.updated_at
+      FROM orchestration_v2_projection_provider_threads AS provider_thread
+      WHERE EXISTS (
+        SELECT 1 FROM json_each(
+          CASE WHEN json_valid(provider_thread.payload_json)
+          THEN provider_thread.payload_json ELSE '{}' END,
+          '$.pendingBackgroundTasks'
+        ) AS task
+        WHERE json_extract(task.value, '$.needsUserAction') IS NOT 1
+          AND (json_extract(task.value, '$.awaited') = 1
+            OR json_extract(task.value, '$.kind') IN ('subagent', 'background_task'))
+      )
+    )
+    SELECT threads.title, MIN(active.since) AS since
+    FROM active JOIN orchestration_v2_projection_threads AS threads USING (thread_id)
+    WHERE threads.deleted_at IS NULL
+    GROUP BY threads.thread_id
+    ORDER BY since, threads.thread_id
+    LIMIT ${MAX_TITLES}
+  `.pipe(NodeSqliteClient.readOnly);
+});
+
+/**
+ * What an update still waits for after its day: turns, and agents that say they work. A terminal,
+ * a dev server or a watcher left open would hold it back for ever.
+ */
+export const listTurns = Effect.gen(function* () {
+  const terminals = yield* TerminalManager.TerminalManager;
+  const agents = (yield* terminals.listMetadata).filter(
+    ({ status, programStatus }) => status === "running" && programStatus?.state === "working",
+  );
+  return [
+    ...(yield* turnWork).map(({ title, since }) => ({ kind: "chat" as const, title, since })),
+    ...agents.map(({ label }) => ({ kind: "agent" as const, title: label })),
+  ] satisfies ReadonlyArray<RunningWork>;
+}).pipe(Effect.orElseSucceed(() => UNKNOWN_WORK));
+
 const decodeSubagent = Schema.decodeUnknownOption(
   Schema.fromJsonString(OrchestrationV2SubagentJson),
 );

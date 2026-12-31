@@ -2,7 +2,6 @@
   "95ef14a49eac3b5d": "Continuer les tâches après avoir quitté l’application ?",
   "6a6826623eeda0bb": "Voir les tâches en cours",
   "786bd779a6a629ec": "Échec du démarrage de Fox",
-  "eb7a98801da6a8d7": "Ce home T3 n’est pas disponible",
   "a296e790f9a214aa": ["Passer à ", ["requestedApp"], " ?"],
   "0ce4afa127b42905": ["Le changement fermera ", ["runningApp"], ". Les commandes des terminaux locaux s’arrêteront et les agents en cours d’exécution pourraient être interrompus."],
   "ca6445ddae9080f7": ["Passer à ", ["requestedApp"]],
@@ -66,29 +65,10 @@
   "ac2e2fa60718fa13": "Rouvrez Fox pour les reprendre.",
   "f9c428d926118b34": "Fox n’a pas pu arrêter son service en arrière-plan",
   "6493dde8cb0d4bd3": "Des agents et des terminaux sont peut-être encore actifs. Ouvrez Fox et quittez-le à nouveau pour réessayer.",
-  "4eed6ca63b2b66c2": "Un autre serveur Fox, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou supprimez le service : exécutez `fox-app service uninstall` avec `--base-dir` et le répertoire T3 du service. Rouvrez ensuite Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
   "458aa3c915e83ec0": [
     "Un autre serveur Fox, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou supprimez le service avec `fox-app service uninstall ",
     ["flag"],
     "`. Rouvrez ensuite Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
-  ],
-  "6a64649936565fad": ["Le service en arrière-plan de Fox utilise ce home T3 (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
-  "c597c4e9191d57bb": ["Le service en arrière-plan de Fox utilise ce home T3 (PID ", ["pid"], ", port ", ["port"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
-  "cd55cb4ce226d310": [
-    "Un autre serveur Fox (par exemple `fox-app serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
-  ],
-  "d595fd069aaf760d": [
-    "Un autre serveur Fox (par exemple `fox-app serve`, ou un serveur démarré via SSH) utilise ce home T3 (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
   ],
   "f087a8c668603e77": "Désactiver l’environnement local ?",
   "c773dcef109defe7": "Le service en arrière-plan fonctionne déjà, donc Fox ne peut pas démarrer son propre serveur. Le service continue de fonctionner et vous pouvez vous y connecter dans Paramètres → Environnements.",
@@ -295,5 +275,37 @@
   "b735e7e1037e8c2a": ["Fox ", ["version"], " est disponible."],
   "50423d47fe8e463f": "Cette copie ne peut pas installer les mises à jour. Lancez directement l’AppImage ou installez le paquet .deb sous Ubuntu ou Debian.",
   "9145a516edab8a43": "Pas maintenant",
-  "9836bb67559ddebc": "Voir les téléchargements"
+  "9836bb67559ddebc": "Voir les téléchargements",
+  "aa40c247d1de3359": "Ce dossier de données Fox n’est pas disponible",
+  "c9784ee7dbf350e9": ["Le serveur s’est arrêté plusieurs fois de suite juste après son démarrage (", ["reason"], ")."],
+  "2e040e883d65855a": "Un autre serveur Fox, comme le service en arrière-plan, utilise ce répertoire de données, ou un ancien service en arrière-plan est configuré pour lui. Arrêtez ce serveur ou supprimez le service : exécutez `fox-app service uninstall` avec `--base-dir` et le dossier de données du service. Rouvrez ensuite Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution.",
+  "9673fa4973b3a3fe": [
+    "Le service en arrière-plan de Fox utilise ce dossier de données Fox (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Arrêtez-le avec `",
+    ["command"],
+    "`, puis rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "0c311a922052fd61": ["Le service en arrière-plan de Fox utilise ce dossier de données Fox (PID ", ["pid"], ", port ", ["port"], "). Arrêtez-le avec `", ["command"], "`, puis rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."],
+  "d2e9e8aa3038d6bc": [
+    "Un autre serveur Fox (par exemple `fox-app serve`, ou un serveur démarré via SSH) utilise ce dossier de données Fox (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    ", version ",
+    ["version"],
+    "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "95a0228ae6171091": [
+    "Un autre serveur Fox (par exemple `fox-app serve`, ou un serveur démarré via SSH) utilise ce dossier de données Fox (PID ",
+    ["pid"],
+    ", port ",
+    ["port"],
+    "). Si une app Fox sur une autre machine l’a démarré via SSH, cette app le redémarre : supprimez ou déconnectez-y cet environnement SSH, ou quittez cette app. Arrêtez ensuite le serveur et rouvrez Fox. Vous pouvez aussi définir un T3CODE_HOME distinct et vous appairer avec le serveur en cours d’exécution."
+  ],
+  "75e01c0e838593e4": "Fox ne le redémarre plus tout seul. Réessayez ou consultez la page des versions."
 }

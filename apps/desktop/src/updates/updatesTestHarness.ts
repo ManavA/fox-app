@@ -73,6 +73,10 @@ export interface UpdatesHarnessOptions {
   readonly published?: boolean;
   /** Stands in for asking the servers whether anything runs in them. */
   readonly systemIdleSeconds?: number;
+  /** Runs at every look at the schedule; blocking it stands in for a sleeping computer. */
+  readonly systemIdle?: Effect.Effect<number>;
+  /** The schedule an earlier run of Fox saved. */
+  readonly savedSchedule?: string;
   readonly online?: Effect.Effect<boolean>;
   readonly whileIdle?: DesktopWaitingSwitch.DesktopWaitingSwitch["Service"]["whileIdle"];
 }
@@ -161,7 +165,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   } satisfies ElectronUpdater.ElectronUpdater["Service"]);
 
   const layerPowerMonitor = Layer.mock(ElectronPowerMonitor.ElectronPowerMonitor, {
-    getSystemIdleTime: Effect.succeed(options.systemIdleSeconds ?? 0),
+    getSystemIdleTime: options.systemIdle ?? Effect.succeed(options.systemIdleSeconds ?? 0),
     isOnline: options.online ?? Effect.succeed(true),
     onSimpleEvent: (eventName, listener) =>
       Effect.acquireRelease(
@@ -333,7 +337,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       if (marker !== undefined) return Effect.succeed(marker);
       const installRecord = isInstallRecord(path)
         ? (installRecords.get(path) ?? previousInstallRecord)
-        : undefined;
+        : path.endsWith("desktop-update-schedule.json")
+          ? options.savedSchedule
+          : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
       return packageFiles[path] !== undefined
         ? Effect.succeed(packageFiles[path])

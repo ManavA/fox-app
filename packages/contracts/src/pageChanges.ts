@@ -68,8 +68,10 @@ export type PageViewChange = typeof PageViewChange.Type;
 export const PageChangesRun = Schema.Struct({
   runId: RunId,
   threadId: ThreadId,
-  /** The commit the earlier state was built from; null when the open page was photographed. */
+  /** The commit or saved tree the earlier state was built from; null when the open page was photographed. */
   baseCommit: Schema.NullOr(Schema.String),
+  /** The files at the start of the run were not known, so older edits show as changes too. */
+  fromLastCommit: Schema.optionalKey(Schema.Boolean),
   views: Schema.Array(PageViewChange),
   changedPages: NonNegativeInt,
   reason: Schema.NullOr(Schema.String),
