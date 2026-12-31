@@ -55,6 +55,8 @@ export type RaceResult = typeof RaceResult.Type;
 const StoredTask = SwarmTask.mapFields((fields) => ({
   ...fields,
   startedByUser: Schema.optionalKey(Schema.Literal(true)),
+  /** The agent of the parent chat asked for it, not a person or another program. */
+  startedByAgent: Schema.optionalKey(Schema.Literal(true)),
   /** The model it should get. Set when it starts on another computer, which may lack it. */
   wantedModel: Schema.optionalKey(Schema.String),
 }));

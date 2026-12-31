@@ -65,6 +65,7 @@ import {
   runCheck,
 } from "./GoalChecks.ts";
 import { type Approach, continuePrompt, readVerdict, reviewPrompt } from "./goalPrompts.ts";
+import { GOAL_PAUSED, GOAL_STOPPED, TIME_UP } from "./goalStops.ts";
 import { makeFileState } from "./fileState.ts";
 import * as GoalStore from "./GoalStore.ts";
 
@@ -78,7 +79,6 @@ const SLEPT_MS = 60_000;
 /** Workers that just ended still have to wake their lead. */
 const WORKERS_SETTLE_MS = 15_000;
 const LIMIT_GRACE_MS = 60_000;
-const TIME_UP = "The goal reached its time limit.";
 
 type Stored = GoalStore.StoredGoal;
 
@@ -348,7 +348,7 @@ const make = Effect.gen(function* () {
     }) satisfies McpInvocationScope;
 
   /** An ended worker would wake the chat, and its agent would go on without the goal. */
-  const stopWorkers = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const stopWorkers = Effect.fnUntraced(function* (goal: Goal) {
     const scope: McpInvocationScope = {
       environmentId: hereId,
       capabilities: new Set(["orchestration"]),
@@ -358,7 +358,7 @@ const make = Effect.gen(function* () {
       client: undefined,
     };
     yield* Effect.forEach(
-      yield* store.openWorkers(threadId),
+      yield* store.openWorkersOf(goal),
       (workerId) =>
         swarms
           .stop(scope, { workerId })
@@ -597,11 +597,11 @@ const make = Effect.gen(function* () {
       yield* changeGoal(goalId, { status: "working", needsYou, held: false });
       return;
     }
-    if ((yield* store.openWorkers(threadId)).length > 0) {
+    if (yield* store.hasOpenWorkers(threadId)) {
       workersSeen.set(threadId, now);
       yield* changeGoal(goalId, { status: "working", needsYou: false });
       if (usedUpLimit(row, now) === "time") {
-        yield* stopWorkers(threadId);
+        yield* stopWorkers(row.goal);
         yield* end(goalId, "stopped", "time");
       }
       return;
@@ -1057,10 +1057,9 @@ const make = Effect.gen(function* () {
                   commandId: CommandId.make(`goal-${action.type}:${goalId}:${shell.activeRunId}`),
                   threadId: goal.threadId,
                   runId: shell.activeRunId,
-                  reason:
-                    action.type === "pause" ? "The goal was paused." : "The goal was stopped.",
+                  reason: action.type === "pause" ? GOAL_PAUSED : GOAL_STOPPED,
                 });
-          yield* Effect.all([stopWorkers(goal.threadId), interrupt], {
+          yield* Effect.all([stopWorkers(goal), interrupt], {
             concurrency: "unbounded",
             discard: true,
           });

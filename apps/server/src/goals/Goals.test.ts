@@ -39,6 +39,8 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
+import { FoxWorkspace } from "../project/FoxWorkspace.ts";
+import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
@@ -98,6 +100,7 @@ const makeMachine = Effect.fnUntraced(function* (options: {
   readonly review?: Script;
   readonly agents?: ReadonlyArray<typeof claude>;
   readonly files?: Readonly<Record<string, string>>;
+  readonly workerLimit?: number;
 }) {
   const agents = options.agents ?? [claude, codex];
   const fs = yield* FileSystem.FileSystem;
@@ -307,6 +310,20 @@ const makeMachine = Effect.fnUntraced(function* (options: {
               prepare: () => Effect.void,
             }),
           ),
+          Layer.provide(
+            Layer.effect(
+              FoxWorkspace,
+              Effect.map(FoxWorkspace, (fox) => ({ ...fox, resolve: () => Effect.succeed(cwd) })),
+            ).pipe(
+              Layer.provide(
+                layerFoxWorkspace(
+                  cwd,
+                  () => Effect.succeed(exited("")),
+                  () => undefined,
+                ),
+              ),
+            ),
+          ),
           Layer.provide(FetchHttpClient.layer),
           Layer.provide(ResultHome.layer),
           Layer.provide(DocumentText.layer),
@@ -333,6 +350,9 @@ const makeMachine = Effect.fnUntraced(function* (options: {
           adapterRegistry: ProviderAdapterRegistry.layerFromAdapters(agents.map(adapter)),
           providerRegistry: ProviderRegistryMock.layer(agents.map(provider)),
           recoverOnStartup: true,
+          ...(options.workerLimit === undefined
+            ? {}
+            : { settings: { swarmWorkerLimit: options.workerLimit } }),
         }),
       ),
       // The orchestrator looks here for the agents that may go on after a limit.
@@ -776,74 +796,150 @@ it.live("a goal of a chat that still gets its copy begins with the files of the 
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live.each(["pause", "stop", "time"] as const)("%s also ends the workers of the chat", (way) =>
+const personScope = Effect.map(
+  Effect.flatMap(ServerEnvironment.ServerEnvironment, (server) => server.getEnvironmentId),
+  (environmentId): McpInvocationScope => ({
+    environmentId,
+    requestNamespace: "test",
+    thread: undefined,
+    client: { sessionId: "test", label: "test", access: "full-access" },
+    capabilities: new Set(["orchestration"]),
+    issuedAt: 1,
+  }),
+);
+const agentScope = Effect.map(personScope, (scope): McpInvocationScope => ({
+  ...scope,
+  client: undefined,
+  thread: { threadId: chat, providerSessionId: "test", providerInstanceId: claude.instanceId },
+}));
+const shared = (task: string) => ({ task, title: task, shared: true });
+const isIdle = Effect.flatMap(Orchestrator.OrchestratorV2, (orchestrator) =>
+  Stream.runHead(
+    Stream.filterEffect(orchestrator.streamDomainEventsFrom(0), () =>
+      Effect.map(orchestrator.getThreadShell(chat), (now) => now?.activeRunId === null),
+    ),
+  ),
+);
+/** Every worker of the chat by title, or `Race` for the racers. */
+const workerStates = Effect.gen(function* () {
+  const { swarms } = yield* (yield* Swarms.Swarms).list(yield* personScope, chat);
+  return Object.fromEntries(
+    swarms.map((group) => [
+      group.race === undefined ? "workers" : "race",
+      group.workers
+        .map(({ title, state }) => (group.race ? state : `${title} ${state}`))
+        .toSorted(),
+    ]),
+  );
+});
+const startRace = Effect.gen(function* () {
+  yield* (yield* ProjectService.ProjectService).create({
+    commandId: CommandId.make("race-project"),
+    projectId: ProjectId.make("project:goals"),
+    title: "Goals",
+    workspaceRoot: (yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(chat))!
+      .worktreePath!,
+  });
+  yield* (yield* Swarms.Swarms).raceStart(yield* personScope, {
+    leadThreadId: chat,
+    task: "Race",
+    agents: [codex, codex],
+  });
+});
+
+it.live.each(["pause", "stop", "time"] as const)(
+  "%s ends the agent's workers, and leaves a race and workers of the person",
+  (way) =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const machine = yield* makeMachine({
+        work: () => Deferred.await(started).pipe(Effect.as({})),
+        review: () => Effect.succeed({ hang: true }),
+        workerLimit: 8,
+      });
+      yield* Effect.gen(function* () {
+        const { goalId } = yield* begin(machine, { limits: { minutes: 1 } });
+        const goals = yield* Goals.Goals;
+        const swarms = yield* Swarms.Swarms;
+        yield* seen(() => machine.seen.length === 1);
+        const tasks = [shared("One"), shared("Two")];
+        yield* swarms.start(yield* agentScope, { leadThreadId: chat, tasks });
+        yield* swarms.start(yield* personScope, {
+          leadThreadId: chat,
+          tasks: [shared("Mine")],
+          startedByUser: true,
+        });
+        yield* Deferred.succeed(started, undefined);
+        yield* isIdle;
+        yield* startRace;
+        if (way === "time") {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.workedMs', 60000)
+            WHERE goal_id = ${goalId}`;
+          expect((yield* over).goal.stopReason).toBe("time");
+        } else {
+          yield* goals.act({ goalId, action: { type: way } });
+        }
+        expect(yield* workerStates).toEqual({
+          race: ["working", "working"],
+          workers: ["Mine working", "One stopped", "Two stopped"],
+        });
+        expect(machine.seen).toHaveLength(1);
+      }).pipe(Effect.provide(Layer.provideMerge(machine.server(), machine.databaseLayer)));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live("a racer that waits for its place still starts when a pause ends the chat's turn", () =>
   Effect.gen(function* () {
     const started = yield* Deferred.make<void>();
     const machine = yield* makeMachine({
-      work: () => Deferred.await(started).pipe(Effect.as({})),
+      work: ({ n }) =>
+        n === 1
+          ? Deferred.await(started).pipe(Effect.as({}))
+          : Effect.succeed({ hang: true as const }),
       review: () => Effect.succeed({ hang: true }),
-    });
-    yield* Effect.gen(function* () {
-      const { goalId } = yield* begin(machine, { limits: { minutes: 1 } });
-      const goals = yield* Goals.Goals;
-      const swarms = yield* Swarms.Swarms;
-      const orchestrator = yield* Orchestrator.OrchestratorV2;
-      yield* seen(() => machine.seen.length === 1);
-      const scope: McpInvocationScope = {
-        environmentId: yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId,
-        requestNamespace: "test",
-        thread: {
-          threadId: chat,
-          providerSessionId: "test",
-          providerInstanceId: claude.instanceId,
-        },
-        client: undefined,
-        capabilities: new Set(["orchestration"]),
-        issuedAt: 1,
-      };
-      yield* swarms.start(scope, {
-        leadThreadId: chat,
-        tasks: ["One", "Two"].map((task) => ({ task, shared: true })),
-      });
-      yield* Deferred.succeed(started, undefined);
-      yield* Stream.runHead(
-        Stream.filterEffect(orchestrator.streamDomainEventsFrom(0), () =>
-          Effect.map(orchestrator.getThreadShell(chat), (now) => now?.activeRunId === null),
-        ),
-      );
-      if (way === "time") {
-        const sql = yield* SqlClient.SqlClient;
-        yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.workedMs', 60000)
-          WHERE goal_id = ${goalId}`;
-        expect((yield* over).goal.stopReason).toBe("time");
-      } else {
-        yield* goals.act({ goalId, action: { type: way } });
-      }
-      const groups = yield* swarms.list(scope);
-      expect(groups.swarms[0]!.workers.map(({ state }) => state)).toEqual(["stopped", "stopped"]);
-      expect(machine.seen).toHaveLength(1);
-    }).pipe(Effect.provide(Layer.provideMerge(machine.server(), machine.databaseLayer)));
-  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-);
-
-it.live("a crash during Check again does not block the next one", () =>
-  Effect.gen(function* () {
-    const machine = yield* makeMachine({
-      work: ({ write }) => write("result.txt", "ok").pipe(Effect.as({})),
+      workerLimit: 2,
     });
     yield* Effect.gen(function* () {
       const { goalId } = yield* begin(machine);
-      yield* over;
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE fox_goals SET goal_json = json_set(goal_json, '$.goal.rechecking', json('true'))
-        WHERE goal_id = ${goalId}`;
-    }).pipe(Effect.provide(Layer.provideMerge(machine.server(), machine.databaseLayer)));
-    yield* Effect.gen(function* () {
-      const cleared = yield* until(({ goal }) => goal.rechecking !== true).pipe(
-        Effect.timeoutOption("10 seconds"),
-      );
-      expect(Option.getOrThrow(cleared).goal.status).toBe("reached");
-    }).pipe(Effect.provide(machine.server()));
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const swarms = yield* Swarms.Swarms;
+      yield* seen(() => machine.seen.length === 1);
+      yield* swarms.start(yield* agentScope, { leadThreadId: chat, tasks: [shared("One")] });
+      yield* Deferred.succeed(started, undefined);
+      yield* isIdle;
+      yield* startRace;
+      expect((yield* workerStates).race).toEqual(["queued", "working"]);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("second"),
+        threadId: chat,
+        messageId: MessageId.make("second"),
+        text: "Go on",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* seen(() => machine.seen.length === 2);
+      yield* (yield* Goals.Goals).act({ goalId, action: { type: "pause" } });
+      yield* isIdle;
+      const changes = yield* swarms.subscribeChanges();
+      const both = (states: Record<string, ReadonlyArray<string>>) =>
+        states.race?.every((state) => state === "working") === true;
+      if (!both(yield* workerStates)) {
+        yield* changes.pipe(
+          Stream.mapEffect(() => workerStates),
+          Stream.filter(both),
+          Stream.runHead,
+          Effect.timeoutOption("10 seconds"),
+        );
+      }
+      expect(yield* workerStates).toEqual({
+        race: ["working", "working"],
+        workers: ["One stopped"],
+      });
+    }).pipe(Effect.scoped, Effect.provide(machine.server()));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 

@@ -4,6 +4,7 @@ import { resolveAtUsageLimit } from "@t3tools/contracts/settings";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { LIMIT_CONTINUATION_PROMPT, limitContinuationChoices } from "@t3tools/shared/usageLimits";
 import { DesktopHandoff } from "../desktopHandoff.ts";
+import { isGoalStop } from "../goals/goalStops.ts";
 import { graphemeSegmenter } from "@t3tools/shared/graphemes";
 
 import {
@@ -12541,7 +12542,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: `Parent run ${command.parentRunId} is not active.`,
         });
       }
-      if (yield* stopReachedRun(command, command.parentThreadId, parentRun.id)) {
+      if (yield* stopReachedTask(command, parentRun.id)) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -13342,7 +13343,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Parent run ${command.parentRunId} is not active.`,
       });
     }
-    if (yield* stopReachedRun(command, command.parentThreadId, parentRun.id)) {
+    if (yield* stopReachedTask(command, parentRun.id)) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
@@ -16939,6 +16940,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     threadId: ThreadId,
     runId: RunId,
   ) => projectionStore.hasRunInterruptRequest(threadId, runId).pipe(mapDispatchError(command));
+
+  /** A goal ends only its turn, so work beside the turn that is not the goal's still starts. */
+  const stopReachedTask = Effect.fnUntraced(function* (
+    command: Extract<
+      OrchestrationV2ServerCommand,
+      { readonly type: "delegated_task.request" | "delegated_task.remote.request" }
+    >,
+    runId: RunId,
+  ) {
+    if (!(yield* stopReachedRun(command, command.parentThreadId, runId))) return false;
+    if (command.afterParentRun !== true) return true;
+    const { turnItems } = yield* projectionStore
+      .getThreadRecords(command.parentThreadId, ["turnItems"], {
+        turnItemTypes: ["run_interrupt_request"],
+        turnItemRunIds: [runId],
+      })
+      .pipe(mapDispatchError(command));
+    return !turnItems.some(
+      (item) => item.type === "run_interrupt_request" && isGoalStop(item.message),
+    );
+  });
 
   const markStoppedRun = Effect.fnUntraced(function* (input: {
     readonly command: Extract<

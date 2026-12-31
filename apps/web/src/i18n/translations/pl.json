@@ -15833,6 +15833,7 @@
   "79be84f09370531d": [["count", "plural", { "one": [["count"], " tura"], "few": [["count"], " tury"], "many": [["count"], " tur"], "other": [["count"], " tury"] }]],
   "843b90888464dde7": [["passed"], " z ", ["checks"], " testów"],
   "cdf768660267e424": [["count", "plural", { "one": [["count"], " tura"], "few": [["count"], " tury"], "many": [["count"], " tur"], "other": [["count"], " tury"] }]],
+  "844726dad15eb6e0": "Wyścig nadal trwa",
   "26a7615023929d91": "Brakuje",
   "1de052dd82f2631e": "Zmieniono testy",
   "deb38ad4d0643755": "ten sam model",

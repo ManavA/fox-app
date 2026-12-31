@@ -114,11 +114,19 @@ const make = Effect.gen(function* () {
       sql<{ readonly turn_json: string }>`
         SELECT turn_json FROM fox_goal_turns WHERE goal_id = ${goalId} ORDER BY turn DESC LIMIT 100
       `.pipe(Effect.map((rows) => rows.map((row) => decodeTurn(row.turn_json)).toReversed())),
-    /** Workers of this chat that have not ended, waiting ones first; they wake it when they do. */
-    openWorkers: (threadId: ThreadId) =>
+    /** Workers of this chat that have not ended; they wake it when they do. */
+    hasOpenWorkers: (threadId: ThreadId) =>
+      sql`
+        SELECT 1 FROM swarm_workers WHERE parent_thread_id = ${threadId}
+          AND state IN ('queued', 'starting', 'running') LIMIT 1
+      `.pipe(Effect.map((rows) => rows.length > 0)),
+    /** The open workers that the chat's agent started for this goal, waiting ones first. */
+    openWorkersOf: ({ threadId, createdAt }: Goal) =>
       sql<{ readonly worker_id: string }>`
         SELECT worker_id FROM swarm_workers WHERE parent_thread_id = ${threadId}
-          AND state IN ('queued', 'starting', 'running') ORDER BY state = 'queued' DESC, position
+          AND state IN ('queued', 'starting', 'running') AND created_at >= ${createdAt}
+          AND json_extract(task_json, '$.startedByAgent') = 1
+        ORDER BY state = 'queued' DESC, position
       `.pipe(Effect.map((rows) => rows.map((row) => row.worker_id))),
   };
 });

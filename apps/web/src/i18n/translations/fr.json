@@ -14980,6 +14980,7 @@
   "79be84f09370531d": [["count", "plural", { "one": [["count"], " tour"], "other": [["count"], " tours"] }]],
   "843b90888464dde7": [["passed"], " vérifications sur ", ["checks"]],
   "cdf768660267e424": [["count", "plural", { "one": [["count"], " tour"], "other": [["count"], " tours"] }]],
+  "844726dad15eb6e0": "Une course est encore en cours",
   "26a7615023929d91": "Manque",
   "1de052dd82f2631e": "Des tests ont été modifiés",
   "deb38ad4d0643755": "même modèle",

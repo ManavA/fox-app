@@ -14908,6 +14908,7 @@
   "79be84f09370531d": [["count", "plural", { "one": [["count"], " turno"], "other": [["count"], " turnos"] }]],
   "843b90888464dde7": [["passed"], " de ", ["checks"], " verificações"],
   "cdf768660267e424": [["count", "plural", { "one": [["count"], " turno"], "other": [["count"], " turnos"] }]],
+  "844726dad15eb6e0": "Uma corrida ainda está em andamento",
   "26a7615023929d91": "Falta",
   "1de052dd82f2631e": "Testes foram alterados",
   "deb38ad4d0643755": "mesmo modelo",

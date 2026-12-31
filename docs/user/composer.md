@@ -197,7 +197,7 @@ A goal keeps an agent working until checks pass. Fox runs the checks, so the age
 After each turn Fox runs every check in the chat's folder. When one fails, the agent gets its output and goes on. When all pass, another agent looks at the change once without editing it. If no other agent or model is ready, the same model looks in a new chat and the result says **same model**.
 
 - **The line above the message field** shows the goal, how it stands, the checks that passed and the time. Select it for outputs, exit codes, limits and turns.
-- **Pause** also stops the running turn. **Edit** changes the goal, checks and limits. The agent cannot change them.
+- **Pause** and **Stop** also end the running turn and the helpers that the chat's agent started for this goal. A race or helpers that you started yourself go on; Fox then says that a race is still running. **Edit** changes the goal, checks and limits. The agent cannot change them.
 - **Tests were changed** lists test files and check settings that differ from the start of the goal.
 - **Without checks** another agent decides alone.
 - **No progress**: when the same failure returns twice, the agent is asked for one other approach. With **Another agent may take over** a different ready agent goes on. After that Fox stops and lists what is missing.
