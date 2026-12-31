@@ -423,6 +423,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     { concurrency: 4 },
   );
   // Its one turn streams for many minutes, so it is still working while every case is measured.
+  // A rest window needs it done.
   const working = yield* startThread([
     project,
     "Start",
@@ -431,7 +432,7 @@ const startSeededApp = Effect.fn("clientMetrics.startSeededApp")(function* (
     "--provider",
     "devReplay",
     "--model",
-    "bench-stream",
+    restChats > 0 ? "multi-turn" : "bench-stream",
     "--json",
   ]).pipe(Effect.flatMap(({ stdout }) => threadIdOf(stdout)));
   const threads = Object.fromEntries([...ids, ["working", working]]) as Record<ThreadName, string>;
