@@ -194,6 +194,8 @@ const handshake = async (input: {
   await proving;
 
   let over = false;
+  /** Once a frame is lost or false, what follows would show a gap as if there were none. */
+  let failure: unknown;
   return {
     peerKey,
     send: async (bytes) => {
@@ -203,7 +205,12 @@ const handshake = async (input: {
     },
     receive: async () => {
       if (over) return null;
-      const frame = await readFrame();
+      if (failure !== undefined) throw failure;
+      const frame = await readFrame().catch((cause: unknown) => {
+        failure = cause;
+        stream.close();
+        throw cause;
+      });
       if (frame[0] === DATA) return frame.slice(1);
       over = true;
       return null;

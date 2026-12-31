@@ -22,7 +22,7 @@ import {
   MAX_UNREAD_BYTES,
   MAX_UNREAD_IN_ALL_BYTES,
   PORTION,
-  REGISTERED_SOCKET_LIMIT,
+  REGISTERED_RATE,
   REPLACED_COUNTS_MS,
   UNUSED_ROOM_LIFE_MS,
   dayOf,
@@ -39,12 +39,9 @@ export interface Seat {
   readonly key: string;
   readonly code: boolean;
   readonly invite: string | null;
-  readonly registration?: {
-    readonly expiresAt: number;
-    readonly dayEndsAt: number;
-    messages: number;
-    bytes: number;
-  };
+  readonly registration?: { readonly expiresAt: number };
+  /** In by the word of the other device. */
+  readonly guest?: true;
   /** Kept with the connection only, so that each day can count it under its own hash. */
   readonly network: string;
   /** Not yet reported to the budget. */
@@ -99,6 +96,10 @@ const TABLES = [
   "phone (slot INTEGER PRIMARY KEY, token TEXT, environment TEXT)",
 ];
 
+const VOUCH = "vouch (key TEXT PRIMARY KEY, invite TEXT, expires INTEGER) WITHOUT ROWID";
+
+type Access = Pick<Seat, "invite" | "registration">;
+
 interface RoomRow {
   /** The day it was made. */
   readonly since: number;
@@ -113,6 +114,12 @@ const limited = ({ until, what, everybody }: Extract<Decision, { ok: false }>): 
   what,
   ...(everybody ? { everybody } : {}),
 });
+
+/** A device without an invite of its own has less of everything. */
+const hasLess = ({ registration, guest }: Pick<Seat, "registration" | "guest">) =>
+  registration !== undefined || guest === true;
+const rateOf = (seat: Pick<Seat, "registration" | "guest">) =>
+  hasLess(seat) ? REGISTERED_RATE : LINK_RATE;
 
 const answer = (status: number, body: Record<string, string> = {}): Answer => ({ status, body });
 
@@ -161,21 +168,22 @@ export class Room {
     return this.#inTurn(async () => {
       const entered = await this.#enter(caller, network, { connections: 1 });
       if ("reason" in entered) return entered;
+      const { registration, invite } = entered.access;
+      const rate = rateOf({ ...caller, ...entered.access });
       return {
         room: caller.roomId,
         slot: entered.slot,
         key: caller.key,
         code: "code" in caller.room,
-        invite: caller.invite,
-        ...(caller.registration === undefined
-          ? {}
-          : { registration: { ...caller.registration, messages: 0, bytes: 0 } }),
+        invite,
+        ...(registration === undefined ? {} : { registration }),
+        ...(caller.guest === undefined ? {} : { guest: caller.guest }),
         network,
         used: { messages: 0, bytes: 0 },
         burst: {
           at: this.#host.now(),
-          messages: LINK_RATE.messagesAtOnce,
-          bytes: LINK_RATE.bytesAtOnce,
+          messages: rate.messagesAtOnce,
+          bytes: rate.bytesAtOnce,
         },
         unread: 0,
         leftAt: null,
@@ -196,6 +204,7 @@ export class Room {
       JSON.stringify({
         peer: partner !== undefined,
         ...(registration === undefined ? {} : { expiresAt: registration.expiresAt }),
+        ...(hasLess(socket.seat) ? { rate: REGISTERED_RATE } : {}),
       }),
     );
     partner?.send(JSON.stringify({ peer: true }));
@@ -214,7 +223,6 @@ export class Room {
     if (seat.registration === undefined && !this.#host.invited(seat.invite)) return;
     const size = typeof data === "string" ? data.length : data.byteLength;
     if (size > LINK_MAX_MESSAGE_BYTES) return this.#leave(socket, LINK_CLOSE.bad, "bad");
-    if (!this.#countRegistration(socket, size)) return;
     if (!this.#count(socket, size)) return;
     if (typeof data === "string") {
       if (data === "ping") return socket.send("pong");
@@ -228,7 +236,6 @@ export class Room {
     }
     const partner = this.#partner(socket);
     if (partner === undefined) return socket.send(JSON.stringify({ peer: false }));
-    if (!this.#countRegistration(partner, size)) return;
     const unreadOf = (all: ReadonlyArray<RoomSocket>) =>
       all.reduce((sum, { seat }) => sum + seat.unread, 0);
     const leaving = this.#host.leaving();
@@ -334,7 +341,7 @@ export class Room {
     caller: Caller,
     network: string,
     wanted: { readonly connections?: 1; readonly alerts?: 1 },
-  ): Promise<{ readonly slot: Slot } | Refusal> {
+  ): Promise<{ readonly slot: Slot; readonly access: Access } | Refusal> {
     const { store } = this.#host;
     const now = this.#host.now();
     const row = this.#row();
@@ -345,10 +352,12 @@ export class Room {
         return { reason: "refused" };
       }
     }
+    const access = caller.guest ? this.#vouchedFor(caller, row) : caller;
+    if (access === null) return { reason: "refused" };
     const code = "code" in caller.room;
     const slot = row === undefined && code ? 0 : this.#slotOf(caller);
     if (slot === null) return { reason: "refused" };
-    const decision = await this.#spend(caller, network, {
+    const decision = await this.#spend({ ...caller, ...access }, network, {
       ...wanted,
       ...(row === undefined ? { rooms: 1 } : {}),
     });
@@ -361,7 +370,34 @@ export class Room {
     }
     store.run("INSERT INTO nonce VALUES (?, ?)", caller.nonce, caller.at + LINK_CLOCK_WINDOW_MS);
     if (code) store.run("INSERT OR REPLACE INTO member VALUES (?, ?)", slot, caller.key);
-    return { slot };
+    if (caller.action === "open" && !caller.guest) this.#noteVouch(caller);
+    return { slot, access };
+  }
+
+  /** The other device's own access, if it asked for this room and vouches for whoever fits in it. */
+  #vouchedFor({ key }: Caller, row: RoomRow | undefined): Access | null {
+    if (row === undefined) return null;
+    const { store, now, invited, registrationOn } = this.#host;
+    store.run(`CREATE TABLE IF NOT EXISTS ${VOUCH}`);
+    const [vouch] = store.run<{ invite: string | null; expires: number | null }>(
+      "SELECT invite, expires FROM vouch WHERE key <> ?",
+      key,
+    );
+    if (vouch === undefined) return null;
+    const { invite, expires } = vouch;
+    if (expires === null) return invited(invite) ? { invite } : null;
+    return registrationOn?.() === true && expires > now()
+      ? { invite, registration: { expiresAt: expires } }
+      : null;
+  }
+
+  #noteVouch({ key, vouch, invite, registration }: Caller) {
+    const { store } = this.#host;
+    store.run(`CREATE TABLE IF NOT EXISTS ${VOUCH}`);
+    if (vouch) {
+      const expires = registration?.expiresAt ?? null;
+      store.run("INSERT OR REPLACE INTO vouch VALUES (?, ?, ?)", key, invite, expires);
+    } else store.run("DELETE FROM vouch WHERE key = ?", key);
   }
 
   #make(row: RoomRow) {
@@ -372,7 +408,8 @@ export class Room {
   }
 
   #spend(
-    who: Pick<Caller, "key" | "invite"> & ({ roomId: string; room: Caller["room"] } | Seat),
+    who: Pick<Caller, "key" | "invite" | "registration" | "guest"> &
+      ({ roomId: string; room: Caller["room"] } | Seat),
     network: string,
     amount: Partial<Allowance> & { readonly used?: boolean },
   ) {
@@ -383,6 +420,7 @@ export class Room {
       key: who.key,
       invite: who.invite,
       network,
+      registered: hasLess(who),
       known: since !== undefined && since < dayOf(this.#host.now()),
       ...amount,
     });
@@ -413,6 +451,7 @@ export class Room {
     if (this.#slotOf(caller) === null) return { reason: "refused" };
     if (row.ended !== null) return answer(200);
     this.#host.store.run("UPDATE room SET ended = ?", now);
+    this.#host.store.run("DROP TABLE IF EXISTS vouch");
     for (const table of ["member", "nonce", "phone"]) {
       this.#host.store.run(`DELETE FROM ${table}`);
     }
@@ -451,21 +490,6 @@ export class Room {
       : answer(502, { error: "apple-refused", reason: sent.reason });
   }
 
-  #countRegistration(socket: RoomSocket, size: number): boolean {
-    const { registration } = socket.seat;
-    if (registration === undefined) return true;
-    if (
-      registration.messages >= REGISTERED_SOCKET_LIMIT.messages ||
-      registration.bytes + size > REGISTERED_SOCKET_LIMIT.bytes
-    ) {
-      this.#leave(socket, LINK_CLOSE.limit, this.#soon());
-      return false;
-    }
-    registration.messages += 1;
-    registration.bytes += size;
-    return true;
-  }
-
   #keepRegistration(socket: RoomSocket): boolean {
     const { registration } = socket.seat;
     if (registration === undefined) return true;
@@ -473,8 +497,8 @@ export class Room {
       this.#leave(socket, LINK_CLOSE.refused, "refused");
       return false;
     }
-    if (Math.min(registration.expiresAt, registration.dayEndsAt) <= this.#host.now()) {
-      this.#leave(socket, LINK_CLOSE.limit, this.#soon());
+    if (registration.expiresAt <= this.#host.now()) {
+      this.#leave(socket, LINK_CLOSE.refused, "refused");
       return false;
     }
     return true;
@@ -508,18 +532,14 @@ export class Room {
   /** Counts one message, or ends a connection that sends too fast. */
   #count(socket: RoomSocket, size: number) {
     const { seat } = socket;
+    const rate = rateOf(seat);
     const now = this.#host.now();
     const seconds = Math.max(0, now - seat.burst.at) / 1_000;
     seat.burst = {
       at: now,
       messages:
-        Math.min(
-          LINK_RATE.messagesAtOnce,
-          seat.burst.messages + seconds * LINK_RATE.messagesPerSecond,
-        ) - 1,
-      bytes:
-        Math.min(LINK_RATE.bytesAtOnce, seat.burst.bytes + seconds * LINK_RATE.bytesPerSecond) -
-        size,
+        Math.min(rate.messagesAtOnce, seat.burst.messages + seconds * rate.messagesPerSecond) - 1,
+      bytes: Math.min(rate.bytesAtOnce, seat.burst.bytes + seconds * rate.bytesPerSecond) - size,
     };
     seat.used.messages += 1;
     seat.used.bytes += size;

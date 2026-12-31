@@ -1,10 +1,4 @@
-import {
-  registerLink,
-  RelayLine,
-  type ByteStream,
-  type LinkIdentity,
-  type LinkPlatform,
-} from "./client.ts";
+import { RelayLine, type LinkIdentity, type LinkPlatform } from "./client.ts";
 import {
   fromBase64Url,
   linkCodeRoom,
@@ -12,6 +6,7 @@ import {
   linkPairSecrets,
   toBase64Url,
 } from "./protocol.ts";
+import { OwnWay, TabWay, type LinkWay, type TabPlatform } from "./browserTabs.ts";
 import { ChannelError, secureChannel, type SecureChannel } from "./secureChannel.ts";
 
 /** What a browser asks for over its own stream. One stream carries one request or one socket. */
@@ -33,6 +28,10 @@ export type BrowserAnswer =
 /** Parts of a socket's message start with one of these. */
 export const SOCKET_PART = { text: 0, binary: 1, close: 2, more: 4 } as const;
 const PART_BYTES = 32 * 1024;
+/** The relay answers these for nothing, but each wakes a phone's radio. */
+const BUSY_PING_MS = 5_000;
+const IDLE_PING_MS = 15_000;
+const BUSY_MS = 60_000;
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const decode = (bytes: Uint8Array) => JSON.parse(new TextDecoder().decode(bytes)) as unknown;
@@ -120,33 +119,6 @@ export interface BrowserPair {
   readonly secret: string;
 }
 
-/** Opens a stream. A relay that asks for registration gets this browser's key first. */
-const openOver = async (
-  start: () => RelayLine,
-  options: {
-    readonly relay: string;
-    readonly identity: LinkIdentity;
-    readonly platform: LinkPlatform;
-  },
-): Promise<{ readonly line: RelayLine; readonly stream: ByteStream }> => {
-  const line = start();
-  try {
-    return { line, stream: await line.open() };
-  } catch (cause) {
-    const { state } = line;
-    line.stop();
-    if (state.at !== "over" || state.why !== "refused") throw cause;
-    if (!(await registerLink(options)).ok) throw cause;
-    const again = start();
-    try {
-      return { line: again, stream: await again.open() };
-    } catch (failed) {
-      again.stop();
-      throw failed;
-    }
-  }
-};
-
 /** Joins with the secret from the QR. It works once. */
 export const joinComputer = async (input: {
   readonly invitation: BrowserInvitation;
@@ -156,18 +128,16 @@ export const joinComputer = async (input: {
   const { invitation, identity, platform } = input;
   const secret = fromBase64Url(invitation.secret);
   if (secret?.length !== 32) throw new ChannelError("This code is not complete.");
-  const { line, stream } = await openOver(
-    () =>
-      new RelayLine({
-        relay: invitation.relay,
-        identity,
-        room: linkCodeRoom(secret),
-        role: "guest",
-        platform,
-      }),
-    { relay: invitation.relay, identity, platform },
-  );
+  const line = new RelayLine({
+    relay: invitation.relay,
+    identity,
+    room: linkCodeRoom(secret),
+    role: "guest",
+    guest: true,
+    platform,
+  });
   try {
+    const stream = await line.open();
     const channel = await secureChannel({
       stream,
       role: "browser",
@@ -203,55 +173,46 @@ export const pairRoomOf = (peer: string, secret: Uint8Array) => ({
 export class ComputerTunnel {
   readonly #pair: BrowserPair;
   readonly #identity: LinkIdentity;
-  readonly #platform: LinkPlatform;
   readonly #secret: Uint8Array;
-  #line: RelayLine | undefined;
-  #starting: Promise<void> | undefined;
+  readonly #way: LinkWay;
 
-  constructor(pair: BrowserPair, identity: LinkIdentity, platform: LinkPlatform) {
+  /** With `tabs`, all tabs of this browser use one connection. */
+  constructor(
+    pair: BrowserPair,
+    identity: LinkIdentity,
+    platform: LinkPlatform,
+    tabs?: TabPlatform,
+  ) {
     this.#pair = pair;
     this.#identity = identity;
-    this.#platform = platform;
     this.#secret = fromBase64Url(pair.secret)!;
+    const room = pairRoomOf(pair.computer, this.#secret);
+    const own = () =>
+      new OwnWay(
+        () =>
+          new RelayLine({
+            relay: pair.relay,
+            identity,
+            room,
+            guest: true,
+            platform,
+            pingEveryMs: (quietMs) => (quietMs < BUSY_MS ? BUSY_PING_MS : IDLE_PING_MS),
+          }),
+        platform.now,
+      );
+    this.#way = tabs === undefined ? own() : new TabWay(room.salt, own, tabs, platform);
   }
 
   /** The network is back or the page was opened. */
   retryNow() {
-    this.#line?.retryNow();
+    this.#way.retryNow();
   }
   stop() {
-    this.#line?.stop();
-    this.#line = undefined;
-  }
-
-  readonly #start = () =>
-    new RelayLine({
-      relay: this.#pair.relay,
-      identity: this.#identity,
-      room: pairRoomOf(this.#pair.computer, this.#secret),
-      platform: this.#platform,
-    });
-
-  async #open(): Promise<ByteStream> {
-    const live = this.#line;
-    if (live !== undefined && live.state.at !== "over") return live.open();
-    this.#starting ??= openOver(this.#start, {
-      relay: this.#pair.relay,
-      identity: this.#identity,
-      platform: this.#platform,
-    })
-      .then(({ line, stream }) => {
-        this.#line = line;
-        // Whoever waited opens a stream of its own.
-        stream.close();
-      })
-      .finally(() => void (this.#starting = undefined));
-    await this.#starting;
-    return this.#line!.open();
+    this.#way.stop();
   }
 
   async #ask(ask: BrowserAsk, signal?: AbortSignal | null) {
-    const stream = await this.#open();
+    const stream = await this.#way.open();
     if (signal?.aborted) {
       stream.close();
       throw signal.reason;

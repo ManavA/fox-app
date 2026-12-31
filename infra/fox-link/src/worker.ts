@@ -7,7 +7,7 @@ import {
 } from "@t3tools/shared/foxLink/protocol";
 
 import { makeAlertSender, type AlertSender } from "./core/apns.ts";
-import { networkOf } from "./core/address.ts";
+import { networkOf, siteOf } from "./core/address.ts";
 import { Budget as DayBudget, type Spend } from "./core/budget.ts";
 import {
   admit,
@@ -22,7 +22,6 @@ import {
 import { DAILY_LIMITS, nextDayAt, type DailyLimits } from "./core/limits.ts";
 import {
   Registration as RegistrationBook,
-  type RegistrationAdmission,
   type RegistrationDecision,
 } from "./core/registration.ts";
 import { Room as LinkRoom, type Answer, type RoomSocket, type Seat } from "./core/room.ts";
@@ -36,6 +35,7 @@ interface Env {
   readonly REGISTRATION?: string;
   readonly DAILY_REGISTRATIONS?: string;
   readonly DAILY_REGISTRATIONS_PER_NETWORK?: string;
+  readonly DAILY_REGISTRATIONS_PER_SITE?: string;
   readonly PER_ADDRESS: RateLimit;
   readonly PER_INVITE: RateLimit;
   readonly DAILY_CONNECTIONS: string;
@@ -110,7 +110,7 @@ export class Registrations extends DurableObject<Env> {
     this.#registration = new RegistrationBook(storeOf(ctx.storage.sql));
   }
 
-  admit(key: string, network: string): RegistrationAdmission {
+  admit(key: string, network: string): RegistrationDecision {
     if (registrationMode(this.env) === "off") return { reason: "off" };
     return this.ctx.storage.transactionSync(() => this.#registration.admit(key, network, now()));
   }
@@ -128,6 +128,7 @@ export class Registrations extends DurableObject<Env> {
       this.#registration.grant(claim, network, now(), mode === "on", {
         global: count(this.env.DAILY_REGISTRATIONS, 100),
         network: count(this.env.DAILY_REGISTRATIONS_PER_NETWORK, 5),
+        site: count(this.env.DAILY_REGISTRATIONS_PER_SITE, 10),
       }),
     );
   }
@@ -146,6 +147,8 @@ export class Room extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const settings = readSettings({ ...env });
+    // The runtime answers these itself: the room sleeps on, and Cloudflare does not charge for them.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     this.#room = new LinkRoom({
       store: storeOf(ctx.storage.sql),
       now,
@@ -299,7 +302,7 @@ export default {
       }
       if (registration === "off") return readable(refuse({ reason: "off" }, false));
       if (socket || head.method !== "POST") return readable(refuse({ reason: "bad" }, false));
-      const { success } = await env.PER_REGISTRATION.limit({ key: network });
+      const { success } = await env.PER_REGISTRATION.limit({ key: siteOf(network) });
       if (!success) {
         return readable(refuse({ reason: "limit", until: now() + 60_000 }, false));
       }

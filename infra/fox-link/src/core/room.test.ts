@@ -2,9 +2,9 @@ import { LINK_CLOSE, linkMarkAnswer } from "@t3tools/shared/foxLink/protocol";
 import { describe, expect, it } from "vite-plus/test";
 
 import { makeRelay, type FakeSocket } from "../../testkit/room.ts";
-import { networkOf } from "./address.ts";
+import { networkOf, siteOf } from "./address.ts";
 import type { AlertSender } from "./apns.ts";
-import { DAILY_LIMITS, PORTION, nextDayAt, type DailyLimits } from "./limits.ts";
+import { DAILY_LIMITS, PORTION, REGISTERED_RATE, nextDayAt, type DailyLimits } from "./limits.ts";
 
 const COMPUTER = { peer: "phone", salt: "salt" };
 const PHONE = { peer: "computer", salt: "salt" };
@@ -48,30 +48,102 @@ describe("Room", () => {
     expect(computer.got.at(-1)).toBe('{"peer":false}');
   });
 
-  it("stops a registered connection at its frame cap or UTC boundary", async () => {
+  it("keeps a registered device through a long chat and midnight, and stops a flood", async () => {
     const relay = makeRelay();
     const place = relay.makeRoom();
-    const midnight = Date.UTC(2027, 0, 6);
-    const registration = { expiresAt: Date.UTC(2027, 1, 4), dayEndsAt: midnight };
-    const computer = (await place.open({
-      ...relay.caller("computer", COMPUTER),
-      registration,
-    })) as FakeSocket;
+    const registration = { expiresAt: Date.UTC(2027, 1, 4) };
+    const open = async () =>
+      (await place.open({
+        ...relay.caller("computer", COMPUTER),
+        registration,
+      })) as FakeSocket;
+    const chatting = await open();
     const phone = (await place.open(relay.caller("phone", PHONE))) as FakeSocket;
-    for (let sent = 0; sent < 200; sent++) place.room.message(computer, "ping");
-    expect(computer.closed).toBeNull();
-    place.room.message(computer, "ping");
-    expect(computer.closed?.code).toBe(LINK_CLOSE.limit);
-
-    const beforeMidnight = (await place.open({
-      ...relay.caller("computer", COMPUTER),
-      registration,
-    })) as FakeSocket;
-    relay.clock.now = midnight;
-    place.room.message(beforeMidnight, bytes(1));
-    expect(beforeMidnight.closed?.code).toBe(LINK_CLOSE.limit);
-    expect(phone.got.at(-1)).toEqual('{"peer":false}');
+    relay.clock.now = Date.UTC(2027, 0, 5, 23);
+    for (let sent = 0; sent < 3 * 3_600; sent++) {
+      relay.clock.now += 1_000;
+      place.room.message(chatting, bytes(300));
+      if (sent % PORTION.messages === 0) await counted(relay, "all");
+    }
+    expect(relay.clock.now).toBeGreaterThan(Date.UTC(2027, 0, 6));
+    expect(chatting.closed).toBeNull();
     expect(phone.closed).toBeNull();
+
+    for (let sent = 0; sent < 2_000; sent++) place.room.message(chatting, bytes(1));
+    expect(chatting.closed?.code).toBe(LINK_CLOSE.limit);
+
+    const late = await open();
+    relay.clock.now = registration.expiresAt;
+    place.room.message(late, bytes(1));
+    expect(late.closed?.code).toBe(LINK_CLOSE.refused);
+  });
+
+  it("tells a registered device its pace and stops its key at the day's share", async () => {
+    const relay = makeRelay({ limits: limits("registered", { messages: PORTION.messages }) });
+    const place = relay.makeRoom();
+    const registration = { expiresAt: Date.UTC(2027, 1, 4) };
+    const caller = () => ({ ...relay.caller("computer", COMPUTER), registration });
+    const computer = (await place.open(caller())) as FakeSocket;
+    expect(JSON.parse(computer.got[0] as string)).toMatchObject({ rate: REGISTERED_RATE });
+    await place.open(relay.caller("phone", PHONE));
+    for (let sent = 0; sent < PORTION.messages; sent++) place.room.message(computer, bytes(1));
+    expect((await computer.ended).code).toBe(LINK_CLOSE.limit);
+    expect(await place.open(caller())).toMatchObject({ reason: "limit", what: "messages" });
+  });
+
+  describe("a browser without an invite", () => {
+    const guest = (relay: Relay, room = PHONE as never) => ({
+      ...relay.caller("phone", room),
+      guest: true as const,
+    });
+    const host = (relay: Relay, room = COMPUTER as never) => ({
+      ...relay.caller("computer", room),
+      invite: "laptop",
+      vouch: true as const,
+    });
+
+    it.each([
+      ["a pair", COMPUTER, PHONE],
+      ["a code", { code: "code" }, { code: "code" }],
+    ])("comes in where the computer vouches for it, in the room of %s", async (_, own, theirs) => {
+      const relay = makeRelay();
+      const place = relay.makeRoom();
+      expect(await place.open(guest(relay, theirs as never))).toEqual({ reason: "refused" });
+      const computer = (await place.open(host(relay, own as never))) as FakeSocket;
+      const phone = (await place.open(guest(relay, theirs as never))) as FakeSocket;
+      place.room.message(phone, bytes(3));
+      expect((computer.got.at(-1) as ArrayBuffer).byteLength).toBe(3);
+      expect(await counted(relay, "invite:laptop")).toMatchObject({ connections: 2 });
+    });
+
+    it("stays out where the computer only pairs", async () => {
+      const relay = makeRelay();
+      const place = relay.makeRoom();
+      await place.open({ ...host(relay), vouch: undefined } as never);
+      expect(await place.open(guest(relay))).toEqual({ reason: "refused" });
+    });
+
+    it("goes when the computer's own access goes, and stays away", async () => {
+      const relay = makeRelay();
+      const place = relay.makeRoom();
+      await place.open(host(relay));
+      const phone = (await place.open(guest(relay))) as FakeSocket;
+      relay.service.revoked = "laptop";
+      place.room.message(phone, bytes(1));
+      expect(phone.closed?.code).toBe(LINK_CLOSE.refused);
+      expect(await place.open(guest(relay))).toEqual({ reason: "refused" });
+    });
+
+    it("has no longer than a registered computer", async () => {
+      const relay = makeRelay();
+      const place = relay.makeRoom();
+      const expiresAt = relay.clock.now + 60_000;
+      await place.open({ ...host(relay), invite: null, registration: { expiresAt } });
+      const phone = (await place.open(guest(relay))) as FakeSocket;
+      expect(phone.seat.registration).toEqual({ expiresAt });
+      relay.clock.now = expiresAt;
+      expect(await place.open(guest(relay))).toEqual({ reason: "refused" });
+    });
   });
 
   it("takes a used claim no second time, and forgets it once its time has passed", async () => {
@@ -464,5 +536,28 @@ describe("Budget", () => {
     expect(networkOf("2001:db8:1:2::1")).toBe(networkOf("2001:0db8:1:2:ffff::9"));
     expect(networkOf("2001:db8:1:2::1")).not.toBe(networkOf("2001:db8:1:3::1"));
     expect(networkOf("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(siteOf(networkOf("2001:db8:1:2::1"))).toBe(siteOf(networkOf("2001:db8:1:ffff::1")));
+    expect(siteOf(networkOf("2001:db8:1:2::1"))).not.toBe(siteOf(networkOf("2001:db8:2:2::1")));
+    expect(siteOf("203.0.113.7")).toBe("203.0.113.7");
+  });
+
+  it("leaves half of the day to others when one IPv6 site changes its networks", async () => {
+    const relay = makeRelay();
+    const used = DAILY_LIMITS.site.messages / 10;
+    const from = (network: string, key: string) => ({ ...NOBODY, network, key, room: key });
+    for (let subnet = 0; subnet < 10; subnet++) {
+      await relay.spend({
+        ...from(networkOf(`2001:db8:1:${subnet}::1`), `${subnet}`),
+        messages: used,
+        used: true,
+      });
+    }
+    const connections = 1;
+    expect(
+      await relay.spend({ ...from(networkOf("2001:db8:1:ff::1"), "next"), connections }),
+    ).toMatchObject({ ok: false, what: "messages", everybody: false });
+    expect(
+      await relay.spend({ ...from(networkOf("2001:db8:2:1::1"), "else"), connections }),
+    ).toEqual({ ok: true });
   });
 });

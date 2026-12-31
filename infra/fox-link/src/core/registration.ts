@@ -1,18 +1,18 @@
 import { LINK_CLOCK_WINDOW_MS, linkBodyHash, toBase64Url } from "@t3tools/shared/foxLink/protocol";
+import { siteOf } from "./address.ts";
 import type { Refusal } from "./gate.ts";
-import { dayOf, nextDayAt, UTC_DAY_MS } from "./limits.ts";
+import { NEWCOMER_SHARE, dayOf, nextDayAt, UTC_DAY_MS } from "./limits.ts";
 import type { Store } from "./store.ts";
 
-const ADMISSIONS = { key: 24, network: 100, global: 5_000 };
+const ADMISSIONS = { key: 200, network: 300, site: 600, global: 5_000 };
 
 export type RegistrationDecision = Refusal | { readonly expiresAt: number };
-export type RegistrationAdmission =
-  | Refusal
-  | { readonly expiresAt: number; readonly dayEndsAt: number };
 
 interface Lease {
   readonly day: number;
   readonly expires: number;
+  /** The day of its first grant. */
+  readonly since: number;
 }
 
 export class Registration {
@@ -21,7 +21,7 @@ export class Registration {
   constructor(store: Store) {
     this.#store = store;
     store.run(
-      "CREATE TABLE IF NOT EXISTS enrolled (key TEXT PRIMARY KEY, day INTEGER, expires INTEGER) WITHOUT ROWID",
+      "CREATE TABLE IF NOT EXISTS enrolled (key TEXT PRIMARY KEY, day INTEGER, expires INTEGER, since INTEGER) WITHOUT ROWID",
     );
     store.run(
       "CREATE TABLE IF NOT EXISTS registration_usage (day INTEGER, subject TEXT, used INTEGER, PRIMARY KEY (day, subject)) WITHOUT ROWID",
@@ -29,21 +29,21 @@ export class Registration {
     store.run("CREATE TABLE IF NOT EXISTS registration_salt (day INTEGER PRIMARY KEY, value TEXT)");
   }
 
-  admit(key: string, network: string, now: number): RegistrationAdmission {
+  admit(key: string, network: string, now: number): RegistrationDecision {
     const day = dayOf(now);
     const lease = this.#lease(key);
     if (lease === undefined || lease.expires <= now) return { reason: "refused" };
-    const salt = this.#salt(day);
+    const newcomers = Math.floor(ADMISSIONS.global * NEWCOMER_SHARE);
     const subjects = [
-      ["relay", ADMISSIONS.global],
+      ["relay", lease.since === day ? newcomers : ADMISSIONS.global],
       [`key:${key}`, ADMISSIONS.key],
-      [`network:${linkBodyHash(`${salt}\n${network}`)}`, ADMISSIONS.network],
+      ...this.#networks(day, network, "admit", ADMISSIONS),
     ] as const;
     if (subjects.some(([subject, limit]) => this.#used(day, subject) >= limit)) {
       return { reason: "limit", until: nextDayAt(now) };
     }
     for (const [subject] of subjects) this.#add(day, subject);
-    return { expiresAt: lease.expires, dayEndsAt: nextDayAt(now) };
+    return { expiresAt: lease.expires };
   }
 
   grant(
@@ -51,7 +51,7 @@ export class Registration {
     network: string,
     now: number,
     allowNew: boolean,
-    limits: { readonly global: number; readonly network: number },
+    limits: { readonly global: number; readonly network: number; readonly site: number },
   ): RegistrationDecision {
     const day = dayOf(now);
     if (dayOf(claim.at) !== day || Math.abs(claim.at - now) > LINK_CLOCK_WINDOW_MS)
@@ -61,15 +61,22 @@ export class Registration {
       return { reason: "refused" };
     }
     if (previous?.day === day) return { expiresAt: previous.expires };
-    if (this.#used(day, "all") >= limits.global) return { reason: "limit", until: nextDayAt(now) };
-    const subject = linkBodyHash(`${this.#salt(day)}\n${network}`);
-    if (this.#used(day, subject) >= limits.network) {
+    const subjects = [
+      ["all", limits.global],
+      ...this.#networks(day, network, "grant", limits),
+    ] as const;
+    if (subjects.some(([subject, limit]) => this.#used(day, subject) >= limit)) {
       return { reason: "limit", until: nextDayAt(now) };
     }
-    this.#add(day, "all");
-    this.#add(day, subject);
+    for (const [subject] of subjects) this.#add(day, subject);
     const expiresAt = nextDayAt(now) + 29 * UTC_DAY_MS;
-    this.#store.run("INSERT OR REPLACE INTO enrolled VALUES (?, ?, ?)", claim.key, day, expiresAt);
+    this.#store.run(
+      "INSERT OR REPLACE INTO enrolled VALUES (?, ?, ?, ?)",
+      claim.key,
+      day,
+      expiresAt,
+      previous?.since ?? day,
+    );
     return { expiresAt };
   }
 
@@ -81,7 +88,21 @@ export class Registration {
   }
 
   #lease(key: string) {
-    return this.#store.run<Lease>("SELECT day, expires FROM enrolled WHERE key = ?", key)[0];
+    return this.#store.run<Lease>("SELECT day, expires, since FROM enrolled WHERE key = ?", key)[0];
+  }
+
+  /** An IPv6 network counts for itself and for its /48; an IPv4 address only once. */
+  #networks(
+    day: number,
+    network: string,
+    use: "admit" | "grant",
+    limits: { readonly network: number; readonly site: number },
+  ) {
+    const named = (kind: string, address: string) =>
+      `${use}:${kind}:${linkBodyHash(`${this.#salt(day)}\n${address}`)}`;
+    const site = siteOf(network);
+    const own = [named("network", network), limits.network] as const;
+    return site === network ? [own] : [own, [named("site", site), limits.site] as const];
   }
 
   #salt(day: number) {

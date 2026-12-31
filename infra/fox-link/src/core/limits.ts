@@ -1,3 +1,5 @@
+import type { LinkRate } from "@t3tools/shared/foxLink/protocol";
+
 export interface Allowance {
   readonly connections: number;
   readonly rooms: number;
@@ -11,7 +13,16 @@ export interface Allowance {
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
 
-export const REGISTERED_SOCKET_LIMIT = { messages: 200, bytes: 8 * MIB };
+/**
+ * What a device without an invite may send: at most 4,000 messages and 136 MiB in any one minute.
+ * It is told this when it connects and stays below by itself.
+ */
+export const REGISTERED_RATE: LinkRate = {
+  messagesPerSecond: 50,
+  messagesAtOnce: 1_000,
+  bytesPerSecond: 2 * MIB,
+  bytesAtOnce: 16 * MIB,
+};
 
 /** Per UTC day. `all` is what keeps the whole service inside Cloudflare's free plan. */
 export interface DailyLimits {
@@ -22,8 +33,20 @@ export interface DailyLimits {
   /** A room of two devices that share only a pairing code. */
   readonly codeRoom: Allowance;
   readonly key: Allowance;
+  /** In place of `key`: a key that registered itself, or a browser that its computer vouches for. */
+  readonly registered: Allowance;
   readonly address: Allowance;
+  /** All networks of one IPv6 /48. */
+  readonly site: Allowance;
 }
+const NETWORK: Allowance = {
+  connections: 3_000,
+  rooms: 20,
+  ends: 20,
+  messages: 500_000,
+  bytes: 20 * GIB,
+  alerts: 500,
+};
 export const DAILY_LIMITS: DailyLimits = {
   all: {
     connections: 6_000,
@@ -58,14 +81,16 @@ export const DAILY_LIMITS: DailyLimits = {
     bytes: 10 * GIB,
     alerts: 300,
   },
-  address: {
-    connections: 3_000,
-    rooms: 20,
-    ends: 20,
-    messages: 500_000,
-    bytes: 20 * GIB,
-    alerts: 500,
+  registered: {
+    connections: 200,
+    rooms: 10,
+    ends: 10,
+    messages: 100_000,
+    bytes: 2 * GIB,
+    alerts: 100,
   },
+  address: NETWORK,
+  site: NETWORK,
 };
 /** Of `all`, for pairs that are new today. The rest is kept for pairs that were here before. */
 export const NEWCOMER_SHARE = 0.7;

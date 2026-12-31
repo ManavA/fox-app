@@ -291,6 +291,7 @@ const make = Effect.gen(function* () {
     const atStart = registration?.address === options.relay ? registration : undefined;
     const line = new RelayLine({
       ...options,
+      vouch: true,
       ...(guest.role === undefined ? {} : { role: guest.role }),
       onStream: (stream) => void runFork(guest.onStream(stream)),
       onState: (state) => {

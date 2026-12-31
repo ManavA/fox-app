@@ -13,6 +13,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -68,6 +69,8 @@ const layerRoutes = Layer.mergeAll(
   ),
 );
 
+const WORD = "a-long-enough-word-for-laptop";
+
 const host = Effect.fnUntraced(function* (settings?: Record<string, string>) {
   const worker = yield* Effect.acquireDisposable(Effect.promise(() => startWorker(settings)));
   const computer = yield* makeComputer("a").pipe(
@@ -82,7 +85,11 @@ const host = Effect.fnUntraced(function* (settings?: Record<string, string>) {
     ),
     BrowserLinks.BrowserLinks,
   );
-  yield* computer.pairs.setRelay({ on: true, address: worker.url });
+  yield* computer.pairs.setRelay({
+    on: true,
+    address: worker.url,
+    ...(settings?.INVITE_LAPTOP === undefined ? {} : { word: Redacted.make(WORD) }),
+  });
   const code = yield* computer.auth.createPairingLink({ scopes: ["orchestration:read"] });
   return { worker, computer, links, code };
 });
@@ -99,6 +106,7 @@ const staysOut = <A>(run: () => Promise<A>) =>
 const settings: ReadonlyArray<[string, Record<string, string>]> = [
   ["an open relay", { ACCESS: "open" }],
   ["a relay with registration", { ACCESS: "invite", REGISTRATION: "on" }],
+  ["a relay by invitation, with the computer's word", { ACCESS: "invite", INVITE_LAPTOP: WORD }],
 ];
 it.live.each(settings)("lets a browser in through %s", ([, access]) =>
   Effect.gen(function* () {
@@ -150,7 +158,7 @@ it.live.each(settings)("lets a browser in through %s", ([, access]) =>
     );
     expect(signedIn.status).toBe(200);
     const relayed = Buffer.concat(seen.map((message) => Buffer.from(message))).toString("latin1");
-    for (const secret of [code.credential, way!.secret, pair.secret, "oauth/token"]) {
+    for (const secret of [code.credential, way!.secret, pair.secret, "oauth/token", WORD]) {
       expect(relayed).not.toContain(secret);
     }
     const [session] = yield* computer.auth.listSessions();

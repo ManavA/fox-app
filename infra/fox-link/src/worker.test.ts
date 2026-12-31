@@ -41,6 +41,9 @@ const connect = (
     readonly role?: "host" | "guest";
     readonly seen?: Array<Buffer | string>;
     readonly invite?: string;
+    readonly vouch?: true;
+    readonly guest?: true;
+    readonly pingEveryMs?: () => number;
     readonly onLease?: (expiresAt: number) => void;
   } = {},
 ) => {
@@ -508,6 +511,69 @@ describe("the relay in Cloudflare's local runtime", () => {
     });
     using retry = connect(worker, accepted.computer, accepted.computerRoom);
     expect(await retry.until("over")).toEqual({ at: "over", why: "refused" });
+  });
+
+  it("lets in a browser its invited computer vouches for, which never sees the word", async () => {
+    const word = "a-long-enough-word-for-laptop";
+    await using worker = await startWorker({ ACCESS: "invite", INVITE_LAPTOP: word });
+    const pair = makePair();
+    const seen: Array<Buffer | string> = [];
+    const asGuest = { guest: true, seen } as const;
+    using early = connect(worker, pair.phone, pair.phoneRoom, asGuest);
+    expect(await early.until("over")).toEqual({ at: "over", why: "refused" });
+    using _computer = connect(worker, pair.computer, pair.computerRoom, {
+      invite: word,
+      vouch: true,
+      onStream: (stream) => void stream.readable.pipeTo(stream.writable).catch(() => undefined),
+    });
+    await _computer.until("alone");
+    using phone = connect(worker, pair.phone, pair.phoneRoom, asGuest);
+    await phone.until("ready");
+    const stream = await phone.line.open();
+    await stream.writable.getWriter().write(Buffer.from("hello"));
+    expect(Buffer.from((await stream.readable.getReader().read()).value!).toString()).toBe("hello");
+    const large = await phone.line.open();
+    const size = 20 * 1024 * 1024;
+    const sending = large.writable.getWriter();
+    void sending.write(new Uint8Array(size)).then(() => sending.close());
+    let echoed = 0;
+    for await (const chunk of large.readable) echoed += chunk.length;
+    expect(echoed, "it keeps to the slower pace it was told").toBe(size);
+    using stranger = connect(worker, makeDevice(), pair.phoneRoom, asGuest);
+    expect(await stranger.until("over")).toEqual({ at: "over", why: "refused" });
+
+    await worker.change({ ACCESS: "invite", INVITE_LAPTOP: "" });
+    expect(await phone.until("over")).toEqual({ at: "over", why: "refused" });
+    expect(Buffer.concat(seen.map((each) => Buffer.from(each))).includes(word)).toBe(false);
+  });
+
+  it("answers an idle browser's signs of life without counting them", async () => {
+    await using worker = await startWorker();
+    const pair = makePair();
+    const seen: Array<Buffer | string> = [];
+    const browser = nodePlatform(seen);
+    let answered = 0;
+    using phone = connect(worker, pair.phone, pair.phoneRoom, {
+      pingEveryMs: () => 20,
+      platform: {
+        ...browser,
+        socket: (url: string, protocols: Array<string>) => {
+          const socket = browser.socket(url, protocols);
+          Object.assign(socket, { ping: undefined });
+          (socket as unknown as NodeJS.EventEmitter).on("message", (data) => {
+            if (String(data) === "pong") answered++;
+          });
+          return socket;
+        },
+      },
+    } as never);
+    await phone.until("alone");
+    await expect.poll(() => answered).toBeGreaterThan(5);
+    phone.line.stop();
+    await endRoom(phone.options);
+    expect((await worker.stored("Budget", "day")).spent).toContainEqual(
+      expect.objectContaining({ subject: "all", messages: 0 }),
+    );
   });
 
   it("ends open connections when it is switched off", async () => {

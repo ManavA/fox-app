@@ -1,3 +1,4 @@
+import { siteOf } from "./address.ts";
 import { NEWCOMER_SHARE, dayOf, nextDayAt, type Allowance, type DailyLimits } from "./limits.ts";
 import type { Store } from "./store.ts";
 
@@ -9,6 +10,8 @@ export interface Spend extends Partial<Allowance> {
   /** Null when the relay is open to everybody. */
   readonly invite: string | null;
   readonly code: boolean;
+  /** Without an invite of its own on a relay that asks for one. */
+  readonly registered?: boolean;
   /** The pair was here before today. */
   readonly known: boolean;
   /** It has happened already, so it counts in any case; the answer says whether more may follow. */
@@ -49,12 +52,16 @@ export class Budget {
 
   async spend(input: Spend, now: number): Promise<Decision> {
     const address = await this.#hashOf(input.network, now);
+    const site = siteOf(input.network);
     const scopes: ReadonlyArray<readonly [keyof DailyLimits, string]> = [
       ["all", "all"],
       ...(input.invite === null ? [] : ([["invite", `invite:${input.invite}`]] as const)),
       [input.code ? "codeRoom" : "room", `room:${input.room}`],
-      ["key", `key:${input.key}`],
+      [input.registered ? "registered" : "key", `key:${input.key}`],
       ["address", `address:${address}`],
+      ...(site === input.network
+        ? []
+        : ([["site", `site:${await this.#hashOf(site, now)}`]] as const)),
     ];
     if (input.used) this.#add(input, scopes, now);
     for (const [scope, subject] of scopes) {

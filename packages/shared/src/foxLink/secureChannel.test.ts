@@ -115,6 +115,9 @@ describe("the channel of a browser inside the relay", () => {
     change = true;
     void browser.send(new Uint8Array([1])).catch(() => undefined);
     await expect(computer.receive()).rejects.toThrow("could not be opened");
+    change = false;
+    void browser.send(new Uint8Array([2])).catch(() => undefined);
+    await expect(computer.receive(), "nothing after a gap").rejects.toThrow("could not be opened");
     way.close();
 
     const cut = await connect();

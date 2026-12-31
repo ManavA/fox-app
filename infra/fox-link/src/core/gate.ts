@@ -15,7 +15,7 @@ import {
 } from "@t3tools/shared/foxLink/protocol";
 
 import type { Allowance } from "./limits.ts";
-import type { RegistrationAdmission } from "./registration.ts";
+import type { RegistrationDecision } from "./registration.ts";
 
 export interface GateSettings {
   readonly on: boolean;
@@ -68,7 +68,10 @@ export interface Caller {
   readonly invite: string | null;
   /** Hash of the body that was signed; null for none. */
   readonly body: string | null;
-  readonly registration?: { readonly expiresAt: number; readonly dayEndsAt: number };
+  readonly registration?: { readonly expiresAt: number };
+  /** It has no invite. The room lets it in if the other device vouches for it. */
+  readonly guest?: true;
+  readonly vouch?: true;
 }
 
 const MAX_CREDENTIAL_LENGTH = 2_048;
@@ -223,7 +226,7 @@ export const admit = async (
   request: GateRequest,
   settings: GateSettings,
   now: number,
-  registered?: (key: string) => Promise<RegistrationAdmission>,
+  registered?: (key: string) => Promise<RegistrationDecision>,
 ): Promise<Caller | Refusal> => {
   if (!settings.on) return { reason: "off" };
   if (request.path !== LINK_PATH || request.method !== (request.socket ? "GET" : "POST")) {
@@ -235,7 +238,8 @@ export const admit = async (
   if (request.socket && claim.body !== undefined) return { reason: "bad" };
   const invite = settings.access === "open" ? null : findInvite(settings, claim.invite);
   const invited = stillInvited(settings, invite);
-  if (claim.host !== request.host || (!invited && registered === undefined)) {
+  const guest = !invited && claim.guest === true && claim.do === "open";
+  if (claim.host !== request.host || (!invited && !guest && registered === undefined)) {
     return { reason: "refused" };
   }
   if (Math.abs(claim.at - now) > LINK_CLOCK_WINDOW_MS) return { reason: "clock", until: now };
@@ -248,10 +252,11 @@ export const admit = async (
   }
   const key = linkKeyId(publicKey);
   if ("peer" in claim.room && claim.room.peer === key) return { reason: "bad" };
-  const registration = invited ? undefined : await registered?.(key);
+  const registration = invited || guest ? undefined : await registered?.(key);
   if (registration !== undefined && "reason" in registration) return registration;
   return {
     ...(registration === undefined ? {} : { registration }),
+    ...(guest ? { guest } : claim.vouch === true ? { vouch: true } : {}),
     action: claim.do,
     key,
     roomId: linkRoomId(key, claim.room),
