@@ -85,7 +85,7 @@ final class GeneralPhoneDialog {
           self?.render()
         }
         button.paint(platform == kind ? settings.workspace.s.sidebarSelected : settings.workspace.s.panel,
-          8, settings.workspace.s.line)
+          settings.workspace.s.corner(8), settings.workspace.s.line)
         button.setAccessibilitySelected(platform == kind)
         picker.put(button, 30 + CGFloat(index) * 78, 0, 74, 28)
       }
@@ -188,7 +188,7 @@ final class GeneralPhoneDialog {
     let button = style.button(dialog.text(link == nil ? "Show the code" : "New code")) {
       [weak self] in self?.requestCode(at: base)
     }
-    button.paint(link == nil ? style.text : style.panel, 8, style.line)
+    button.paint(link == nil ? style.text : style.panel, style.corner(8), style.line)
     button.contentTintColor = link == nil ? style.canvas : style.text
     button.isEnabled = !requesting
     let width = min(codeWidth, button.intrinsicContentSize.width + 12)

@@ -221,13 +221,13 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     close.isHidden = !showsClose
     let edge = active ? s.tabEdge : nil
     let background = s.chromeFill(selected: active, hovering: false)
-    paint(background, 6, edge)
+    paint(background, s.corner(6), edge)
     button.interaction = { [weak self] hover, pressed in
-      self?.paint(pressed ? s.pressed : hover ? s.hover : background, 6, edge)
+      self?.paint(pressed ? s.pressed : hover ? s.hover : background, s.corner(6), edge)
     }
     count.stringValue = String(total)
     count.font = s.font(-4, .medium)
-    count.paint(s.panel, 4)
+    count.paint(s.panel, s.corner(4))
     count.textColor = s.muted
     count.isHidden = total < 2
     title.stringValue = name
@@ -268,7 +268,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     field.drawsBackground = false
     field.isBordered = false
     field.focusRingType = .none
-    field.paint(style.panel, 4, style.accent)
+    field.paint(style.panel, style.corner(4), style.accent)
     field.setAccessibilityLabel("Tab name")
     field.delegate = self
     finishName = finish

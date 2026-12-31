@@ -639,7 +639,7 @@ extension ChangesInlineDiff {
         needsLayout = true
       }
       let fold = Surface()
-      fold.paint(style.canvas.mixed(toward: style.text, amount: 0.026), 6)
+      fold.paint(style.canvas.mixed(toward: style.text, amount: 0.026), style.corner(6))
       more.title = ""
       more.contentTintColor = style.muted
       more.isEnabled = !contextLoading.contains(path)
@@ -692,7 +692,7 @@ extension ChangesInlineDiff {
       popover?.close()
       needsLayout = true
     }
-    submit.paint(style.raised, 6, style.line)
+    submit.paint(style.raised, style.corner(6), style.line)
     submit.isEnabled = false
     let delegate = DiffCommentInput { [weak input, weak submit] in
       submit?.isEnabled = input?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
@@ -787,7 +787,7 @@ private final class DiffCommentButton: ActionButton {
     interaction = { [weak self] hover, pressed in
       guard let self else { return }
       contentTintColor = hover || pressed ? style.onAccent : .clear
-      paint(hover || pressed ? style.accent : .clear, 4)
+      paint(hover || pressed ? style.accent : .clear, style.corner(4))
     }
   }
 

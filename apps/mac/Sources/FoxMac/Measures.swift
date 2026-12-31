@@ -59,6 +59,9 @@ import AppKit
   static let codeHeaderGap: CGFloat = 4
   static let jumpSize = chromeControl
   static let jumpMargin: CGFloat = 12
+  static let sidebarAttentionRoom: CGFloat = 32
+  static let jumpGap: CGFloat = 4
+  static let jumpLane: CGFloat = 40
   static let tabPadding: CGFloat = 12
   static let tabCloseGap: CGFloat = 4
   static let sidebarRowHeight: CGFloat = 36
@@ -171,7 +174,7 @@ import AppKit
   static let codeBadgeType: CGFloat = 7
   static let codeHeaderBadge: CGFloat = 16
   static let codeBaselineStep: CGFloat = 20
-  static let codeBottomPadding: CGFloat = 12
+  static let codeBottomPadding: CGFloat = 10
   static let blockGap: CGFloat = 16
   static let proofTopGap: CGFloat = 16
   static let detailsTopGap: CGFloat = 8

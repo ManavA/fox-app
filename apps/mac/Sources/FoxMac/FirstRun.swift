@@ -235,12 +235,12 @@ import FoxKit
     if accent {
       button.keyEquivalent = "\r"
       button.isBordered = false
-      button.paint(style.accent, compact || step == .permissions ? 7 : 18)
+      button.paint(style.accent, style.corner(compact || step == .permissions ? 7 : 18))
       button.contentTintColor = style.onAccent
       button.widthAnchor.constraint(greaterThanOrEqualToConstant: compact ? 58 : step == .permissions ? 178 : 208).isActive = true
     }
     if !accent && !plain {
-      button.paint(style.canvas, icon == nil ? 8 : 18, style.line)
+      button.paint(style.canvas, style.corner(icon == nil ? 8 : 18), style.line)
       button.widthAnchor.constraint(greaterThanOrEqualToConstant: icon == nil ? 76 : 36).isActive = true
     }
     return button
@@ -291,7 +291,7 @@ import FoxKit
       dot.setAccessibilityLabel("\(item.progressTitle), step \(offset + 1) of \(milestones.count)")
       dot.setAccessibilityValue(current == item ? "Current step" : offset < marker ? "Previous step" : "Upcoming step")
       dot.isEnabled = !importBusy
-      dot.paint(current == item ? style.accent : offset < marker ? style.accent.withAlphaComponent(0.45) : style.line.withAlphaComponent(0.38), 3)
+      dot.paint(current == item ? style.accent : offset < marker ? style.accent.withAlphaComponent(0.45) : style.line.withAlphaComponent(0.38), style.corner(3))
       dot.widthAnchor.constraint(equalToConstant: current == item ? 28 : 12).isActive = true
       dot.heightAnchor.constraint(equalToConstant: 6).isActive = true
       track.addArrangedSubview(dot)
@@ -400,7 +400,7 @@ import FoxKit
       self?.applyLook { $0.look = theme }
     }
     let border = Surface()
-    border.paint(style.canvas, 16, style.line.withAlphaComponent(0.62))
+    border.paint(style.canvas, style.corner(16), style.line.withAlphaComponent(0.62))
     border.addSubview(gallery)
     gallery.translatesAutoresizingMaskIntoConstraints = false
     NSLayoutConstraint.activate([
@@ -534,14 +534,14 @@ import FoxKit
   }
 
   private func agentColumns(_ hosted: NSView) -> NSView {
-    hosted.paint(style.panel, 16, style.line)
+    hosted.paint(style.panel, style.corner(16), style.line)
     #if FOX_STORE
       return hosted
     #else
       guard steps.contains(.permissions) else { return hosted }
       let tile = permissionsTile()
       let pair = OnboardingAgentColumns(hosted, tile)
-      pair.paint(style.canvas, 16, style.line)
+      pair.paint(style.canvas, style.corner(16), style.line)
       pair.expanded = agentsExpanded
       pair.hasReadyAgent = (readyAgentCount ?? 0) > 0
       return pair
@@ -554,7 +554,7 @@ import FoxKit
       tile.alignment = .centerX
       tile.spacing = 13
       tile.edgeInsets = NSEdgeInsets(top: 18, left: 16, bottom: 18, right: 16)
-      tile.paint(style.panel, 16, style.line)
+      tile.paint(style.panel, style.corner(16), style.line)
       let granted = permissionRows.filter { permissionState[$0.id] == "Granted" }.count
       let complete = granted == permissionRows.count && controlOn
       let state = complete ? "All \(granted) granted"
@@ -563,7 +563,7 @@ import FoxKit
       let icon = NSImageView(image: NSImage(systemSymbolName: symbol,
         accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: 28, weight: .medium)) ?? NSImage())
       icon.contentTintColor = complete ? .white : style.accent
-      icon.paint(complete ? style.green : style.accent.withAlphaComponent(0.12), 14)
+      icon.paint(complete ? style.green : style.accent.withAlphaComponent(0.12), style.corner(14))
       icon.widthAnchor.constraint(equalToConstant: 54).isActive = true
       icon.heightAnchor.constraint(equalToConstant: 54).isActive = true
       tile.addArrangedSubview(icon)
@@ -601,7 +601,7 @@ import FoxKit
       let marks = NSStackView(views: (0..<total).map { index in
         let dot = Surface()
         dot.paint(index == permissionPage + 1 ? style.text
-          : index < permissionPage + 1 ? style.green : style.line.withAlphaComponent(0.45), 4)
+          : index < permissionPage + 1 ? style.green : style.line.withAlphaComponent(0.45), style.corner(4))
         dot.widthAnchor.constraint(equalToConstant: 7).isActive = true
         dot.heightAnchor.constraint(equalToConstant: 7).isActive = true
         return dot
@@ -734,7 +734,7 @@ import FoxKit
       func add(_ row: NSStackView) {
         row.alignment = .centerY
         row.edgeInsets = NSEdgeInsets(top: 6, left: 12, bottom: 6, right: 12)
-        row.paint(style.panel, 8, style.line)
+        row.paint(style.panel, style.corner(8), style.line)
         content.addArrangedSubview(row)
         row.widthAnchor.constraint(equalTo: content.widthAnchor).isActive = true
       }
@@ -854,7 +854,7 @@ import FoxKit
     let card = stack()
     card.spacing = 6
     card.edgeInsets = NSEdgeInsets(top: 12, left: 14, bottom: 12, right: 14)
-    card.paint(style.panel, 16, style.line)
+    card.paint(style.panel, style.corner(16), style.line)
     func line(_ title: String, control: NSView? = nil) {
       let label = NSTextField(wrappingLabelWithString: title)
       label.font = style.font(-1)
@@ -1174,7 +1174,7 @@ import FoxKit
     toolTip = title
     widthAnchor.constraint(equalToConstant: 16).isActive = true
     heightAnchor.constraint(equalToConstant: 16).isActive = true
-    paint(selected ? style.accent : style.canvas, 4, selected ? nil : style.line)
+    paint(selected ? style.accent : style.canvas, style.corner(4), selected ? nil : style.line)
     if selected {
       image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
         .withSymbolConfiguration(.init(pointSize: 9, weight: .semibold))

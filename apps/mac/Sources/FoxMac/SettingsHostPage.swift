@@ -422,7 +422,7 @@ final class SettingsField: NSTextField, NSTextFieldDelegate, SettingsSized {
     cell?.isScrollable = true
     cell?.usesSingleLineMode = true
     (cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, 8, style.muted.withAlphaComponent(0.7))
+    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, style.corner(8), style.muted.withAlphaComponent(0.7))
     setAccessibilityLabel(label)
   }
 

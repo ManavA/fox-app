@@ -703,7 +703,7 @@ final class WorkspaceMenuView: Surface {
     previousResponder = workspace.window?.firstResponder
     super.init(frame: .zero)
     appearance = workspace.appearance
-    paint(style.panel, 12, style.line)
+    paint(style.panel, style.corner(12), style.line)
     layer?.zPosition = 10
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = style.dark ? 0.8 : 0.55
@@ -837,11 +837,11 @@ final class WorkspaceMenuView: Surface {
       if let index {
         let row = rows[index]
         row.button.paint(row.item.representedObject is WorkspaceMenuRowActions && row.item.state == .on
-          ? style.sidebarSelected : .clear, 4)
+          ? style.sidebarSelected : .clear, style.corner(4))
       }
       let next = enabled[(current + step + enabled.count) % enabled.count]
       index = next
-      rows[next].button.paint(style.hover, 4)
+      rows[next].button.paint(style.hover, style.corner(4))
     default: super.keyDown(with: event)
     }
   }

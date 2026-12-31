@@ -407,9 +407,9 @@ final class Settings: Surface, NSSearchFieldDelegate {
       button.setAccessibilityLabel([title, subtitle].compactMap { $0 }.joined(separator: ", "))
       button.setAccessibilitySelected(selected)
       if selected { selectedButton = button }
-      button.paint(selected ? s.sidebarSelected : .clear, 8)
+      button.paint(selected ? s.sidebarSelected : .clear, s.corner(8))
       button.interaction = { [weak button] hover, pressed in
-        button?.paint(selected || pressed ? s.sidebarSelected : hover ? s.hover : .clear, 8)
+        button?.paint(selected || pressed ? s.sidebarSelected : hover ? s.hover : .clear, s.corner(8))
       }
       let image = NSImageView()
       image.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
@@ -511,7 +511,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     searchHint.textColor = s.muted
     searchHint.alignment = .center
     searchHint.font = s.font(-3)
-    searchHint.paint(s.sidebarSelected, 4)
+    searchHint.paint(s.sidebarSelected, s.corner(4))
     addSubview(searchHint)
     clearSearch.isBordered = false
     clearSearch.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)

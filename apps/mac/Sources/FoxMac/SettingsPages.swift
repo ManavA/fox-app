@@ -83,7 +83,7 @@ import FoxKit
         section.card.isHidden = items.isEmpty
         guard !items.isEmpty else { continue }
         if !section.title.stringValue.isEmpty {
-          let inset: CGFloat = appearancePage && section.title.stringValue == "Look" ? 0 : 16
+          let inset: CGFloat = 16
           let titleY = appearancePage && section.title.stringValue == "Look" ? y - 5 : y
           body.put(section.title, left + inset, titleY, max(0, width - inset * 2 - (section.headerAction.map { headerWidth($0) + 10 } ?? 0)), 23)
           if let action = section.headerAction {
@@ -166,7 +166,7 @@ import FoxKit
       }
       layoutSubtreeIfNeeded()
       body.scrollToVisible(body.convert(row.bounds, from: row))
-      row.paint(style.sidebarSelected, 5)
+      row.paint(style.sidebarSelected, style.corner(5))
       if let focus = row.focusControl { window?.makeFirstResponder(focus) }
       return true
     }
@@ -182,7 +182,7 @@ import FoxKit
     func section(_ title: String, framed: Bool = true, gapAfter: CGFloat? = nil, subtitle: String? = nil, headerAction: NSView? = nil) {
       let card = Surface()
       if framed {
-        card.paint(style.panel, 8, style.line.withAlphaComponent(general ? 0.75 : chatPage ? 0.55 : 0.4))
+        card.paint(style.panel, style.corner(8), style.line.withAlphaComponent(general ? 0.75 : chatPage ? 0.55 : 0.4))
         if general { card.layer?.masksToBounds = true }
       }
       let label = style.label(general || chatPage ? NativeStrings.text(title) : title, general ? 1 : 0, style.text, chatPage ? .medium : .semibold)
@@ -232,7 +232,7 @@ import FoxKit
         control.label.font = style.font(-2, .medium)
         control.label.textColor = style.text
         control.interaction = { [weak control, style] hovering, pressing in
-          control?.paint(pressing ? style.pressed : hovering ? style.hover : style.panel, 8, style.line)
+          control?.paint(pressing ? style.pressed : hovering ? style.hover : style.panel, style.corner(8), style.line)
         }
         control.refreshInteraction()
         button = control
@@ -243,7 +243,7 @@ import FoxKit
       button.toolTip = verb + " " + object
       button.isBordered = symbol == nil && !general && !destructive
       if general && !destructive && symbol == nil {
-        button.paint(style.panel, 8, style.muted.withAlphaComponent(0.75))
+        button.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.75))
       }
       if destructive {
         button.attributedTitle = NSAttributedString(
@@ -327,7 +327,7 @@ import FoxKit
       self.badge = badge.map {
         let color = $0 == "Coming Soon" ? style.amber : $0 == "Credential rejected" ? style.red : style.text
         let label = style.label($0, -3, color, .medium)
-        label.paint(($0 == "Not authenticated" ? style.muted : color).withAlphaComponent(0.10), 4)
+        label.paint(($0 == "Not authenticated" ? style.muted : color).withAlphaComponent(0.10), style.corner(4))
         label.alignment = .center
         return label
       }
@@ -341,11 +341,11 @@ import FoxKit
         return field
       }
       let displayName = general || chatPage ? NativeStrings.text(name) : name
-      title = (multilineTitle || chatPage) ? (general && !chatPage ? TranscriptLabel(wrappingLabelWithString: displayName) : NSTextField(wrappingLabelWithString: displayName)) : style.label(displayName, -1)
+      title = multilineTitle || chatPage ? TranscriptLabel(wrappingLabelWithString: displayName) : style.label(displayName, -1)
       title.font = style.font(-1)
       title.textColor = style.text
       title.toolTip = name
-      state = NSTextField(wrappingLabelWithString: general || chatPage ? NativeStrings.text(subtitle) : subtitle)
+      state = TranscriptLabel(wrappingLabelWithString: general || chatPage ? NativeStrings.text(subtitle) : subtitle)
       state.font = style.font(general ? -2.5 : -2)
       state.textColor = stateColor ?? style.muted
       state.toolTip = subtitle.isEmpty ? nil : subtitle
@@ -391,7 +391,7 @@ import FoxKit
           button.isBordered = false
           button.font = style.font(-2, .medium)
           button.contentTintColor = style.text
-          button.paint(style.panel, 8, style.line)
+          button.paint(style.panel, style.corner(8), style.line)
         }
       }
       let disabled = !controls.isEmpty && controls.allSatisfy { ($0 as? NSControl)?.isEnabled == false }
@@ -428,7 +428,7 @@ import FoxKit
           return height
         }
         let compact = appearancePage && ["Look", "Color scheme", "Terminal settings scope"].contains(name)
-        let inset: CGFloat = projectsPage || sourcePage || appearancePage && ["Look", "Color scheme"].contains(name) ? 0 : 8
+        let inset: CGFloat = projectsPage || sourcePage ? 0 : appearancePage && ["Look", "Color scheme"].contains(name) ? 16 : 8
         let contentWidth = width - inset * 2
         let contentHeight = (block.view as? AppearanceThemeCards)?.height(for: contentWidth)
           ?? (block.view as? AppearanceTerminalScopeBar)?.height(for: contentWidth)

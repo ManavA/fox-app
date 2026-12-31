@@ -212,7 +212,7 @@ final class TerminalDock: Surface {
       title.hoverChanged = { [weak self] hovered in self?.closeGroup.alphaValue = hovered ? 1 : 0 }
       closeGroup.interaction = { [weak closeGroup] hovered, pressed in
         closeGroup?.alphaValue = hovered ? 1 : 0
-        closeGroup?.paint(pressed ? style.pressed : hovered ? style.hover : .clear, 6)
+        closeGroup?.paint(pressed ? style.pressed : hovered ? style.hover : .clear, style.corner(6))
       }
       closeGroup.setAccessibilityLabel("Close terminal group")
     } else {
@@ -263,7 +263,7 @@ final class TerminalDock: Surface {
       empty.put(emptyLabel, 8, max(8, room.height / 2 - 28), max(0, room.width - 16), 20)
       emptyNew.imagePosition = .imageLeading
       emptyNew.isEnabled = allowed && !opening
-      emptyNew.paint(style.panel, 8, style.line)
+      emptyNew.paint(style.panel, style.corner(8), style.line)
       empty.put(emptyNew, max(0, (room.width - 120) / 2), max(30, room.height / 2), 120, 28)
     }
     return room
@@ -318,9 +318,9 @@ final class TerminalDock: Surface {
       tab.font = style.font(-3)
       tab.contentTintColor = selected ? style.text : style.muted
       tab.setAccessibilityValue(selected)
-      tab.paint(selected ? style.hover : .clear, 6)
+      tab.paint(selected ? style.hover : .clear, style.corner(6))
       tab.interaction = { [weak tab] hovered, pressed in
-        tab?.paint(pressed ? style.pressed : selected || hovered ? style.hover : .clear, 6)
+        tab?.paint(pressed ? style.pressed : selected || hovered ? style.hover : .clear, style.corner(6))
       }
       let width = min(maximum, ceil(tab.cell?.cellSize.width ?? 60) + (tab is TerminalDockButton ? 30 : 14))
       groupDocument.put(tab, x, 10, width, 24)
@@ -375,7 +375,7 @@ final class TerminalDock: Surface {
           ? NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
           : indicator.image
-        close?.paint(pressed ? style.pressed : hovered && allowed ? style.hover : .clear, 6)
+        close?.paint(pressed ? style.pressed : hovered && allowed ? style.hover : .clear, style.corner(6))
       }
       groupDocument.put(close, tab.frame.minX + 3, 11, 22, 22)
       if selected { selectedFrame = tab.frame }
@@ -716,15 +716,15 @@ extension ActionButton {
       .withSymbolConfiguration(.init(pointSize: 10, weight: .medium))
     close.image = icon
     close.contentTintColor = selected ? style.text : style.muted
-    paint(base, 4)
+    paint(base, style.corner(4))
     interaction = { [weak self, weak close] hovered, pressed in
-      self?.paint(pressed ? style.pressed : hovered ? style.hover : base, 4)
+      self?.paint(pressed ? style.pressed : hovered ? style.hover : base, style.corner(4))
       if let close, close.isEnabled { close.image = hovered ? cross : icon }
     }
     close.interaction = { [weak close] hovered, pressed in
       guard let close, close.isEnabled else { return }
       close.image = hovered ? cross : icon
-      close.paint(pressed ? style.pressed : hovered ? style.hover : .clear, 4)
+      close.paint(pressed ? style.pressed : hovered ? style.hover : .clear, style.corner(4))
     }
   }
 }

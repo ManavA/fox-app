@@ -26,10 +26,10 @@ import AppKit
     picture.autoresizingMask = [.width, .height]
     addSubview(picture)
     if selected {
-      paint(.clear, 8, style.accent)
+      paint(.clear, style.corner(8), style.accent)
       layer?.borderWidth = 2
     } else if previewHeight > 46 {
-      paint(.clear, 8, style.line)
+      paint(.clear, style.corner(8), style.line)
     }
     interaction = { [weak self] hovering, pressing in
       self?.layer?.backgroundColor = (pressing ? style.pressed : hovering ? style.hover : .clear).cgColor
@@ -177,7 +177,7 @@ import AppKit
     let dark = Style(sample, offscreen: true)
     grid = AppearanceCardGrid(Mode.allCases.map { mode in
       let preview = NSImage(size: NSSize(width: 160, height: 56), flipped: true) { rect in
-        let frame = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: 7, yRadius: 7)
+        let frame = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: style.corner(7), yRadius: style.corner(7))
         NSGraphicsContext.saveGraphicsState()
         frame.addClip()
         Self.windowPreview(rect, style: mode == .dark ? dark : light)
@@ -322,7 +322,7 @@ import AppKit
           let colors = Style(sample, offscreen: true)
           let preview = NSImage(size: NSSize(width: 148, height: 42), flipped: true) { rect in
             let background = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5),
-              xRadius: 7, yRadius: 7)
+              xRadius: colors.corner(7), yRadius: colors.corner(7))
             colors.canvas.setFill()
             background.fill()
             colors.line.setStroke()

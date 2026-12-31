@@ -93,7 +93,7 @@ final class KeyboardWhenEditor: Surface, NSTextFieldDelegate {
     input.drawsBackground = false
     input.focusRingType = .none
     input.textColor = style.text
-    input.paint(style.canvas, 6, style.windowLine)
+    input.paint(style.canvas, style.corner(6), style.windowLine)
     input.setAccessibilityLabel("When expression")
     put(style.label("When", 0, style.text, .medium), 14, 10, 150, 27)
     put(input, 14, 47, width - 28, 27)

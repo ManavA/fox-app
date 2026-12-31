@@ -88,7 +88,7 @@ extension Settings {
     field.drawsBackground = false
     field.focusRingType = .none
     let fill = style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas
-    field.paint(fill, 8, style.muted.withAlphaComponent(0.72))
+    field.paint(fill, style.corner(8), style.muted.withAlphaComponent(0.72))
   }
 
   private func scopeControls(_ card: Surface, width: CGFloat) -> CGFloat {
@@ -277,7 +277,7 @@ extension Settings {
     document.setFrameSize(NSSize(width: viewport, height: y + 16))
     if let reveal {
       reveal.scrollToVisible(reveal.bounds)
-      reveal.paint(s.sidebarSelected, 5)
+      reveal.paint(s.sidebarSelected, s.corner(5))
       targetRow = nil
     } else {
       list.contentView.scroll(to: list.contentView.constrainBoundsRect(
@@ -304,7 +304,7 @@ extension Settings {
     if row.source != .standard {
       let badge = s.label(row.source.rawValue, -3, s.muted)
       badge.alignment = .center
-      badge.paint(.clear, 4, s.line)
+      badge.paint(.clear, s.corner(4), s.line)
       item.put(badge, 23 + labelWidth, 15, badge.intrinsicContentSize.width + 12, 16)
     }
     if row.isUnassigned {
@@ -367,7 +367,7 @@ extension Settings {
 
   func keyboardCard() -> Surface {
     let card = Surface()
-    card.paint(workspace.s.panel, 8, workspace.s.windowLine)
+    card.paint(workspace.s.panel, workspace.s.corner(8), workspace.s.windowLine)
     card.layer?.masksToBounds = true
     return card
   }
@@ -393,7 +393,7 @@ extension Settings {
     }
     button.setChromeFocus(s.accent)
     if bordered {
-      button.paint(s.canvas, 8, s.muted.withAlphaComponent(0.7))
+      button.paint(s.canvas, s.corner(8), s.muted.withAlphaComponent(0.7))
       if symbol != nil && !title.isEmpty { button.alignment = .center }
     }
     return button

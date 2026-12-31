@@ -676,7 +676,7 @@ final class Transcript: OverlayScroll {
   private func revealDestination(_ id: String) {
     guard let row = indices[id] else { return }
     refresh(follow: false)
-    let clear = conversation?.finding == true ? Measures.findHeight + 2 * Measures.findInset : 12
+    let clear = max(12, findSpace)
     let top = max(0, offsets[row] - clear)
     if offsets[row] < contentView.bounds.minY + (row == 0 ? 0 : clear) || offsets[row + 1] > contentView.bounds.maxY {
       contentView.scroll(to: NSPoint(x: 0, y: top))
@@ -685,6 +685,11 @@ final class Transcript: OverlayScroll {
     }
     if let view = visible[row] {
       view.revealSearchMatch(in: self)
+      if let match = view.searchMatchFrame(in: sheet), match.minY < contentView.bounds.minY + findSpace {
+        contentView.scroll(to: NSPoint(x: 0, y: max(0, match.minY - findSpace)))
+        reflectScrolledClipView(contentView)
+        refresh(follow: false)
+      }
     }
   }
 
@@ -713,11 +718,16 @@ final class Transcript: OverlayScroll {
   private var showingTurnPreview = false
   private lazy var jumpToEnd: ActionButton = {
     let button = style.button("Scroll to end", "chevron.down") { [weak self] in self?.scrollToEnd() }
-    button.paint(style.canvas, Measures.jumpSize / 2, style.line)
+    button.paint(style.canvas, style.corner(Measures.jumpSize / 2), style.line)
     button.layer?.borderWidth = Measures.hairline(in: window)
     button.contentTintColor = style.muted
     return button
   }()
+  private let jumpStrip = Surface()
+  private var findSpace: CGFloat {
+    guard let conversation, conversation.finding else { return 0 }
+    return Surface.findSize(in: conversation.bounds.width).height + 2 * Measures.findInset
+  }
   private var turnIndices = [Int]()
   private var pending = [String: ChatMessage]()
   private var flushTask: Task<Void, Never>?
@@ -961,11 +971,22 @@ final class Transcript: OverlayScroll {
     let column = lane.width
     let edge = lane.minX
     turnNavigation.isHidden = turnIndices.count < 2 || edge < 40
-    jumpToEnd.isHidden = following || conversation?.finding == true || width < 200
+    let hidden = following || conversation?.finding == true || width < 200
+    let beside = width - lane.maxX >= Measures.jumpLane
+    jumpToEnd.isHidden = hidden
+    jumpStrip.isHidden = hidden || beside
     jumpToEnd.layer?.borderWidth = Measures.hairline(in: window)
     put(turnNavigation, max(0, edge - 32), max(0, height / 2 - 44), 24, 88)
-    let y = isFlipped ? max(0, height - Measures.jumpSize - Measures.jumpMargin) : Measures.jumpMargin
-    put(jumpToEnd, edge + column - Measures.jumpSize, y, Measures.jumpSize, Measures.jumpSize)
+    let size = Measures.jumpSize
+    if beside {
+      let y = isFlipped ? max(0, height - size - Measures.jumpMargin) : Measures.jumpMargin
+      put(jumpToEnd, lane.maxX + Measures.jumpGap, y, size, size)
+    } else {
+      let strip = size + 2 * Measures.jumpGap
+      jumpStrip.paint(style.canvas)
+      put(jumpStrip, 0, isFlipped ? max(0, height - strip) : 0, width, strip)
+      jumpStrip.put(jumpToEnd, (width - size) / 2, Measures.jumpGap, size, size)
+    }
     if showingTurnPreview { positionTurnPreview(width: width, height: height) }
   }
 
@@ -1220,7 +1241,7 @@ final class Transcript: OverlayScroll {
           let before = (0..<i).last { heights[$0] > 0 }
           let previous = before.map { items[$0].role }
           let gap: CGFloat =
-            before == nil ? Measures.conversationTopGap
+            before == nil ? max(Measures.conversationTopGap, findSpace)
             : previous == .user ? 0
             : item.role == .user ? Measures.messageGap - (before.map { trailingSpace(items[$0]) } ?? 0)
             : item.proposedPlan == true ? Measures.blockGap

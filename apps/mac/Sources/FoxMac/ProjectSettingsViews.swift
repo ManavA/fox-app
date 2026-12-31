@@ -61,13 +61,13 @@ final class ProjectScopeChoice: Choice, NSPopoverDelegate {
     let width: CGFloat = compact ? 296 : 476
     let height: CGFloat = compact ? rowHeight * CGFloat(options.count) + 16 : 315
     let body = ProjectScopeMenuView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-    body.paint(style.panel, 8, style.line)
+    body.paint(style.panel, style.corner(8), style.line)
     let search = ProjectPickerField()
     search.font = style.font(-1)
     search.textColor = style.text
     search.isBezeled = false
     search.drawsBackground = false
-    search.paint(style.panel, 8, style.line)
+    search.paint(style.panel, style.corner(8), style.line)
     search.placeholderString = "Search " + (accessibilityLabel() ?? "").lowercased() + "s"
     search.setAccessibilityLabel(search.placeholderString)
     search.delegate = search
@@ -199,7 +199,7 @@ final class ProjectScopeBar: Surface {
     super.init(frame: .zero)
     for (label, choice) in pairs {
       choice.useSettingsStyle(style, general: true)
-      choice.paint(style.panel, 8, style.muted.withAlphaComponent(0.7))
+      choice.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.7))
       addSubview(label)
       addSubview(choice)
     }
@@ -258,9 +258,9 @@ final class ProjectEmptyChoice: Surface {
     summary.alignment = .center
     summary.maximumNumberOfLines = 2
     summary.lineBreakMode = .byWordWrapping
-    mark.paint(style.panel, 6, style.line)
-    markLeft.paint(style.panel, 6, style.line)
-    markRight.paint(style.panel, 6, style.line)
+    mark.paint(style.panel, style.corner(6), style.line)
+    markLeft.paint(style.panel, style.corner(6), style.line)
+    markRight.paint(style.panel, style.corner(6), style.line)
     markLeft.frameCenterRotation = 8
     markRight.frameCenterRotation = -8
     icon.contentTintColor = style.text
@@ -348,7 +348,7 @@ final class ProjectSettingsMark: Surface {
       label.font = .systemFont(ofSize: size == 16 ? 8 : 11, weight: .semibold)
       put(label, 0, (size - label.intrinsicContentSize.height) / 2, size, label.intrinsicContentSize.height)
     }
-    if !defaultScratch && value["kind"] != .string("emoji") { paint(color.withAlphaComponent(style.dark ? 0.22 : 0.16), size / 4) }
+    if !defaultScratch && value["kind"] != .string("emoji") { paint(color.withAlphaComponent(style.dark ? 0.22 : 0.16), style.corner(size / 4)) }
   }
 
   static func palette(_ style: Style) -> [String: NSColor] {
@@ -503,7 +503,7 @@ final class ProjectActionEntry: Surface {
     badges = labels.compactMap { $0 }.map { label in
       let badge = style.label(label, -3, style.muted)
       badge.alignment = .center
-      badge.paint(.clear, 4, style.line)
+      badge.paint(.clear, style.corner(4), style.line)
       return badge
     }
     self.shortcut = shortcut.map { style.label(ProjectActionShortcut.label($0), -2.5, style.muted) }
@@ -598,7 +598,7 @@ final class ProjectNameField: NSTextField, NSTextFieldDelegate {
     isSelectable = enabled
     isEnabled = enabled
     (cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, 8, style.muted.withAlphaComponent(0.7))
+    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, style.corner(8), style.muted.withAlphaComponent(0.7))
     setAccessibilityLabel("Project name")
   }
 

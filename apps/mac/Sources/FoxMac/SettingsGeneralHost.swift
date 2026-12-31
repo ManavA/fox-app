@@ -172,21 +172,14 @@ extension Settings {
     #endif
     let available = mode.canChange(local: localHost, settings: workspace.permissions.contains("settings:write"),
       operate: workspace.permissions.contains("orchestration:operate"))
-    let hint: String?
-    if generalHost.superAgentAsking { hint = "Answer the question that Fox shows on this computer." }
-    else if mode.on && mode.untilQuit == true {
-      hint = "It turns off when Fox closes. This computer cannot keep it on safely."
-    } else if mode.availability == "managed" {
-      hint = "Your organization does not allow Full access."
-    } else if !mode.on && !available {
-      hint = localHost ? "This connection does not have permission to change Full access."
-        : "Open Settings on the computer that runs Fox to change Full access."
-    } else { hint = nil }
-    rows.item("Super agent mode", "Gives every agent all permissions without asking.",
+    let state = SuperAgentState(on: mode.on, available: available, managed: mode.availability == "managed",
+      asking: generalHost.superAgentAsking, untilQuit: mode.untilQuit == true,
+      here: localHost)
+    rows.item("Super agent mode", SuperAgentState.summary,
       controls: [SettingsSwitch("Super agent mode", on: mode.on, enabled: available && !generalHost.superAgentWriting) {
         [weak self] value in
         self?.setGeneralSuperAgent(value)
-      }], status: generalHost.superAgentMessage ?? hint)
+      }], status: generalHost.superAgentMessage ?? state.hint)
     if mode.on && generalHost.missingComputerPermissions {
       rows.item("One step is left: this computer has to allow Fox to use its apps.", controls: [
         rows.action("Set up", for: "computer permissions") { [weak self] in self?.select(.permissions) }
@@ -323,7 +316,7 @@ final class GeneralClock: NSDatePicker {
     drawsBackground = true
     isBezeled = false
     isBordered = false
-    paint(style.panel, 8, style.line)
+    paint(style.panel, style.corner(8), style.line)
     target = self
     action = #selector(commit)
   }

@@ -35,7 +35,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
     highlight = index
     for (offset, row) in highlightedRows.enumerated() {
       row.paint(offset == index || row.accessibilityValue() as? Int == 1 ? style.hover : .clear,
-        Measures.rowRadius)
+        style.corner(Measures.rowRadius))
     }
     let row = highlightedRows[index]
     row.scrollToVisible(row.bounds)
@@ -93,7 +93,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       highlight = ((highlight ?? (direction > 0 ? -1 : 0)) + count + direction) % count
       for (index, row) in highlightedRows.enumerated() {
         row.paint(index == highlight || row.accessibilityValue() as? Int == 1 ? style.hover : .clear,
-          Measures.rowRadius)
+          style.corner(Measures.rowRadius))
         if index == highlight { row.scrollToVisible(row.bounds) }
       }
       return true
@@ -154,7 +154,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
         row.setAccessibilityValue(1)
         if top > 0 {
           row.interaction = { [weak row, style] _, pressing in
-            row?.paint(pressing ? style.pressed : style.hover, Measures.rowRadius)
+            row?.paint(pressing ? style.pressed : style.hover, style.corner(Measures.rowRadius))
           }
           row.refreshInteraction()
           if let check = style.symbol("checkmark.circle.fill", size: 8) {

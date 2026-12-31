@@ -69,7 +69,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
 
   override func loadView() {
     let surface = draftMenuSurface(style, width: 288, height: preferredHeight)
-    surface.paintChrome(style.panel, radius: 9, edge: style.windowLine.withAlphaComponent(0.58))
+    surface.paintChrome(style.panel, radius: style.corner(9), edge: style.windowLine.withAlphaComponent(0.58))
     view = surface
     query.placeholderString = "Search projects..."
     query.setAccessibilityLabel("Search projects")
@@ -174,7 +174,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
       button.setAccessibilityValue(selected ? 1 : 0)
       button.interaction = { [weak self, weak button, style] hover, pressed in
         let active = selected || self?.highlight == index
-        button?.paint(pressed ? style.pressed : active || hover ? style.panel.mixed(toward: style.text, amount: 0.10) : .clear, 4)
+        button?.paint(pressed ? style.pressed : active || hover ? style.panel.mixed(toward: style.text, amount: 0.10) : .clear, style.corner(4))
       }
       button.refreshInteraction()
       content.put(button, 0, y, width, 30)

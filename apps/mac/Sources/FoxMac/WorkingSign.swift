@@ -7,6 +7,15 @@ import AppKit
   var tint = NSColor.secondaryLabelColor { didSet { ring.strokeColor = tint.cgColor } }
   var turning: Bool { ring.animation(forKey: Self.turn) != nil }
   private static let turn = "working.turn"
+  private static let began = CACurrentMediaTime()
+  private static let animation = {
+    let animation = CABasicAnimation(keyPath: "transform.rotation.z")
+    animation.byValue = -2 * Double.pi
+    animation.duration = 3
+    animation.beginTime = began
+    animation.repeatCount = .infinity
+    return animation
+  }()
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -53,11 +62,7 @@ import AppKit
     let turns = !isHiddenOrHasHiddenAncestor && Motion.runs(in: self)
     guard turns != turning else { return }
     guard turns else { return ring.removeAnimation(forKey: Self.turn) }
-    let animation = CABasicAnimation(keyPath: "transform.rotation.z")
-    animation.byValue = -2 * Double.pi
-    animation.duration = 3
-    animation.repeatCount = .infinity
-    ring.add(animation, forKey: Self.turn)
+    ring.add(Self.animation, forKey: Self.turn)
   }
 }
 

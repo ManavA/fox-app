@@ -112,7 +112,7 @@ final class SidebarAppearanceEditor: Surface {
     laneFrames.removeAll()
     func button(_ title: String, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ run: @escaping () -> Void) -> ActionButton {
       let view = style.button(title, nil, run)
-      view.paint(style.panel, 7, style.line)
+      view.paint(style.panel, style.corner(7), style.line)
       put(view, x, y, w, 26)
       return view
     }
@@ -144,7 +144,7 @@ final class SidebarAppearanceEditor: Surface {
       laneFrames[location] = laneFrame
       placements[location] = frames
       let background = Surface()
-      background.paint(style.canvas, 7, style.line)
+      background.paint(style.canvas, style.corner(7), style.line)
       put(background, laneFrame.minX, laneFrame.minY, laneFrame.width, laneFrame.height)
       if values.isEmpty && location == "hidden" {
         put(style.label("Drop an item here to hide it.", -3, style.muted), 7, y + 24, 280, 19)
@@ -163,11 +163,11 @@ final class SidebarAppearanceEditor: Surface {
           self?.rebuild(focusChip: true)
         }
         view.move = { [weak self] key in self?.keyboardMove(token, from: location, at: item, key: key) }
-        view.paint(style.panel, 7, style.line)
+        view.paint(style.panel, style.corner(7), style.line)
         let frame = frames[item]
         put(view, frame.minX, frame.minY, frame.width, frame.height)
         if location == lane && item == index {
-          view.paint(style.hover, 7, style.accent)
+          view.paint(style.hover, style.corner(7), style.accent)
           selectedChip = view
         }
       }
@@ -318,7 +318,7 @@ final class SidebarAppearanceEditor: Surface {
       preview?.update(shell, sampleSelection)
     }
     preview.update(shell, sampleSelection)
-    preview.paint(style.sidebar, 8, style.line)
+    preview.paint(style.sidebar, style.corner(8), style.line)
     put(preview, 520, 62, CGFloat(sampleWidth), 322)
     previewView = preview
   }
@@ -363,8 +363,8 @@ final class SidebarAppearanceEditor: Surface {
     let index = AppearanceSidebarRows.dropIndex(at: point, frames: frames)
     let anchor = frames.indices.contains(index) ? frames[index] : frames.last
     let x = anchor.map { index == frames.count ? $0.maxX + 2 : max(2, $0.minX - 3) } ?? 5
-    destinationOutline.paint(.clear, 7, style.accent)
-    insertionMarker.paint(style.accent, 1)
+    destinationOutline.paint(.clear, style.corner(7), style.accent)
+    insertionMarker.paint(style.accent, style.corner(1))
     insertionMarker.setAccessibilityLabel("Sidebar item insertion point")
     put(destinationOutline, rect.minX, rect.minY, rect.width, rect.height)
     put(insertionMarker, min(x, rect.maxX - 3), anchor?.minY ?? rect.minY + 3, 2, anchor?.height ?? 19)

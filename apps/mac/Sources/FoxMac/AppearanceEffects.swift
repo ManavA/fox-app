@@ -36,7 +36,7 @@ extension Workspace {
       environmentBadge.font = .systemFont(ofSize: 10, weight: .medium)
       environmentBadge.textColor = s.sidebarText
       environmentBadge.alignment = .center
-      environmentBadge.paint(s.sidebar, 8, s.line)
+      environmentBadge.paint(s.sidebar, s.corner(8), s.line)
       rail.put(environmentBadge, max(0, width - 61), 10, 49, 19)
     }
   }
@@ -100,7 +100,7 @@ final class AppearanceHTMLView: Surface, WKNavigationDelegate {
     browser.navigationDelegate = self
     browser.isHidden = true
     browser.setAccessibilityLabel(file.name)
-    paint(style.panel, 8, style.line)
+    paint(style.panel, style.corner(8), style.line)
     layer?.masksToBounds = true
     addSubview(browser)
     addSubview(status)

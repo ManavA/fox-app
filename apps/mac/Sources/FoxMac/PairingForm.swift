@@ -112,7 +112,7 @@ final class PairingForm {
       field.placeholderString = hint
       field.font = style.font(0)
       field.textColor = style.text
-      field.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), 8, style.line)
+      field.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), style.corner(8), style.line)
       field.setAccessibilityLabel(dialog.text(label))
       field.delegate = field
       field.changed = change

@@ -47,7 +47,7 @@ final class ProjectSettingsSheet: NSObject {
     field.textColor = style.text
     field.isBezeled = false
     field.drawsBackground = false
-    field.paint(style.panel, 8, style.muted.withAlphaComponent(0.7))
+    field.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.7))
     field.heightAnchor.constraint(equalToConstant: 28).isActive = true
     add(label, field)
     return field
@@ -57,7 +57,7 @@ final class ProjectSettingsSheet: NSObject {
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
     scroll.drawsBackground = false
-    scroll.paint(style.panel, 8, style.line)
+    scroll.paint(style.panel, style.corner(8), style.line)
     scroll.heightAnchor.constraint(equalToConstant: 96).isActive = true
     let editor = ProjectCommandEditor(frame: NSRect(x: 0, y: 0, width: 462, height: 96))
     editor.placeholderColor = style.muted
@@ -111,7 +111,7 @@ final class ProjectSettingsSheet: NSObject {
     let row = NSStackView(views: [title, NSView(), control])
     row.alignment = .centerY
     row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
-    row.paint(style.panel, 8, style.line)
+    row.paint(style.panel, style.corner(8), style.line)
     row.heightAnchor.constraint(equalToConstant: 36).isActive = true
     control.widthAnchor.constraint(equalToConstant: 34).isActive = true
     control.heightAnchor.constraint(equalToConstant: 22).isActive = true
@@ -157,7 +157,7 @@ final class ProjectSettingsSheet: NSObject {
 
   private func button(_ title: String, destructive: Bool = false, run: @escaping () -> Void) -> ActionButton {
     let button = style.button(title, nil, run)
-    button.paint(style.panel, 8, style.muted.withAlphaComponent(0.7))
+    button.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.7))
     button.contentTintColor = destructive ? style.red : style.text
     button.widthAnchor.constraint(greaterThanOrEqualToConstant: button.intrinsicContentSize.width + 12).isActive = true
     button.heightAnchor.constraint(equalToConstant: 28).isActive = true

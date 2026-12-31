@@ -134,6 +134,16 @@ final class Workspace: Surface {
     if !sidebarFolded, rail.subviews.last !== needsAttention {
       rail.addSubview(needsAttention, positioned: .above, relativeTo: sidebar)
     }
+    let room: CGFloat = needsAttention.isHidden ? 0 : Measures.sidebarAttentionRoom
+    guard sidebar.contentInsets.top != room else { return }
+    let clip = sidebar.contentView
+    let atTop = clip.bounds.minY <= 0
+    sidebar.automaticallyAdjustsContentInsets = false
+    sidebar.contentInsets.top = room
+    if atTop {
+      clip.scroll(to: NSPoint(x: clip.bounds.minX, y: -room))
+      sidebar.reflectScrolledClipView(clip)
+    }
   }
 
   func sidebarAttentionMenu() -> NSMenu {
@@ -1924,7 +1934,7 @@ final class Workspace: Surface {
     let listStart = Measures.sidebarListY + folderOffset
     let scoped = sidebar.scope != .all
     sidebarFilter.state = scoped ? .on : .off
-    sidebarFilter.paint(s.chromeFill(selected: scoped, hovering: false), Measures.rowRadius)
+    sidebarFilter.paint(s.chromeFill(selected: scoped, hovering: false), s.corner(Measures.rowRadius))
     sidebarFilter.setAccessibilityValue(scoped ? 1 : 0)
     sidebarScopeChip.isHidden = !scoped || sidebar.showsScopedEmpty || searching || sidebar.showsRecentSearches
     if !sidebarScopeChip.isHidden {
@@ -1933,7 +1943,7 @@ final class Workspace: Surface {
       sidebarScopeChip.setAccessibilityLabel("Show all projects")
       sidebarScopeChip.toolTip = "Show all projects"
       sidebarScopeChip.apply(s)
-      sidebarScopeChip.paint(s.sidebar, Measures.rowRadius, s.windowLine)
+      sidebarScopeChip.paint(s.sidebar, s.corner(Measures.rowRadius), s.windowLine)
       let chipWidth = min(rw - 24, ceil(sidebarScopeChip.label.intrinsicContentSize.width) + 33)
       rail.put(sidebarScopeChip, 12, listStart, chipWidth, 24)
     }
@@ -1949,7 +1959,7 @@ final class Workspace: Surface {
         h - listTop - listBottom)
     #endif
     sidebar.layoutShelves()
-    needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), Measures.rowRadius)
+    needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), s.corner(Measures.rowRadius))
     if sidebarFolded {
       put(needsAttention, lights + Measures.chromeControl + 8, Measures.tabInset, countWidth, Measures.tabHeight)
     } else { rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28) }
@@ -1992,7 +2002,7 @@ final class Workspace: Surface {
     connectionDot.isHidden = connected || status.stringValue.isEmpty
     connectionDot.toolTip = connectionLabel
     connectionDot.setAccessibilityLabel(connectionLabel)
-    connectionDot.paint(s.amber, 4)
+    connectionDot.paint(s.amber, s.corner(4))
     rail.put(connectionDot, dotX, footerY + 10, 8, 8)
     connectionState.stringValue = connected ? "" : connectionLabel
     connectionState.font = s.font(-3)
@@ -2065,7 +2075,7 @@ final class Workspace: Surface {
     foxMenu.setAccessibilityValue(foxPanelOpen ? 1 : 0)
     foxMenu.interaction = { [weak self] hover, pressing in
       guard let self else { return }
-      foxMenu.paint(s.chromeFill(selected: foxPanelOpen, hovering: hover, pressing: pressing), Measures.rowRadius)
+      foxMenu.paint(s.chromeFill(selected: foxPanelOpen, hovering: hover, pressing: pressing), s.corner(Measures.rowRadius))
     }
     foxMenu.refreshInteraction()
     let detailLabel = "Chat detail: " + (p.chatDetail ?? .normal).title
@@ -2077,7 +2087,7 @@ final class Workspace: Surface {
       button.isHidden = true
       button.isEnabled = canPresentWorkspaceSurface(surface)
       button.setAccessibilityValue(isWorkspaceSplitOpen(surface))
-      button.paint(isWorkspaceSplitOpen(surface) ? s.activeTab : .clear, 6)
+      button.paint(isWorkspaceSplitOpen(surface) ? s.activeTab : .clear, s.corner(6))
     }
     let showsPinned = shortcuts.first == tabs.pinnedWorkspaceSurface && !shortcuts.isEmpty
     let quickActions = shortcuts.compactMap { surface -> (ActionButton, CGFloat, String)? in
@@ -2207,7 +2217,7 @@ final class Workspace: Surface {
     start.title = NativeStrings.text("New chat")
     start.setAccessibilityLabel(start.title)
     start.imagePosition = .noImage
-    start.paintHairline(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
+    start.paintHairline(s.panel, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
     emptyProjectActions.isHidden = !empty
     if empty {
       let width = min(520, canvas.bounds.width - 24)
@@ -2229,7 +2239,7 @@ final class Workspace: Surface {
       for (button, size) in zip(available, sizes) {
         button.contentTintColor = button === emptyAdd ? s.onAccent : s.text
         button.paintHairline(button === emptyAdd ? s.accent : s.panel,
-          radius: Measures.controlRadius, edge: button === emptyAdd ? nil : s.windowLine)
+          radius: s.corner(Measures.controlRadius), edge: button === emptyAdd ? nil : s.windowLine)
         emptyProjectActions.put(button, x, 57, size, 29)
         x += size + 8
       }
@@ -2244,7 +2254,7 @@ final class Workspace: Surface {
     let reopenShortcut = commands.first { $0.title == "Reopen Closed Tab" }?.shortcut ?? ""
     reopenHint.title = [NativeStrings.text("Reopen tab"), reopenShortcut].filter { !$0.isEmpty }.joined(separator: "  ")
     reopenHint.contentTintColor = s.text
-    reopenHint.paintHairline(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
+    reopenHint.paintHairline(s.panel, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
     reopenHint.isHidden = start.isHidden || !canReopen
     let hintWidth = ceil(startHint.intrinsicContentSize.width)
     let reopenWidth = canReopen ? ceil(reopenHint.intrinsicContentSize.width) + 14 : 0

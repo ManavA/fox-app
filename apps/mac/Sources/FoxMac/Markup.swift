@@ -313,7 +313,7 @@ extension Style {
     return NSImage(size: NSSize(width: width + trailing, height: size), flipped: true) { _ in
       fill.setFill()
       NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: size),
-        xRadius: size / 6, yRadius: size / 6).fill()
+        xRadius: corner(size / 6), yRadius: corner(size / 6)).fill()
       mark.draw(at: NSPoint(x: (width - markSize.width) / 2, y: (size - markSize.height) / 2),
         withAttributes: attributes)
       return true
@@ -726,6 +726,27 @@ final class MessageRow: Surface {
     return result
   }
 
+  func searchMatchFrame(in other: NSView) -> NSRect? {
+    guard let (view, range) = matchLocation else { return nil }
+    if let text = view as? NSTextView, let manager = text.layoutManager, let container = text.textContainer {
+      let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+      let origin = text.textContainerOrigin
+      return text.convert(manager.boundingRect(forGlyphRange: glyphs, in: container)
+        .offsetBy(dx: origin.x, dy: origin.y), to: other)
+    }
+    guard let label = view as? NSTextField else { return nil }
+    return label.convert(searchLine(label, range), to: other)
+  }
+
+  private func searchLine(_ label: NSTextField, _ range: NSRange) -> NSRect {
+    let probe = label.cell?.copy() as? NSCell
+    probe?.attributedStringValue = label.attributedStringValue.attributedSubstring(
+      from: NSRange(location: 0, length: NSMaxRange(range)))
+    let end = probe?.cellSize(forBounds: label.bounds).height ?? 0
+    let line = ceil((label.font?.pointSize ?? 15) * 1.5)
+    return NSRect(x: 0, y: max(0, end - line), width: label.bounds.width, height: line)
+  }
+
   func revealSearchMatch(in transcript: Transcript) {
     guard let (view, range) = matchLocation else { return }
     if let text = view as? NSTextView {
@@ -736,13 +757,8 @@ final class MessageRow: Surface {
         let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
         text.scrollToVisible(manager.boundingRect(forGlyphRange: glyphs, in: container).insetBy(dx: 0, dy: -8))
       }
-    } else if let label = view as? NSTextField, let cell = label.cell {
-      let prefix = label.attributedStringValue.attributedSubstring(
-        from: NSRange(location: 0, length: NSMaxRange(range)))
-      let probe = cell.copy() as? NSCell
-      probe?.attributedStringValue = prefix
-      let y = (probe?.cellSize(forBounds: label.bounds).height ?? 0) - (label.font?.pointSize ?? 15)
-      label.scrollToVisible(NSRect(x: 0, y: max(0, y), width: label.bounds.width, height: 24))
+    } else if let label = view as? NSTextField {
+      label.scrollToVisible(searchLine(label, range))
     }
   }
 
@@ -1024,19 +1040,20 @@ final class MessageRow: Surface {
     } else if open, case .diff(let path, let patch?) = item.detail {
       body.isHidden = true
       let preview = TranscriptText()
+      preview.chipRadius = s.corner(Measures.highlightRadius)
       let value = s.transcriptPatch(patch)
       let available = max(1, w - activityInset - 10)
       let height = preview.bind(decorate(value, in: preview, style: s), width: available)
       box.put(preview, activityInset + 5, y, available, height)
       y += height + 6
       let show = s.button("Open diff") { [openDiff] in openDiff?(path) }
-      show.paint(s.canvas, 8, s.line)
+      show.paint(s.canvas, s.corner(8), s.line)
       box.put(show, activityInset + (insideGroup ? Measures.stepTextInset : 5), y, ceil(show.intrinsicContentSize.width) + 20, 23)
       y += 28
     } else if open, item.isCommand == true, let outputState, let resizeOutput,
       case .tool(let input, let output?, _) = item.detail, !output.isEmpty {
       body.isHidden = true
-      let panel = outputCard(command: input.map(ChatMessage.shellCommand), output: output, exit: item.activityMetadata.exit,
+      let panel = outputCard(command: input.map(ChatMessage.shellCommand), output: output, 
         style: s, width: w - activityInset - 1, state: outputState, resize: resizeOutput,
         status: item.needsBody ? failure ?? "Loading…" : nil)
       box.put(panel, activityInset, y, panel.frame.width, panel.frame.height)
@@ -1153,7 +1170,7 @@ final class MessageRow: Surface {
       if let command, !command.isEmpty {
         if !body.isHidden { y += 6 }
         let surface = Surface()
-        surface.paint(s.approvalCodeSurface, 6)
+        surface.paint(s.approvalCodeSurface, s.corner(6))
         let code = NSTextField(wrappingLabelWithString: command)
         code.attributedStringValue = s.highlight(command, language: "shell", inlineShell: true)
         code.isSelectable = true
@@ -1258,7 +1275,7 @@ final class MessageRow: Surface {
         let button = s.button(title, icon, action)
         button.imagePosition = .imageLeading
         button.imageHugsTitle = true
-        button.paint(s.panel, 8, s.line)
+        button.paint(s.panel, s.corner(8), s.line)
         let available = max(1, w - actionInset - 6)
         let size = min(available, ceil(button.intrinsicContentSize.width) + 20)
         if controlX + size > w && controlX > actionInset {
@@ -1288,7 +1305,7 @@ final class MessageRow: Surface {
           guard let button else { return }
           menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
         }
-        button.paint(s.canvas, 8, s.line)
+        button.paint(s.canvas, s.corner(8), s.line)
         trailing -= 28
         box.put(button, trailing, y + 6, 28, 28)
         trailing -= 6
@@ -1297,7 +1314,7 @@ final class MessageRow: Surface {
         let approve = choice.decision == .accept
         let button = s.button(approve ? "Approve" : "Decline") { respond(choice.label) }
         button.toolTip = approve ? "Approve once" : choice.label
-        button.paint(approve ? s.accent : s.canvas, 8, s.line)
+        button.paint(approve ? s.accent : s.canvas, s.corner(8), s.line)
         button.contentTintColor = approve ? s.onAccent : s.text
         let size = min(80, max(45, (w - 2 * inset - 42) / 2))
         trailing -= size
@@ -1319,7 +1336,7 @@ final class MessageRow: Surface {
         let primary = selected || (choice == "Allow once" && answer == nil)
         b.contentTintColor = primary ? s.onAccent : s.text
         b.paint(
-          primary ? s.accent : s.canvas, 7, s.accent.withAlphaComponent(0.45))
+          primary ? s.accent : s.canvas, s.corner(7), s.accent.withAlphaComponent(0.45))
         let length = min(w - 2 * inset, b.intrinsicContentSize.width + 24)
         if left + length > w - inset {
           left = inset
@@ -1384,7 +1401,7 @@ final class MessageRow: Surface {
     if question || user || (open && disclosure && !insideGroup && !thinking) {
       tinted = true
       box.paint(user ? s.message : inlineQuestion ? .clear : s.panel,
-        user ? (s.terminal ? 0 : Measures.promptRadius) : Measures.cardRadius,
+        s.corner(user ? Measures.promptRadius : Measures.cardRadius),
         question && !inlineQuestion ? s.line : nil)
     } else if tinted {
       box.paint(.clear)

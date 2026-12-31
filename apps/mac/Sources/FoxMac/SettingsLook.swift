@@ -33,13 +33,13 @@ final class SettingsThemeSlot: Surface {
       button.setAccessibilityValue(active ? 1 : 0)
       button.font = style.font(-3, .medium)
       button.contentTintColor = active ? style.text : style.muted
-      button.paint(active ? style.raised : .clear, 5, active ? style.line : nil)
+      button.paint(active ? style.raised : .clear, style.corner(5), active ? style.line : nil)
       return button
     }
     super.init(frame: .zero)
     setAccessibilityRole(.radioGroup)
     setAccessibilityLabel("Use for")
-    paint(style.panel.mixed(toward: style.text, amount: 0.14), 7)
+    paint(style.panel.mixed(toward: style.text, amount: 0.14), style.corner(7))
     subviews = buttons
   }
 
@@ -65,7 +65,7 @@ final class SettingsLookCards: Surface {
       button.isBordered = false
       button.setAccessibilityLabel(look.title)
       button.setAccessibilitySelected(look == selection)
-      button.paint(look == selection ? style.raised : .clear, 6, look == selection ? style.accent : style.line)
+      button.paint(look == selection ? style.raised : .clear, style.corner(6), look == selection ? style.accent : style.line)
       return button
     }
     previews = AppLook.allCases.map { look in
@@ -74,7 +74,7 @@ final class SettingsLookCards: Surface {
       label.font = look == .standard ? .systemFont(ofSize: 12) : .monospacedSystemFont(ofSize: 12, weight: .regular)
       label.textColor = terminal ? NSColor(rgb: Int(style.terminalTheme.foreground)) : style.text
       label.alignment = .center
-      if terminal { label.paint(NSColor(rgb: Int(style.terminalTheme.background)), 2, style.line) }
+      if terminal { label.paint(NSColor(rgb: Int(style.terminalTheme.background)), style.corner(2), style.line) }
       return label
     }
     captions = AppLook.allCases.map { look in

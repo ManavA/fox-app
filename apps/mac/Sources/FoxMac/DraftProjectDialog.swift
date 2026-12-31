@@ -88,7 +88,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     status = style.label("", -1, style.muted)
     card = draftMenuSurface(style, width: 574, height: 194)
     card.paintChrome(style.dark ? style.panel.mixed(toward: NSColor(rgb: 0), amount: 0.86)
-      : style.panel.mixed(toward: style.canvas, amount: 0.5), radius: 16,
+      : style.panel.mixed(toward: style.canvas, amount: 0.5), radius: style.corner(16),
       edge: style.windowLine.withAlphaComponent(style.dark ? 0.52 : 0.62))
     cardShadow.dark = style.dark
     super.init(frame: .zero)
@@ -364,13 +364,13 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     footer.subviews = []
     footer.put(rule, 0, 0, 574, 1)
     footer.paint(style.dark ? style.panel.mixed(toward: NSColor(rgb: 0), amount: 0.79)
-      : style.panel.mixed(toward: style.canvas, amount: 0.58), 9)
+      : style.panel.mixed(toward: style.canvas, amount: 0.58), style.corner(9))
     var x: CGFloat = 16
     for (text, key) in [("↑", true), ("↓", true), ("Navigate", false), ("Enter", true), (step.submit, false), ("Esc", true), ("Back", false)] {
       let label = style.label(text, key ? -3 : -1, style.muted)
       label.alignment = .center
       let width = ceil(label.intrinsicContentSize.width) + (key ? 8 : 4)
-      if key { label.paint(style.panel.mixed(toward: style.text, amount: 0.11), 4) }
+      if key { label.paint(style.panel.mixed(toward: style.text, amount: 0.11), style.corner(4)) }
       footer.put(label, x, 11, width, 19)
       x += width + 5
     }
@@ -410,7 +410,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     submit.setAccessibilityLabel(step.submit)
     submit.isHidden = step == .existing
     submit.isEnabled = !busy && !input.isEmpty && (step != .newProject || root != nil)
-    submit.paint(.clear, 7, submit.isEnabled ? style.muted : style.windowLine)
+    submit.paint(.clear, style.corner(7), submit.isEnabled ? style.muted : style.windowLine)
     back.isEnabled = !busy
     machineButton.isEnabled = !busy
     field.isEditable = !busy
@@ -444,7 +444,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       let forward = command == #selector(NSResponder.moveDown(_:))
       let position = selected.flatMap { enabled.firstIndex(of: $0) } ?? (forward ? -1 : 0)
       selected = enabled[(position + enabled.count + (forward ? 1 : -1)) % enabled.count]
-      for (index, row) in choices.enumerated() { row.paint(index == selected ? style.hover : .clear, 5) }
+      for (index, row) in choices.enumerated() { row.paint(index == selected ? style.hover : .clear, style.corner(5)) }
     default: return false
     }
     return true

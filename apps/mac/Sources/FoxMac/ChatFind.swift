@@ -57,7 +57,7 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
     close = s.button("Close Find", "xmark") { [weak chat] in chat?.hideFind() }
     retry = s.button("Retry", "arrow.clockwise") { [weak chat] in chat?.transcript.retryFind() }
     super.init(frame: .zero)
-    paintChrome(s.panel, radius: Measures.cardRadius, edge: s.line)
+    paintChrome(s.panel, radius: s.corner(Measures.cardRadius), edge: s.line)
     for button in [previous, next, close, retry] { button.setInteraction(hover: s.hover, pressed: s.pressed) }
     field.isBordered = false
     field.drawsBackground = false

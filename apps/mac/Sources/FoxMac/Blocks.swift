@@ -100,6 +100,7 @@ extension MessageRow {
         if case .table = part { table = true } else { table = false }
         let measure = table ? min(width - Measures.tableCopySpace, s.tableWidth(value)) : min(width, s.readingMeasure)
         let prose = TranscriptText()
+        prose.chipRadius = s.corner(Measures.highlightRadius)
         prose.openFile = openFileLink
         prose.openLink = openLink
         prose.fileActions = fileLinkActions
@@ -141,9 +142,9 @@ extension MessageRow {
         }
       case .code(let language, let source):
         let card = Surface()
-        card.paintChrome(s.codeBackground, radius: Measures.controlRadius, edge: s.codeLine)
+        card.paintChrome(s.codeBackground, radius: s.corner(Measures.controlRadius), edge: s.codeLine)
         let bar = Surface()
-        bar.paint(s.codeHeader, Measures.controlRadius)
+        bar.paint(s.codeHeader, s.corner(Measures.controlRadius))
         bar.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         card.layer?.masksToBounds = true
         let edge = Measures.hairline(in: window)
@@ -177,7 +178,7 @@ extension MessageRow {
           control.setChromeFocus(s.accent)
         }
         let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
-        let height = min(380, ceil(CGFloat(lines) * lineHeight + Measures.codePadding))
+        let height = min(380, ceil(CGFloat(lines) * lineHeight + 2 * text.textContainerInset.height))
         let languages = ["typescript": "TS", "ts": "TS", "javascript": "JS", "js": "JS",
           "swift": "SW", "bash": "$", "sh": "$", "zsh": "$", "shell": "$", "python": "PY"]
         let tag = languages[language.lowercased()]
@@ -197,7 +198,7 @@ extension MessageRow {
         card.put(copy, width - control - Measures.codeHeaderTrailingInset, controlY, control, control)
         card.put(wrap, copy.frame.minX - control - Measures.codeHeaderGap, controlY, control, control)
         let contentInset = Measures.codePadding - (text.textContainer?.lineFragmentPadding ?? 0)
-        card.put(scroll, contentInset, Measures.codeHeaderHeight, width - 2 * contentInset, height + 3)
+        card.put(scroll, contentInset, Measures.codeHeaderHeight, width - 2 * contentInset, height)
         func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
         {
           guard let container = text.textContainer, let manager = text.layoutManager else { return }
@@ -224,7 +225,7 @@ extension MessageRow {
           button.image = Self.wrapLinesIcon
           button.interaction = { [weak button] hovering, pressing in
             button?.paint(pressing ? s.pressed : hovering || wrapped ? s.hover : .clear,
-              Measures.rowRadius)
+              s.corner(Measures.rowRadius))
           }
           button.interaction?(false, false)
           button.imagePosition = .imageOnly

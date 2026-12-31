@@ -57,6 +57,10 @@ private final class LiteralSearchCell: NSSearchFieldCell {
 }
 
 final class LiteralTextField: NSTextField {
+  override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.withoutFontSmoothing { super.draw(dirtyRect) }
+  }
+
   override class var cellClass: AnyClass? {
     get { LiteralTextCell.self }
     set {}

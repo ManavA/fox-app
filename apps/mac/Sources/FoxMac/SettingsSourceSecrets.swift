@@ -109,7 +109,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
         }
       }
       button.isBordered = false
-      button.paint(style.panel, 8, style.line)
+      button.paint(style.panel, style.corner(8), style.line)
       button.setAccessibilityLabel("Check " + label)
       checkButton = button
       addSubview(button)
@@ -120,7 +120,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
         commit(value, controls, feedback)
       }
       button.isBordered = false
-      button.paint(style.panel, 8, style.line)
+      button.paint(style.panel, style.corner(8), style.line)
       button.setAccessibilityLabel("Save " + label)
       saveButton = button
       for input in [password, reference] as [NSTextField] {
@@ -237,7 +237,7 @@ final class SourceHostTokenEditor: Surface, NSTextFieldDelegate {
     }
     for button in [remove, save] {
       button.isBordered = false
-      button.paint(style.panel, 8, style.line)
+      button.paint(style.panel, style.corner(8), style.line)
     }
     save.run = { [weak self] in
       guard let self, let value = token.value, !address.isEmpty else { return }

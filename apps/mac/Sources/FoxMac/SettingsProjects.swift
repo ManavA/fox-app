@@ -464,7 +464,7 @@ extension Settings {
     ])
     button.isEnabled = enabled
     button.alphaValue = enabled ? 1 : 0.55
-    button.paint(s.panel, 8, (destructive ? s.red : s.muted).withAlphaComponent(0.7))
+    button.paint(s.panel, s.corner(8), (destructive ? s.red : s.muted).withAlphaComponent(0.7))
     return button
   }
 

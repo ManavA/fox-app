@@ -58,7 +58,7 @@ final class ProjectIconChooser: Surface {
       field.font = style.font(-1)
       field.isBezeled = false
       field.drawsBackground = false
-      field.paint(style.panel, 8, style.line)
+      field.paint(style.panel, style.corner(8), style.line)
     }
     search.pickerChange = { [weak self] _ in self?.renderGrid() }
     input.pickerChange = { [weak self] value in
@@ -68,7 +68,7 @@ final class ProjectIconChooser: Surface {
       updatePreview()
     }
     subviews = [preview, tabs, swatches, search, grid, input, help]
-    preview.paint(style.panel, 12, style.line)
+    preview.paint(style.panel, style.corner(12), style.line)
     render()
   }
 
@@ -98,7 +98,7 @@ final class ProjectIconChooser: Surface {
 
   private func button(_ title: String, selected: Bool = false, action: @escaping () -> Void) -> ActionButton {
     let button = style.button(title, nil, action)
-    button.paint(selected ? style.text.withAlphaComponent(0.10) : style.panel, 8,
+    button.paint(selected ? style.text.withAlphaComponent(0.10) : style.panel, style.corner(8),
       selected ? style.muted : style.line)
     return button
   }
@@ -120,7 +120,7 @@ final class ProjectIconChooser: Surface {
       swatches.put(style.label("Color", -2, style.muted), 0, 0, 100, 17)
       for (index, name) in Self.colors.enumerated() {
         let control = button("", selected: name == color) { [weak self] in self?.color = name; self?.render() }
-        control.paint(palette[name] ?? style.muted, 8, name == color ? style.text : nil)
+        control.paint(palette[name] ?? style.muted, style.corner(8), name == color ? style.text : nil)
         control.setAccessibilityLabel(name.capitalized)
         control.toolTip = name.capitalized
         swatches.put(control, 4 + CGFloat(index) * 25, 21, 16, 16)

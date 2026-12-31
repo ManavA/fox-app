@@ -24,8 +24,8 @@ final class AppearanceSample: Surface {
     case .diffAndTerminal: subviews = [diff, terminal]
     case .terminal: addSubview(terminal)
     }
-    prompt.paint(style.canvas, 8, style.line)
-    terminal.paint(NSColor(rgb: Int(palette.background)), 8, style.line)
+    prompt.paint(style.canvas, style.corner(8), style.line)
+    terminal.paint(NSColor(rgb: Int(palette.background)), style.corner(8), style.line)
     for view in subviews { view.layer?.masksToBounds = true }
     if kind == .prompt {
       let sample = AppearancePromptSample()
@@ -300,9 +300,7 @@ extension Style {
 }
 
 extension Style {
-  var glassSurface: NSColor {
-    panel.withAlphaComponent(composerSurface.alphaComponent)
-  }
+  var menuSurface: NSColor { panel }
 
   nonisolated static func effortBars(_ word: String) -> String {
     let count = switch word.lowercased() {

@@ -261,7 +261,7 @@ extension Settings {
       let label = mixed ? "Mixed" : selected?.1.name ?? selection.model
       let picker = projectButton(label, enabled: enabled) {}
       if workspace.s.dark {
-        picker.paint(workspace.s.panel.mixed(toward: workspace.s.text, amount: 0.13), 8,
+        picker.paint(workspace.s.panel.mixed(toward: workspace.s.text, amount: 0.13), workspace.s.corner(8),
           workspace.s.muted.withAlphaComponent(0.7))
       }
       if let selected {
@@ -302,7 +302,7 @@ extension Settings {
         let label = effort?.options?.first { activeEffort == .choice($0.id) }?.label ?? "Model options"
         let traits = projectButton(label, icon: "speedometer", enabled: enabled) {}
         if workspace.s.dark {
-          traits.paint(workspace.s.panel.mixed(toward: workspace.s.text, amount: 0.13), 8,
+          traits.paint(workspace.s.panel.mixed(toward: workspace.s.text, amount: 0.13), workspace.s.corner(8),
             workspace.s.muted.withAlphaComponent(0.7))
         }
         traits.setAccessibilityLabel("Model options")
@@ -488,7 +488,7 @@ extension Settings {
     shortcut.toolTip = shortcut.title
     shortcut.setAccessibilityLabel("Keybinding")
     shortcut.isBordered = false
-    shortcut.paint(workspace.s.panel, 8, workspace.s.muted.withAlphaComponent(0.7))
+    shortcut.paint(workspace.s.panel, workspace.s.corner(8), workspace.s.muted.withAlphaComponent(0.7))
     shortcut.heightAnchor.constraint(equalToConstant: 28).isActive = true
     shortcut.captureActionShortcut = true
     shortcut.recordEvent = { [weak shortcut] event in

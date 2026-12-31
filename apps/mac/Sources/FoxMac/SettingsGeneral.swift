@@ -225,7 +225,7 @@ final class NavigationEntriesChoice: Choice {
     let style = settings.workspace.s
     let menuWidth = max(bounds.width, 166)
     let menu = Surface(frame: NSRect(x: 0, y: 0, width: menuWidth, height: 92))
-    menu.paint(style.panel, 8)
+    menu.paint(style.panel, style.corner(8))
     for (index, entry) in NavigationEntry.allCases.enumerated() {
       let name = NativeStrings.text(entry.title, language: settings.workspace.p.language)
       let row = style.button(name, entry.symbol) {}
@@ -320,11 +320,11 @@ extension Settings {
     generalToggle(rows, "Alert panel", "", value: p.attentionPanelEnabled != false, key: \.attentionPanelEnabled)
     if p.attentionPanelEnabled != false {
       let supported = workspace.owner?.root.attention.supportsShortcut
-      let canRecord = workspace.live && supported == true
       let record = ShortcutButton()
       record.title = p.attentionPanelShortcut?.title ?? NativeStrings.text("Set shortcut")
       record.toolTip = record.title
       record.setAccessibilityLabel("Alert panel shortcut")
+      record.isEnabled = !workspace.live || supported == true
       let hint = NSTextField(wrappingLabelWithString: NativeStrings.text(
         workspace.live && supported == false ? "Global shortcuts are unavailable here" : generalShortcutStatus ?? ""))
       hint.font = workspace.s.font(-2.5)
@@ -346,7 +346,7 @@ extension Settings {
       let reset = generalReset(p.attentionPanelShortcut != nil, "Clear alert panel shortcut") { [weak record] in
         if record?.recordEvent?(nil) != true { record?.recordStatus?("Could not set shortcut") }
       }
-      rows.item("Alert panel shortcut", controls: canRecord ? [record] : [],
+      rows.item("Alert panel shortcut", controls: [record],
         reset: reset, liveStatus: hint)
     }
     phoneAlertsRow(rows)

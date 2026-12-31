@@ -297,7 +297,7 @@ final class Inspector: Surface {
     for row in doc.subviews {
       (row as? SubagentRow)?.apply(style)
       let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
-      row.paint(selected ? s.raised : .clear, 6)
+      row.paint(selected ? s.raised : .clear, s.corner(6))
       for case let button as ActionButton in row.subviews {
         button.font = s.font(-2, .medium)
         button.contentTintColor = s.text
@@ -542,7 +542,7 @@ final class Inspector: Surface {
           return nil
         }
       }
-      write.paint(s.panel, 8, s.line)
+      write.paint(s.panel, s.corner(8), s.line)
       write.isEnabled = !staged.isEmpty
       controls.addArrangedSubview(write)
       sourceWriterButton = write
@@ -695,7 +695,7 @@ final class Inspector: Surface {
     revision += 1
     previewTask?.cancel()
     selectedPath = nil
-    for row in doc.subviews { row.paint(.clear, 6) }
+    for row in doc.subviews { row.paint(.clear, s.corner(6)) }
     #if !FOX_STORE
       clearPatchControls()
     #endif
@@ -707,7 +707,7 @@ final class Inspector: Surface {
     selectedPath = path
     for row in doc.subviews {
       let selected = row.subviews.first?.identifier?.rawValue == path
-      row.paint(selected ? s.raised : .clear, 6)
+      row.paint(selected ? s.raised : .clear, s.corner(6))
     }
     let token = patchRevision
     previewTask?.cancel()
@@ -870,7 +870,7 @@ final class Inspector: Surface {
     diffHeader.paint(s.panel)
     headerRule.paint(s.line)
     diffRule.paint(s.line)
-    layoutTrack.paint(s.canvas.mixed(toward: s.text, amount: 0.20), 8)
+    layoutTrack.paint(s.canvas.mixed(toward: s.text, amount: 0.20), s.corner(8))
     panelFocus.paint(dockPane != nil && workspace?.selected == dockPane ? s.blue : s.line)
     put(diffHeader, 0, 0, width, 32)
     put(panelFocus, 0, 0, width, 2)
@@ -903,7 +903,7 @@ final class Inspector: Surface {
     scopeButton.imagePosition = .imageTrailing
     scopeButton.font = s.font(-2)
     scopeButton.contentTintColor = s.text
-    scopeButton.paint(s.canvas.mixed(toward: s.text, amount: 0.045), 8)
+    scopeButton.paint(s.canvas.mixed(toward: s.text, amount: 0.045), s.corner(8))
     let scopeWidth = min(width / 3, max(72, scopeButton.intrinsicContentSize.width + 15))
     put(scopeButton, 8, 40, scopeWidth, 24)
     let available = turnPatch?.repositories ?? []
@@ -913,7 +913,7 @@ final class Inspector: Surface {
       ? available.first { $0.repositoryPath == turnRepository }?.name ?? (turnRepository == "" ? "Thread folder" : "All repositories")
       : gitRepositories.first { $0.path == reviewRepository }?.name ?? "Thread folder"
     repositories.imagePosition = .imageTrailing
-    repositories.paint(s.raised, 8)
+    repositories.paint(s.raised, s.corner(8))
     put(repositories, 14 + scopeWidth, 40, min(145, max(0, width - scopeWidth - 134)), 24)
     put(layoutTrack, width - 110, 38, 70, 28)
     put(stacked, width - 108, 40, 32, 24)
@@ -922,8 +922,8 @@ final class Inspector: Surface {
     stacked.contentTintColor = sideBySide ? s.muted : s.text
     columns.contentTintColor = sideBySide ? s.text : s.muted
     let selectedFill = s.dark ? s.canvas.mixed(toward: s.text, amount: 0.35) : s.panel
-    stacked.paint(sideBySide ? .clear : selectedFill, 6)
-    columns.paint(sideBySide ? selectedFill : .clear, 6)
+    stacked.paint(sideBySide ? .clear : selectedFill, s.corner(6))
+    columns.paint(sideBySide ? selectedFill : .clear, s.corner(6))
     var y: CGFloat = 72
     diffNotice.isHidden = diffNotice.stringValue.isEmpty
     if !diffNotice.isHidden {

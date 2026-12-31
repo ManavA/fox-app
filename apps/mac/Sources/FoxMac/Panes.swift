@@ -160,7 +160,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     paint(NSColor(rgb: Int(term.theme.background)))
     hints.font = s.font(-3, .medium, mono: true)
     hints.textColor = s.accent
-    hints.paint(s.panel, 6)
+    hints.paint(s.panel, s.corner(6))
     hints.alignment = .center
     find.delegate = self
     find.placeholderString = "Find in terminal"
@@ -172,14 +172,14 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     find.focusRingType = .none
     (find.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     (find.cell as? NSSearchFieldCell)?.cancelButtonCell = nil
-    findBar.paintChrome(s.panel, radius: Measures.cardRadius, edge: s.line)
+    findBar.paintChrome(s.panel, radius: s.corner(Measures.cardRadius), edge: s.line)
     findStatus.font = s.font(-2)
     findStatus.alignment = .right
     findStatus.textColor = s.muted
     dropLabel.textColor = s.text
     dropLabel.font = s.font(-2)
     dropLabel.lineBreakMode = .byTruncatingTail
-    dropBanner.paint(s.panel, 6, s.line)
+    dropBanner.paint(s.panel, s.corner(6), s.line)
     term.onFindStatus = { [weak self] selected, total in
       guard let self else { return }
       findStatus.stringValue = find.stringValue.isEmpty ? "" : total == 0 ? "0 matches" : "\(selected) of \(total)"
@@ -1338,7 +1338,7 @@ extension Workspace {
     if collapsed {
       switchPane.title = NativeStrings.text("Switch pane")
       switchPane.contentTintColor = s.text
-      switchPane.paint(s.panel, 6, s.line)
+      switchPane.paint(s.panel, s.corner(6), s.line)
       let width = ceil(switchPane.intrinsicContentSize.width) + 20
       canvas.put(switchPane, room.maxX - width - 9, 3, width, 24)
       canvas.addSubview(switchPane, positioned: .above, relativeTo: nil)

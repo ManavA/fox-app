@@ -46,7 +46,7 @@ final class SettingsForm {
     input.cell?.usesSingleLineMode = true
     input.font = style.font(-1)
     input.textColor = style.text
-    input.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), 8, style.line)
+    input.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), style.corner(8), style.line)
     input.setAccessibilityLabel(dialog.text(label))
     add(label, input, height: 28)
     return input
@@ -66,7 +66,7 @@ final class SettingsForm {
     scroll.drawsBackground = false
     scroll.borderType = .noBorder
     let frame = Surface()
-    frame.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), 8, style.line)
+    frame.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), style.corner(8), style.line)
     frame.put(scroll, 1, 1, dialog.contentWidth - 2, 98)
     if first == nil { first = input }
     add(label, frame, height: 100)

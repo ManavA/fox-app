@@ -220,8 +220,8 @@ private struct DraftRacePicker: View {
     .frame(width: width, height: height)
     .font(.system(size: 14))
     .foregroundStyle(Color(nsColor: style.text))
-    .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: 12))
-    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: style.windowLine), lineWidth: 0.5) }
+    .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: style.corner(12)))
+    .overlay { RoundedRectangle(cornerRadius: style.corner(12)).strokeBorder(Color(nsColor: style.windowLine), lineWidth: 0.5) }
   }
 
   private func control(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {
@@ -229,7 +229,7 @@ private struct DraftRacePicker: View {
       Text(title)
         .foregroundStyle(Color(nsColor: primary ? style.messageActionForeground : style.text))
         .padding(.horizontal, 12).frame(height: 28)
-        .background(Color(nsColor: primary ? style.messageAction : style.hover), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: primary ? style.messageAction : style.hover), in: RoundedRectangle(cornerRadius: style.corner(6)))
     }
     .buttonStyle(.plain)
   }

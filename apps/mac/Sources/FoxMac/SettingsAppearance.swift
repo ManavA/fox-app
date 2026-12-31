@@ -369,7 +369,7 @@ extension Settings {
     (themeSearch.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     themeSearch.isBordered = false
     themeSearch.paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.panel,
-      8, style.muted.withAlphaComponent(0.6))
+      style.corner(8), style.muted.withAlphaComponent(0.6))
     rows.block(AppearanceThemeToolbar(style: style, search: themeSearch, segment: slot,
       actions: [create, add]), target: "Search themes")
     var gallery = preferences
@@ -716,7 +716,7 @@ extension Settings {
         if result == .OK { read(panel.urls) }
       }
     }
-    choose.paint(style.panel, 8, style.line)
+    choose.paint(style.panel, style.corner(8), style.line)
     dropZone.put(fileLabel, 10, 4, 370, 20)
     dropZone.put(choose, 10, 28, 122, 28)
     form.add("Theme file", dropZone, height: 63)
@@ -852,7 +852,7 @@ private final class AppearanceThemeDropZone: Surface {
   init(style: Style) {
     self.style = style
     super.init(frame: .zero)
-    paint(style.panel, 8, style.line)
+    paint(style.panel, style.corner(8), style.line)
     registerForDraggedTypes([.fileURL])
   }
   required init?(coder: NSCoder) { fatalError() }
@@ -860,16 +860,16 @@ private final class AppearanceThemeDropZone: Surface {
   override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
     guard sender.draggingPasteboard.canReadObject(forClasses: [NSURL.self],
       options: [.urlReadingFileURLsOnly: true]) else { return [] }
-    paint(style.hover, 8, style.accent)
+    paint(style.hover, style.corner(8), style.accent)
     return .copy
   }
 
   override func draggingExited(_ sender: NSDraggingInfo?) {
-    paint(style.panel, 8, style.line)
+    paint(style.panel, style.corner(8), style.line)
   }
 
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-    paint(style.panel, 8, style.line)
+    paint(style.panel, style.corner(8), style.line)
     guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self],
       options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty else { return false }
     receive?(urls)

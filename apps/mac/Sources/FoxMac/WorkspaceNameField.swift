@@ -18,7 +18,7 @@ final class WorkspaceNameField: NSTextField, NSTextFieldDelegate {
     isBordered = false
     drawsBackground = false
     focusRingType = .none
-    paint(style.panel, 4, style.accent)
+    paint(style.panel, style.corner(4), style.accent)
     setAccessibilityLabel(label)
     delegate = self
   }

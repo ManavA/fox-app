@@ -43,9 +43,9 @@
       for field in [address, secret] { field.controlSize = .large }
       secret.target = submit
       secret.action = #selector(ActionButton.invoke)
-      submit.paint(s.accent, 9)
+      submit.paint(s.accent, s.corner(9))
       submit.contentTintColor = s.canvas
-      sample.paint(s.panel, 9, s.line)
+      sample.paint(s.panel, s.corner(9), s.line)
       policy.contentTintColor = s.muted
       recent.target = self
       recent.action = #selector(reconnect)

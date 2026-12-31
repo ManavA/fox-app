@@ -7,7 +7,7 @@ extension Settings {
     rows.section("Interface")
     appearanceSlider(rows, "Contrast", "Adjust the contrast of colors and borders across the interface.",
       \.appearanceContrast, default: 100, values: 50...200, step: 5, unit: "%")
-    appearanceSlider(rows, "Glass opacity", "Higher values make menus, dialogs, and the composer more solid.",
+    appearanceSlider(rows, "Glass opacity", "Higher values make the message field more solid.",
       \.glassOpacity, default: 80, values: 40...100, step: 5, unit: "%")
     appearanceToggle(rows, "Shared panel width", "Use one right panel width in every chat. When off, each chat keeps its own width.",
       \.sharedPanelWidth, default: false)
@@ -323,7 +323,7 @@ final class AppearanceSlider: Surface {
     slider.setAccessibilityLabel(name)
     output = style.label("\(value)\(unit)", -3, style.text, .medium)
     output.alignment = .center
-    output.paint(style.canvas, 5)
+    output.paint(style.canvas, style.corner(5))
     self.step = step
     self.unit = unit
     self.save = save

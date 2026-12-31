@@ -18,6 +18,7 @@ struct SettingsPagesPictures {
       var preferences = Preferences()
       preferences.mode = ["light", "paper", "contrast-light"].contains(theme) ? .light : .dark
       preferences.look = theme == "hacker" ? Look(rawValue: "fox-hacker")! : theme == "paper" ? .paper : .fox
+      if theme == "terminal" { preferences.appLook = .terminal }
       if theme.hasPrefix("contrast") { preferences.appearanceContrast = 200 }
       let fixture = try SettingsPagesFixture(preferences)
       let settings = fixture.settings

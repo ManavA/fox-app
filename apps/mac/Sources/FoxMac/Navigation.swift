@@ -73,6 +73,7 @@ private final class ChatCell: NSTableCellView {
   weak var time: NSTextField?
   weak var clock: NSImageView?
   weak var computer: NSImageView?
+  weak var mark: NSImageView?
   weak var inlineDetail: NSTextField?
   weak var name: NSTextField?
   var restingTrailing: CGFloat = 29
@@ -97,6 +98,7 @@ private final class ChatCell: NSTableCellView {
     time?.isHidden = on
     clock?.isHidden = on
     computer?.isHidden = on
+    mark?.isHidden = on
     inlineDetail?.isHidden = on
     if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? hoverTrailing : restingTrailing)) }
   }
@@ -475,7 +477,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var scrolled: (() -> Void)?
   var showsAttention: Bool {
     let visible = contentView.bounds
-    guard entries.contains(where: { $0.name == "Needs you" && $0.agentSection && $0.disclosure == true }) else { return false }
+    guard usesFolderList || entries.contains(where: { $0.name == "Needs you" && $0.agentSection && $0.disclosure == true }) else { return false }
     return entries.indices.contains {
       (entries[$0].chat?.needsYou == true || entries[$0].name == "Needs you" && entries[$0].agentSection)
         && table.rect(ofRow: $0).midY > visible.minY && table.rect(ofRow: $0).midY < visible.maxY
@@ -1179,36 +1181,39 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let fill = activeChat ? style.sidebarSelected
         : selected ? style.sidebarAdditionalSelection
         : style.chromeFill(selected: false, hovering: hovering)
-      cell.paint(fill, Measures.rowRadius, edge)
+      cell.paint(fill, style.corner(Measures.rowRadius), edge)
       cell.layer?.borderWidth = focused ? Measures.focusWidth : edge == nil ? 0 : 1
     }
     let y = h - floor((max(Measures.sidebarRowHeight, s.size + 18) + s.size + 4) / 2)
     let indent = CGFloat(min(4, e.depth ?? 0)) * 16
     let showStatus = chat.status == .needsYou || chat.status == .working || chat.unread || chat.failed == true
-    let showProjectAndStatus = showStatus && dockShelves && s.sidebarAgentsByState && !e.underProject
-    let attention = showProjectAndStatus && chat.needsYou
-    let left = SidebarAction.labelX + indent + (showProjectAndStatus ? 30 : 6)
+    let state: ChatStatus = chat.unread && chat.status == .idle ? .done : chat.status
     let wake = Filter.snoozed.includes(chat) ? chat.snoozedUntil : nil
     let pin = isPinned(chat)
+    let markAtRight = showStatus && !e.underProject && wake == nil
     let trailing: CGFloat = 9
     var timeWidth: CGFloat = 0
     if let layout = s.sidebarRowLayout {
       placeCustomChat(chat, layout: layout, in: cell, width: w, selected: selected)
     } else {
-      if showStatus {
-        let glyph =
-          chat.failed == true ? "exclamationmark.circle.fill" : attention ? "exclamationmark.circle"
-          : chat.status.symbol
+      if showStatus && (e.underProject || markAtRight) {
+        let glyph = chat.failed == true ? "exclamationmark.circle.fill"
+          : state == .needsYou ? "exclamationmark.circle" : state.symbol
         let icon = NSImageView(
-          image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
-        icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
-        icon.showsWorking(chat.failed != true && !attention && chat.status == .working, tint: chat.status.tint(s))
+          image: NSImage(systemSymbolName: glyph, accessibilityDescription: state.title)!)
+        icon.contentTintColor = chat.failed == true ? s.red : state.tint(s)
+        icon.showsWorking(chat.failed != true && state == .working, tint: state.tint(s))
         icon.setAccessibilityElement(false)
-        let statusOffset: CGFloat = showProjectAndStatus ? 26 : 0
-        cell.put(icon, SidebarAction.iconX + indent + statusOffset, y + 2, 14, 16)
+        if markAtRight {
+          icon.autoresizingMask = [.minXMargin]
+          cell.mark = icon
+          cell.put(icon, w - trailing - 16, y + 2, 16, 16)
+        } else {
+          cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
+        }
       }
-      if !e.underProject && (!showStatus || showProjectAndStatus) {
-        let project = projectRows[chat.projectID]
+      if !e.underProject {
+        let project = projectRows[chat.projectID].flatMap { $0.path == scratchRoot ? nil : $0 }
         let icon = NSImageView()
         icon.image = project.map { ProjectMark.image($0, style: s, muted: !selected) } ?? s.symbol("square.dashed")
         icon.contentTintColor = s.sidebarMuted
@@ -1221,22 +1226,21 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         "\(chat.title), \(chat.failed == true ? "Failed" : chat.status.title)"
           + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
       cell.name = label
-      let titleStart = e.underProject ? SidebarAction.projectLabelX : left
+      let titleStart = SidebarAction.projectLabelX + indent
       cell.put(label, titleStart, y, w - titleStart - 12, s.size + 4)
       if let summary = e.summary {
         let detail = s.label(summary, -3, s.sidebarMuted)
         detail.autoresizingMask = [.width]
         cell.put(detail, titleStart, 5, w - titleStart - 12, s.size + 1)
       }
-      let showAge = !attention && !(showProjectAndStatus && chat.status == .working)
-      let time = s.label(wake.map { Self.wakeTime($0) } ?? (showAge ? Self.age(chat.updatedAt) : ""),
+      let time = s.label(wake.map { Self.wakeTime($0) } ?? (markAtRight ? "" : Self.age(chat.updatedAt)),
         -4, wake == nil ? s.sidebarMuted : s.blue)
       time.alignment = .right
       time.autoresizingMask = [.minXMargin]
       cell.time = time
       time.lineBreakMode = .byClipping
-      timeWidth = time.stringValue.isEmpty ? 0 : max(23, ceil(time.fittingSize.width) + 5)
-      cell.put(time, w - trailing - timeWidth, y + 1, timeWidth, s.size + 2)
+      timeWidth = markAtRight ? 16 : max(23, ceil(time.fittingSize.width) + 5)
+      cell.put(time, w - trailing - timeWidth, y + 1, markAtRight ? 0 : timeWidth, s.size + 2)
     }
     let showClock = wake != nil
     var symbolInset: CGFloat = trailing + timeWidth + (showClock ? 10 : 4)
@@ -1719,7 +1723,7 @@ final class Browser: Surface, NSSearchFieldDelegate {
         let logHeight = consoleOpen ? min(145, floor(height / 3)) : 0
         let consoleWidth: CGFloat = width < 365 ? 54 : 100
         if let consoleButton, let style = previewStyle {
-          consoleButton.paint(consoleOpen ? style.raised : .clear, 6)
+          consoleButton.paint(consoleOpen ? style.raised : .clear, style.corner(6))
           consoleButton.setAccessibilitySelected(consoleOpen)
           consoleButton.title =
             width < 365

@@ -62,7 +62,7 @@
       self.route = route
       let ready = route == .local ? localReady : tailscaleReady
       for (kind, button) in routeButtons {
-        button.paint(style.canvas, 10, kind == route ? style.accent : style.line)
+        button.paint(style.canvas, style.corner(10), kind == route ? style.accent : style.line)
         button.layer?.borderWidth = kind == route ? 2 : 1
         button.setAccessibilityValue(kind == route ? 1 : 0)
       }
@@ -83,7 +83,7 @@
       confirm?.title = action
       confirm?.setAccessibilityLabel(action)
       confirm?.isEnabled = ready || (route == .local && canEnableLocal)
-      confirm?.paint(style.accent, 8)
+      confirm?.paint(style.accent, style.corner(8))
       confirm?.contentTintColor = style.onAccent
       needsLayout = true
     }
@@ -123,10 +123,10 @@
       computer.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
       phone.image = NSImage(systemSymbolName: "iphone", accessibilityDescription: nil)
       for image in [computer, phone] {
-        image.paint(style.panel, 12, style.line)
+        image.paint(style.panel, style.corner(12), style.line)
         image.contentTintColor = reachable ? style.accent : style.muted
       }
-      line.paint(reachable ? style.accent : style.line, 1)
+      line.paint(reachable ? style.accent : style.line, style.corner(1))
       for label in [instructions, note] {
         label.font = style.font(-1)
         label.textColor = style.muted

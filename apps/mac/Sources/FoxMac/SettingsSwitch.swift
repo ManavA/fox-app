@@ -38,7 +38,10 @@ final class SettingsSwitch: NSButton {
 
   required init?(coder: NSCoder) { fatalError() }
 
+  private var square = false
+
   func useTheme(_ style: Style) {
+    square = style.terminal
     let accent = style.settingsControlAccent
     track = reportsAvailability ? style.panel.mixed(toward: accent, amount: 0.66) : accent
     thumb = style.canvas
@@ -62,7 +65,7 @@ final class SettingsSwitch: NSButton {
   }
 
   private var trackPath: NSBezierPath {
-    NSBezierPath(roundedRect: trackRect, xRadius: Self.size.height / 2, yRadius: Self.size.height / 2)
+    NSBezierPath(roundedRect: trackRect, xRadius: square ? 0 : Self.size.height / 2, yRadius: square ? 0 : Self.size.height / 2)
   }
 
   override func draw(_ dirtyRect: NSRect) {

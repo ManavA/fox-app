@@ -28,7 +28,7 @@ final class GeneralDialog {
     panel.isReleasedWhenClosed = false
     panel.isOpaque = false
     panel.backgroundColor = .clear
-    view.paint(style.panel, 16, style.line)
+    view.paint(style.panel, style.corner(16), style.line)
     view.layer?.masksToBounds = true
     panel.contentView = view
     stack.orientation = .vertical
@@ -97,7 +97,7 @@ final class GeneralDialog {
     let ink = done ? style.green : style.muted
     let badge = style.label(done ? "✓" : String(number), -2, ink, .medium)
     badge.alignment = .center
-    badge.paint(style.panel, 10, done ? ink : style.line)
+    badge.paint(style.panel, style.corner(10), done ? ink : style.line)
     if done { badge.setAccessibilityLabel(text("Done")) }
     row.put(badge, 0, 1, 21, 21)
     row.put(style.label(text(title), 0, style.text, .medium), 30, 0, width - 82, 24)
@@ -154,7 +154,7 @@ final class GeneralDialog {
     let localized = text(title)
     let button = style.button(localized, nil, action)
     let danger = style.dark ? style.red.mixed(toward: NSColor(rgb: 0), amount: 0.35) : style.red
-    button.paint(destructive ? danger : primary ? style.text : style.panel, 8, style.line)
+    button.paint(destructive ? danger : primary ? style.text : style.panel, style.corner(8), style.line)
     button.isBordered = false
     button.attributedTitle = NSAttributedString(string: localized, attributes: [
       .font: style.font(-1, .medium), .foregroundColor: destructive ? NSColor.white : primary ? style.canvas : style.text,

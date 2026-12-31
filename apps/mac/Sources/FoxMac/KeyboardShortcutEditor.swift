@@ -254,7 +254,7 @@ final class KeyboardRecorder: ActionButton {
     self.updated = updated
     super.init(frame: .zero)
     isBordered = false
-    paint(style.canvas, 8, style.windowLine)
+    paint(style.canvas, style.corner(8), style.windowLine)
     setChromeFocus(style.accent)
     font = style.font(-2, .regular, mono: true)
     title = draft.recording ? "Press shortcut" : draft.key.isEmpty ? "Unassigned" : draft.key

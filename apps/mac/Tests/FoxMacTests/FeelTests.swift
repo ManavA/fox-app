@@ -289,9 +289,8 @@ import Testing
 
   @Test func searchIsDenseAndSmallPlacesShowNoRing() throws {
     var p = Preferences()
-    #expect(Style(p).glassSurface.alphaComponent == 1)
-    p.glassOpacity = 60
-    #expect(abs(Style(p).glassSurface.alphaComponent - Style(p).composerSurface.alphaComponent) < 0.001)
+    p.glassOpacity = 40
+    #expect(Style(p).composerSurface.alphaComponent < 1 && Style(p).menuSurface.alphaComponent == 1)
     for (side, hidden) in [(CGFloat(4), true), (14, false)] {
       let sign = WorkingSign(frame: NSRect(x: 0, y: 0, width: side, height: 14))
       sign.layoutSubtreeIfNeeded()

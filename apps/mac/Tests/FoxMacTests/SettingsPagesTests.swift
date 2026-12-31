@@ -150,6 +150,28 @@ struct SettingsPagesTests {
     }
   }
 
+  @Test func terminalLookHasSquareCornersInSettingsDialogsAndSearch() async throws {
+    var preferences = Preferences()
+    preferences.appLook = .terminal
+    let fixture = try SettingsPagesFixture(preferences)
+    func round(_ view: NSView) -> [String] {
+      func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+      return all(view).filter { !$0.isHiddenOrHasHiddenAncestor && ($0.layer?.cornerRadius ?? 0) > 1 }
+        .map { "\(type(of: $0)) \($0.accessibilityLabel() ?? "") \($0.frame)" }
+    }
+    for page in Settings.pages {
+      await fixture.open(page)
+      #expect(round(fixture.settings) == [], "\(page)")
+    }
+    let style = fixture.workspace.s
+    #expect(round(Palette(style, [Command("Chats", "One") {}], "Search")) == [])
+    let form = SettingsForm(style, title: "New task", verb: "Create task")
+    form.field("Name", value: "Nightly check")
+    form.finish { nil }
+    form.dialog.layout()
+    #expect(try round(#require(form.dialog.panel.contentView)) == [])
+  }
+
   @Test func aPageThatWasSeenIsThereAtOnceAndLateDataMovesNothing() async throws {
     let fixture = try SettingsPagesFixture()
     for page in Settings.pages where page != .keyboard { await fixture.open(page) }

@@ -587,7 +587,7 @@ final class ProviderTabs: Surface {
       button.action = #selector(ActionButton.invoke)
       button.title = ""
       button.isBordered = false
-      button.paint(on ? style.sidebarSelected : .clear, 8, on ? style.line : nil)
+      button.paint(on ? style.sidebarSelected : .clear, style.corner(8), on ? style.line : nil)
       button.setAccessibilityRole(.radioButton)
       button.setAccessibilityLabel([provider.name, provider.version, provider.headline].compactMap { $0 }.joined(separator: ", "))
       button.setAccessibilityValue(on ? 1 : 0)

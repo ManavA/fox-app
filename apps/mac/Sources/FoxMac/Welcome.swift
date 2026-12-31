@@ -64,10 +64,10 @@ final class Welcome: Surface {
     note.alignment = .center
     note.textColor = s.text
     for b in [local, submit] {
-      b.paint(s.accent, 10)
+      b.paint(s.accent, s.corner(10))
       b.contentTintColor = s.canvas
     }
-    for b in [pair, back, log] { b.paint(s.panel, 10, s.line) }
+    for b in [pair, back, log] { b.paint(s.panel, s.corner(10), s.line) }
   }
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToWindow() {

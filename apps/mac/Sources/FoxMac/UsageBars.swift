@@ -71,10 +71,10 @@ final class UsageBar: Surface {
     value.alignment = .right
     put(value, width - 90, 0, 90, 20)
     let track = Surface()
-    track.paint(style.raised, 3)
+    track.paint(style.raised, style.corner(3))
     put(track, 0, 25, width, 6)
     let fill = Surface()
-    fill.paint(style.accent, 3)
+    fill.paint(style.accent, style.corner(3))
     track.put(fill, 0, 0, fillWidth, 6)
     setAccessibilityElement(true)
     setAccessibilityRole(.progressIndicator)

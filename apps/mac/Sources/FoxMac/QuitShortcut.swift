@@ -118,7 +118,7 @@ final class QuitShortcutMonitor {
     let label = style.label(message, 6, style.canvas, .bold)
     let width = label.intrinsicContentSize.width + 56
     let view = Surface()
-    view.paint(style.text, 25)
+    view.paint(style.text, style.corner(25))
     view.setAccessibilityLabel(message)
     parent.addSubview(view, positioned: .above, relativeTo: nil)
     view.frame = NSRect(x: (parent.bounds.width - width) / 2,
@@ -131,7 +131,7 @@ final class QuitShortcutMonitor {
       dismissHint(view, after: .milliseconds(500))
     } else {
       let bar = Surface()
-      bar.paint(style.canvas, 1)
+      bar.paint(style.canvas, style.corner(1))
       view.put(bar, 28, 41, 1, 2)
       let animation = NSViewAnimation(viewAnimations: [
         [.target: bar, .startFrame: NSValue(rect: bar.frame),

@@ -296,7 +296,7 @@ private final class ConnectJoinBanner: Surface {
     review = style.button("Review") {}
     dismiss = style.button("Dismiss", "xmark") {}
     super.init(frame: .zero)
-    paint(style.panel, 12, style.line)
+    paint(style.panel, style.corner(12), style.line)
     put(style.label("Add computer to Fox Connect?", 0, style.text, .semibold), 16, 13, 310, 23)
     put(style.label("Reported name · " + request.reported.hostName, -1, style.muted), 16, 40, 302, 21)
     put(review, 274, 63, 68, 24)

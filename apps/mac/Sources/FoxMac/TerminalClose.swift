@@ -186,7 +186,7 @@ extension Workspace {
     }
     let width = min(250, canvas.bounds.width)
     canvas.put(terminalCloseBanner, canvas.bounds.width - width - 12, canvas.bounds.height - 52, width, 40)
-    terminalCloseBanner.paint(s.panel, 8, s.line)
+    terminalCloseBanner.paint(s.panel, s.corner(8), s.line)
     let title = offer.count == 1 ? "Terminal closed" : "\(offer.count) terminals closed"
     if (terminalCloseBanner.subviews.first as? NSTextField)?.stringValue != title {
       terminalCloseBanner.subviews = [s.label(title, -2), s.button("Undo") { [weak self] in

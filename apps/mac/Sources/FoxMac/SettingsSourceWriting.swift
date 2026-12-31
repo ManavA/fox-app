@@ -303,7 +303,7 @@ private final class SourceInstructionEditor: Surface, NSTextViewDelegate {
     self.save = save
     super.init(frame: .zero)
     scroll.borderType = .noBorder
-    scroll.paint(style.canvas, 8, style.line)
+    scroll.paint(style.canvas, style.corner(8), style.line)
     scroll.drawsBackground = false
     input.drawsBackground = false
     input.isRichText = false
@@ -322,7 +322,7 @@ private final class SourceInstructionEditor: Surface, NSTextViewDelegate {
     addSubview(scroll)
     input.addSubview(hint)
     if let apply {
-      apply.paint(style.panel, 8, style.line)
+      apply.paint(style.panel, style.corner(8), style.line)
       apply.isEnabled = false
       apply.run = { [weak self] in self?.commit() }
       addSubview(apply)

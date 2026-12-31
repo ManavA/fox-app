@@ -349,7 +349,7 @@ struct ModelPickerCatalog {
   }
 
   var body: some View {
-    let shape = RoundedRectangle(cornerRadius: style.terminal ? 0 : Measures.cardRadius)
+    let shape = RoundedRectangle(cornerRadius: style.corner(Measures.cardRadius))
     VStack(spacing: 0) {
       header
       Divider()
@@ -363,8 +363,7 @@ struct ModelPickerCatalog {
     .foregroundStyle(Color(nsColor: style.text))
     .tint(accent)
     .background {
-      shape.fill(.regularMaterial)
-      shape.fill(Color(nsColor: style.panel).opacity(0.91))
+      shape.fill(Color(nsColor: style.menuSurface))
     }
     .clipShape(shape)
     .overlay { shape.strokeBorder(Color(nsColor: style.windowLine), lineWidth: 1 / max(1, displayScale)) }
@@ -416,7 +415,7 @@ struct ModelPickerCatalog {
       }
       .padding(.horizontal, 8)
       .frame(height: max(32, rowHeight))
-      .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: style.line)))
+      .overlay(RoundedRectangle(cornerRadius: style.corner(6)).strokeBorder(Color(nsColor: style.line)))
       ScrollView(.horizontal) {
         HStack(spacing: 4) {
           ForEach(catalog, id: \.instanceId) { agent in
@@ -426,7 +425,7 @@ struct ModelPickerCatalog {
               Image(nsImage: agent.icon(style)).resizable().scaledToFit().frame(width: 16, height: 16)
                 .frame(width: 32, height: 28)
                 .background(agent.instanceId == provider?.instanceId && !searching ? hover : .clear,
-                  in: RoundedRectangle(cornerRadius: 5))
+                  in: RoundedRectangle(cornerRadius: style.corner(5)))
                 .overlay(alignment: .topTrailing) {
                   if agent.pickerStatus != nil {
                     Image(systemName: "exclamationmark.circle.fill")
@@ -458,7 +457,7 @@ struct ModelPickerCatalog {
             Image(systemName: "plus").font(.system(size: 12, weight: .medium))
               .foregroundStyle(muted)
               .frame(width: 28, height: 28)
-              .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: 4))
+              .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: style.corner(4)))
           }
           .buttonStyle(.plain)
           .accessibilityLabel("Set up another agent")
@@ -535,7 +534,7 @@ struct ModelPickerCatalog {
         .frame(minHeight: 24)
         .padding(.horizontal, 8)
         .contentShape(Rectangle())
-        .background(cursor == section.id ? hover : .clear, in: RoundedRectangle(cornerRadius: 5))
+        .background(cursor == section.id ? hover : .clear, in: RoundedRectangle(cornerRadius: style.corner(5)))
       }
       .buttonStyle(.plain)
       .accessibilityValue(section.open ? "Expanded" : "Collapsed")
@@ -623,7 +622,7 @@ struct ModelPickerCatalog {
       .disabled(!online || !canWriteFavorites)
       .accessibilityLabel(favorite ? "Remove \(entry.model.name) from favourites" : "Add \(entry.model.name) to favourites")
     }
-    .background(cursor == key || selected || hovered == key ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: 5))
+    .background(cursor == key || selected || hovered == key ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: style.corner(5)))
     .onHover { inside in
       if inside { hovered = key } else if hovered == key { hovered = nil }
     }
@@ -742,7 +741,7 @@ struct ModelPickerCatalog {
                 .frame(minHeight: max(24, style.size + 6))
                 .foregroundStyle(binding.wrappedValue == index ? accent : Color(nsColor: style.text))
                 .background(binding.wrappedValue == index ? accent.opacity(0.12) : .clear,
-                  in: RoundedRectangle(cornerRadius: 4))
+                  in: RoundedRectangle(cornerRadius: style.corner(4)))
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(binding.wrappedValue == index ? .isSelected : [])
@@ -750,7 +749,7 @@ struct ModelPickerCatalog {
           }
         }
         .padding(2)
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: style.line)))
+        .overlay(RoundedRectangle(cornerRadius: style.corner(6)).strokeBorder(Color(nsColor: style.line)))
         .fixedSize()
       }
       VStack(alignment: .leading, spacing: 4) {

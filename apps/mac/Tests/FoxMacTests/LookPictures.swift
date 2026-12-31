@@ -142,6 +142,8 @@ private struct LookTerminal: TerminalSession {
           load(LookFixture.full() + [ask])
           chat.transcript.scrollToEnd()
           try shot("question-\(size)")
+          chat.composerRequest.toggleChoice("unit")
+          try shot("question-ready-\(size)")
           let plan = ChatMessage(id: "plan", role: .assistant,
             text: "## Proposed plan\n\n1. Reproduce the reversed coordinates.\n2. Update the distance function.\n3. Run the fixture tests.",
             createdAt: .now, proposedPlan: true)
@@ -177,6 +179,12 @@ private struct LookTerminal: TerminalSession {
           card.frame.origin = .zero
           host.addSubview(card)
           try shot("permissions-\(size)", host)
+          card.removeFromSuperview()
+          chat.superAgent = SuperAgentState(available: true)
+          let ready = chat.makeDraftPermissions()
+          ready.frame.origin = .zero
+          host.addSubview(ready)
+          try shot("permissions-ready-\(size)", host)
         }
       }
       if wants("hover") {
@@ -219,6 +227,10 @@ private struct LookTerminal: TerminalSession {
           resize(width)
           try shot("narrow-\(Int(width))")
         }
+        resize(520)
+        load(LookFixture.full())
+        chat.transcript.scrollToStart()
+        try shot("narrow-jump")
       }
       if wants("sidebar") {
         resize(1280, 640)
@@ -230,6 +242,20 @@ private struct LookTerminal: TerminalSession {
         clip.scroll(to: NSPoint(x: 0, y: workspace.sidebar.table.frame.height - clip.bounds.height))
         workspace.sidebar.reflectScrolledClipView(clip)
         try shot("sidebar-scrolled")
+        resize(1280, 640)
+        var grouped = preferences
+        grouped.boringSidebarEnabled = true
+        workspace.apply(grouped)
+        workspace.sidebarListSwitch.performClick(nil)
+        workspace.sidebar.contentView.scroll(to: .zero)
+        workspace.sidebar.reflectScrolledClipView(workspace.sidebar.contentView)
+        try shot("sidebar-projects")
+        workspace.sidebarListSwitch.performClick(nil)
+        workspace.sidebar.expandedShelves.insert("Needs you")
+        workspace.update(workspace.shell)
+        try shot("sidebar-closed")
+        workspace.sidebar.expandedShelves.remove("Needs you")
+        workspace.apply(preferences)
       }
       if wants("tabs") {
         for width in [1280.0, 1000] {

@@ -243,7 +243,7 @@ final class AppearanceTerminalScopeBar: Surface {
     for control in controls {
       if let choice = control as? Choice {
         choice.useSettingsStyle(style, general: true)
-        choice.paint(style.canvas, 8, style.muted.withAlphaComponent(0.65))
+        choice.paint(style.canvas, style.corner(8), style.muted.withAlphaComponent(0.65))
       }
       addSubview(control)
     }

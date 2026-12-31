@@ -228,6 +228,6 @@ extension Inspector {
 private extension ActionButton {
   func useSourceActionStyle(_ style: Style) {
     isBordered = false
-    paint(style.panel, 8, style.line)
+    paint(style.panel, style.corner(8), style.line)
   }
 }

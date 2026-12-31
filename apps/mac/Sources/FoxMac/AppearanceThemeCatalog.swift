@@ -326,7 +326,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
         self?.query.stringValue = name
         self?.searchNow()
       }
-      button.paint(style.panel, 7, style.line)
+      button.paint(style.panel, style.corner(7), style.line)
       let width = button.intrinsicContentSize.width + 8
       put(button, x, 77, width, 24)
       options.append(button)
@@ -395,7 +395,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
     var y: CGFloat = 0
     for entry in entries {
       let card = Surface()
-      card.paint(style.panel, 8, style.line)
+      card.paint(style.panel, style.corner(8), style.line)
       card.put(style.label(entry.title, -1, style.text, .medium), 12, 7, 251, 20)
       let count = entry.downloadCount ?? 0
       let downloads = count == 1 ? "1 download" : "\(count.formatted()) downloads"
@@ -415,7 +415,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       let verb = updating ? "Update" : "Install"
       let button = style.button(verb) { [weak self] in self?.confirm(entry, updating: updating, entries: entries) }
       button.setAccessibilityLabel(verb + " " + entry.title)
-      button.paint(style.panel, 8, style.line)
+      button.paint(style.panel, style.corner(8), style.line)
       button.isEnabled = installation == nil
       card.put(button, 294, 8, 78, 26)
       content.put(card, 0, y, 386, 82)

@@ -94,7 +94,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     root = Level(prompt: prompt, commands: commands)
     choices = commands
     super.init(frame: .zero)
-    paint(s.glassSurface, 14, s.line)
+    paint(s.menuSurface, s.corner(14), s.line)
     layer?.shadowColor = NSColor.black.cgColor
     layer?.shadowOpacity = 0.24
     layer?.shadowRadius = 20
@@ -183,7 +183,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     }
     put(empty, 10, 59, bounds.width - 20, 24)
     put(footer, 1, bounds.height - 38, bounds.width - 2, 37)
-    footer.paint(s.sidebar, 7)
+    footer.paint(s.sidebar, s.corner(7))
     footer.subviews = []
     var x: CGFloat = 13
     for (keys, label) in [(["↑", "↓"], "Navigate"), (["Enter"], "Select"),
@@ -212,7 +212,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       let cap = s.label(key, -3, s.text, .medium)
       cap.alignment = .center
       let width = max(19, cap.intrinsicContentSize.width + 9)
-      cap.paint(s.sidebarSelected, 4)
+      cap.paint(s.sidebarSelected, s.corner(4))
       view.put(cap, x, y, width, 20)
       x += width + 4
     }
@@ -228,7 +228,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rowHeight(row) }
   func apply(_ style: Style) {
     s = style
-    paint(s.glassSurface, 14, s.line)
+    paint(s.menuSurface, s.corner(14), s.line)
     superview?.needsLayout = true
     field.font = s.font()
     empty.textColor = s.muted
@@ -289,7 +289,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let rows = table.rows(in: table.visibleRect)
     for i in rows.location..<NSMaxRange(rows) {
       table.view(atColumn: 0, row: i, makeIfNecessary: false)?.subviews.last?.paint(
-        i == table.selectedRow ? s.sidebarSelected : .clear, 6)
+        i == table.selectedRow ? s.sidebarSelected : .clear, s.corner(6))
     }
   }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
@@ -347,7 +347,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let height = cell.bounds.height - header
     cell.put(content, 0, header, width, height)
     content.autoresizingMask = [.width]
-    if row == table.selectedRow { content.paint(s.sidebarSelected, 6) }
+    if row == table.selectedRow { content.paint(s.sidebarSelected, s.corner(6)) }
     let icon = NSImageView()
     icon.image = NSImage(
       systemSymbolName: c.icon.isEmpty ? "arrow.turn.down.right" : c.icon,
