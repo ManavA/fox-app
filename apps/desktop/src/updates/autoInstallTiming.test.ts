@@ -383,4 +383,28 @@ describe("when an update installs by itself", () => {
       }),
     );
   });
+
+  it.effect("after a new countdown when the window closed during the first one", () => {
+    const { harness, installed, offer, download, start, minutesLeft, run } = withWindow(
+      22 * HOUR,
+      25 * HOUR,
+    );
+    return run(
+      Effect.gen(function* () {
+        yield* TestClock.adjust((55 - minutesPastHour) * MINUTE);
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(24 * HOUR + MINUTE);
+        assert.isAbove((yield* minutesLeft)!, 8);
+        yield* TestClock.adjust(5 * MINUTE);
+        assert.isUndefined(yield* minutesLeft);
+        yield* TestClock.adjust(20 * HOUR + 59 * MINUTE + 5_000);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assertFreshCountdown(yield* minutesLeft);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
 });

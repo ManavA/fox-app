@@ -1760,11 +1760,12 @@ export const make = Effect.gen(function* () {
 
         const whenIdle = decision(false);
         const away = whenIdle.action === "countdown" && whenIdle.away === true;
-        const nextCountdownAt = !downloaded
-          ? undefined
-          : whenIdle.action === "countdown" && !away
-            ? whenIdle.installAt
-            : countdownAt;
+        const nextCountdownAt =
+          !downloaded || whenIdle.action === "wait"
+            ? undefined
+            : whenIdle.action === "countdown" && !away
+              ? whenIdle.installAt
+              : countdownAt;
         if (countdownUnseen || nextCountdownAt === undefined) {
           workOutlastedCountdown = false;
           gapCountdown = false;
