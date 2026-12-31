@@ -462,6 +462,18 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var workspaceTerminalTabs: (() -> [(id: String, title: String)])?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
+  var scrolled: (() -> Void)?
+  var showsAttention: Bool {
+    let visible = contentView.bounds
+    return entries.indices.contains {
+      (entries[$0].chat?.needsYou == true || entries[$0].name == "Needs you" && entries[$0].agentSection)
+        && table.rect(ofRow: $0).midY > visible.minY && table.rect(ofRow: $0).midY < visible.maxY
+    }
+  }
+  override func reflectScrolledClipView(_ clipView: NSClipView) {
+    super.reflectScrolledClipView(clipView)
+    scrolled?()
+  }
   var attentionChats: [Chat] {
     shell.chats.filter { $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
       .sorted { $0.updatedAt > $1.updatedAt }
@@ -787,7 +799,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     func section(_ name: String, _ rows: [Chat], project: Project? = nil, folder: Bool = false,
       shelf: Bool = false, agentSection: Bool = false)
     {
-      if rows.isEmpty && !folder && !(shelf && dockShelves && name == "Settled") { return }
+      if rows.isEmpty && !folder && !(name == "Settled" && unloaded > 0) { return }
       let key = project.map { "project:" + $0.id } ?? name
       let disclosure = project == nil && (folder || shelf || agentSection)
       let filtering = filter != .all || !query.isEmpty
@@ -858,7 +870,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
       if scope == .all || scopeContains(nil) {
         let scratch = byProject[nil] ?? []
-        if !scratch.isEmpty || filter == .all && query.isEmpty && !realProjects.isEmpty {
+        if !scratch.isEmpty {
           section("No project", pinnedFirst(scratch), folder: true)
         }
       }
@@ -891,7 +903,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
     }
     section("Snoozed", snoozed, shelf: true)
-    if !settled.isEmpty || unloaded > 0 || dockShelves && filter == .all && query.isEmpty && !roots.isEmpty {
+    if !settled.isEmpty || unloaded > 0 {
       section("Settled", settled, shelf: true)
     }
     if filter == .all && query.isEmpty && ordinary.isEmpty && snoozed.isEmpty && settled.isEmpty && unloaded == 0 && !realProjects.isEmpty
@@ -1161,7 +1173,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
         icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
         icon.setAccessibilityElement(false)
-        let statusOffset: CGFloat = showProjectAndStatus && !attention ? 26 : 0
+        let statusOffset: CGFloat = showProjectAndStatus ? 26 : 0
         cell.put(icon, SidebarAction.iconX + indent + statusOffset, y + 2, 14, 16)
       }
       if !e.underProject && (!showStatus || showProjectAndStatus) {
@@ -1170,7 +1182,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         icon.image = project.map { ProjectMark.image($0, style: s, muted: !selected) } ?? s.symbol("square.dashed")
         icon.contentTintColor = s.sidebarMuted
         icon.setAccessibilityLabel(project?.name ?? "No project")
-        cell.put(icon, SidebarAction.iconX + indent + (attention ? 24 : 0), y + 2, 16, 16)
+        cell.put(icon, SidebarAction.iconX + indent, y + 2, 16, 16)
       }
       let label = s.label(chat.title, -1, selected ? s.sidebarText : s.sidebarChatText, selected ? .medium : .regular)
       label.autoresizingMask = [.width]
@@ -1179,7 +1191,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
           + (selected ? ", focused pane" : inLayout ? ", visible pane" : ""))
       cell.name = label
       let titleStart = e.underProject ? SidebarAction.projectLabelX : left
-      cell.put(label, titleStart, y, w - titleStart - 29, s.size + 4)
+      cell.put(label, titleStart, y, w - titleStart - 12, s.size + 4)
       if let summary = e.summary {
         let detail = s.label(summary, -3, s.sidebarMuted)
         detail.autoresizingMask = [.width]
@@ -1197,7 +1209,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     let showClock = wake != nil
     let symbolInset: CGFloat = trailing + timeWidth + (showClock ? 10 : 4)
-    cell.restingTrailing = max(29, cell.inlineDetail.map { $0.frame.width + 14 } ?? 0, symbolInset + (pin ? 15 : 0))
+    cell.restingTrailing = max(timeWidth == 0 ? 10 : 29, cell.inlineDetail.map { $0.frame.width + 14 } ?? 0, symbolInset + (pin ? 15 : 0))
     if showClock, let glyph = s.symbol("alarm", size: Measures.foldSymbol) {
       let clock = NSImageView(image: glyph)
       clock.contentTintColor = s.blue

@@ -289,12 +289,13 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var composerOverflow = s.button("Composer actions", "ellipsis") { [weak self] in
     self?.showComposerTools()
   }
-  lazy var queueControl: ActionButton = s.button("Queued messages", "text.append") { [weak self] in
-    self?.showQueueControl()
-  }
-  lazy var cancelQueuedEdit = s.button("Cancel queued edit", "xmark.circle") { [weak self] in
-    self?.cancelQueueEdit()
-  }
+  lazy var queueList = ComposerQueue(self)
+  private lazy var promptSign: NSTextField = {
+    let sign = s.label(">", 0, s.accent, .bold)
+    sign.font = s.promptFont()
+    sign.setAccessibilityElement(false)
+    return sign
+  }()
   lazy var sendingStatus = s.label("", -2, s.muted)
   lazy var runStatus = s.label("", -3, s.muted)
   var runningCommand: String? { didSet { if runningCommand != oldValue { needsLayout = true } } }
@@ -422,7 +423,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     self.s = s
     transcript = Transcript(s)
     hint = s.label(
-      s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0,
+      s.terminal ? "Ask \(clientName)…" : "Message \(clientName)…", 0,
       s.muted.readable(on: [s.composerSurface], minimum: 4.55))
     hint.font = s.hintFont()
     attach = s.button("Attach files", "paperclip") {}
@@ -662,6 +663,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       pendingComposerRequests.removeAll { $0.id == id }
       if composerPlan?.id == id { composerPlan = nil }
     }
+    func waits(_ row: ChatMessage) -> Bool { row.state == .queued && row.role == .user && row.runID != nil }
     func visibleRow(_ row: ChatMessage) -> ChatMessage {
       guard isRequest(row) else { return row }
       if case .approval(_, let command, _, _) = row.detail {
@@ -671,10 +673,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     switch change {
     case .snapshot(let rows):
-      transcript.accept(.snapshot(rows.filter { $0.id != composerPlan?.id }.map(visibleRow)))
+      transcript.accept(.snapshot(rows.filter { $0.id != composerPlan?.id && !waits($0) }.map(visibleRow)))
     case .upsert(let row):
       if let previousPlan, previousPlan.id != composerPlan?.id { transcript.accept(.upsert(previousPlan)) }
-      if row.id != composerPlan?.id { transcript.accept(.upsert(visibleRow(row))) }
+      if waits(row) {
+        if transcript.items.contains(where: { $0.id == row.id }) { transcript.accept(.remove(row.id)) }
+      } else if row.id != composerPlan?.id { transcript.accept(.upsert(visibleRow(row))) }
       else if transcript.items.contains(where: { $0.id == row.id }) { transcript.accept(.remove(row.id)) }
     case .remove:
       transcript.accept(change)
@@ -757,11 +761,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     stop.paint(s.red, 15)
     stop.toolTip = stoppingRun ? "Stopping…" : "Stop generation (Esc)"
     stop.setAccessibilityLabel(stop.toolTip)
-    queueControl.isHidden = queuedComposerItems.isEmpty && draft.queueEdit == nil
-    queueControl.title = "\(queuedComposerItems.count) queued"
-    queueControl.imagePosition = .imageLeading
-    cancelQueuedEdit.isHidden = draft.queueEdit == nil
-    cancelQueuedEdit.isEnabled = !draft.sending
+    queueList.update()
     contextLabel.stringValue = contextUsage?.percent.map { "\($0)% context" } ?? ""
     contextLabel.isHidden = !s.terminal || contextLabel.stringValue.isEmpty || draft.freshContext
     let status = composerAvailability?.title ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
@@ -980,7 +980,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let column = isHero ? Measures.column : s.column
     let lane = Measures.chatColumn(in: bounds.width, maximum: column)
     let w = lane.width
-    let queueHeight: CGFloat = queueControl.isHidden ? 0 : Measures.composerQueueHeight
+    let queueHeight = queueList.height
     let sessionHeight: CGFloat = (draft.freshContext ? Measures.composerSessionHeight : 0) + queueHeight
     let textWidth = ceil((draft.text as NSString).size(withAttributes: [.font: s.font()]).width)
     let canInlineFile = draft.files.count == 1 && draft.failedUploads.isEmpty && draft.files[0].previewKind == .file
@@ -1138,10 +1138,9 @@ final class Conversation: Surface, NSTextViewDelegate {
       put(changeInsertions, changeX, rowY + 5, plus, 18)
       put(changeDeletions, changeX + plus, rowY + 5, ceil(changeDeletions.intrinsicContentSize.width) + 6, 18)
     }
-    let findHeight: CGFloat = finding ? 38 : 0
     let requests = workerApprovals.height
     let hasCard = !isHero && composerRequest.message != nil
-    let cardHeight = hasCard ? min(composerRequest.height, max(38, base - findHeight - 45)) : 0
+    let cardHeight = hasCard ? min(composerRequest.height(for: w), max(38, base - 45)) : 0
     let question = hasCard && composerRequest.questionActive
     let cardGap: CGFloat = hasCard && !question ? 12 : 0
     let activityHeight: CGFloat = !isHero && !hasCard
@@ -1152,7 +1151,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       updateRunStatus()
       put(runStatus, composerX, base - 24, w, 16)
     }
-    put(transcript, 0, findHeight, bounds.width, max(0, cardStart - Measures.composerTranscriptGap - findHeight - requests))
+    put(transcript, 0, 0, bounds.width, max(0, cardStart - Measures.composerTranscriptGap - requests))
     if requests > 0 {
       put(workerApprovals, composerX, cardStart - requests - 5, w, requests)
     }
@@ -1161,13 +1160,16 @@ final class Conversation: Surface, NSTextViewDelegate {
       put(composerRequest, composerX + inset, cardStart, w - 2 * inset, cardHeight + (question ? 10 : 0))
     }
     composerRequest.isHidden = !hasCard
-    if finding { put(findBar, 0, 0, bounds.width, findHeight) }
+    if finding {
+      let size = Surface.findSize(in: bounds.width)
+      put(findBar, bounds.width - size.width - Measures.findInset, Measures.findInset, size.width, size.height)
+      if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
+    }
     put(composer, composerX, base, w, h)
-    composer.put(queueControl, 10, 3, 95, 23)
-    composer.put(cancelQueuedEdit, w - 34, 3, 24, 23)
+    composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
-    if !canInlineFile { composer.put(files, 12, 5 + sessionHeight, w - 24, 51) }
-    if warnsImage { composer.put(attachmentPersistence, 13, 55 + sessionHeight, w - 26, 17) }
+    if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
+    if warnsImage { composer.put(attachmentPersistence, 13, 61 + sessionHeight, w - 26, 17) }
     draftRaceSummary.isHidden = raceHeight == 0
     clearDraftRace.isHidden = raceHeight == 0
     if let agents = draft.newChat?.raceAgents {
@@ -1182,11 +1184,19 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     let textY = raceHeight + warningHeight + sessionHeight
       + (attachmentHeight == 0 ? Measures.composerTextTop : Measures.composerAttachmentTextTop)
-    let textInset = Measures.composerTextInset
-    let editorInset = Measures.composerEditorInset
-    composer.put(hint, textInset, textY + (isHero ? 2 : Measures.promptTopLead), w - 2 * textInset, s.size + 6)
+    let signSpace = s.terminal ? ceil(2 * ("0" as NSString).size(withAttributes: [.font: s.promptFont()]).width) : 0
+    let textInset = Measures.composerTextInset + signSpace
+    let editorInset = Measures.composerEditorInset + signSpace
+    let hintY = textY + (isHero ? 2 : Measures.promptTopLead)
+    composer.put(hint, textInset, hintY, w - textInset - Measures.composerTextInset, s.size + 6)
+    if s.terminal {
+      let baseline = hintY + hint.firstBaselineOffsetFromTop
+      composer.put(promptSign, Measures.composerTextInset, baseline - promptSign.firstBaselineOffsetFromTop,
+        signSpace, ceil(promptSign.fittingSize.height))
+      promptSign.isHidden = composerRequest.questionActive
+    }
     let editorY = textY + (isHero ? 0 : Measures.promptTopLead)
-    composer.put(scroll, editorInset, editorY, w - 2 * editorInset, h - editorY - Measures.composerEditorBottom)
+    composer.put(scroll, editorInset, editorY, w - editorInset - Measures.composerEditorInset, h - editorY - Measures.composerEditorBottom)
     if canInlineFile {
       composer.put(files, textWidth + 22, textY - Measures.composerContextGap, 182, 24)
       composer.addSubview(files, positioned: .above, relativeTo: scroll)
@@ -1261,7 +1271,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     if !suggestions.isHidden {
       let height = CGFloat(suggestions.values.count * 25 + 10)
-      put(suggestions, composer.frame.minX + 10, max(findHeight, base - height - 3), min(w - 20, 400), height)
+      put(suggestions, composer.frame.minX + 10, max(0, base - height - 3), min(w - 20, 400), height)
       if subviews.last !== suggestions {
         addSubview(suggestions, positioned: .above, relativeTo: composer)
       }

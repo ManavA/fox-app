@@ -601,12 +601,10 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
     agent: "Agent", root: nil, proposal: nil, groupCount: nil, showGroup: false,
     toggleGroup: {}, failure: nil, toggle: {}, respond: { _ in })
   if role == .user {
-    let timestamp = try #require(row.subviews.compactMap { $0 as? NSTextField }.first)
-    #expect(height == timestamp.frame.maxY + 12)
-  } else {
-    let box = try #require(row.subviews.first)
-    #expect(height == box.frame.maxY + Measures.messageBottomGap)
+    #expect(row.subviews.contains { $0 is NSTextField })
   }
+  let box = try #require(row.subviews.first)
+  #expect(height == box.frame.maxY + (role == .user ? Measures.messageGap : 0))
 
   let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: height),
     styleMask: .titled, backing: .buffered, defer: false)
@@ -615,7 +613,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   defer { window.close() }
   let copy = try #require(row.subviews.compactMap { $0 as? ActionButton }
     .first { $0.accessibilityLabel() == (role == .user ? "Copy prompt" : "Copy answer") })
-  #expect(copy.frame.maxY <= height - Measures.messageBottomGap)
+  #expect(copy.frame.minY >= height - Measures.messageGap && copy.frame.maxY <= height)
   let idleAlpha: CGFloat = NSWorkspace.shared.isVoiceOverEnabled ? 1 : 0
   #expect(copy.alphaValue == idleAlpha)
   #expect(copy.contentTintColor == style.muted)

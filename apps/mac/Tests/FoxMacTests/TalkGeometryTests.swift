@@ -124,7 +124,7 @@ struct TalkGeometryTests {
           #expect(commentary != nil, "\(context)")
           #expect(steps != nil, "\(context)")
           let answerLabel = elements.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Answer" }
-          #expect(answerLabel?.font?.pointSize == 12, "\(context)")
+          #expect(answerLabel?.font?.pointSize == (chat == 2 ? nil : 12), "\(context)")
           let contextLabel = elements.compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("tokens") }
           #expect(contextLabel == nil, "\(context)")
           if let header, let commentary, let steps {
@@ -132,7 +132,7 @@ struct TalkGeometryTests {
             let headerFrame = header.convert(header.bounds, to: sheet)
             let proseFrame = commentary.convert(commentary.bounds, to: sheet)
             let stepsFrame = steps.convert(steps.bounds, to: sheet)
-            let firstTextGap = chat == 2 ? 46.0 : 13.25
+            let firstTextGap = 13.25
             #expect(abs(proseFrame.minY - headerFrame.maxY - firstTextGap) <= 2, "\(context)")
             #expect(abs(headerFrame.minX + shipped.rail - shipped.x) <= 1, "\(context)")
             #expect(abs(headerFrame.width - shipped.width) <= 1, "\(context)")
@@ -338,7 +338,8 @@ extension TalkGeometryTests {
     if width == 500 {
       #expect(workspace.bar.isHidden && workspace.newTab.isHidden)
       #expect(workspace.compactTabs.title.hasSuffix("(3)"))
-      #expect(workspace.projectMenu.frame.minY > workspace.compactTabs.frame.maxY)
+      #expect(workspace.projectMenu.isHidden || workspace.projectMenu.frame.minX >= workspace.compactTabs.frame.maxX)
+      #expect(workspace.compactTabs.frame.maxY <= Measures.toolbarHeight)
       #expect(workspace.compactTabMenu().item(withTitle: "New tab")?.submenu != nil)
     } else {
       #expect(!workspace.bar.isHidden)

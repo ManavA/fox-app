@@ -541,57 +541,41 @@ extension Conversation {
     let controller = NSViewController()
     controller.view = makeDraftPermissions()
     showDraftContext(controller, anchor: permission, edge: .minY)
+    if let list = controller.view.subviews.compactMap({ $0 as? PermissionList }).first {
+      list.window?.makeFirstResponder(list)
+    }
   }
 
   func makeDraftPermissions() -> Surface {
-    let surface = draftMenuSurface(s, width: 298, height: 202)
-    surface.put(s.label("Permissions", -3, s.muted), 12, 7, 274, 22)
-    let bar = Surface()
-    bar.paint(s.panel.mixed(toward: s.text, amount: 0.22), 7)
-    surface.put(bar, 12, 33, 274, 28)
-    let title = s.label("", -1)
-    let detail = NSTextField(wrappingLabelWithString: "")
-    detail.font = s.font(-3)
-    detail.textColor = s.muted
-    surface.put(title, 12, 66, 274, 20)
-    surface.put(detail, 12, 88, 274, 39)
-    func describe(_ index: Int) {
-      title.stringValue = NewChatChoices.permissionNames[index]
-      detail.stringValue = draftPermissionDenial(index) ?? NewChatChoices.permissionDescriptions[index]
-    }
     let modes = availableDraftPermissions
-    let width = 272 / CGFloat(modes.count)
-    for (position, index) in modes.enumerated() {
-      let label = NewChatChoices.permissionNames[index]
-      let button = s.button(label, NewChatChoices.permissionSymbols[index]) { [weak self] in
-        guard let self else { return }
-        closeDraftFloatingMenu()
-        draftContextPopover?.close()
-        selectDraftPermission(index)
-      }
-      let selected = index == draftPermissionIndex
-      button.setAccessibilityValue(selected ? 1 : 0)
+    let list = PermissionList(frame: NSRect(x: 6, y: 32, width: 308, height: CGFloat(modes.count) * 44))
+    let bottom = list.frame.maxY + 6
+    let surface = draftMenuSurface(s, width: 320, height: bottom + 72)
+    surface.put(s.label("Permissions", -3, s.muted), 14, 9, 280, 18)
+    surface.put(list, 6, 32, 308, list.frame.height)
+    for index in modes {
       let denial = draftPermissionDenial(index)
-      button.contentTintColor = selected ? s.text : s.muted
-      button.isEnabled = denial == nil
-      button.toolTip = denial ?? (label + " · " + NewChatChoices.permissionDescriptions[index])
-      button.interaction = { [weak self, weak button, s] hover, pressed in
-        guard let self else { return }
-        button?.paint(pressed || selected ? s.panel.mixed(toward: s.text, amount: 0.42) : hover ? s.hover : .clear, 5)
-        describe(hover ? index : self.draftPermissionIndex)
-      }
-      bar.put(button, 1 + CGFloat(position) * width, 1, width, 26)
-      button.refreshInteraction()
+      let row = PermissionRow(NewChatChoices.permissionNames[index],
+        detail: denial ?? NewChatChoices.permissionLines[index], symbol: NewChatChoices.permissionSymbols[index],
+        selected: index == draftPermissionIndex, style: s) { [weak self] in
+          guard let self else { return }
+          closeDraftFloatingMenu()
+          draftContextPopover?.close()
+          selectDraftPermission(index)
+        }
+      row.isEnabled = denial == nil
+      row.toolTip = denial ?? NewChatChoices.permissionDescriptions[index]
+      list.rows.append(row)
     }
-    describe(draftPermissionIndex)
+    list.start(at: modes.firstIndex(of: draftPermissionIndex) ?? 0)
     let rule = Surface()
     rule.paint(s.line)
-    surface.put(rule, 12, 131, 274, 1)
-    surface.put(s.label("Super agent mode", -1, s.muted), 12, 137, 238, 21)
+    surface.put(rule, 12, bottom, 296, 1)
+    surface.put(s.label("Super agent mode", -1, s.muted), 14, bottom + 8, 238, 20)
     let help = NSTextField(wrappingLabelWithString: "You can turn it on only in the Fox desktop app, on the computer it is for.")
     help.font = s.font(-3)
     help.textColor = s.muted
-    surface.put(help, 12, 160, 238, 36)
+    surface.put(help, 14, bottom + 29, 246, 36)
     let toggle = DraftMenuSwitch("Super agent mode", style: s) { [weak self] in
       #if !FOX_STORE
         guard let self else { return }
@@ -602,7 +586,7 @@ extension Conversation {
     }
     toggle.value = false
     toggle.isEnabled = false
-    surface.put(toggle, 261, 156, 25, 20)
+    surface.put(toggle, 281, bottom + 26, 25, 20)
     #if !FOX_STORE
       if workspace?.owner?.root.localSetup != nil, online, let remote = server as? RemoteServer {
         Task { [weak toggle] in

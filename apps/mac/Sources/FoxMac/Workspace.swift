@@ -122,6 +122,13 @@ final class Workspace: Surface {
 
   lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.showSidebarAttention() }
 
+  private func placeAttention() {
+    needsAttention.isHidden = sidebar.attentionChats.isEmpty || sidebar.showsAttention
+    if rail.subviews.last !== needsAttention {
+      rail.addSubview(needsAttention, positioned: .above, relativeTo: sidebar)
+    }
+  }
+
   func sidebarAttentionMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
@@ -443,7 +450,6 @@ final class Workspace: Surface {
   }
   var sidebar: SourceList
   let header = WorkspaceTitleBar(), headerRule = Surface()
-  private lazy var compactChatTitle = s.label("", -1, s.text, .medium)
   lazy var toggle = s.button("Toggle Sidebar", "sidebar.left") { [weak self] in
     self?.toggleSidebar()
   }
@@ -834,6 +840,7 @@ final class Workspace: Surface {
     headerRule.paint(s.titlebarLine)
     sidebar.pinned = { [weak self] in self?.changed?() }
     sidebar.dockShelves = true
+    sidebar.scrolled = { [weak self] in self?.placeAttention() }
     sidebar.nextAttention = { [weak self] in self?.openNextSidebarAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
       guard let self else { return [] }
@@ -1780,21 +1787,18 @@ final class Workspace: Surface {
     add.isHidden = false
     newChatAction.isEnabled = sidebar.canWriteSidebar
     let count = sidebar.attentionChats.count
-    let attentionHeight: CGFloat = count == 0 ? 0 : 25
-    needsAttention.isHidden = count == 0
     needsAttention.label.stringValue = count == 1 ? "1 needs you" : "\(count) need you"
     needsAttention.setAccessibilityLabel(needsAttention.label.stringValue)
     needsAttention.icon.image = s.symbol("exclamationmark.circle", size: Measures.compactSymbol)
     needsAttention.apply(s)
     needsAttention.label.font = s.font(-2)
     needsAttention.icon.contentTintColor = s.amber
-    rail.put(needsAttention, Measures.sidebarInset + 6, Measures.toolbarHeight + 6, rw - 22, 26)
     let searchControl = hasProjects ? Measures.sidebarFilterWidth : 0
     let filtersX = rw - Measures.sidebarInset - searchControl
     let switchX = filtersX - searchControl - (hasProjects ? 6 : 0)
-    let filtersY = Measures.sidebarSearchY - 3 + attentionHeight
+    let filtersY = Measures.sidebarSearchY - 3
     let searchX = Measures.sidebarInset + SidebarAction.labelX + 2
-    let searchY = Measures.sidebarSearchY - 3 + attentionHeight
+    let searchY = Measures.sidebarSearchY - 3
     let searchHeight: CGFloat = 24
     let searching = !sidebarQuery.stringValue.isEmpty
     let searchWidth = switchX - searchX - (searching ? 34 : 6)
@@ -1810,14 +1814,14 @@ final class Workspace: Surface {
     rail.put(sidebarListSwitch, switchX, filtersY, searchControl, Measures.tabHeight)
     rail.put(sidebarFilter, filtersX, filtersY, searchControl, Measures.tabHeight)
     for (index, button) in [newChatAction, add].enumerated() {
-      rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + attentionHeight + CGFloat(index) * Measures.sidebarActionPitch,
+      rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + CGFloat(index) * Measures.sidebarActionPitch,
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
     let undoHeight: CGFloat = sidebarUndo == nil ? 0 : 30
     let listBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
       + undoHeight + (connected ? 0 : 24)
     let folderOffset: CGFloat = sidebar.usesFolderList && hasProjects ? 4 : 0
-    let listStart = Measures.sidebarListY + attentionHeight + folderOffset
+    let listStart = Measures.sidebarListY + folderOffset
     let scoped = sidebar.scope != .all
     sidebarFilter.state = scoped ? .on : .off
     sidebarFilter.paint(s.chromeFill(selected: scoped, hovering: false), Measures.rowRadius)
@@ -1834,16 +1838,20 @@ final class Workspace: Surface {
       rail.put(sidebarScopeChip, 12, listStart, chipWidth, 24)
     }
     let listTop = listStart + (sidebarScopeChip.isHidden ? 0 : 30)
+    let listWidth = max(160, rw - 2 * Measures.sidebarInset)
     #if !FOX_STORE
       updateRow.isHidden = !readyUpdate
       if readyUpdate { rail.put(updateRow, 10, h - 68, rw - 20, 25) }
-      rail.put(sidebar, Measures.sidebarInset, listTop, rw - 2 * Measures.sidebarInset,
+      rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
         h - listTop - listBottom - (readyUpdate ? 35 : 0))
     #else
-      rail.put(sidebar, Measures.sidebarInset, listTop, rw - 2 * Measures.sidebarInset,
+      rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
         h - listTop - listBottom)
     #endif
     sidebar.layoutShelves()
+    needsAttention.paint(s.sidebar)
+    rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28)
+    placeAttention()
     let footerSize = Measures.sidebarFooterButton
     for (entry, button) in zip(NavigationEntry.allCases, footerButtons) {
       button.isHidden = p.hiddenNavigationEntries?.contains(entry) == true
@@ -1928,7 +1936,6 @@ final class Workspace: Surface {
     let changesWidth = showChanges ? rightPanel.intrinsicContentSize.width + Measures.toolbarChangesInset : 0
     let detailsWidth = current == nil ? 0 : Measures.chromeControl
     let hasWorkspaceTab = selected != nil
-    let stackedHeader = compact && hasWorkspaceTab
     let pin = p.pinnedWorkspacePane ?? .none
     pinnedChatPane.title = pin.title
     pinnedChatPane.setAccessibilityLabel(pin.title)
@@ -1987,7 +1994,9 @@ final class Workspace: Surface {
     let hasNewTab = usesWorkspaceTabs && (!hasShell || hasProjects || hasWorkspaceTab)
     let tabCount = usesWorkspaceTabs ? tabs.ids.count : 0
     let available = max(0, w - Measures.toolbarTrailingInset - left)
-    let tabBudget = CGFloat(tabCount) * 120 + (hasNewTab ? 52 : 0)
+    let tabNeed = compact && hasWorkspaceTab ? min(240, compactTabsWidth)
+      : min(CGFloat(tabCount) * 120, preferredTabsWidth)
+    let tabBudget = tabNeed + (hasNewTab && !compact ? 52 : 0)
     let visibleActions = actions.filter { $0.1 > 0 }
     let wideActions = tabBudget + projectWidth + splitWidth
       + visibleActions.reduce(0) { $0 + $1.1 + Measures.toolbarGap } + 32 <= available
@@ -2007,7 +2016,7 @@ final class Workspace: Surface {
       + (selectedSplitWidth == 0 ? [] : [(split, selectedSplitWidth)])
     let controlWidth = controls.reduce(CGFloat(0)) { $0 + $1.1 + Measures.toolbarGap }
       - (controls.isEmpty ? 0 : Measures.toolbarGap)
-    let showProject = !stackedHeader && projectWidth > 0 && tabBudget + projectWidth + controlWidth + 32 <= available
+    let showProject = projectWidth > 0 && tabBudget + projectWidth + controlWidth + 32 <= available
     let groupGaps: CGFloat = (showProject ? 16 : 0) + (controls.isEmpty ? 0 : 16)
     let toolbarLeft = w - Measures.toolbarTrailingInset - controlWidth
       - (showProject ? projectWidth + (controls.isEmpty ? 0 : 16) : 0)
@@ -2015,7 +2024,7 @@ final class Workspace: Surface {
     actions.forEach { $0.0.isHidden = true }
     moreChrome.isHidden = true
     split.isHidden = true
-    projectMenu.isHidden = !showProject && !(stackedHeader && projectName != nil)
+    projectMenu.isHidden = !showProject
     projectMenu.lineBreakMode = .byTruncatingTail
     let rule = Measures.hairline(in: window)
     put(header, sw, 0, room, Measures.toolbarHeight)
@@ -2037,20 +2046,7 @@ final class Workspace: Surface {
       put(projectMenu, x, Measures.tabInset, projectWidth, Measures.tabHeight)
       x += projectWidth + 16
     }
-    compactChatTitle.isHidden = !stackedHeader
-    if stackedHeader {
-      let inset = Measures.compactChatGutter
-      let middle = Measures.toolbarHeight
-      let projectSlot = min(projectWidth, room / 3)
-      if projectSlot > 0 { put(projectMenu, sw + inset, middle, projectSlot, Measures.tabHeight) }
-      compactChatTitle.stringValue = (projectSlot > 0 ? "/  " : "") + (selected.map(paneTitle) ?? "")
-      compactChatTitle.textColor = s.text
-      compactChatTitle.font = s.font(-1, .medium)
-      let titleHeight = ceil(compactChatTitle.fittingSize.height)
-      put(compactChatTitle, sw + inset + projectSlot, middle + floor((Measures.tabHeight - titleHeight) / 2),
-        room - 2 * inset - projectSlot, titleHeight)
-    }
-    projectChevron.isHidden = stackedHeader || projectMenu.isHidden || focused?.isHero == true
+    projectChevron.isHidden = projectMenu.isHidden || focused?.isHero == true
     let disclosure = Measures.disclosureSymbol
     put(projectChevron, projectMenu.frame.maxX - Measures.toolbarProjectInset,
       projectMenu.frame.midY - disclosure / 2, disclosure, disclosure)
@@ -2062,7 +2058,7 @@ final class Workspace: Surface {
     layoutTabs(left: left, available: tabsAvailable, showNewTab: hasNewTab)
     notice.isHidden = warning.isEmpty
     let warningInset = Measures.toolbarWarningInset
-    let noticeTop = Measures.toolbarHeight + (stackedHeader ? Measures.tabHeight : 0)
+    let noticeTop = Measures.toolbarHeight
     put(notice, sw + warningInset, noticeTop, room - 2 * warningInset, Measures.toolbarWarningHeight)
     let top = noticeTop + (warning.isEmpty ? 0 : Measures.tabHeight)
     #if FOX_STORE

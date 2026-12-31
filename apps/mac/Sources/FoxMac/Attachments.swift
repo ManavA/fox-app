@@ -398,38 +398,79 @@ extension Conversation {
     }
   }
 
+  private func square(_ image: NSImage, side: CGFloat) -> NSImage {
+    let shortest = min(image.size.width, image.size.height)
+    guard shortest > 0 else { return image }
+    let crop = NSRect(x: (image.size.width - shortest) / 2, y: (image.size.height - shortest) / 2,
+      width: shortest, height: shortest)
+    return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+      image.draw(in: rect, from: crop, operation: .copy, fraction: 1)
+      return true
+    }
+  }
+
+  private func removeComposerFile(_ index: Int) {
+    guard !draft.sending, !draft.pendingLaunch, draft.loadingFiles == 0, draft.files.indices.contains(index) else { return }
+    draft.files.remove(at: index)
+    draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
+      if entry.key != index { result[entry.key > index ? entry.key - 1 : entry.key] = entry.value }
+    }
+    draft.failedUploads = Set(draft.failedUploads.filter { $0 != index }.map { $0 > index ? $0 - 1 : $0 })
+    refresh()
+  }
+
   func previews() {
     files.isHidden = draft.files.isEmpty
     guard displayed != draft.files || displayedFailedUploads != draft.failedUploads else { return }
     displayed = draft.files
     displayedFailedUploads = draft.failedUploads
     let doc = Surface()
+    let inline = displaysInlineFile
+    let side = Measures.composerPicture
+    var x: CGFloat = 0
     for (i, file) in displayed.enumerated() {
-      let x = CGFloat(i) * 184
       let button = PreviewButton(file.name, style: s)
       button.show(file.data)
-      button.paint(s.raised, 7)
-      let height: CGFloat = displaysInlineFile ? 22 : 48
-      doc.put(button, x, 0, draft.failedUploads.contains(i) ? 116 : 150, height)
-      if draft.failedUploads.contains(i) {
-        let retry = s.button(file.mime.hasPrefix("image/") ? "Retry image upload" : "Retry upload", "arrow.clockwise") {
+      let picture = file.previewKind == .image
+      let failed = draft.failedUploads.contains(i)
+      let remove = s.button("Remove " + file.name, "xmark") { [weak self] in self?.removeComposerFile(i) }
+      var width = side
+      if picture {
+        button.imagePosition = .imageOnly
+        button.image = button.image.map { square($0, side: side) }
+        button.setAccessibilityLabel(file.name)
+        button.paint(s.raised, Measures.controlRadius)
+        button.layer?.masksToBounds = true
+        doc.put(button, x, 6, side, side)
+        remove.image = s.symbol("xmark", size: 9)
+        remove.contentTintColor = s.text
+        remove.paint(s.raised, 9, s.line)
+        doc.put(remove, x + side - 12, 0, 18, 18)
+      } else {
+        button.font = s.font(-2)
+        button.contentTintColor = s.text
+        button.imageHugsTitle = true
+        width = min(220, ceil(button.intrinsicContentSize.width) + 44)
+        let height: CGFloat = inline ? 22 : 32
+        let y: CGFloat = inline ? 0 : 14
+        let chip = Surface()
+        chip.paint(s.raised, Measures.controlRadius, inline ? nil : s.windowLine)
+        doc.put(chip, x, y, width, height)
+        chip.put(button, 8, 0, width - 36, height)
+        remove.image = s.symbol("xmark", size: 10)
+        chip.put(remove, width - 26, (height - 22) / 2, 22, 22)
+      }
+      if failed {
+        let retry = s.button(picture ? "Retry image upload" : "Retry upload", "arrow.clockwise") {
           [weak self] in self?.retryComposerFile(i)
         }
-        doc.put(retry, x + 118, 10, 28, 26)
+        retry.contentTintColor = s.red
+        doc.put(retry, x + width + 4, 17, 26, 26)
+        width += 30
       }
-      doc.put(
-        s.button("Remove " + file.name, "xmark") { [weak self] in
-          guard let self, !draft.sending, !draft.pendingLaunch,
-            draft.loadingFiles == 0, draft.files.indices.contains(i) else { return }
-          draft.files.remove(at: i)
-          draft.uploadedFiles = draft.uploadedFiles.reduce(into: [:]) { result, entry in
-            if entry.key != i { result[entry.key > i ? entry.key - 1 : entry.key] = entry.value }
-          }
-          draft.failedUploads = Set(draft.failedUploads.filter { $0 != i }.map { $0 > i ? $0 - 1 : $0 })
-          refresh()
-        }, x + 151, displaysInlineFile ? 0 : 10, 26, displaysInlineFile ? 22 : 26)
+      x += width + 12
     }
-    doc.frame.size = NSSize(width: CGFloat(displayed.count) * 184, height: displaysInlineFile ? 22 : 48)
+    doc.frame.size = NSSize(width: x, height: inline ? 22 : side + 6)
     files.documentView = doc
     files.drawsBackground = false
     files.hasHorizontalScroller = !displaysInlineFile

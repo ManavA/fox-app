@@ -57,7 +57,13 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
     close = s.button("Close Find", "xmark") { [weak chat] in chat?.hideFind() }
     retry = s.button("Retry", "arrow.clockwise") { [weak chat] in chat?.transcript.retryFind() }
     super.init(frame: .zero)
-    paintChrome(s.panel, radius: 0, edge: s.windowLine)
+    paintChrome(s.panel, radius: Measures.cardRadius, edge: s.line)
+    for button in [previous, next, close, retry] { button.setInteraction(hover: s.hover, pressed: s.pressed) }
+    field.isBordered = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.font = s.font(-1)
+    field.textColor = s.text
     field.delegate = self
     field.isEditable = true
     field.isSelectable = true
@@ -92,6 +98,7 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
     let message = query.isEmpty ? "" : state == .loading ? "Searching…" : state == .failed
       ? "Search failed" : index.map { "\($0 + 1) of \(total)" } ?? "0 matches"
     let changed = count.stringValue != message
+    if changed { needsLayout = true }
     count.stringValue = message
     previous.isEnabled = state == .ready && total > 0
     next.isEnabled = previous.isEnabled
@@ -113,16 +120,35 @@ final class ChatFindBar: Surface, NSTextFieldDelegate {
 
   override func layout() {
     super.layout()
-    let width = min(420, bounds.width)
-    let left = bounds.width - width
-    var right = bounds.width - 8
-    for button in [close, next, previous, retry] where !button.isHidden {
-      put(button, right - 24, 5, 24, 27)
-      right -= 32
+    arrangeFind(field, count, [close, next, previous, retry].filter { !$0.isHidden })
+  }
+}
+
+extension Surface {
+  static func findSize(in available: CGFloat) -> NSSize {
+    let width = max(0, min(Measures.findWidth, available - 2 * Measures.findInset))
+    return NSSize(width: width, height: width < Measures.findStackedWidth ? 64 : Measures.findHeight)
+  }
+
+  func arrangeFind(_ field: NSView, _ count: NSTextField, _ buttons: [NSView]) {
+    let stacked = bounds.height > Measures.findHeight
+    let row = stacked ? NSRect(x: 0, y: 28, width: bounds.width, height: 32)
+      : NSRect(x: 0, y: 0, width: bounds.width, height: bounds.height)
+    var right = row.width - 6
+    for button in buttons {
+      put(button, right - 26, row.midY - 13, 26, 26)
+      right -= 28
     }
-    let countWidth: CGFloat = 72
-    put(count, right - countWidth, 10, countWidth, 20)
-    put(field, left + 8, 6, max(24, right - countWidth - left - 24), 26)
+    let countWidth = count.stringValue.isEmpty ? 0
+      : min(max(0, right - 8), ceil(count.intrinsicContentSize.width) + 4)
+    let countHeight = ceil(count.fittingSize.height)
+    put(count, right - countWidth - 4, floor(row.midY - countHeight / 2), countWidth, countHeight)
+    let fieldHeight = ceil(field.fittingSize.height)
+    if stacked {
+      put(field, 8, 6, bounds.width - 16, fieldHeight)
+    } else {
+      put(field, 12, floor((bounds.height - fieldHeight) / 2), max(24, right - countWidth - 24), fieldHeight)
+    }
   }
 }
 

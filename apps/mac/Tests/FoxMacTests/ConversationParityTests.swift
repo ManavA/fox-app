@@ -14,7 +14,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
   transcript.frame = NSRect(x: 0, y: 0, width: 820, height: 480)
   let prompt = ChatMessage(
     id: "prompt", role: .user,
-    text: Array(repeating: "Check the fixture before the release.", count: 12).joined(
+    text: Array(repeating: "Check the fixture before the release.", count: 30).joined(
       separator: "\n"),
     createdAt: .now)
   transcript.accept(.snapshot([prompt]))
@@ -160,7 +160,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
   let table = try #require(
     parityViews(blocks).compactMap { $0 as? NSButton }
       .first { $0.accessibilityLabel() == "Copy table" })
-  #expect(table.frame.maxX > 900)
+  #expect(table.frame.maxX < 300)
   let tableText = try #require(blocks.subviews.compactMap { $0 as? TranscriptText }.last)
   let copy = try #require(table as? ActionButton)
   var copied: NSPasteboardItem?
