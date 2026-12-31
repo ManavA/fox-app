@@ -2838,8 +2838,8 @@ code {
 :root {
   --diff-addition: var(--success);
   --diff-deletion: var(--destructive);
-  --diff-addition-foreground: light-dark(var(--color-emerald-700), var(--color-emerald-400));
-  --diff-deletion-foreground: light-dark(var(--color-red-700), var(--color-red-400));
+  --diff-addition-foreground: light-dark(var(--color-emerald-800), var(--color-emerald-300));
+  --diff-deletion-foreground: light-dark(var(--color-red-800), var(--color-red-300));
 }
 
 .sidebar-action-overlay {
