@@ -278,9 +278,27 @@ final class SidebarTable: NSTableView {
   }
   private var pointerFocus = false
 
+  var rowID: ((Int) -> String?)?
+  var renameRow: ((String) -> Void)?
+  private var clicked: String?
+
+  /// The field for a new name lies over its row and takes its clicks first.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let inside = superview.map { convert(point, from: $0) } ?? point
+    if let field = subviews.first(where: { $0 is WorkspaceNameField && $0.frame.contains(inside) }) { return field.hitTest(inside) ?? field }
+    return super.hitTest(point)
+  }
+
   override func mouseDown(with event: NSEvent) {
     pointerFocus = true
     focusChanged?(false)
+    let id = rowID?(row(at: convert(event.locationInWindow, from: nil)))
+    // The first click can move the row, so a second click counts only on the same chat.
+    if event.clickCount == 2, let id, id == clicked, event.modifierFlags.isDisjoint(with: [.command, .shift]) {
+      renameRow?(id)
+      return
+    }
+    clicked = id
     super.mouseDown(with: event)
   }
 
@@ -757,6 +775,19 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     table.menu?.autoenablesItems = false
     table.menu?.delegate = self
     table.rowMenu = { [weak self] in self?.contextMenu($0) ?? NSMenu() }
+    table.rowID = { [weak self] row in
+      guard let self, entries.indices.contains(row) else { return nil }
+      return entries[row].chat?.id
+    }
+    table.rowKey = { [weak self] row, space in
+      guard let self, entries.indices.contains(row), let chat = entries[row].chat, chat.parentID != nil else { return false }
+      if space { glance?(chat) } else { choose?(chat) }
+      return true
+    }
+    table.renameRow = { [weak self] id in
+      guard let self, mayWrite(id) else { return }
+      beginRename(id)
+    }
     table.delegate = self
     table.dataSource = self
     table.setAccessibilityLabel("Chats and projects")
@@ -774,6 +805,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         inboxReturns[chat.id] = .now
       }
     } else { inboxReturns.removeAll() }
+    let shell = withPendingNames(shell)
     let retainedSelection = table.selectedRowIndexes.count > 1 ? Set(selectedChats.map(\.id)) : []
     self.shell = shell
     for chat in shell.chats where pendingPins[chat.id] == (chat.pinnedAt != nil) {
@@ -1020,7 +1052,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     selecting = true
     defer { selecting = false }
-    defer { flight?.land(self) }
+    defer { flight?.land(self); placeRename() }
     layoutShelves(reloading: true)
     table.reloadData()
     if !retainedSelection.isEmpty {

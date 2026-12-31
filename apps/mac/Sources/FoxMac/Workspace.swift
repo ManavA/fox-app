@@ -143,7 +143,7 @@ final class Workspace: Surface {
 
   lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.showSidebarAttention() }
 
-  private var sidebarFolded = false
+  private(set) var sidebarFolded = false
   private var sidebarCompact = false
 
   private func placeAttention() {

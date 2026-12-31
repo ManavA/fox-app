@@ -183,12 +183,6 @@ extension Workspace {
     window?.makeFirstResponder(view.field)
   }
 
-  func rename(_ chat: Chat) {
-    prompt("Rename Chat", "Choose a name for this conversation.", chat.title, submit: "Rename") {
-      [weak self] value in
-      self?.dispatch(.rename(chat.id, title: value))
-    }
-  }
   func archive(_ chat: Chat) {
     dispatch(.archive(chat.id)) { [weak self] in self?.archived.append(chat.id) }
   }

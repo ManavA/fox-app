@@ -137,7 +137,7 @@ extension Workspace {
         performCommand("Larger Text")
         return nil
       }
-      if event.keyCode == 53, tabCells.values.contains(where: \.isEditingName)
+      if event.keyCode == 53, sidebar.isRenaming || tabCells.values.contains(where: \.isEditingName)
         || panes.values.contains(where: { ($0.content as? TerminalView)?.isEditingMessage == true })
       {
         return event
