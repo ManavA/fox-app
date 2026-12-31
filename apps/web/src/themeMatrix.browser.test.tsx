@@ -28,7 +28,8 @@ import "@fontsource-variable/inter";
 import "~/index.css";
 import { closeSteps } from "~/components/chat/steps/stepsStore";
 import { openCommandPalette } from "~/commandPaletteBus";
-import { openPageChanges } from "~/components/pageChanges/usePageChanges";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { openPageChanges, pageChangesDialogAtom } from "~/components/pageChanges/usePageChanges";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
@@ -764,6 +765,7 @@ it.each(Object.entries(SCENES))(
         add(where, layoutIssues(document.querySelector(scene.front ?? "body")!));
       }
       toastManager.close();
+      appAtomRegistry.set(pageChangesDialogAtom, null);
     }
     const report = [...failures].map(
       ([issue, places]) => `${issue}\n    ${places.length}: ${places.slice(0, 4).join(", ")}`,
