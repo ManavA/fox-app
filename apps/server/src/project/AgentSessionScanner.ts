@@ -2100,23 +2100,23 @@ export const make = Effect.gen(function* () {
           readonly worktreeGitDir: string | null;
         } | null
       >();
+      // A quiet scan offers a withheld folder by its recorded name; the import looks at it.
+      const withheldProject = Effect.fnUntraced(function* (folder: string | undefined) {
+        return folder !== undefined &&
+          !isExcludedProjectPath(folder, explicitRoots) &&
+          (yield* isWithheld(folder))
+          ? {
+              key: `path:${normalizeProjectPathForComparison(folder)}`,
+              path: folder,
+              git: null,
+              worktreeGitDir: null,
+            }
+          : null;
+      });
       for (const [resolved, stats] of directories) {
         const gitIdentity = directoryGitIdentities.get(resolved);
         if (Option.isNone(stats) || gitIdentity === undefined) {
-          // A quiet scan offers a withheld folder by its recorded name; the import looks at it.
-          const isOffered =
-            !isExcludedProjectPath(resolved, explicitRoots) && (yield* isWithheld(resolved));
-          projects.set(
-            resolved,
-            isOffered
-              ? {
-                  key: `path:${normalizeProjectPathForComparison(resolved)}`,
-                  path: resolved,
-                  git: null,
-                  worktreeGitDir: null,
-                }
-              : null,
-          );
+          projects.set(resolved, yield* withheldProject(resolved));
         } else if (gitIdentity._tag === "Worktree") {
           const { mainCheckout } = gitIdentity;
           const mainStats =
@@ -2132,7 +2132,9 @@ export const make = Effect.gen(function* () {
                   git: gitIdentity.git,
                   worktreeGitDir: gitIdentity.gitDir,
                 }
-              : null,
+              : yield* withheldProject(
+                  /^(.+)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(gitIdentity.gitDir)?.[1],
+                ),
           );
         } else {
           projects.set(resolved, {
@@ -2582,6 +2584,8 @@ export const make = Effect.gen(function* () {
     query: string,
     limit: number,
   ) {
+    // SQLite opens the file itself, outside the quiet file system.
+    if (yield* isWithheld(databasePath)) return [];
     return yield* Effect.try({
       try: () => {
         const database = new NodeSqlite.DatabaseSync(databasePath, { readOnly: true });
@@ -3297,6 +3301,10 @@ export const make = Effect.gen(function* () {
     };
   });
 
+  // Clients start both scans before a person picks a folder, so macOS must not ask about one.
+  const quietly = <A, E, R>(scan: Effect.Effect<A, E, R>) =>
+    Effect.suspend(() => scan.pipe(Effect.provideService(QuietReads, new Map())));
+
   // Callers of the same period share its running scan; it stops when the last of them leaves.
   const periodScans = yield* RcMap.make({
     lookup: (key: string) => {
@@ -3304,7 +3312,7 @@ export const make = Effect.gen(function* () {
       return scanWithin({
         days: days === "all" ? null : Number(days),
         includeArchived: includeArchived === "archived",
-      }).pipe(Effect.forkScoped);
+      }).pipe(quietly, Effect.forkScoped);
     },
   });
   const scanPeriod = ({ days, includeArchived }: AgentSessionPeriod) =>
@@ -3782,8 +3790,7 @@ export const make = Effect.gen(function* () {
       Effect.map(readNativeSession(input), (session) => session?.entries ?? null),
   );
   return AgentSessionScanner.of({
-    // Clients start this scan by themselves, so it must not make macOS ask for a folder.
-    scan: Effect.suspend(() => scanWithin().pipe(Effect.provideService(QuietReads, new Map()))),
+    scan: quietly(scanWithin()),
     scanPeriod,
     recentThreads,
     readNativeSession,
