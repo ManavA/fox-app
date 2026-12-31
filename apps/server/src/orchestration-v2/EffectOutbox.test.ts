@@ -900,6 +900,47 @@ it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
       }),
   );
 
+  it.effect("finds work that no notice announced, with one worker of each lane looking", () =>
+    Effect.gen(function* () {
+      const outbox = yield* EffectOutbox.EffectOutboxV2;
+      const key = "outbox-unannounced";
+      const reads = yield* Queue.unbounded<void>();
+      const ran = yield* Deferred.make<void>();
+      const layerWorker = makeWorkerLayer(
+        "unannounced-worker",
+        {
+          ...outbox,
+          nextClaimableAt: (options) =>
+            outbox.nextClaimableAt(options).pipe(Effect.tap(() => Queue.offer(reads, undefined))),
+        },
+        () => Deferred.succeed(ran, undefined).pipe(Effect.asVoid),
+      );
+      yield* Effect.gen(function* () {
+        yield* EffectWorker.runDaemonWithOptions({
+          lanes: { turns: { concurrency: 20, hardCap: 64 } },
+        }).pipe(Effect.forkScoped);
+        yield* Queue.takeN(reads, 35);
+        yield* outbox.enqueue([
+          {
+            id: `effect:${key}`,
+            commandId: CommandId.make(`command:${key}`),
+            threadId: ThreadId.make(`thread:${key}`),
+            request: { type: "provider-turn.start", runId: RunId.make(`run:${key}`) },
+          },
+        ]);
+        let seconds = 0;
+        while (!(yield* Deferred.isDone(ran)) && seconds < 40) {
+          seconds++;
+          yield* TestClock.adjust("1 second");
+          yield* outbox.get(`effect:${key}`);
+        }
+        yield* outbox.awaitSettled(`effect:${key}`);
+        assert.isBelow(seconds, 40);
+        assert.isAtMost(yield* Queue.size(reads), 5);
+      }).pipe(Effect.provide(layerWorker), Effect.scoped);
+    }),
+  );
+
   it.effect("runs control effects immediately when every turn slot and hard permit is wedged", () =>
     Effect.gen(function* () {
       const outbox = yield* EffectOutbox.EffectOutboxV2;

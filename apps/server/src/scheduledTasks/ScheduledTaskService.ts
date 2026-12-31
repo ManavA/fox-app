@@ -2223,10 +2223,16 @@ export const layer = Layer.effect(
     // Unset until the first poll, which also covers a zone change while the server was off.
     const slotsZone = yield* Ref.make<string | null>(null);
 
+    // Looking the zone up is most of the cost of a quiet poll.
+    const localZone = yield* Effect.cachedWithTTL(
+      Effect.sync(() => DateTime.zoneMakeLocal()),
+      "1 minute",
+    );
+
     const runDueTasks = Effect.fn("ScheduledTaskService.runDueTasks", { attributes: routineSpan })(
       function* () {
         const nowMs = yield* Clock.currentTimeMillis;
-        const now = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
+        const now = DateTime.setZone(DateTime.makeUnsafe(nowMs), yield* localZone);
         const zone = DateTime.zoneToString(now.zone);
         const clock = slotCorrections.observe(nowMs);
         const previousZone = yield* Ref.get(slotsZone);
