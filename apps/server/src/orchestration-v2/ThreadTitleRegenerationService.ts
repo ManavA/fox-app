@@ -234,6 +234,12 @@ const make = Effect.gen(function* () {
         projectId: projection.thread.projectId,
         threadInstanceId: projection.thread.modelSelection.instanceId,
       });
+      if (result.noProviderReady) {
+        return {
+          status: "failed" as const,
+          message: "No provider is ready to write a title.",
+        };
+      }
       if (result.declined) {
         return {
           status: "failed" as const,

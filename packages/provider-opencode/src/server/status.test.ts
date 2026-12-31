@@ -731,6 +731,49 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
       NodeAssert.deepEqual(legacySlugs(openCode2.models), expected);
     }),
   );
+
+  it.effect("keeps OpenCode's own default when the fresh catalog replaces the built-in list", () =>
+    Effect.gen(function* () {
+      const defaultWith = Effect.fnUntraced(function* (
+        listed: ReadonlyArray<readonly [id: string, name: string, status: string]>,
+        openCodeDefault: string,
+      ) {
+        runtimeMock.state.inventory = {
+          providerList: {
+            connected: ["opencode"],
+            all: [
+              {
+                id: "opencode",
+                name: "OpenCode Zen",
+                models: Object.fromEntries(
+                  listed.map(([id, name, status]) => [
+                    id,
+                    { id, name, status, release_date: "2026-10-05", variants: {} },
+                  ]),
+                ),
+              },
+            ],
+            default: { opencode: openCodeDefault },
+          },
+          agents: [],
+        };
+        const { models } = yield* checkProvider(makeOpenCodeSettings());
+        return models.filter((model) => model.isDefault).map((model) => model.slug);
+      });
+      const pickle = ["big-pickle", "Big Pickle", "active"] as const;
+
+      // OpenCode 1.19.6 lists Beam Free as active until it has fetched the current catalog.
+      NodeAssert.deepEqual(
+        yield* defaultWith([["beam-free", "Beam Free", "active"], pickle], "big-pickle"),
+        ["opencode/big-pickle"],
+      );
+      NodeAssert.deepEqual(yield* defaultWith([pickle], "big-pickle"), ["opencode/big-pickle"]);
+      NodeAssert.deepEqual(
+        yield* defaultWith([["beam-free", "Beam Free", "deprecated"], pickle], "beam-free"),
+        ["opencode/big-pickle"],
+      );
+    }),
+  );
 });
 
 it.layer(layerTest)("checkOpenCodeProviderStatus with configured server URL", (it) => {
@@ -908,4 +951,22 @@ it("marks a default OpenCode 2 model so clients do not take the alphabetically f
 
   NodeAssert.notEqual(resolved?.slug, "opencode-go/beam-contributor");
   NodeAssert.ok(models.some((model) => model.isDefault));
+});
+
+it("never marks a deprecated OpenCode 2 model as the default", () => {
+  const models = openCode2ProviderModels({ customModels: [] }, [
+    {
+      providerID: "opencode",
+      id: "beam-free",
+      name: "Beam Free",
+      variants: [],
+      deprecated: true,
+      isDefault: true,
+    },
+    { providerID: "opencode", id: "big-pickle", name: "Big Pickle", variants: [] },
+  ]);
+  NodeAssert.deepEqual(
+    models.filter((model) => model.isDefault).map((model) => model.slug),
+    ["opencode/big-pickle"],
+  );
 });
