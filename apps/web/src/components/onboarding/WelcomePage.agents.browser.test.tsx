@@ -1086,12 +1086,12 @@ it("turns computer control on for later while the background service still runs"
 });
 
 it("says how to go on when OpenCode is on but not installed", async () => {
-  setup([agent("codex", "Codex", notInstalled), agent("opencode", "OpenCode", notInstalled)]);
+  setup([agent("codex", "Codex", notInstalled), agent("opencode", "OpenCode", notInstalled)], {
+    opencode: { driver: "opencode", enabled: true },
+  });
   await using screen = await mountWelcome();
   expect(pageText()).toContain("or start free with OpenCode.");
   expect(pageText()).toContain("OpenCode is not installed yet. Get it, then press Check again.");
-  await expect
-    .element(screen.getByText("Get OpenCode"))
-    .toHaveAttribute("href", "https://opencode.ai");
+  expect(document.querySelector('a[href="https://opencode.ai"]')?.textContent).toBe("Get OpenCode");
   await expect.element(screen.getByRole("button", { name: "Check again" })).toBeVisible();
 });
