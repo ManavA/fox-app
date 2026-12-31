@@ -227,6 +227,7 @@ import * as VcsProvisioningService from "./vcs/VcsProvisioningService.ts";
 import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
+import * as ReviewOrder from "./review/ReviewOrder.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as SourceControlProviderRegistry from "./sourceControl/SourceControlProviderRegistry.ts";
 import * as PullRequestReadCache from "./pullRequest/PullRequestReadCache.ts";
@@ -1108,6 +1109,7 @@ const layerFoxProjectQueries = Layer.mergeAll(
   FoxRead.layer,
   FoxCodeGraph.layer,
   FoxCheck.layer.pipe(Layer.provide(DecisionEngine.layer)),
+  ReviewOrder.layer,
 ).pipe(
   Layer.provideMerge(FoxWorkspace.layer),
   Layer.provide(ProcessRunner.layer),

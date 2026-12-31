@@ -102,6 +102,7 @@ import {
   AppWindowIcon,
   ArrowLeftIcon,
   BotIcon,
+  ListOrderedIcon,
   RadarIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
@@ -202,6 +203,7 @@ import {
   useConnectedEnvironmentIds,
 } from "../state/environments";
 import {
+  readEnvironmentSupportsReviewOrder,
   readVisibleThreadShells,
   useAnyEnvironmentHiding,
   useHiddenThreadKeys,
@@ -211,6 +213,7 @@ import {
   useThreadHasSubagents,
   waitForProject,
 } from "../state/entities";
+import { openChangesByImportance } from "../diffPanelStore";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -2115,6 +2118,17 @@ function OpenCommandPaletteDialog(props: {
       ({ environmentId, id }) =>
         environmentId === activeThread.environmentId && id === activeThread.projectId,
     );
+    actionItems.push({
+      kind: "action",
+      value: "action:review-by-importance",
+      searchTerms: ["review", "changes", "diff", "importance", "order", "risk", "parts"],
+      title: gt`Review changes by importance`,
+      disabled:
+        !readEnvironmentSupportsReviewOrder(activeThread.environmentId) ||
+        !readEnvironmentScope(activeThread.environmentId, AuthFilesystemReadScope),
+      icon: <ListOrderedIcon className={ITEM_ICON_CLASS} />,
+      run: async () => openChangesByImportance(threadRef),
+    });
     actionItems.push({
       kind: "action",
       value: "action:open-fox",

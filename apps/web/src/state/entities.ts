@@ -608,6 +608,26 @@ export function readEnvironmentSupportsAutoSettleOptOut(environmentId: Environme
   );
 }
 
+const environmentSupportsReviewOrderAtomFamily = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make(
+    (get) =>
+      get(serverEnvironment.configValueAtom(environmentId))?.environment.capabilities
+        .reviewOrder === true,
+  ).pipe(Atom.withLabel(`web-env-supports-review-order:${environmentId}`)),
+);
+
+export function readEnvironmentSupportsReviewOrder(environmentId: EnvironmentId): boolean {
+  return appAtomRegistry.get(environmentSupportsReviewOrderAtomFamily(environmentId));
+}
+
+export function useEnvironmentSupportsReviewOrder(environmentId: EnvironmentId | null) {
+  return useAtomValue(
+    environmentId === null
+      ? FALSE_BOOLEAN_ATOM
+      : environmentSupportsReviewOrderAtomFamily(environmentId),
+  );
+}
+
 const environmentSupportsReviewFileGroupsAtomFamily = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(
     (get) =>

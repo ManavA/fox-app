@@ -191,6 +191,8 @@ describe("runMigrations", () => {
           "PairedAnswers",
           "Goals",
           "GoalTurns",
+          "ReviewPartMarks",
+          "ReviewUndoneParts",
         ],
       );
       assert.deepStrictEqual(yield* history, migrationManifest);

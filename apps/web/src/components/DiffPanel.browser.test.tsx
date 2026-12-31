@@ -103,6 +103,7 @@ vi.mock("~/state/entities", () => ({
   useQuietThreadVisibleTurnItems: () => [],
   useQuietThreadProjection: () => null,
   useEnvironmentSupportsReviewFileGroups: () => true,
+  useEnvironmentSupportsReviewOrder: () => false,
 }));
 vi.mock("~/state/filesystem", () => ({
   useFilesystemReadAccess: () => ({ canReadFiles: true, isPending: false, error: null }),
