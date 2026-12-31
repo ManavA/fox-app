@@ -117,7 +117,8 @@ export function glideAway(element: HTMLElement, { x = 0, y = 0 }: { x?: number; 
 
 /** "scroll" keeps the end of a scrolled list in place while the list shows its end. */
 type Anchor = "start" | "center" | "end" | "scroll";
-type Entry = "edge" | "fade";
+/** "appear" fades in and leaves at once, for what its neighbours glide over. */
+type Entry = "edge" | "fade" | "appear";
 
 interface Place {
   readonly rect: DOMRect;
@@ -286,7 +287,7 @@ export class GlideScope extends Component<GlideScopeProps> {
       if (from === undefined || from.width === 0) {
         const { glideEntry } = element.dataset;
         if (glideEntry === "edge") moves.set(element, edgeOffset(rect, bounds));
-        else if (glideEntry === "fade") moves.set(element, { x: 0, y: 0, fade: true });
+        else if (glideEntry !== undefined) moves.set(element, { x: 0, y: 0, fade: true });
         continue;
       }
       moves.set(element, {
@@ -306,7 +307,8 @@ export class GlideScope extends Component<GlideScopeProps> {
     }
     for (const [element, place] of before) {
       if (element.isConnected || keys.has(place.key)) continue;
-      if (element.dataset.glideEntry !== undefined) showLeaving(element, place, bounds);
+      const { glideEntry } = element.dataset;
+      if (glideEntry === "edge" || glideEntry === "fade") showLeaving(element, place, bounds);
     }
   }
 

@@ -245,7 +245,7 @@ function WorkspaceTabItem({
       role="presentation"
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn("relative min-w-0 shrink-0", isDragging && "z-10 opacity-90")}
-      {...glideProps(`tab:${tab.id}`, { entry: "fade" })}
+      {...glideProps(`tab:${tab.id}`, { entry: "appear" })}
     >
       {selected ? (
         <span

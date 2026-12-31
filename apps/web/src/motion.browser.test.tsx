@@ -26,7 +26,15 @@ const seenAt = (element: Element, height: number) =>
     });
   });
 
-function Panes({ side, page = "a" }: { side: boolean; page?: string }) {
+function Panes({
+  side,
+  page = "a",
+  entry = "edge",
+}: {
+  side: boolean;
+  page?: string;
+  entry?: "edge" | "appear";
+}) {
   const root = useRef<HTMLDivElement>(null);
   return (
     <div ref={root} style={{ position: "relative", width: 400, height: 100, overflow: "clip" }}>
@@ -40,7 +48,7 @@ function Panes({ side, page = "a" }: { side: boolean; page?: string }) {
         <div
           data-testid="side"
           style={{ position: "absolute", left: 0, width: 200, height: 100 }}
-          {...glideProps("side", { entry: "edge" })}
+          {...glideProps("side", { entry })}
         />
       ) : null}
     </div>
@@ -164,4 +172,13 @@ it("raises the message field from its old height, and not for another chat", asy
   await screen.rerender(field("two", 90));
   await seenAt(element, 90);
   expect(glides(element)).toHaveLength(0);
+});
+
+it("removes what its neighbours glide over at once", async () => {
+  using _motion = motion();
+  const screen = await render(<Panes side entry="appear" />);
+  const side = screen.getByTestId("side").element();
+  await screen.rerender(<Panes side={false} entry="appear" />);
+  expect(side.isConnected).toBe(false);
+  expect(glides(screen.getByTestId("main").element())).toHaveLength(1);
 });
