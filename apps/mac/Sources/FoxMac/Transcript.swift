@@ -728,6 +728,8 @@ final class Transcript: OverlayScroll {
     let padded = openingAnchor != nil && sheet.frame.height > max(contentSize.height, end) + 1
     return !padded && sheet.frame.height - contentView.bounds.maxY < 4
   }
+  var fillsView: Bool { (offsets.last ?? 0) > contentSize.height }
+  var lastLine: CGFloat { min(offsets.last ?? 0, contentSize.height) }
   private var followResize: Bool?
   override func setFrameSize(_ newSize: NSSize) {
     if newSize != frame.size && followResize == nil { followResize = following }

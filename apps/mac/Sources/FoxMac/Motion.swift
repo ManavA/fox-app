@@ -230,6 +230,7 @@ enum MotionStyle: String, CaseIterable, Codable {
     let growth: CGSize
     let fades: Bool
     var origin = CGPoint.zero
+    var leaves = false
   }
   let start: [ObjectIdentifier: Mover]
   private(set) var pieces = [Piece]()
@@ -267,6 +268,13 @@ enum MotionStyle: String, CaseIterable, Codable {
   func play(from remaining: CGFloat = 1) {
     release()
     for piece in pieces {
+      if piece.leaves {
+        let gone = 1 - remaining
+        Motion.offset(piece.layer, Motion.layout("position"),
+          from: NSValue(point: CGPoint(x: piece.offset.x * gone, y: piece.offset.y * gone)), to: NSValue(point: piece.offset))
+        Motion.offset(piece.layer, Motion.layout("opacity"), from: -Float(gone), to: Float(-1))
+        continue
+      }
       Motion.slide(piece.layer, by: CGPoint(x: piece.offset.x * remaining, y: piece.offset.y * remaining))
       Motion.grow(piece.layer, by: CGSize(width: piece.growth.width * remaining, height: piece.growth.height * remaining))
       if piece.origin != .zero {
@@ -284,6 +292,7 @@ enum MotionStyle: String, CaseIterable, Codable {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     for piece in pieces {
+      let remaining = piece.leaves ? 1 - remaining : remaining
       pin(piece.layer, "position", NSValue(point: CGPoint(x: piece.offset.x * remaining, y: piece.offset.y * remaining)))
       pin(piece.layer, "bounds.size",
         NSValue(size: CGSize(width: piece.growth.width * remaining, height: piece.growth.height * remaining)))

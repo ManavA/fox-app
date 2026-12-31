@@ -204,6 +204,101 @@ import Testing
     }
   }
 
+  private func shown(_ view: NSView, _ point: CGPoint, in root: NSView) -> CGPoint? {
+    guard let layer = view.layer?.presentation(), let base = root.layer?.presentation() else { return nil }
+    return layer.convert(point, to: base)
+  }
+
+  private func samples(_ act: () -> Void, in w: Workspace, _ read: () -> [CGFloat]) async throws -> [[CGFloat]] {
+    w.layoutSubtreeIfNeeded()
+    CATransaction.flush()
+    var result = [read()]
+    act()
+    w.layoutSubtreeIfNeeded()
+    CATransaction.flush()
+    let end = CACurrentMediaTime() + Motion.layoutDuration + 0.05
+    while CACurrentMediaTime() < end {
+      result.append(read())
+      try await Task.sleep(for: .milliseconds(8))
+    }
+    w.layoutSubtreeIfNeeded()
+    CATransaction.flush()
+    result.append(read())
+    return result
+  }
+
+  private func goesOneWay(_ values: [CGFloat]) -> Bool {
+    guard let first = values.first, let last = values.last else { return false }
+    let steps = zip(values, values.dropFirst()).map { ($1 - $0) * (last >= first ? 1 : -1) }
+    return steps.allSatisfy { $0 > -1 } && values.allSatisfy { $0 > min(first, last) - 1 && $0 < max(first, last) + 1 }
+  }
+
+  @Test(arguments: [40, 2]) func textAndMessageFieldGoOneWay(_ rows: Int) async throws {
+    defer { Motion.pace = 1 }
+    for name in ["pane-split", "pane-close", "pane-zoom", "pane-unzoom", "pane-swap", "pane-turn"] {
+      Motion.pace = 1
+      let stage = try FeelStage(rows: rows)
+      defer { stage.close() }
+      try await moving {
+        let w = stage.w
+        let chat = try #require(stage.chat("chat-1"))
+        chat.transcript.scrollToEnd()
+        if name != "pane-split" { stage.split() }
+        if name == "pane-unzoom" { w.toggleZoom(.chat("chat-1")) }
+        w.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(400))
+        Motion.pace = 3
+        let act: () -> Void = switch name {
+        case "pane-split": { stage.split() }
+        case "pane-close": { w.closePane(stage.side) }
+        case "pane-swap": { w.arrangePanes(.split(UUID(), false, 0.5, .pane(stage.side), .pane(.chat("chat-1")))) }
+        case "pane-turn": { w.arrangePanes(.split(UUID(), true, 0.5, .pane(stage.side), .pane(.chat("chat-1")))) }
+        default: { w.toggleZoom(.chat("chat-1")) }
+        }
+        let found = try await samples(act, in: w) {
+          let row = chat.transcript.documentView?.subviews.filter { !$0.isHidden }.max { $0.frame.maxY < $1.frame.maxY }
+          return [row.flatMap { shown($0, CGPoint(x: 0, y: $0.bounds.maxY), in: w)?.y } ?? -1,
+            shown(chat.composer, .zero, in: w)?.y ?? -1, shown(chat.composer, CGPoint(x: 0, y: chat.composer.layer?.presentation()?.bounds.maxY ?? 0), in: w)?.y ?? -1]
+        }
+        for (index, part) in ["last line", "field top", "field bottom"].enumerated() {
+          let way = found.map { $0[index].rounded() }
+          #expect(goesOneWay(way), "\(name), \(rows) rows, \(part): \(way.map { Int($0) })")
+        }
+      }
+    }
+  }
+
+  @Test func nameOfTheAppKeepsItsPlaceBesideTheSidebarButton() async throws {
+    let stage = try FeelStage()
+    defer { stage.close(); Motion.pace = 1 }
+    try await moving {
+      let w = stage.w
+      Motion.pace = 3
+      let place = w.sidebarName.convert(NSPoint.zero, to: w).x
+      let button = w.toggle.frame.minX
+      for _ in 0..<2 {
+        let found = try await samples({ w.toggleSidebar() }, in: w) {
+          let clear = w.rail.isHidden || (shown(w.rail, CGPoint(x: w.rail.bounds.maxX, y: 0), in: w)?.x ?? 0) < 1 || (w.sidebarName.layer?.presentation()?.opacity ?? 0) < 0.02
+          return [clear ? place : shown(w.sidebarName, .zero, in: w)?.x ?? -1, shown(w.toggle, .zero, in: w)?.x ?? -1]
+        }
+        #expect(found.allSatisfy { abs($0[0] - place) < 1 }, "\(found.map { Int($0[0]) }) at \(place)")
+        #expect(found.allSatisfy { abs($0[1] - button) < 1 })
+      }
+    }
+  }
+
+  @Test func searchIsDenseAndSmallPlacesShowNoRing() throws {
+    var p = Preferences()
+    #expect(Style(p).glassSurface.alphaComponent == 1)
+    p.glassOpacity = 60
+    #expect(abs(Style(p).glassSurface.alphaComponent - Style(p).composerSurface.alphaComponent) < 0.001)
+    for (side, hidden) in [(CGFloat(4), true), (14, false)] {
+      let sign = WorkingSign(frame: NSRect(x: 0, y: 0, width: side, height: 14))
+      sign.layoutSubtreeIfNeeded()
+      #expect(sign.layer?.sublayers?.first?.isHidden == hidden)
+    }
+  }
+
   static let movements = ["sidebar-close", "sidebar-open", "pane-split", "pane-close", "pane-zoom", "pane-focus",
     "tab-switch", "tab-close", "tab-open", "tab-reorder", "list-row", "search", "stream"]
 

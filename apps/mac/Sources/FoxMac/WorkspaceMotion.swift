@@ -12,8 +12,8 @@ import FoxTerm
     let visible: Set<Pane>
   }
   private struct ChatPlace {
-    let lane, height: CGFloat
-    let following: Bool
+    let lane, last: CGFloat
+    let following, fills: Bool
   }
   unowned let workspace: Workspace
   private var depth = 0
@@ -153,7 +153,8 @@ import FoxTerm
     let w = workspace
     let chrome = w.subviews.filter { !($0 is Palette || $0 is WorkspaceMenuView || $0 is PaletteBackdrop || $0 is ModelPickerOverlay)
       && $0 !== w.shade && $0 !== w.dropHighlight && $0 !== w.dragPreview && $0 !== w.insertionMark }
-    return chrome + [w.bar.contentView] + w.canvas.subviews + Array(w.tabCells.values) + visibleChats().flatMap(parts)
+    let inner = w.panes.values.filter { !$0.isHidden }.flatMap { [$0.header, $0.content] }
+    return chrome + inner + [w.bar.contentView] + w.canvas.subviews + Array(w.tabCells.values) + visibleChats().flatMap(parts)
   }
 
   private func parts(_ chat: Conversation) -> [NSView] {
@@ -196,7 +197,7 @@ import FoxTerm
     Dictionary(uniqueKeysWithValues: visibleChats().map { chat in
       (ObjectIdentifier(chat), ChatPlace(
         lane: Measures.chatColumn(in: chat.bounds.width, maximum: chat.transcript.style.column).minX,
-        height: chat.transcript.frame.height, following: chat.transcript.following))
+        last: chat.transcript.lastLine, following: chat.transcript.following, fills: chat.transcript.fillsView))
     })
   }
 
@@ -225,13 +226,22 @@ import FoxTerm
     let moving = visibleChats().filter { chat in
       before.chats[ObjectIdentifier(chat)] != nil && !w.panes.values.contains { $0.content === chat && covered.contains(ObjectIdentifier($0)) }
     }
-    let resting = Set(visibleChats().filter { chat in !moving.contains { $0 === chat } }.flatMap(parts).map(ObjectIdentifier.init))
+    // What stands in a pane counts from the pane, so it travels only with a pane that was there before.
+    let settled = w.panes.values.filter { host in
+      if let chat = host.content as? Conversation { return !moving.contains { $0 === chat } }
+      return flight.start[ObjectIdentifier(host.content)] == nil || covered.contains(ObjectIdentifier(host))
+    }
+    let resting = Set((visibleChats().filter { chat in !moving.contains { $0 === chat } }.flatMap(parts)
+      + settled.flatMap { [$0.header, $0.content] }).map(ObjectIdentifier.init))
     // The bar may stay wide for names that still travel, but it never cuts a name while it grows.
     let widened = (flight.start[ObjectIdentifier(w.bar)]?.frame.width ?? 0) <= w.bar.frame.width
-    let rigid = Set((w.tabCells.values.map { $0 as NSView } + (widened ? [w.bar, w.bar.contentView] : [])).map(ObjectIdentifier.init))
+    let rigid = Set((w.tabCells.values.map { $0 as NSView } + w.panes.values.map(\.content) + (widened ? [w.bar, w.bar.contentView] : [])).map(ObjectIdentifier.init))
     flight.land(movers().filter { ($0 as? PaneView)?.leaving != true && !resting.contains(ObjectIdentifier($0)) },
       entering: entering, rigid: rigid)
     arriving.forEach(flight.append)
+    if sidebar != before.sidebar, let name = w.sidebarName.layer {
+      flight.append(.init(layer: name, offset: CGPoint(x: w.rail.frame.width, y: 0), growth: .zero, fades: true, leaves: !sidebar))
+    }
     for host in w.panes.values where !host.isHidden && !host.leaving {
       guard let old = flight.start[ObjectIdentifier(host)], let layer = host.layer, let surface = host.content.layer?.backgroundColor,
         old.frame.width > host.frame.width || old.frame.height > host.frame.height
@@ -242,7 +252,8 @@ import FoxTerm
     for chat in moving {
       guard let old = before.chats[ObjectIdentifier(chat)], let layer = chat.transcript.layer else { continue }
       let lane = Measures.chatColumn(in: chat.bounds.width, maximum: chat.transcript.style.column).minX
-      let rise = old.following && chat.transcript.following ? old.height - chat.transcript.frame.height : 0
+      let rise = old.following && chat.transcript.following && (old.fills || chat.transcript.fillsView)
+        ? old.last - chat.transcript.lastLine : 0
       if lane != old.lane || rise != 0 {
         flight.append(.init(layer: layer, offset: CGPoint(x: old.lane - lane, y: rise), growth: .zero, fades: false))
       }

@@ -27,6 +27,7 @@ import AppKit
     let side = max(4, min(bounds.width, bounds.height) - 3)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    ring.isHidden = min(bounds.width, bounds.height) < 8
     ring.bounds = CGRect(x: 0, y: 0, width: side, height: side)
     ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
     ring.path = CGPath(ellipseIn: ring.bounds, transform: nil)
