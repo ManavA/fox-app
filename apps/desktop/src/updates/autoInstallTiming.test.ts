@@ -217,4 +217,21 @@ describe("when an update installs by itself", () => {
       }),
     );
   });
+
+  it.effect("only once the download is there, with the whole countdown after it", () => {
+    const { computer, harness, offer, download, start, minutesLeft, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* TestClock.adjust(26 * HOUR);
+        assert.isUndefined(yield* minutesLeft);
+        computer.working = true;
+        yield* download;
+        yield* TestClock.adjust("5 seconds");
+        assert.equal(harness.quitAndInstalls(), 0);
+        assertFreshCountdown(yield* minutesLeft);
+      }),
+    );
+  });
 });

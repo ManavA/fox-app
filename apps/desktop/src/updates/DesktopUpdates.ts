@@ -1747,8 +1747,11 @@ export const make = Effect.gen(function* () {
 
         const whenIdle = decision(false);
         const away = whenIdle.action === "countdown" && whenIdle.away === true;
-        const nextCountdownAt =
-          whenIdle.action === "countdown" && !away ? whenIdle.installAt : countdownAt;
+        const nextCountdownAt = !downloaded
+          ? undefined
+          : whenIdle.action === "countdown" && !away
+            ? whenIdle.installAt
+            : countdownAt;
         if (countdownUnseen) workOutlastedCountdown = false;
         countdownUnseen = false;
         if (nextCountdownAt !== record.countdownAt) yield* setCountdown(nextCountdownAt);
