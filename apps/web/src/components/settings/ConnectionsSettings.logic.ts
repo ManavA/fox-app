@@ -197,6 +197,7 @@ export function parsePairingUrlFields(
         : `https://${trimmed}`;
     const url = new URL(urlLikeInput, window.location.origin);
     const hostedPairingRequest = readHostedPairingRequest(url);
+    if (hostedPairingRequest?.invitation) return null;
     if (hostedPairingRequest) {
       return {
         host: hostedPairingRequest.host,

@@ -114,6 +114,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.pairingSetAnswersWork]: "pairing",
   [WS_METHODS.pairingRemove]: "pairing",
   [WS_METHODS.pairingSetRelay]: "pairing",
+  [WS_METHODS.pairingOfferBrowserLink]: "pairing",
   [WS_METHODS.pairingMemorySubscribe]: "pairing",
   [WS_METHODS.pairingMemorySet]: "pairing",
   [WS_METHODS.pairingMemoryConnect]: "pairing",

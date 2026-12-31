@@ -5,6 +5,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { joinOverRelay } from "../../connection/computerTunnel";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
@@ -13,6 +14,7 @@ import {
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
+import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -153,6 +155,7 @@ export function HostedPairingRouteSurface() {
   // The origin shows the scheme along with the host.
   const [origin] = useState(() => {
     if (!request) return null;
+    if (request.invitation) return URL.parse(request.invitation.relay)?.origin ?? null;
     try {
       return new URL(
         resolveRemotePairingTarget({ host: request.host, pairingCode: request.token }).httpBaseUrl,
@@ -176,6 +179,8 @@ export function HostedPairingRouteSurface() {
   // Nothing is sent to the link's host until the user confirms.
   // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
+  /** The relay's code works once, so a second try keeps the address it gave. */
+  const joinedHostRef = useRef<string | null>(null);
 
   const submitHostedPairingRequest = async () => {
     if (!request) {
@@ -200,8 +205,21 @@ export function HostedPairingRouteSurface() {
     tokenSubmittedRef.current = true;
     stripPairingTokenFromUrl();
 
+    if (request.invitation && joinedHostRef.current === null) {
+      try {
+        joinedHostRef.current = await joinOverRelay(request.invitation);
+      } catch {
+        tokenSubmittedRef.current = false;
+        setStatus("error");
+        setCanRetry(true);
+        setMessage(
+          gt`The computer did not answer. Check that Fox is open there, or make a new code.`,
+        );
+        return;
+      }
+    }
     const result = await connectPairingEnvironment({
-      host: request.host,
+      host: joinedHostRef.current ?? request.host,
       pairingCode: request.token,
     });
     if (result._tag === "Success") {
@@ -239,16 +257,26 @@ export function HostedPairingRouteSurface() {
 
       {request ? (
         <div className="mt-5 rounded-lg border border-border/70 bg-background/55 px-3 py-3 text-xs leading-relaxed text-muted-foreground">
-          <T>
-            Host:{" "}
-            <span className="font-mono text-foreground/80">
-              <Var>{origin ?? request.host}</Var>
-            </span>
-          </T>
+          {request.invitation ? (
+            <T>
+              Relay:{" "}
+              <span className="font-mono text-foreground/80">
+                <Var>{origin ?? request.host}</Var>
+              </span>
+              . It passes on only encrypted data.
+            </T>
+          ) : (
+            <T>
+              Host:{" "}
+              <span className="font-mono text-foreground/80">
+                <Var>{origin ?? request.host}</Var>
+              </span>
+            </T>
+          )}
         </div>
       ) : null}
 
-      {status === "error" ? (
+      {status === "error" && !request?.invitation ? (
         <Alert variant="error" className="mt-5">
           <AlertDescription>
             <T>
@@ -286,13 +314,29 @@ export function HostedPairingRouteSurface() {
           </Button>
         ) : null}
         {status === "paired" ? (
-          <Button size="sm" variant="outline" onClick={() => (window.location.href = "/")}>
+          <Button size="sm" variant="outline" onClick={() => (window.location.href = chatPath())}>
             <T>Open app</T>
           </Button>
         ) : null}
       </div>
     </StandalonePage>
   );
+}
+
+/** The chat that the link was made for, else the start page. */
+function chatPath(): string {
+  try {
+    const session = JSON.parse(new URL(window.location.href).searchParams.get("session") ?? "");
+    if (typeof session.environmentId !== "string" || typeof session.threadId !== "string")
+      return "/";
+    const next = new URL(hostedThreadLink(session, window.location.origin));
+    if (typeof session.terminalId === "string") {
+      next.searchParams.set("terminal", JSON.stringify(session.terminalId));
+    }
+    return next.pathname + next.search;
+  } catch {
+    return "/";
+  }
 }
 
 function errorMessageFromUnknown(error: unknown, m: M): string {

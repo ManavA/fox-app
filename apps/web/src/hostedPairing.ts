@@ -1,11 +1,17 @@
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 
-import { getPairingTokenFromUrl } from "@t3tools/shared/remote";
+import {
+  getPairingTokenFromUrl,
+  readRelayInvitation,
+  type RelayInvitation,
+} from "@t3tools/shared/remote";
 
 export interface HostedPairingRequest {
   readonly host: string;
   readonly token: string;
   readonly label: string;
+  /** Set when the computer is in another network; `host` is the relay then. */
+  readonly invitation?: RelayInvitation;
 }
 
 export type HostedAppChannel = "latest" | "nightly";
@@ -52,6 +58,11 @@ export function readHostedPairingRequest(url: URL = new URL(window.location.href
   const host = url.searchParams.get("host")?.trim() ?? "";
   const token = getPairingTokenFromUrl(url)?.trim() ?? "";
   const label = url.searchParams.get("label")?.trim() ?? "";
+
+  const invitation = readRelayInvitation(url);
+  if (token && invitation) {
+    return { host: URL.parse(invitation.relay)?.host ?? "", token, label, invitation };
+  }
 
   if (!host || !token) {
     return null;

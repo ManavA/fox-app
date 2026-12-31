@@ -4,6 +4,7 @@ import {
 } from "@t3tools/client-runtime/environment-access";
 import type { AuthAccessSnapshot, AuthGrantScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BrowserLinkOffer } from "@t3tools/contracts/pairing";
 import * as DateTime from "effect/DateTime";
 import { useEffect, useEffectEvent, useState } from "react";
 
@@ -13,6 +14,7 @@ import {
   type PairingState,
 } from "../../onboarding/phonePairing.logic";
 import { authEnvironment } from "../../state/auth";
+import { pairingEnvironment } from "../../state/pairing";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentSessionState } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -25,34 +27,51 @@ export function useAccess(environmentId: EnvironmentId): AuthAccessSnapshot | nu
   return data?.type === "snapshot" ? data.payload : null;
 }
 
+interface OpenCode extends PairingCode {
+  readonly way: BrowserLinkOffer["way"];
+}
+
 /** A pairing code that lives as long as the component: withdrawn when it unmounts. */
 export function usePairingCode(
   environmentId: EnvironmentId,
   access: AuthAccessSnapshot,
   requestedScopes: ReadonlyArray<AuthGrantScope> | null = null,
   showCountdown = false,
+  overRelay = false,
 ): {
   readonly credential: string | null;
+  /** Set when the device comes in through the relay. */
+  readonly way: BrowserLinkOffer["way"];
   readonly pairing: PairingState | { readonly state: "opening" | "failed" };
   readonly secondsLeft: number | null;
 } {
   const session = useEnvironmentSessionState(environmentId).data;
   const create = useAtomCommand(authEnvironment.createPairingCredential, { reportFailure: false });
+  const offer = useAtomCommand(pairingEnvironment.offerBrowserLink, { reportFailure: false });
   const revoke = useAtomCommand(authEnvironment.revokePairingLink, { reportFailure: false });
   const [sessionsBefore] = useState(
     () => new Set<string>(access.clientSessions.map(({ sessionId }) => sessionId)),
   );
-  const [code, setCode] = useState<PairingCode | "failed" | null>(null);
+  const [code, setCode] = useState<OpenCode | "failed" | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const open = useEffectEvent(async (): Promise<PairingCode | "failed"> => {
+  const open = useEffectEvent(async (): Promise<OpenCode | "failed"> => {
     // Without a label the device keeps its own name in the list.
     const scopes = selectedPairingScopes(requestedScopes, delegatableScopes(session));
     if (requestedScopes !== null && scopes.length !== requestedScopes.length) return "failed";
     const result = await create({ environmentId, input: { scopes } });
     if (result._tag !== "Success") return "failed";
     const { id, credential, expiresAt } = result.value;
-    return { id, credential, expiresAtMs: DateTime.toEpochMillis(expiresAt), sessionsBefore };
+    const offered = overRelay
+      ? await offer({ environmentId, input: { pairingLinkId: id } })
+      : undefined;
+    return {
+      id,
+      credential,
+      expiresAtMs: DateTime.toEpochMillis(expiresAt),
+      sessionsBefore,
+      way: offered?._tag === "Success" ? offered.value.way : null,
+    };
   });
   const withdraw = useEffectEvent((id: string) => void revoke({ environmentId, input: { id } }));
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a live code on the server that must not outlast the view that shows it
@@ -91,12 +110,13 @@ export function usePairingCode(
     };
   }, [expiresAtMs, showCountdown]);
 
-  if (code === null) return { credential: null, pairing: { state: "opening" }, secondsLeft: null };
-  if (code === "failed") {
-    return { credential: null, pairing: { state: "failed" }, secondsLeft: null };
+  if (code === null || code === "failed") {
+    const state = code === null ? "opening" : "failed";
+    return { credential: null, way: null, pairing: { state }, secondsLeft: null };
   }
   return {
     credential: code.credential,
+    way: code.way,
     pairing: pairingState(code, access, nowMs),
     secondsLeft: Math.max(0, Math.ceil((code.expiresAtMs - nowMs) / 1_000)),
   };

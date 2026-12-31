@@ -141,6 +141,7 @@ import * as FoxPerson from "./pairing/FoxPerson.ts";
 import * as EndedWork from "./pairing/endedWork.ts";
 import * as MemorySync from "./pairing/MemorySync.ts";
 import * as PairDoor from "./pairing/PairDoor.ts";
+import * as BrowserLinks from "./pairing/BrowserLinks.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PairFinder from "./pairing/PairFinder.ts";
 import * as PairKeys from "./pairing/PairKeys.ts";
@@ -1308,7 +1309,12 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(
     Layer.mergeAll(PeerForwarding.layer, PeerThreadRelay.layer, PeerClientPairing.layer).pipe(
       Layer.provideMerge(PeerMcpClient.layer),
-      Layer.provideMerge(PairedComputers.layer.pipe(Layer.provideMerge(PairedWorkers.layer))),
+      Layer.provideMerge(
+        Layer.merge(
+          PairedComputers.layer.pipe(Layer.provideMerge(PairedWorkers.layer)),
+          BrowserLinks.layer,
+        ),
+      ),
       Layer.provideMerge(
         MemorySync.layer.pipe(
           Layer.provide(FoxPerson.layer.pipe(Layer.provide(ProcessRunner.layer))),
@@ -1317,6 +1323,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provideMerge(PeerLinks.layer),
       Layer.provideMerge(
         Layer.merge(PairFinder.layer, PairRelay.layer).pipe(
+          Layer.provideMerge(BrowserLinks.layerPage),
           Layer.provideMerge(Layer.mergeAll(PairKeys.layer, PairDoor.layer)),
         ),
       ),

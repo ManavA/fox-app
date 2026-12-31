@@ -62,6 +62,8 @@ import {
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
 import {
+  BrowserLinkInput,
+  BrowserLinkOffer,
   NearbyComputer,
   PairedComputerAccessInput,
   PairedComputerAnswersInput,
@@ -859,6 +861,7 @@ export const WS_METHODS = {
   pairingSetAnswersWork: "pairing.setAnswersWork",
   pairingRemove: "pairing.remove",
   pairingSetRelay: "pairing.setRelay",
+  pairingOfferBrowserLink: "pairing.offerBrowserLink",
   pairingMemorySubscribe: "pairing.memory.subscribe",
   pairingMemorySet: "pairing.memory.set",
   pairingMemoryConnect: "pairing.memory.connect",
@@ -1445,6 +1448,12 @@ const WsPairingRemoveRpc = Rpc.make(WS_METHODS.pairingRemove, {
 
 const WsPairingSetRelayRpc = Rpc.make(WS_METHODS.pairingSetRelay, {
   payload: PairingRelayInput,
+  error: pairingErrors,
+});
+
+const WsPairingOfferBrowserLinkRpc = Rpc.make(WS_METHODS.pairingOfferBrowserLink, {
+  payload: BrowserLinkInput,
+  success: BrowserLinkOffer,
   error: pairingErrors,
 });
 
@@ -3637,6 +3646,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPairingSetAnswersWorkRpc,
   WsPairingRemoveRpc,
   WsPairingSetRelayRpc,
+  WsPairingOfferBrowserLinkRpc,
   WsPairingMemorySubscribeRpc,
   WsPairingMemorySetRpc,
   WsPairingMemoryConnectRpc,

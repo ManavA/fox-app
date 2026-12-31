@@ -1,5 +1,6 @@
 import {
   resolveDirectPairingUrl,
+  resolveRelayPairingUrl,
   sessionHandoffScopes,
   type SessionHandoffTarget,
 } from "@t3tools/client-runtime/environment-access";
@@ -32,6 +33,7 @@ import {
   type PhoneWays,
 } from "../../onboarding/phonePairing.logic";
 import { desktopNetworkAccessStateAtom } from "../../state/desktopNetworkAccess";
+import { pairingEnvironment, usePairingHosts } from "../../state/pairing";
 import { phoneAlertsEnvironment } from "../../state/phoneAlerts";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentScope } from "../../state/session";
@@ -46,6 +48,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { QRCodeSvg } from "../ui/qr-code";
+import { Radio, RadioGroup } from "../ui/radio-group";
 import { Spinner } from "../ui/spinner";
 import { ChoiceTiles } from "./steps/ChoiceTiles";
 import { useAccess, usePairingCode } from "./usePairingCode";
@@ -71,6 +74,13 @@ export function PhonePairingDialog({
 }) {
   const desktop = useEnvironmentQuery(isElectron ? desktopNetworkAccessStateAtom : null);
   const address = useEnvironmentQuery(phoneAlertsEnvironment.address({ environmentId, input: {} }));
+  const offersRelay = usePairingHosts().some((host) => host.environmentId === environmentId);
+  const pairing = useEnvironmentQuery(
+    chat !== undefined && offersRelay
+      ? pairingEnvironment.state({ environmentId, input: {} })
+      : null,
+  );
+  const overRelay = pairing.data?.relay?.browsers === true;
   const exposure = desktop.data?.serverExposureState ?? null;
   const ways = phoneWays({
     exposure,
@@ -90,7 +100,7 @@ export function PhonePairingDialog({
       <DialogPopup className="max-w-md">
         {isLoading ? (
           <Loading />
-        ) : chat !== undefined && url === null ? (
+        ) : chat !== undefined && url === null && !overRelay ? (
           <>
             <DialogHeader>
               <DialogTitle>
@@ -108,7 +118,7 @@ export function PhonePairingDialog({
               </Button>
             </DialogFooter>
           </>
-        ) : url === null ? (
+        ) : url === null && !overRelay ? (
           <WayStep
             environmentId={environmentId}
             ways={ways}
@@ -125,6 +135,7 @@ export function PhonePairingDialog({
         ) : (
           <ScanStep
             key={url}
+            overRelay={overRelay}
             environmentId={environmentId}
             chat={chat}
             url={url}
@@ -628,7 +639,9 @@ function Loading() {
 interface ScanStepProps {
   readonly chat?: SessionHandoffTarget | undefined;
   readonly environmentId: EnvironmentId;
-  readonly url: string;
+  /** Null when only the relay reaches this computer. */
+  readonly url: string | null;
+  readonly overRelay: boolean;
   readonly needsTailscale: boolean;
   readonly onBack?: (() => void) | undefined;
   readonly onClose: () => void;
@@ -642,7 +655,29 @@ function ScanStep(props: ScanStepProps) {
     terminal ? AuthTerminalOperateScope : AuthOrchestrationOperateScope,
   );
   const [attempt, setAttempt] = useState(0);
+  const gt = useGT();
+  const [picked, setPicked] = useState<"watch" | "control">("watch");
   const [mode, setMode] = useState<"watch" | "control" | null>(null);
+  const options = [
+    {
+      value: "watch",
+      label: gt`Watch only`,
+      detail: terminal
+        ? gt`Read chats and watch terminals on this computer.`
+        : gt`Read chats on this computer.`,
+    },
+    ...(canControl
+      ? [
+          {
+            value: "control",
+            label: terminal ? gt`Allow terminal control` : gt`Allow replies`,
+            detail: terminal
+              ? gt`Read chats and run commands in terminals on this computer.`
+              : gt`Manage chats and projects, send messages, and approve requests on this computer.`,
+          },
+        ]
+      : []),
+  ];
   if (props.chat !== undefined && mode === null) {
     return (
       <>
@@ -655,38 +690,27 @@ function ScanStep(props: ScanStepProps) {
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
-          <div className="grid gap-4 py-1">
-            <div className="flex flex-col items-start gap-1.5">
-              <Button variant="outline" onClick={() => setMode("watch")}>
-                <T>Watch only</T>
-              </Button>
-              <p className="text-sm text-muted-foreground">
-                {terminal ? (
-                  <T>Read chats and watch terminals on this computer.</T>
-                ) : (
-                  <T>Read chats on this computer.</T>
-                )}
-              </p>
-            </div>
-            {canControl ? (
-              <div className="flex flex-col items-start gap-1.5">
-                <Button variant="outline" onClick={() => setMode("control")}>
-                  {terminal ? <T>Allow terminal control</T> : <T>Allow replies</T>}
-                </Button>
-                <p className="text-sm text-muted-foreground">
-                  {terminal ? (
-                    <T>Read chats and run commands in terminals on this computer.</T>
-                  ) : (
-                    <T>
-                      Manage chats and projects, send messages, and approve requests on this
-                      computer.
-                    </T>
-                  )}
-                </p>
-              </div>
-            ) : null}
-          </div>
+          <RadioGroup
+            aria-label={gt`Access`}
+            value={picked}
+            onValueChange={(next) => setPicked(next as "watch" | "control")}
+          >
+            {options.map((option) => (
+              <label key={option.value} className="flex items-start gap-2 text-sm">
+                <Radio value={option.value} className="mt-0.5" />
+                <span>
+                  {option.label}
+                  <span className="block text-xs text-muted-foreground">{option.detail}</span>
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
         </DialogPanel>
+        <DialogFooter variant="bare">
+          <Button onClick={() => setMode(picked)}>
+            <T>Continue</T>
+          </Button>
+        </DialogFooter>
       </>
     );
   }
@@ -708,6 +732,7 @@ function LiveCode({
   chat,
   environmentId,
   url,
+  overRelay,
   needsTailscale,
   onBack,
   onClose,
@@ -720,12 +745,21 @@ function LiveCode({
   readonly onRenew: () => void;
 }) {
   const gt = useGT();
-  const { credential, pairing, secondsLeft } = usePairingCode(
+  const { credential, way, pairing, secondsLeft } = usePairingCode(
     environmentId,
     access,
     scopes,
     chat !== undefined,
+    overRelay,
   );
+  const link =
+    credential === null
+      ? null
+      : way !== null
+        ? resolveRelayPairingUrl(way, credential, chat)
+        : url === null
+          ? null
+          : resolveDirectPairingUrl(url, credential, chat);
   const joined = pairing.state === "joined";
   const waiting = pairing.state === "waiting";
   const countdown =
@@ -742,7 +776,7 @@ function LiveCode({
           {joined
             ? gt`${{ device: pairing.name }} can now use Fox on this computer.`
             : chat
-              ? needsTailscale
+              ? needsTailscale && way === null
                 ? gt`Connect the other device to your private network, then scan this code.`
                 : gt`Scan this code on the other device.`
               : needsTailscale
@@ -759,11 +793,11 @@ function LiveCode({
             <p role="status" className="text-center text-sm text-muted-foreground">
               <T>You can remove it at any time in Settings, under Sharing & access.</T>
             </p>
-          ) : waiting && credential !== null ? (
+          ) : waiting && link !== null ? (
             <>
               <div data-broadcast-private className="rounded-2xl bg-white p-3">
                 <QRCodeSvg
-                  value={resolveDirectPairingUrl(url, credential, chat)}
+                  value={link}
                   size={196}
                   level="M"
                   marginSize={1}
@@ -776,8 +810,15 @@ function LiveCode({
                 </p>
               ) : (
                 <div className="min-w-0 text-center text-sm">
-                  <p dir="ltr" className="break-all">
-                    {new URL(url).host}
+                  <p>
+                    {way !== null
+                      ? gt`Works from any network, encrypted through the relay`
+                      : needsTailscale
+                        ? gt`Works through Tailscale`
+                        : gt`Works on the same network`}
+                  </p>
+                  <p dir="ltr" className="break-all text-xs text-muted-foreground">
+                    {new URL(link).host}
                   </p>
                   <p className="text-xs text-muted-foreground tabular-nums">
                     {gt`Expires in ${{ countdown }}`}

@@ -168,6 +168,7 @@ import { CanRememberProjectApproval } from "./orchestration-v2/CommandPolicy.ts"
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as MemorySync from "./pairing/MemorySync.ts";
+import * as BrowserLinks from "./pairing/BrowserLinks.ts";
 import * as PairedComputers from "./pairing/PairedComputers.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -3961,6 +3962,7 @@ const layerWsRpc = (
         const databaseStorage = yield* DatabaseStorage.DatabaseStorage;
         const serverSettings = yield* ServerSettings.ServerSettingsService;
         const pairedComputers = yield* PairedComputers.PairedComputers;
+        const browserLinks = yield* BrowserLinks.BrowserLinks;
         const memorySync = yield* MemorySync.MemorySync;
         const peerLinks = yield* PeerLinks.PeerLinks;
         const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -4836,6 +4838,8 @@ const layerWsRpc = (
             pairedComputers.setAnswersWork(environmentId, answersWork),
           [WS_METHODS.pairingRemove]: ({ environmentId }) => pairedComputers.remove(environmentId),
           [WS_METHODS.pairingSetRelay]: (input) => pairedComputers.setRelay(input),
+          [WS_METHODS.pairingOfferBrowserLink]: ({ pairingLinkId }) =>
+            browserLinks.offer(pairingLinkId),
           [WS_METHODS.pairingMemorySubscribe]: (_input) => memorySync.subscribe,
           [WS_METHODS.pairingMemorySet]: ({ projectId, on }) => memorySync.set(projectId, on),
           [WS_METHODS.pairingMemoryConnect]: ({ key, projectId }) =>
@@ -5963,6 +5967,7 @@ export const layer = Layer.unwrap(
     const issueTrackers = yield* IssueTrackerConnections.IssueTrackerConnections;
     const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
     const pairedComputers = yield* PairedComputers.PairedComputers;
+    const browserLinks = yield* BrowserLinks.BrowserLinks;
     const memorySync = yield* MemorySync.MemorySync;
     const peerLinks = yield* PeerLinks.PeerLinks;
     const peerLinkRequests = yield* PeerLinkRequests.PeerLinkRequests;
@@ -6036,6 +6041,7 @@ export const layer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(PeerLinks.PeerLinks, peerLinks),
                   Layer.succeed(PairedComputers.PairedComputers, pairedComputers),
+                  Layer.succeed(BrowserLinks.BrowserLinks, browserLinks),
                   Layer.succeed(MemorySync.MemorySync, memorySync),
                 ),
               ),

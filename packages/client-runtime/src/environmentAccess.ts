@@ -27,7 +27,11 @@ import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import type { ServerDirectEndpoint } from "@t3tools/contracts/server";
 import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
 import { isLocalLoopbackHost, isWildcardHost } from "@t3tools/shared/hostClassification";
-import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
+import {
+  setPairingTokenOnUrl,
+  type RelayInvitation,
+  setRelayInvitationOnUrl,
+} from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import * as DateTime from "effect/DateTime";
@@ -496,6 +500,16 @@ export function resolveDirectPairingUrl(
     url.searchParams.set("session", JSON.stringify(target));
   }
   return setPairingTokenOnUrl(url, credential).toString();
+}
+
+/** A pairing URL for a browser in another network, which goes through the relay. */
+export function resolveRelayPairingUrl(
+  way: RelayInvitation & { readonly page: string },
+  credential: string,
+  target?: SessionHandoffTarget,
+): string {
+  const url = new URL(resolveDirectPairingUrl(way.page, credential, target));
+  return setRelayInvitationOnUrl(url, way).toString();
 }
 
 /** The hosted app's pairing URL, or null for an address it cannot reach: it is served over HTTPS. */

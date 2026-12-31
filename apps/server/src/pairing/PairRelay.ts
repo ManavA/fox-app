@@ -10,12 +10,15 @@ import {
   type RelayOptions,
   type RelayState,
 } from "@t3tools/shared/foxLink/client";
-import { linkPairSecrets } from "@t3tools/shared/foxLink/protocol";
+import { type LinkRoom, linkPairSecrets } from "@t3tools/shared/foxLink/protocol";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
+
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
@@ -85,6 +88,20 @@ interface Line {
   readonly relay: RelayLine;
 }
 
+/** A browser, or a code that waits for one. It is no paired computer, so it has its own handler. */
+export interface RelayGuest {
+  readonly room: LinkRoom;
+  readonly role?: "host";
+  readonly onStream: (stream: ByteStream) => Effect.Effect<void>;
+}
+
+/** Where the page for browsers in other networks is served from. Null offers this way to nobody. */
+export const BrowserPage = Context.Reference<string | null>("t3/pairing/BrowserPage", {
+  defaultValue: () => null,
+});
+
+const GUEST_ARRIVES = Duration.seconds(10);
+
 interface RegistrationLease {
   readonly address: string;
   readonly expiresAt: number | undefined;
@@ -118,6 +135,12 @@ export class PairRelay extends Context.Service<
     readonly line: (fingerprint: string) => Effect.Effect<RelayLine | null>;
     /** The network changed, the computer woke or someone opened the app. */
     readonly retryNow: Effect.Effect<void>;
+    /**
+     * Keeps a line for a guest while the relay is on. The same id replaces the earlier one.
+     * False when the relay is off or did not let this computer in within ten seconds.
+     */
+    readonly addGuest: (id: string, guest: RelayGuest) => Effect.Effect<boolean>;
+    readonly removeGuest: (id: string) => Effect.Effect<void>;
     readonly roomOf: (computer: PairedKey) => Effect.Effect<PairRoom | null>;
     /** Ends the room for both sides once `last` is over, now or when the relay answers again. */
     readonly leave: (room: PairRoom, last: Effect.Effect<unknown>) => Effect.Effect<void>;
@@ -137,6 +160,11 @@ const make = Effect.gen(function* () {
   const registrationLock = yield* Semaphore.make(1);
   let registration: RegistrationLease | undefined;
   const lines = new Map<string, Line>();
+  const guests = new Map<string, RelayGuest>();
+  const page = yield* BrowserPage;
+  const guestLines = new Map<string, RelayLine>();
+  /** Done once this computer is in the guest's room. */
+  const arrivals = new Map<string, Deferred.Deferred<void>>();
   /** Rooms of removed computers whose last words are still on the way. */
   const leaving = new Set<string>();
   let retriedAt = 0;
@@ -211,12 +239,12 @@ const make = Effect.gen(function* () {
     publicKey: identity.publicKey,
     sign: async (data) => signRaw(identity, data),
   });
-  const optionsFor = Effect.fnUntraced(function* ({ peer, salt }: typeof Room.Type) {
+  const optionsFor = Effect.fnUntraced(function* (room: LinkRoom) {
     const { address, word } = setup;
     return {
       relay: address,
       identity: linkIdentity(yield* keys.identity),
-      room: { peer, salt },
+      room,
       platform,
       ...(word === null ? {} : { invite: word }),
     } satisfies RelayOptions;
@@ -228,7 +256,7 @@ const make = Effect.gen(function* () {
   };
   const start = Effect.fnUntraced(function* (room: PairRoom) {
     let at: RelayState["at"] = "connecting";
-    const options = yield* optionsFor(room);
+    const options = yield* optionsFor({ peer: room.peer, salt: room.salt });
     const atStart = registration?.address === options.relay ? registration : undefined;
     const relay = new RelayLine({
       ...options,
@@ -250,7 +278,34 @@ const make = Effect.gen(function* () {
     });
     lines.set(room.salt, { room, relay });
   });
-  yield* Effect.addFinalizer(() => Effect.sync(() => [...lines.values()].forEach(stop)));
+  const stopGuest = (id: string) => {
+    guestLines.get(id)?.stop();
+    guestLines.delete(id);
+  };
+  const stopAll = () => {
+    [...lines.values()].forEach(stop);
+    [...guestLines.keys()].forEach(stopGuest);
+  };
+  const startGuest = Effect.fnUntraced(function* (id: string, guest: RelayGuest) {
+    const options = yield* optionsFor(guest.room);
+    const atStart = registration?.address === options.relay ? registration : undefined;
+    const line = new RelayLine({
+      ...options,
+      ...(guest.role === undefined ? {} : { role: guest.role }),
+      onStream: (stream) => void runFork(guest.onStream(stream)),
+      onState: (state) => {
+        const arrival = arrivals.get(id);
+        if (arrival !== undefined && (state.at === "alone" || state.at === "ready")) {
+          Deferred.doneUnsafe(arrival, Exit.void);
+        }
+        if (options.invite === undefined && state.at === "over" && state.why === "refused") {
+          void runFork(tryRegistration(options.relay, { atStart }).pipe(Effect.forkIn(scope)));
+        }
+      },
+    });
+    guestLines.set(id, line);
+  });
+  yield* Effect.addFinalizer(() => Effect.sync(stopAll));
 
   const roomOf = Effect.fn("PairRelay.roomOf")(
     function* ({ fingerprint, keyHash }: PairedKey) {
@@ -277,6 +332,9 @@ const make = Effect.gen(function* () {
         if (!wanted.has(line.room.salt) && !leaving.has(line.room.salt)) stop(line);
       }
       for (const room of wanted.values()) if (!lines.has(room.salt)) yield* start(room);
+      for (const id of guestLines.keys()) if (!setup.on || !guests.has(id)) stopGuest(id);
+      if (!setup.on) return;
+      for (const [id, guest] of guests) if (!guestLines.has(id)) yield* startGuest(id, guest);
     },
     Effect.catch((cause) => Effect.logWarning("The relay cannot be used", { cause })),
   );
@@ -285,6 +343,9 @@ const make = Effect.gen(function* () {
     if (!setup.on || setup.address !== address || setup.word !== null) return;
     for (const line of lines.values()) {
       if (line.relay.state.at === "over" && line.relay.state.why === "refused") stop(line);
+    }
+    for (const [id, { state }] of guestLines) {
+      if (state.at === "over" && state.why === "refused") stopGuest(id);
     }
     yield* follow(followed);
   }, lock.withPermits(1));
@@ -299,7 +360,8 @@ const make = Effect.gen(function* () {
   };
   const tryRegistration = Effect.fnUntraced(
     function* (address: string, refusal?: { readonly atStart: RegistrationLease | undefined }) {
-      if (!setup.on || setup.address !== address || setup.word !== null || lines.size === 0) return;
+      if (!setup.on || setup.address !== address || setup.word !== null) return;
+      if (lines.size + guestLines.size === 0) return;
       const at = yield* Clock.currentTimeMillis;
       const previous = registration?.address === address ? registration : undefined;
       if (refusal !== undefined && previous?.probeAt !== undefined) {
@@ -346,7 +408,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     for (const end of setup.ends) {
       if (!setup.on || end.address !== setup.address || leaving.has(end.salt)) continue;
-      const options = yield* optionsFor(end);
+      const options = yield* optionsFor({ peer: end.peer, salt: end.salt });
       const answer = yield* Effect.tryPromise({
         try: () => endRoom(options),
         // Not the cause, which could show the word.
@@ -366,8 +428,8 @@ const make = Effect.gen(function* () {
   );
   const refreshRegistration = Effect.suspend(() => {
     if (registration === undefined) return Effect.void;
-    const refused = [...lines.values()].some(
-      ({ relay }) => relay.state.at === "over" && relay.state.why === "refused",
+    const refused = [...[...lines.values()].map(({ relay }) => relay), ...guestLines.values()].some(
+      ({ state }) => state.at === "over" && state.why === "refused",
     );
     return tryRegistration(registration.address, refused ? { atStart: registration } : undefined);
   });
@@ -393,7 +455,14 @@ const make = Effect.gen(function* () {
       if (any("connecting")) return "connecting";
       return over("replaced") ? "replaced" : "ended";
     };
-    return { on, address, hasWord: word !== null, state: stateNow(), until };
+    return {
+      on,
+      address,
+      hasWord: word !== null,
+      state: stateNow(),
+      until,
+      ...(on && page !== null ? { browsers: true as const } : {}),
+    };
   });
 
   return PairRelay.of({
@@ -407,7 +476,7 @@ const make = Effect.gen(function* () {
         address: address ?? setup.address,
         word: word ?? (moved ? null : setup.word),
       });
-      [...lines.values()].forEach(stop);
+      stopAll();
       yield* follow(followed);
       yield* settle.pipe(Effect.forkIn(scope));
     }, lock.withPermits(1)),
@@ -433,8 +502,34 @@ const make = Effect.gen(function* () {
           stop(line);
         }
       }
+      for (const [id, line] of guestLines) {
+        if (line.state.at !== "over") line.retryNow();
+        else if (again && line.state.why !== "ended") {
+          retriedAt = now;
+          stopGuest(id);
+        }
+      }
       yield* follow(followed);
     }).pipe(lock.withPermits(1), Effect.withSpan("PairRelay.retryNow")),
+    addGuest: Effect.fn("PairRelay.addGuest")(function* (id, guest) {
+      const arrival = yield* Deferred.make<void>();
+      yield* Effect.suspend(() => {
+        stopGuest(id);
+        guests.set(id, guest);
+        arrivals.set(id, arrival);
+        return follow(followed);
+      }).pipe(lock.withPermits(1));
+      if (!setup.on) return false;
+      const arrived = yield* Deferred.await(arrival).pipe(Effect.timeoutOption(GUEST_ARRIVES));
+      return Option.isSome(arrived);
+    }),
+    removeGuest: Effect.fn("PairRelay.removeGuest")((id) =>
+      Effect.sync(() => {
+        guests.delete(id);
+        arrivals.delete(id);
+        stopGuest(id);
+      }).pipe(lock.withPermits(1)),
+    ),
     roomOf,
     leave: Effect.fn("PairRelay.leave")(function* (room, last) {
       // It was never used, so the relay knows of no room.

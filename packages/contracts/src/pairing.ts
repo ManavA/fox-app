@@ -150,6 +150,8 @@ export const PairingRelay = Schema.Struct({
   ]),
   /** When it goes on after a pause. */
   until: Schema.NullOr(Schema.DateTimeUtc),
+  /** Set when a browser in another network can come in this way too. */
+  browsers: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PairingRelay = typeof PairingRelay.Type;
 
@@ -162,6 +164,18 @@ export const PairingRelayInput = Schema.Struct({
   ),
 });
 export type PairingRelayInput = typeof PairingRelayInput.Type;
+
+/**
+ * How a browser in another network reaches this computer: the QR opens `page` with `relay` and
+ * `secret` behind `#`. Null when the relay is off or no page is set up.
+ */
+export const BrowserLinkOffer = Schema.Struct({
+  way: Schema.NullOr(
+    Schema.Struct({ relay: Schema.String, secret: Schema.String, page: Schema.String }),
+  ),
+});
+export type BrowserLinkOffer = typeof BrowserLinkOffer.Type;
+export const BrowserLinkInput = Schema.Struct({ pairingLinkId: TrimmedNonEmptyString });
 
 export const PairingSnapshot = Schema.Struct({
   step: PairingStep,

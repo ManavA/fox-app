@@ -259,6 +259,21 @@ const refuse = (refusal: Refusal, socket: boolean) => {
   });
 };
 
+/**
+ * A browser asks first whether a page of another origin may register. Every request carries its own
+ * signature and none a cookie, so any page may.
+ */
+const FOR_BROWSERS = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-headers": "authorization, content-type",
+  "access-control-allow-methods": "POST",
+  "access-control-max-age": "86400",
+};
+const readable = (response: Response) => {
+  for (const [name, value] of Object.entries(FOR_BROWSERS)) response.headers.set(name, value);
+  return response;
+};
+
 /** Once the day is used up, this copy of the Worker stops asking the rooms. */
 let usedUpUntil = 0;
 
@@ -279,17 +294,22 @@ export default {
     const network = networkOf(request.headers.get("cf-connecting-ip") ?? "unknown");
     const registration = registrationMode(env);
     if (head.path === LINK_REGISTRATION_PATH) {
-      if (registration === "off") return refuse({ reason: "off" }, socket);
-      if (socket || head.method !== "POST") return refuse({ reason: "bad" }, socket);
+      if (request.method === "OPTIONS") {
+        return new Response(null, { status: 204, headers: FOR_BROWSERS });
+      }
+      if (registration === "off") return readable(refuse({ reason: "off" }, false));
+      if (socket || head.method !== "POST") return readable(refuse({ reason: "bad" }, false));
       const { success } = await env.PER_REGISTRATION.limit({ key: network });
-      if (!success) return refuse({ reason: "limit", until: now() + 60_000 }, false);
+      if (!success) {
+        return readable(refuse({ reason: "limit", until: now() + 60_000 }, false));
+      }
       const claim = await readRegistration(head, now());
-      if ("reason" in claim) return refuse(claim, false);
+      if ("reason" in claim) return readable(refuse(claim, false));
       if ((await readBody(request.body, { body: null })) === null) {
-        return refuse({ reason: "bad" }, false);
+        return readable(refuse({ reason: "bad" }, false));
       }
       const decision = await env.REGISTRATIONS.getByName("registrations").grant(claim, network);
-      return "reason" in decision ? refuse(decision, false) : Response.json(decision);
+      return readable("reason" in decision ? refuse(decision, false) : Response.json(decision));
     }
     // Strangers behind the same shared address must not use up the tries of somebody invited.
     const invite = inviteOf(head, settings);

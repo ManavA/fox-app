@@ -493,6 +493,14 @@ describe("the relay in Cloudflare's local runtime", () => {
     using computer = connect(worker, accepted.computer, accepted.computerRoom);
     await computer.until("alone");
 
+    // A page of another origin may ask, and may read the answer.
+    for (const method of ["OPTIONS", "POST"]) {
+      // oxlint-disable-next-line effecttsgo/global-fetch -- Talks to the local Worker.
+      const { headers } = await fetch(`${worker.url}/v1/register`, { method });
+      expect(headers.get("access-control-allow-origin")).toBe("*");
+      expect(headers.get("access-control-allow-headers")).toContain("authorization");
+    }
+
     await worker.change({ ...settings, REGISTRATION: "off" });
     expect(await register(accepted.computer, "192.0.2.1")).toMatchObject({
       reason: "off",

@@ -241,7 +241,9 @@
     "./turnFoldReplies": "./src/turnFoldReplies.ts",
     "./foxLink/protocol": "./src/foxLink/protocol.ts",
     "./foxLink/client": "./src/foxLink/client.ts",
-    "./foxLink/nodeStream": "./src/foxLink/nodeStream.ts"
+    "./foxLink/nodeStream": "./src/foxLink/nodeStream.ts",
+    "./foxLink/secureChannel": "./src/foxLink/secureChannel.ts",
+    "./foxLink/browserLink": "./src/foxLink/browserLink.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

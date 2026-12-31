@@ -7,6 +7,8 @@ const PAIRING_TOKEN_PARAM = "token";
 const HOSTED_PAIRING_HOST_PARAM = "host";
 const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
+const RELAY_PARAM = "relay";
+const RELAY_SECRET_PARAM = "secret";
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
 export const readHashParams = (url: URL): URLSearchParams =>
@@ -160,6 +162,8 @@ export const stripPairingTokenFromUrl = (url: URL): URL => {
   const hashParams = readHashParams(next);
   if (hashParams.has(PAIRING_TOKEN_PARAM)) {
     hashParams.delete(PAIRING_TOKEN_PARAM);
+    hashParams.delete(RELAY_PARAM);
+    hashParams.delete(RELAY_SECRET_PARAM);
     next.hash = hashParams.toString();
   }
   next.searchParams.delete(PAIRING_TOKEN_PARAM);
@@ -171,6 +175,28 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
   next.searchParams.delete(PAIRING_TOKEN_PARAM);
   next.hash = new URLSearchParams([[PAIRING_TOKEN_PARAM, credential]]).toString();
   return next;
+};
+
+/** The way to a computer in another network. It stays behind `#`, so the page's server never sees it. */
+export interface RelayInvitation {
+  readonly relay: string;
+  readonly secret: string;
+}
+
+export const setRelayInvitationOnUrl = (url: URL, { relay, secret }: RelayInvitation): URL => {
+  const next = new URL(url.toString());
+  const params = readHashParams(next);
+  params.set(RELAY_PARAM, relay);
+  params.set(RELAY_SECRET_PARAM, secret);
+  next.hash = params.toString();
+  return next;
+};
+
+export const readRelayInvitation = (url: URL): RelayInvitation | null => {
+  const params = readHashParams(url);
+  const relay = params.get(RELAY_PARAM);
+  const secret = params.get(RELAY_SECRET_PARAM);
+  return relay && secret ? { relay, secret } : null;
 };
 
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {
@@ -220,6 +246,8 @@ export const resolveRemotePairingTarget = (input: {
         protocol: url.protocol,
       });
     }
+    // It belongs to a browser. The page it opens is no computer and must not get the token.
+    if (readRelayInvitation(url)) throw new RemotePairingUrlInvalidError({});
     const hostedPairingRequest = readHostedPairingRequest(url);
     if (hostedPairingRequest) {
       const hostedBackendUrl = normalizeRemoteBaseUrl(
