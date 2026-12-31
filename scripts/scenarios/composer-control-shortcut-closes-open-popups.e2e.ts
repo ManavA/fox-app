@@ -26,10 +26,7 @@ test(
     await expect(branchSearch).toBeFocused();
 
     await browser.keyboard.press("ControlOrMeta+Shift+A");
-    await browser
-      .locator('[data-slot="menu-popup"]')
-      .filter({ hasText: "Allow commands and edits without prompts." })
-      .waitFor();
+    await browser.locator('[data-slot="menu-popup"]').filter({ hasText: "Never asks." }).waitFor();
 
     await app.screenshot("after-mode-shortcut");
     await expect(branchSearch).toHaveCount(0);
