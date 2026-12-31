@@ -116,7 +116,7 @@ const isRunning = (goal: Goal) =>
   !goal.needsYou &&
   !goal.held;
 
-export const workedMsAt = (goal: Goal, now: number) =>
+const workedMsAt = (goal: Goal, now: number) =>
   goal.workedMs +
   (goal.workingSince === null ? 0 : Math.max(0, now - Date.parse(goal.workingSince)));
 
@@ -148,7 +148,7 @@ const missingFrom = (results: Goal["results"]) =>
 const agentName = (selection: ModelSelection) => `${selection.instanceId} ${selection.model}`;
 
 /** The limit that this goal has used up, if any. */
-export const usedUpLimit = (
+const usedUpLimit = (
   { goal, from }: Pick<Stored, "goal" | "from">,
   now: number,
 ): GoalStopReason | null => {
@@ -1080,7 +1080,9 @@ const make = Effect.gen(function* () {
     yield* change(goalId, (current) => {
       if (!isGoalOver(current.goal.status)) return null;
       const broken = missing.length > 0 && current.goal.status === "reached";
+      const mended = missing.length === 0 && current.goal.stopReason === "changed";
       const { review } = current.goal;
+      const failedBefore = new Set(missingFrom(current.goal.results));
       return {
         ...current,
         checkedTree: tree,
@@ -1092,9 +1094,9 @@ const make = Effect.gen(function* () {
             review === null || tree === current.checkedTree
               ? review
               : { ...review, outdated: true as const },
-          ...(broken
-            ? { status: "stopped" as const, stopReason: "changed" as const, missing }
-            : {}),
+          missing: [...missing, ...current.goal.missing.filter((what) => !failedBefore.has(what))],
+          ...(broken ? { status: "stopped" as const, stopReason: "changed" as const } : {}),
+          ...(mended ? { status: "reached" as const, stopReason: null } : {}),
         },
       };
     });

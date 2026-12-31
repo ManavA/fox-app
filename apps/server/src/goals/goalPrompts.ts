@@ -15,7 +15,7 @@ const OUTCOME = {
   "cannot-run": "could not run",
 } satisfies Record<GoalCheckResult["status"], string>;
 
-export const resultLines = (results: ReadonlyArray<GoalCheckResult>) =>
+const resultLines = (results: ReadonlyArray<GoalCheckResult>) =>
   results
     .map(({ check, status, output }) =>
       status === "passed" || output === ""

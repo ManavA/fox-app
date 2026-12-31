@@ -565,7 +565,17 @@ it.live(
           status: "stopped",
           stopReason: "changed",
           changedSince: false,
+          missing: ["grep -q ok result.txt fails"],
           results: [{ status: "failed", exitCode: 1 }],
+          review: { outdated: true },
+        });
+        yield* machine.write("result.txt", "ok again");
+        yield* goals.act({ goalId, action: { type: "recheck" } });
+        expect((yield* until(({ goal }) => goal.rechecking === false)).goal).toMatchObject({
+          status: "reached",
+          stopReason: null,
+          missing: [],
+          results: [{ status: "passed", exitCode: 0 }],
           review: { outdated: true },
         });
       }),
