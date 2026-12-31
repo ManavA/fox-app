@@ -304,8 +304,8 @@ export function groupChatsByDate<T extends ViewThread>(
 
 /**
  * Places the pinned and the open chats of an organization. Those that need the person leave their
- * usual place for the section on top; Status has that section already. Pinned chats lead their
- * project, and stay above everything in the other organizations.
+ * usual place for the section on top; Status has that section already. Pinned chats stay above
+ * everything.
  */
 export function placeChats<T extends ViewThread>(input: {
   readonly organization: ChatOrganization;
@@ -320,16 +320,11 @@ export function placeChats<T extends ViewThread>(input: {
   if (organization === "status") return { pinned, needsYou: [], active, working };
   const waits = (thread: T) => input.needsYou.has(keyOf(thread));
   const rests = (thread: T) => !waits(thread);
-  const byProject = organization === "project";
   const sorted = input.sorter(active.filter(rests), input.sort);
   return {
-    pinned: byProject ? [] : pinned,
-    needsYou: [...(byProject ? pinned : []), ...active, ...working].filter(waits),
-    active: byProject
-      ? [...pinned.filter(rests), ...sorted]
-      : organization === "list" && input.sort !== null
-        ? adjacentGroupMembers(sorted)
-        : sorted,
+    pinned,
+    needsYou: [...active, ...working].filter(waits),
+    active: organization === "list" && input.sort !== null ? adjacentGroupMembers(sorted) : sorted,
     working: working.filter(rests),
   };
 }

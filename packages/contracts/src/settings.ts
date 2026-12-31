@@ -1611,6 +1611,25 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
 /** Free bytes from which a database is worth reclaiming, offline or by faster automatic shrinking. */
 export const DATABASE_COMPACTION_RECOMMENDED_BYTES = 1024 ** 3;
 
+/** The copies that Fox saves of its database before an update changes it. */
+export const SafetyCopies = Schema.Struct({
+  count: Schema.Number,
+  bytes: Schema.Number,
+  /** What Fox would remove now: past the newest three, 14 days old, and needed by no way back. */
+  oldCount: Schema.Number,
+  oldBytes: Schema.Number,
+});
+export type SafetyCopies = typeof SafetyCopies.Type;
+
+export class SafetyCopiesError extends Schema.TaggedError<SafetyCopiesError>()(
+  "SafetyCopiesError",
+  { reason: Schema.String },
+) {
+  override get message() {
+    return this.reason;
+  }
+}
+
 export const DatabaseStorageStatus = Schema.Struct({
   databaseBytes: Schema.Number,
   /** Free pages inside the file that an offline VACUUM (or incremental auto_vacuum) returns to disk. */
@@ -1625,6 +1644,7 @@ export const DatabaseStorageStatus = Schema.Struct({
   canReclaimIncremental: Schema.optionalKey(Schema.Boolean),
   /** Why the last repair started from Settings failed. */
   reclaimFailure: Schema.optionalKey(Schema.String),
+  safetyCopies: Schema.optionalKey(SafetyCopies),
 });
 export type DatabaseStorageStatus = typeof DatabaseStorageStatus.Type;
 

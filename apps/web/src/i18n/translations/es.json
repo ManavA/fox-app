@@ -2499,6 +2499,11 @@
   "2b05c9878fcc5d2a": ["La entrada de licencia ", ["number"], " tiene una forma no válida."],
   "2b06b17fd9b66a11": [["count", "plural", { "one": ["Intentó eliminar ", ["count"], " proyecto"], "other": ["Intentó eliminar ", ["count"], " proyectos"] }]],
   "2b083cdcf213ce2f": "Recuperar",
+  "1332eec74682231b": "Copias de antes de las actualizaciones",
+  "b522da938bc2451e": [["count", "plural", { "one": [["count"], " copia, ", ["size"]], "many": [["count"], " copias, ", ["size"]], "other": [["count"], " copias, ", ["size"]] }]],
+  "bbfe5eba06cfb0c7": ["No se pudieron eliminar las copias antiguas en ", ["environment"]],
+  "bb73ee8ce3e0b2f3": ["Las copias antiguas ocupan ", ["size"], ". Fox conserva las tres más recientes y todas las de los últimos 14 días."],
+  "3cdbbd43c3e6e8f9": "No hay nada que eliminar. Fox conserva las tres más recientes y todas las de los últimos 14 días.",
   "2b0b172fde910204": ["Publicado en ", ["label"]],
   "2b1a501a3f2c347b": [
     [
@@ -13783,6 +13788,7 @@
   "f0b5887a12663c84": "Pulsa el micrófono para empezar a dictar.",
   "f0ca7f4a753eb8c2": "Veredicto de la revisión",
   "f0d321812ac7d718": "Quitando…",
+  "9c4ad6d828bf8cdc": "Eliminar copias antiguas",
   "f0d4573b2e03e2a7": "Permisos",
   "f0d49fad92e40d2e": "Prompt enviado al agente",
   "f0d5a188e60dd51a": "Muestreo bajo demanda",

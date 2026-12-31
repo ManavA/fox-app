@@ -2689,6 +2689,11 @@
   "2b05c9878fcc5d2a": ["Wpis licencji ", ["number"], " ma nieprawidłowy kształt."],
   "2b06b17fd9b66a11": [["count", "plural", { "few": ["Próbowano usunąć ", ["count"], " projekty"], "many": ["Próbowano usunąć ", ["count"], " projektów"], "one": ["Próbowano usunąć ", ["count"], " projekt"], "other": ["Próbowano usunąć ", ["count"], " projektów"] }]],
   "2b083cdcf213ce2f": "Odzyskaj",
+  "1332eec74682231b": "Kopie sprzed aktualizacji",
+  "b522da938bc2451e": [["count", "plural", { "one": [["count"], " kopia, ", ["size"]], "few": [["count"], " kopie, ", ["size"]], "many": [["count"], " kopii, ", ["size"]], "other": [["count"], " kopii, ", ["size"]] }]],
+  "bbfe5eba06cfb0c7": ["Nie udało się usunąć starych kopii na komputerze ", ["environment"]],
+  "bb73ee8ce3e0b2f3": ["Stare kopie zajmują ", ["size"], ". Fox zachowuje trzy najnowsze i wszystkie z ostatnich 14 dni."],
+  "3cdbbd43c3e6e8f9": "Nie ma nic do usunięcia. Fox zachowuje trzy najnowsze i wszystkie z ostatnich 14 dni.",
   "2b0b172fde910204": ["Opublikowano na ", ["label"]],
   "2b1a501a3f2c347b": [
     [
@@ -14662,6 +14667,7 @@
   "f0b5887a12663c84": "Naciśnij mikrofon, aby zacząć dyktować.",
   "f0ca7f4a753eb8c2": "Werdykt przeglądu",
   "f0d321812ac7d718": "Usuwanie…",
+  "9c4ad6d828bf8cdc": "Usuń stare kopie",
   "f0d4573b2e03e2a7": "Uprawnienia",
   "f0d49fad92e40d2e": "Prompt wysłany do agenta",
   "f0d5a188e60dd51a": "Próbkowanie na żądanie",

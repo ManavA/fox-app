@@ -83,7 +83,7 @@ Choose the **View** button beside the search field, or **Settings â†’ General â†
 - **Show**: finished chats, helper agents, projects without chats, and two lines per chat. The menu lists only the switches that change something.
 - **Reset to default** shows once something was changed. The default is Status.
 
-Chats that need you are always in **Needs you** at the top. Pinned chats stay above it. With **Project**, pinned chats are first in their project. Folded sections are remembered for each way to organize. Finished chats stay in **Done**, also when it is hidden; Search still finds them.
+Chats that need you are always in **Needs you** at the top. Pinned chats stay above it, whichever way you organize the list. Folded sections are remembered for each way to organize. Finished chats stay in **Done**, also when it is hidden; Search still finds them.
 
 ### Status
 
