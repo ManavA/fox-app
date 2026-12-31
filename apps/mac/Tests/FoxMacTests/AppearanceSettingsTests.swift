@@ -119,10 +119,10 @@ extension AppearanceSettingsTests {
     func control(_ name: String) -> NSControl? {
       descendants(settings).compactMap { $0 as? NSControl }.first { $0.accessibilityLabel() == name }
     }
-    #expect(control("Animations") == nil)
+    #expect(control("Animations") is Choice)
+    #expect(control("Environment identification") == nil)
     let interface = try #require(button("Interface Advanced"))
     interface.run?()
-    #expect(control("Animations") is Choice)
     #expect(control("Environment identification") is Choice)
     try #require(button("Typography Advanced")).run?()
     let separate = try #require(control("Separate fonts") as? SettingsSwitch)
@@ -132,7 +132,7 @@ extension AppearanceSettingsTests {
     #expect(control("Prompt font family") is Choice)
     #expect(control("Terminal font size") is Choice)
     #expect(control("Font smoothing") is SettingsSwitch)
-    settings.select(.appearance, target: "Animations")
+    settings.select(.appearance, target: "Environment identification")
     #expect(settings.appearanceInterfaceAdvanced)
     settings.themeGallery()?.filter("theme-that-does-not-exist")
     #expect(descendants(settings).contains { ($0 as? NSTextField)?.stringValue == "No theme has that name." })
