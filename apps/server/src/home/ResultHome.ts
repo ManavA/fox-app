@@ -76,8 +76,9 @@ export class ResultHome extends Context.Service<
     ) => Effect.Effect<HomeChatChanges, HomeFailure>;
     /** The one way a result gets into a folder. The caller holds the leases of both folders. */
     readonly bring: (input: BringInput) => Effect.Effect<HomeRow, HomeFailure>;
-    /** The way back of `bring`, under the same leases. */
+    /** The way back of `bring`, under the same leases. Refuses when no copy has the result. */
     readonly takeBack: (id: string) => Effect.Effect<void, HomeFailure>;
+    readonly canTakeBack: (id: string) => Effect.Effect<boolean, HomeFailure>;
     readonly isAdded: (id: string) => Effect.Effect<boolean, HomeFailure>;
   }
 >()("t3/home/ResultHome") {}
@@ -404,12 +405,42 @@ const make = Effect.gen(function* () {
     (effect) => lock.withPermits(1)(Effect.uninterruptible(effect)),
   );
 
+  /** Whether the copy was made again from its branch after this result was added. */
+  const cameBackWithout = Effect.fnUntraced(function* (
+    shell: OrchestrationV2ThreadShell,
+    copy: string,
+    row: HomeRow,
+  ) {
+    const known = yield* stored(store.copy(shell.id));
+    if (known === null || known.base === row.result) return false;
+    const project = yield* folderOf({ ...shell, worktreePath: null });
+    return known.base === (yield* branchStart(git, copy, project));
+  });
+
+  /** Whether the chat's own copy still has this result. */
+  const copyHolds = Effect.fnUntraced(function* (row: HomeRow) {
+    const shell = yield* shellOf(row.threadId);
+    const copy = shell?.worktreePath ?? null;
+    return (
+      shell !== null &&
+      shell.deletedAt === null &&
+      copy !== null &&
+      (yield* exists(copy)) &&
+      !(yield* cameBackWithout(shell, copy, row))
+    );
+  });
+
   const takeBack: ResultHome["Service"]["takeBack"] = Effect.fn("ResultHome.takeBack")(
     function* (id) {
       yield* recovered;
       const row = yield* stored(store.operation(id));
       if (row === null || row.state !== "added")
         return yield* fail("not-added", "This result is not in the folder.");
+      if (!(yield* copyHolds(row)))
+        return yield* fail(
+          "no-copy",
+          "The copy was removed, so this is the only place with the result.",
+        );
       const undo = yield* git.prepareUndo({
         operation: row.operation,
         message: "Take back a result",
@@ -460,29 +491,10 @@ const make = Effect.gen(function* () {
     return yield* status(input.threadId);
   });
 
-  /** Whether the copy was made again from its branch after this result was added. */
-  const cameBackWithout = Effect.fnUntraced(function* (
-    shell: OrchestrationV2ThreadShell,
-    copy: string,
-    row: HomeRow,
-  ) {
-    const known = yield* stored(store.copy(shell.id));
-    if (known === null || known.base === row.result) return false;
-    const project = yield* folderOf({ ...shell, worktreePath: null });
-    return known.base === (yield* branchStart(git, copy, project));
-  });
-
   const undo: ResultHome["Service"]["undo"] = Effect.fn("ResultHome.undo")(function* (input) {
     const row = yield* stored(store.operation(input.id));
     if (row === null || row.threadId !== input.threadId)
       return yield* fail("not-added", "This result is not in the folder.");
-    const shell = yield* openShell(input.threadId);
-    const copy = shell.worktreePath;
-    if (copy === null || !(yield* exists(copy)) || (yield* cameBackWithout(shell, copy, row)))
-      return yield* fail(
-        "no-copy",
-        "The copy was removed, so this is the only place with the result.",
-      );
     yield* withWorkspaceLeases([row.operation.root], takeBack(input.id));
     return yield* status(input.threadId);
   });
@@ -841,6 +853,10 @@ const make = Effect.gen(function* () {
     chatChanges,
     bring,
     takeBack,
+    canTakeBack: Effect.fn("ResultHome.canTakeBack")(function* (id) {
+      const row = yield* stored(store.operation(id));
+      return row?.state === "added" && (yield* copyHolds(row));
+    }),
     isAdded: Effect.fn("ResultHome.isAdded")(function* (id) {
       return (yield* stored(store.operation(id)))?.state === "added";
     }),
