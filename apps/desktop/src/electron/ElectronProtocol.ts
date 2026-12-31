@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import { appLinkScheme, desktopPageScheme } from "@t3tools/shared/appLinks";
+import { PACKED_ASSET_SUFFIX, unpackAsset } from "@t3tools/shared/packedAsset";
 import * as Electron from "electron";
 
 import type { CustomFrontendSource } from "../app/DesktopCustomFrontend.ts";
@@ -182,7 +183,14 @@ const serveDesktopAsset = Effect.fn("desktop.protocol.serveAsset")(function* (
     }
     readPath = resolved;
   }
-  const contents = yield* fileSystem.readFile(readPath).pipe(Effect.orElseSucceed(() => null));
+  const readOrNull = (file: string) =>
+    fileSystem.readFile(file).pipe(Effect.orElseSucceed(() => null));
+  let contents = yield* readOrNull(readPath);
+  if (contents === null && !local) {
+    const packed = yield* readOrNull(`${readPath}${PACKED_ASSET_SUFFIX}`);
+    // Electron does not apply Content-Encoding to a custom scheme.
+    if (packed !== null) contents = yield* unpackAsset(packed);
+  }
   if (contents === null) return new Response(null, { status: 404 });
   // Slice the exact view instead of copying, without exposing the rest of a pooled Buffer slab.
   const body =

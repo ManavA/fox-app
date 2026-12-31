@@ -2,6 +2,7 @@
 """Check Fox source and a staged application without running its code."""
 
 import getpass
+import gzip
 import json
 import os
 import plistlib
@@ -42,7 +43,7 @@ def check_source(root):
             raise ValueError(f"README.md picture missing: {name}")
 
 
-def check_artifact_paths(root, app):
+def check_artifact_paths(root, app, packed_files):
     build_user = os.environ.get("FOX_BUILD_USER") or getpass.getuser()
     build_root = os.environ.get("FOX_BUILD_ROOT")
     paths = (
@@ -54,12 +55,15 @@ def check_artifact_paths(root, app):
     if build_user and build_user != "root":
         paths += (rb"(?<![A-Za-z0-9_-])" + re.escape(os.fsencode(build_user)) + rb"(?![A-Za-z0-9_-])",)
     leaked = re.compile(b"|".join(paths))
+    for name, data in packed_files:
+        if leaked.search(data):
+            raise ValueError(f"app.asar/{name} contains a build path or username")
     for folder, _, files in os.walk(app):
         for name in files:
             file = Path(folder) / name
             if file.is_symlink() or not file.is_file():
                 continue
-            with file.open("rb") as stream:
+            with (gzip.open if file.suffix == ".gz" else open)(file, "rb") as stream:
                 tail = b""
                 while chunk := stream.read(1024 * 1024):
                     data = tail + chunk
@@ -88,7 +92,7 @@ def check_app(root, app):
     stamp = re.search(rb'<meta name="fox-version" content="([^"]+)">', index)
     expect("packaged web version", stamp[1].decode() if stamp else None, VERSION)
     for name in (
-        "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html",
+        "LICENSE", "NOTICE", "TRADEMARK.md", "LICENSE.electron.txt", "LICENSES.chromium.html.gz",
         "foxdb/LICENSE", "foxdb/skill/SKILL.md",
     ):
         file = resources / name
@@ -103,7 +107,7 @@ def check_app(root, app):
             raise ValueError(f"missing executable Contents/Resources/foxdb/{name}")
     check_payload(resources)
     permission_check["check"](app, PERMISSIONS.with_name("entitlements.plist"))
-    check_artifact_paths(root, app)
+    check_artifact_paths(root, app, permission_check["packed_asar_files"](archive))
 
 
 if __name__ == "__main__":

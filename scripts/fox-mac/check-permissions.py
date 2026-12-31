@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the permission card in the unsigned app on Linux or macOS."""
 
+import gzip
 import json
 import os
 import plistlib
@@ -27,10 +28,30 @@ def read_asar_file(archive, name):
         ):
             raise ValueError("invalid ASAR header")
         entry = json.loads(data.read(json_size))
-        for part in name.split("/"):
+        *folders, file = name.split("/")
+        for part in folders:
             entry = entry["files"][part]
+        # The build stores large web files as gzip copies only.
+        packed = file not in entry["files"] and f"{file}.gz" in entry["files"]
+        entry = entry["files"][f"{file}.gz" if packed else file]
         data.seek(8 + header_size + int(entry["offset"]))
-        return data.read(entry["size"])
+        contents = data.read(entry["size"])
+        return gzip.decompress(contents) if packed else contents
+
+
+def packed_asar_files(archive):
+    """Yields the name and the original bytes of every gzip copy in the archive."""
+    with archive.open("rb") as data:
+        _, header_size, _, json_size = struct.unpack("<4I", data.read(16))
+        pending = [("", json.loads(data.read(json_size)))]
+        while pending:
+            folder, node = pending.pop()
+            for name, entry in node["files"].items():
+                if "files" in entry:
+                    pending.append((f"{folder}{name}/", entry))
+                elif name.endswith(".gz") and "offset" in entry:
+                    data.seek(8 + header_size + int(entry["offset"]))
+                    yield folder + name, gzip.decompress(data.read(entry["size"]))
 
 
 def check_renderer(archive):
