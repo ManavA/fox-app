@@ -60,7 +60,7 @@ import Testing
     load(chat, LookFixture.running(), working: true)
     let card = chat.composerRequest
     let command = try #require(fields(card).first { $0.stringValue.hasPrefix("printf") })
-    let folder = try #require(fields(card).first { $0.stringValue == "…/trail-map" })
+    let folder = try #require(fields(card).first { $0.stringValue == "in trail-map" })
     let header = try #require(lookViews(card).first {
       ($0 as? NSTextField)?.stringValue.hasSuffix(" wants to run a command") == true
     })
