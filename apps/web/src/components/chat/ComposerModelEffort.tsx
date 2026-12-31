@@ -832,7 +832,11 @@ function SpeedControl(props: { traits: TraitsSelectionInput }) {
   // The agent's own words for what the speed costs.
   const cost = speedSelect
     ? serviceTierSpeed(currentTier) && currentTier?.description
-    : fastToggle?.currentValue === true && fastToggle.description;
+    : fastToggle?.currentValue === true &&
+      fastToggle.description &&
+      (props.traits.provider === "claudeAgent"
+        ? gt`Can cost extra: it draws from your usage credits.`
+        : fastToggle.description);
   return (
     <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1">
       <span className="text-xs font-medium text-foreground">
