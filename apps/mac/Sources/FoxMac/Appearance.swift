@@ -427,7 +427,7 @@ extension NSColor {
 
   init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil, sidebarState: Bool? = nil) {
     htmlPreviewWidth = p.htmlPreviewWidth ?? "chat"
-    column = p.chatWidth?.column ?? (p.wide == true ? Measures.column : Measures.narrowColumn)
+    column = (p.chatWidth ?? (p.wide == true ? .wide : .comfortable)).column
     size = CGFloat(p.fontSizeInterface ?? p.size)
     interfaceFont = p.fontFamilySans ?? p.interfaceFont
     monospaceFont = p.fontFamilyCode ?? p.terminalFont

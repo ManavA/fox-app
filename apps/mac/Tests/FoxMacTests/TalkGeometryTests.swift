@@ -95,6 +95,7 @@ struct TalkGeometryTests {
         var preferences = Preferences()
         preferences.look = look
         preferences.mode = mode
+        preferences.chatWidth = .wide
         for chat in 0..<3 {
           let view = Conversation("fixture", Draft(preferences), preferences, FixtureServer(), live: false)
           view.frame = NSRect(x: 0, y: 0, width: CGFloat(width) - shipped.rail, height: 763)
@@ -309,6 +310,18 @@ extension TalkGeometryTests {
     #expect(chosen.hint.font?.isFixedPitch == true)
   }
 
+  @Test func aPersonWhoNeverChoseAWidthGetsTheNormalOne() {
+    func box(_ width: ChatWidth?) -> NSRect {
+      var preferences = Preferences()
+      preferences.chatWidth = width
+      let view = Conversation("fixture", Draft(preferences), preferences, FixtureServer(), live: false)
+      view.frame = NSRect(x: 0, y: 0, width: 1400, height: 763)
+      view.layout()
+      return view.composer.frame
+    }
+    #expect(box(nil) == box(.comfortable) && box(nil).width == 736 && box(.wide).width > 1200)
+  }
+
   @Test(arguments: [500, 778, 1203, 1800])
   func workspaceColumnAndTabs(_ width: Int) throws {
     _ = NSApplication.shared
@@ -317,7 +330,9 @@ extension TalkGeometryTests {
       Chat(id: "chat-\($0)", projectID: project.id, title: "Sample conversation \($0)",
         status: .idle, updatedAt: .now)
     }
-    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    var preferences = Preferences()
+    preferences.chatWidth = .wide
+    let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
     workspace.frame.size = NSSize(width: width, height: 807)
     workspace.update(.init(projects: [project], chats: chats))
     for chat in chats { workspace.open(chat.id) }

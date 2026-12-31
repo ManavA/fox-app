@@ -124,7 +124,7 @@ import Testing
     .enabled(if: ProcessInfo.processInfo.environment["FOX_NEW_PROJECT_REPLAY"] == "1"),
     .timeLimit(.minutes(1)))
   @MainActor func aNewProjectAndItsFirstMessage() async throws {
-    try await withReplayServer(prepareTerminal: false) { pairing, _ in
+    try await withReplayServer(prepareTerminal: false) { pairing, root in
       let model = FoxModel(instanceId: "devReplay", model: "default")
       let server = try RemoteServer(pairingLink: pairing, model: model, store: MemoryStore())
       var shell = server.shell().makeAsyncIterator()
@@ -146,6 +146,15 @@ import Testing
       let project = try #require(chat.draftProject)
       #expect(project.name == "Bakery")
       #expect(FileManager.default.fileExists(atPath: project.path + "/.git/HEAD"))
+      #expect(try await server.newProjectPlace().canChange)
+      let shelf = root.appending(path: "shelf")
+      try FileManager.default.createDirectory(at: shelf, withIntermediateDirectories: true)
+      _ = try await server.createPaletteProject(named: "Bakery", parent: shelf.path, exact: true)
+      #expect(FileManager.default.fileExists(atPath: shelf.path + "/bakery/.git/HEAD"))
+      let refusal = await #expect(throws: (any Error).self) {
+        try await server.createPaletteProject(named: "Bakery", parent: shelf.path, exact: true)
+      }
+      #expect(refusal?.localizedDescription == "There is already a folder named bakery here.")
       #expect(chat.draft.text == "Add a clamp function and run the tests." && chat.draft.selection == model)
       try #require(chat.send.isEnabled)
       chat.send.performClick(nil)

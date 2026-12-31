@@ -66,7 +66,6 @@ import AppKit
   static let compactRowHeight: CGFloat = 24
 
   static let column: CGFloat = 1400
-  static let narrowColumn: CGFloat = 780
   static let chatGutter: CGFloat = 48
   static let mediumChatGutter: CGFloat = 24
   static let compactChatGutter: CGFloat = 12
