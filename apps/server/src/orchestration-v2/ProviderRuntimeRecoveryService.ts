@@ -32,6 +32,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as UpdateGap from "./UpdateGap.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { adoptStepTurn } from "../workflows/WorkflowStore.ts";
 import {
@@ -486,6 +487,9 @@ export const make = Effect.gen(function* () {
           ),
       );
       const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+      // Behind a cut turn, as one that asked the person something, the person decides.
+      const keepsQueue =
+        (yield* UpdateGap.KeepsQueuedTurns) && nonterminalRuns(projection).length === 0;
       const pendingRuns = [...unstartedRuns, ...queuedRuns];
       const queuedMessages =
         pendingRuns.length === 0
@@ -754,7 +758,7 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
-        if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        if ((keepsQueue || run.queueHeld === true) && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",

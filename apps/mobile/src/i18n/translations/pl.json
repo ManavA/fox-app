@@ -3599,6 +3599,12 @@
   "d3a26798256de86d": [["count", "plural", { "few": ["Próbowano wyrenderować ", ["count"], " strony HTML"], "many": ["Próbowano wyrenderować ", ["count"], " stron HTML"], "one": ["Próbowano wyrenderować ", ["count"], " stronę HTML"], "other": ["Próbowano wyrenderować ", ["count"], " stron HTML"] }]],
   "2fdb19ea67ff5c1b": [["count", "plural", { "few": ["Wysłano ", ["count"], " wiadomości"], "many": ["Wysłano ", ["count"], " wiadomości"], "one": ["Wysłano ", ["count"], " wiadomość"], "other": ["Wysłano ", ["count"], " wiadomości"] }]],
   "d614e1263207ab30": [["count", "plural", { "few": ["Próbowano wysłać ", ["count"], " wiadomości"], "many": ["Próbowano wysłać ", ["count"], " wiadomości"], "one": ["Próbowano wysłać ", ["count"], " wiadomość"], "other": ["Próbowano wysłać ", ["count"], " wiadomości"] }]],
+  "74e84958dbc2ee3b": [["count", "plural", { "one": ["Napisano ", ["count"], " raport opinii Fox"], "few": ["Napisano ", ["count"], " raporty opinii Fox"], "many": ["Napisano ", ["count"], " raportów opinii Fox"], "other": ["Napisano ", ["count"], " raportu opinii Fox"] }]],
+  "b5feea081c9efb92": [["count", "plural", { "one": ["Próbowano napisać ", ["count"], " raport opinii Fox"], "few": ["Próbowano napisać ", ["count"], " raporty opinii Fox"], "many": ["Próbowano napisać ", ["count"], " raportów opinii Fox"], "other": ["Próbowano napisać ", ["count"], " raportu opinii Fox"] }]],
+  "33015217636657f1": [["count", "plural", { "one": ["Przeszukano narzędzia Fox ", ["count"], " raz"], "few": ["Przeszukano narzędzia Fox ", ["count"], " razy"], "many": ["Przeszukano narzędzia Fox ", ["count"], " razy"], "other": ["Przeszukano narzędzia Fox ", ["count"], " razy"] }]],
+  "2ba91d7d81e9b55f": [
+    ["count", "plural", { "one": ["Próbowano przeszukać narzędzia Fox ", ["count"], " raz"], "few": ["Próbowano przeszukać narzędzia Fox ", ["count"], " razy"], "many": ["Próbowano przeszukać narzędzia Fox ", ["count"], " razy"], "other": ["Próbowano przeszukać narzędzia Fox ", ["count"], " razy"] }]
+  ],
   "231ec63090e5651e": [["count", "plural", { "few": ["Sprawdzono status zadania ", ["count"], " razy"], "many": ["Sprawdzono status zadania ", ["count"], " razy"], "one": ["Sprawdzono status zadania ", ["count"], " raz"], "other": ["Sprawdzono status zadania ", ["count"], " razy"] }]],
   "89dca2d0c13ec76a": [
     ["count", "plural", { "few": ["Próbowano sprawdzić status zadania ", ["count"], " razy"], "many": ["Próbowano sprawdzić status zadania ", ["count"], " razy"], "one": ["Próbowano sprawdzić status zadania ", ["count"], " raz"], "other": ["Próbowano sprawdzić status zadania ", ["count"], " razy"] }]
@@ -4038,7 +4044,11 @@
   "29996e99c60908c9": "Skompaktowano kontekst przed wysłaniem",
   "35e11ab75773b20a": "trwająca praca",
   "4d76c55c33a91e34": ["jeszcze ", ["count"]],
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " godz. ", ["minutes"], " min"],
   "7ac30a83874f96de": ["Aktualizacja gotowa. Czeka na: ", ["work"], "."],
+  "951d1b193dc5cb01": ["Czeka na: ", ["work"], ", pracuje od ", ["time"]],
+  "6cd2f92e3421faa2": ["Czeka na: ", ["work"], ", pracuje od ", ["time"], ", i jeszcze ", ["count"]],
   "87966cf3f6a151a0": ["Zaktualizować teraz? To zatrzyma: ", ["work"], "."],
   "b87813aa68f97e47": "Połącz to środowisko z Fox Connect, aby uzyskać publiczny URL.",
   "8f12754030c723ca": "Pracuje",
@@ -4345,7 +4355,7 @@
   "805d4132c9755233": "Wersje nie zostały sprawdzone. Połącz hosta ponownie i sprawdź wersje.",
   "ee8f10f9673d9aa2": "Aktualizacja oczekuje. Wymagane narzędzia zainstalują się automatycznie przy następnym użyciu. Host potrzebuje dostępu do sieci; starsza instalacja nie jest używana jako zapas.",
   "97ecf466ac79272d": "Wymagane narzędzia instalują się automatycznie w razie potrzeby. Sprawdzanie wersji niczego nie instaluje ani nie uruchamia.",
-  "5b795c78fa579d29": "Serwer T3 tego środowiska wybiera wersje narzędzi urządzeń dla siebie i swoich hostów SSH. Zaktualizuj ten serwer, aby otrzymać nowsze wersje narzędzi; aktualizacja samej przeglądarki lub aplikacji mobilnej nie aktualizuje zdalnego serwera.",
+  "5610d1ca33ce0313": "Serwer Fox tego środowiska wybiera wersje narzędzi urządzeń dla siebie i swoich hostów SSH. Zaktualizuj ten serwer, aby otrzymać nowsze wersje narzędzi; aktualizacja samej przeglądarki lub aplikacji mobilnej nie aktualizuje zdalnego serwera.",
   "807396b7b87a904e": "Brak podpisującego DPoP do autoryzacji żądania środowiska.",
   "ef7d07ead62244da": "Nie udało się utworzyć dowodu autoryzacji żądania środowiska.",
   "db2ad453c2dd8293": "Brak usługi autoryzacji relaya dla żądania środowiska.",
@@ -5759,6 +5769,10 @@
     ["status", "select", { "completed": "Wyrenderowano stronę HTML", "declined": "Odmówiono renderowania strony HTML", "failed": "Nie udało się wyrenderować strony HTML", "inProgress": "Renderowanie strony HTML", "other": "Renderowanie strony HTML", "stopped": "Zatrzymano renderowanie strony HTML" }]
   ],
   "cee760b7b971a842": [["status", "select", { "completed": "Wysłano wiadomość", "declined": "Odmówiono wysłania wiadomości", "failed": "Nie udało się wysłać wiadomości", "inProgress": "Wysyłanie wiadomości", "other": "Wysyłanie wiadomości", "stopped": "Zatrzymano wysyłanie wiadomości" }]],
+  "79251d601d53c582": [["status", "select", { "completed": "Napisano opinię Fox", "declined": "Odrzucono pisanie opinii Fox", "failed": "Nie udało się napisać opinii Fox", "inProgress": "Pisanie opinii Fox", "other": "Pisanie opinii Fox", "stopped": "Zatrzymano pisanie opinii Fox" }]],
+  "805c1c628d3a4479": [
+    ["status", "select", { "completed": "Przeszukano narzędzia Fox", "declined": "Odrzucono przeszukiwanie narzędzi Fox", "failed": "Nie udało się przeszukać narzędzi Fox", "inProgress": "Przeszukiwanie narzędzi Fox", "other": "Przeszukiwanie narzędzi Fox", "stopped": "Zatrzymano przeszukiwanie narzędzi Fox" }]
+  ],
   "e9425ec49c42b470": "Myśl",
   "547f96861c267f10": "Przeczytano plik",
   "7e2c9d593ebbeb07": [["path"], " +", ["count"], " więcej"],
@@ -5921,7 +5935,7 @@
   "fff9042daecc812e": "Ten link wskazuje pull request, którego Fox nie może odczytać.",
   "7e2a2a42f64ae9aa": "Ten link nie ma promptu.",
   "869866181c8d8f40": "Ten link wskazuje repozytorium, którego Fox nie może odczytać.",
-  "f6dd82054d2c8b75": ["Po zatrzymaniu ", ["environment"], " wysyła nagranie do OpenRouter. OpenRouter wybiera, kto uruchamia Twój model. T3 żąda zerowego przechowywania danych; Twoje konto OpenRouter może zezwalać na przechowywanie ze względów bezpieczeństwa."],
+  "09a0aa7f2856292b": ["Po zatrzymaniu ", ["environment"], " wysyła nagranie do OpenRouter. OpenRouter wybiera, kto uruchamia Twój model. Fox żąda zerowego przechowywania danych; Twoje konto OpenRouter może zezwalać na przechowywanie ze względów bezpieczeństwa."],
   "3dddfb8a85fbfab9": ["Po zatrzymaniu ", ["environment"], " wysyła Twoje nagranie i podpowiedzi słownikowe, w tym nazwy projektów, do ", ["provider"], "."],
   "dd12e4956281f080": "Podłącz pull requesta",
   "ed7f90b692b42cde": "Podłącz pull requesty",
@@ -8385,16 +8399,8 @@
   "32f0cde520fa2f89": "Otwórz automatyzację",
   "280f5129804c69ed": [["label"], " (opcjonalnie)"],
   "a4b4399b75cd2179": "Pokazuje Twoją ostatnią wiadomość u góry, a odpowiedź pod nią, zamiast przewijać na koniec.",
-  "d181b3bad4079daa": [["count", "plural", { "one": ["Napisano ", ["count"], " raport opinii T3"], "few": ["Napisano ", ["count"], " raporty opinii T3"], "many": ["Napisano ", ["count"], " raportów opinii T3"], "other": ["Napisano ", ["count"], " raportu opinii T3"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "one": ["Próbowano napisać ", ["count"], " raport opinii T3"], "few": ["Próbowano napisać ", ["count"], " raporty opinii T3"], "many": ["Próbowano napisać ", ["count"], " raportów opinii T3"], "other": ["Próbowano napisać ", ["count"], " raportu opinii T3"] }]],
-  "99d5c1ebf7b55fa5": [["status", "select", { "completed": "Napisano opinię T3", "declined": "Odrzucono pisanie opinii T3", "failed": "Nie udało się napisać opinii T3", "inProgress": "Pisanie opinii T3", "other": "Pisanie opinii T3", "stopped": "Zatrzymano pisanie opinii T3" }]],
-  "7691b8f075264bbf": [["count", "plural", { "one": ["Przeszukano narzędzia T3 ", ["count"], " raz"], "few": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "many": ["Przeszukano narzędzia T3 ", ["count"], " razy"], "other": ["Przeszukano narzędzia T3 ", ["count"], " razy"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "one": ["Próbowano przeszukać narzędzia T3 ", ["count"], " raz"], "few": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "many": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"], "other": ["Próbowano przeszukać narzędzia T3 ", ["count"], " razy"] }]],
   "2f210d0792a24aee": [["count", "plural", { "few": ["Wypisano czaty ", ["count"], " razy"], "many": ["Wypisano czaty ", ["count"], " razy"], "one": ["Wypisano czaty ", ["count"], " raz"], "other": ["Wypisano czaty ", ["count"], " razy"] }]],
   "3ec75a0798e50fe9": [["count", "plural", { "few": ["Próbowano wypisać czaty ", ["count"], " razy"], "many": ["Próbowano wypisać czaty ", ["count"], " razy"], "one": ["Próbowano wypisać czaty ", ["count"], " raz"], "other": ["Próbowano wypisać czaty ", ["count"], " razy"] }]],
-  "0bbbf11cb77ddc50": [
-    ["status", "select", { "completed": "Przeszukano narzędzia T3", "declined": "Odrzucono przeszukiwanie narzędzi T3", "failed": "Nie udało się przeszukać narzędzi T3", "inProgress": "Przeszukiwanie narzędzi T3", "other": "Przeszukiwanie narzędzi T3", "stopped": "Zatrzymano przeszukiwanie narzędzi T3" }]
-  ],
   "5743338afcf5b9ca": "Poproś agenta w T3 Code o utworzenie widżetu",
   "16c8e9fab922a117": "Ten widżet został usunięty",
   "78ec8705c8d14b46": "Zaktualizowano {time}",

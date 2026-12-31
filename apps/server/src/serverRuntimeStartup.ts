@@ -43,8 +43,11 @@ import * as Keybindings from "./keybindings.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
+import { noteGoodStart } from "./persistence/databaseUse.ts";
+import { BUILD_MIGRATION_HEAD } from "./persistence/Migrations.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
+import * as UpdateGap from "./orchestration-v2/UpdateGap.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadLaunch from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
@@ -590,7 +593,9 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       // Provider sessions no longer need the device helpers. Keep the database alive for reconciliation.
       const [reconciliation] = yield* Effect.all(
         [
-          providerRuntimeRecovery.reconcile("shutdown"),
+          providerRuntimeRecovery
+            .reconcile("shutdown")
+            .pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, yield* UpdateGap.isNoted)),
           devices.stopLocalHelpers.pipe(
             Effect.withSpan("server.shutdown.deviceHelpers"),
             Effect.ignoreCause({ log: true }),
@@ -606,6 +611,13 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
           cause: Cause.pretty(cause),
         }),
       ),
+    ),
+  );
+
+  const startTurnsAfterUpdate = UpdateGap.forget.pipe(
+    Effect.andThen(orchestrator.resumeQueuedRuns),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Failed to start turns that waited for an update", { cause }),
     ),
   );
 
@@ -653,6 +665,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       });
     }
+    const updatedInGap = yield* UpdateGap.isNoted;
     const { recovery, bootstrap: bootstrapTargets } = yield* runOrderedV2StartupPhases({
       importLegacyShells: runStartupPhase(
         "orchestration-v2.legacy-v1.import-shells",
@@ -673,7 +686,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
               Effect.flatMap(providerRuntimeRecovery.recoverAfterReboot),
               Effect.tap(({ continues }) => reboot.noteContinues(continues)),
             ),
-        }),
+        }).pipe(Effect.provideService(UpdateGap.KeepsQueuedTurns, updatedInGap)),
       ),
       recoverDelegatedTasks: runStartupPhase(
         "orchestration-v2.delegated-tasks.recover",
@@ -694,6 +707,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
             }),
           ),
         ),
+        Effect.andThen(updatedInGap ? startTurnsAfterUpdate : Effect.void),
       ),
       autoBootstrap: (serverConfig.autoBootstrapProjectFromCwd
         ? runStartupPhase(
@@ -834,6 +848,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       }),
     );
+    yield* Effect.forkScoped(noteGoodStart(serverConfig.dbPath, BUILD_MIGRATION_HEAD));
     yield* Effect.logDebug("startup phase: complete");
     yield* flushCompileCache;
   }).pipe(

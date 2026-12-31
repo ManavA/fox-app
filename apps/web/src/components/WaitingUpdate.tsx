@@ -4,6 +4,7 @@ import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { getLocale, getMessages, msg, useLocale, useMessages } from "gt-react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
+import { useNowMinute } from "~/hooks/useNowMinute";
 
 type WaitingWork = Parameters<typeof waitingUpdateText>[0];
 
@@ -25,9 +26,10 @@ export async function switchDesktopNow(
 export function WaitingUpdateText({ waiting }: { readonly waiting: WaitingWork }) {
   const messages = useMessages();
   const locale = useLocale();
+  const now = Date.parse(`${useNowMinute()}:00Z`);
   return (
     <span className="text-xs text-muted-foreground">
-      {waitingUpdateText(waiting, locale, messages)}
+      {waitingUpdateText(waiting, locale, messages, now)}
     </span>
   );
 }

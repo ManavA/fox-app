@@ -1,6 +1,8 @@
 import { bootstrapRemoteBearerSession } from "@t3tools/client-runtime/authorization";
 import {
+  DESKTOP_HANDOFF_GAP_PARAM,
   DESKTOP_HANDOFF_HEADER,
+  type DesktopHandoffGap,
   DESKTOP_SERVICE_ACTIVITY_PATH,
   DesktopServiceActivity,
   type RunningWork,
@@ -83,6 +85,7 @@ export const readServiceActivity = Effect.gen(function* () {
 const withIdleServer = Effect.fn("desktop.withIdleServer")(function* <E, R>(
   instance: DesktopBackendPool.DesktopBackendInstance,
   operation: Effect.Effect<IdleAttempt, E, R>,
+  gap: DesktopHandoffGap | undefined,
 ) {
   const busy = (blockers: ReadonlyArray<RunningWork>): IdleAttempt => ({
     outcome: "busy",
@@ -94,7 +97,12 @@ const withIdleServer = Effect.fn("desktop.withIdleServer")(function* <E, R>(
   const id = yield* (yield* SecureRandom.SecureRandom).uuidV4();
   const signal = (method: "POST" | "DELETE") =>
     HttpClient.execute(
-      send(method).pipe(HttpClientRequest.setHeader(DESKTOP_HANDOFF_HEADER, id)),
+      send(method).pipe(
+        HttpClientRequest.setHeader(DESKTOP_HANDOFF_HEADER, id),
+        gap === undefined
+          ? (request) => request
+          : HttpClientRequest.setUrlParam(DESKTOP_HANDOFF_GAP_PARAM, gap),
+      ),
     ).pipe(Effect.timeout("2 seconds"));
   return yield* Effect.gen(function* () {
     const response = yield* signal("POST").pipe(Effect.option);
@@ -122,9 +130,10 @@ export type ServerWorkServices =
 export const withIdleServers = <E, R>(
   instances: ReadonlyArray<DesktopBackendPool.DesktopBackendInstance>,
   operation: Effect.Effect<unknown, E, R>,
+  gap?: DesktopHandoffGap,
 ): Effect.Effect<IdleAttempt, E, R | ServerWorkServices> => {
   const [instance, ...rest] = instances;
   return instance === undefined
     ? operation.pipe(Effect.as({ outcome: "switched" }))
-    : withIdleServer(instance, withIdleServers(rest, operation));
+    : withIdleServer(instance, withIdleServers(rest, operation, gap), gap);
 };

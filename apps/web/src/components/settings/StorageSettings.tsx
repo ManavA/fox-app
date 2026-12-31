@@ -85,7 +85,7 @@ export function WorktreesDirectoryRow() {
   return (
     <SettingsRow
       {...setting("storage-worktrees-location")}
-      description={gt`Folder where new folder copies are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing folder copies stay where they are. Leave empty to use the T3 home folder.`}
+      description={gt`Folder where new folder copies are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing folder copies stay where they are. Leave empty to use the Fox data folder.`}
       serverScoped
       settingKeys={["worktreesDirectory"]}
       resetAction={

@@ -3485,6 +3485,10 @@
   "d3a26798256de86d": [["count", "plural", { "one": ["Intentó renderizar ", ["count"], " página HTML"], "other": ["Intentó renderizar ", ["count"], " páginas HTML"] }]],
   "2fdb19ea67ff5c1b": [["count", "plural", { "one": ["Envió ", ["count"], " mensaje"], "other": ["Envió ", ["count"], " mensajes"] }]],
   "d614e1263207ab30": [["count", "plural", { "one": ["Intentó enviar ", ["count"], " mensaje"], "other": ["Intentó enviar ", ["count"], " mensajes"] }]],
+  "74e84958dbc2ee3b": [["count", "plural", { "one": ["Redactó ", ["count"], " informe de comentarios de Fox"], "other": ["Redactó ", ["count"], " informes de comentarios de Fox"] }]],
+  "b5feea081c9efb92": [["count", "plural", { "one": ["Intentó redactar ", ["count"], " informe de comentarios de Fox"], "other": ["Intentó redactar ", ["count"], " informes de comentarios de Fox"] }]],
+  "33015217636657f1": [["count", "plural", { "one": ["Buscó herramientas de Fox ", ["count"], " vez"], "other": ["Buscó herramientas de Fox ", ["count"], " veces"] }]],
+  "2ba91d7d81e9b55f": [["count", "plural", { "one": ["Intentó buscar herramientas de Fox ", ["count"], " vez"], "other": ["Intentó buscar herramientas de Fox ", ["count"], " veces"] }]],
   "231ec63090e5651e": [["count", "plural", { "one": ["Consultó el estado de tareas ", ["count"], " vez"], "other": ["Consultó el estado de tareas ", ["count"], " veces"] }]],
   "89dca2d0c13ec76a": [["count", "plural", { "one": ["Intentó consultar el estado de tareas ", ["count"], " vez"], "other": ["Intentó consultar el estado de tareas ", ["count"], " veces"] }]],
   "52e7d684c3a53745": [["count", "plural", { "one": ["Actualizó esperas en segundo plano ", ["count"], " vez"], "other": ["Actualizó esperas en segundo plano ", ["count"], " veces"] }]],
@@ -3739,7 +3743,11 @@
   "29996e99c60908c9": "Contexto compactado antes de enviar",
   "35e11ab75773b20a": "el trabajo en curso",
   "4d76c55c33a91e34": [["count"], " más"],
+  "3d799f1cb8173d21": [["minutes"], " min"],
+  "f4685ba5586eedd2": [["hours"], " h ", ["minutes"], " min"],
   "7ac30a83874f96de": ["Actualización lista. Espera a: ", ["work"], "."],
+  "951d1b193dc5cb01": ["Espera a: ", ["work"], ", lleva trabajando ", ["time"]],
+  "6cd2f92e3421faa2": ["Espera a: ", ["work"], ", lleva trabajando ", ["time"], ", y ", ["count"], " más"],
   "87966cf3f6a151a0": ["¿Actualizar ahora? Esto detiene: ", ["work"], "."],
   "b87813aa68f97e47": "Vincula este entorno a Fox Connect para tener una URL pública.",
   "8f12754030c723ca": "Trabajando",
@@ -4054,7 +4062,7 @@
   "805d4132c9755233": "No se han comprobado las versiones. Vuelve a conectar el host y comprueba las versiones.",
   "ee8f10f9673d9aa2": "Actualización pendiente. Las herramientas requeridas se instalarán automáticamente la próxima vez que se usen. El host necesita acceso a la red; no se usa una instalación anterior como alternativa.",
   "97ecf466ac79272d": "Las herramientas requeridas se instalan automáticamente cuando hacen falta. Comprobar las versiones no instala ni inicia nada.",
-  "5b795c78fa579d29": "El servidor T3 de este entorno elige las versiones de las herramientas del dispositivo para sí mismo y sus hosts SSH. Actualiza ese servidor para recibir versiones más recientes; actualizar solo el navegador o la app móvil no actualiza un servidor remoto.",
+  "5610d1ca33ce0313": "El servidor Fox de este entorno elige las versiones de las herramientas del dispositivo para sí mismo y sus hosts SSH. Actualiza ese servidor para recibir versiones más recientes; actualizar solo el navegador o la app móvil no actualiza un servidor remoto.",
   "807396b7b87a904e": "No hay ningún firmante DPoP disponible para autorizar la solicitud al entorno.",
   "ef7d07ead62244da": "No se pudo crear la prueba de autorización de la solicitud al entorno.",
   "db2ad453c2dd8293": "No hay ningún servicio de autorización del relay disponible para la solicitud al entorno.",
@@ -5406,6 +5414,16 @@
     ["status", "select", { "completed": "Renderizó una página HTML", "declined": "Se rechazó renderizar una página HTML", "failed": "No se pudo renderizar una página HTML", "inProgress": "Renderizando una página HTML", "other": "Renderizando una página HTML", "stopped": "Se dejó de renderizar una página HTML" }]
   ],
   "cee760b7b971a842": [["status", "select", { "completed": "Envió un mensaje", "declined": "Se rechazó enviar un mensaje", "failed": "No se pudo enviar un mensaje", "inProgress": "Enviando un mensaje", "other": "Enviando un mensaje", "stopped": "Se dejó de enviar un mensaje" }]],
+  "79251d601d53c582": [
+    [
+      "status",
+      "select",
+      { "completed": "Redactó comentarios de Fox", "declined": "Se rechazó redactar comentarios de Fox", "failed": "No se pudieron redactar comentarios de Fox", "inProgress": "Redactando comentarios de Fox", "other": "Redactando comentarios de Fox", "stopped": "Se dejó de redactar comentarios de Fox" }
+    ]
+  ],
+  "805c1c628d3a4479": [
+    ["status", "select", { "completed": "Buscó herramientas de Fox", "declined": "Se rechazó buscar herramientas de Fox", "failed": "No se pudieron buscar herramientas de Fox", "inProgress": "Buscando herramientas de Fox", "other": "Buscando herramientas de Fox", "stopped": "Se dejó de buscar herramientas de Fox" }]
+  ],
   "e9425ec49c42b470": "Razonamiento",
   "547f96861c267f10": "Archivo leído",
   "7e2c9d593ebbeb07": [["path"], " y ", ["count"], " más"],
@@ -5562,7 +5580,7 @@
   "fff9042daecc812e": "Este enlace apunta a una pull request que Fox no puede leer.",
   "7e2a2a42f64ae9aa": "Este enlace no tiene prompt.",
   "869866181c8d8f40": "Este enlace apunta a un repositorio que Fox no puede leer.",
-  "f6dd82054d2c8b75": ["Cuando te detengas, ", ["environment"], " envía la grabación a OpenRouter. OpenRouter elige quién ejecuta tu modelo. T3 solicita retención de datos cero; tu cuenta de OpenRouter puede permitir la retención por seguridad."],
+  "09a0aa7f2856292b": ["Cuando te detengas, ", ["environment"], " envía la grabación a OpenRouter. OpenRouter elige quién ejecuta tu modelo. Fox solicita retención de datos cero; tu cuenta de OpenRouter puede permitir la retención por seguridad."],
   "3dddfb8a85fbfab9": ["Cuando te detengas, ", ["environment"], " envía tu grabación y las pistas de vocabulario, incluidos los nombres de proyecto, a ", ["provider"], "."],
   "dd12e4956281f080": "Vincular una pull request",
   "ed7f90b692b42cde": "Vincular pull requests",
@@ -7852,18 +7870,8 @@
   "32f0cde520fa2f89": "Abrir automatización",
   "280f5129804c69ed": [["label"], " (opcional)"],
   "a4b4399b75cd2179": "Muestra tu último mensaje arriba con la respuesta debajo, en lugar de saltar al final.",
-  "d181b3bad4079daa": [["count", "plural", { "one": ["Redactó ", ["count"], " informe de comentarios de T3"], "other": ["Redactó ", ["count"], " informes de comentarios de T3"] }]],
-  "e7c9da1231bedb7a": [["count", "plural", { "one": ["Intentó redactar ", ["count"], " informe de comentarios de T3"], "other": ["Intentó redactar ", ["count"], " informes de comentarios de T3"] }]],
-  "99d5c1ebf7b55fa5": [
-    ["status", "select", { "completed": "Redactó comentarios de T3", "declined": "Se rechazó redactar comentarios de T3", "failed": "No se pudieron redactar comentarios de T3", "inProgress": "Redactando comentarios de T3", "other": "Redactando comentarios de T3", "stopped": "Se dejó de redactar comentarios de T3" }]
-  ],
-  "7691b8f075264bbf": [["count", "plural", { "one": ["Buscó herramientas de T3 ", ["count"], " vez"], "other": ["Buscó herramientas de T3 ", ["count"], " veces"] }]],
-  "8da6d26f2524bdc3": [["count", "plural", { "one": ["Intentó buscar herramientas de T3 ", ["count"], " vez"], "other": ["Intentó buscar herramientas de T3 ", ["count"], " veces"] }]],
   "2f210d0792a24aee": [["count", "plural", { "one": ["Listó chats ", ["count"], " vez"], "other": ["Listó chats ", ["count"], " veces"] }]],
   "3ec75a0798e50fe9": [["count", "plural", { "one": ["Intentó listar chats ", ["count"], " vez"], "other": ["Intentó listar chats ", ["count"], " veces"] }]],
-  "0bbbf11cb77ddc50": [
-    ["status", "select", { "completed": "Buscó herramientas de T3", "declined": "Se rechazó buscar herramientas de T3", "failed": "No se pudieron buscar herramientas de T3", "inProgress": "Buscando herramientas de T3", "other": "Buscando herramientas de T3", "stopped": "Se dejó de buscar herramientas de T3" }]
-  ],
   "5743338afcf5b9ca": "Pide a un agente en T3 Code que cree un widget",
   "16c8e9fab922a117": "Este widget se eliminó",
   "78ec8705c8d14b46": "Actualizado {time}",

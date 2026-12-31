@@ -1,3 +1,4 @@
+import type { DesktopHandoffGap } from "@t3tools/contracts/desktopBootstrap";
 import type { DesktopWaitingSwitchState } from "@t3tools/contracts/ipc";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -39,9 +40,13 @@ export class DesktopWaitingSwitch extends Context.Service<
   DesktopWaitingSwitch,
   {
     readonly state: SubscriptionRef.SubscriptionRef<Option.Option<DesktopWaitingSwitchState>>;
-    /** Runs `operation`, which restarts this app's own servers, if nothing runs in them. */
+    /**
+     * Runs `operation`, which restarts this app's own servers, if nothing runs in them. With `gap`,
+     * only turns count as running.
+     */
     readonly whileIdle: <E, R>(
       operation: Effect.Effect<void, E, R>,
+      gap?: DesktopHandoffGap,
     ) => Effect.Effect<IdleAttempt, E, R>;
     /** Returns after the switch. */
     readonly wait: (input: WaitInput) => Effect.Effect<void>;
@@ -62,7 +67,7 @@ export const make = Effect.gen(function* () {
 
   const whileIdle: DesktopWaitingSwitch["Service"]["whileIdle"] = Effect.fn(
     "desktop.waitingSwitch.whileIdle",
-  )(function* <E, R>(operation: Effect.Effect<void, E, R>) {
+  )(function* <E, R>(operation: Effect.Effect<void, E, R>, gap?: DesktopHandoffGap) {
     const caller = yield* Effect.context<R>();
     const joined = yield* Ref.get(service.joined);
     const servers = yield* Effect.filter(yield* pool.list, (instance) =>
@@ -71,7 +76,7 @@ export const make = Effect.gen(function* () {
         ? Effect.succeed(false)
         : instance.snapshot.pipe(Effect.map((snapshot) => snapshot.ready)),
     );
-    return yield* withIdleServers(servers, operation.pipe(Effect.provideContext(caller))).pipe(
+    return yield* withIdleServers(servers, operation.pipe(Effect.provideContext(caller)), gap).pipe(
       Effect.provideContext(context),
     );
   });

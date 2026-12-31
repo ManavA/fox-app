@@ -231,7 +231,7 @@ export const unknownHomeOwnerMessage = (baseDir: string | null): string =>
   baseDir === null
     ? m(
         msg(
-          "Another Fox server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server, or remove the service: run `fox-app service uninstall` and pass `--base-dir` with the service's T3 home. Then reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.",
+          "Another Fox server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server, or remove the service: run `fox-app service uninstall` and pass `--base-dir` with the service's data folder. Then reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.",
         ),
       )
     : m(
@@ -252,18 +252,18 @@ export const homeOwnedMessage = (owner: Option.Option<HomeOwner>, baseDir: strin
       if (owner.serviceManaged) {
         return owner.serverVersion
           ? m(
-              msg`The Fox background service is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Fox background service is using this Fox data folder (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
             )
           : m(
-              msg`The Fox background service is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
+              msg`The Fox background service is using this Fox data folder (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). Stop it with \`${{ command: uninstallCommand }}\` and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
             );
       }
       return owner.serverVersion
         ? m(
-            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this Fox data folder (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}, version ${{ version: variables.version }}). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
           )
         : m(
-            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this T3 home (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
+            msg`Another Fox server (for example \`fox-app serve\`, or one started over SSH) is using this Fox data folder (PID ${{ pid: variables.pid }}, port ${{ port: variables.port }}). If a Fox app on another computer started it over SSH, that app restarts it: remove or disconnect that SSH computer there, or quit that app. Then stop the server, and reopen Fox. You can also set a separate T3CODE_HOME and pair with the running server.`,
           );
     },
   });
