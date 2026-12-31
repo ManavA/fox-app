@@ -1040,6 +1040,8 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!**/node_modules/undici/docs/**/*",
   "!**/node_modules/node-addon-api/**/*",
   "!**/node_modules/koffi/vendor/**/*",
+  "!**/node_modules/**/__tests__/**/*",
+  "!**/node_modules/**/*.test.{js,cjs,mjs}",
   // Playwright's own viewers; the server only drives a browser.
   "!**/node_modules/playwright-core/lib/vite/**/*",
   // These also ship outside the archive, where they can run.
@@ -1062,15 +1064,19 @@ export const DESKTOP_FILE_EXCLUSIONS = [
   "!apps/desktop/gnome-extension/**/*",
 ] as const;
 // Windows terminal helpers cannot run on macOS and slow signing and notarization.
-export const MAC_FILE_EXCLUSIONS = [
+const WINDOWS_TERMINAL_EXCLUSIONS = [
   "!**/node_modules/node-pty/prebuilds/win32-*/**/*",
   "!**/node_modules/node-pty/third_party/conpty/**/*",
+] as const;
+export const MAC_FILE_EXCLUSIONS = [
+  ...WINDOWS_TERMINAL_EXCLUSIONS,
+  "!**/node_modules/node-pty/prebuilds/linux-*/**/*",
 ] as const;
 // node-pty loads its own build before a prebuild, and off a Mac that build is for the host.
 const HOST_BUILT_FILE_EXCLUSIONS = ["!**/node_modules/node-pty/build/**/*"] as const;
 // Linux builds node-pty from source; its prebuilds target other platforms.
 export const LINUX_FILE_EXCLUSIONS = [
-  ...MAC_FILE_EXCLUSIONS,
+  ...WINDOWS_TERMINAL_EXCLUSIONS,
   "!**/node_modules/node-pty/prebuilds/darwin-*/**/*",
 ] as const;
 
