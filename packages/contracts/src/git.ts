@@ -163,6 +163,37 @@ export const GitUndoAddToProjectInput = Schema.Struct({
 });
 export type GitUndoAddToProjectInput = typeof GitUndoAddToProjectInput.Type;
 
+/** `folder` is the copy that the settled `chats` worked in. */
+export const GitCleanUpInput = Schema.Struct({
+  cwd: NonBlankString,
+  branch: NonBlankString,
+  baseBranch: NonBlankString,
+  mergedHead: CommitId,
+  folder: Schema.NullOr(NonBlankString),
+  chats: Schema.Array(ThreadId),
+  programsAnswer: Schema.optional(AgentProgramsAnswer),
+});
+export type GitCleanUpInput = typeof GitCleanUpInput.Type;
+
+/** With `kept` nothing changed. Without a `commit` the branch was already gone. */
+export const GitCleanUpResult = Schema.Struct({
+  commit: Schema.NullOr(Schema.String),
+  upstream: Schema.NullOr(Schema.String),
+  folder: Schema.Boolean,
+  kept: Schema.NullOr(
+    Schema.Literals(["uncommitted", "unmerged", "open", "shared", "several", "base"]),
+  ),
+});
+export type GitCleanUpResult = typeof GitCleanUpResult.Type;
+
+export const GitUndoCleanUpInput = Schema.Struct({
+  cwd: NonBlankString,
+  branch: NonBlankString,
+  commit: CommitId,
+  upstream: Schema.NullOr(NonBlankString),
+});
+export type GitUndoCleanUpInput = typeof GitUndoCleanUpInput.Type;
+
 export const GitDiscardInput = Schema.Struct({
   ...GitIndexInput.fields,
   paths: Schema.Array(NonBlankString),
