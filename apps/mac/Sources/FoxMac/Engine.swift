@@ -47,7 +47,7 @@
       config.connectionProxyDictionary = [:]
       return URLSession(configuration: config, delegate: EngineNoRedirect(), delegateQueue: nil)
     }()
-    private(set) var child: Process?
+    var child: Process?
     private var bootstrap: String?
     var allowLocalNetwork = false
     private(set) var localNetworkPID: Int32?
@@ -84,7 +84,7 @@
     var computerPermissions: (() -> Void)?
     private var computerChannel: EngineComputerChannel?
     var allowsComputerControl: Bool { computerChannel != nil }
-
+    func allowControlFromPage(_ yes: ControlYes) { computerChannel?.allowFromPage(yes) }
 
     init(
       resources: URL = Bundle.main.resourceURL!,
@@ -467,6 +467,9 @@
     }
 
     func detach() {
+      if let child, child.isRunning, let folder = try? data {
+        try? Data().write(to: folder.appending(path: "native-engine-keep-\(child.processIdentifier)"), options: .atomic)
+      }
       computerChannel?.close()
       computerChannel = nil
       child?.terminationHandler = nil

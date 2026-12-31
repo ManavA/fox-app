@@ -38,6 +38,11 @@ struct Attachment: Codable, Sendable, Equatable {
       ? "application/octet-stream" : type?.preferredMIMEType ?? "application/octet-stream"
   }
 
+  static func isFolder(_ url: URL) -> Bool {
+    let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey])
+    return values?.isDirectory == true && values?.isPackage != true
+  }
+
   func scaledImage(maximum: Int = 2000, resize: Bool = true) -> Self {
     let limit = 10_485_760
     guard let bytes, bytes.count <= 50 * 1024 * 1024, resize || bytes.count > limit,
@@ -229,8 +234,15 @@ extension Conversation {
     }
     return false
   }
-  func add(_ urls: [URL]) {
-    if workspace?.addDroppedFolders(urls) == true { return }
+  func add(_ dropped: [URL]) {
+    let folders = dropped.filter(Attachment.isFolder)
+    let urls = dropped.filter { !folders.contains($0) }
+    if !folders.isEmpty {
+      if place.destination?.local != false {
+        folders.forEach { appendComposerFolder($0.standardizedFileURL.path(percentEncoded: false)) }
+      } else { report?(NativeStrings.text("Folders can be attached only to chats on this computer.")) }
+    }
+    guard !urls.isEmpty else { return }
     guard urls.count + draft.files.count <= 100 else {
       report?("Choose up to 100 files.")
       return
@@ -279,6 +291,7 @@ extension Conversation {
     if place.canStoreComposerSecret && place.permissions.contains("orchestration:operate") {
       menu.chatAction("Secret…") { [weak self] in self?.askForComposerSecret() }
     }
+    addTeamItems(to: menu)
     if menu.items.count == 1 { pick() }
     else { menu.popUp(positioning: nil, at: .zero, in: attach) }
   }

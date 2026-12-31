@@ -47,6 +47,7 @@ cat >"$contents/Info.plist" <<PLIST
 <key>CFBundleExecutable</key><string>FoxMac</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Fox prompt link</string><key>CFBundleURLSchemes</key><array><string>fox-app</string></array></dict></array>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Folder</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>None</string><key>LSItemContentTypes</key><array><string>public.folder</string></array></dict></array>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleVersion</key><string>$version</string>
 <key>CFBundleShortVersionString</key><string>$version</string>

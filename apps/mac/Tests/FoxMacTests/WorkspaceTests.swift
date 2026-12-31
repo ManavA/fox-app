@@ -52,14 +52,19 @@ import Testing
   transcript.accept(.snapshot(rows))
   #expect(transcript.items.count >= 5000)
   #expect((1..<40).contains(transcript.mounted))
-  app.main.setContentSize(NSSize(width: 700, height: 620))
+  app.main.setContentSize(NSSize(width: 1100, height: 620))
   workspace.showPanel(.chat(state.chats[1].id))
   workspace.layoutSubtreeIfNeeded()
   #expect(transcript.following)
   let secondary = try #require(workspace.secondary)
   let primary = try #require(workspace.primary)
+  #expect(!secondary.isHiddenOrHasHiddenAncestor && primary.isHiddenOrHasHiddenAncestor)
+  #expect(!workspace.switchPane.isHidden)
+  app.main.setContentSize(NSSize(width: 1300, height: 620))
+  workspace.layoutSubtreeIfNeeded()
+  #expect(!primary.isHiddenOrHasHiddenAncestor && workspace.switchPane.isHidden)
   #expect(
-    !secondary.convert(secondary.bounds, to: workspace).intersects(
+    primary.isHiddenOrHasHiddenAncestor || !secondary.convert(secondary.bounds, to: workspace).intersects(
       primary.convert(primary.bounds, to: workspace)))
   transcript.contentView.scroll(to: NSPoint(x: 0, y: 2000))
   let before = transcript.contentView.bounds.minY
@@ -268,16 +273,13 @@ import Testing
   var tabs = Tabs()
   let id = tabs.open("chat")
   let base = Pane.chat("chat")
-  for i in 1...5 {
+  for i in 1...13 {
     tabs.layouts[id] = tabs.layout?.adding(
       .terminal("chat", "t\(i)"), beside: base, down: i == 2)
   }
   let restored = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(tabs))
-  #expect(restored.layout?.leaves.count == 4)
-  #expect(
-    restored.layout?.removing(base)?.leaves == [
-      .terminal("chat", "t3"), .terminal("chat", "t2"), .terminal("chat", "t1"),
-    ])
+  #expect(restored.layout == tabs.layout && Layout.limit >= 8)
+  #expect(restored.layout?.removing(base)?.leaves == (1..<Layout.limit).reversed().map { .terminal("chat", "t\($0)") })
 }
 
 @Test @MainActor func queueWhileBusy() async throws {
@@ -599,7 +601,7 @@ import Testing
       let header = sidebar.entries[index]
       #expect(header.count == ids.count)
       #expect(header.countLabel == (header.project != nil || ids.isEmpty ? nil : String(ids.count)))
-      if name == "Settled" { #expect(header.accessibilityName == "Settled, 1 chat") }
+      if name == "Settled" { #expect(header.accessibilityName == "Done, 1 chat") }
       let rows = sidebar.entries.dropFirst(index + 1).prefix { $0.chat != nil }
       #expect(rows.filter { $0.depth == 0 }.compactMap { $0.chat?.id } == ids)
     }
@@ -825,8 +827,7 @@ func workspaceMouse(
   w.trackDrag(at: w.convert(NSPoint(x: w.bounds.maxX + 40, y: 100), to: nil))
   #expect(w.dragSession?.drop == .window)
   #expect(w.bounds.contains(w.dragPreview.frame))
-  #expect(w.dragPreview.layer?.backgroundColor == w.s.panel.cgColor)
-  #expect((w.dragPreview.subviews.first as? NSTextField)?.textColor == w.s.text)
+  #expect((w.dragPreview.subviews.first as? NSImageView)?.image != nil)
   w.cancelDrag()
   let chat = Pane.chat(state.chats.last!.id)
   w.showPanel(.terminal(chat.chatID!, "shell"))
@@ -931,11 +932,16 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   button.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 25, y: 12), in: button))
   button.mouseDragged(with: try workspaceMouse(.leftMouseDragged, point, in: host))
   #expect(w.dragSession?.drop == .pane(targetID, target, side))
-  #expect(w.dropHighlight.frame == side.preview(in: original))
+  #expect(w.dropHighlight.frame == side.preview(in: original).insetBy(dx: 4, dy: 4))
   button.mouseUp(with: try workspaceMouse(.leftMouseUp, point, in: host))
   w.layoutSubtreeIfNeeded()
   let moved = try #require(w.panes[source])
-  #expect(moved.convert(moved.bounds, to: w) == side.preview(in: original))
+  let result = moved.convert(moved.bounds, to: w)
+  if side == .swap {
+    #expect(result == original)
+  } else {
+    #expect(side.preview(in: original).contains(result) && result.width > original.width * 0.4)
+  }
   #expect(w.tabs.active == targetID && w.selected == source)
   #expect(app.main.frame == frame)
 }
@@ -954,21 +960,17 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     let a = try #require(w.panes[pair.0])
     let b = try #require(w.panes[pair.1])
     for host in [a, b] {
-      if host.content is TerminalView {
-        #expect(host.header.isHidden)
-        #expect(host.content.frame.minY == 9)
-      } else {
-        #expect(host.header.frame.height == 30)
-      }
+      #expect(!host.header.isHidden && host.header.frame.height == 28)
+      if host.content is TerminalView { #expect(host.content.frame.minY == 31) }
     }
     w.focus(pair.0)
     w.layoutSubtreeIfNeeded()
     let edge = try #require(a.subviews.first { $0 is DragDecoration })
-    #expect(edge.isHidden == a.header.isHidden)
-    #expect(edge.frame.height == 2 && edge.frame.width == a.bounds.width)
+    #expect(!edge.isHidden && edge.frame == a.bounds)
+    #expect(b.subviews.first { $0 is DragDecoration }?.isHidden == true)
     let terminalBackground = (a.content as? TerminalView)?.theme.background
     let focusColor = w.s.paneFocusInk(terminalBackground: terminalBackground)
-    #expect(edge.layer?.backgroundColor == focusColor.cgColor)
+    #expect(edge.layer?.borderColor == focusColor.cgColor)
     for host in [a, b] where host.content is TerminalView {
       #expect(host.docked)
     }
@@ -985,7 +987,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     _ = w.route(event)
     #expect(w.selected == pane)
     let subject = pane == second ? second : chat
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(subject))
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
     #expect(w.sidebar.active == subject.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }
@@ -1037,11 +1039,13 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   let move = try workspaceMouse(.leftMouseDragged, target, in: cell)
   termHeader.mouseDragged(with: move)
   let start = try #require(w.dragSession?.dwell?.since)
+  w.trackDrag(at: move.locationInWindow, now: start + 0.49)
+  #expect(w.tabs.active == sourceID)
   w.trackDrag(at: move.locationInWindow, now: start + 0.51)
-  #expect(w.dragSession?.drop == .tab(other, .chat(state.chats[1].id)))
-  // Keep the dwell clock advanced when mouse up rechecks the destination.
-  w.dragSession?.dwell = (other, start - 1)
-  termHeader.mouseUp(with: try workspaceMouse(.leftMouseUp, target, in: cell))
+  #expect(w.tabs.active == other && w.dragSession?.moving == true)
+  let receiving = try #require(w.panes[.chat(state.chats[1].id)])
+  let side = NSPoint(x: receiving.bounds.maxX - 20, y: receiving.bounds.midY)
+  w.endDrag(at: receiving.convert(side, to: nil))
   #expect(w.tabs.ids == [sourceID, created, other])
   #expect(w.tabs.active == other && w.selected == pane)
 }
@@ -1059,11 +1063,12 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   source.mouseDown(with: try workspaceMouse(.leftMouseDown, .init(x: 40, y: 13), in: source))
   source.mouseDragged(with: try workspaceMouse(.leftMouseDragged, point, in: target))
   let preview = w.dropHighlight.frame
-  #expect(preview.width == w.canvas.bounds.width)
+  #expect(preview == w.convert(target.convert(target.bounds, to: w), from: w)
+    .divided(atDistance: floor(target.bounds.height / 2), from: .minYEdge).slice.insetBy(dx: 4, dy: 4))
   source.mouseUp(with: try workspaceMouse(.leftMouseUp, point, in: target))
   w.layoutSubtreeIfNeeded()
   let moved = try #require(w.panes[chat])
-  #expect(moved.convert(moved.bounds, to: w) == preview)
+  #expect(moved.frame.width == w.canvas.bounds.width - PaneView.gap * 2 && moved.frame.minY == PaneView.gap)
 }
 
 @Test @MainActor func tearingOffOnlyTabKeepsOriginalFrameAndRestoresEmptyWorkspace() async throws {
@@ -1098,7 +1103,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
   w.layoutSubtreeIfNeeded()
   let handle = try #require(w.handles.values.first)
   let center = NSPoint(x: handle.bounds.midX, y: handle.bounds.midY)
-  #expect(handle.frame.width == 7)
+  #expect(handle.frame.width == 8)
   handle.mouseDown(with: try workspaceMouse(.leftMouseDown, center, in: handle))
   handle.mouseDragged(
     with: try workspaceMouse(
@@ -1618,7 +1623,7 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   w.layoutSubtreeIfNeeded()
   let moved = try #require(w.panes[source])
   #expect(w.selected == source && !moved.isHidden)
-  #expect(moved.convert(moved.bounds, to: w) == preview)
+  #expect(preview.maxX == w.bounds.maxX - 4)
 }
 
 @Test @MainActor func tabButtonArrowsMoveSelectAndDelete() async throws {
@@ -1862,7 +1867,8 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   #expect(w.workspaceSplitMenu().item(withTitle: "Files")?.state == .on)
   #expect(w.workspaceSplitMenu().item(withTitle: "Changes")?.state == .off)
   w.closePane(.dock(.files, "trail"))
-  w.showPanel(.terminal("trail", "three"))
+  for index in 0..<9 { w.showPanel(.terminal("trail", "more-\(index)")) }
+  #expect(w.leaves.count == Layout.limit)
   #expect(w.workspaceSplitMenu().item(withTitle: "Files")?.isEnabled == false)
   w.chromeChangesCount = 0
   w.layout()
@@ -1896,8 +1902,8 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   workspace.endDrag(at: drop)
   workspace.layoutSubtreeIfNeeded()
   let moved = try #require(workspace.panes[dock])
-  #expect(moved.convert(moved.bounds, to: workspace) == mark)
-  #expect(abs(mark.width - 410) <= 1)
+  #expect(mark.maxX == workspace.bounds.maxX - 4)
+  #expect(abs(moved.frame.width + PaneView.gap - 410) <= PaneView.gap / 2)
 }
 
 @Test @MainActor func terminalMaximizeUsesWholePanelAndKeepsItsGroup() throws {

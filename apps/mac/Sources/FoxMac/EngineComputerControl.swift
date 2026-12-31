@@ -10,6 +10,16 @@
     let ask, superAgent, paused: Bool?
   }
 
+  /// One press of the person on the setup page. It counts once, and only while the page holds it.
+  @MainActor final class ControlYes {
+    private var used = false
+
+    func use() -> Bool {
+      defer { used = true }
+      return !used
+    }
+  }
+
   @MainActor final class EngineComputerControl {
     struct Ports {
       let permissions: () async -> Bool
@@ -29,8 +39,11 @@
     private var app: String?
     private var approval: Task<Void, Never>?
     private var superApproval: Task<Void, Never>?
+    private weak var pageYes: ControlYes?
 
     init(_ ports: Ports) { self.ports = ports }
+
+    func allowFromPage(_ yes: ControlYes) { pageYes = yes }
 
     func handle(_ command: ComputerControlCommand) {
       switch command.type {
@@ -74,6 +87,14 @@
     private func check(superAgent: Bool, ask: Bool) {
       if !ask {
         answer(superAgent: superAgent, ask: false, approved: superAgent ? self.superAgent : allowed)
+        return
+      }
+      if !superAgent, let yes = pageYes, yes.use() {
+        pageYes = nil
+        approval?.cancel()
+        approval = nil
+        allowed = true
+        answer(superAgent: false, ask: true, approved: true)
         return
       }
       guard (superAgent ? superApproval : approval) == nil else { return }
@@ -152,6 +173,8 @@
       childOutput = FileHandle(fileDescriptor: descriptors[1], closeOnDealloc: true)
       self.helper = helper
     }
+
+    func allowFromPage(_ yes: ControlYes) { session?.allowFromPage(yes) }
 
     func configure(_ process: Process) {
       guard let executable = process.executableURL else { return }

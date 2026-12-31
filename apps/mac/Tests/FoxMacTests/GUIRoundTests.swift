@@ -453,13 +453,18 @@ private struct LayoutTerminal: TerminalSession {
 
 @Test @MainActor func guiRoundSetupButtonInsets() throws {
   _ = NSApplication.shared
+  #if FOX_STORE
+    let (step, name) = (FirstRunProgress.Step.look, "Continue")
+  #else
+    let (step, name) = (FirstRunProgress.Step.work, "Open")
+  #endif
   let app = Application(server: FixtureServer(), live: false)
   defer { app.main.close() }
-  let page = FirstRunPage(app, progress: FirstRunProgress(.standard), step: .work, preview: true)
+  let page = FirstRunPage(app, progress: FirstRunProgress(.standard), step: step, preview: true)
   app.main.contentView = page
   app.main.setContentSize(NSSize(width: 500, height: 530))
   page.layoutSubtreeIfNeeded()
-  let button = try #require(descendants(page).compactMap { $0 as? ActionButton }.first { $0.title == "Choose projects" })
+  let button = try #require(descendants(page).compactMap { $0 as? ActionButton }.first { $0.title == name })
   let text = (button.title as NSString).size(withAttributes: [.font: try #require(button.font)])
   #expect(button.frame.width >= text.width + 24)
   let settings = Settings(app.workspace)
@@ -470,8 +475,8 @@ private struct LayoutTerminal: TerminalSession {
     agents.showAgentPreview([], more: true)
     app.main.contentView = agents
     agents.layoutSubtreeIfNeeded()
-    let columns = try #require(descendants(agents).first { String(describing: type(of: $0)) == "OnboardingAgentColumns" })
-    #expect((columns.layer?.borderWidth ?? 0) > 0)
+    let card = try #require(descendants(agents).compactMap { $0 as? SoftCard }.first)
+    #expect(card.frame.width > 300 && card.layer?.borderWidth == 0)
   #endif
 }
 

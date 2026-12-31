@@ -201,6 +201,11 @@ struct WireThread: Codable, Sendable {
   let settledAt: String?
   let unsettledAt: String?
   let createdAt: String?
+  let lastErrorClass: String?
+  let usageLimitResetAt: String?
+  let limitRecovery: LimitRecovery?
+  let handoff: ChatHandoff?
+  let pendingGuestMessageCount: Int?
 }
 
 struct WireSnapshot: Codable, Sendable {

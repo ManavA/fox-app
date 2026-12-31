@@ -74,7 +74,7 @@ struct OverlayPictures {
       try dialogShot("delete", try #require(dialog.panel.contentView))
       let archive = GeneralDialog.confirmation(w.s, title: "Archive 3 chats?", message: "", action: "Archive") {}
       try dialogShot("archive", try #require(archive.panel.contentView))
-      try dialogShot("quit", try #require(quitDialog(w.s) { _ in }.panel.contentView))
+      try dialogShot("quit", try #require(quitDialog(w.s, work: QuitWork(agents: ["Fix the distance function", "Check the hut list"], terminals: ["Server"])) { _, _ in }.panel.contentView))
     }
   }
 
@@ -110,7 +110,7 @@ struct OverlayPictures {
       names.enumerated().map { index, name in
         #"{"slug":"\#(name)","name":"\#(name)","description":"\#(index == 0 ? "Complex work across many files" : "Fast everyday work")","#
           + #""capabilities":{"optionDescriptors":[{"id":"reasoningEffort","label":"Reasoning","type":"select","currentValue":"low","options":["#
-          + #"{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"xhigh","label":"Extra High"}]},"#
+          + #"{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"}\#(index == 1 ? "" : #",{"id":"xhigh","label":"Extra High"},{"id":"max","label":"Max"}"#)]},"#
           + #"{"id":"serviceTier","label":"Service Tier","type":"select","currentValue":"default","options":["#
           + #"{"id":"default","label":"Standard"},{"id":"fast","label":"Fast"}]}]}}"#
       }.joined(separator: ",")
@@ -133,6 +133,13 @@ struct OverlayPictures {
     w.layoutSubtreeIfNeeded()
     RunLoop.main.run(until: .now + 0.1)
     try shot("models")
+    chat.modelPopover?.close()
+    chat.configureModels(providers, .init(instanceId: "codex", model: "GPT-6.2-Sol"))
+    w.p.recentModels = [FoxModel.pickerKey("claude", "Opus"), FoxModel.pickerKey("codex", "GPT-6.1 Terra")]
+    chat.showModelMenu()
+    w.layoutSubtreeIfNeeded()
+    RunLoop.main.run(until: .now + 0.1)
+    try shot("models-recent")
     chat.modelPopover?.close()
   }
 }

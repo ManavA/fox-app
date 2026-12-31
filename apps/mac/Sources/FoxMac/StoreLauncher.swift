@@ -8,13 +8,17 @@
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false
     )
     let welcome = StoreWelcome()
-    let store: any WorkspaceKeyStore
+    let store: PatientKeys
     private let defaults: UserDefaults
 
     init(store: any WorkspaceKeyStore = NativeKeychain(), defaults: UserDefaults = .standard) {
-      self.store = store
+      self.store = PatientKeys(store)
       self.defaults = defaults
       super.init()
+      self.store.whenSlow { [weak self] waits in
+        guard let self, app == nil else { return }
+        welcome.showKeychainWait(waits, recent.first)
+      }
     }
 
     var app: Application?
@@ -67,7 +71,7 @@
 
     private func couldNotResume(_ destination: Destination) -> Bool {
       guard welcome.reconnecting else { return false }
-      welcome.showUnreachable(destination, "\(destination.name) can’t be reached. Check that it is on and that this Mac is on its network.")
+      welcome.showUnreachable(destination, NativeStrings.text("%@ can’t be reached. Check that it is on and that this Mac is on its network.").replacingOccurrences(of: "%@", with: destination.name))
       return true
     }
 
@@ -172,7 +176,8 @@
 
     private func connect(previous: Destination? = nil, link: URL? = nil) {
       task?.cancel()
-      welcome.note.stringValue = "Connecting…"
+      welcome.show(.connect)
+      welcome.note.stringValue = NativeStrings.text("Connecting…")
       task = Task { [self] in
         do {
           let model = FoxModel(instanceId: "codex", model: "default")
@@ -192,7 +197,7 @@
           for await state in server.connection() {
             try Task.checkCancellation()
             if app == nil, let destination = opening(state, base: base, previous: previous) {
-              let key = try await store.workspaceKey(destination)
+              let key = try? await store.workspaceKey(destination)
               try Task.checkCancellation()
               recent = [destination] + recent.filter { $0.base != base && $0.environmentID != destination.environmentID }.prefix(15)
               let screen = LastScreen.load(destination, store: store)?.1
@@ -225,24 +230,24 @@
             }
             if let previous, state != .connecting, couldNotResume(previous) {
               if state == .needsPairing {
-                welcome.note.stringValue = "\(previous.name) needs a new pairing link. Create one on that server and paste it above."
+                welcome.note.stringValue = NativeStrings.text("%@ needs a new pairing link. Create one on that server and paste it above.").replacingOccurrences(of: "%@", with: previous.name)
               }
               return
             }
             switch state {
             case .needsPairing:
-              welcome.note.stringValue = "Create a fresh pairing link on this server and try again."
+              welcome.note.stringValue = NativeStrings.text("Create a fresh pairing link on this server and try again.")
               return
             case .failed:
-              welcome.note.stringValue = "Couldn’t connect. Check the address and pairing code."
+              welcome.note.stringValue = NativeStrings.text("Couldn’t connect. Check the address and pairing code.")
               return
-            case .waiting: welcome.note.stringValue = "Server unavailable. Retrying…"
+            case .waiting: welcome.note.stringValue = NativeStrings.text("Server unavailable. Retrying…")
             case .connecting, .ready: break
             }
           }
         } catch {
           if !Task.isCancelled, previous.map(couldNotResume) != true {
-            welcome.note.stringValue = "Couldn’t open the session. Unlock your Mac and try again."
+            welcome.note.stringValue = NativeStrings.text("Couldn’t open the session. Unlock your Mac and try again.")
           }
         }
       }

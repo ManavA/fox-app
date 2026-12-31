@@ -43,11 +43,12 @@
       }
 
       let pane = PaneView(browser, "Preview", Style(Preferences()))
+      pane.headerShown = true
       pane.frame = NSRect(x: 0, y: 0, width: 520, height: 570)
       pane.layoutSubtreeIfNeeded()
       let forward = try #require(controls(browser).first { $0.accessibilityLabel() == "Forward" })
       #expect(!forward.isEnabled)
-      #expect(pane.header.frame.height == 30)
+      #expect(pane.header.frame.height == PaneView.headerHeight)
       #expect(!pane.label.isHidden)
       #expect(browser.frame.minY == pane.header.frame.maxY)
       #expect(browser.frame.maxY == pane.bounds.maxY)

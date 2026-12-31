@@ -354,7 +354,7 @@ protocol SettingsSized: NSView { var settingsWidth: CGFloat { get } }
 
 final class SettingsActions: NSView, SettingsSized {
   private let buttons: [ActionButton]
-  private static func width(_ button: ActionButton) -> CGFloat { button.intrinsicContentSize.width + 14 }
+  private static func width(_ button: ActionButton) -> CGFloat { button.intrinsicContentSize.width + (button is SoftButton ? 0 : 14) }
   var settingsWidth: CGFloat { buttons.reduce(CGFloat(buttons.count - 1) * 8) { $0 + Self.width($1) } }
   override var intrinsicContentSize: NSSize { NSSize(width: settingsWidth, height: 26) }
   override var isFlipped: Bool { true }
@@ -381,10 +381,10 @@ final class SettingsUnit: NSTextField, SettingsSized {
   let settingsWidth: CGFloat
 
   init(_ text: String, style: Style) {
-    settingsWidth = ceil((text as NSString).size(withAttributes: [.font: style.font(-1)]).width) + 4
+    settingsWidth = ceil((text as NSString).size(withAttributes: [.font: style.settingsRowFont]).width) + 4
     super.init(frame: .zero)
     stringValue = text
-    font = style.font(-1)
+    font = style.settingsRowFont
     textColor = style.muted
     isEditable = false
     isBordered = false
@@ -409,10 +409,10 @@ final class SettingsField: NSTextField, NSTextFieldDelegate, SettingsSized {
     cell = ProjectNameCell(textCell: value)
     stringValue = value
     placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
-      .foregroundColor: style.muted, .font: style.font(-1),
+      .foregroundColor: style.muted, .font: style.settingsRowFont,
     ])
     delegate = self
-    font = style.font(-1)
+    font = style.settingsRowFont
     textColor = style.text
     isBezeled = false
     isBordered = false
@@ -422,7 +422,7 @@ final class SettingsField: NSTextField, NSTextFieldDelegate, SettingsSized {
     cell?.isScrollable = true
     cell?.usesSingleLineMode = true
     (cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, style.corner(8), style.muted.withAlphaComponent(0.7))
+    paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     setAccessibilityLabel(label)
   }
 

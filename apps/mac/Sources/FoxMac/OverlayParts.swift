@@ -50,7 +50,17 @@ extension Style {
   }
   var overlayEdge: NSColor { text.withAlphaComponent(dark ? 0.13 : 0.1) }
   var overlayMuted: NSColor { muted.readable(on: [overlaySurface]) }
-  var overlayChosenInk: NSColor { onAccent.readable(on: [accent]) }
+  var overlayChosen: NSColor {
+    guard dark, let hsb = accent.usingColorSpace(.sRGB), hsb.saturationComponent > 0.15 else { return accent }
+    let fill = NSColor(hue: hsb.hueComponent, saturation: max(0.56, hsb.saturationComponent),
+      brightness: min(0.87, hsb.brightnessComponent), alpha: 1).usingColorSpace(.sRGB) ?? accent
+    return fill.contrast(with: overlaySurface) >= 2 ? fill : accent
+  }
+  var overlayChosenInk: NSColor {
+    let fill = overlayChosen, light = NSColor(rgb: 0xffffff), deep = canvas.mixed(toward: NSColor(rgb: 0), amount: 0.4)
+    if !dark { return onAccent.readable(on: [fill]) }
+    return (light.contrast(with: fill) >= 4.5 ? light : deep).readable(on: [fill])
+  }
 }
 
 final class OverlayRow: Surface {
@@ -61,14 +71,15 @@ final class OverlayRow: Surface {
   private let icon = NSImageView()
   private let mark = NSImageView()
   private let style: Style
-  private let colored: Bool
+  private let colored, aside: Bool
   var chosen = false { didSet { if chosen != oldValue { show() } } }
   var dimmed = false { didSet { show() } }
 
   init(_ title: String, detail: String = "", symbol: String = "", image: NSImage? = nil, keys: String = "",
-    trailing: String? = nil, style: Style, path: Bool = false
+    trailing: String? = nil, style: Style, path: Bool = false, aside: Bool = false
   ) {
     self.style = style
+    self.aside = aside
     self.title = style.label(title, -1)
     self.detail = style.label(detail, -2)
     self.keys = style.label(keys, -1)
@@ -93,7 +104,7 @@ final class OverlayRow: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   private func show() {
-    paint(chosen && !dimmed ? style.accent : .clear, style.corner(7))
+    paint(chosen && !dimmed ? style.overlayChosen : .clear, style.corner(7))
     let lit = chosen && !dimmed
     title.textColor = lit ? style.overlayChosenInk : dimmed ? style.overlayMuted : style.text
     for label in [detail, keys] { label.textColor = lit ? style.overlayChosenInk : style.overlayMuted }
@@ -125,7 +136,8 @@ final class OverlayRow: Surface {
     let titleWidth = min(wide, max(0, space - wanted))
     center(title, Self.labelX, titleWidth, ceil(title.intrinsicContentSize.height))
     let left = Self.labelX + titleWidth + 4
-    center(detail, left, right - left, ceil(detail.intrinsicContentSize.height))
+    let start = aside ? max(left, right - Self.width(of: detail)) : left
+    center(detail, start, right - start, ceil(detail.intrinsicContentSize.height))
   }
 }
 

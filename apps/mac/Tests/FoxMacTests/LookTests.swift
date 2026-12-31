@@ -60,9 +60,9 @@ import Testing
     load(chat, LookFixture.running(), working: true)
     let card = chat.composerRequest
     let command = try #require(fields(card).first { $0.stringValue.hasPrefix("printf") })
-    let folder = try #require(fields(card).first { $0.stringValue == "…/trail-map" })
+    let folder = try #require(fields(card).first { $0.stringValue == "in trail-map" })
     let header = try #require(lookViews(card).first {
-      ($0 as? NSTextField)?.stringValue == "Command approval" || ($0 as? NSButton)?.title == "Command approval"
+      ($0 as? NSTextField)?.stringValue.hasSuffix(" wants to run a command") == true
     })
     let top = command.convert(command.bounds, to: card)
     let below = folder.convert(folder.bounds, to: card)
@@ -103,6 +103,8 @@ import Testing
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
     load(chat, LookFixture.full())
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
+    chat.transcript.setChatDetail(.brief)
+    #expect(!words(chat).contains("Answer"))
   }
 
   @Test func userMessagesHaveEqualSpaceAndStayWhole() throws {
@@ -321,14 +323,14 @@ import Testing
 
   @Test func quitChoicesLookDifferent() throws {
     let style = Style(Preferences())
-    var answers = [QuitChoice]()
-    let dialog = quitDialog(style) { answers.append($0) }
-    let buttons = pageViews(try #require(dialog.panel.contentView)).compactMap { $0 as? ActionButton }
+    var answers = [QuitAction?]()
+    let dialog = quitDialog(style) { choice, _ in answers.append(choice) }
+    let buttons = pageViews(try #require(dialog.panel.contentView)).compactMap { $0 as? ActionButton }.filter { $0.title != "Do not ask again" }
     #expect(buttons.map(\.title) == ["Cancel", "Stop everything", "Keep working"])
     #expect(buttons.map(\.keyEquivalent) == ["\u{1b}", "", "\r"])
     #expect(buttons[1] is DangerButton)
     buttons.forEach { $0.invoke() }
-    #expect(answers == [.cancel, .stop, .keep])
+    #expect(answers == [nil, .stop, .keep])
   }
 
   @Test func requestRowsNameOnlyRealCommandsAsRuns() {

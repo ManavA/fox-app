@@ -217,7 +217,7 @@ private struct LookTerminal: TerminalSession {
         try shot("find-stacked", bar)
       }
       if wants("quit") {
-        try shot("quit", try #require(quitDialog(workspace.s) { _ in }.panel.contentView))
+        try shot("quit", try #require(quitDialog(workspace.s) { _, _ in }.panel.contentView))
       }
       if wants("narrow") {
         load(LookFixture.short())

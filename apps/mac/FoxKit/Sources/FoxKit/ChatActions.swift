@@ -166,6 +166,11 @@ extension RemoteServer {
   }
 
   package func chatFileNames(_ query: String, chat: String) async throws -> [String] {
+    guard let directory = await directory(chat) else { return [] }
+    return try await folderFileNames(query, folder: directory)
+  }
+
+  package func folderFileNames(_ query: String, folder: String) async throws -> [String] {
     struct Input: Encodable {
       let cwd, query: String
       let limit = 18
@@ -175,12 +180,18 @@ extension RemoteServer {
       struct File: Decodable { let path: String }
       let entries: [File]
     }
-    guard let directory = await directory(chat), query.count <= 256 else { return [] }
+    guard query.count <= 256 else { return [] }
     let result: Result = try await read(
-      "projects.searchEntries", Input(cwd: directory, query: query))
+      "projects.searchEntries", Input(cwd: folder, query: query))
     return result.entries.map(\.path)
   }
 }
+
+package protocol FileNameSource: Sendable {
+  func chatFileNames(_ query: String, chat: String) async throws -> [String]
+  func folderFileNames(_ query: String, folder: String) async throws -> [String]
+}
+extension RemoteServer: FileNameSource {}
 
 package struct ProjectTextMatch: Decodable, Sendable {
   package let path: String
@@ -292,6 +303,8 @@ package protocol ProjectFilesReader: ProjectReader {
   func projectEntries(cwd: String, directory: String?, query: String) async throws -> ProjectFileEntries
   func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool)
   func openProjectFile(cwd: String, path: String, line: Int?) async throws
+  func fetchFile(_ path: String, cwd: String, chat: String, to file: URL,
+    progress: @escaping @Sendable (FileFetchProgress) -> Void) async throws
 }
 
 extension RemoteServer: ProjectFilesReader {

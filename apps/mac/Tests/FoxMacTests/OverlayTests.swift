@@ -90,6 +90,13 @@ import Testing
     }
   }
 
+  @Test func aChatRowKeepsItsProjectAtTheRight() {
+    let row = OverlayRow("Offline map size", detail: "Trail Atlas", style: Style(Preferences()), aside: true)
+    row.frame = NSRect(x: 0, y: 0, width: 468, height: 28)
+    row.layoutSubtreeIfNeeded()
+    #expect(row.detail.frame.maxX == 458 && row.detail.frame.minX > row.title.frame.maxX + 40)
+  }
+
   @Test func anAddressOffersToCloneAndWordsFilter() async {
     let dialog = panel(machines: ["This computer", "Studio"])
     await type("https://github.com/sample/field-notes", in: dialog)
@@ -137,7 +144,7 @@ import Testing
     hint.invoke()
     #expect(edited == "New chat")
     let style = Style(Preferences())
-    #expect(style.overlayChosenInk.contrast(with: style.accent) >= 4.5)
+    #expect(style.overlayChosenInk.contrast(with: style.overlayChosen) >= 4.5)
     #expect(style.overlayMuted.contrast(with: style.overlaySurface) >= 4.5)
   }
 
@@ -148,7 +155,8 @@ import Testing
         preferences.look = look
         preferences.mode = mode
         let style = Style(preferences)
-        #expect(style.overlayChosenInk.contrast(with: style.accent) >= 4.5, "\(look) \(mode)")
+        #expect(style.overlayChosenInk.contrast(with: style.overlayChosen) >= 4.5, "\(look) \(mode)")
+        #expect(style.overlayChosen.contrast(with: style.overlaySurface) >= 1.8, "\(look) \(mode)")
         #expect(style.overlayMuted.contrast(with: style.overlaySurface) >= 4.5, "\(look) \(mode)")
         #expect(style.text.contrast(with: style.overlaySurface) >= 4.5, "\(look) \(mode)")
         if style.dark { #expect(style.overlaySurface.contrast(with: style.canvas) >= 1.1, "\(look) \(mode)") }

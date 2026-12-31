@@ -198,7 +198,15 @@ final class GeneralDialog {
     }
   }
 
+  func runModal() {
+    layout()
+    panel.center()
+    NSApp.runModal(for: panel)
+    panel.orderOut(nil)
+  }
+
   func close() {
+    if NSApp.modalWindow === panel { NSApp.stopModal() }
     presentingWindow?.endSheet(panel, returnCode: .OK)
   }
 }

@@ -18,6 +18,7 @@ use objc2_quartz_core::{
     kCAMediaTimingFunctionEaseInEaseOut,
 };
 use std::ptr::null;
+use std::time::Instant;
 
 const DARK_LEVEL: isize = 4;
 /// Above an open window that chooses an app.
@@ -208,9 +209,16 @@ const FADE: [(f64, f64); 5] = [
 pub struct Ghost {
     panel: Option<Retained<Overlay>>,
     drawn: Option<(Point, Rect)>,
+    since: Option<Instant>,
 }
 
 impl Ghost {
+    /// Whether the copy has gone the whole way once.
+    pub fn has_arrived(&self) -> bool {
+        self.since
+            .is_some_and(|since| since.elapsed().as_secs_f64() >= FADE[3].0)
+    }
+
     pub fn show(&mut self, main: MainThreadMarker, image: &NSImage, icon: Point, list: Rect) {
         if self.drawn == Some((icon, list)) {
             return;
@@ -309,6 +317,7 @@ impl Ghost {
         copy.addAnimation_forKey(&both, Some(&NSString::from_str("flight")));
         panel.orderFrontRegardless();
         self.panel = Some(panel);
+        self.since = Some(Instant::now());
     }
 
     pub fn hide(&mut self) {
@@ -316,5 +325,6 @@ impl Ghost {
             panel.orderOut(None);
         }
         self.drawn = None;
+        self.since = None;
     }
 }

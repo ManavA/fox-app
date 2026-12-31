@@ -244,7 +244,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 
   private func showHints() {
-    var hints = step == .start ? [] : [OverlayFooter.Hint(label: "Back", keys: "⎋") { [weak self] in self?.goBack() }]
+    var hints = step == .start ? [] : [OverlayFooter.Hint(label: "Back", keys: "esc") { [weak self] in self?.goBack() }]
     if choices.indices.contains(selected), choices[selected].isEnabled, !busy {
       hints.append(.init(label: "Choose", keys: "↩") { [weak self] in self?.chooseSelected() })
     }
@@ -874,35 +874,6 @@ extension Workspace {
     var state = shell
     state.projects.append(project)
     update(state)
-  }
-
-  @discardableResult
-  func addDroppedFolders(_ urls: [URL]) -> Bool {
-    let folders = urls.filter(\.hasDirectoryPath).map(\.path).filter(DraftProjectDialog.isProjectFolder)
-    guard !folders.isEmpty, folders.count == urls.count, let place = places.first(where: isThisMac), place.facts.connected,
-      place.facts.permissions.contains("orchestration:operate") else { return false }
-    let server = server(for: ComputerID.any(place.id))
-    Task { [weak self] in
-      do {
-        var last: Project?
-        for folder in folders { last = try await self?.registerFolder(folder, on: place.id, server: server) }
-        if let last { self?.openAddedProject(last.id) }
-      } catch { self?.report(error.localizedDescription) }
-    }
-    return true
-  }
-
-  static func droppedFolders(_ sender: any NSDraggingInfo) -> [URL] {
-    let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-    return urls.allSatisfy(\.hasDirectoryPath) ? urls : []
-  }
-
-  override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-    !Self.droppedFolders(sender).isEmpty && places.contains(where: isThisMac) ? .copy : []
-  }
-
-  override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-    addDroppedFolders(Self.droppedFolders(sender))
   }
 
   private func projectActions(_ place: Place, remote: RemoteServer, chat: Conversation?) -> DraftProjectDialogActions {

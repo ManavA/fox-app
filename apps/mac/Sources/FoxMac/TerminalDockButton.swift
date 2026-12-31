@@ -3,6 +3,8 @@ import FoxKit
 
 class TerminalDockButton: ActionButton {
   var drop: ((NSPoint) -> Void)?
+  var source: (() -> DragSource?)?
+  var reorders: ((NSPoint) -> Bool)?
   var rename: (() -> Void)?
   var contextMenu: (() -> NSMenu?)?
   var middleClick: (() -> Void)?
@@ -18,21 +20,33 @@ class TerminalDockButton: ActionButton {
 
   override func mouseDown(with event: NSEvent) {
     if event.clickCount == 2, let rename { rename(); return }
-    guard let window, let drop, isEnabled else { super.mouseDown(with: event); return }
+    guard let window, drop != nil || source != nil, isEnabled else { super.mouseDown(with: event); return }
     highlight(true)
     defer { highlight(false) }
     let start = event.locationInWindow
     var moved = false
-    while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
+    let workspace = window.contentView as? Workspace
+    while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown],
       until: .distantFuture, inMode: .eventTracking, dequeue: true)
     {
+      if next.type == .keyDown {
+        guard next.keyCode == 53 else { continue }
+        workspace?.cancelDrag()
+        return
+      }
       let point = next.locationInWindow
+      if !moved, hypot(point.x - start.x, point.y - start.y) >= 5, let source = source?() {
+        workspace?.beginDrag(source, at: start)
+      }
       moved = moved || hypot(point.x - start.x, point.y - start.y) >= 5
       if next.type == .leftMouseUp {
-        if moved { drop(point) }
+        if moved, let workspace, workspace.dragSession != nil {
+          if reorders?(point) == true { workspace.cancelDrag() } else { workspace.endDrag(at: point) }
+        } else if moved { drop?(point) }
         else if bounds.contains(convert(point, from: nil)) { invoke() }
         return
       }
+      if moved { workspace?.trackDrag(at: point) }
     }
   }
 }

@@ -393,7 +393,8 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let command = choices[row]
     let line = OverlayRow(NativeStrings.text(command.title), detail: NativeStrings.text(command.subtitle),
       symbol: command.icon.isEmpty ? "arrow.turn.down.right" : command.icon, keys: command.shortcut,
-      trailing: command.next == nil ? command.checked ? "checkmark" : nil : "chevron.right", style: s)
+      trailing: command.next == nil ? command.checked ? "checkmark" : nil : "chevron.right", style: s,
+      aside: command.chatID != nil)
     line.chosen = row == table.selectedRow
     let cell = PaletteCell(line, header: headerHeight(row))
     if cell.header > 0 {
@@ -425,12 +426,22 @@ final class PaletteBackdrop: Surface {
   var dismiss: (() -> Void)?
   var drop: ((String, NSPoint) -> Bool)?
   override func mouseDown(with event: NSEvent) { dismiss?() }
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    sender.draggingSource is NSTableView ? .copy : []
+  private var workspace: Workspace? {
+    sequence(first: self as NSView, next: \.superview).lazy.compactMap { $0 as? Workspace }.first
   }
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard sender.draggingSource is NSTableView else { return [] }
+    return workspace?.draggingEntered(sender) ?? .copy
+  }
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard sender.draggingSource is NSTableView else { return [] }
+    return workspace?.draggingUpdated(sender) ?? .copy
+  }
+  override func draggingExited(_ sender: NSDraggingInfo?) { workspace?.draggingExited(sender) }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     guard sender.draggingSource is NSTableView, let window,
       let chat = sender.draggingPasteboard.string(forType: Self.chatType) else { return false }
+    if let workspace, workspace.dragSession != nil { return workspace.performDragOperation(sender) }
     return drop?(chat, window.convertPoint(toScreen: sender.draggingLocation)) == true
   }
 }

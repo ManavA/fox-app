@@ -153,6 +153,7 @@ extension Workspace {
     }
     if let conversation = focused ?? primary {
       items += palettePromptLinkActions(conversation, project: active)
+      items += conversation.teamCommands(group)
     }
     if let browser = focusedBrowser {
       items.append(Command(group, "Find on page", "f", icon: "magnifyingglass") { [weak browser] in
@@ -223,12 +224,7 @@ extension Workspace {
     items += paletteAppearanceActions
     items.append(Command(group, "Next agent that needs you", icon: "bell",
       searchTerms: "next agent waiting approval question needs you") { [weak self] in
-      guard let self else { return }
-      if let next = shell.chats.first(where: { $0.status == .needsYou && $0.id != current?.id }) {
-        open(next.id)
-      } else {
-        report("No agent needs you")
-      }
+      self?.openNextAttention()
     })
     if hasSeveralComputers {
       items.append(Command(group, NativeStrings.text("Choose where a new chat runs…"), icon: "desktopcomputer",
@@ -245,6 +241,11 @@ extension Workspace {
         self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
       })
     items += conversationLookActions
+    items.append(Command(group,
+      p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
+      icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
+        self?.changePaletteAppearance { $0.paneHeadersOnHover = $0.paneHeadersOnHover != true }
+      })
     if let chat = contextChat {
       let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
@@ -282,14 +283,9 @@ extension Workspace {
         })
       }
       if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
-        items.append(Command(group, "Show subagents", icon: "person.2", next: { [weak self] in
-          let children = self?.shell.chats.filter { $0.parentID == chat.id } ?? []
-          return Palette.Level(prompt: "Search subagents…", commands: children.map { child in
-            Command("Subagents", child.title, icon: "person.crop.circle", chatID: child.id) { [weak self] in
-              self?.openSideThread(child.id)
-            }
-          })
-        }))
+        items.append(Command(group, "Show subagents", icon: "person.2", searchTerms: "workers agents group") { [weak self] in
+          self?.showSubagents(of: chat.id)
+        })
       }
     #endif
     let visits = owner?.root.recentPaletteChats ?? [:]
@@ -585,27 +581,8 @@ extension Workspace {
   }
 
   private func dropPaletteChat(_ id: String, at screenPoint: NSPoint) -> Bool {
-    guard usesWorkspaceTabs, let window, let tree = tabs.layout, let tab = tabs.active else { return false }
-    let point = window.convertPoint(fromScreen: screenPoint)
-    let moved = Pane.chat(id)
-    let source = tabs.containing(moved)
-    guard tree.leaves.count < 4 || source == tab,
-      let target = leaves.first(where: { pane in
-        guard let view = panes[pane], !view.isHidden else { return false }
-        return view.bounds.contains(view.convert(point, from: nil))
-      }), target != moved, let view = panes[target], shell.chats.contains(where: { $0.id == id }) else { return false }
-    let side = PaneDrop(at: view.convert(point, from: nil), in: view.bounds)
-    if side == .swap { return false }
+    guard usesWorkspaceTabs, let window, let source = dragSource(chat: id) else { return false }
     hidePalette()
-    if let source {
-      merge(source, moved, .pane(moved), tab, target, side)
-      return true
-    }
-    tabs.replace(tab, with: tree.replacing(target, with: side.placing(.pane(moved), at: target)))
-    tabs.remember(moved, in: tab)
-    zoomed = nil
-    displayTab()
-    focus(moved)
-    return true
+    return drop(source, at: window.convertPoint(fromScreen: screenPoint))
   }
 }

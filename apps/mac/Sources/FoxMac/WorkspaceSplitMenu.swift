@@ -325,7 +325,7 @@ extension Workspace {
     openingTerminals.insert(ref)
     let updated: Layout
     if let group {
-      if split && group.leaves.count < 4 {
+      if split && group.leaves.count < Layout.limit {
         updated = current.replacingGroup(group, with: group.adding(pane, beside: anchor, down: stack))
       } else {
         tabs.inactiveTerminalGroups.append(group)
@@ -462,7 +462,7 @@ extension Workspace {
   }
 
   func canPresentWorkspaceSurface(_ surface: WorkspaceSplitSurface) -> Bool {
-    isWorkspaceSplitOpen(surface) || leaves.count < 4
+    isWorkspaceSplitOpen(surface) || leaves.count < Layout.limit
       || (surface != .terminal && workspaceBesideSurface != nil)
   }
 

@@ -8,6 +8,7 @@ struct ModelPickerPlacement {
   static let rail: CGFloat = 44
   static let searchFrom = 13
   static let recentCount = 3
+  static let segments = 4
 
   static func frame(in bounds: CGRect, anchor: CGRect, flipped: Bool, desiredHeight: CGFloat = height) -> CGRect {
     let inset: CGFloat = 8
@@ -289,6 +290,7 @@ struct ModelPickerSection: Identifiable {
   private var searching: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
   private var accent: Color { Color(nsColor: style.accent) }
   private var muted: Color { Color(nsColor: style.overlayMuted) }
+  private var chosenFill: Color { Color(nsColor: style.overlayChosen) }
   private var litInk: Color { Color(nsColor: style.overlayChosenInk) }
   private var hover: Color { Color(nsColor: style.hover) }
   private var rowHeight: CGFloat { max(28, ceil(style.size + 14)) }
@@ -313,10 +315,16 @@ struct ModelPickerSection: Identifiable {
     let most = shownAgents.map { agent in agent.models.count { $0.isLegacy != true } }.max() ?? 0
     let promoted = data.entries.count { $0.available && favorites.contains($0.id) } + data.recent(recent).count
     let headings = CGFloat(1 + (favorites.isEmpty ? 0 : 1) + (recent.isEmpty ? 0 : 1)) * 32
-    let footer: CGFloat = multiple != nil || model != nil ? (style.terminal ? 106 : 78) : 0
+    let footer: CGFloat = multiple != nil || model != nil ? footerHeight(model) : 0
     let rows = CGFloat(most + promoted + 1) * rowHeight
     let rail = CGFloat(showsRail ? shownAgents.count : 0) * 34
     return min(ModelPickerPlacement.height, max(200, (showsSearch ? 44 : 6) + max(rows + headings + 12, rail) + footer))
+  }
+
+  private func footerHeight(_ model: Provider.Model?) -> CGFloat {
+    let steps = model?.thinkingOption?.pickerValues.count ?? 0
+    let thinking: CGFloat = steps == 0 ? 0 : (steps > ModelPickerPlacement.segments ? 44 : 26) + 27
+    return thinking + 48 + (style.terminal ? 28 : 0)
   }
 
   private var sections: [Section] {
@@ -335,7 +343,8 @@ struct ModelPickerSection: Identifiable {
       }
     }
     let favorites = data.entries.filter { favorites.contains($0.id) && $0.available }
-    let recent = data.recent(recent).filter { item in !favorites.contains { $0.id == item.id } }
+    var recent = data.recent(recent).filter { item in !favorites.contains { $0.id == item.id } }
+    if !recent.contains(where: { $0.provider.instanceId != provider?.instanceId }) { recent = [] }
     var result = [Section]()
     if !favorites.isEmpty { result.append(.init(id: "favorites", title: "Favourites", entries: favorites)) }
     if !recent.isEmpty { result.append(.init(id: "recent", title: "Recent", entries: recent)) }
@@ -555,7 +564,7 @@ struct ModelPickerSection: Identifiable {
       .foregroundStyle(hovered == title ? litInk : muted)
       .padding(.horizontal, 8)
       .frame(height: rowHeight)
-      .background(hovered == title ? accent : .clear, in: RoundedRectangle(cornerRadius: style.corner(7)))
+      .background(hovered == title ? chosenFill : .clear, in: RoundedRectangle(cornerRadius: style.corner(7)))
       .contentShape(Rectangle())
     }
     .buttonStyle(.plain)
@@ -673,7 +682,7 @@ struct ModelPickerSection: Identifiable {
       .accessibilityLabel(favorite ? "Remove \(entry.model.name) from favourites" : "Add \(entry.model.name) to favourites")
     }
     .foregroundStyle(ink)
-    .background(lit ? accent : selected ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: style.corner(7)))
+    .background(lit ? chosenFill : selected ? Color(nsColor: style.text).opacity(0.07) : .clear, in: RoundedRectangle(cornerRadius: style.corner(7)))
     .onHover { inside in
       if inside { hovered = key } else if hovered == key { hovered = nil }
     }
@@ -688,58 +697,28 @@ struct ModelPickerSection: Identifiable {
   }
 
   private var footerControls: some View {
-    VStack(alignment: .leading, spacing: 7) {
+    VStack(alignment: .leading, spacing: 8) {
       if let model = selectedModel, let selection {
-        ViewThatFits(in: .horizontal) {
-          HStack(spacing: 14) { stepControls(model, selection) }
-          VStack(alignment: .leading, spacing: 6) { stepControls(model, selection) }
+        if let option = model.thinkingOption, !option.pickerValues.isEmpty, multiple == nil || option.type == "select" {
+          VStack(alignment: .leading, spacing: 5) {
+            steps("Thinking", option, selection, focus: .thinking).help(thinkingHelp)
+            if let words = traitDetail(model, selection) {
+              Text(words).font(Font(style.font(-3))).foregroundStyle(muted).lineLimit(1).help(words)
+            }
+          }
         }
-        HStack(spacing: 8) {
-          if multiple == nil && !model.moreOptions.isEmpty {
-            Menu("More options") {
-              ForEach(model.moreOptions, id: \.id) { option in
-                Menu(option.label) {
-                  ForEach(Array(option.pickerValues.enumerated()), id: \.offset) { _, value in
-                    Button {
-                      change(option, to: value.value, selection: selection)
-                    } label: {
-                      if option.value(in: selection) == value.value { Label(value.label, systemImage: "checkmark") }
-                      else { Text(value.label) }
-                    }
-                    .help(value.detail ?? "")
-                  }
-                }
-              }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .focusable()
-            .focused($traitFocus, equals: .more)
-            .onKeyPress(keys: [.tab]) { moveTraitFocus(from: .more, back: $0.modifiers.contains(.shift)) }
-            .disabled(!online || !availableSelection)
+        ViewThatFits(in: .horizontal) {
+          HStack(spacing: 10) {
+            speed(model, selection)
+            Spacer(minLength: 0)
+            closing(model, selection)
           }
-          if let words = traitDetail(model, selection) {
-            Text(words).font(Font(style.font(-3))).foregroundStyle(muted).lineLimit(2).help(words)
-          }
-          Spacer(minLength: 0)
-          if let several {
-            Text("\(several.count) models, each in its own folder copy")
-              .font(Font(style.font(-1))).foregroundStyle(muted)
-          } else if multiple == nil && availableSelection {
-            Button(NativeStrings.text(savedDefault == selection ? "Saved for new chats" : "Use for new chats")) {
-              saveDefault(selection, model)
-              savedDefault = selection
+          VStack(alignment: .leading, spacing: 6) {
+            speed(model, selection)
+            HStack(spacing: 10) {
+              Spacer(minLength: 0)
+              closing(model, selection)
             }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .font(Font(style.font(-3, .medium)))
-            .foregroundStyle(accent)
-            .focusable()
-            .focused($traitFocus, equals: .saveDefault)
-            .onKeyPress(keys: [.tab]) { moveTraitFocus(from: .saveDefault, back: $0.modifiers.contains(.shift)) }
-            .disabled(savedDefault == selection)
-          } else if let multiple {
-            raceCount(multiple)
           }
         }
       } else if let multiple {
@@ -747,16 +726,58 @@ struct ModelPickerSection: Identifiable {
       }
     }
     .padding(.horizontal, 12)
-    .padding(.vertical, 9)
+    .padding(.vertical, 10)
     .frame(maxWidth: .infinity, alignment: .leading)
   }
 
-  @ViewBuilder private func stepControls(_ model: Provider.Model, _ selection: FoxModel) -> some View {
-    if let option = model.thinkingOption, !option.pickerValues.isEmpty, multiple == nil || option.type == "select" {
-      steps("Thinking", option, selection, focus: .thinking).help(thinkingHelp)
-    }
+  @ViewBuilder private func speed(_ model: Provider.Model, _ selection: FoxModel) -> some View {
     if multiple == nil, let option = model.speedOption {
       steps("Speed", option, selection, focus: .speed).help(fastHelp)
+    }
+  }
+
+  @ViewBuilder private func closing(_ model: Provider.Model, _ selection: FoxModel) -> some View {
+    if multiple == nil && !model.moreOptions.isEmpty {
+      Menu(NativeStrings.text("More options")) {
+        ForEach(model.moreOptions, id: \.id) { option in
+          Menu(option.label) {
+            ForEach(Array(option.pickerValues.enumerated()), id: \.offset) { _, value in
+              Button {
+                change(option, to: value.value, selection: selection)
+              } label: {
+                if option.value(in: selection) == value.value { Label(value.label, systemImage: "checkmark") }
+                else { Text(value.label) }
+              }
+              .help(value.detail ?? "")
+            }
+          }
+        }
+      }
+      .menuStyle(.borderlessButton)
+      .font(Font(style.font(-2)))
+      .fixedSize()
+      .focusable()
+      .focused($traitFocus, equals: .more)
+      .onKeyPress(keys: [.tab]) { moveTraitFocus(from: .more, back: $0.modifiers.contains(.shift)) }
+      .disabled(!online || !availableSelection)
+    }
+    if let several {
+      Text("\(several.count) models, each in its own folder copy").font(Font(style.font(-2))).foregroundStyle(muted)
+    } else if multiple == nil && availableSelection {
+      Button(NativeStrings.text(savedDefault == selection ? "Saved for new chats" : "Use for new chats")) {
+        saveDefault(selection, model)
+        savedDefault = selection
+      }
+      .buttonStyle(.plain)
+      .fixedSize()
+      .font(Font(style.font(-2, .medium)))
+      .foregroundStyle(accent)
+      .focusable()
+      .focused($traitFocus, equals: .saveDefault)
+      .onKeyPress(keys: [.tab]) { moveTraitFocus(from: .saveDefault, back: $0.modifiers.contains(.shift)) }
+      .disabled(savedDefault == selection)
+    } else if let multiple {
+      raceCount(multiple)
     }
   }
 
@@ -782,28 +803,16 @@ struct ModelPickerSection: Identifiable {
       let next = min(max(0, current + by), values.count - 1)
       change(option, to: values[next].value, selection: selection)
     }
-    func arrow(_ symbol: String, _ by: Int) -> some View {
-      Button { move(by) } label: {
-        Image(systemName: symbol).font(.system(size: 9, weight: .bold)).frame(width: 20, height: 24).contentShape(Rectangle())
-      }
-      .buttonStyle(.plain)
-      .opacity(values.indices.contains(current + by) ? 1 : 0.3)
-    }
-    return HStack(spacing: 7) {
+    func pick(_ index: Int) { move(index - current) }
+    return HStack(alignment: .top, spacing: 8) {
       Text(NativeStrings.text(title)).font(Font(style.font(-2))).foregroundStyle(muted)
-      HStack(spacing: 0) {
-        arrow("chevron.left", -1)
-        ZStack {
-          ForEach(Array(values.enumerated()), id: \.offset) { index, value in
-            Text(value.label).opacity(index == current ? 1 : 0)
-          }
-        }
-        .font(Font(style.font(-2, .medium)))
-        arrow("chevron.right", 1)
+        .frame(minWidth: 52, minHeight: 26, alignment: .leading)
+      if values.count > ModelPickerPlacement.segments {
+        slider(values.map(\.label), current, pick)
+      } else {
+        segments(values.map(\.label), current, pick)
       }
-      .background(Color(nsColor: style.text).opacity(0.08), in: RoundedRectangle(cornerRadius: style.corner(12)))
     }
-    .fixedSize()
     .accessibilityElement(children: .ignore)
     .accessibilityValue(values[current].label)
     .accessibilityAdjustableAction { move($0 == .increment ? 1 : -1) }
@@ -816,6 +825,56 @@ struct ModelPickerSection: Identifiable {
     }
     .onKeyPress(keys: [.tab]) { moveTraitFocus(from: focus, back: $0.modifiers.contains(.shift)) }
     .accessibilityLabel(title)
+  }
+
+  private func segments(_ labels: [String], _ current: Int, _ pick: @escaping (Int) -> Void) -> some View {
+    HStack(spacing: 2) {
+      ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+        Button { pick(index) } label: {
+          Text(label).font(Font(style.font(-2, .medium))).lineLimit(1)
+            .padding(.horizontal, 9)
+            .frame(height: 22)
+            .foregroundStyle(index == current ? litInk : Color(nsColor: style.text))
+            .background(index == current ? chosenFill : .clear, in: RoundedRectangle(cornerRadius: style.corner(11)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+      }
+    }
+    .padding(2)
+    .background(Color(nsColor: style.text).opacity(0.08), in: RoundedRectangle(cornerRadius: style.corner(13)))
+    .fixedSize()
+  }
+
+  private func slider(_ labels: [String], _ current: Int, _ pick: @escaping (Int) -> Void) -> some View {
+    GeometryReader { area in
+      let cell = area.size.width / CGFloat(labels.count)
+      let dot = style.terminal ? AnyShape(Rectangle()) : AnyShape(Circle())
+      ZStack(alignment: .topLeading) {
+        Color(nsColor: style.text).opacity(0.14).frame(width: area.size.width - cell, height: 4)
+          .clipShape(RoundedRectangle(cornerRadius: style.corner(2))).offset(x: cell / 2, y: 11)
+        chosenFill.frame(width: cell * CGFloat(current), height: 4)
+          .clipShape(RoundedRectangle(cornerRadius: style.corner(2))).offset(x: cell / 2, y: 11)
+        ForEach(Array(labels.enumerated()), id: \.offset) { index, label in
+          let side: CGFloat = index == current ? 14 : 6
+          VStack(spacing: 0) {
+            dot.fill(index <= current ? chosenFill : Color(nsColor: style.overlayMuted))
+              .frame(width: side, height: side).frame(height: 26)
+            Text(label).font(Font(style.font(-3, index == current ? .semibold : .regular)))
+              .foregroundStyle(index == current ? Color(nsColor: style.text) : muted)
+              .lineLimit(1).minimumScaleFactor(0.75).frame(height: 14)
+          }
+          .frame(width: cell)
+          .offset(x: cell * CGFloat(index))
+        }
+      }
+      .contentShape(Rectangle())
+      .gesture(DragGesture(minimumDistance: 0).onChanged { press in
+        let index = min(labels.count - 1, max(0, Int(press.location.x / cell)))
+        if index != current { pick(index) }
+      })
+    }
+    .frame(height: 40)
   }
 
   private var traitOrder: [Trait] {

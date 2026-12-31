@@ -391,6 +391,15 @@ extension FoxClientError: LocalizedError {
 }
 
 extension SignIn {
+  func download(_ path: String, to file: URL, progress: @Sendable (FileFetchProgress) -> Void) async throws {
+    guard path.hasPrefix("/api/assets/"), !path.contains("\\"), !path.contains(".."),
+      let url = URL(string: path, relativeTo: endpoint.base)?.absoluteURL,
+      url.host == endpoint.base.host, url.path.hasPrefix("/api/assets/")
+    else { throw FoxClientError.invalidEndpoint }
+    try await session.save(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60),
+      to: file, progress: progress)
+  }
+
   func transfer(_ path: String, bytes: Data?, mime: String?) async throws -> Data {
     let prefix = bytes == nil ? "/api/assets/" : "/api/attachments/upload/"
     guard path.hasPrefix(prefix), !path.contains("\\"), !path.contains(".."),
