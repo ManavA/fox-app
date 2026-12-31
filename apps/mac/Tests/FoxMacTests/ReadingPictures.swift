@@ -133,7 +133,7 @@ import Testing
           let provider = Provider(status: "ready", instanceId: "codex", driver: "codex", displayName: "Codex", models: models)
           let chosen = [DraftRaceAgent(instanceId: "codex", model: "gpt-6-sol"), DraftRaceAgent(instanceId: "codex", model: "gpt-5.4")]
           let picker = NSHostingView(rootView: DraftRacePicker(style: chat.s,
-            options: models.map { .init(provider: provider, model: $0) }, unavailable: [], width: 460, height: 400, task: nil,
+            options: models.map { .init(provider: provider, model: $0) }, unavailable: [], width: 460, task: nil,
             selected: chosen, openSettings: {}, dismiss: {}, save: { _, _ in }, opened: chosen))
           picker.frame = NSRect(x: 0, y: 0, width: 460, height: 400)
           picker.appearance = chat.s.appearance
