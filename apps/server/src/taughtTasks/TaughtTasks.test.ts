@@ -15,6 +15,7 @@ import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import type { SavedSkillSaveInput } from "@t3tools/contracts/savedSkills";
 import type { TaughtTasksState } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { stepWords } from "@t3tools/shared/taughtTaskWords";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -49,6 +50,27 @@ const watchRpcs = WsRpcGroup.omit(
     > => tag !== WS_METHODS.taughtTasksSubscribe,
   ),
 );
+
+/** A device with these permissions, through the request handler of the server. */
+const clientWith = (
+  tasks: TaughtTasks.TaughtTasks["Service"],
+  scopes: ReadonlyArray<AuthEnvironmentScope>,
+) =>
+  RpcTest.makeClient(watchRpcs).pipe(
+    Effect.provide(
+      Ws.layerTaughtTasksWsRpc({
+        sessionId: AuthSessionId.make("phone"),
+        subject: "phone",
+        method: "bearer-access-token",
+        scopes: [...scopes],
+      }).pipe(
+        Layer.provide(Layer.succeed(TaughtTasks.TaughtTasks, tasks)),
+        Layer.merge(RpcAuthorization.layer([...scopes])),
+      ),
+    ),
+  );
+const seenBy = (client: Effect.Success<ReturnType<typeof clientWith>>) =>
+  client[WS_METHODS.taughtTasksSubscribe]({}).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
 const sample = (name: string) => samples.find((sample) => sample.name.includes(name))!;
 
@@ -210,27 +232,11 @@ it.effect("the request handler shows a run without its typed text to who may onl
   Effect.gen(function* () {
     const world = yield* setup(sample("reminder").make({}));
     const { tasks, until } = world;
-    const clientWith = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
-      RpcTest.makeClient(watchRpcs).pipe(
-        Effect.provide(
-          Ws.layerTaughtTasksWsRpc({
-            sessionId: AuthSessionId.make("phone"),
-            subject: "phone",
-            method: "bearer-access-token",
-            scopes: [...scopes],
-          }).pipe(
-            Layer.provide(Layer.succeed(TaughtTasks.TaughtTasks, tasks)),
-            Layer.merge(RpcAuthorization.layer([...scopes])),
-          ),
-        ),
-      );
-    const watcher = yield* clientWith([AuthOrchestrationReadScope]);
-    const helper = yield* clientWith([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]);
-    const seenBy = (client: typeof watcher) =>
-      client[WS_METHODS.taughtTasksSubscribe]({}).pipe(
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
+    const watcher = yield* clientWith(tasks, [AuthOrchestrationReadScope]);
+    const helper = yield* clientWith(tasks, [
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
     const teacher = person(sample("reminder").make({}));
     sample("reminder").show(teacher);
     yield* tasks.record("start");
@@ -267,6 +273,41 @@ it.effect("the request handler shows a run without its typed text to who may onl
     expect(typed).toBeGreaterThan(0);
     expect(shown).toContain("Types text in Post");
     expect(shown.at(-1)).toBe('Click "Send" in Post');
+  }).pipe(Effect.scoped, Effect.provide(layer)),
+);
+
+it.effect("the request handler lists saved tasks without typed text to who may only watch", () =>
+  Effect.gen(function* () {
+    const world = yield* setup(sample("reminder").make({}));
+    const { tasks } = world;
+    const draft = yield* teach(world, sample("reminder"));
+    yield* tasks.save({
+      projectId: null,
+      name: "remind",
+      description: "Sends a reminder",
+      task: {
+        ...draft,
+        fields: draft.fields.map((field) => ({ ...field, value: "Private value" })),
+        items: draft.items.map((item) =>
+          item.do === "set" ? { ...item, text: "Private words" } : item,
+        ),
+      },
+      replaces: null,
+    });
+    const helper = yield* clientWith(tasks, [
+      AuthOrchestrationReadScope,
+      AuthOrchestrationOperateScope,
+    ]);
+    expect(JSON.stringify((yield* seenBy(helper)).tasks)).toContain("Private words");
+
+    const watcher = yield* clientWith(tasks, [AuthOrchestrationReadScope]);
+    const [saved] = (yield* seenBy(watcher)).tasks;
+    expect(saved).toMatchObject({ name: "remind", description: "Sends a reminder" });
+    expect(JSON.stringify(saved)).not.toMatch(/Private|ada@example|Untitled message/u);
+    const words = saved!.task.items.map((item) => (item.do === "each" ? "" : stepWords(item)));
+    expect(words).toHaveLength(draft.items.length);
+    expect(words).toContain("Types text in Post");
+    expect(words.at(-1)).toBe('Click "Send" in Post');
   }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 

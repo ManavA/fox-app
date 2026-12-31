@@ -15,7 +15,7 @@ import {
   type TaughtTasksState,
 } from "@t3tools/contracts/taughtTasks";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { stepWords, stepWordsWithoutText } from "@t3tools/shared/taughtTaskWords";
+import { stepWords, stepWordsWithoutText, taskWithoutTyped } from "@t3tools/shared/taughtTaskWords";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -63,7 +63,7 @@ type Answer = TaughtTasksAnswerInput["answer"];
 export class TaughtTasks extends Context.Service<
   TaughtTasks,
   {
-    /** Without `seesTyped`, what a person typed is left out of the recording, the draft and the run. */
+    /** Without `seesTyped`, what a person typed is left out of the whole state. */
     readonly states: (canRecord: boolean, seesTyped: boolean) => Stream.Stream<TaughtTasksState>;
     readonly record: (
       action: "start" | "pause" | "resume" | "stop" | "discard",
@@ -178,7 +178,9 @@ const make = Effect.gen(function* () {
             },
       draft: seesTyped ? draft : null,
       run: running === undefined ? null : seesTyped ? running.state : withoutTyped(running),
-      tasks: yield* tasks,
+      tasks: seesTyped
+        ? yield* tasks
+        : (yield* tasks).map((saved) => ({ ...saved, task: taskWithoutTyped(saved.task) })),
     } satisfies TaughtTasksState;
   });
 
