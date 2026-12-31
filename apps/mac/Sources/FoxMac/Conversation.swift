@@ -29,6 +29,7 @@ import UniformTypeIdentifiers
   var queueEdit: QueuedPromptEdit?
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
+  var reading = [Transcript.ReadingMark]()
   init(_ p: Preferences) {
 
   }
@@ -354,6 +355,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var pendingComposerRequests = [ChatMessage]()
   var composerPlan: ChatMessage?
   lazy var composerRequest = makeComposerRequestCard()
+  var composerLine: ComposerLine?
   var stoppingRun = false
   private var workingSince: Date?
   private var stopNotice = false
@@ -542,7 +544,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     showSkillsInSlashMenu = p.showSkillsInSlashMenu != false
     screenReaderAnnouncements = p.screenReaderAnnouncements ?? .status
     transcript.openAtLastUserMessage = p.openChatAtLastMessage == true
-    transcript.setChatDetail(p.chatDetail ?? .brief)
+    transcript.setChatDetail(p.detail(of: id))
     transcript.compactToolSteps = p.terminalLook != false
     transcript.setToolCallVisibility(p.toolCallVisibility ?? .showAll)
     editor.setAccessibilityLabel("Message \(clientName)")
@@ -557,6 +559,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
     editor.steer = { [weak self] in self?.steerDraft() ?? false }
+    transcript.edit = { [weak self] in self?.edit($0) }
     transcript.rewind = { [weak self] message in self?.rewind(message) }
     attach.run = { [weak self] in self?.showAttachmentMenu() }
     attach.setChromeFocus(s.accent)
@@ -1361,6 +1364,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     put(composer, composerX, base, w, h)
     composer.isHidden = left
+    placeComposerLine()
     composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
@@ -1485,6 +1489,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
     if workspace?.moveNotice.superview != nil { workspace?.placeMoveNotice() }
+    workspace?.placeFloatingUndo()
   }
 
   /// Where a short notice may end without covering the message box, its rows or a question.

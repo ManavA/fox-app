@@ -2,17 +2,14 @@
   import AppKit
   import FoxKit
 
-  final class WorkLibrary: Surface, NSSearchFieldDelegate {
+  final class WorkLibrary: Surface {
     enum Page: String, CaseIterable {
-      case search = "Chat search"
-      case archive = "Archived"
-      case needs = "Needs you"
+      case paired = "Paired computers"
       case importing = "Import chats"
     }
     weak var workspace: Workspace?
     let s: Style
     let choice: Choice
-    let search = LiteralSearchField()
     let rows: SettingsRows
     var page: Page
     private var loading: Task<Void, Never>?
@@ -27,52 +24,27 @@
       super.init(frame: .zero)
       appearance = workspace.appearance
       paint(s.canvas)
-      search.delegate = self
-      search.placeholderString = "Search chat titles and messages"
-      search.setAccessibilityLabel("Search chats")
       choice.choose = { [weak self] value in
         guard let self, let page = Page(rawValue: value) else { return }
         self.page = page
         render()
       }
-      subviews = [choice, search, rows]
+      subviews = [choice, rows]
       render()
     }
 
     required init?(coder: NSCoder) { fatalError() }
     deinit { loading?.cancel() }
-    func controlTextDidChange(_ message: Notification) { render() }
 
     func render() {
       loading?.cancel()
       rows.clear()
-      let searchable = page == .search || page == .archive
-      search.isHidden = !searchable
       needsLayout = true
       guard let workspace else { return }
-      let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      if page == .search {
-        let hits = workspace.shell.chats.filter {
-          query.isEmpty || $0.title.localizedStandardContains(query)
-        }
-        rows.section("Chats")
-        if hits.isEmpty {
-          rows.item("No matching chats", "Search by title or message.", icon: "magnifyingglass")
-        }
-        for chat in hits.prefix(40) { chatRow(chat.id, title: chat.title) }
-      } else if page == .needs {
-        let local = workspace.shell.chats.filter(\.needsYou)
-        rows.text("This computer", heading: true)
-        for chat in local {
-          chatRow(chat.id, title: chat.title, state: chat.pendingSummary ?? "Waiting for a reply")
-        }
-        if local.isEmpty { rows.text("No chats need attention here.") }
-      }
       guard workspace.here.connected, let remote = workspace.hereServer as? RemoteServer else {
         rows.text("Connect to a computer to see server results.")
         return
       }
-      if page == .search && query.count < 2 { return }
       if page == .importing {
         rows.section("Chat history")
         rows.item(
@@ -82,73 +54,13 @@
         )
         return
       }
-      let selected = page
       loading = Task { [weak self] in
-        guard let self else { return }
-        do {
-          switch selected {
-          case .search:
-            try await Task.sleep(for: .milliseconds(180))
-            let matches = try await remote.searchChatHistory(String(query.prefix(200)))
-            try Task.checkCancellation()
-            let byID = Dictionary(
-              uniqueKeysWithValues: workspace.shell.chats.map { ($0.id, $0.title) })
-            if !matches.isEmpty { rows.text("Matching messages", heading: true) }
-            for match in matches {
-              chatRow(
-                match.threadId, title: byID[match.threadId] ?? "Matching chat", state: match.snippet
-              )
-            }
-          case .archive:
-            let archive = try await remote.archivedChats()
-            try Task.checkCancellation()
-            let matches = archive.filter {
-              query.isEmpty || $0.title.localizedStandardContains(query)
-            }
-            self.showArchive(matches, server: remote, searching: !query.isEmpty)
-          case .needs:
-            async let groups = try? remote.workGroups()
-            async let sources = try? remote.pairedAttention()
-            let data = await (groups, sources)
-            try Task.checkCancellation()
-            showPairedNeeds(data.1, groups: data.0)
-          case .importing: break
-          }
-        } catch {
-          guard !Task.isCancelled else { return }
-          rows.text("Fox could not load this list. Check your connection and access.")
-        }
+        async let groups = try? remote.workGroups()
+        async let sources = try? remote.pairedAttention()
+        let data = await (groups, sources)
+        guard !Task.isCancelled else { return }
+        self?.showPairedNeeds(data.1, groups: data.0)
       }
-    }
-
-    func showArchive(_ chats: [SavedChat], server: RemoteServer, searching: Bool = false) {
-      rows.section("Archived chats")
-      if chats.isEmpty {
-        rows.item(
-          searching ? "No matching chats" : "No archived chats",
-          searching
-            ? "Try a different title."
-            : "Restore archived chats here to return them to your workspace.",
-          icon: "archivebox")
-      }
-      for chat in chats.prefix(100) {
-        let restore = rows.action("Restore", for: chat.title) { [weak self] in
-          self?.perform { try await server.send(.unarchive(chat.id)) }
-        }
-        rows.item(chat.title, "Archived", icon: "archivebox", controls: [restore])
-      }
-    }
-
-    private func openAction(_ id: String, title: String) -> ActionButton {
-      rows.action("Open", for: title) { [weak self] in
-        guard let self else { return }
-        workspace?.open(id)
-        window?.close()
-      }
-    }
-
-    private func chatRow(_ id: String, title: String, state: String = "Chat") {
-      rows.item(title, state, icon: "bubble.left", controls: [openAction(id, title: title)])
     }
 
     func showPairedNeeds(_ sources: [PairedAttentionSource]?, groups: WorkGroups?) {
@@ -226,14 +138,7 @@
         .appending(component: destination.environmentID).appending(component: environment)
         .appending(component: thread)
       return [
-        rows.action("Open", for: title) { [weak self] in
-          guard let self, let window else { return }
-          let browser = Browser(s)
-          browser.usesPreviewControls = false
-          browser.address.stringValue = url.absoluteString
-          window.contentView = browser
-          browser.loadPage()
-        }
+        rows.action("Open", for: title) { [weak workspace] in workspace?.openPairedChat(url, title: title) }
       ]
     }
 
@@ -305,13 +210,6 @@
       }
     }
 
-    private func perform(_ action: @escaping () async throws -> Void) {
-      run {
-        try await action()
-        return nil
-      }
-    }
-
     private func run(_ action: @escaping () async throws -> String?) {
       guard !busy else { return }
       busy = true
@@ -335,7 +233,6 @@
       let width = min(744, bounds.width - 24)
       let left = floor((bounds.width - width) / 2)
       put(choice, left + 10, 14, 164, 27)
-      if !search.isHidden { put(search, left + width - 260, 14, 248, 27) }
       put(rows, left, 55, width, bounds.height - 65)
     }
   }
@@ -357,7 +254,23 @@
       panel.contentView = view
       workLibrary = panel
       panel.makeKeyAndOrderFront(nil)
-      if !view.search.isHidden { panel.makeFirstResponder(view.search) }
+    }
+
+    func openPairedChat(_ url: URL, title: String) {
+      let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 720),
+        styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.appearanceSource = self.window
+      window.title = title
+      let browser = Browser(s)
+      browser.usesPreviewControls = false
+      browser.address.stringValue = url.absoluteString
+      window.contentView = browser
+      window.center()
+      window.makeKeyAndOrderFront(nil)
+      browser.loadPage()
+      pairedChats.removeAll { !$0.isVisible }
+      pairedChats.append(window)
     }
   }
 #endif

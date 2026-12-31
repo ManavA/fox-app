@@ -42,6 +42,7 @@ final class Workspace: Surface {
   private var sidebarCapabilitiesTask: Task<Void, Never>?
   var sidebarRegenerating = Set<String>()
   var sidebarProjectPin: ((String, Bool) async throws -> Void)?
+  var sidebarProjectChange: (([String: JSONValue]) async throws -> Void)?
   var workspaceCapabilities: WorkspaceCapabilities? {
     didSet { if let workspaceCapabilities { offeredCapabilities = workspaceCapabilities } }
   }
@@ -74,9 +75,12 @@ final class Workspace: Surface {
       focused?.refresh()
     }
   }
-  private var backStack = [String]()
-  private var forwardStack = [String]()
-  private var navigatingHistory = false
+  var draftsWithoutTabs = false
+  var archivedSearch: (at: Date, chats: [SavedChat])?
+  var backStack = [TabVisit]()
+  var forwardStack = [TabVisit]()
+  var navigatingHistory = false
+  var archiveLookup: ((String) async throws -> [SavedChat])?
   lazy var back = s.button("Back", "chevron.left") { [weak self] in self?.navigateHistory(-1) }
   lazy var forward = s.button("Forward", "chevron.right") { [weak self] in self?.navigateHistory(1) }
   lazy var sidebarQuery: NSTextField = {
@@ -109,6 +113,14 @@ final class Workspace: Surface {
   var sidebarParking = Set<String>()
   var sidebarUndo: SidebarUndo? { didSet { needsLayout = true } }
   var sidebarUndoExpiry: Task<Void, Never>?
+  var backgroundPopover: NSPopover?
+  lazy var backgroundLine: SidebarAction = {
+    let line = SidebarAction("", "gearshape.2", s) { [weak self] in self?.showBackgroundWork() }
+    line.leadingLabelX = SidebarAction.projectLabelX
+    line.trailingInset = 8
+    line.setAccessibilityHelp(NativeStrings.text("Shows work that no tab shows"))
+    return line
+  }()
   lazy var sidebarUndoLine = SidebarUndoLine(s) { [weak self] in
     Task { await self?.undoSidebarAction() }
   }
@@ -143,7 +155,7 @@ final class Workspace: Surface {
 
   lazy var needsAttention = SidebarAction("", "circle.dot", s) { [weak self] in self?.showSidebarAttention() }
 
-  private var sidebarFolded = false
+  private(set) var sidebarFolded = false
   private var sidebarCompact = false
 
   private func placeAttention() {
@@ -225,21 +237,18 @@ final class Workspace: Surface {
   func chatDetailMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    let selected = p.chatDetail ?? .brief
-    if !s.terminal {
-      menu.chatAction("Applies to the whole chat, also earlier messages.", enabled: false) {}
-    }
+    let selected = contextChat.map { p.detail(of: $0.id) }
     for level in ChatDetail.allCases {
-      menu.chatAction(level.title) { [weak self] in self?.setChatDetail(level) }
+      menu.chatAction(NativeStrings.text(level.title)) { [weak self] in self?.setChatDetail(level) }
       menu.items.last?.state = level == selected ? .on : .off
-      menu.items.last?.toolTip = s.terminal ? nil : level.explanation
+      menu.items.last?.toolTip = NativeStrings.text(level.explanation)
     }
     if !s.terminal, let transcript = focused?.transcript, let chat = focused?.id {
       menu.addItem(.separator())
       menu.chatAction("Terminal view") { [weak self, weak transcript] in
         guard let self else { return }
         terminalTranscriptChats.formSymmetricDifference([chat])
-        transcript?.setDetail(p.chatDetail ?? .brief, terminal: terminalTranscriptChats.contains(chat))
+        transcript?.setDetail(p.detail(of: chat), terminal: terminalTranscriptChats.contains(chat))
       }
       menu.items.last?.toolTip = "This chat as a full terminal transcript"
       menu.items.last?.state = terminalTranscriptChats.contains(chat) ? .on : .off
@@ -247,25 +256,26 @@ final class Workspace: Surface {
     return menu
   }
 
-  private func setChatDetail(_ level: ChatDetail) {
-    p.chatDetail = level
-    for host in Array(panes.values) + Array(parked.values) {
-      if let chat = host.content as? Conversation {
-        chat.transcript.setDetail(level, terminal: terminalTranscriptChats.contains(chat.id))
-      }
+  func setChatDetail(_ level: ChatDetail) {
+    guard let chat = contextChat?.id else { return }
+    let app = owner?.root
+    var spaces = [self]
+    for space in [app?.workspace].compactMap({ $0 }) + (app?.children.map(\.workspace) ?? []) where !spaces.contains(where: { $0 === space }) {
+      spaces.append(space)
     }
-    if let root = owner?.root, root.workspace !== self { root.workspace.setChatDetail(level) }
-    for child in owner?.children ?? [] where child.workspace !== self {
-      child.workspace.p.chatDetail = level
-      for host in Array(child.workspace.panes.values) + Array(child.workspace.parked.values) {
-        if let chat = host.content as? Conversation {
-          chat.transcript.setDetail(level, terminal: child.workspace.terminalTranscriptChats.contains(chat.id))
-        }
-      }
-      child.workspace.needsLayout = true
+    for space in spaces {
+      space.p.setDetail(level, of: chat)
+      space.showChatDetails()
+      space.needsLayout = true
     }
     changed?()
-    needsLayout = true
+  }
+
+  func showChatDetails() {
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation else { continue }
+      chat.transcript.setDetail(p.detail(of: chat.id), terminal: terminalTranscriptChats.contains(chat.id))
+    }
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
@@ -611,8 +621,16 @@ final class Workspace: Surface {
         needsLayout = true
       }
     }
-    lazy var updateRow = UpdatePill(s) { [weak self] force in self?.updater?.apply(force: force) }
+    lazy var updateRow = {
+      let row = UpdatePill(s) { [weak self] force in self?.updater?.apply(force: force) }
+      row.ask = { [weak self] chats in
+        guard let self, let window, window.attachedSheet == nil else { return }
+        updateQuestion(chats).present(on: window)
+      }
+      return row
+    }()
     var workLibrary: NSWindow?
+    var pairedChats = [NSWindow]()
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
@@ -699,11 +717,13 @@ final class Workspace: Surface {
     needsLayout = true
     sidebarSearchTask?.cancel()
     sidebarSearchResults.removeAll()
+    sidebar.archivedHits = []
     sidebar.setSearch(query)
     guard query.count >= 2, let search = sidebarMessageSearch ?? historySearch() else { return }
     sidebarSearchTask = Task { [weak self] in
       do {
         try await Task.sleep(for: .milliseconds(180))
+        async let archive = self?.archivedForSearch() ?? []
         let matches = try await search(String(query.prefix(200)))
         guard !Task.isCancelled, let self else { return }
         var snippets = [String: String]()
@@ -712,6 +732,10 @@ final class Workspace: Surface {
           snippets[match.threadId] = match.snippet
         }
         sidebar.setSearch(query, messageMatches: Set(snippets.keys), snippets: snippets)
+        let archived = await archive
+        guard !Task.isCancelled else { return }
+        sidebar.archivedHits = SourceList.archivedHits(archived, for: query, matches: matches.map(\.threadId), known: Set(shell.chats.map(\.id)))
+        sidebar.update(shell, sidebar.active)
       } catch {
         if !Task.isCancelled { self?.report(error.localizedDescription) }
       }
@@ -851,7 +875,7 @@ final class Workspace: Surface {
   var foxPanelOpen: Bool {
     if isWorkspaceSplitOpen(.ready) { return true }
     guard let title = inspector?.titleLabel.stringValue else { return false }
-    return title == "FoxDB" || title.hasPrefix("FoxDB for ")
+    return title == NativeStrings.text("Memory")
   }
 
   func toggleFoxPanel() {
@@ -859,29 +883,6 @@ final class Workspace: Surface {
     if usesWorkspaceTabs { toggleWorkspaceSplit(.ready) }
     else if foxPanelOpen { overlayInspector?.dismiss() }
     else { inspectDatabase() }
-  }
-
-  private func rememberPreviousTab(_ previous: String?) {
-    guard !navigatingHistory, let previous, previous != tabs.active else { return }
-    backStack.append(previous)
-    if backStack.count > 100 { backStack.removeFirst() }
-    forwardStack.removeAll()
-  }
-
-  func canNavigateHistory(_ direction: Int) -> Bool {
-    (direction < 0 ? backStack : forwardStack).contains { tabs.layouts[$0] != nil }
-  }
-
-  func navigateHistory(_ direction: Int) {
-    let target = direction < 0 ? backStack.popLast() : forwardStack.popLast()
-    guard let target else { return }
-    if tabs.layouts[target] == nil { navigateHistory(direction); return }
-    if let active = tabs.active {
-      if direction < 0 { forwardStack.append(active) } else { backStack.append(active) }
-    }
-    navigatingHistory = true
-    selectTab(target)
-    navigatingHistory = false
   }
 
   func configure() {
@@ -957,6 +958,10 @@ final class Workspace: Surface {
       sidebar.branchNames[chat] = title
     }
     sidebar.rename = { [weak self] in self?.rename($0) }
+    sidebar.openArchived = { [weak self] in self?.rememberSidebarSearch(); self?.openArchived($0) }
+    sidebar.hasLink = { [weak self] in self?.chatLink($0) != nil }
+    sidebar.glance = { [weak self] in self?.peek($0.id, glance: true) }
+    sidebar.saveName = { [weak self] in self?.saveName($0, $1) }
     sidebar.archive = { [weak self] in self?.performSidebarAction("Archive", chats: [$0], archiveConfirmed: true) }
     sidebar.didUnpin = { [weak self] chat, local in self?.presentUnpinUndo(chat, local: local) }
     sidebar.popOut = { [weak self] chat in
@@ -1197,12 +1202,14 @@ final class Workspace: Surface {
     #if !FOX_STORE
       if let panel = workLibrary, let old = panel.contentView as? WorkLibrary {
         let view = WorkLibrary(self, old.page)
-        view.search.stringValue = old.search.stringValue
-        view.render()
         panel.contentView = view
       }
     #endif
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }
+      chat.draft.reading = chat.transcript.readingMarks()
+    }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
       panes[key] = nil
@@ -1230,6 +1237,7 @@ final class Workspace: Surface {
     var appearance = value
     appearance.showTabs = previous.showTabs
     appearance.chatDetail = previous.chatDetail
+    appearance.chatDetails = previous.chatDetails
     appearance.diffColors = previous.diffColors
     if previous.settingsStyleDiffers(from: appearance)
       || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
@@ -1262,9 +1270,6 @@ final class Workspace: Surface {
         }
         conversation.screenReaderAnnouncements = value.screenReaderAnnouncements ?? .status
         conversation.transcript.openAtLastUserMessage = value.openChatAtLastMessage == true
-        if previous.chatDetail != value.chatDetail {
-          conversation.transcript.setChatDetail(value.chatDetail ?? .brief)
-        }
         if previous.toolCallVisibility != value.toolCallVisibility {
           conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
         }
@@ -1281,6 +1286,7 @@ final class Workspace: Surface {
         }
       #endif
     }
+    showChatDetails()
     if layoutChanged { displayTab() }
     else { changed?() }
     if previous.proactivePanelsEnabled != value.proactivePanelsEnabled { offerChatPanel() }
@@ -1346,7 +1352,7 @@ final class Workspace: Surface {
     }
     if let pendingDraftLink, !state.stale {
       self.pendingDraftLink = nil
-      openDraftLink(pendingDraftLink)
+      openLink(pendingDraftLink)
       return
     }
     displayTab()
@@ -1483,9 +1489,17 @@ final class Workspace: Surface {
       commitTabVisit(from: former, in: previous)
       if selected == nil { window?.makeFirstResponder(start) } else { focus(selected) }
     }
+    showDraftWithoutTabs()
     changed?()
   }
-  private func openHome() {
+  /// Beside the open list the page would only repeat it, so it becomes a draft, ready to type.
+  func showDraftWithoutTabs() {
+    guard live || draftsWithoutTabs, usesWorkspaceTabs, tabs.ids.isEmpty, hasShell, connected, page == nil,
+      !compact, tabs.sidebar, owner?.parent == nil, shell.projects.contains(where: { !isScratch($0) }) else { return }
+    openHome()
+  }
+
+  func openHome() {
     let projects = shell.projects.filter { !isScratch($0) }
     let projectIDs = Set(projects.map(\.id))
     let recent = shell.chats.filter { projectIDs.contains($0.projectID) }.max { $0.updatedAt < $1.updatedAt }
@@ -1495,8 +1509,8 @@ final class Workspace: Surface {
       return draft.text.isEmpty && draft.files.isEmpty && !draft.sending && !draft.pendingLaunch
     }
     if isHomeDraft(focused?.draft) { return }
-    if let id = tabs.ids.lazy.flatMap({ self.tabs.layouts[$0]?.leaves ?? [] }).compactMap(\.chatID)
-      .first(where: { isHomeDraft(drafts[$0]) })
+    let shown = tabs.ids.flatMap { tabs.layouts[$0]?.leaves ?? [] }.compactMap(\.chatID)
+    if let id = (shown + drafts.keys.sorted()).first(where: { isHomeDraft(drafts[$0]) })
     {
       open(id)
     } else {
@@ -1554,6 +1568,8 @@ final class Workspace: Surface {
   func conversation(_ id: String) -> Conversation {
     let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server(for: id), live: live)
+    view.transcript.carriedMarks = draft.reading
+    draft.reading = []
     bindConversation(view)
     if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
     else { recallChat(view) }
@@ -1569,7 +1585,7 @@ final class Workspace: Surface {
         panel.reload()
       }
     }
-    view.transcript.setDetail(p.chatDetail ?? .brief, terminal: terminalTranscriptChats.contains(id))
+    view.transcript.setDetail(p.detail(of: id), terminal: terminalTranscriptChats.contains(id))
     view.transcript.activity = { [weak self, weak view] command in
       view?.runningCommand = command
       guard let self else { return }
@@ -1659,6 +1675,7 @@ final class Workspace: Surface {
     defer { motion.end() }
     if compact { overlay.toggle() } else { tabs.sidebar.toggle() }
     needsLayout = true
+    showDraftWithoutTabs()
   }
   private var canLaunchTerminal: Bool {
     let here = here
@@ -1777,7 +1794,7 @@ final class Workspace: Surface {
       }
     }
     if contextChat != nil, canReadWorkspaceFiles {
-      choice("Ready check", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
+      choice("Memory", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
@@ -1991,8 +2008,9 @@ final class Workspace: Surface {
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
     let undoHeight: CGFloat = sidebarUndo == nil || shownWidth == 0 ? 0 : SidebarUndoLine.height + 6
-    let listBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
+    let lineBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
       + undoHeight + (plainComputers.isEmpty ? 0 : 24)
+    let listBottom = lineBottom + placeBackgroundLine(bottom: h - lineBottom, width: rw)
     let folderOffset: CGFloat = sidebar.usesFolderList && hasProjects ? 4 : 0
     let listStart = Measures.sidebarListY + folderOffset
     let scoped = sidebar.scope != .all
@@ -2073,9 +2091,7 @@ final class Workspace: Surface {
       let folded = shownWidth == 0
       sidebarUndoLine.show(label, s, floating: folded)
       if folded {
-        let width = min(w - 24, sidebarUndoLine.width)
-        put(sidebarUndoLine, floor((w - width) / 2), h - SidebarUndoLine.height - 8, width, SidebarUndoLine.height)
-        if sidebarUndoLine.superview !== self { addSubview(sidebarUndoLine) }
+        if sidebarUndoLine.superview !== canvas { canvas.addSubview(sidebarUndoLine) }
       } else {
         if sidebarUndoLine.superview !== rail { rail.addSubview(sidebarUndoLine) }
         rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, SidebarUndoLine.height)
@@ -2161,7 +2177,7 @@ final class Workspace: Surface {
       foxMenu.paint(s.chromeFill(selected: foxPanelOpen, hovering: hover, pressing: pressing), s.corner(Measures.rowRadius))
     }
     foxMenu.refreshInteraction()
-    let detailLabel = "Chat detail: " + (p.chatDetail ?? .brief).title
+    let detailLabel = "Chat detail: " + NativeStrings.text(p.detail(of: contextChat?.id ?? "").title)
     details.setAccessibilityLabel(detailLabel)
     details.toolTip = detailLabel
     let hasSplitMenu = usesWorkspaceTabs && (!splitSurfaces(offered: true).isEmpty || leaves.count > 1)
@@ -2239,8 +2255,8 @@ final class Workspace: Surface {
     let sidebarNameWidth = ceil(sidebarName.intrinsicContentSize.width)
     rail.put(sidebarName, lights + Measures.sidebarBrandGap,
       (Measures.toolbarHeight - Measures.chromeControl) / 2, sidebarNameWidth, Measures.chromeControl)
-    back.isEnabled = backStack.contains { tabs.layouts[$0] != nil }
-    forward.isEnabled = forwardStack.contains { tabs.layouts[$0] != nil }
+    back.isEnabled = canNavigateHistory(-1)
+    forward.isEnabled = canNavigateHistory(1)
     back.isHidden = true
     forward.isHidden = true
     toolbarStart = toolbarLeft
@@ -2281,6 +2297,8 @@ final class Workspace: Surface {
     notice.place(warning, in: NSRect(x: sw, y: top, width: inspectorFillsCanvas ? room : room - panelWidth, height: h - top))
     if noticeArrives { Motion.fadeIn(notice) }
     layoutPanes()
+    placeFloatingUndo()
+    refreshArchivedLines()
     if let overlayInspector {
       put(overlayInspector, w - panelWidth, top, panelWidth, h - top)
     }
@@ -2368,13 +2386,16 @@ final class Workspace: Surface {
 
 extension Workspace {
   private func layoutRecentChats() {
-    let chats = start.isHidden ? [] : shell.chats.filter { $0.parentID == nil && $0.archivedAt == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5)
-    recentChats.isHidden = chats.isEmpty
+    let chats = start.isHidden || !sidebarFolded ? [] : shell.chats.filter { $0.parentID == nil && $0.archivedAt == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5)
+    recentChats.isHidden = chats.isEmpty || !sidebarFolded
     recentChats.subviews = []
     let width = min(Measures.emptyWorkspaceListWidth, canvas.bounds.width - 24)
     var y: CGFloat = 0
     for chat in chats {
-      let row = SidebarAction(chat.title, "bubble.left", s) { [weak self] in self?.open(chat.id) }
+      let row = SidebarAction(chat.title, "square.dashed", s) { [weak self] in self?.open(chat.id) }
+      if let project = shell.projects.first(where: { $0.id == chat.projectID }), !isScratch(project) {
+        row.icon.image = ProjectMark.image(project, style: s)
+      }
       row.label.textColor = s.text
       row.icon.contentTintColor = s.muted
       row.setChromeFocus(s.accent)

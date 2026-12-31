@@ -35,7 +35,7 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
       .sub("Changes", ["Changes", "-"] + ChangesScope.allCases.map { .command("Changes: " + $0.rawValue) }
         + ["-", "Unified Diff", "Side-by-Side Diff", "-", "Changes Actions…"]),
       "Files",
-      .sub("Pages", ["Needs you", "Pull requests", "Issues", "Project Issues…", "Usage", "FoxDB"]), "-",
+      .sub("Pages", ["Paired computers", "Pull requests", "Issues", "Project Issues…", "Usage", "FoxDB"]), "-",
       "Larger Text", "Smaller Text", "Actual Size",
     ]),
     ("Chat", [
@@ -222,7 +222,7 @@ extension Application: NSMenuItemValidation {
   func menuState(_ title: String) -> MenuState {
     let w = workspace, chat = w.focused
     let chats = w.sidebarActionChats
-    func snoozed(_ chat: Chat) -> Bool { (chat.snoozedUntil ?? .distantPast) > .now }
+    func snoozed(_ chat: Chat) -> Bool { chat.isAsleep }
     switch title {
     case "Confirm Terminal Close": return .init(checked: w.confirmsTerminalClose)
     case "Confirm Terminal Paste": return .init(checked: w.confirmsTerminalPaste)

@@ -96,7 +96,7 @@ extension ChatMessage {
     var minus: Int?
     switch detail {
     case .tool(_, _, let code):
-      if let code { exit = "exit \(code)" }
+      if let code, code != 0 { exit = "exit \(code)" }
     case .diff(_, let patch):
       plus = additions
       minus = deletions
@@ -334,6 +334,7 @@ extension Conversation {
       do {
         try await operation()
         report?("")
+        workspace?.answerAccepted(in: self)
       } catch {
         draft.answers[key] = nil
         transcript.answered(key, nil)

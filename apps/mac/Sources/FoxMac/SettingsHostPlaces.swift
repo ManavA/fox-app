@@ -372,13 +372,13 @@ extension Settings {
       let menu = NSMenu()
       menu.appearance = workspace.appearance
       menu.chatAction(NativeStrings.text("Open"), run: open)
-      menu.chatAction(NativeStrings.text("Unarchive"), enabled: editable) { send(.unarchive(id)) }
+      menu.chatAction(NativeStrings.text("Restore"), enabled: editable) { send(.unarchive(id)) }
       menu.addItem(.separator())
       menu.chatAction(NativeStrings.text("Delete…"), enabled: editable) { [weak self] in
         if self?.workspace.p.confirmThreadDelete == false { send(.delete(id)) }
         else { host.confirm("Delete chat?", title, "Delete") { send(.delete(id)) } }
       }
-      let back = host.button("Unarchive", for: title, enabled: editable) { send(.unarchive(id)) }
+      let back = host.button("Restore", for: title, enabled: editable) { send(.unarchive(id)) }
       rows.block(ArchivedChatRow(workspace.s, title: title, detail: detail, back: back, menu: menu, open: open),
         height: SettingsMeasures.tallRow, target: title)
     }

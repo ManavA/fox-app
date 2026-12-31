@@ -48,6 +48,7 @@ private func waiting(_ id: String, _ minutes: Double) -> Chat {
 @Test @MainActor func nextVisitsEveryWaitingChatFromTheLongestWait() throws {
   var asleep = waiting("asleep", 90)
   asleep.snoozedUntil = .now.addingTimeInterval(3600)
+  asleep.snoozedAt = .now
   let w = stage(.init(projects: projects, chats: [
     waiting("b", 20), waiting("c", 10), asleep, waiting("a", 30),
     Chat(id: "quiet", projectID: "trail", title: "Quiet", status: .idle, updatedAt: .now),

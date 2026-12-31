@@ -40,12 +40,12 @@ extension Conversation {
         closeDraftFloatingMenu()
         refresh()
         workspace.changed?()
-      })
+      }, opened: initial)
     showTeamPanel(picker, width: width, anchor: chats ? attach : composerOverflow, placement: chats ? .leading : .trailing)
   }
 }
 
-private struct DraftRacePicker: View {
+struct DraftRacePicker: View {
   struct Option: Identifiable {
     let provider: Provider
     let model: Provider.Model
@@ -78,11 +78,22 @@ private struct DraftRacePicker: View {
   let openSettings: () -> Void
   let dismiss: () -> Void
   let save: (String?, [DraftRaceAgent]) -> Void
+  let opened: [DraftRaceAgent]
+  @State private var query = ""
+
+  static func order(_ options: [Option], chosen: [DraftRaceAgent], query: String) -> [Option] {
+    let words = query.lowercased().split(separator: " ")
+    let sorted = options.filter { $0.index(in: chosen) != nil } + options.filter { $0.index(in: chosen) == nil }
+    return words.isEmpty ? sorted : sorted.filter { option in
+      let name = (option.provider.title + " " + option.model.name + " " + option.model.slug).lowercased()
+      return words.allSatisfy(name.contains)
+    }
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("Race this task").font(Font(style.soft(17, .semibold)))
+        Text(NativeStrings.text("Race this task")).font(Font(style.soft(17, .semibold)))
         Spacer()
         Button(action: dismiss) { Image(systemName: "xmark") }
           .buttonStyle(.plain).accessibilityLabel("Close")
@@ -91,16 +102,20 @@ private struct DraftRacePicker: View {
         TeamTaskField(style: style, label: NativeStrings.text("Task for every agent"),
           text: SwiftUI.Binding(get: { task ?? "" }, set: { task = $0 }))
       }
+      TextField(NativeStrings.text("Search models"), text: $query)
+        .textFieldStyle(.plain)
+        .padding(.horizontal, 10).frame(height: 30)
+        .background(Color(nsColor: style.softFill), in: RoundedRectangle(cornerRadius: style.corner(8)))
       ViewThatFits(in: .vertical) {
         list
         ScrollView { list }
       }
       Divider()
       HStack {
-        Text("\(selected.count) selected").foregroundStyle(Color(nsColor: style.muted))
+        Text(NativeStrings.text("%@ selected", String(selected.count))).foregroundStyle(Color(nsColor: style.muted))
         Spacer()
-        if task == nil { TeamButton(style: style, title: "Clear race") { save(nil, []) } }
-        TeamButton(style: style, title: task == nil ? "Done" : NativeStrings.text("Start race"), primary: true) { save(task, selected) }
+        if task == nil { TeamButton(style: style, title: NativeStrings.text("Clear race")) { save(nil, []) } }
+        TeamButton(style: style, title: task == nil ? NativeStrings.text("Done") : NativeStrings.text("Start race"), primary: true) { save(task, selected) }
           .disabled(!ready)
           .opacity(ready ? 1 : 0.64)
       }
@@ -115,7 +130,7 @@ private struct DraftRacePicker: View {
 
   private var list: some View {
     VStack(alignment: .leading, spacing: 2) {
-      ForEach(options) { option in
+      ForEach(Self.order(options, chosen: opened, query: query)) { option in
         let index = option.index(in: selected)
         HStack(spacing: 8) {
           Button {

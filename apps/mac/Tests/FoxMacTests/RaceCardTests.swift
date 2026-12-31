@@ -26,11 +26,17 @@ import Testing
          worker("c", "Gemini 3", "gemini", "gemini-3", "queued")]
       : [worker("a", "GPT-5.4", "codex", "gpt-5.4", "done", ended: end(48), branch: "race/a"),
          worker("b", "Claude Opus 4.6", "claudeAgent", "claude-opus-4-6", "done", ended: end(71)),
-         worker("c", "Gemini 3", "gemini", "gemini-3", "failed", line: "Usage limit reached", ended: end(12))]
-    let results = running ? "{}" : """
-      {"a":{"checks":"failed","failedChecks":["test"],"callers":null,"files":3,"lines":52},
-       "b":{"checks":"passed","failedChecks":[],"callers":null,"files":2,"lines":18}}
-      """
+         stage == "two-passed" ? worker("c", "Gemini 3", "gemini", "gemini-3", "done", ended: end(80))
+           : worker("c", "Gemini 3", "gemini", "gemini-3", "failed", line: "Usage limit reached", ended: end(12))]
+    func evidence(_ checks: String, _ files: Int, _ lines: Int) -> String {
+      #"{"checks":"\#(checks)","failedChecks":\#(checks == "failed" ? #"["test"]"# : "[]"),"callers":null,"files":\#(files),"lines":\#(lines)}"#
+    }
+    let results = switch stage {
+    case "running": "{}"
+    case "two-passed": "{\"a\":\(evidence("failed", 3, 52)),\"b\":\(evidence("passed", 2, 18)),\"c\":\(evidence("passed", 1, 9))}"
+    case "no-checks": "{\"a\":\(evidence("none", 3, 52)),\"b\":\(evidence("none", 2, 18))}"
+    default: "{\"a\":\(evidence("failed", 3, 52)),\"b\":\(evidence("passed", 2, 18))}"
+    }
     let kept = stage == "kept"
     let json = """
       {"swarmId":"race:\(lead):prompt","title":"Fix the distance","leadThreadId":"\(lead)","environmentId":"local",
@@ -60,10 +66,30 @@ import Testing
     let board = RaceBoard(try RaceFixture.group("finished"), mayKeep: true)
     #expect(board.finished)
     #expect(board.rows.map(\.line) == ["Checks failed: test · 3 files, 52 lines", "Checks passed · 2 files, 18 lines", "Usage limit reached"])
-    #expect(board.rows.map(\.badge) == ["Fastest", "Smallest change", nil])
+    #expect(board.rows.map(\.badge) == [nil, "Smallest change", nil])
+    #expect(board.rows.map(\.mark) == [.failed, .passed, .none])
+    #expect(board.rows.map(\.warning) == ["Checks failed: test", nil, nil])
     #expect(board.rows.map(\.canKeep) == [true, true, false])
     #expect(board.rows.map(\.suggested) == [false, true, false])
     #expect(board.rows.map { $0.elapsed.map(WorkerState.time) } == ["48s", "1m 11s", "12s"])
+  }
+
+  @Test func theFastestIsChosenAmongResultsThatPassed() throws {
+    #expect(try RaceBoard(RaceFixture.group("two-passed"), mayKeep: true).rows.map(\.badge) == [nil, "Fastest", "Smallest change"])
+    let none = try RaceBoard(RaceFixture.group("no-checks"), mayKeep: true)
+    #expect(none.rows.map(\.badge) == ["Fastest", "Smallest change", nil])
+    #expect(none.rows.map(\.mark) == [.unknown, .unknown, .none])
+  }
+
+  @Test func onlyTheFailedCheckIsRed() throws {
+    let card = try RaceFixture.card("finished")
+    let s = Style(Preferences())
+    let red = s.red.readable(on: [s.canvas])
+    let lines = lookViews(card).compactMap { ($0 as? NSTextField)?.attributedStringValue }.filter { $0.string.contains(" · ") && $0.string.contains("lines") }
+    let ink = lines.map { line in
+      line.string.indices.filter { line.attribute(.foregroundColor, at: line.string.distance(from: line.string.startIndex, to: $0), effectiveRange: nil) as? NSColor == red }.count
+    }.sorted()
+    #expect(ink == [0, "Checks failed: test".count])
   }
 
   @Test func aRunningRaceHasNothingToKeep() throws {
@@ -118,19 +144,19 @@ import Testing
     let before = card.height
     card.keep("b")
     while card.busy { await Task.yield() }
-    #expect(card.problem == reason)
+    #expect(card.problem == "The branch changed during the race. Look at the changes before you keep them.")
     #expect(card.height > before)
     let titles = lookViews(card).compactMap { ($0 as? SoftButton)?.title }
     #expect(titles.prefix(2) == ["Try again", "Let the agent merge it"])
   }
 
-  @Test func afterKeepTheCardFoldsToOneLineWithUndo() throws {
+  @Test func afterKeepTheCardFoldsToOneLineThatTakesTheChangeOut() throws {
     let card = try RaceFixture.card("kept")
     #expect(card.folded && card.height == 40)
     let words = lookViews(card).compactMap { ($0 as? NSTextField)?.stringValue }
     let buttons = lookViews(card).compactMap { ($0 as? SoftButton)?.title }
     #expect(words.contains("Kept Claude Opus 4.6"))
-    #expect(buttons == ["Undo"])
+    #expect(buttons == ["Take the change out"])
   }
 
   @Test func onlyTheSuggestedResultShowsKeepAtRest() throws {
@@ -182,7 +208,7 @@ import Testing
     let words = UndoWords(items[2], in: items, plan: plan(.files))
     #expect(words.title == "Undo this turn and the 2 after it?")
     #expect(words.detail.hasPrefix("2 files changed: total.ts, legend.swift."))
-    #expect(words.choices == [.both, .chat])
+    #expect(words.choices == [.chat, .both])
     #expect(UndoWords(items[7], in: items, plan: plan(.files)).title == "Undo this turn?")
   }
 

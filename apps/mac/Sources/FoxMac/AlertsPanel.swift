@@ -112,6 +112,7 @@ final class AlertsList: Surface {
     card.agentName = { [weak self] in self?.agent ?? "Agent" }
     card.answers({ [weak self] in self.flatMap { list in list.expanded.map { (list.workspace.server(for: $0), $0) } } },
       sent: { [weak self] row in self?.answer(row) },
+      accepted: { [weak workspace] chat, row in workspace?.answerAccepted(chat: chat, request: row.id) },
       failed: { [weak self] row, text in self?.restore(row, text) })
   }
 

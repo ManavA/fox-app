@@ -138,7 +138,7 @@ struct SettingsPagesTests {
       $0.accessibilityLabel()?.hasPrefix("Compare tile servers") == true
     })
     #expect(!fixture.views(NSButton.self).contains { $0.accessibilityLabel()?.hasPrefix("Delete") == true })
-    #expect(row.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Open", "Unarchive", "Delete…"])
+    #expect(row.menu?.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Open", "Restore", "Delete…"])
     row.performClick(nil)
     #expect(fixture.workspace.tabs.layouts.values.contains { $0.leaves.contains(.chat("old")) })
   }

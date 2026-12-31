@@ -216,6 +216,7 @@ import FoxKit
         let row = workspace.updateRow
         row.plan = updater.countdown != nil ? updater.text
           : updater.wait.later.flatMap { $0 > .now ? NativeStrings.text("After {time}").replacing("{time}", with: $0.formatted(date: .omitted, time: .shortened)) : nil }
+        row.later = updater.wait.later
         row.choices = { [weak self, weak updater] in
           guard let self, let updater else { return NSMenu() }
           return updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }
@@ -826,7 +827,7 @@ import FoxKit
     }
     add("View", "Issues") { _, w in w.openPage(.issues) }
     #if !FOX_STORE
-      add("View", "Needs you") { _, w in w.openWorkLibrary(.needs) }
+      add("View", "Paired computers") { _, w in w.openWorkLibrary(.paired) }
     #endif
     add("View", "Usage") { _, w in w.openUsage() }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
@@ -845,7 +846,6 @@ import FoxKit
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
     #else
-      add("Window", "Needs you") { _, w in w.openWorkLibrary(.needs) }
       add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
     #endif
     add("Window", "Reopen tabs and panes at launch") { a, w in

@@ -107,6 +107,20 @@ import WebKit
 
         let (w, window) = try stage()
         try await shot("list", w)
+        var withNew = w.shell
+        withNew.projects += (1...7).map { index in
+          var project = Project(id: "new\(index)", name: ["shop", "newsletter", "field-notes", "map", "tickets", "archive", "a-new-project-with-a-long-name"][index - 1], path: "/work/new\(index)")
+          project.createdAt = .now.addingTimeInterval(Double(index))
+          return project
+        }
+        let before = w.shell
+        w.update(withNew)
+        try await shot("projects", w)
+        w.sidebarListSwitch.invoke()
+        w.update(withNew)
+        try await shot("by-project", w)
+        w.sidebarListSwitch.invoke()
+        w.update(before)
         let drop = try #require(w.sidebarDrop)
         _ = drop.hold([folder], at: NSPoint(x: 60, y: 300))
         try await shot("folder", w)
@@ -123,8 +137,31 @@ import WebKit
           w.layoutSubtreeIfNeeded()
         #endif
         try await shot("notices", w)
+        #if !FOX_STORE
+          try await shot("restart", try #require(w.updateQuestion(1).panel.contentView))
+        #endif
         try await shot("choose", try #require(w.interruptedChooser().panel.contentView))
         w.interrupted = []
+        #if !FOX_STORE
+          w.readyUpdate = false
+        #endif
+        w.sidebar.beginRename("texts")
+        try await shot("rename", w)
+        w.window?.makeFirstResponder(w.sidebar.table)
+        w.answerAccepted(in: try #require(w.focused))
+        try await shot("next", w)
+        w.focused?.showComposerLine(nil)
+        try await shot("background", w.backgroundList())
+        w.sidebar.setSearch("page")
+        w.sidebar.archivedHits = [SavedChat(id: "o1", title: "Old price page"), SavedChat(id: "o2", title: "Landing page for the spring")]
+        w.sidebar.update(w.shell, w.sidebar.active)
+        try await shot("archived", w)
+        w.sidebar.archivedHits = []
+        w.sidebar.setSearch("")
+        w.peek("dates", glance: true)
+        try show(w.peek?.view, Self.answer)
+        try await shot("glance", w)
+        w.closePeek()
         var copy = Self.chat("copy", "invoices", "Add due dates to the PDF", .idle, 9)
         copy.worktreePath = "/work/copies/due-dates"
         for unsaved in [0, 4] {
@@ -189,9 +226,10 @@ import WebKit
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let projects = [Project(id: "invoices", name: "invoices", path: "/work/invoices"),
       Project(id: "website", name: "website", path: "/work/website")]
-    for dark in [true, false] {
+    for (style, dark, terminal) in [("dark", true, false), ("light", false, false), ("terminal", true, true)] {
       for width in [520.0, 900, 1203] {
         var preferences = Preferences()
+        if terminal { preferences.appLook = .terminal }
         preferences.sidebarAgentsByState = true
         preferences.mode = dark ? .dark : .light
         let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: width, height: 760),
@@ -235,7 +273,7 @@ import WebKit
           rep.size = w.bounds.size
           w.cacheDisplay(in: w.bounds, to: rep)
           try #require(rep.representation(using: .png, properties: [:]))
-            .write(to: root.appending(path: "\(dark ? "dark" : "light")-\(part)-\(Int(width)).png"))
+            .write(to: root.appending(path: "\(style)-\(part)-\(Int(width)).png"))
         }
         try await shot("computers")
         w.presentSidebarUndo(.done, operations: [{}])

@@ -14,13 +14,14 @@ enum ChatDetail: String, Codable, CaseIterable {
 
   var explanation: String {
     switch self {
-    case .brief: "Steps folded in one line"
-    case .normal: "Everything in order, open"
-    case .everything: "Steps, thinking and terminal output"
+    case .brief: "Steps in one line. A click opens them."
+    case .normal: "Commands, changes and short output, in order"
+    case .everything: "Steps, thinking and all output, live"
     }
   }
 
   var showsSteps: Bool { self != .brief }
+  var next: Self { self == .brief ? .normal : self == .normal ? .everything : .brief }
 }
 
 enum FollowUpBehavior: String, Codable, CaseIterable {
@@ -127,7 +128,7 @@ enum PinnedChatPane: String, Codable, CaseIterable {
 
   var title: String {
     switch self {
-    case .ready: "Ready check"
+    case .ready: "Memory"
     case .output: "Live output"
     case .plan: "Plan and tasks"
     default: rawValue.capitalized
@@ -282,15 +283,8 @@ extension Settings {
 
 extension Workspace {
   func cycleChatDetail() {
-    let levels = ChatDetail.allCases
-    let index = levels.firstIndex(of: p.chatDetail ?? .brief) ?? 0
-    var next = p
-    next.chatDetail = levels[(index + 1) % levels.count]
-    if let settings = owner?.preferences?.contentView as? Settings {
-      settings.change { $0.chatDetail = next.chatDetail }
-      return
-    }
-    applySettings(next)
+    guard let chat = contextChat?.id else { return }
+    setChatDetail(p.detail(of: chat).next)
   }
 }
 

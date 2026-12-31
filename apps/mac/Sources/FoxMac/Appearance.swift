@@ -213,6 +213,15 @@ struct Preferences: Codable {
   var effectiveSendShortcut: SendShortcut { sendShortcut ?? (sendReturn ? .enter : .modifier) }
   var followUpBehavior: FollowUpBehavior?
   var chatDetail: ChatDetail?
+  var chatDetails: [String: ChatDetail]?
+
+  func detail(of chat: String) -> ChatDetail { chatDetails?[chat] ?? chatDetail ?? .brief }
+
+  mutating func setDetail(_ detail: ChatDetail, of chat: String) {
+    chatDetails = (chatDetails ?? [:]).filter { $0.key != chat }
+    if detail != chatDetail ?? .brief { chatDetails?[chat] = detail }
+  }
+
   var toolCallVisibility: ToolCallVisibility?
   var openChatAtLastMessage: Bool?
   var resizeImageAttachments: Bool?
@@ -373,7 +382,7 @@ extension NSColor {
 @MainActor struct Style {
   let canvas, sidebar, panel, raised, line, text, muted, accent, onAccent, message,
     red, amber, green, blue, sidebarText, sidebarMuted, fileInk, hover, pressed,
-    codeBackground, codeHeader, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
+    codeBackground, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface, windowLine, codeLine, composerSurface, composerLine: NSColor
   let tabEdge, sidebarSelectionEdge: NSColor?
   let titlebarSurface, titlebarLine, proofLine: NSColor
@@ -501,7 +510,7 @@ extension NSColor {
     proofLine = contrast ? text : line
     tabEdge = contrast ? text : nil
     sidebarSelectionEdge = contrast ? text : nil
-    composerLine = contrast ? text : dark ? canvas.mixed(toward: line, amount: 0.4) : line
+    composerLine = contrast ? text : dark ? canvas.mixed(toward: line, amount: 0.4) : canvas.mixed(toward: text, amount: 0.12)
     composerHighlight = dark && !contrast
       ? composerBackdrop.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)
       : nil
@@ -530,7 +539,6 @@ extension NSColor {
     sidebarChatText = sidebar.mixed(toward: sidebarText, amount: 0.75).readable(on: sidebarSurfaces)
     let header = NSColor(rgb: colors.codeBackground)
     let codeSurface = dark && look == .oled ? header.mixed(toward: ink, amount: 0.11) : header
-    codeHeader = header
     codeBackground = codeSurface
     let codeSurfaces = [codeSurface, canvas, panel]
     let syntax = AppearanceCodeColors.palette(p.codeTheme, dark: dark) ?? colors.code
