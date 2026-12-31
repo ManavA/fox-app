@@ -247,7 +247,7 @@ function WorkspaceTabItem({
         role="presentation"
         data-selected={selected || undefined}
         ref={terminal?.observeTitle}
-        className="group/tab flex min-w-0 shrink-0 items-center rounded-md text-xs hover:bg-sidebar-row-hover data-selected:bg-background forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2"
+        className="group/tab flex min-w-0 shrink-0 items-center rounded-md text-xs hover:bg-sidebar-row-hover data-selected:bg-sidebar-row-selected forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2"
       >
         <SharedTooltipTrigger
           label={hint}
