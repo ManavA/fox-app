@@ -1564,6 +1564,15 @@ export const make = Effect.gen(function* () {
       (expectedVersion === undefined || retainedVersion === expectedVersion);
     // A cache cleaner can delete the archive; Squirrel.Mac would then fail every install attempt.
     if (retainsExpectedDownload && (yield* downloadedFileLost)) {
+      // The next start downloads it again; a quit must not wait for that.
+      if (quit !== undefined) {
+        return {
+          accepted: false,
+          completed: false,
+          failed: false,
+          state: yield* Ref.get(updateStateRef),
+        };
+      }
       const admission = yield* Effect.scoped(
         admitAfterCheck(
           Effect.gen(function* () {

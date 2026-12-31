@@ -234,4 +234,22 @@ describe("when an update installs by itself", () => {
       }),
     );
   });
+
+  it.effect("without holding a quit when the downloaded file is gone", () => {
+    const { harness, offer, start, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        const updates = yield* start;
+        yield* offer;
+        harness.emit("update-downloaded", { version: "1.2.4", downloadedFile: "/cache/update" });
+        yield* flushCallbacks;
+        harness.deletedFiles.add("/cache/update");
+        assert.isFalse(
+          yield* updates.installOnQuit({ beforeStop: Effect.void, afterStop: Effect.void }),
+        );
+        assert.equal(harness.downloadCount(), 0);
+        assert.equal(harness.quitAndInstalls(), 0);
+      }),
+    );
+  });
 });
