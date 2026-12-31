@@ -12637,7 +12637,7 @@
   "ea8581ebb8f9741b": "此名称已在上方使用。",
   "ea8745cfdf25286d": "清除 Cookie",
   "ea8f9e590847b239": "创建并切换引用失败。",
-  "daef135aea9bb9b9": ["检出 ", ["term", "select", { "cr": "change request", "mr": "MR", "other": "PR" }]],
+  "e5fd85caebd84eee": ["检出 ", ["term", "select", { "cr": "change request", "mr": "MR", "other": "PR" }]],
   "ea920c951eb5d3d8": "解决冲突",
   "ea95b748abde863c": ["查看堆叠 #", { "i": 1, "v": "v" }, "，第 ", { "i": 2, "v": "v" }, " 层，共", " ", { "i": 3, "v": "v" }, " 层"],
   "ea9f59d3a7aa3392": [["device"], "。仅当设备上显示的验证码为 ", ["code"], " 时才批准。"],

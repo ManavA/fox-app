@@ -245,7 +245,7 @@ export function PullRequestThreadDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center">
             <SourceControlIcon className="me-2 size-4" />
-            {gt`Folder ${select(
+            {gt`Check out ${select(
               { term },
               {
                 mr: "merge request",
