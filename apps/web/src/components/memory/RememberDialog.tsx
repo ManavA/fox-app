@@ -45,6 +45,7 @@ export function RememberDialog() {
       return;
     }
     finishRemembering();
+    request.onSaved?.();
     toastManager.add({
       type: "success",
       title:

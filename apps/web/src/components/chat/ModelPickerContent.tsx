@@ -411,6 +411,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     onOpenProviderSetup,
   } = props;
   const [searchQuery, setSearchQuery] = useState("");
+  // Fixed while the picker is open, so that a click never moves the rows under the pointer.
+  const [recentModels] = useState(props.recentModels);
   const modelListRef = useRef<LegendListRef | null>(null);
   const pickerContentRef = useRef<HTMLDivElement>(null);
   const view = useOwnerWindow();
@@ -749,7 +751,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     const eligibleByKey = new Map(
       eligible.map((model) => [providerModelKey(model.instanceId, model.slug), model]),
     );
-    for (const recent of props.recentModels ?? []) {
+    for (const recent of recentModels ?? []) {
       const key = providerModelKey(recent.instanceId, recent.model);
       const model = eligibleByKey.get(key);
       if (model && !promotedModels.has(key))
