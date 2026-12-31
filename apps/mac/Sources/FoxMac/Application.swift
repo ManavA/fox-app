@@ -744,6 +744,10 @@ import FoxKit
   func showSettings() { openSettings() }
 
   func openSettings(_ page: Settings.Page? = nil, target: String? = nil, project: String? = nil) {
+    for open in [workspace] + children.map(\.workspace) {
+      open.workspaceMenu?.dismiss()
+      if open.palette != nil { open.hidePalette() }
+    }
     let window = (preferences as? SettingsWindow) ?? SettingsWindow(workspace)
     preferences = window
     let settings = window.settings

@@ -296,6 +296,8 @@ actor Link {
 
   private func start(_ key: UUID, _ ws: URLSessionWebSocketTask) async throws {
     guard let sub = feeds[key], sub.id.isEmpty else { return }
+    // The server starts a lost shell again only in a named folder, and the chat list names it.
+    if case .terminal = sub.feed, shell.cursor.sequence == nil, feeds[shellKey] != nil { return }
     sub.id = next()
     let frame = try sub.start(shell, pagedSettledChats: pagedSettledChats)
     try await ws.send(.string(frame))
@@ -538,6 +540,9 @@ actor Link {
           continue
         }
         try await ws.send(.string(#"{"_tag":"Ack","requestId":"\#(id)"}"#))
+        if key == shellKey, shell.cursor.sequence != nil {
+          for waiting in Array(feeds.keys) { try await start(waiting, ws) }
+        }
       }
     }
   }
