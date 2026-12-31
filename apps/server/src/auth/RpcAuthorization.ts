@@ -84,6 +84,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.foxWhy]: AuthFilesystemReadScope,
   [WS_METHODS.foxAgents]: AuthTerminalOperateScope,
   [WS_METHODS.swarmSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.runStepsSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.runStepsDiff]: AuthOrchestrationReadScope,
+  [WS_METHODS.runStepsFile]: AuthFilesystemReadScope,
+  [WS_METHODS.runStepsSearchSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.projectsMutate]: AuthOrchestrationOperateScope,
   [WS_METHODS.serverProbe]: AuthOrchestrationReadScope,
   [WS_METHODS.serverGetConfig]: AuthOrchestrationReadScope,
@@ -403,6 +407,9 @@ const requiredScopesForRpcCall = (
   payload: unknown,
 ): ReadonlyArray<AuthEnvironmentScope> => {
   if (method === WS_METHODS.raceStart || method === WS_METHODS.raceAction) {
+    return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
+  }
+  if (method === WS_METHODS.runStepsBranch) {
     return [AuthOrchestrationOperateScope, AuthSourceControlWriteScope];
   }
   if (method === WS_METHODS.swarmTellClash) {

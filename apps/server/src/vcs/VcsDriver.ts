@@ -29,6 +29,10 @@ export interface VcsCaptureCheckpointInput {
   readonly onSubmoduleNotSaved?: () => void;
   /** Saves the folder whatever it adds, for a snapshot that must not be lost. */
   readonly anySize?: true;
+  /** A tighter limit than a turn's on what one capture may add. */
+  readonly newObjectsMaxBytes?: number;
+  /** Told what the capture added to the repository, when it was measured. */
+  readonly onNewObjects?: (bytes: number) => void;
 }
 
 /**
