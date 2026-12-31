@@ -15,9 +15,14 @@ it("installs while away after ten minutes only when work is known to be inactive
   const input = { ...update, now: start + 10 * minute, idleSince: start };
   expect(evaluateAutoInstall(input).action).toBe("wait");
   expect(evaluateAutoInstall({ ...input, runningWork: true }).action).toBe("wait");
-  expect(evaluateAutoInstall({ ...input, now: input.now - 1, runningWork: false }).action).toBe(
-    "wait",
-  );
+  expect(evaluateAutoInstall({ ...input, now: input.now - 1, runningWork: false })).toEqual({
+    action: "countdown",
+    installAt: start + 10 * minute,
+    away: true,
+  });
+  expect(
+    evaluateAutoInstall({ ...input, now: start + 4 * minute, runningWork: false }).action,
+  ).toBe("wait");
   expect(evaluateAutoInstall({ ...input, runningWork: false }).action).toBe("install");
 });
 
@@ -42,7 +47,7 @@ it("limits postponement to 24 hours and then gives a ten-minute countdown", () =
   });
 });
 
-it("finishes a required update within an hour even when work is active and postponed", () => {
+it("counts down to a required update within an hour, and still waits for running work", () => {
   const input = {
     ...update,
     requiredAt: start,
@@ -53,27 +58,31 @@ it("finishes a required update within an hour even when work is active and postp
     action: "wait",
     nextCheckAt: start + 50 * minute,
   });
-  expect(evaluateAutoInstall({ ...input, now: start + 59 * minute })).toEqual({
+  expect(evaluateAutoInstall({ ...input, now: start + 50 * minute })).toEqual({
     action: "countdown",
     installAt: start + hour,
   });
-  expect(evaluateAutoInstall({ ...input, now: start + hour })).toEqual({ action: "install" });
+  const over = { ...input, now: start + hour, countdownAt: start + hour };
+  expect(evaluateAutoInstall(over)).toEqual({ action: "wait" });
+  expect(evaluateAutoInstall({ ...over, runningWork: false })).toEqual({ action: "install" });
 });
 
-it("bounds a late countdown by 26 hours and keeps an earlier countdown across checks", () => {
-  const input = { ...update, now: start + 25 * hour + 59 * minute, runningWork: true };
-  expect(evaluateAutoInstall(input)).toEqual({ action: "wait", nextCheckAt: start + 26 * hour });
-  expect(evaluateAutoInstall({ ...input, runningWork: false }).action).toBe("install");
-  expect(evaluateAutoInstall({ ...input, now: start + 26 * hour })).toEqual({ action: "install" });
+it("gives a missed deadline the whole countdown and never ends running work", () => {
+  const late = { ...update, now: start + 40 * hour, runningWork: false };
+  expect(evaluateAutoInstall(late)).toEqual({
+    action: "countdown",
+    installAt: start + 40 * hour + 10 * minute,
+  });
+  const over = { ...late, countdownAt: late.now };
+  expect(evaluateAutoInstall(over)).toEqual({ action: "install" });
+  expect(evaluateAutoInstall({ ...over, runningWork: true })).toEqual({ action: "wait" });
+  expect(evaluateAutoInstall({ ...over, runningWork: undefined })).toEqual({ action: "wait" });
+  expect(evaluateAutoInstall({ ...late, requiredAt: start, installBy: start + minute })).toEqual({
+    action: "countdown",
+    installAt: late.now + 10 * minute,
+  });
 
   const postponed = { ...update, postponeUntil: start + hour, runningWork: true };
-  expect(evaluateAutoInstall({ ...postponed, now: start + 2 * hour })).toEqual({
-    action: "wait",
-    nextCheckAt: start + 3 * hour,
-  });
-  expect(evaluateAutoInstall({ ...postponed, now: start + 3 * hour })).toEqual({
-    action: "install",
-  });
   expect(
     evaluateAutoInstall({
       ...postponed,

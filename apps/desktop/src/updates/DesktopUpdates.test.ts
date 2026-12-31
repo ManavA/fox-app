@@ -373,7 +373,7 @@ describe("DesktopUpdates", () => {
             yield* flushCallbacks;
             harness.emit("update-downloaded", { version: "1.2.4" });
             yield* flushCallbacks;
-            yield* TestClock.adjust("5 seconds");
+            yield* TestClock.adjust("11 minutes");
             assert.equal(harness.quitAndInstalls(), 0);
             busy = false;
             yield* TestClock.adjust("5 seconds");

@@ -1,8 +1,9 @@
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const COUNTDOWN = 10 * MINUTE;
+export const AUTO_INSTALL_COUNTDOWN = 10 * MINUTE;
 const POSTPONE_LIMIT = 24 * HOUR;
-const INSTALL_LIMIT = 26 * HOUR;
+/** How long the last part of an away wait shows as a countdown, for a person who only reads. */
+const AWAY_NOTICE = 5 * MINUTE;
 
 export interface AutoInstallInput {
   readonly now: number;
@@ -12,6 +13,7 @@ export interface AutoInstallInput {
   readonly installBy?: number | undefined;
   readonly preference?: "away" | "quit" | undefined;
   readonly idleSince?: number | undefined;
+  /** Undefined when Fox could not find out, which counts as running. */
   readonly runningWork?: boolean | undefined;
   readonly quitting?: boolean | undefined;
   readonly postponeUntil?: number | undefined;
@@ -27,7 +29,8 @@ export interface AutoInstallInput {
 
 export type AutoInstallDecision =
   | { readonly action: "wait"; readonly nextCheckAt?: number }
-  | { readonly action: "countdown"; readonly installAt: number }
+  /** `away` counts the time without input, so it ends when the person is back. */
+  | { readonly action: "countdown"; readonly installAt: number; readonly away?: true }
   | { readonly action: "install" };
 
 export function evaluateAutoInstall(input: AutoInstallInput): AutoInstallDecision {
@@ -53,28 +56,23 @@ export function evaluateAutoInstall(input: AutoInstallInput): AutoInstallDecisio
   const startCountdownAt =
     input.requiredAt === undefined
       ? (postponeUntil ?? input.availableAt + POSTPONE_LIMIT)
-      : requiredDeadline - COUNTDOWN;
-  const deadline = Math.min(
-    input.availableAt + INSTALL_LIMIT,
-    requiredDeadline,
-    startCountdownAt + 2 * HOUR,
-  );
-  if (now >= deadline) return { action: "install" };
+      : requiredDeadline - AUTO_INSTALL_COUNTDOWN;
   if (postponeUntil !== undefined && now < Math.min(postponeUntil, startCountdownAt)) {
     return { action: "wait", nextCheckAt: Math.min(postponeUntil, startCountdownAt) };
   }
   if (input.quitting) return { action: "install" };
+  // A deadline that passed while nobody could see it still gives the whole countdown.
   if (input.countdownAt !== undefined || now >= startCountdownAt) {
-    const installAt = Math.min(input.countdownAt ?? startCountdownAt + COUNTDOWN, deadline);
+    const installAt = input.countdownAt ?? now + AUTO_INSTALL_COUNTDOWN;
     if (now < installAt) return { action: "countdown", installAt };
-    return input.runningWork === false
-      ? { action: "install" }
-      : { action: "wait", nextCheckAt: deadline };
+    return { action: input.runningWork === false ? "install" : "wait" };
   }
   if (input.preference !== "quit" && input.runningWork === false && idleSince !== undefined) {
-    const awayAt = idleSince + COUNTDOWN;
+    const awayAt = idleSince + AUTO_INSTALL_COUNTDOWN;
     if (now >= awayAt) return { action: "install" };
-    return { action: "wait", nextCheckAt: Math.min(awayAt, startCountdownAt) };
+    return now >= awayAt - AWAY_NOTICE
+      ? { action: "countdown", installAt: awayAt, away: true }
+      : { action: "wait", nextCheckAt: Math.min(awayAt, startCountdownAt) };
   }
   return { action: "wait", nextCheckAt: startCountdownAt };
 }

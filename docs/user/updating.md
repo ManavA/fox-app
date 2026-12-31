@@ -4,9 +4,11 @@ On desktop, open **Settings**, then **About** to see your version, check status 
 
 Fox checks when it starts, once an hour, after wake and when the network returns. It downloads updates in the background on unmetered connections. The first time you open a build with automatic installation, Fox lets you know if you previously turned automatic downloads off.
 
-Under **Install updates automatically**, choose **When I am away** to install at a quiet moment after ten minutes without input. Fox waits for running agent turns and terminal commands. Choose **When I quit** to install during a quit you confirm. Quiet updates can also run overnight while your computer is awake.
+Under **Install updates automatically**, choose **When I am away** to install at a quiet moment after ten minutes without input. The last five of those minutes show as a countdown, which ends when you are back. Choose **When I quit** to install during a quit you confirm. Quiet updates can also run overnight while your computer is awake.
 
-When an update is offered, use **In 1 hour** or **Tonight** to give yourself more time. You can postpone for up to 24 hours after Fox first offers the update. A countdown gives you ten minutes to finish. Fox can wait up to two hours for running work after postponement ends, within 26 hours of the first offer. A required update can give you up to an hour from its offer and shows the reason in About.
+When an update is offered, use **In 1 hour** or **Tonight** to give yourself more time. You can postpone for up to 24 hours after Fox first offers the update. Then a countdown gives you ten minutes to finish. If your computer slept or Fox was closed during that time, you get the whole ten minutes when you are back.
+
+An automatic install never ends a running agent turn, a terminal command or a browser recording. Fox waits for them, and then counts down again.
 
 You can still read your chats when Fox is offline. If a release requires a newer version, About shows the reason and how to update. On systems where a package manager owns Fox, install the update through that package manager.
 

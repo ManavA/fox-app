@@ -1,0 +1,220 @@
+import { assert, describe, it } from "@effect/vitest";
+import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import type * as Scope from "effect/Scope";
+import * as TestClock from "effect/testing/TestClock";
+
+import * as DesktopUpdates from "./DesktopUpdates.ts";
+import { flushCallbacks, makeHarness, type UpdatesHarnessOptions } from "./updatesTestHarness.ts";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+/** A computer with a person, work and a recording that a test can switch, and no release policy key. */
+const makeComputer = (options: UpdatesHarnessOptions = {}) => {
+  const computer = { idleSeconds: 0, working: false, recording: false };
+  let asleep: Deferred.Deferred<void> | undefined;
+  const installed = Deferred.makeUnsafe<void>();
+  const harness = makeHarness({
+    quitAndInstall: Deferred.succeed(installed, undefined).pipe(Effect.asVoid),
+    systemIdle: Effect.suspend(() =>
+      (asleep === undefined ? Effect.void : Deferred.await(asleep)).pipe(
+        Effect.andThen(Effect.sync(() => computer.idleSeconds)),
+      ),
+    ),
+    whileIdle: (operation) =>
+      Effect.gen(function* () {
+        if (computer.working) {
+          return { outcome: "busy", blockers: [{ kind: "chat", title: "Work" }] } as const;
+        }
+        yield* operation;
+        return { outcome: "switched" } as const;
+      }),
+    ...options,
+  });
+  const offer = Effect.gen(function* () {
+    harness.emit("update-available", { version: "1.2.4" });
+    yield* flushCallbacks;
+  });
+  const download = Effect.gen(function* () {
+    harness.emit("update-downloaded", { version: "1.2.4" });
+    yield* flushCallbacks;
+  });
+  const start = Effect.gen(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    yield* updates.setRecordingCheck(Effect.sync(() => computer.recording));
+    yield* updates.configure;
+    return updates;
+  });
+  const sleep = (duration: number) =>
+    Effect.gen(function* () {
+      const wake = yield* Deferred.make<void>();
+      asleep = wake;
+      yield* TestClock.adjust(duration);
+      asleep = undefined;
+      yield* Deferred.succeed(wake, undefined);
+      yield* TestClock.adjust("10 seconds");
+    });
+  const minutesLeft = Effect.gen(function* () {
+    const updates = yield* DesktopUpdates.DesktopUpdates;
+    const until = (yield* updates.getState).schedule?.countdownUntil;
+    return until === undefined ? undefined : (until - (yield* Clock.currentTimeMillis)) / MINUTE;
+  });
+  const run = <A, E>(test: Effect.Effect<A, E, DesktopUpdates.DesktopUpdates | Scope.Scope>) =>
+    Effect.scoped(test).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  return { computer, harness, installed, offer, download, start, sleep, minutesLeft, run };
+};
+
+const assertFreshCountdown = (minutes: number | undefined) => {
+  assert.isDefined(minutes);
+  assert.isAbove(minutes!, 9);
+  assert.isAtMost(minutes!, 10);
+};
+
+describe("when an update installs by itself", () => {
+  it.effect("within a day and after a countdown, without a release policy key", () => {
+    const { harness, installed, offer, download, start, minutesLeft, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(23 * HOUR);
+        assert.isUndefined(yield* minutesLeft);
+        yield* TestClock.adjust(HOUR);
+        assertFreshCountdown(yield* minutesLeft);
+        assert.equal(harness.quitAndInstalls(), 0);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect(
+    "only after ten minutes when the deadline passed during sleep, and never in running work",
+    () => {
+      const { computer, harness, installed, offer, download, start, sleep, minutesLeft, run } =
+        makeComputer();
+      return run(
+        Effect.gen(function* () {
+          yield* start;
+          yield* offer;
+          yield* download;
+          yield* TestClock.adjust(HOUR);
+          computer.working = true;
+          yield* sleep(40 * HOUR);
+          assert.equal(harness.quitAndInstalls(), 0);
+          assertFreshCountdown(yield* minutesLeft);
+
+          yield* TestClock.adjust(5 * HOUR);
+          assert.equal(harness.quitAndInstalls(), 0);
+          computer.working = false;
+          yield* TestClock.adjust("10 seconds");
+          assert.equal(harness.quitAndInstalls(), 0);
+          assertFreshCountdown(yield* minutesLeft);
+          yield* TestClock.adjust(10 * MINUTE + 5_000);
+          yield* Deferred.await(installed);
+        }),
+      );
+    },
+  );
+
+  it.effect("after a new countdown when the computer slept through the first one", () => {
+    const { harness, offer, download, start, sleep, minutesLeft, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(24 * HOUR + 5 * MINUTE);
+        yield* sleep(4 * MINUTE + 50_000);
+        assert.equal(harness.quitAndInstalls(), 0);
+        assertFreshCountdown(yield* minutesLeft);
+      }),
+    );
+  });
+
+  it.effect("after a new countdown when Fox was closed at the deadline", () => {
+    const { harness, installed, offer, download, start, minutesLeft, run } = makeComputer({
+      savedSchedule: JSON.stringify({
+        version: "1.2.4",
+        availableAt: 0,
+        countdownAt: 24 * HOUR + 10 * MINUTE,
+      }),
+    });
+    return run(
+      Effect.gen(function* () {
+        yield* TestClock.adjust(50 * HOUR);
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust("10 seconds");
+        assert.equal(harness.quitAndInstalls(), 0);
+        assertFreshCountdown(yield* minutesLeft);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect("never during a recording", () => {
+    const { computer, harness, installed, offer, download, start, minutesLeft, run } =
+      makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        computer.recording = true;
+        yield* TestClock.adjust(30 * HOUR);
+        assert.equal(harness.quitAndInstalls(), 0);
+        computer.recording = false;
+        yield* TestClock.adjust("10 seconds");
+        assertFreshCountdown(yield* minutesLeft);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect("while away with a visible countdown that ends when the person is back", () => {
+    const { computer, installed, offer, download, start, minutesLeft, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        yield* TestClock.adjust(20 * MINUTE);
+        computer.idleSeconds = 6 * 60;
+        yield* TestClock.adjust("5 seconds");
+        const left = yield* minutesLeft;
+        assert.isDefined(left);
+        assert.isAtMost(left!, 4);
+        computer.idleSeconds = 0;
+        yield* TestClock.adjust("5 seconds");
+        assert.isUndefined(yield* minutesLeft);
+        computer.idleSeconds = 10 * 60;
+        yield* TestClock.adjust("5 seconds");
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+
+  it.effect("not at once after a wake, though nobody touched the computer for hours", () => {
+    const { computer, harness, installed, offer, download, start, sleep, run } = makeComputer();
+    return run(
+      Effect.gen(function* () {
+        yield* start;
+        yield* offer;
+        yield* download;
+        computer.idleSeconds = 8 * 3600;
+        yield* sleep(8 * HOUR);
+        assert.equal(harness.quitAndInstalls(), 0);
+        yield* TestClock.adjust(10 * MINUTE + 5_000);
+        yield* Deferred.await(installed);
+      }),
+    );
+  });
+});
