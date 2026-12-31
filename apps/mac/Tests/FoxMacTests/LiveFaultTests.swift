@@ -223,6 +223,156 @@ private final class FrontWindow: NSWindow {
     #expect(!chat.permission.isHidden && model.maxX <= chat.permission.frame.minX)
   }
 
+  private func restored(_ surface: WorkspaceSplitSurface?, _ server: LandingServer) throws -> (Application, NSWindow, Inspector?) {
+    let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: 1200, height: 700),
+      styleMask: .borderless, backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let app = Application(server: server, live: true, window: window)
+    let project = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    let chat = Chat(id: "chat", projectID: project.id, title: "Trail labels", status: .idle, updatedAt: .now)
+    let w = app.workspace
+    var tree = Layout.pane(.chat(chat.id))
+    if let surface { tree = tree.adding(.dock(surface, chat.id), beside: .chat(chat.id), down: false) }
+    w.tabs.insert(tree)
+    w.update(.init(projects: [project], chats: [chat]))
+    w.displayTab()
+    w.layoutSubtreeIfNeeded()
+    guard let surface else { return (app, window, nil) }
+    return (app, window, try #require(w.panes[.dock(surface, chat.id)]?.content as? Inspector))
+  }
+
+  private func arrive(_ app: Application, _ permissions: Set<String> = ["filesystem:read", "orchestration:operate"]) {
+    app.connection(.ready(ServerInfo(name: "Sample", version: "1", environmentID: "sample", permissions: permissions, sessionID: "one")))
+  }
+
+  private func until(_ what: () -> Bool) async {
+    for _ in 0..<200 where !what() { try? await Task.sleep(for: .milliseconds(10)) }
+  }
+
+  @Test func restoredChangesWaitForTheConnection() async throws {
+    let (app, window, found) = try restored(.changes, LandingServer(ChangesBarTests.samples))
+    defer { window.close() }
+    let panel = try #require(found)
+    #expect(panel.status.stringValue == "Connecting\u{2026}")
+    app.connection(.connecting)
+    #expect(panel.status.stringValue == "Connecting\u{2026}")
+    arrive(app)
+    await until { !panel.inlineDiff.files.isEmpty }
+    #expect(panel.inlineDiff.files.count == ChangesBarTests.samples.count)
+  }
+
+  @Test func aConnectionWithoutTheRightStillSaysNo() async throws {
+    let (app, window, found) = try restored(.changes, LandingServer(ChangesBarTests.samples))
+    defer { window.close() }
+    arrive(app, ["orchestration:operate"])
+    let panel = try #require(found)
+    await until { panel.status.stringValue != "Connecting\u{2026}" }
+    #expect(panel.status.stringValue == "This connection cannot read local diffs.")
+  }
+
+  @Test func restoredFilesWaitForTheConnection() async throws {
+    let (app, window, found) = try restored(.files, LandingServer([:]))
+    defer { window.close() }
+    let files = try #require(found?.files)
+    #expect(every(NSTextField.self, in: files).contains { $0.stringValue == "Connecting\u{2026}" })
+    #expect(files.tree.numberOfRows == 0)
+    arrive(app)
+    await until { files.tree.numberOfRows > 0 }
+    #expect(files.tree.numberOfRows > 0)
+  }
+
+  @Test func restoredMemoryWaitsForTheConnection() async throws {
+    let (app, window, found) = try restored(.ready, LandingServer([:]))
+    defer { window.close() }
+    let panel = try #require(found)
+    #expect(panel.status.stringValue == "Connecting\u{2026}" && panel.loadTask == nil)
+    arrive(app)
+    #expect(panel.loadTask != nil)
+    await panel.loadTask?.value
+    #expect(panel.status.stringValue != "Connecting\u{2026}")
+  }
+
+  @Test func aRestoredBrowserListsServersAfterTheConnection() async throws {
+    let server = LandingServer([:])
+    let (app, window, _) = try restored(nil, server)
+    defer { window.close() }
+    let w = app.workspace, browser = Pane.browser(UUID())
+    let tab = try #require(w.tabs.active)
+    w.tabs.replace(tab, with: Layout.pane(.chat("chat")).adding(browser, beside: .chat("chat"), down: false))
+    w.displayTab()
+    w.layoutSubtreeIfNeeded()
+    let view = try #require(w.panes[browser]?.content as? Browser)
+    view.needsLayout = true
+    view.layoutSubtreeIfNeeded()
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(server.serverReads == 0)
+    arrive(app)
+    w.layoutSubtreeIfNeeded()
+    view.layoutSubtreeIfNeeded()
+    await until { server.serverReads > 0 }
+    #expect(server.serverReads == 1)
+  }
+
+  @Test func aRestoredPlanWaitsForTheConnection() throws {
+    let (app, window, found) = try restored(.plan, LandingServer([:]))
+    defer { window.close() }
+    let panel = try #require(found)
+    #expect(panel.previewTask == nil && panel.waiting)
+    arrive(app)
+    #expect(panel.previewTask != nil && !panel.waiting)
+    panel.previewTask?.cancel()
+  }
+
+  @Test(arguments: [PageKind.pulls, .issues]) func aPageOpenedBeforeTheConnectionLoadsAfterIt(_ kind: PageKind) async throws {
+    let server = LandingServer([:])
+    let (app, window, _) = try restored(nil, server)
+    defer { window.close() }
+    app.workspace.openPage(kind)
+    let page = try #require(app.workspace.page)
+    await page.loadTask?.value
+    #expect(page.problem == "offline" && page.offlineWords == "Connecting\u{2026}" && server.pageReads == 0)
+    arrive(app)
+    await page.loadTask?.value
+    #expect(server.pageReads > 0 && page.problem != "offline")
+    app.workspace.closePage(focusing: false)
+  }
+
+  @Test func usageOpenedBeforeTheConnectionLoadsAfterIt() async throws {
+    let server = LandingServer([:])
+    let (app, window, _) = try restored(nil, server)
+    defer { window.close() }
+    app.workspace.openUsage()
+    let sheet = try #require(app.workspace.usageSheet)
+    await until { sheet.offline }
+    #expect(sheet.offline && server.pageReads == 0)
+    arrive(app)
+    await until { server.pageReads > 0 && !sheet.offline }
+    #expect(server.pageReads > 0 && !sheet.offline)
+    sheet.close()
+  }
+
+  @Test func theUsageMarkFollowsLimitsThatComeLate() throws {
+    let (app, window, _) = try restored(.changes, LandingServer([:]))
+    defer { window.close() }
+    let w = app.workspace
+    func providers(_ limits: String) throws -> [Provider] {
+      try JSONDecoder().decode([Provider].self, from: Data("""
+        [{"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex","auth":{"status":"authenticated"},
+          "models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]\(limits)}]
+        """.utf8))
+    }
+    arrive(app)
+    app.acceptProviders(try providers(""))
+    let chat = try #require(w.primary)
+    chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4")
+    w.focus(.dock(.changes, "chat"), takingResponder: false)
+    #expect(w.focused == nil)
+    let mark = try #require(w.footerButtons.last)
+    #expect(mark.contentTintColor == w.s.muted)
+    app.acceptProviders(try providers(#","usageLimits":{"checkedAt":"2026-04-01T10:00:00Z","windows":[{"id":"week","label":"Week","kind":"weekly","usedPercent":92}]}"#))
+    #expect(mark.contentTintColor == w.s.amber)
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FAULT_PICTURES"] != nil))
   func pictures() async throws {
     let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_FAULT_PICTURES"]))
@@ -274,4 +424,21 @@ private final class FrontWindow: NSWindow {
       try save(panel, "\(name)-changes")
     }
   }
+}
+
+extension LandingServer: PagesHost {
+  func page<T: Decodable & Sendable>(_ method: String, _ input: [String: JSONValue]) async throws -> T {
+    pageReads += 1
+    throw CocoaError(.fileNoSuchFile)
+  }
+}
+
+extension LandingServer: TerminalDetailReader {
+  func terminalTaskFolder(path: String, chat: String) async throws -> TerminalTaskFolder? { nil }
+  func terminalTrackedFolders(project: String) async throws -> [TerminalTrackedFolder] { [] }
+  func addTerminalWorktree(chat: String, repository: String) async throws {}
+  nonisolated func terminalDiscoveredServers(chat: String) -> AsyncThrowingStream<[TerminalDiscoveredServer], Error> {
+    AsyncThrowingStream { _ in Task { @MainActor in self.serverReads += 1 } }
+  }
+  func stopTerminalServer(pid: Int, port: UInt16) async throws {}
 }

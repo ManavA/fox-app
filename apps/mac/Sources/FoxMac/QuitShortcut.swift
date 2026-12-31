@@ -29,12 +29,14 @@ struct QuitGesture {
   enum Result { case ignore, prompt, quit }
 
   static let holdTime: TimeInterval = 1.2
+  /// The hint stays as long as a second press counts.
+  static let pairTime: TimeInterval = 2.5
   private var previous: (mode: QuitShortcut, time: TimeInterval)?
   private var down = false
 
   mutating func press(_ mode: QuitShortcut, at time: TimeInterval) -> Result {
     guard !down else { return .ignore }
-    if mode == .direct || (previous?.mode == mode && time - (previous?.time ?? time) <= 0.5) {
+    if mode == .direct || (previous?.mode == mode && time - (previous?.time ?? time) <= Self.pairTime) {
       self = Self()
       return .quit
     }
@@ -76,7 +78,7 @@ final class QuitShortcutMonitor {
           hideHint()
           quit()
         } else if let hint, dismiss == nil {
-          dismissHint(hint, after: .milliseconds(1200))
+          dismissHint(hint, after: .seconds(QuitGesture.pairTime - 0.2))
         }
         return event
       }
@@ -107,15 +109,15 @@ final class QuitShortcutMonitor {
         quit()
       case .prompt:
         pressedKey = event.keyCode
-        showHint(mode, in: app)
+        showHint(mode, in: event.window ?? NSApp.keyWindow ?? app.main, of: app)
       }
       return nil
     }
   }
 
-  private func showHint(_ mode: QuitShortcut, in app: Application) {
+  private func showHint(_ mode: QuitShortcut, in window: NSWindow, of app: Application) {
     hideHint()
-    guard let parent = (NSApp.keyWindow ?? app.main).contentView else { return }
+    guard let parent = window.contentView else { return }
     let style = app.workspace.s
     let message = mode == .hold ? "Hold ⌘Q or press twice to quit" : "Press ⌘Q again to quit"
     let label = style.label(message, 6, style.canvas, .bold)
@@ -131,7 +133,7 @@ final class QuitShortcutMonitor {
     view.put(label, 28, 12, width - 56, 27)
     hint = view
     if mode == .doublePress {
-      dismissHint(view, after: .milliseconds(500))
+      dismissHint(view, after: .seconds(QuitGesture.pairTime))
     } else {
       let bar = Surface()
       bar.paint(style.canvas, style.corner(1))

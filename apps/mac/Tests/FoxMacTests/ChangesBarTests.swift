@@ -14,6 +14,8 @@ import Testing
   var sent = [(text: String, mode: String)]()
   var play: (@MainActor (SourceGitAction, AsyncThrowingStream<GitEvent, Error>.Continuation) -> Void)?
   var reads = [String]()
+  var pageReads = 0
+  var serverReads = 0
   var copyFolder: String?
   var added: Result<GitAdded, Error>?
   var taken = 0

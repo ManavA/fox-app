@@ -328,6 +328,7 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
       }
     }
   }
+  var offlineWords: String { workspace?.root.waitingWords() ?? NativeStrings.text("Not connected") }
   func hidden() { clock?.cancel(); clock = nil }
 
   func reload() { start(more: false) }
@@ -569,7 +570,7 @@ enum PageKind: Hashable { case pulls, issues }
 extension Workspace {
   var pageSources: [PageSource] {
     root.places.compactMap { place in
-      guard place.facts.connected, let host = server(for: place.id.map { ComputerID.join($0, "page") }) as? any PagesHost
+      guard live ? place.facts.known : place.facts.connected, let host = server(for: place.id.map { ComputerID.join($0, "page") }) as? any PagesHost
       else { return nil }
       return PageSource(id: place.id, name: place.name, host: host)
     }

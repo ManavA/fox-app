@@ -3,7 +3,8 @@ import FoxKit
 
 extension Workspace {
   func inspectDatabase() {
-    guard let project = contextChat?.projectID, let panel = inspector("FoxDB") else { return }
+    let chat = restoringInspector.flatMap { pane in shell.chats.first { $0.id == pane.chatID } } ?? contextChat
+    guard let project = chat?.projectID, let panel = inspector("FoxDB") else { return }
     let search = LiteralSearchField()
     search.placeholderString = NativeStrings.text("Find decisions")
     search.sendsSearchStringImmediately = false
@@ -31,6 +32,7 @@ extension Workspace {
           }
         } catch {
           if Task.isCancelled { return }
+          panel.waiting = error as? FoxClientError == .disconnected
           panel.status.stringValue = NativeStrings.text("Memory is not available")
           panel.show(NativeStrings.text("Check the connection to this computer and what you may do there. The project settings show the state of its index."))
         }

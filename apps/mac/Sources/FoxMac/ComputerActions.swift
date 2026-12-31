@@ -177,6 +177,9 @@ extension Application {
     refreshComputerMarks()
     if wasConnected != computer.facts.connected { scheduleMerge() }
     computersChanged()
+    if !wasConnected, computer.facts.connected {
+      for app in [self] + children { app.workspace.connectionArrived(computer.id) }
+    }
     refreshSettingsComputers()
   }
 

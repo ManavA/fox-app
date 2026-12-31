@@ -578,7 +578,7 @@ import FoxKit
   var machine = "Server"
   func connection(_ state: ConnectionState) {
     let w = workspace
-    let wasConnected = w.connected
+    let wasConnected = w.connected, wasKnown = w.connected && w.serverInfo != nil
     if case .ready(let info) = state {
       workspace.serverInfo = info
       if let remote = w.server as? RemoteServer { followLines(of: remote, info, "") }
@@ -648,7 +648,8 @@ import FoxKit
       case .ready: break
       }
     }
-    if wasConnected != w.connected, let page = preferences?.contentView as? Settings, page.page == .general {
+    let arrived = w.connected && !wasKnown
+    if wasConnected != w.connected || arrived, let page = preferences?.contentView as? Settings, page.page == .general {
       page.generalConfigTask?.cancel()
       page.generalConfigTask = nil
       page.generalPhoneRefresh?.cancel()
@@ -661,7 +662,7 @@ import FoxKit
       page.generalPhoneDialog?.render()
       page.refreshGeneralHost()
     }
-    if wasConnected != w.connected, let settings = (preferences as? SettingsWindow)?.settings {
+    if wasConnected != w.connected || arrived, let settings = (preferences as? SettingsWindow)?.settings {
       if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
       if settings.page == .projects { settings.loadProjectSettings() }
       if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
@@ -679,6 +680,7 @@ import FoxKit
         chat.online = w.connected
       }
       if !computers.isEmpty { app.workspace.updateSidebar() }
+      if arrived { app.workspace.connectionArrived(nil) }
     }
   }
 

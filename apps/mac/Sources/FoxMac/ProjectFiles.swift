@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 extension Workspace {
   func inspectFiles(path: String? = nil, line: Int? = nil, chat: String? = nil) {
-    let target = chat ?? contextChat?.id
-    if inspector?.chat == target, let files = inspector?.files {
+    let target = restoringInspector?.chatID ?? chat ?? contextChat?.id
+    if restoringInspector == nil, inspector?.chat == target, let files = inspector?.files {
       files.reload(path: path, line: line)
       return
     }
@@ -17,7 +17,7 @@ extension Workspace {
     panel.addSubview(files)
     panel.status.isHidden = true
     panel.reloadAction = { [weak files] in files?.reload() }
-    files.reload(path: path, line: line)
+    if !panel.waitsForConnection() { files.reload(path: path, line: line) }
   }
 
   /// `nil` where this computer lets the person only read.
@@ -95,6 +95,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private(set) lazy var viewer = FileViewer(style)
   private let back: ActionButton
   private(set) var reading = false
+  private(set) var disconnected = false
   private let listing = OverlayScroll()
   let source = SourceText()
   private lazy var detail = OverlayScroll.forText(source, wrap: style.wordWrap)
@@ -184,7 +185,13 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     if edit != nil { source.use(style); colour() } else if let displayedSource { showSource(displayedSource.text, language: displayedSource.language) }
   }
 
+  func show(_ words: String) {
+    load?.cancel()
+    status.stringValue = words
+  }
+
   func reload(path: String? = nil, line: Int? = nil) {
+    disconnected = false
     load?.cancel()
     expansions.values.forEach { $0.cancel() }
     expansions.removeAll()
@@ -220,6 +227,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
           columnIndexes: IndexSet(integer: 0))
       } catch {
         guard let self, !Task.isCancelled else { return }
+        disconnected = error as? FoxClientError == .disconnected
         status.stringValue = error.localizedDescription
       }
     }
