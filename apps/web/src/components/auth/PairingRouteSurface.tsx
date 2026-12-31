@@ -5,14 +5,14 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { type M, msg, T, useGT, useMessages, Var } from "gt-react";
 import React, { startTransition, useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { joinOverRelay } from "../../connection/computerTunnel";
+import { computerName, joinOverRelay } from "../../connection/computerTunnel";
 import { connectPairing } from "../../connection/onboarding";
 import {
   peekPairingTokenFromUrl,
   stripPairingTokenFromUrl,
   submitServerAuthCredential,
 } from "../../environments/primary";
-import { readHostedPairingRequest } from "../../hostedPairing";
+import { takeHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -157,7 +157,7 @@ export function HostedPairingRouteSurface({
   const connectPairingEnvironment = useAtomCommand(connectPairing, {
     reportFailure: false,
   });
-  const [request] = useState(readHostedPairingRequest);
+  const [request] = useState(takeHostedPairingRequest);
   // The origin shows the scheme along with the host.
   const [origin] = useState(() => {
     if (!request) return null;
@@ -171,7 +171,7 @@ export function HostedPairingRouteSurface({
     }
   });
   const gt = useGT();
-  const [status, setStatus] = useState<"confirm" | "pairing" | "paired" | "error">(
+  const [status, setStatus] = useState<"confirm" | "named" | "pairing" | "paired" | "error">(
     origin ? "confirm" : "error",
   );
   const [message, setMessage] = useState(() =>
@@ -185,10 +185,10 @@ export function HostedPairingRouteSurface({
   );
   const [canRetry, setCanRetry] = useState(false);
   // Nothing is sent to the link's host until the user confirms.
-  // The token stays in the URL until then: the root route picks this page from it.
   const tokenSubmittedRef = useRef(false);
   /** The relay's code works once, so a second try keeps the address it gave. */
   const joinedHostRef = useRef<string | null>(null);
+  const [computer, setComputer] = useState<string | null>(null);
 
   const submitHostedPairingRequest = async () => {
     if (!request) {
@@ -213,9 +213,10 @@ export function HostedPairingRouteSurface({
     tokenSubmittedRef.current = true;
     stripPairingTokenFromUrl();
 
-    if (request.invitation && joinedHostRef.current === null) {
+    if (request.invitation && computer === null) {
       try {
-        joinedHostRef.current = await joinOverRelay(request.invitation);
+        joinedHostRef.current ??= await joinOverRelay(request.invitation);
+        setComputer(await computerName(joinedHostRef.current));
       } catch {
         tokenSubmittedRef.current = false;
         setStatus("error");
@@ -225,6 +226,11 @@ export function HostedPairingRouteSurface({
         );
         return;
       }
+      // Anybody can make a code. Only the name shows whose computer it is, so ask before signing in.
+      tokenSubmittedRef.current = false;
+      setStatus("named");
+      setMessage(gt`This computer answered. Continue only if it is yours.`);
+      return;
     }
     const result = await connectPairingEnvironment({
       host: joinedHostRef.current ?? request.host,
@@ -263,7 +269,9 @@ export function HostedPairingRouteSurface({
                 ? request?.invitation
                   ? gt`Connect to this computer?`
                   : gt`Add this backend?`
-                : gt`Pairing backend`
+                : status === "named"
+                  ? gt`Use ${{ computer }}?`
+                  : gt`Pairing backend`
         }
         description={message}
       />
@@ -276,7 +284,8 @@ export function HostedPairingRouteSurface({
               <span className="font-mono text-foreground/80">
                 <Var>{origin ?? request.host}</Var>
               </span>
-              . It passes on only encrypted data.
+              . Encrypted between this browser and your computer. The relay cannot read it. You
+              trust the site that serves this page.
             </T>
           ) : (
             <T>
@@ -301,10 +310,16 @@ export function HostedPairingRouteSurface({
       ) : null}
 
       <div className="mt-6 flex flex-wrap gap-2">
-        {status === "confirm" ? (
+        {status === "confirm" || status === "named" ? (
           <>
             <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
-              {request?.invitation ? <T>Connect</T> : <T>Add backend</T>}
+              {status === "named" ? (
+                <T>Continue</T>
+              ) : request?.invitation ? (
+                <T>Connect</T>
+              ) : (
+                <T>Add backend</T>
+              )}
             </Button>
             <Button
               size="sm"

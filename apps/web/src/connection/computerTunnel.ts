@@ -8,12 +8,15 @@ import {
   type BrowserInvitation,
   type BrowserPair,
 } from "@t3tools/shared/foxLink/browserLink";
+import type { TabPlatform } from "@t3tools/shared/foxLink/browserTabs";
 import type { LinkPlatform, LinkSocket } from "@t3tools/shared/foxLink/client";
 import {
   browserIdentity,
   makeBrowserKey,
   type SecureChannel,
 } from "@t3tools/shared/foxLink/secureChannel";
+
+import { openRelayFiles } from "./relayFiles";
 
 const DATABASE = "fox-link";
 const STORE = "computers";
@@ -59,6 +62,15 @@ export const isTunnelUrl = (url: string | URL) => {
   return parsed?.hostname.endsWith(COMPUTER_HOST_SUFFIX) === true;
 };
 
+const tabs: TabPlatform | undefined =
+  typeof navigator === "undefined" || navigator.locks === undefined
+    ? undefined
+    : {
+        locks: navigator.locks,
+        channel: (name) => new BroadcastChannel(name),
+        isVisible: () => document.visibilityState === "visible",
+      };
+
 const tunnels = new Map<string, Promise<ComputerTunnel>>();
 const tunnelTo = (host: string) => {
   const known = tunnels.get(host);
@@ -66,12 +78,13 @@ const tunnelTo = (host: string) => {
   const opening = (async () => {
     const saved = (await settled((await store("readonly")).get(host))) as SavedComputer | undefined;
     if (saved === undefined) throw new TypeError("This browser is not paired with that computer.");
-    const tunnel = new ComputerTunnel(saved.pair, await browserIdentity(saved.key), platform);
+    const tunnel = new ComputerTunnel(saved.pair, await browserIdentity(saved.key), platform, tabs);
     const retry = () => {
       if (document.visibilityState === "visible") tunnel.retryNow();
     };
     window.addEventListener("online", retry);
     document.addEventListener("visibilitychange", retry);
+    await openRelayFiles(tunnelFetch);
     return tunnel;
   })();
   tunnels.set(host, opening);
@@ -103,6 +116,14 @@ export const tunnelFetch: typeof globalThis.fetch = async (input, init) => {
     // What the browser's own fetch says when a host cannot be reached.
     throw new TypeError("Failed to fetch", { cause });
   }
+};
+
+/** What the computer calls itself. It is what a person can tell it by before signing in. */
+export const computerName = async (address: string): Promise<string> => {
+  const response = await tunnelFetch(new URL("/.well-known/t3/environment", address));
+  const { label } = (await response.json()) as { label?: unknown };
+  if (typeof label !== "string" || label.trim() === "") throw new TypeError("It has no name.");
+  return label;
 };
 
 /** The part of a WebSocket that the app uses, through the tunnel. */

@@ -5,6 +5,7 @@ import {
   computerHost,
   ComputerTunnel,
   joinComputer,
+  RELAY_FILE_MAX_BYTES,
   sendSocketMessage,
   type SocketEvent,
 } from "@t3tools/shared/foxLink/browserLink";
@@ -50,6 +51,13 @@ const layerRoutes = Layer.mergeAll(
         { headers, address: remoteAddress },
         { headers: { "set-cookie": "a=b" } },
       ),
+    ),
+  ),
+  HttpRouter.add(
+    "GET",
+    "/api/assets/:size",
+    Effect.map(HttpRouter.params, ({ size }) =>
+      HttpServerResponse.uint8Array(new Uint8Array(Number(size)), { contentType: "image/png" }),
     ),
   ),
   HttpRouter.add(
@@ -139,6 +147,12 @@ it.live.each(settings)("lets a browser in through %s", ([, access]) =>
     expect(shown.headers["x-forwarded-proto"]).toBe("https");
     expect(JSON.stringify(shown)).not.toContain("127.0.0.1");
 
+    const picture = yield* Effect.promise(() => get("/api/assets/200000"));
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect((yield* Effect.promise(() => picture.arrayBuffer())).byteLength).toBe(200_000);
+    const tooLarge = yield* Effect.promise(() => get(`/api/assets/${RELAY_FILE_MAX_BYTES + 1}`));
+    expect(tooLarge.status).toBe(413);
+
     const events: Array<SocketEvent> = [];
     const socket = yield* Effect.promise(() => tunnel.socket("/ws", (event) => events.push(event)));
     const over = socket.read().then(
@@ -179,6 +193,7 @@ it.live("withdraws the way with its code, and offers none while the relay is off
       true,
     );
     expect(yield* links.offer(code.id)).toEqual({ way: null });
+    yield* computer.until(({ relay }) => relay?.on === true && relay.browserPage === true);
     yield* computer.pairs.setRelay({ on: false });
     const next = yield* computer.auth.createPairingLink();
     expect(yield* links.offer(next.id)).toEqual({ way: null });

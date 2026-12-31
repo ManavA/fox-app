@@ -3,6 +3,7 @@ import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
 import {
   getPairingTokenFromUrl,
   readRelayInvitation,
+  stripPairingTokenFromUrl,
   type RelayInvitation,
 } from "@t3tools/shared/remote";
 
@@ -54,7 +55,9 @@ export function isHostedStaticApp(url?: URL): boolean {
   return hostedOrigin !== null && (url ?? new URL(window.location.href)).origin === hostedOrigin;
 }
 
-export function readHostedPairingRequest(url: URL = new URL(window.location.href)) {
+export function readHostedPairingRequest(
+  url: URL = new URL(window.location.href),
+): HostedPairingRequest | null {
   const host = url.searchParams.get("host")?.trim() ?? "";
   const token = getPairingTokenFromUrl(url)?.trim() ?? "";
   const label = url.searchParams.get("label")?.trim() ?? "";
@@ -73,6 +76,22 @@ export function readHostedPairingRequest(url: URL = new URL(window.location.href
     token,
     label,
   } satisfies HostedPairingRequest;
+}
+
+let heldRequest: HostedPairingRequest | null = null;
+/** The person went on to another page. */
+export const dropHostedPairingRequest = () => void (heldRequest = null);
+/**
+ * The request of this page. One for the relay holds secrets, so the first look takes them out of
+ * the address, where history and every script could read them, and keeps them here.
+ */
+export function takeHostedPairingRequest(): HostedPairingRequest | null {
+  const request = readHostedPairingRequest();
+  if (request?.invitation === undefined) return request ?? heldRequest;
+  heldRequest = request;
+  const clean = stripPairingTokenFromUrl(new URL(window.location.href));
+  window.history.replaceState(window.history.state, document.title, clean);
+  return request;
 }
 
 export function hasHostedPairingRequest(url: URL = new URL(window.location.href)): boolean {

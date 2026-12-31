@@ -9,6 +9,7 @@ const HOSTED_PAIRING_LABEL_PARAM = "label";
 const PAIRING_APP_LINK_PARAM = "pairingUrl";
 const RELAY_PARAM = "relay";
 const RELAY_SECRET_PARAM = "secret";
+const RELAY_SESSION_PARAM = "session";
 const SUPPORTED_REMOTE_BACKEND_PROTOCOLS = new Set(["http:", "https:", "ws:", "wss:"]);
 
 export const readHashParams = (url: URL): URLSearchParams =>
@@ -164,6 +165,7 @@ export const stripPairingTokenFromUrl = (url: URL): URL => {
     hashParams.delete(PAIRING_TOKEN_PARAM);
     hashParams.delete(RELAY_PARAM);
     hashParams.delete(RELAY_SECRET_PARAM);
+    hashParams.delete(RELAY_SESSION_PARAM);
     next.hash = hashParams.toString();
   }
   next.searchParams.delete(PAIRING_TOKEN_PARAM);
@@ -181,13 +183,19 @@ export const setPairingTokenOnUrl = (url: URL, credential: string): URL => {
 export interface RelayInvitation {
   readonly relay: string;
   readonly secret: string;
+  /** The chat to open, as JSON. */
+  readonly session?: string;
 }
 
-export const setRelayInvitationOnUrl = (url: URL, { relay, secret }: RelayInvitation): URL => {
+export const setRelayInvitationOnUrl = (
+  url: URL,
+  { relay, secret, session }: RelayInvitation,
+): URL => {
   const next = new URL(url.toString());
   const params = readHashParams(next);
   params.set(RELAY_PARAM, relay);
   params.set(RELAY_SECRET_PARAM, secret);
+  if (session !== undefined) params.set(RELAY_SESSION_PARAM, session);
   next.hash = params.toString();
   return next;
 };
@@ -196,7 +204,8 @@ export const readRelayInvitation = (url: URL): RelayInvitation | null => {
   const params = readHashParams(url);
   const relay = params.get(RELAY_PARAM);
   const secret = params.get(RELAY_SECRET_PARAM);
-  return relay && secret ? { relay, secret } : null;
+  const session = params.get(RELAY_SESSION_PARAM);
+  return relay && secret ? { relay, secret, ...(session ? { session } : {}) } : null;
 };
 
 export const readHostedPairingRequest = (url: URL): HostedPairingRequest | null => {

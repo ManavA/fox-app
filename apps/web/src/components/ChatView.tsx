@@ -1,3 +1,5 @@
+import { isTunnelUrl } from "../connection/computerTunnel";
+import { downloadMedia } from "./media/mediaContent";
 import { terminalRunSummaries } from "./chat/terminalSession.logic";
 import { ThreadDetailsTasks } from "./chat/ThreadDetailsTasks";
 import { useOptionalSidebar } from "./ui/sidebar";
@@ -2074,6 +2076,8 @@ export default function ChatView(props: ChatViewProps) {
         httpBaseUrl: connection.httpBaseUrl,
         createAssetUrl: createAttachmentAssetUrl,
       });
+      // The browser itself cannot open an address inside the relay.
+      if (isTunnelUrl(url)) return await downloadMedia(url, attachment.name);
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = attachment.name;

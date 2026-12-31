@@ -243,7 +243,8 @@
     "./foxLink/client": "./src/foxLink/client.ts",
     "./foxLink/nodeStream": "./src/foxLink/nodeStream.ts",
     "./foxLink/secureChannel": "./src/foxLink/secureChannel.ts",
-    "./foxLink/browserLink": "./src/foxLink/browserLink.ts"
+    "./foxLink/browserLink": "./src/foxLink/browserLink.ts",
+    "./foxLink/browserTabs": "./src/foxLink/browserTabs.ts"
   },
   "dependencies": {
     "@noble/curves": "catalog:",

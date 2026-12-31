@@ -3,7 +3,8 @@ import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
 
 import { resolveExternalWebLinkHost } from "../chat/externalLinkContextMenu";
 import { Button } from "../ui/button";
-import { resolveProtocolRelativeMediaUrl } from "./mediaContent";
+import { isTunnelUrl } from "../../connection/computerTunnel";
+import { downloadMedia, resolveProtocolRelativeMediaUrl } from "./mediaContent";
 
 export function OpenMediaLink(props: {
   readonly originalUrl?: string | undefined;
@@ -24,6 +25,19 @@ export function OpenMediaLink(props: {
     isBlob = protocol === "blob:";
   } catch {
     return null;
+  }
+  if (originalUrl === undefined && isTunnelUrl(url)) {
+    return (
+      <Button
+        size="sm"
+        variant="secondary"
+        className={props.className}
+        onClick={() => void downloadMedia(url, props.fileName || "video").catch(() => undefined)}
+      >
+        <DownloadIcon />
+        {gt`Download video`}
+      </Button>
+    );
   }
   return (
     <Button

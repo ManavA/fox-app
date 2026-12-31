@@ -1,5 +1,6 @@
 import { EnvironmentId, ThreadId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { hostedThreadLink } from "@t3tools/shared/threadLinks";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { createFileRoute, redirect, useRouter } from "@tanstack/react-router";
 
@@ -8,6 +9,8 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
+import { takeHostedPairingRequest } from "../hostedPairing";
+import { useState } from "react";
 import { skipPermissionNotice } from "../components/PermissionUpdateNotice";
 
 const SessionHandoff = Schema.Struct({
@@ -62,9 +65,19 @@ function chatPath(session: SessionHandoff): string {
   return next.pathname + next.search;
 }
 
+const decodeSessionHandoff = Schema.decodeUnknownOption(Schema.fromJsonString(SessionHandoff));
+
 function PairRouteView() {
   const router = useRouter();
-  const { session } = Route.useSearch();
+  const search = Route.useSearch();
+  // The relay's link has it behind `#`, so that the page's server does not learn which chat it is.
+  const [session] = useState(
+    () =>
+      search.session ??
+      Option.getOrUndefined(
+        decodeSessionHandoff(takeHostedPairingRequest()?.invitation?.session ?? ""),
+      ),
+  );
   const { authGateState } = Route.useRouteContext();
 
   if (!authGateState) {

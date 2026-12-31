@@ -359,12 +359,16 @@ export interface RpcSessionOptions {
     readonly timeout: Duration.Input;
     readonly isVisible: () => boolean;
   };
+  /** For a socket whose own way already notices a loss, and where each ping has a price. */
+  readonly pingFor?: (
+    socketUrl: string,
+  ) => { readonly interval: Duration.Input; readonly timeout: Duration.Input } | undefined;
   readonly onInitialConfig?: () => void;
 }
 
 export type ServerConfigSubscriptionDefaults = Omit<
   RpcSessionOptions,
-  "pingInterval" | "pingTimeout" | "visiblePing" | "onInitialConfig"
+  "pingInterval" | "pingTimeout" | "visiblePing" | "pingFor" | "onInitialConfig"
 >;
 
 /** Config subscription options the connection's sessions were opened with. */
@@ -625,10 +629,11 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       Effect.gen(function* () {
         const clock = yield* Clock.Clock;
         const socket = joinSocketFrameParts(yield* Effect.service(Socket.Socket));
+        const own = options.pingFor?.(connection.socketUrl);
         return withIdleOnlyClientPings(socket, clock, {
-          pingInterval,
-          pingTimeout,
-          visiblePing: options.visiblePing,
+          pingInterval: own === undefined ? pingInterval : Duration.fromInputUnsafe(own.interval),
+          pingTimeout: own === undefined ? pingTimeout : Duration.fromInputUnsafe(own.timeout),
+          visiblePing: own === undefined ? options.visiblePing : undefined,
           onPingTimeout: (silence) => {
             pingTimedOutAfter = silence;
           },

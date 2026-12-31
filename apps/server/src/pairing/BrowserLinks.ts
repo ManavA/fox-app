@@ -11,6 +11,8 @@ import {
   newLinkSecret,
   pairRoomOf,
   readSocket,
+  RELAY_FILE_MAX_BYTES,
+  RELAY_FILE_PATH,
   receiveJson,
   sendJson,
   sendSocketClose,
@@ -189,6 +191,11 @@ const make = Effect.gen(function* () {
     sending.catch((cause: Error) => request.destroy(cause));
     try {
       const response = await answered;
+      const isFile = path.startsWith(RELAY_FILE_PATH);
+      if (isFile && Number(response.headers["content-length"] ?? 0) > RELAY_FILE_MAX_BYTES) {
+        await sendJson(channel, { status: 413, headers: [] });
+        return await channel.end();
+      }
       const shown: Array<[string, string]> = [];
       for (let at = 0; at < response.rawHeaders.length; at += 2) {
         const name = response.rawHeaders[at]!.toLowerCase();
@@ -202,6 +209,7 @@ const make = Effect.gen(function* () {
       let size = 0;
       for await (const chunk of response as AsyncIterable<Buffer>) {
         size += chunk.length;
+        if (isFile && size > RELAY_FILE_MAX_BYTES) return channel.close();
         if (signsIn && size <= MAX_TOKEN_ANSWER_BYTES) said.push(chunk);
         else await channel.send(chunk);
       }

@@ -508,8 +508,13 @@ export function resolveRelayPairingUrl(
   credential: string,
   target?: SessionHandoffTarget,
 ): string {
-  const url = new URL(resolveDirectPairingUrl(way.page, credential, target));
-  return setRelayInvitationOnUrl(url, way).toString();
+  const url = new URL(resolveDirectPairingUrl(way.page, credential));
+  const { relay, secret } = way;
+  return setRelayInvitationOnUrl(url, {
+    relay,
+    secret,
+    ...(target === undefined ? {} : { session: JSON.stringify(target) }),
+  }).toString();
 }
 
 /** The hosted app's pairing URL, or null for an address it cannot reach: it is served over HTTPS. */

@@ -28,11 +28,11 @@ export const relayLinkFor = async (origin: string, threadId: string) => {
       const { way } = yield* rpc["pairing.offerBrowserLink"]({ pairingLinkId: id });
       if (way === null) return yield* Effect.die(new Error("The relay offered no way."));
       const page = new URL("/pair", way.page);
-      page.searchParams.set(
-        "session",
-        encodeSession({ environmentId: yield* environmentId(origin), threadId }),
-      );
-      return setRelayInvitationOnUrl(setPairingTokenOnUrl(page, credential), way).toString();
+      const session = encodeSession({ environmentId: yield* environmentId(origin), threadId });
+      return setRelayInvitationOnUrl(setPairingTokenOnUrl(page, credential), {
+        ...way,
+        session,
+      }).toString();
     }).pipe(Effect.scoped, Effect.provide(FetchHttpClient.layer)),
   );
   return { link, stop: () => worker[Symbol.asyncDispose]() };

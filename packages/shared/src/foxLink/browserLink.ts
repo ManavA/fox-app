@@ -25,6 +25,11 @@ export type BrowserAnswer =
   | { readonly status: number; readonly headers: ReadonlyArray<readonly [string, string]> }
   | { readonly open: true };
 
+/** Pictures, sound and other files of a chat. The signature in the address says what may be read. */
+export const RELAY_FILE_PATH = "/api/assets/";
+/** The largest answer to one request for such a file. Larger media comes in ranges. */
+export const RELAY_FILE_MAX_BYTES = 32 * 1024 * 1024;
+
 /** Parts of a socket's message start with one of these. */
 export const SOCKET_PART = { text: 0, binary: 1, close: 2, more: 4 } as const;
 const PART_BYTES = 32 * 1024;

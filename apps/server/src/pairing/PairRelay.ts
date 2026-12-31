@@ -163,6 +163,8 @@ const make = Effect.gen(function* () {
   const guests = new Map<string, RelayGuest>();
   const page = yield* BrowserPage;
   const guestLines = new Map<string, RelayLine>();
+  /** The relay turned away the last line for a guest. The line goes with its code; this stays. */
+  let guestRefused = false;
   /** Done once this computer is in the guest's room. */
   const arrivals = new Map<string, Deferred.Deferred<void>>();
   /** Rooms of removed computers whose last words are still on the way. */
@@ -296,6 +298,8 @@ const make = Effect.gen(function* () {
       onStream: (stream) => void runFork(guest.onStream(stream)),
       onState: (state) => {
         const arrival = arrivals.get(id);
+        if (state.at === "alone" || state.at === "ready") guestRefused = false;
+        if (state.at === "over" && state.why === "refused") guestRefused = true;
         if (arrival !== undefined && (state.at === "alone" || state.at === "ready")) {
           Deferred.doneUnsafe(arrival, Exit.void);
         }
@@ -448,7 +452,11 @@ const make = Effect.gen(function* () {
     const paused = states.find((state) => state.at === "paused");
     const until = paused === undefined ? null : DateTime.makeUnsafe(paused.until);
     const stateNow = (): PairingRelay["state"] => {
-      if (!on || states.length === 0) return "off";
+      if (!on) return "off";
+      if (states.length === 0) {
+        if (!guestRefused) return "off";
+        return word === null ? "word_needed" : "word_refused";
+      }
       if (over("refused")) return word === null ? "word_needed" : "word_refused";
       if (paused !== undefined) return "paused";
       if (any("ready")) return "connected";
@@ -463,6 +471,7 @@ const make = Effect.gen(function* () {
       state: stateNow(),
       until,
       ...(on && page !== null ? { browsers: true as const } : {}),
+      ...(page !== null ? { browserPage: true as const } : {}),
     };
   });
 
@@ -478,6 +487,7 @@ const make = Effect.gen(function* () {
         word: word ?? (moved ? null : setup.word),
       });
       stopAll();
+      guestRefused = false;
       yield* follow(followed);
       yield* settle.pipe(Effect.forkIn(scope));
     }, lock.withPermits(1)),

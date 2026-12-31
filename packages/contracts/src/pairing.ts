@@ -134,7 +134,7 @@ export const PairingRelay = Schema.Struct({
   address: Schema.String,
   hasWord: Schema.Boolean,
   state: Schema.Literals([
-    /** Not wanted, or no computer is paired. */
+    /** Not wanted, or nothing uses it. */
     "off",
     "connecting",
     /** Connected, but no paired computer is. */
@@ -152,6 +152,8 @@ export const PairingRelay = Schema.Struct({
   until: Schema.NullOr(Schema.DateTimeUtc),
   /** Set when a browser in another network can come in this way too. */
   browsers: Schema.optionalKey(Schema.Literal(true)),
+  /** Set when they could, once it is on. Then the switch is of use without a paired computer. */
+  browserPage: Schema.optionalKey(Schema.Literal(true)),
 });
 export type PairingRelay = typeof PairingRelay.Type;
 

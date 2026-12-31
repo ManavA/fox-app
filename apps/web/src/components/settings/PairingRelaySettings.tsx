@@ -27,6 +27,10 @@ import { SettingsRow } from "./settingsLayout";
 
 const isPairingError = Schema.is(PairingError);
 
+/** With one computer only a phone can use it, and only where a page for phones is set up. */
+export const usesRelay = (computers: number, { on, browserPage }: PairingRelay) =>
+  computers > 0 || on || browserPage === true;
+
 export function PairingRelaySettings({
   environmentId,
   relay,

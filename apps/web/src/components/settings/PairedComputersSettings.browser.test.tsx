@@ -11,7 +11,7 @@ import { peerLinkEnvironment, useLinksFollowPairing } from "../../state/peerLink
 import { render } from "../../../test/render";
 import { PeerLinkRoute } from "./LinkedEnvironmentsSettings";
 import { PairedComputerRow, PairingSteps } from "./PairedComputersSettings";
-import { PairingRelayRows } from "./PairingRelaySettings";
+import { PairingRelayRows, usesRelay } from "./PairingRelaySettings";
 
 const mini = {
   environmentId: EnvironmentId.make("mini"),
@@ -279,6 +279,14 @@ it("asks for an invite word only when the relay wants one", async () => {
   await screen.getByLabelText("Relay address").fill("https://other.example");
   await screen.getByRole("button", { name: "Save" }).click();
   expect(done).toEqual([{ address: "https://other.example" }]);
+});
+
+it("shows the relay to one computer alone only where a phone could use it", () => {
+  const off = { on: false, address: "", hasWord: false, state: "off", until: null } as const;
+  expect(usesRelay(0, off)).toBe(false);
+  expect(usesRelay(0, { ...off, browserPage: true })).toBe(true);
+  expect(usesRelay(1, off)).toBe(true);
+  expect(usesRelay(0, { ...off, on: true }), "it can still be turned off").toBe(true);
 });
 
 it("names a paired computer without its address, and marks a link that others can read", async () => {

@@ -1,3 +1,4 @@
+import { isTunnelUrl } from "./computerTunnel";
 import * as ClientState from "@t3tools/client-runtime/state/client-state";
 import { Connection, type ConnectionTarget } from "@t3tools/client-runtime/connection";
 import { ClientCapabilities } from "@t3tools/client-runtime/platform";
@@ -71,6 +72,9 @@ const layerProvidedClientConnection = layerClientState.pipe(
         timeout: "10 seconds",
         isVisible: () => isPageInView(window),
       },
+      // The connection to the relay is asked every few seconds for nothing. This asks the computer.
+      pingFor: (url) =>
+        isTunnelUrl(url) ? { interval: "60 seconds", timeout: "75 seconds" } : undefined,
     }),
   ),
   Layer.provideMerge(

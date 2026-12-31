@@ -663,8 +663,8 @@ function ScanStep(props: ScanStepProps) {
       value: "watch",
       label: gt`Watch only`,
       detail: terminal
-        ? gt`Read chats and watch terminals on this computer.`
-        : gt`Read chats on this computer.`,
+        ? gt`Read all chats and watch terminals on this computer. It also sees settings, agent sessions, and the pull requests and issues of your accounts.`
+        : gt`Read all chats on this computer. It also sees settings, agent sessions, and the pull requests and issues of your accounts.`,
     },
     ...(canControl
       ? [
