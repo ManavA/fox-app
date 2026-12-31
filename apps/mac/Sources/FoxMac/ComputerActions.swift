@@ -151,7 +151,6 @@ extension Application {
       computer.facts.permissions = []
       computer.facts.canStoreComposerSecret = false
       pairedPermissions[computer.id] = nil
-      computer.shell?.markStale()
       computer.terminals = []
       #if !FOX_STORE
         computer.forwards.stopAll()
@@ -226,6 +225,7 @@ extension Application {
     for app in [self] + children where app.workspace.hasShell {
       app.workspace.displayTab()
       app.workspace.needsLayout = true
+      app.workspace.panes.values.forEach { $0.needsLayout = true }
     }
     attention.refresh()
   }
@@ -580,7 +580,7 @@ extension Workspace {
 
 extension Settings {
   func windowComputers(_ rows: SettingsRows) {
-    guard let app = workspace.owner?.root, app.pairedSessionStore != nil else { return }
+    guard let app = workspace.owner?.root, app.pairedSessionStore != nil || !app.computers.isEmpty else { return }
     rows.section("Computers in this window")
     let home = (id: app.homeID, name: app.homeName, state: workspace.connectionLabel, peer: Computer?.none)
     for (id, name, state, peer) in [home] + app.computers.map({ ($0.id, $0.name, $0.label, Optional($0)) }) {

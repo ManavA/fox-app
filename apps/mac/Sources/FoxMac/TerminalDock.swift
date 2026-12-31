@@ -194,7 +194,8 @@ final class TerminalDock: Surface {
     titleIcon.toolTip = activeIndicator?.attention
     titleIcon.setAccessibilityLabel(activeIndicator?.attention)
     put(titleIcon, 12, 8, 16, 16)
-    title.stringValue = "Terminal" + (activeIndicator?.suffix ?? "")
+    let computer = (source?.chatID ?? chat?.id).flatMap { workspace.markStyle(for: $0)?.name }
+    title.stringValue = "Terminal" + (activeIndicator?.suffix ?? "") + (computer.map { " · " + $0 } ?? "")
     title.toolTip = activeIndicator?.attention
     title.rename = allowed && source != nil ? { [weak self] in
       guard let self, let source else { return }

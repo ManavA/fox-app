@@ -141,6 +141,9 @@ extension ComputersTests {
       #expect(w.hereServer is RemoteServer)
     }
 
+    let names = w.panes.values.map(\.place).sorted()
+    #expect(names.contains { $0.hasSuffix("Studio") } && names.contains { $0.hasSuffix("Laptop") }, "\(names)")
+
     let search = try #require(w.historySearch())
     let hits = try await search("river")
     #expect(Set(hits.map(\.threadId)) == ["chat-1", far("chat-1")])
@@ -191,9 +194,16 @@ extension ComputersTests {
     app.pauseComputer("computer-b")
     #expect(w.shell.chats.count == 6 && w.drafts[draft.id]?.text == "A draft for the laptop")
     #expect(w.connected && !w.mayOperate(draft.id))
+    #expect(try window.add(b, "computer-b").paused)
+    app.changeRecord("computer-b") { $0.paused = nil }
     let back = try window.add(b, "computer-b")
-    back.paused = false
     #expect(back.name == "Desk")
+
+    try await eventually("connected again") { back.current }
+    if let marked = back.server { app.connection(.connecting, of: back, marked) }
+    #expect(!back.current && back.shell?.stale == false)
+    if let info = back.facts.serverInfo, let marked = back.server { app.connection(.ready(info), of: back, marked) }
+    #expect(back.current)
 
     app.forgetComputer("computer-b")
     #expect(app.computers.isEmpty && w.shell.chats.count == 3)

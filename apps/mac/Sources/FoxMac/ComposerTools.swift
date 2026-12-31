@@ -50,6 +50,12 @@ extension Conversation {
     return nil
   }
 
+  var composerStatus: String? {
+    guard let availability = composerAvailability else { return nil }
+    guard availability == .disconnected, let name = workspace?.markStyle(for: id)?.name else { return availability.title }
+    return name + " is not connected"
+  }
+
   func composerToolsMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance

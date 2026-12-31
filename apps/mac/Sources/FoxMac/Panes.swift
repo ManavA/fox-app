@@ -86,14 +86,16 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var stopped = false
   private var palette: Style?
   var folder = ""
+  var place: String {
+    let computer = pane?.chatID.flatMap { workspace?.markStyle(for: $0)?.name } ?? ""
+    return [folder, computer].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
   var program = "Shell"
   func terminalTitle(_ name: String, stopped: Bool = false) {
     let changed = name != program || self.stopped != stopped
     program = name
     self.stopped = stopped
     label.stringValue = name
-    folderLabel.stringValue = folder
-    folderLabel.toolTip = folder
     needsLayout = true
     if changed { titleChanged?() }
   }
@@ -346,9 +348,6 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     if pane?.terminalRef != nil { program = title }
     label.stringValue = title
     self.folder = folder
-    folderLabel.stringValue = folder
-    folderLabel.toolTip = folder
-    header.setAccessibilityLabel(folder.isEmpty ? title : "\(title), \(folder)")
     needsLayout = true
   }
   let content: NSView
@@ -418,15 +417,21 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     }
     let showPaneClose = paneActions && hovered && !finding
       && workspace?.allowsWorkspaceOperation("terminal:operate") == true
+    let place = place
+    if folderLabel.stringValue != place {
+      folderLabel.stringValue = place
+      folderLabel.toolTip = place
+    }
+    header.setAccessibilityLabel([label.stringValue, place].filter { !$0.isEmpty }.joined(separator: ", "))
     let trailing: CGFloat = compact ? 29 : 57
     let showsTerminalTools = !docked
     let rightInset = terminal && !showsTerminalTools ? (showPaneZoom ? 26.0 : 12.0) : trailing
     let available = max(0, w - Self.textInset - rightInset)
     let titleWidth = min(
       ceil(label.cell?.cellSize.width ?? label.intrinsicContentSize.width) + (docked ? 0 : 6),
-      folder.isEmpty ? available : max(available * 0.65, available - 120))
+      place.isEmpty ? available : max(available * 0.65, available - 120))
     kind.isHidden = showPaneClose
-    folderLabel.isHidden = folder.isEmpty
+    folderLabel.isHidden = place.isEmpty
     header.put(kind, 10, 8, 13, 13)
     let titleHeight = ceil(label.fittingSize.height)
     let y = floor((headerHeight - titleHeight) / 2)

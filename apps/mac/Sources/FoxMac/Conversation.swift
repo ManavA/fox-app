@@ -764,7 +764,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     cancelQueuedEdit.isEnabled = !draft.sending
     contextLabel.stringValue = contextUsage?.percent.map { "\($0)% context" } ?? ""
     contextLabel.isHidden = !s.terminal || contextLabel.stringValue.isEmpty || draft.freshContext
-    let status = composerAvailability?.title ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
+    let status = composerStatus ?? (draft.newChat == nil ? nil : draftManagedPermissionDenial(draftPermissionIndex))
     sendingStatus.stringValue = status ?? ""
     sendingStatus.isHidden = status == nil
     let draftSendStatus = draftSendBusy
