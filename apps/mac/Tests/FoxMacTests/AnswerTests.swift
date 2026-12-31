@@ -73,6 +73,15 @@ actor AnswerServer: FoxServer {
   nonisolated func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession { fatalError() }
 }
 
+/// Looks at every turn of the main actor, so a measured wait has no pause in it.
+@MainActor func briefly(_ what: Comment, limit: Duration = .seconds(10), _ done: () -> Bool) async throws {
+  let end = ContinuousClock.now + limit
+  while !done() {
+    try #require(ContinuousClock.now < end, what)
+    await Task.yield()
+  }
+}
+
 @MainActor func soon(_ what: Comment, _ check: () async throws -> Bool) async throws {
   for _ in 0..<150 {
     if try await check() { return }

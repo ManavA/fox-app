@@ -38,7 +38,7 @@ package struct PageCache: Sendable {
   package func save<T: Encodable>(_ value: T, as name: String) {
     guard let data = try? JSONEncoder().encode(value) else { return }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try? data.write(to: file(name), options: [.atomic, .completeFileProtectionUnlessOpen])
+    try? data.write(to: file(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 }
 

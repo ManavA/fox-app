@@ -110,7 +110,7 @@ import Testing
     card.askToKeep = { name, others, run in asked.append((name, others)); run() }
     card.decide = { _, worker, discard, _ in sent.append((worker, discard)); return .done }
     card.keep("b")
-    while card.busy { await Task.yield() }
+    try await briefly("The race card stayed busy") { !card.busy }
     #expect(asked.map(\.0) == ["Claude Opus 4.6"])
     #expect(asked.map(\.1) == [2])
     #expect(sent.count == 1)
@@ -129,10 +129,10 @@ import Testing
     card.askToStop = { _, run in question = run }
     card.decide = { _, _, _, programs in answers.append(programs); return programs == nil ? .running([program]) : .done }
     card.keep("b")
-    while question == nil { await Task.yield() }
+    try await briefly("The question about running programs never came") { question != nil }
     #expect(answers == [nil])
     question?()
-    while card.busy { await Task.yield() }
+    try await briefly("The race card stayed busy") { !card.busy }
     #expect(answers == [nil, [program]])
   }
 
@@ -143,7 +143,7 @@ import Testing
     card.decide = { _, _, _, _ in throw FoxClientError.rejected(reason) }
     let before = card.height
     card.keep("b")
-    while card.busy { await Task.yield() }
+    try await briefly("The race card stayed busy") { !card.busy }
     #expect(card.problem == "The branch changed during the race. Look at the changes before you keep them.")
     #expect(card.height > before)
     let titles = lookViews(card).compactMap { ($0 as? SoftButton)?.title }

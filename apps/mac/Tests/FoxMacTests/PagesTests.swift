@@ -296,6 +296,15 @@ actor SamplePages: PagesHost {
     #expect(w.page == nil && w.tabs.active != tab)
   }
 
+  @Test func aSavedListCanBeReadWhileTheScreenIsLocked() throws {
+    let cache = PageCache(folder: URL.temporaryDirectory.appending(path: "fox-pages-" + UUID().uuidString))
+    defer { try? FileManager.default.removeItem(at: cache.folder) }
+    cache.save(["one"], as: "list")
+    let kind = try cache.folder.appending(path: "list.json").resourceValues(forKeys: [.fileProtectionKey]).fileProtection
+    #expect(kind != .complete && kind != .completeUnlessOpen)
+    #expect(cache.load("list") == ["one"])
+  }
+
   @Test func twoThousandRequestsShowFromTheStoreAtOnce() async throws {
     let stage = try await PageStage(SamplePages(pulls: 2_000)); defer { stage.end() }
     stage.cache.save(try JSONDecoder().decode(PullRequestListing.self, from: JSONSerialization.data(withJSONObject: SamplePages.pulls(2_000))), as: "pulls")
@@ -303,7 +312,7 @@ actor SamplePages: PagesHost {
     let clock = ContinuousClock(), start = clock.now
     stage.w.openPage(.pulls)
     let page = try #require(stage.w.page as? PullRequestsPage)
-    while page.listing == nil { await Task.yield() }
+    try await briefly("The saved pull requests never showed") { page.listing != nil }
     stage.w.layoutSubtreeIfNeeded()
     let time = clock.now - start
     print("2,000 pull requests on the page in \(time)")

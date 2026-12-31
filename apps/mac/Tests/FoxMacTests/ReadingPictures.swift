@@ -102,7 +102,7 @@ import Testing
                 throw FoxClientError.rejected("This branch moved after the race started. Review the worker's changes before applying them.")
               }
               card.keep("b")
-              while card.busy { await Task.yield() }
+              try await briefly("The race card stayed busy") { !card.busy }
             }
             try shot("race-" + stage)
             chat.showRaces([])
