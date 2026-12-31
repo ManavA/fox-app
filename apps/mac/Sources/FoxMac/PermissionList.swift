@@ -45,7 +45,7 @@ final class PermissionList: Surface {
 
 final class PermissionRow: ActionButton {
   var hovered: (() -> Void)?
-  var marked = false { didSet { paint(marked ? style.hover : .clear, style.corner(Measures.rowRadius)) } }
+  var marked = false { didSet { light() } }
   private let style: Style
   private let icon = NSImageView()
   private let check = NSImageView()
@@ -54,7 +54,7 @@ final class PermissionRow: ActionButton {
   init(_ title: String, detail text: String, symbol: String, selected: Bool, style: Style, _ action: @escaping () -> Void) {
     self.style = style
     name = style.label(title, -1, style.text, selected ? .medium : .regular)
-    detail = style.label(text, -3, style.muted)
+    detail = style.label(text, -3, style.overlayMuted)
     super.init(frame: .zero)
     self.title = ""
     isBordered = false
@@ -62,9 +62,7 @@ final class PermissionRow: ActionButton {
     target = self
     self.action = #selector(ActionButton.invoke)
     icon.image = style.symbol(symbol, size: Measures.standardSymbol)
-    icon.contentTintColor = selected ? style.text : style.muted
     check.image = style.symbol("checkmark", size: Measures.compactSymbol)
-    check.contentTintColor = style.accent
     check.isHidden = !selected
     for view in [icon, check, name, detail] { view.setAccessibilityElement(false) }
     subviews = [icon, name, detail, check]
@@ -72,12 +70,22 @@ final class PermissionRow: ActionButton {
     setAccessibilityHelp(text)
     setAccessibilityRole(.radioButton)
     setAccessibilityValue(selected ? 1 : 0)
+    light()
     interaction = { [weak self] hover, _ in if hover { self?.hovered?() } }
   }
 
   required init?(coder: NSCoder) { fatalError() }
 
-  override var isEnabled: Bool { didSet { if !isEnabled { name.textColor = style.muted } } }
+  override var isEnabled: Bool { didSet { light() } }
+
+  private func light() {
+    let lit = marked && isEnabled
+    paint(lit ? style.overlayChosen : .clear, style.corner(7))
+    name.textColor = lit ? style.overlayChosenInk : isEnabled ? style.text : style.overlayMuted
+    detail.textColor = lit ? style.overlayChosenInk : style.overlayMuted
+    icon.contentTintColor = lit ? style.overlayChosenInk : style.overlayMuted
+    check.contentTintColor = lit ? style.overlayChosenInk : style.accent
+  }
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 
