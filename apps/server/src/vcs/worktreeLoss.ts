@@ -139,7 +139,7 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
         continue;
       }
       uncommitted.push(name);
-      states.push(record.slice(0, 2));
+      states.push(`${name}\0${record.slice(0, 2)}`);
     }
 
     const gitlinks: Gitlink[] = [];
@@ -192,7 +192,8 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
       marks: [
         ...states,
         ...(yield* Effect.forEach(files, (name) => mark(root, name), { concurrency: 16 })),
-        ...(local.count > 0 ? [local.revision] : []),
+        // The rest of a long list is in no mark of its own.
+        ...(local.count > local.files.length ? [local.revision] : []),
         ...(lostCommits > 0 ? [commit.stdout.trim()] : []),
         ...(submodules.reason === null ? [] : [submodules.reason]),
       ],
@@ -249,7 +250,7 @@ export const makeWorktreeLoss = Effect.fnUntraced(function* (
               yield* digest.digest(Digest.sha256, new TextEncoder().encode(marks.join("\n"))),
             ),
     };
-    return { loss, needsForce: found.some(({ needsForce }) => needsForce) };
+    return { loss, marks, needsForce: found.some(({ needsForce }) => needsForce) };
   });
 
   return { inspect, looseFiles, summarize };

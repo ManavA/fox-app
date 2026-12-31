@@ -1092,10 +1092,11 @@ const make = Effect.gen(function* () {
   const removeLocked = Effect.fn("TaskFolders.remove")(function* (
     taskFolder: TaskFolder,
     input: Omit<Parameters<TaskFolders["Service"]["remove"]>[0], "root"> & {
-      readonly checkUnused?: Effect.Effect<void, TaskFolderError>;
+      readonly checkUnused?: (commandRan: boolean) => Effect.Effect<void, TaskFolderError>;
     },
   ) {
     const failed = failedCreations.get(taskFolder.root);
+    let commandRan = false;
     const laidOut = failed?.layoutStarted ?? true;
     const keepBranchIn = failed?.hadBranch ?? new Set<string>();
     const removed: string[] = [];
@@ -1128,7 +1129,7 @@ const make = Effect.gen(function* () {
           : []),
       ];
       const allGo = Effect.gen(function* () {
-        if (input.checkUnused) yield* input.checkUnused;
+        if (input.checkUnused) yield* input.checkUnused(false);
         for (const checkout of checkouts) {
           if (!(yield* exists(checkout.worktreePath))) continue;
           if ((yield* inspect(checkout, "teardown")).keep !== null) return false;
@@ -1145,12 +1146,18 @@ const make = Effect.gen(function* () {
           taskFolder.repositories.map((repository) => repository.repositoryPath),
           // The wait for a turn can be long: a checkout that gained work during it is looked at
           // again, and the command stays unrun when one is now kept.
-          Effect.map(allGo, (go) => (go ? () => {} : null)),
+          Effect.map(allGo, (go) =>
+            go
+              ? () => {
+                  commandRan = true;
+                }
+              : null,
+          ),
         ).pipe(Effect.ignoreCause({ log: true }));
       }
     }
     // Teardown can take minutes. A thread may have joined before Git gets its turn.
-    if (input.checkUnused) yield* input.checkUnused;
+    if (input.checkUnused) yield* input.checkUnused(commandRan);
     const removeOne = Effect.fnUntraced(function* (checkout: TaskFolderCheckout) {
       if (!(yield* exists(checkout.worktreePath))) {
         // Before layout, a missing checkout is one Git never made. A prune then could delete a
@@ -2051,32 +2058,43 @@ const make = Effect.gen(function* () {
         });
       }
     });
-    const checkSeen = Effect.gen(function* () {
+    let agreed: ReadonlySet<string> | null = null;
+    const checkSeen = Effect.fnUntraced(function* (commandRan: boolean) {
       if (input.seen === undefined) return input.force;
-      const { loss, needsForce } = yield* lossAt(target, taskFolder);
-      if (loss.seen !== null && loss.seen !== input.seen) {
+      const { loss, marks, needsForce } = yield* lossAt(target, taskFolder);
+      const known = agreed;
+      // The project's remove command may take a part of what the person agreed to lose.
+      if (
+        known === null
+          ? loss.seen !== null && loss.seen !== input.seen
+          : marks.some((mark) => !known.has(mark))
+      ) {
         return yield* new TaskFolderError({
           operation: "remove",
-          detail: "The folder copy changed since it was checked. Nothing was deleted.",
+          detail: commandRan
+            ? "The folder copy changed since it was checked. The project's remove command already ran. Fox deleted nothing else."
+            : "The folder copy changed since it was checked. Nothing was deleted.",
         });
       }
+      agreed ??= new Set(marks);
       return loss.seen !== null || needsForce;
     });
     if (taskFolder === null) {
       yield* checkUnused;
-      const force = yield* checkSeen;
+      const force = yield* checkSeen(false);
       return yield* git.removeWorktree({ cwd: input.cwd, path: input.path, force });
     }
-    const force = yield* checkSeen;
+    const force = yield* checkSeen(false);
     const { kept } = yield* removeLocked(taskFolder, {
-      checkUnused: Effect.andThen(
-        checkUnused,
-        checkSeen.pipe(
-          Effect.mapError((cause) =>
-            cause._tag === "TaskFolderError" ? cause : fail("remove", cause.detail)(cause),
+      checkUnused: (commandRan) =>
+        Effect.andThen(
+          checkUnused,
+          checkSeen(commandRan).pipe(
+            Effect.mapError((cause) =>
+              cause._tag === "TaskFolderError" ? cause : fail("remove", cause.detail)(cause),
+            ),
           ),
         ),
-      ),
       force,
       forget: true,
       projectCommands: input.projectCommands,

@@ -1716,6 +1716,44 @@ it.live("runs a project's layout command only once its exact text is approved", 
   ),
 );
 
+it.live.each([
+  { command: "removes some of it", script: "rm .env", gone: true },
+  { command: "leaves something new", script: "echo new > new.txt", gone: false },
+])("holds to the agreed loss when the project's remove command $command", ({ script, gone }) =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, project, createFor } = yield* layoutProject;
+      yield* fileSystem.writeFileString(path.join(project, ".git", "info", "exclude"), ".env\n");
+      yield* fileSystem.writeFileString(
+        path.join(project, "t3.json"),
+        JSON.stringify({
+          worktreeLayout: {
+            create: `git worktree add -q -b "$T3_WORKTREE_BRANCH" "$T3_WORKTREE_PROJECT_PATH"`,
+            remove: `cd "$T3_WORKTREE_PROJECT_PATH" && ${script}`,
+          },
+        }),
+      );
+      state.workspaceRoot = project;
+      yield* approveLayoutCommands;
+      const copy = (yield* createFor("one"))!.worktree.path;
+      yield* fileSystem.writeFileString(path.join(copy, ".env"), "KEY=1\n");
+      yield* fileSystem.writeFileString(path.join(copy, "draft.txt"), "draft\n");
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const { seen } = yield* taskFolders.checkWorktreeRemoval({ cwd: project, path: copy });
+      const removal = taskFolders.removeWorktree({
+        cwd: project,
+        path: copy,
+        force: false,
+        seen,
+        projectCommands: "permitted",
+      });
+      if (gone) yield* removal;
+      else assert.include((yield* Effect.flip(removal)).message, "remove command already ran");
+      assert.equal(yield* fileSystem.exists(path.join(copy, "draft.txt")), !gone);
+    }),
+  ),
+);
+
 it.live("removes and restores a thread folder without layout commands nobody approved", () =>
   withState((state) =>
     Effect.gen(function* () {
