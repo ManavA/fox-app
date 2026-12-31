@@ -37,34 +37,34 @@ final class IssuesPage: WorkspacePage {
   }
 
   override func toolbar() -> [PageControl] {
-    let filters = PageControl(s, "Filters", symbol: "line.3.horizontal.decrease") {}
-    filters.badge = view.activeFilterCount
-    filters.setAccessibilityLabel(view.activeFilterCount == 0 ? "Filters" : "Filters, \(view.activeFilterCount) active")
-    filters.run = { [weak self, weak filters] in if let self, let filters { filters.drop(filterMenu(filters)) } }
-    let sort = PageControl(s, "Sort", symbol: "arrow.up.arrow.down") {}
-    sort.run = { [weak self, weak sort] in
-      guard let self, let sort else { return }
-      let menu = pageMenu(s)
-      for (value, title) in [("updated", "Recently updated"), ("created", "Newest")] {
-        menu.chatAction(title) { [weak self] in self?.change { $0.order = value } }
-        menu.items.last?.state = (view.order ?? "updated") == value ? .on : .off
-      }
-      sort.drop(menu)
-    }
     let saved = views.first { $0.id == viewID }
-    let list = PageControl(s, (saved?.name ?? "Views") + (saved.map { $0.preferences != view } == true ? " *" : ""), symbol: "bookmark") {}
-    list.disclosure = true
-    list.run = { [weak self, weak list] in
-      guard let self, let list else { return }
-      list.drop(savedViewMenu(s, views, selected: viewID, now: view, suggestion: view.who == "assigned" ? "Issues Assigned to Me" : "",
-        choose: { [weak self] saved in self?.viewID = saved.id; self?.change { $0 = saved.preferences } },
-        save: { [weak self] in self?.views = $0; self?.viewID = $1; self?.rebuildToolbar() },
-        ask: { [weak self] in self?.askName($0, $1, $2, $3) }))
-    }
-    let refresh = PageControl.icon(s, "Refresh", "arrow.clockwise") { [weak self] in self?.fresh = true; self?.reload() }
-    return [sort, filters, list, refresh]
+    let filter = PageControl(s, saved?.name ?? NativeStrings.text("Filter"), symbol: "line.3.horizontal.decrease") {}
+    filter.badge = view.activeFilterCount
+    filter.setAccessibilityLabel(view.activeFilterCount == 0 ? filter.title
+      : NativeStrings.text("%1$@, %2$@ active").replacingOccurrences(of: "%1$@", with: filter.title)
+        .replacingOccurrences(of: "%2$@", with: String(view.activeFilterCount)))
+    filter.run = { [weak self, weak filter] in if let self, let filter { filter.drop(filterMenu(filter)) } }
+    return [filter]
   }
   private var fresh = false
+
+  private func refreshNow() {
+    fresh = true
+    reload()
+  }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command, event.charactersIgnoringModifiers == "r",
+      window?.attachedSheet == nil, !isHiddenOrHasHiddenAncestor else { return super.performKeyEquivalent(with: event) }
+    refreshNow()
+    return true
+  }
+
+  private func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
+    let item = NSMenuItem(title: NativeStrings.text(title), action: nil, keyEquivalent: "")
+    item.submenu = menu
+    return item
+  }
 
   func filterMenu(_ anchor: NSView) -> NSMenu {
     let menu = pageMenu(s)
@@ -101,6 +101,21 @@ final class IssuesPage: WorkspacePage {
       menu.addItem(.separator())
       menu.chatAction("Clear filters") { [weak self] in self?.change { $0.clearFilters() } }
     }
+    menu.addItem(.separator())
+    let sort = pageMenu(s)
+    for (value, title) in [("updated", "Recently updated"), ("created", "Newest")] {
+      sort.chatAction(title) { [weak self] in self?.change { $0.order = value } }
+      sort.items.last?.state = (view.order ?? "updated") == value ? .on : .off
+    }
+    menu.addItem(submenu("Sort", sort))
+    menu.addItem(submenu("Views", savedViewMenu(s, views, selected: viewID, now: view, suggestion: view.who == "assigned" ? "Issues Assigned to Me" : "",
+      choose: { [weak self] saved in self?.viewID = saved.id; self?.change { $0 = saved.preferences } },
+      save: { [weak self] in self?.views = $0; self?.viewID = $1; self?.rebuildToolbar() },
+      ask: { [weak self] in self?.askName($0, $1, $2, $3) })))
+    menu.addItem(.separator())
+    menu.chatAction("Refresh") { [weak self] in self?.refreshNow() }
+    menu.items.last?.keyEquivalent = "r"
+    menu.items.last?.keyEquivalentModifierMask = .command
     return menu
   }
 

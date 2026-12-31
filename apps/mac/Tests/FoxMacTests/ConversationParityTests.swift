@@ -443,7 +443,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
   var copied: NSPasteboardItem?
   let file = try #require(TranscriptFileLink("Sources/Distance.swift:12"))
   let fileMenu = workspace.transcriptFileMenu(file, root: trail.path, changed: true) { copied = $0; return true }
-  #expect(fileMenu.items.map(\.title) == ["Open diff", "Open in editor", "Copy relative path", "Copy full path"])
+  #expect(fileMenu.items.map(\.title) == ["Open diff", "Open in Editor on Server", "Copy relative path", "Copy full path"])
   try #require(fileMenu.item(withTitle: "Copy full path") as? ChatMenuItem).invokeChatAction()
   #expect(copied?.string(forType: .string) == "/sample/trail-map/Sources/Distance.swift:12")
 }

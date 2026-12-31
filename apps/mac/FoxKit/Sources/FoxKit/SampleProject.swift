@@ -291,7 +291,7 @@ extension FixtureServer: ProjectFilesReader {
     """, false)
   }
 
-  package func openProjectFile(cwd: String, path: String, line: Int?) throws {
+  package func openProjectFile(cwd: String, path: String, line: Int?, editor: String) throws {
     throw FoxClientError.rejected("The sample project has no editor.")
   }
 }

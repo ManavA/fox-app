@@ -2471,7 +2471,7 @@ final class WorkspacePictureServer: FoxServer, ProjectFilesReader {
   func projectFile(_ path: String, chat: String) async throws -> (text: String, truncated: Bool) {
     ("export function distance(a: number, b: number) { return Math.abs(a - b); }", false)
   }
-  func openProjectFile(cwd: String, path: String, line: Int?) async throws {}
+  func openProjectFile(cwd: String, path: String, line: Int?, editor: String) async throws {}
   func readiness(_ project: String, _ chat: String) async throws -> Readiness { throw FoxClientError.rejected("Sample data unavailable.") }
   func modules(_ project: String, _ chat: String) async throws -> ModuleMap { throw FoxClientError.rejected("Sample data unavailable.") }
   func decisions(_ project: String, query: String, cursor: Int?, reference: String?) async throws -> Decisions {

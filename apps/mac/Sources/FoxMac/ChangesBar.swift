@@ -190,9 +190,11 @@ import FoxKit
   }
 
   private func placeholder() {
+    let font = s.font(-2), long = NativeStrings.text("Leave empty to write one for me")
+    let fits = field.frame.width == 0 || (long as NSString).size(withAttributes: [.font: font]).width + 6 <= field.frame.width
     field.placeholderAttributedString = NSAttributedString(
-      string: NativeStrings.text(writing ? "Leave empty to write one for me" : "Message (optional)"),
-      attributes: [.font: s.font(-2), .foregroundColor: s.muted])
+      string: writing && fits ? long : NativeStrings.text("Message (optional)"),
+      attributes: [.font: font, .foregroundColor: s.muted])
   }
 
   private var buttonsWidth: CGFloat {
@@ -248,6 +250,7 @@ import FoxKit
     let room = (stacked ? width - 12 : right) - 14
     put(box, 12, y + 8, room + 2, 28)
     box.put(field, 8, floor((28 - ceil(field.intrinsicContentSize.height)) / 2), max(0, room - 14), ceil(field.intrinsicContentSize.height))
+    placeholder()
     let two = !line.isHidden, tall = ceil(words.intrinsicContentSize.height)
     put(words, 14, two ? y + 6 : y + floor((44 - tall) / 2), room, tall)
     put(line, 14, y + 6 + tall, room, ceil(line.intrinsicContentSize.height))

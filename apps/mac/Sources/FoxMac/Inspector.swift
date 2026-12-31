@@ -578,7 +578,26 @@ final class Inspector: Surface {
       sendComments()
       return true
     }
+    if opensPointedFile(event) { return true }
     return super.performKeyEquivalent(with: event)
+  }
+
+  /// Command Shift O belongs to the file while the pointer or the keyboard is in this panel.
+  func opensPointedFile(_ event: NSEvent) -> Bool {
+    guard event.type == .keyDown, event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.command, .shift],
+      event.charactersIgnoringModifiers?.lowercased() == "o", showingChanges || files != nil, let window, window.attachedSheet == nil,
+      holdsFocus || bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+    else { return false }
+    return files?.openPointedFile() ?? openPointedFile()
+  }
+
+  func openPointedFile() -> Bool {
+    guard showingChanges, let window, let workspace,
+      let place = inlineDiff.place(at: window.mouseLocationOutsideOfEventStream) else { return false }
+    openCurrent(place.path) { path, root in
+      workspace.openInEditor(path, line: place.line, cwd: root, chat: self.chat)
+    }
+    return true
   }
 
   override func layout() {

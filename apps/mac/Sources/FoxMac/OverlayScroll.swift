@@ -56,9 +56,8 @@ class OverlayScroll: NSScrollView {
     hasHorizontalScroller = !wrap
   }
 
-  static func forText(wrap: Bool = true) -> OverlayScroll {
+  static func forText(_ text: NSTextView = NSTextView(), wrap: Bool = true) -> OverlayScroll {
     let scroll = OverlayScroll()
-    let text = NSTextView()
     text.isVerticallyResizable = true
     text.autoresizingMask = wrap ? [.width] : []
     text.isHorizontallyResizable = !wrap

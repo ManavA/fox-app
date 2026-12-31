@@ -329,14 +329,10 @@ extension Workspace {
         self?.inspector?.selectedPath = path
       }
     }
-    if canReadWorkspaceFiles, let root, let reader = server as? any ProjectFilesReader,
-      insideWorkspace
-    {
-      menu.chatAction("Open in editor") { [weak self] in
-        Task { [weak self] in
-          do { try await reader.openProjectFile(cwd: root, path: path, line: file.line) }
-          catch { self?.report(error.localizedDescription) }
-        }
+    if canReadWorkspaceFiles, let root, insideWorkspace, let server = server(for: contextChat?.id) as? any ProjectFilesReader {
+      let chat = contextChat?.id
+      menu.chatAction(EditorChoice.title(EditorChoice.remembered(server, favorite: p.favoriteDraftEditor), local: local)) { [weak self] in
+        self?.openInEditor(path, line: file.line, cwd: root, chat: chat)
       }
     }
     if canReadWorkspaceFiles, local, let absolute {

@@ -26,7 +26,8 @@ import Testing
     try #require(image.representation(using: .png, properties: [:])).write(to: folder.appending(path: name + ".png"))
   }
 
-  @Test(.timeLimit(.minutes(8)), arguments: [("light", 1203.0), ("dark", 900.0), ("terminal", 1203.0), ("mono", 1203.0)])
+  @Test(.timeLimit(.minutes(8)), arguments: [("light", 1203.0), ("dark", 900.0), ("terminal", 1203.0), ("mono", 1203.0),
+    ("light", 520.0), ("mono", 520.0), ("light", 1920.0), ("mono", 1920.0)])
   func changes(_ look: String, _ width: Double) async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let server = LandingServer(ChangesBarTests.samples)
@@ -39,7 +40,7 @@ import Testing
     try LandingLook.use(look, app)
     func shot(_ name: String) async throws {
       try await Task.sleep(for: .milliseconds(150))
-      try save(w, "changes-\(look)-\(name)")
+      try save(w, "changes-\(look)-\(Int(width))-\(name)")
     }
     func ready() async throws {
       panel.landingState.task?.cancel()
@@ -108,6 +109,91 @@ import Testing
     await panel.previewTask?.value
     try await shot("11-deleted")
     if width > 1000 { #expect(panel.frame.width <= 360) }
+  }
+
+  @Test(.timeLimit(.minutes(4)), arguments: ["light", "dark", "terminal", "mono"])
+  func editing(_ look: String) async throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let style = LandingLook.style(look)
+    func stage(_ view: NSView, _ width: CGFloat, _ height: CGFloat) -> NSWindow {
+      let window = LandingWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: .borderless,
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.appearance = NSAppearance(named: look == "dark" ? .darkAqua : .aqua)
+      window.contentView = view
+      return window
+    }
+    let source = (1...60).map { $0 % 7 == 0 ? "" : "const trail\($0) = \"Ridge \($0)\"; // meters" }.joined(separator: "\n")
+    let disk = FileDisk(["src/legend.ts": source, "Guide.md": "# Trail map\n\nPick **Ridge** first.\n"])
+    for width in [360.0, 900.0] {
+      let view = ProjectFilesView(LandingServer([:]), chat: UUID().uuidString, style: style, local: true, writer: disk)
+      let window = stage(view, width, 560)
+      defer { window.close() }
+      view.paint(style.panel)
+      disk.files["src/legend.ts"] = source
+      view.reload(path: "src/legend.ts", line: 3)
+      await view.load?.value
+      await view.preview?.value
+      try save(view, "edit-\(look)-\(Int(width))-open")
+      disk.files["src/legend.ts"] = "const other = 1;"
+      view.source.insertText("// mine\n", replacementRange: NSRange(location: 0, length: 0))
+      view.edit?.save()
+      await view.edit?.work?.value
+      try save(view, "edit-\(look)-\(Int(width))-conflict")
+      view.edit?.keepMine()
+      await view.edit?.work?.value
+    }
+    let diff = ChangesInlineDiff(style)
+    let window = stage(diff, 520, 420)
+    defer { window.close() }
+    diff.paint(style.canvas)
+    let lines = (0..<40).map { $0 == 5 || $0 == 6 || $0 == 30 ? "+  const added\($0) = map.trails[\($0)];" : $0 == 4 ? "-  const old = map;" : "   const kept\($0) = \($0);" }
+    let patch = "--- a/x\n+++ b/x\n@@ -20,37 +20,39 @@\n" + lines.joined(separator: "\n")
+    diff.patches = ["src/map/legend.ts": patch, "src/trail.ts": patch]
+    diff.loadContext = { _ in }
+    diff.files = [.init(path: "src/map/legend.ts", added: 3, removed: 1), .init(path: "src/trail.ts", added: 3, removed: 1)]
+    diff.layoutSubtreeIfNeeded()
+    diff.moveChange(1)
+    diff.moveChange(1)
+    try save(diff, "keys-\(look)-second")
+    diff.scroll.contentView.scroll(to: NSPoint(x: 0, y: 834))
+    try save(diff, "keys-\(look)-push")
+  }
+
+  @Test(.timeLimit(.minutes(4)), arguments: ["light", "dark", "terminal", "mono"])
+  func cleaning(_ look: String) async throws {
+    let stage = try await PageStage()
+    defer { stage.end() }
+    try LandingLook.use(look, stage.app)
+    stage.w.sidebarShelfRequest = { _, _, _ in }
+    let index = try #require(stage.w.shell.chats.firstIndex { $0.parentID == nil && $0.status != .working })
+    stage.w.shell.chats[index].branch = "map-legend"
+    stage.w.shell.chats[index].sidebarPullRequests = [.init(number: 3000, url: "https://github.com/sample/trail-map/pull/3000", source: nil)]
+    stage.w.openPage(.pulls)
+    let page = try #require(stage.w.page as? PullRequestsPage)
+    try await settle { !page.busy }
+    page.open(page.itemID(0))
+    let view = try #require(page.details.first?.view as? PullRequestView)
+    try await settle { view.state.detail != nil && view.state.activity != nil }
+    view.state.detail?.state = "merged"
+    view.state.detail?.checks = try JSONDecoder().decode([PullRequestCheck].self, from: Data("""
+      [{"name":"Map tests on every phone","status":"failure","description":"Failed in 3m","url":"https://example.test/2"},
+      {"name":"Build","status":"success","description":"Passed in 2m","url":"https://example.test/1"}]
+      """.utf8))
+    view.rebuild()
+    stage.w.layoutSubtreeIfNeeded()
+    try save(stage.w, "clean-\(look)-1")
+    view.body.contentView.scroll(to: NSPoint(x: 0, y: 330))
+    try save(stage.w, "clean-\(look)-2")
+    view.cleanUp()
+    try await settle { view.state.cleaned != nil }
+    view.body.contentView.scroll(to: NSPoint(x: 0, y: -view.body.contentInsets.top))
+    try save(stage.w, "clean-\(look)-3")
+    stage.w.openPage(.issues)
+    let issues = try #require(stage.w.page as? IssuesPage)
+    try await settle { !issues.busy }
+    stage.w.layoutSubtreeIfNeeded()
+    try save(stage.w, "issues-\(look)")
   }
 
   #if !FOX_STORE

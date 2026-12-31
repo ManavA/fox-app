@@ -665,6 +665,10 @@ final class Welcome: Surface {
   }
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences())) { [weak self] in self?.quitReply(sender) ?? .terminateNow }
+  }
+
+  private func quitReply(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if updatePipe != nil { return .terminateNow }
     let everything = quitsEverything
     quitsEverything = false

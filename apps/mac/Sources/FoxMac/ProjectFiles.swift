@@ -11,7 +11,8 @@ extension Workspace {
     }
     guard let remote = server(for: target) as? any ProjectFilesReader, let panel = inspector("Files", chatID: chat) else { return }
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
-      local: facts(for: target).destination?.local == true)
+      local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
+    files.favorite = p.favoriteDraftEditor
     panel.files = files
     panel.addSubview(files)
     panel.status.isHidden = true
@@ -19,7 +20,34 @@ extension Workspace {
     files.reload(path: path, line: line)
   }
 
-  func openInspectedFile() { inspector?.files?.openFile() }
+  /// `nil` where this computer lets the person only read.
+  func fileWriter(_ reader: any ProjectFilesReader, chat: String?) -> (any ProjectFileWriter)? {
+    guard mayOperate(chat), !live || facts(for: chat).permissions.contains("filesystem:write") else { return nil }
+    return reader as? any ProjectFileWriter
+  }
+
+  /// The file under the pointer, else the one that is open. `false` where no file is shown.
+  @discardableResult func openInspectedFile() -> Bool {
+    if let files = inspector?.files { return files.openPointedFile() }
+    return inspector?.openPointedFile() ?? false
+  }
+
+  func openInEditor(_ path: String, line: Int?, cwd: String, chat: String?) {
+    guard let server = server(for: chat) as? any ProjectFilesReader else { return }
+    let local = facts(for: chat).destination?.local == true, favorite = p.favoriteDraftEditor
+    Task { [weak self] in
+      var editor = EditorChoice.remembered(server, favorite: favorite)
+      if editor == nil, let remote = server as? RemoteServer { editor = await EditorChoice.ask(remote, favorite: favorite) }
+      do {
+        if editor == nil, local {
+          let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
+          if !NSWorkspace.shared.open(url) { self?.report(NativeStrings.text("Could not open this file.")) }
+        } else {
+          try await server.openProjectFile(cwd: cwd, path: path, line: line, editor: editor?.id ?? "vscode")
+        }
+      } catch { self?.report(error.localizedDescription) }
+    }
+  }
 }
 
 /// Space shows the file of the row, or opens the folder. Return goes into the file.
@@ -39,11 +67,12 @@ private final class FileNode: NSObject {
   init(_ entry: ProjectFileEntry) { self.entry = entry }
 }
 
-final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDelegate, NSSearchFieldDelegate {
+final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDelegate, NSSearchFieldDelegate, NSTextViewDelegate {
   static let referenceType = NSPasteboard.PasteboardType("com.foxapp.workspace-file")
   private let remote: any ProjectFilesReader
   private let chat: String
   private let local: Bool
+  private let writer: (any ProjectFileWriter)?
   private let contentsOnly: Bool
   private var style: Style
   private var cwd = ""
@@ -55,26 +84,38 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private var expansions = [String: Task<Void, Never>]()
   private var selectedPath: String?
   private var selectedLine: Int?
-  private var displayedSource: (String, String)?
+  private var displayedSource: (text: String, language: String)?
+  private(set) var edit: FileEdit?
+  private let edits = UndoManager()
+  private var paints: Task<Void, Never>?
+  private var editor: EditorChoice?
+  var favorite: String? { didSet { nameEditor() } }
   private let search = LiteralSearchField()
   let tree = FileTree()
   private(set) lazy var viewer = FileViewer(style)
   private let back: ActionButton
   private(set) var reading = false
   private let listing = OverlayScroll()
-  private lazy var detail = OverlayScroll.forText(wrap: style.wordWrap)
+  let source = SourceText()
+  private lazy var detail = OverlayScroll.forText(source, wrap: style.wordWrap)
   let image = NSImageView()
   private let status: NSTextField
   private let open: ActionButton
+  let keep, take: ActionButton
 
-  init(_ remote: any ProjectFilesReader, chat: String, style: Style, local: Bool, contentsOnly: Bool = false) {
+  init(_ remote: any ProjectFilesReader, chat: String, style: Style, local: Bool, contentsOnly: Bool = false,
+    writer: (any ProjectFileWriter)? = nil)
+  {
     self.remote = remote
     self.chat = chat
     self.style = style
     self.local = local
+    self.writer = writer
     self.contentsOnly = contentsOnly
     status = style.label("", -2, style.muted)
-    open = style.button(local ? NativeStrings.text("Open in Editor") : "Open in VS Code on Server") {}
+    open = style.button(EditorChoice.title(nil, local: local)) {}
+    keep = style.button(NativeStrings.text("Keep mine")) {}
+    take = style.button(NativeStrings.text("Use the new one")) {}
     back = style.button(NativeStrings.text("Files"), "chevron.left") {}
     super.init(frame: .zero)
     search.placeholderString = NativeStrings.text("Search Files")
@@ -96,21 +137,39 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     listing.documentView = tree
     listing.hasVerticalScroller = true
     detail.hasVerticalScroller = true
-    (detail.documentView as? NSTextView)?.isEditable = false
-    (detail.documentView as? NSTextView)?.setAccessibilityLabel("Source preview")
+    source.isEditable = false
+    source.isRichText = false
+    source.allowsUndo = true
+    source.isAutomaticQuoteSubstitutionEnabled = false
+    source.isAutomaticDashSubstitutionEnabled = false
+    source.isAutomaticTextReplacementEnabled = false
+    source.isAutomaticSpellingCorrectionEnabled = false
+    source.isContinuousSpellCheckingEnabled = false
+    source.isGrammarCheckingEnabled = false
+    source.isAutomaticDataDetectionEnabled = false
+    source.isAutomaticLinkDetectionEnabled = false
+    source.layoutManager?.allowsNonContiguousLayout = true
+    source.delegate = self
+    source.setAccessibilityLabel(NativeStrings.text("Text of the file"))
+    source.saveNow = { [weak self] in self?.edit?.save() }
+    source.leave = { [weak self] in self?.leaveText() }
+    source.focused = { [weak self] in self?.textFocus($0) }
+    keep.run = { [weak self] in self?.edit?.keepMine() }
+    take.run = { [weak self] in self?.takeNew() }
+    [keep, take].forEach { $0.isHidden = true }
     image.imageScaling = .scaleProportionallyUpOrDown
     open.run = { [weak self] in self?.openFile() }
     open.isEnabled = false
     back.imagePosition = .imageLeading
     back.run = { [weak self] in self?.leaveFile() }
-    subviews = [search, back, listing, detail, image, viewer, status, open]
+    subviews = [search, back, listing, detail, image, viewer, status, open, keep, take]
     image.isHidden = true
     viewer.isHidden = true
     apply(style)
   }
 
   required init?(coder: NSCoder) { fatalError() }
-  deinit { load?.cancel(); preview?.cancel(); expansions.values.forEach { $0.cancel() } }
+  deinit { load?.cancel(); preview?.cancel(); paints?.cancel(); expansions.values.forEach { $0.cancel() } }
 
   func apply(_ style: Style) {
     if self.style.wordWrap != style.wordWrap { detail.setWordWrap(style.wordWrap) }
@@ -119,10 +178,10 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     back.contentTintColor = style.text
     tree.backgroundColor = style.panel
     status.textColor = style.muted
-    open.contentTintColor = style.text
-    (detail.documentView as? NSTextView)?.backgroundColor = style.canvas
+    [open, keep, take].forEach { $0.contentTintColor = style.text }
+    source.backgroundColor = style.canvas
     tree.reloadData()
-    if let (source, language) = displayedSource { showSource(source, language: language) }
+    if edit != nil { source.use(style); colour() } else if let displayedSource { showSource(displayedSource.text, language: displayedSource.language) }
   }
 
   func reload(path: String? = nil, line: Int? = nil) {
@@ -245,6 +304,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   @objc private func clickedRow() { if tree.clickedRow >= 0 { lookAtRow() } }
 
   private func leaveFile() {
+    edit?.save()
     reading = false
     needsLayout = true
     window?.makeFirstResponder(tree)
@@ -273,10 +333,12 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
 
   private func showFile(_ path: String, line: Int? = nil) {
     preview?.cancel()
+    letGo()
     selectedPath = path
     selectedLine = line
     displayedSource = nil
-    (detail.documentView as? NSTextView)?.string = ""
+    source.numbered = false
+    source.string = ""
     image.image = nil
     image.isHidden = true
     viewer.clear()
@@ -286,6 +348,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     needsLayout = true
     status.stringValue = path
     open.isEnabled = true
+    nameEditor()
     if FileViewer.shows(path) {
       detail.isHidden = true
       viewer.isHidden = false
@@ -293,7 +356,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
       return
     }
     let ext = (path as NSString).pathExtension
-    preview = Task { [weak self, remote, chat] in
+    preview = Task { [weak self, remote, writer, chat] in
       do {
         let webImages: Set<String> = ["apng", "avif", "bmp", "gif", "heic", "jpeg", "jpg",
           "png", "svg", "tif", "tiff", "webp"]
@@ -306,11 +369,33 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
           image.isHidden = false
           detail.isHidden = true
         } else {
-          let file = try await remote.projectFile(path, chat: chat)
+          if self?.writer != nil, let waiting = FileEdit.pending(path, chat: chat) {
+            guard let self, !Task.isCancelled else { return }
+            displayedSource = (waiting.text, ext)
+            beginEditing(waiting, language: ext)
+            return
+          }
+          let file: EditableFile
+          if let writer { file = try await writer.editableFile(path, chat: chat) } else {
+            let read = try await remote.projectFile(path, chat: chat)
+            file = EditableFile(text: read.text, truncated: read.truncated)
+          }
           guard let self, !Task.isCancelled else { return }
+          guard file.exists else {
+            status.stringValue = NativeStrings.text("This file is no longer in the folder.")
+            return
+          }
           displayedSource = (file.text, ext)
-          showSource(file.text, language: ext)
-          if file.truncated { status.stringValue = path + " · Truncated" }
+          let edits = writer != nil && !path.hasPrefix("/") && !file.truncated && !file.readOnly && file.text.utf16.count <= Self.limit
+          if edits, let writer, !["md", "markdown"].contains(ext.lowercased()) || line != nil {
+            beginEditing(FileEdit(path, chat: chat, text: file.text, writer: writer), language: ext)
+          } else {
+            showSource(file.text, language: ext)
+            if edits, let writer {
+              source.clicked = { [weak self] in self?.editMarkdown(at: $0, writer: writer) }
+            }
+          }
+          if file.truncated { status.stringValue = path + " · " + NativeStrings.text("Truncated") }
         }
       } catch {
         if !Task.isCancelled { self?.status.stringValue = error.localizedDescription }
@@ -318,57 +403,226 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     }
   }
 
-  func openFile() {
-    guard let path = selectedPath, !cwd.isEmpty else { return }
-    if local {
-      let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
-      if !NSWorkspace.shared.open(url) { status.stringValue = "Could not open this file." }
-    } else {
-      Task { [weak self, remote, cwd, selectedLine] in
-        do { try await remote.openProjectFile(cwd: cwd, path: path, line: selectedLine) }
-        catch { self?.status.stringValue = error.localizedDescription }
-      }
-    }
-  }
+  private static let limit = 250_000
 
-  private func showSource(_ source: String, language: String) {
-    guard let text = detail.documentView as? NSTextView else { return }
-    if ["md", "markdown"].contains(language), selectedLine == nil {
-      let item = ChatMessage.outgoing(id: "markdown-file", text: String(source.prefix(250_000)), attachments: [])
-      text.textStorage?.setAttributedString(style.rich(item, asMarkdown: true))
-      text.scrollToBeginningOfDocument(nil)
+  func openFile() { if let selectedPath { openFile(selectedPath, line: line) } }
+
+  private func openFile(_ path: String, line: Int?) {
+    guard !cwd.isEmpty else { return }
+    edit?.save()
+    if local, editor == nil || !Self.isText(path) {
+      let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: path)
+      if !NSWorkspace.shared.open(url) { status.stringValue = NativeStrings.text("Could not open this file.") }
       return
     }
-    text.textStorage?.setAttributedString(Self.numbered(source, style: style, language: language))
-    if let line = selectedLine, line > 0 {
-      let value = text.string as NSString
-      var offset = 0
-      for _ in 1..<line where offset < value.length {
-        offset = NSMaxRange(value.lineRange(for: NSRange(location: offset, length: 0)))
-      }
-      text.scrollRangeToVisible(NSRange(location: offset, length: 0))
-    } else {
-      text.scrollToBeginningOfDocument(nil)
+    let saved = edit?.work, id = editor?.id ?? "vscode"
+    Task { [weak self, remote, cwd] in
+      await saved?.value
+      do { try await remote.openProjectFile(cwd: cwd, path: path, line: line, editor: id) }
+      catch { self?.status.stringValue = error.localizedDescription }
     }
   }
 
-  static func numbered(_ source: String, style: Style, language: String) -> NSAttributedString {
-    let source = String(source.prefix(250_000)).replacingOccurrences(of: "\r\n", with: "\n")
-    let highlighted = style.highlight(source, language: language)
-    let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
-    let width = String(lines.count).count
-    let result = NSMutableAttributedString()
-    var offset = 0
-    for (index, line) in lines.enumerated() {
-      let number = String(index + 1)
-      let prefix = String(repeating: " ", count: width - number.count) + number + "  "
-      result.append(NSAttributedString(string: prefix,
-        attributes: [.foregroundColor: style.muted, .font: style.font(-1, mono: true)]))
-      let length = line.utf16.count + (index == lines.count - 1 ? 0 : 1)
-      result.append(highlighted.attributedSubstring(from: NSRange(location: offset, length: length)))
-      offset += length
+  func openPointedFile() -> Bool {
+    if !listing.isHidden, let window {
+      let point = tree.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+      if tree.visibleRect.contains(point), let node = tree.item(atRow: tree.row(at: point)) as? FileNode, node.entry.kind == "file" {
+        openFile(node.entry.path, line: node.entry.path == selectedPath ? line : nil)
+        return true
+      }
     }
-    return result
+    guard selectedPath != nil else { return false }
+    openFile()
+    return true
+  }
+
+  /// The line of the caret, or the one the file was opened at.
+  var line: Int? {
+    guard source.numbered, !detail.isHidden else { return selectedLine }
+    return source.lineNumber(at: source.selectedRange().location)
+  }
+
+  private static func isText(_ path: String) -> Bool {
+    if FileViewer.shows(path) { return false }
+    return UTType(filenameExtension: (path as NSString).pathExtension).map { !$0.conforms(to: .image) || $0.conforms(to: .svg) } ?? true
+  }
+
+  private func nameEditor() {
+    guard let remote = remote as? RemoteServer else { return }
+    editor = EditorChoice.remembered(remote, favorite: favorite)
+    titleOpen()
+    guard editor == nil else { return }
+    Task { [weak self, favorite] in
+      let choice = await EditorChoice.ask(remote, favorite: favorite)
+      guard let self, let choice else { return }
+      editor = choice
+      titleOpen()
+    }
+  }
+
+  private func titleOpen() {
+    var title = EditorChoice.title(editor, local: local)
+    if local, let selectedPath, !Self.isText(selectedPath) || editor == nil {
+      let url = URL(filePath: cwd, directoryHint: .isDirectory).appending(path: selectedPath)
+      if let app = NSWorkspace.shared.urlForApplication(toOpen: url) {
+        title = NativeStrings.text("Open in %@").replacingOccurrences(of: "%@", with: FileManager.default.displayName(atPath: app.path)
+          .replacingOccurrences(of: ".app", with: ""))
+      }
+    }
+    guard open.title != title else { return }
+    open.title = title
+    open.setAccessibilityLabel(title)
+    needsLayout = true
+  }
+
+  private func showSource(_ text: String, language: String) {
+    source.isEditable = false
+    source.clicked = nil
+    if ["md", "markdown"].contains(language.lowercased()), selectedLine == nil {
+      let item = ChatMessage.outgoing(id: "markdown-file", text: String(text.prefix(Self.limit)), attachments: [])
+      source.numbered = false
+      source.textStorage?.setAttributedString(style.rich(item, asMarkdown: true))
+      source.scrollToBeginningOfDocument(nil)
+      return
+    }
+    setText(String(text.prefix(Self.limit)).replacingOccurrences(of: "\r\n", with: "\n"), language: language)
+    if let selectedLine { source.show(line: selectedLine) } else { source.scrollToBeginningOfDocument(nil) }
+  }
+
+  private func setText(_ text: String, language: String) {
+    source.use(style)
+    source.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: source.typingAttributes))
+    source.numbered = true
+    source.measure()
+    source.setSelectedRange(NSRange(location: 0, length: 0))
+    colour()
+  }
+
+  /// Colours follow the text. They never change a character and are no undo step.
+  private func colour() {
+    guard source.numbered, let storage = source.textStorage, let language = displayedSource?.language else { return }
+    let coloured = style.highlight(storage.string, language: language)
+    guard coloured.length == storage.length else { return }
+    storage.beginEditing()
+    coloured.enumerateAttributes(in: NSRange(location: 0, length: coloured.length)) { values, range, _ in
+      storage.setAttributes(values, range: range)
+    }
+    storage.endEditing()
+  }
+
+  private func beginEditing(_ next: FileEdit, language: String) {
+    edit = next
+    edits.removeAllActions()
+    setText(next.text, language: language)
+    source.clicked = nil
+    source.isEditable = true
+    if let selectedLine { source.show(line: selectedLine) } else { source.scrollToBeginningOfDocument(nil) }
+    next.changed = { [weak self, weak next] in if let next { self?.showState(next) } }
+    showState(next)
+  }
+
+  /// A click in the page of a Markdown file opens its text at the same words.
+  private func editMarkdown(at place: Int, writer: any ProjectFileWriter) {
+    guard let path = selectedPath, let shown = displayedSource else { return }
+    let page = source.string as NSString
+    let paragraph = page.substring(with: page.paragraphRange(for: NSRange(location: min(place, page.length), length: 0)))
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    let next = FileEdit(path, chat: chat, text: shown.text, writer: writer)
+    beginEditing(next, language: shown.language)
+    let words = paragraph.split(separator: " ").map(String.init)
+    let found = (1...max(1, min(words.count, 6))).reversed().lazy.compactMap { count in
+      next.text.range(of: words.prefix(count).joined(separator: " "))
+    }.first
+    if let found { source.show(line: source.lineNumber(at: NSRange(found, in: next.text).location)) }
+    window?.makeFirstResponder(source)
+  }
+
+  private func leaveText() {
+    guard let edit else { cancelOperation(nil); return }
+    if selectedLine == nil, let shown = displayedSource, ["md", "markdown"].contains(shown.language.lowercased()) {
+      edit.save()
+      if case .conflict = edit.state { return }
+      let text = edit.text
+      letGo()
+      displayedSource = (text, shown.language)
+      showSource(text, language: shown.language)
+      if let writer { source.clicked = { [weak self] in self?.editMarkdown(at: $0, writer: writer) } }
+      window?.makeFirstResponder(source)
+      return
+    }
+    if alone { leaveFile() } else { edit.save(); window?.makeFirstResponder(contentsOnly ? nil : tree) }
+  }
+
+  private func letGo() {
+    paints?.cancel()
+    edit?.save()
+    edit?.changed = nil
+    edit = nil
+    edits.removeAllActions()
+    source.isEditable = false
+    source.clicked = nil
+    [keep, take].forEach { $0.isHidden = true }
+    open.isHidden = false
+  }
+
+  private func textFocus(_ here: Bool) {
+    guard let edit else { return }
+    guard here else { edit.save(); return }
+    Task { [weak self] in
+      guard let text = await edit.refresh(), let self, self.edit === edit else { return }
+      let line = source.lineNumber(at: source.selectedRange().location)
+      edits.removeAllActions()
+      displayedSource?.text = text
+      setText(text, language: displayedSource?.language ?? "")
+      source.show(line: line)
+    }
+  }
+
+  private func takeNew() {
+    guard let edit, let text = edit.useNew() else { return }
+    source.breakUndoCoalescing()
+    let whole = NSRange(location: 0, length: (source.string as NSString).length)
+    guard source.shouldChangeText(in: whole, replacementString: text) else { return }
+    source.textStorage?.replaceCharacters(in: whole, with: NSAttributedString(string: text, attributes: source.typingAttributes))
+    source.didChangeText()
+    source.breakUndoCoalescing()
+  }
+
+  func undoManager(for view: NSTextView) -> UndoManager? { edits }
+
+  func textDidChange(_ notification: Notification) {
+    guard let edit else { return }
+    edit.type(source.string)
+    paints?.cancel()
+    paints = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(200))
+      if !Task.isCancelled { self?.colour() }
+    }
+  }
+
+  private func showState(_ edit: FileEdit) {
+    let words: String
+    var asks = false, gone = false
+    switch edit.state {
+    case .saved: words = edit.path
+    case .waiting, .saving: words = edit.path + " · " + NativeStrings.text("Edited")
+    case .conflict(let missing):
+      asks = true
+      gone = missing
+      words = NativeStrings.text(gone ? "This file is no longer in the folder." : "This file changed on disk.")
+    case .failed(let reason): words = NativeStrings.text("Not saved.") + " " + reason
+    }
+    status.stringValue = words
+    status.toolTip = words
+    if asks, keep.isHidden { NSAccessibility.post(element: status, notification: .announcementRequested, userInfo: [.announcement: words]) }
+    keep.isHidden = !asks
+    take.isHidden = !asks || gone
+    needsLayout = true
+  }
+
+  override func viewWillMove(toWindow next: NSWindow?) {
+    super.viewWillMove(toWindow: next)
+    if next == nil { edit?.save() }
   }
 
   /// A narrow panel shows the list or the file, never both.
@@ -387,13 +641,22 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     put(back, 8, 3, back.intrinsicContentSize.width + 8, 26)
     put(listing, 6, top, (alone ? w - 6 : split) - 6, h - top - 36)
     put(viewer, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
-    open.isHidden = alone && !reading
-    put(detail, split, top, max(0, w - split - 7), h - top - 36)
+    let asks = !keep.isHidden
+    open.isHidden = asks || alone && !reading
+    let keepWidth = ceil(keep.intrinsicContentSize.width) + 12
+    let takeWidth = take.isHidden ? 0 : ceil(take.intrinsicContentSize.width) + 12
+    let answers = keepWidth + takeWidth + (take.isHidden ? 0 : 6)
+    let stacks = asks && w < answers + ceil(status.intrinsicContentSize.width) + 28
+    let foot: CGFloat = stacks ? 62 : 36
+    put(detail, split, top, max(0, w - split - 7), h - top - foot)
     put(image, split + 4, top + 3, max(0, w - split - 15), h - top - 42)
-    let actionWidth = ceil(open.intrinsicContentSize.width) + 12
+    let openWidth = ceil(open.intrinsicContentSize.width) + 12
+    let actionWidth = stacks ? 0 : asks ? answers : openWidth
     let tall = ceil(status.intrinsicContentSize.height)
-    put(status, 12, h - 31 + floor((24 - tall) / 2), w - actionWidth - 28, tall)
-    put(open, w - actionWidth - 5, h - 31, actionWidth, 24)
+    put(status, 12, h - foot + 5 + floor((24 - tall) / 2), w - actionWidth - 28, tall)
+    put(open, w - openWidth - 5, h - 31, openWidth, 24)
+    put(take, w - takeWidth - 5, h - 31, takeWidth, 24)
+    put(keep, w - answers - 5, h - 31, keepWidth, 24)
   }
 }
 

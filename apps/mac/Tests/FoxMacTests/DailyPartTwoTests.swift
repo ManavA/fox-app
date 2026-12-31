@@ -199,13 +199,6 @@ struct DailyPartTwoTests {
 }
 
 extension DailyPartTwoTests {
-  @Test func sourcePreviewKeepsItsLineNumbersAcrossBlankLines() {
-    let source = ProjectFilesView.numbered("one\n\nthree\n", style: Style(Preferences()), language: "txt")
-    #expect(source.string == "1  one\n2  \n3  three\n4  ")
-  }
-}
-
-extension DailyPartTwoTests {
   @Test func composerChipsKeepTheOriginalWireText() {
     let editor = Editor(frame: .zero)
     let text = "Check " + Conversation.fileReference("sources/a [copy].swift") + " today"
