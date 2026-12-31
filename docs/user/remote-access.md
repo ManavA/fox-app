@@ -6,7 +6,7 @@ Drive Fox from your phone, browser (`app.t3.codes`), or another desktop app whil
 
 ## Open a running session on another device
 
-On the host, choose **Open on another device** in the chat header or terminal toolbar. Choose **Watch only**, **Allow replies**, or **Allow terminal control** as offered. The dialog describes what the device can do across the host. Scan the QR code to open the selected chat or terminal in the other browser. That browser needs to reach the address shown under the code. Select **New code** to replace the code.
+On the host, choose **Open on another device** in the chat header or terminal toolbar. Choose **Watch only**, **Allow replies**, or **Allow terminal control** as offered. The dialog describes what the device can do across the host. Scan the QR code to open the selected chat or terminal in the other browser. The line under the code says from where it works: the same network, Tailscale, or any network through the relay. The relay is offered when it is on and set up for browsers, and passes on only encrypted data. Images and other files in a chat do not load over it yet. Select **New code** to replace the code.
 
 Share a control code with a device you trust. **Allow replies** also lets the device manage chats and projects on the host. Terminal control lets the device run commands on the host. The code works once. In **Settings → Sharing & access**, select a device to see when it last connected or revoke its access.
 

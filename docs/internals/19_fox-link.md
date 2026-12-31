@@ -47,7 +47,8 @@ are no accounts, and it never holds a credential for an environment.
 ## Where it plugs in
 
 [`PairRelay`](../../apps/server/src/pairing/PairRelay.ts) keeps one `RelayLine` per paired computer while the
-person has it switched on. The phone and pairing by code do not use the relay yet.
+person has it switched on. A browser in another network comes in by a QR code, see below. The native phone
+app and pairing two computers by code do not use the relay yet.
 
 - **The relay decides nothing.** What it says is shown to the person and tells when to try again. A stream
   must show the pair's key right after TLS, before a request is read, so no stranger meets the door by way of
@@ -77,6 +78,29 @@ person has it switched on. The phone and pairing by code do not use the relay ye
 - **Remove** says goodbye first, then calls `endRoom`. An end that the relay did not take is kept and tried
   again for 30 days. Pairing again makes a new salt, so an ended room does not matter to it.
 - **Still open: pairing apart.** `linkCodeRoom` in `PairedComputers.join` and where the code is shown.
+
+## A browser in another network
+
+[`BrowserLinks`](../../apps/server/src/pairing/BrowserLinks.ts) is the computer's side,
+[`computerTunnel`](../../apps/web/src/connection/computerTunnel.ts) the browser's.
+
+- **Its own channel, as a browser cannot run TLS over a stream.**
+  [`secureChannel`](../../packages/shared/src/foxLink/secureChannel.ts) agrees on fresh P-256 keys, mixes in a
+  32-byte secret, lets both sides sign the transcript with their device key and seals each frame with
+  AES-256-GCM and a counter. An end is a sealed frame too, so the relay cannot cut an answer short
+  unnoticed.
+- **The secret never reaches a server.** It stands behind `#` in the QR's address. The first browser to
+  prove it gets a secret for the pair, and the code is used up. After that both check each other's key.
+- **The relay way gives no rights.** The browser still trades the normal pairing token for a session,
+  so scopes, expiry and the device list are the same. Revoking the device, or letting the code
+  expire, also ends its room. `BrowserLinks` learns the session from the token answer.
+- **Requests reach the main server from no address,** so nothing takes them for this computer. Proxy
+  headers are dropped. The host name is made from the computer's key, because the sign-in's key proof
+  names it.
+- **`<img>`, `<audio>` and links do not go through the tunnel.** Only `fetch` and `WebSocket` of the app do.
+- **Offered only with a page.** `FOX_LINK_PAGE_URL` names the origin that serves the app to that browser.
+  Without it no QR uses the relay. Whoever controls this page can read everything the browser sees, so it
+  must not be the relay.
 
 The phone can use the same client. It needs Web Streams and `crypto.getRandomValues`, and a notification
 extension to open what `sealAlert` made.
