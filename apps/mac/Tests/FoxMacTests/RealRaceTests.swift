@@ -92,7 +92,6 @@ import Testing
     let provider = try #require(codex)
     workspace.providers = [provider]
     let sols = provider.models.filter { $0.slug.contains("sol") }
-    print("race models", sols.map(\.slug))
     let racers = [try #require(sols.first), sols.count > 1 ? sols[1] : sols[0]]
     let chat = UUID().uuidString.lowercased()
     let model = FoxModel(instanceId: provider.instanceId, model: racers[0].slug)
@@ -120,10 +119,8 @@ import Testing
     try await wait("the finish", seconds: 300) {
       card.board.finished && card.group.workers.filter { $0.state == "done" }.allSatisfy { card.group.race?.results?[$0.workerId] != nil }
     }
-    print("race rows", card.board.rows.map { "\($0.title) | \($0.line) | \($0.badge ?? "-") | \($0.mark) | keep \($0.canKeep)" })
     try shot("2-finished")
     let copies = try sh("git worktree list --porcelain | grep '^worktree' | cut -d' ' -f2-", in: work).split(separator: "\n").map(String.init)
-    print("race copies", copies.count - 1)
 
     let winner = try #require(card.board.rows.first { $0.suggested } ?? card.board.rows.first { $0.canKeep })
     var asked = 0
@@ -134,15 +131,12 @@ import Testing
     #expect(asked == 1)
     try shot("3-kept")
     let kept = try sh("git diff --stat && node --test 2>&1 | grep -E '^(# |ℹ )(pass|fail)'", in: work)
-    print("race kept", kept)
     #expect(try String(contentsOf: work.appending(path: "distance.js"), encoding: .utf8) != source)
     let left = copies.dropFirst().filter { FileManager.default.fileExists(atPath: $0) }
-    print("race copies after keep", left.count)
 
     try "My own note\n".write(to: work.appending(path: "note.txt"), atomically: true, encoding: .utf8)
     card.undo()
     try await wait("refusal") { !card.busy }
-    print("race undo with own edit:", card.problem ?? "no problem")
     #expect(card.problem == "Files changed since you kept this. Taking the change out would overwrite your work.")
     #expect(try sh("cat note.txt", in: work) == "My own note")
     try shot("4-own-edit")
@@ -154,7 +148,6 @@ import Testing
     #expect(try sh("git status --porcelain", in: work) == "")
     #expect(try sh("git add -A && git write-tree", in: work) == before)
     let after = copies.dropFirst().filter { FileManager.default.fileExists(atPath: $0) }
-    print("race copies after taking out", after.count, "rows", card.board.rows.map { "\($0.title) keep \($0.canKeep)" })
     #expect(after == left)
     try shot("5-taken-out")
   }
