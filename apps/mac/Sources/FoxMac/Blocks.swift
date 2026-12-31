@@ -319,7 +319,7 @@ extension MessageRow {
   }
 }
 
-@MainActor private struct MarkdownTableClipboard {
+@MainActor struct MarkdownTableClipboard {
   let rows: [[String]]
   let alignments: [NSTextAlignment]
 

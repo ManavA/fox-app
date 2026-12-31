@@ -187,7 +187,9 @@ actor SamplePages: PagesHost {
           "totals": ["uncachedInputTokens": count, "cachedInputTokens": count * 6, "cacheCreationTokens": count / 3, "outputTokens": count / 5, "reasoningTokens": count / 12]]
       }
     }
-    return ["contractVersion": 6, "readAt": ago(0), "buckets": buckets, "sources": [["status": "ok", "distinctSessions": 41]]]
+    return ["contractVersion": 6, "readAt": ago(0), "buckets": buckets, "sources": [("codex", 14), ("claude", 27)].map { provider, count -> [String: Any] in
+      ["status": "ok", "distinctSessions": count, "fingerprint": ["hostId": "studio", "provider": provider, "resolvedHomePath": "~/." + provider, "volumeId": "1"]]
+    }]
   }
 }
 
@@ -364,6 +366,22 @@ actor SamplePages: PagesHost {
     return view
   }
 
+  @Test func labelsAreWholeAndCodeHasItsBlock() async throws {
+    let stage = try await PageStage(); defer { stage.end() }
+    let view = try await open(stage)
+    for field in pageViews(view).compactMap({ $0 as? NSTextField }) where field.superview is PageFlow {
+      #expect(field.frame.width > ceil(field.attributedStringValue.size().width) + 3, "\(field.stringValue)")
+    }
+    let body = try #require(pageViews(view).compactMap { $0 as? PageMarkdown }.first)
+    #expect(!body.string.contains("```") && body.string.contains("let legend = Legend"))
+    let at = (body.string as NSString).range(of: "let legend").location
+    let paragraph = body.textStorage?.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle
+    #expect(paragraph?.textBlocks.isEmpty == false)
+    let back = stage.w.pageBack
+    back.layoutSubtreeIfNeeded()
+    #expect(back.label.frame.width >= ceil(back.label.intrinsicContentSize.width) + 4)
+  }
+
   @Test func mergingAsksFirstAndSendsTheReadVersion() async throws {
     let stage = try await PageStage(); defer { stage.end() }
     let view = try await open(stage)
@@ -490,6 +508,9 @@ actor SamplePages: PagesHost {
     try await settle { !sheet.asking && pageButton(sheet, "Cost") != nil && sheet.answers.first?.report.buckets.isEmpty == false }
     #expect(answers == ["codex": false, "claude": true])
     #expect(pageWords(sheet).contains("Daily cost") && pageWords(sheet).contains("gpt-5.4"))
+    let bare = sheet.answers.flatMap(\.report.buckets).reduce(0) { $0 + $1.totals.uncachedInputTokens }
+    #expect(pageViews(sheet).contains { $0.accessibilityLabel()?.contains("Uncached input \(UsageText.tokens(bare))") == true })
+    #expect(pageWords(sheet).contains("27 sessions") && pageButton(sheet, "30 days")?.superview === sheet.card)
     sheet.metric = "tokens"
     #expect(pageWords(sheet).contains("Daily processed tokens") && stage.w.p.usageMetric == "tokens")
     sheet.metric = "limits"

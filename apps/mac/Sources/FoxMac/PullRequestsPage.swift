@@ -2,6 +2,12 @@ import AppKit
 import FoxKit
 
 extension Style {
+  func mark(_ name: String, size: CGFloat = Measures.compactSymbol) -> NSImage? {
+    guard name == "arrow.triangle.pull" else { return symbol(name, size: size) }
+    let image = Workspace.footerSymbol(pullRequest: true)
+    image.size = NSSize(width: size, height: size)
+    return image
+  }
   func color(_ tone: PullRequestEntry.Tone) -> NSColor {
     switch tone { case .good: green; case .bad: red; case .waiting: amber; case .asks: accent; case .quiet: muted }
   }

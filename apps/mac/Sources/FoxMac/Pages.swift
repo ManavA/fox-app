@@ -114,10 +114,10 @@ final class PageItemRow: Surface {
       shape.fill()
       if focus { style.accent.setStroke(); shape.lineWidth = Measures.focusWidth; shape.stroke() }
     }
-    if let glyph = style.symbol(model.glyph, size: 14) {
+    if let glyph = style.mark(model.glyph, size: 14) {
       PageControl.draw(glyph, tint: model.tint, in: NSRect(x: 16, y: 9, width: 16, height: 16))
     }
-    if model.alert, let alert = style.symbol("exclamationmark.triangle.fill", size: 8) {
+    if model.alert, let alert = style.mark("exclamationmark.triangle.fill", size: 8) {
       PageControl.draw(alert, tint: style.amber, in: NSRect(x: 25, y: 18, width: 10, height: 10))
     }
     let width = bounds.width, left: CGFloat = 42
@@ -184,6 +184,8 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
   let cache: PageCache?
   let heading: NSTextField
   let field = LiteralSearchField()
+  private let fieldSurface = Surface()
+  private let glass = NSImageView()
   let table = PageTable()
   let scroll = OverlayScroll()
   let headerRule = Surface()
@@ -239,6 +241,10 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
     scroll.hasVerticalScroller = true
     field.delegate = self
     field.focusRingType = .none
+    field.isBezeled = false
+    field.drawsBackground = false
+    (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+    glass.setAccessibilityElement(false)
     field.sendsWholeSearchString = false
     splitter.setAccessibilityElement(false)
     splitter.dragged = { [weak self] x in
@@ -276,12 +282,15 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
     field.setAccessibilityLabel(prompt)
     field.font = s.font(-1)
     field.textColor = s.text
+    fieldSurface.paintHairline(s.panel, radius: Measures.controlRadius, edge: s.windowLine)
+    glass.image = s.symbol("magnifyingglass")
+    glass.contentTintColor = s.muted
     field.stringValue = query
     loadingNote.font = s.font(-1)
     loadingNote.textColor = s.muted
     leave = PageControl.icon(s, "Back", "arrow.left") { [weak self] in self?.workspace?.closePage() }
     tools = toolbar()
-    subviews = [heading, leave, field] + tools + [scroll, loadingNote, headerRule, tabStrip, splitter]
+    subviews = [heading, leave, fieldSurface, glass, field] + tools + [scroll, loadingNote, headerRule, tabStrip, splitter]
     if let shown { addSubview(shown) }
     buildTabs()
     refreshRows()
@@ -501,12 +510,15 @@ class WorkspacePage: Surface, NSTableViewDataSource, NSTableViewDelegate, NSSear
     let covers = shown != nil && (maximized || width < 720)
     let side: CGFloat = shown == nil ? 0 : covers ? width : floor(width * share)
     let list = width - side
-    ([field, scroll, loadingNote] + tools + [empty].compactMap { $0 }).forEach { $0.isHidden = covers }
+    ([fieldSurface, glass, field, scroll, loadingNote] + tools + [empty].compactMap { $0 }).forEach { $0.isHidden = covers }
     let total = tools.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 6 }
     let narrow = list - 32 - total < 180
     var x = narrow ? 16 : list - 16 - total + 6
     let toolsY = bar + (narrow ? 46 : 10)
-    put(field, 16, bar + 10, narrow ? list - 32 : list - 32 - total, 28)
+    let fieldWidth = narrow ? list - 32 : list - 32 - total
+    put(fieldSurface, 16, bar + 10, fieldWidth, 28)
+    put(glass, 24, bar + 16, 16, 16)
+    put(field, 44, bar + 14, fieldWidth - 34, 20)
     for tool in tools {
       let wide = tool.intrinsicContentSize.width
       put(tool, x, toolsY, wide, 28)

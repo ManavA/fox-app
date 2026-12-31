@@ -16,7 +16,7 @@ final class UsageSheet: Surface {
   private let cache: PageCache?
   let card = Surface()
   private let title: NSTextField
-  private var tools = [PageControl]()
+  private var tools = [PageControl](), periods = [PageControl]()
   private let rule = Surface()
   let content = PageScroll()
   private(set) var answers = [(id: String, name: String, report: UsageReport)]()
@@ -164,7 +164,12 @@ final class UsageSheet: Surface {
     refresh.isEnabled = !busy
     let shut = PageControl.icon(s, "Close usage", "xmark") { [weak self] in self?.close() }
     tools = asking ? [shut] : [computers, agents] + segments + [refresh, shut]
-    ([title, rule, content] + tools).forEach(card.addSubview)
+    periods = asking || metric == "limits" ? [] : [(1, "Past 24h"), (7, "7 days"), (30, "30 days"), (90, "90 days")].map { value, name in
+      let one = PageControl(s, name, look: .quiet) { [weak self] in self?.days = value }
+      one.on = days == value
+      return one
+    }
+    ([title, rule, content] + periods + tools).forEach(card.addSubview)
     content.column.clear()
     if asking { buildQuestion() }
     else if metric == "limits" { buildLimits() }
@@ -273,11 +278,7 @@ final class UsageSheet: Surface {
   private func buildReport() {
     let column = content.column, counting = metric == "tokens"
     let window = UsageWindow(days: days)
-    column.add(PageFlow([(1, "Past 24h"), (7, "7 days"), (30, "30 days"), (90, "90 days")].map { value, name in
-      let one = PageControl(s, name, look: .quiet) { [weak self] in self?.days = value }
-      one.on = days == value
-      return one
-    } + (busy ? [s.label(answers.isEmpty ? "Reading usage…" : "Updating…", -2, s.muted)] : []), gap: 2))
+    if busy { column.add(text(answers.isEmpty ? "Reading usage…" : "Updating…", -2, s.muted)) }
     let totals = UsageTotals(shownAnswers.map { ($0.name, $0.report) }, window: window, hidden: muted, model: model)
     notes(totals)
     guard !answers.isEmpty || !busy else { return }
@@ -286,16 +287,20 @@ final class UsageSheet: Surface {
       column.add(PageEmpty(s, symbol: "chart.bar", "No activity in this window.", "Pick a longer period, or start a chat."), gap: 40)
       return
     }
-    column.add(text(counting ? UsageText.tokens(totals.tokens.total) : UsageText.usd(totals.cost), 18, nil, .semibold), gap: 14)
-    column.add(text("\(totals.sessions.formatted()) \(totals.sessions == 1 ? "session" : "sessions") · " + (counting ? "Processed tokens" : "API estimate"), -1, s.muted), gap: 2)
+    let front = UsageFront()
+    front.head.add(text(counting ? UsageText.tokens(totals.tokens.total) : UsageText.usd(totals.cost), 18, nil, .semibold))
+    front.head.add(text("\(totals.sessions.formatted()) \(totals.sessions == 1 ? "session" : "sessions") · " + (counting ? "Processed tokens" : "API estimate"), -1, s.muted), gap: 2)
     let whole = counting ? Double(totals.tokens.total) : totals.cost
     let makers = totals.ranked(totals.providers, tokens: counting)
-    column.add(UsageShares(s, makers.map { row in
-      (UsageText.name(row.provider), counting ? Double(row.tokens.total) : row.cost, Self.color(row.provider, s),
-        counting ? UsageText.tokens(row.tokens.total) : row.costKnown ? UsageText.usd(row.cost) : "Unpriced")
-    }), gap: 12)
-    column.add(text((window.hourly ? "Hourly " : "Daily ") + (counting ? "processed tokens" : "cost"), -1, nil, .medium), gap: 20)
-    column.add(UsageChart(s, totals.periods, makers.map(\.provider), counting: counting, hourly: window.hourly), gap: 8)
+    for (index, row) in makers.enumerated() {
+      let part = whole == 0 ? 0 : (counting ? Double(row.tokens.total) : row.cost) / whole
+      let cost = row.costKnown ? UsageText.usd(row.cost) : "Unpriced", tokens = UsageText.tokens(row.tokens.total)
+      front.head.add(UsageMakerRow(s, row.provider, sessions: row.sessions, amount: counting ? tokens : cost,
+        detail: UsageText.percent(part) + (counting ? " of tokens · " + cost : " of cost · " + tokens + " tokens")), gap: index == 0 ? 14 : 8)
+    }
+    front.body.add(text((window.hourly ? "Hourly " : "Daily ") + (counting ? "processed tokens" : "cost"), -1, nil, .medium))
+    front.body.add(UsageChart(s, totals.periods, makers.map(\.provider), counting: counting, hourly: window.hourly), gap: 8)
+    column.add(front, gap: 6)
     buildFigures(totals)
     buildParts(totals, counting)
     column.add(PageFlow([s.label("Breakdown", 0, s.text, .semibold)] + [(false, "Model"), (true, window.hourly ? "Hour" : "Day")].map { value, name in
@@ -343,7 +348,7 @@ final class UsageSheet: Surface {
   private func buildFigures(_ totals: UsageTotals) {
     let tokens = totals.tokens
     content.column.add(UsageFigures(s, [("Processed tokens", UsageText.tokens(tokens.total)), ("Cached input", UsageText.tokens(tokens.cachedInputTokens)),
-      ("Uncached input", UsageText.tokens(tokens.uncachedInputTokens + tokens.cacheCreationTokens)), ("Output", UsageText.tokens(tokens.outputTokens)),
+      ("Uncached input", UsageText.tokens(tokens.uncachedInputTokens)), ("Output", UsageText.tokens(tokens.outputTokens)),
       ("Cache savings", totals.savingsText)]), gap: 20)
   }
   private func buildParts(_ totals: UsageTotals, _ counting: Bool) {
@@ -480,16 +485,77 @@ final class UsageSheet: Surface {
     if tools.count > 1 {
       let refresh = tools[tools.count - 2], segments = tools[2..<5], pickers = tools[0..<2]
       card.put(refresh, width - 74, 11, 28, 28)
-      var x = 28 + name
-      for picker in pickers { let wide = picker.intrinsicContentSize.width; card.put(picker, x, 11, wide, 28); x += wide + 2 }
-      let wide = segments.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 2 }
-      let folds = x + wide + 12 > width - 80
-      var at = folds ? 14 : max(x + 8, min((width - wide) / 2, width - 84 - wide))
-      for one in segments { let wide = one.intrinsicContentSize.width; card.put(one, at, folds ? 45 : 11, wide, 28); at += wide + 2 }
-      if folds { top = 82 }
+      func span(_ row: some Sequence<PageControl>) -> CGFloat { row.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 2 } }
+      func run(_ row: some Sequence<PageControl>, _ start: CGFloat, _ y: CGFloat) {
+        var x = start
+        for one in row { let wide = one.intrinsicContentSize.width; card.put(one, x, y, wide, 28); x += wide + 2 }
+      }
+      let left = 28 + name, wide = span(segments), dates = span(periods), edge = width - 84
+      run(pickers, left, 11)
+      if left + span(pickers) + wide + dates + 24 <= edge {
+        run(segments, edge - wide, 11)
+        run(periods, edge - wide - 12 - dates, 11)
+      } else {
+        run(periods, 14, 45)
+        run(segments, periods.isEmpty ? 14 : max(14 + dates + 12, width - 12 - wide), 45)
+        top = 82
+      }
     }
     card.put(rule, 0, top, width, Measures.hairline(in: window))
     card.put(content, 0, top + 1, width, height - top - 9)
+  }
+}
+
+private final class UsageFront: Surface, Fitted {
+  let head = PageColumn(), body = PageColumn()
+  init() {
+    super.init(frame: .zero)
+    [head, body].forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  private func beside(_ width: CGFloat) -> Bool { width >= 680 }
+  func height(for width: CGFloat) -> CGFloat {
+    beside(width) ? max(head.height(for: 270), body.height(for: width - 302)) : head.height(for: width) + 20 + body.height(for: width)
+  }
+  override func layout() {
+    super.layout()
+    let width = bounds.width
+    if beside(width) {
+      put(head, 0, 0, 270, bounds.height)
+      put(body, 302, 0, width - 302, bounds.height)
+    } else {
+      let tall = head.height(for: width)
+      put(head, 0, 0, width, tall)
+      put(body, 0, tall + 20, width, bounds.height - tall - 20)
+    }
+  }
+}
+
+private final class UsageMakerRow: Surface, Fitted {
+  private let icon = NSImageView(), dot = Surface(), name, count, amount, detail: NSTextField
+  init(_ s: Style, _ provider: String, sessions: Int, amount: String, detail: String) {
+    name = s.label(UsageText.name(provider), -1, s.text, .medium)
+    count = s.label(sessions == 0 ? "" : "\(sessions.formatted()) \(sessions == 1 ? "session" : "sessions")", -3, s.muted)
+    self.amount = s.label(amount, -1, s.text, .medium)
+    self.detail = s.label(detail, -2, s.muted)
+    super.init(frame: .zero)
+    icon.image = s.providerIcon(driver: UsageText.driver(provider), name: UsageText.name(provider))
+    dot.paint(UsageSheet.color(provider, s), 4)
+    self.amount.alignment = .right
+    [dot, icon, name, count, self.amount, self.detail].forEach(addSubview)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func height(for width: CGFloat) -> CGFloat { 40 }
+  override func layout() {
+    super.layout()
+    let price = ceil(amount.intrinsicContentSize.width) + 5
+    let title = min(ceil(name.intrinsicContentSize.width) + 5, bounds.width - 40 - price)
+    put(dot, 0, 6, 8, 8)
+    put(icon, 16, 2, 16, 16)
+    put(name, 38, 1, title, 18)
+    put(count, 40 + title, 3, bounds.width - 44 - title - price, 16)
+    put(amount, bounds.width - price, 1, price, 18)
+    put(detail, 0, 21, bounds.width, 17)
   }
 }
 

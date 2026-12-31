@@ -512,7 +512,11 @@ final class Workspace: Surface {
   var page: WorkspacePage? { pageKind.flatMap { pages[$0] } }
   private var pageCovers = [NSView]()
   var usageSheet: UsageSheet?
-  lazy var pageBack = SidebarAction("Back", "arrow.left", s) { [weak self] in self?.closePage() }
+  lazy var pageBack = {
+    let back = SidebarAction("Back", "arrow.left", s) { [weak self] in self?.closePage() }
+    back.trailingInset = 6
+    return back
+  }()
   lazy var footerButtons = [
     s.button("Pull requests") { [weak self] in self?.openPage(.pulls) },
     s.button("Issues", "dot.circle") { [weak self] in self?.openPage(.issues) },

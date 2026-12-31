@@ -120,9 +120,39 @@ final class PageMarkdown: NSTextView, NSTextViewDelegate, Fitted {
     view.linkTextAttributes = [.foregroundColor: style.accent.readable(on: [style.canvas, style.panel]),
       .cursor: NSCursor.pointingHand]
     let clean = PageText.readable(text) ?? ""
-    storage.setAttributedString(style.rich(
-      .page(clean), asMarkdown: true))
+    storage.setAttributedString(written(clean, style))
     return view
+  }
+
+  private static func written(_ text: String, _ style: Style) -> NSAttributedString {
+    let whole = NSMutableAttributedString()
+    for part in Block.split(text) {
+      if whole.length > 0 { whole.append(NSAttributedString(string: "\n", attributes: [.font: style.font(-4)])) }
+      switch part {
+      case .prose(let words): whole.append(style.rich(.page(words.trimmingCharacters(in: .newlines)), asMarkdown: true))
+      case .picture(let name, let address):
+        whole.append(NSAttributedString(string: name.isEmpty ? "Picture" : name, attributes: [.font: style.font(), .link: address]))
+      case .code(let language, let code): whole.append(boxed(style.highlight(code, language: language), style))
+      case .table(let table):
+        whole.append(boxed(NSAttributedString(string: MarkdownTableClipboard(table).aligned,
+          attributes: [.font: style.font(-1, mono: true), .foregroundColor: style.text]), style))
+      }
+    }
+    return whole
+  }
+
+  private static func boxed(_ text: NSAttributedString, _ style: Style) -> NSAttributedString {
+    let box = NSTextBlock()
+    box.backgroundColor = style.codeBackground
+    box.setWidth(10, type: .absoluteValueType, for: .padding)
+    box.setContentWidth(100, type: .percentageValueType)
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.textBlocks = [box]
+    paragraph.lineSpacing = 2
+    let value = NSMutableAttributedString(attributedString: text)
+    value.append(NSAttributedString(string: "\n", attributes: [.font: style.font(-1, mono: true)]))
+    value.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: value.length))
+    return value
   }
 
   func height(for width: CGFloat) -> CGFloat {
@@ -254,7 +284,7 @@ final class PageControl: ActionButton, Fitted {
     }
     let size = intrinsicContentSize.width
     var x = max(caption.isEmpty ? 7 : 10, (bounds.width - size) / 2 + (caption.isEmpty ? 7 : 10))
-    if let image = glyph ?? symbol.flatMap({ style.symbol($0, size: 12) }) {
+    if let image = glyph ?? symbol.flatMap({ style.mark($0, size: 12) }) {
       let tint: NSColor = look == .primary ? style.onAccent : look == .danger ? style.red
         : ink ?? (on ? style.text : style.muted)
       Self.draw(image, tint: glyph == nil ? tint.withAlphaComponent(strength) : nil,
@@ -276,7 +306,7 @@ final class PageControl: ActionButton, Fitted {
       count.draw(at: NSPoint(x: pill.midX - size.width / 2, y: pill.midY - size.height / 2))
       x += 22
     }
-    if disclosure, let arrow = style.symbol("chevron.down", size: 8) {
+    if disclosure, let arrow = style.mark("chevron.down", size: 8) {
       Self.draw(arrow, tint: style.muted, in: NSRect(x: x + 4, y: (bounds.height - 10) / 2, width: 10, height: 10))
     }
     if window?.firstResponder === self, window?.isKeyWindow == true {
@@ -326,7 +356,7 @@ final class PageFlow: Surface, Fitted {
     var x: CGFloat = 0, y: CGFloat = 0, tall: CGFloat = 0
     for item in items where !item.isHidden {
       let size = item.intrinsicContentSize
-      let height = item is PageControl ? 28 : max(18, ceil(size.height)), wide = min(width, ceil(size.width))
+      let height = item is PageControl ? 28 : max(18, ceil(size.height)), wide = min(width, ceil(size.width) + (item is NSTextField ? 5 : 0))
       if x > 0, x + wide > width { x = 0; y += tall + 6; tall = 0 }
       each(item, NSRect(x: x, y: y, width: wide, height: height))
       x += wide + gap
@@ -505,7 +535,7 @@ final class PageEmpty: Surface, Fitted {
     words = .make(text, style.font(-1), style.muted, alignment: .center)
     actions = PageFlow(buttons, gap: 8)
     super.init(frame: .zero)
-    icon.image = style.symbol(symbol, size: 26)
+    icon.image = style.mark(symbol, size: 26)
     icon.contentTintColor = style.muted
     icon.setAccessibilityElement(false)
     [icon, heading, words, actions].forEach(addSubview)
@@ -678,7 +708,7 @@ private final class PagePickerRow: Surface {
     }
     drawPageText(row.title, style.font(-1), style.text, x, row.detail == nil ? (bounds.height - 18) / 2 : 5, bounds.width - x - 34)
     if let detail = row.detail { drawPageText(detail, style.font(-3), style.muted, x, 23, bounds.width - x - 34) }
-    if row.on, let check = style.symbol("checkmark", size: 10) {
+    if row.on, let check = style.mark("checkmark", size: 10) {
       PageControl.draw(check, tint: style.accent, in: NSRect(x: bounds.width - 26, y: bounds.midY - 6, width: 12, height: 12))
     }
   }

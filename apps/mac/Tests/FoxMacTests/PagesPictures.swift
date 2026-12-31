@@ -8,6 +8,10 @@ import Testing
   @Test func pages() async throws {
     let folder = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_PAGES_PICTURES"]))
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let sample: [String: Any] = ["pullRequests.list": SamplePages.pulls(60), "pullRequests.detail": SamplePages.pull(.number(2964)),
+      "pullRequests.activity": SamplePages.activity(), "pullRequests.diff": ["patch": SamplePages.patch(12), "truncated": false, "nextCursor": NSNull()],
+      "issues.list": SamplePages.issues(60), "issues.detail": SamplePages.issue(), "server.getUsageSummary": SamplePages.usage(asking: false)]
+    try JSONSerialization.data(withJSONObject: sample).write(to: folder.appending(path: "sample.json"))
     for (theme, name, mode) in [("fox-default", "dark", Mode.dark), ("fox-default", "light", .light), ("fox-nord", "nord", .dark)] {
       for width in [900, 1203, 1920] {
         let stage = try await PageStage(size: NSSize(width: width, height: width == 1920 ? 1080 : 800))
