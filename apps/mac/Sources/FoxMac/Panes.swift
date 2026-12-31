@@ -952,9 +952,11 @@ extension Workspace {
       return
     }
     let beside = tree.neighbor(of: value)
+    let hadFocus = tabs.focused(in: id) == value
     tabs.replace(id, with: beside.map {
       next.balanced(around: $0.pane, down: $0.down, keeping: tabs.placedDividers)
     } ?? next)
+    if hadFocus, let beside { tabs.remember(beside.pane, in: id) }
     if tabs.active == id {
       zoomed = nil
       displayTab()
@@ -1279,7 +1281,18 @@ extension Workspace {
     if usesWorkspaceTabs && lastDisplayedTab != tabs.active { revealActiveTab() }
     lastDisplayedTab = tabs.active
     needsLayout = true
+    returnKeys()
     changed?()
+  }
+
+  /// A pane that leaves takes the keys with it. The chosen pane gets them, unless another view has them.
+  func returnKeys() {
+    guard let window, page == nil, palette == nil, !overlay, let host = selected.flatMap({ panes[$0] }) else { return }
+    var holder = window.firstResponder as? NSView
+    while let view = holder, !(view is PaneView) { holder = view.superview }
+    let lost = window.firstResponder == nil || window.firstResponder === window
+      || holder.map { pane in !panes.values.contains { $0 === pane } } == true
+    if lost { window.makeFirstResponder(host.responder) }
   }
   #if !FOX_STORE
     static func terminalPanelWidth(window: CGFloat, room: CGFloat, proposed: CGFloat) -> CGFloat {

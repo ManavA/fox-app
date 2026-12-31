@@ -57,8 +57,18 @@ extension Application {
     other.zoomed = nil
     other.displayTab()
     other.changed?()
+    w.showDraftWithoutTabs()
     return id
   }
+
+  /// The front window, else the first one a person can see. The main window may be closed.
+  static func questionWindow(_ windows: [NSWindow], front: NSWindow?) -> NSWindow? {
+    let seen = windows.filter { $0.isVisible && !$0.isMiniaturized && $0.attachedSheet == nil }
+    return seen.first { $0 === front } ?? seen.first
+  }
+
+  /// The window in front takes the answers to a quit.
+  var front: Application { root.children.first { $0.main.isKeyWindow } ?? root }
 
   func moveToMainWindow(_ tab: String) {
     guard let parent, parent.transfer(tab, nil, from: workspace, to: parent.workspace) != nil else { return }

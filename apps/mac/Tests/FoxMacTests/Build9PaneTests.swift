@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import FoxTerm
 import Testing
 
@@ -151,4 +152,202 @@ private let shell = Pane.terminal("a", "term-1")
     sent = try await fake.requests("terminal.attach")
   }
   #expect(sent.count == 1 && sent.first?["cwd"] as? String == "/sample/trail-map")
+}
+
+private actor TypedKeys: TerminalSession {
+  var text = ""
+  nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> {
+    AsyncThrowingStream { $0.yield(.snapshot(Data("ready".utf8))) }
+  }
+  func write(_ data: Data) async throws { text += String(decoding: data, as: UTF8.self) }
+  func resize(_ size: TerminalSize) async throws {}
+}
+
+@MainActor private func windowed(_ w: Workspace) -> NSWindow {
+  let window = LookFixture.Window(contentRect: w.frame, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = w
+  w.layoutSubtreeIfNeeded()
+  return window
+}
+
+/// Types into the window, so the key takes the way of a real one.
+@MainActor private func typed(in window: NSWindow, reaches pane: Pane, of w: Workspace) async throws -> Bool {
+  guard let view = w.panes[pane]?.content as? TerminalView else { return false }
+  let keys = TypedKeys()
+  view.canWrite = { true }
+  view.connect(keys)
+  window.sendEvent(try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+    windowNumber: window.windowNumber, context: nil, characters: "x", charactersIgnoringModifiers: "x", isARepeat: false, keyCode: 7)))
+  for _ in 0..<40 where await keys.text.isEmpty { try await Task.sleep(for: .milliseconds(25)) }
+  return await keys.text == "x"
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func aNewTerminalTakesTheKeysWhenItIsReady() async throws {
+  let w = stage()
+  let window = windowed(w)
+  defer { window.close() }
+  w.showPanel(.browser(UUID()))
+  w.focus(.chat("a"))
+  await w.splitWorkspaceTerminal(split: false)?.value
+  let first = try #require(w.leaves.first { $0.terminalRef != nil })
+  #expect(w.selected == first)
+  #expect(try await typed(in: window, reaches: first, of: w))
+  await w.splitWorkspaceTerminal(source: first, down: true)?.value
+  let second = try #require(w.leaves.last { $0.terminalRef != nil && $0 != first })
+  #expect(w.selected == second)
+  #expect(try await typed(in: window, reaches: second, of: w))
+  w.requestPaneClose(second)
+  #expect(w.selected == first)
+  #expect(try await typed(in: window, reaches: first, of: w))
+  w.requestPaneClose(first)
+  let chat = try #require(w.focused)
+  #expect(w.selected == .chat("a") && (window.firstResponder as? NSView)?.isDescendant(of: chat) == true)
+  w.finishTerminalClose(undo: true)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func aSplitWithALiveServerTakesTheKeys() async throws {
+  let w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: true)
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  let window = windowed(w)
+  defer { window.close() }
+  w.connected = true
+  w.permissions = ["terminal:operate"]
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.open("a")
+  w.addTerminal(down: true)
+  let pane = try #require(w.leaves.first { $0.terminalRef != nil })
+  for _ in 0..<200 where !(w.panes[pane]?.content is TerminalView) { try await Task.sleep(for: .milliseconds(10)) }
+  #expect(w.panes[pane]?.content is TerminalView)
+  #expect(window.firstResponder === w.panes[pane]?.content)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func aRestoredOrRestartedTerminalTakesTheKeys() async throws {
+  let server = Refusals()
+  let w = Workspace(server, Preferences(), Tabs(), live: false)
+  w.setFrameSize(NSSize(width: 1440, height: 900))
+  var tabs = Tabs()
+  let tab = tabs.insert(.split(UUID(), true, 0.5, .pane(.chat("a")), .pane(shell)))
+  tabs.remember(shell, in: tab)
+  w.tabs = tabs
+  let window = windowed(w)
+  defer { window.close() }
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.displayTab()
+  #expect(try await typed(in: window, reaches: shell, of: w))
+  (w.panes[shell]?.content as? TerminalView)?.onError?(FoxClientError.rejected("RPC"))
+  for _ in 0..<200 where !w.openingTerminals.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+  #expect(try await typed(in: window, reaches: shell, of: w))
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func aReadyTerminalLeavesTheKeysToAFieldInUse() async throws {
+  let w = stage()
+  let window = windowed(w)
+  defer { window.close() }
+  let opening = w.splitWorkspaceTerminal(split: false)
+  window.makeFirstResponder(w.sidebar.table)
+  #expect(window.firstResponder === w.sidebar.table)
+  await opening?.value
+  #expect(window.firstResponder === w.sidebar.table)
+}
+
+@Test @MainActor func aWindowThatComesBackGivesTheKeysToItsPane() throws {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  let w = app.workspace
+  defer { app.main.close() }
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.open("a")
+  w.showPanel(shell, down: true)
+  app.main.makeFirstResponder(nil)
+  app.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: app.main))
+  #expect(app.main.firstResponder === w.panes[shell]?.content)
+}
+
+private final class ShownWindow: NSWindow {
+  var shown = true, small = false
+  override var isVisible: Bool { shown }
+  override var isMiniaturized: Bool { small }
+}
+
+@MainActor private func twoWindows(_ layout: Layout, defaults: UserDefaults = .standard, destination: Destination? = nil,
+  key: SymmetricKey? = nil) throws -> Application {
+  let app = Application(server: FixtureServer(sample: true), live: false, destination: destination, workspaceKey: key, defaults: defaults)
+  let w = app.workspace
+  w.draftsWithoutTabs = true
+  w.connected = true
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.tabs = Tabs()
+  let tab = w.tabs.insert(layout)
+  w.displayTab()
+  app.detach(tab, nil)
+  return app
+}
+
+@Test @MainActor func aWindowWithoutTabsShowsTheNewChatPage() throws {
+  let app = try twoWindows(.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(shell)))
+  let child = try #require(app.children.first)
+  defer { child.main.close(); app.main.close() }
+  #expect(child.workspace.leaves == [.chat("a"), shell])
+  #expect(app.workspace.focused?.isHero == true)
+  let draft = try #require(app.workspace.tabs.active)
+  #expect(app.transfer(draft, nil, from: app.workspace, to: child.workspace) != nil)
+  #expect(app.workspace.focused?.isHero == true)
+}
+
+@Test @MainActor func windowsComeBackAfterARestart() throws {
+  let name = "Build9PaneTests"
+  let defaults = try #require(UserDefaults(suiteName: name))
+  defer { defaults.removePersistentDomain(forName: name) }
+  let place = Destination(base: try #require(URL(string: "http://127.0.0.1:9")), environmentID: "home", local: true), key = SymmetricKey(size: .bits256)
+  let layout = Layout.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(shell))
+  let app = try twoWindows(layout, defaults: defaults, destination: place, key: key)
+  app.saveOpenWorkspaces()
+  app.children.forEach { $0.main.close() }
+  app.main.close()
+  let next = Application(server: FixtureServer(sample: true), live: false, destination: place, workspaceKey: key, defaults: defaults)
+  next.workspace.update(app.workspace.shell)
+  next.restoreWorkspaceWindows()
+  let child = try #require(next.children.first)
+  defer { child.main.close(); next.main.close() }
+  #expect(next.children.count == 1 && child.workspace.leaves == layout.leaves)
+}
+
+@Test @MainActor func theQuitQuestionGoesToAWindowThatIsShown() {
+  let windows = (0..<2).map { _ in
+    ShownWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+  }
+  windows.forEach { $0.isReleasedWhenClosed = false }
+  let (main, second) = (windows[0], windows[1])
+  #expect(Application.questionWindow(windows, front: second) === second)
+  #expect(Application.questionWindow(windows, front: nil) === main)
+  main.shown = false
+  #expect(Application.questionWindow(windows, front: main) === second)
+  second.small = true
+  #expect(Application.questionWindow(windows, front: nil) == nil)
+  second.small = false
+  #expect(Application.questionWindow([main], front: second) == nil)
+}
+
+@Test @MainActor func quitInASecondWindowShowsItsHintThereAndTakesASecondPress() throws {
+  let app = try twoWindows(.pane(.chat("a")))
+  let child = try #require(app.children.first)
+  defer { child.main.close(); app.main.close() }
+  let monitor = QuitShortcutMonitor()
+  var quits = 0
+  monitor.install(for: app) { quits += 1 }
+  func press(_ type: NSEvent.EventType, _ time: TimeInterval) throws {
+    NSApp.sendEvent(try #require(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: .command, timestamp: time,
+      windowNumber: child.main.windowNumber, context: nil, characters: "q", charactersIgnoringModifiers: "q", isARepeat: false, keyCode: 12)))
+  }
+  func hints(_ view: NSView?) -> Int { view?.subviews.filter { $0.accessibilityLabel()?.contains("⌘Q") == true }.count ?? 0 }
+  try press(.keyDown, 1)
+  #expect(hints(child.main.contentView) == 1 && hints(app.main.contentView) == 0)
+  try press(.keyUp, 1.1)
+  #expect(quits == 0)
+  try press(.keyDown, 2.5)
+  #expect(quits == 1)
 }

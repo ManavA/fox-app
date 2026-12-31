@@ -326,10 +326,8 @@ extension Workspace {
     }
     holder.openingTerminals.remove(ref)
     holder.tabs.terminalLaunchFailures[pane] = failure
-    let typing = holder.selected == pane
     holder.discardTerminalView(pane)
     holder.displayTab()
-    if typing, holder.palette == nil, holder.page == nil { holder.focus(pane) }
     holder.changed?()
   }
 

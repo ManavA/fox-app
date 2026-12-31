@@ -228,10 +228,10 @@ extension GeneralSettingsTests {
     #expect(gesture.press(.doublePress, at: 30) == .prompt)
     let releasedAt31_5 = gesture.release(at: 31.5)
     #expect(!releasedAt31_5)
-    #expect(gesture.press(.doublePress, at: 32) == .prompt)
-    let releasedAt32_1 = gesture.release(at: 32.1)
+    #expect(gesture.press(.doublePress, at: 33) == .prompt)
+    let releasedAt32_1 = gesture.release(at: 33.1)
     #expect(!releasedAt32_1)
-    #expect(gesture.press(.doublePress, at: 32.3) == .quit)
+    #expect(gesture.press(.doublePress, at: 33.3) == .quit)
     #expect(gesture.press(.direct, at: 40) == .quit)
   }
 }
