@@ -26,6 +26,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { gitIn } from "../../testkit/RunStepFixtures.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as HostPowerMonitor from "../background/HostPowerMonitor.ts";
@@ -35,6 +36,8 @@ import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { layer as processRunnerLayer } from "../processRunner.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import { editedTestFiles, failureSignature, proposeChecks } from "./GoalChecks.ts";
 import { readVerdict } from "./goalPrompts.ts";
@@ -307,7 +310,12 @@ const makeMachine = Effect.fnUntraced(function* (options: {
 type Machine = Effect.Success<ReturnType<typeof makeMachine>>;
 
 const command = (text: string) => ({ type: "command" as const, command: text });
-const begin = Effect.fnUntraced(function* (machine: Machine, input: Partial<GoalStart> = {}) {
+const begin = Effect.fnUntraced(function* <E = never>(
+  machine: Machine,
+  input: Partial<GoalStart> = {},
+  /** The chat gets its folder only after the goal began. */
+  prepare?: Effect.Effect<unknown, E>,
+) {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
   yield* orchestrator.dispatch({
     type: "thread.create",
@@ -319,7 +327,7 @@ const begin = Effect.fnUntraced(function* (machine: Machine, input: Partial<Goal
     runtimeMode: "full-access",
     interactionMode: "default",
     branch: null,
-    worktreePath: machine.cwd,
+    worktreePath: prepare === undefined ? machine.cwd : null,
     createdBy: "user",
     creationSource: "web",
   });
@@ -331,6 +339,7 @@ const begin = Effect.fnUntraced(function* (machine: Machine, input: Partial<Goal
     otherAgent: false,
     ...input,
   });
+  if (prepare !== undefined) yield* prepare;
   yield* orchestrator.dispatch({
     type: "message.dispatch",
     commandId: CommandId.make("first"),
@@ -694,6 +703,42 @@ it.live("a review that a pause cut off is asked for again", () =>
         expect(machine.reviews).toHaveLength(2);
       }),
   ),
+);
+
+it.live("a goal of a chat that still gets its copy begins with the files of the copy", () =>
+  Effect.gen(function* () {
+    const machine = yield* makeMachine({
+      files: { "check.test.sh": "grep -q ok result.txt\n" },
+      work: ({ write }) => write("copy/result.txt", "ok").pipe(Effect.as({})),
+    });
+    yield* Effect.gen(function* () {
+      const copy = `${machine.cwd}/copy`;
+      gitIn(machine.cwd, "worktree", "add", "-q", "-b", "copy", copy);
+      yield* machine.write("check.test.sh", "grep -q ok result.txt # mine\n");
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("project"),
+        projectId: ProjectId.make("project:goals"),
+        title: "Goals",
+        workspaceRoot: machine.cwd,
+      });
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const setup = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+      const release = yield* setup.holdWorkspace(chat);
+      yield* begin(
+        machine,
+        { checks: [command("sh check.test.sh")] },
+        orchestrator
+          .dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make("copy"),
+            threadId: chat,
+            worktreePath: copy,
+          })
+          .pipe(Effect.andThen(release)),
+      );
+      expect((yield* over).goal).toMatchObject({ status: "reached", editedTests: [] });
+    }).pipe(Effect.provide(machine.server()));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
 it.live("the time limit ends a running turn and counts only working time", () =>

@@ -50,6 +50,7 @@ import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { ProcessRunner } from "../processRunner.ts";
 import * as Project from "../project/ProjectService.ts";
+import { WorktreeSetupTracker } from "../project/WorktreeSetupTracker.ts";
 import { ProviderRegistry } from "../provider/ProviderRegistry.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -167,6 +168,7 @@ const make = Effect.gen(function* () {
   const providers = yield* ProviderRegistry;
   const projects = yield* Project.ProjectService;
   const settings = yield* ServerSettings.ServerSettingsService;
+  const setup = yield* WorktreeSetupTracker;
   const policy = yield* BackgroundPolicy.BackgroundPolicy;
   const hereId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
   const git = yield* GitVcsDriver.GitVcsDriver;
@@ -887,6 +889,15 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /** The chat gets a copy of its own; the project folder may hold other files. */
+  const takeBaseOfCopy = Effect.fnUntraced(function* ({ goalId, threadId }: Goal) {
+    yield* setup.awaitWorkspaceRelease(threadId);
+    const copy = (yield* threads.getThreadShell(threadId))?.worktreePath;
+    if (copy == null) return;
+    const base = yield* treeOf(copy);
+    yield* change(goalId, (current) => (current.base === null ? { ...current, base } : null));
+  });
+
   const start: Goals["Service"]["start"] = Effect.fn("Goals.start")(function* (input) {
     return yield* saved(
       Effect.gen(function* () {
@@ -898,7 +909,9 @@ const make = Effect.gen(function* () {
         if (current !== undefined && !isGoalOver(current.goal.status)) {
           return yield* refuse("This chat already has a goal. Stop it or edit it first.");
         }
-        const cwd = yield* cwdOf(shell.projectId, shell);
+        const preparing =
+          shell.worktreePath === null && (yield* setup.workspaceIsHeld(input.threadId));
+        const cwd = preparing ? undefined : yield* cwdOf(shell.projectId, shell);
         const base = cwd === undefined ? null : yield* treeOf(cwd);
         const at = yield* GoalStore.nowIso;
         const now = yield* Clock.currentTimeMillis;
@@ -947,6 +960,14 @@ const make = Effect.gen(function* () {
         });
         watched.set(goal.threadId, goal.goalId);
         yield* announce;
+        if (preparing) {
+          yield* takeBaseOfCopy(goal).pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning("A goal's first files could not be read", { cause }),
+            ),
+            Effect.forkIn(layerScope),
+          );
+        }
         yield* kick(goal.goalId);
         yield* Queue.offer(looks, undefined);
         return goal;
