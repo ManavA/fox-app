@@ -96,7 +96,7 @@ extension NSMenu {
         }
         if let lastPrompt = transcript.items.last(where: { $0.role == .user && $0.state != .queued }
         ) {
-          menu.chatAction("Rewind last turn…", enabled: online && !working && !draft.sending) {
+          menu.chatAction("Undo last turn…", enabled: online && !working && !draft.sending) {
             [weak self] in self?.rewind(lastPrompt)
           }
         }
@@ -114,18 +114,6 @@ extension NSMenu {
       }
     }
 
-    func changeChat(_ action: @escaping () async throws -> Void) {
-      guard online, !chatActionPending else { return }
-      chatActionPending = true
-      Task {
-        defer { chatActionPending = false }
-        do {
-          try await action()
-          report?("")
-        } catch { report?(error.localizedDescription) }
-      }
-    }
-
     func confirmChat(_ title: String, _ detail: String, action: String, _ run: @escaping () -> Void)
     {
       guard let window else { return }
@@ -138,96 +126,6 @@ extension NSMenu {
     }
 
     func implement(_ plan: ChatMessage) { implementComposerPlan(plan) }
-
-    func rewind(_ message: ChatMessage) {
-      guard let provider, provider.supportsConversationRollback != false else {
-        report?("This agent cannot rewind the conversation.")
-        return
-      }
-      guard let remote = server as? RemoteServer, let window, online, !working,
-        !draft.sending, draft.loadingFiles == 0, !chatActionPending
-      else { return }
-      changeChat { [self] in
-        let plan = try await remote.inspectRewind(chat: id, message: message.id)
-        guard online, !working, !draft.sending, draft.loadingFiles == 0,
-          transcript.items.contains(where: { $0.id == message.id })
-        else { return }
-        let alert = NSAlert()
-        alert.messageText = "Edit from here?"
-        var notice =
-          "Rewind the chat to before this message and return your prompt and attachments to the composer."
-        if plan.restore == .files {
-          notice += "\n\nReverting files also undoes your own edits in this folder copy."
-        }
-        if plan.restore == .repositories {
-          notice +=
-            "\n\nReverting repositories also undoes your edits in this chat’s repository folder copies. Files in the project folder stay as they are."
-        }
-        if plan.restore != nil, !plan.submodules.isEmpty {
-          notice +=
-            "\n\nRewind leaves these submodules as they are: "
-            + plan.submodules.joined(separator: ", ")
-        }
-        if plan.restore != nil, !plan.programs.isEmpty {
-          notice +=
-            "\n\nReverting files stops these running programs first:\n"
-            + plan.programs.prefix(12).map { $0.name + " (" + $0.command + ")" }.joined(
-              separator: "\n")
-          if plan.programs.count > 12 {
-            notice += "\n\nUse “Revert and keep changes” to leave the programs running."
-          }
-        }
-        alert.informativeText = notice
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Revert and keep changes")
-        if let restore = plan.restore, plan.programs.count <= 12 {
-          alert.addButton(
-            withTitle: restore == .files ? "Revert files too" : "Revert repositories too")
-        }
-        alert.beginSheetModal(for: window) { [weak self] response in
-          guard let self,
-            response == .alertSecondButtonReturn || response == .alertThirdButtonReturn,
-            online, !working, !draft.sending, draft.loadingFiles == 0
-          else { return }
-          let files = response == .alertThirdButtonReturn
-          changeChat { [self] in
-            let check = try await remote.inspectRewind(chat: id, message: message.id)
-            guard check.scope == plan.scope, check.checkpoint == plan.checkpoint,
-              !files || check == plan, online, !working, !draft.sending, draft.loadingFiles == 0
-            else {
-              report?("The rewind target changed. Open the confirmation again.")
-              return
-            }
-            var restored = [Attachment]()
-            guard draft.files.count + message.attachments.count <= 100 else {
-              report?("Remove some draft attachments before rewinding.")
-              return
-            }
-            let available = 83_886_080 - draft.files.reduce(0) { $0 + $1.data.count }
-            var size = 0
-            for attachment in message.attachments {
-              guard attachment.sizeBytes <= 52_428_800, attachment.sizeBytes <= available - size
-              else {
-                report?("Free space in the composer before rewinding the attachments.")
-                return
-              }
-              let data = try await remote.asset([
-                "_tag": "attachment", "attachmentId": attachment.id,
-              ])
-              guard data.count <= available - size else { throw CocoaError(.fileReadTooLarge) }
-              size += data.count
-              restored.append(.init(name: attachment.name, bytes: data))
-            }
-            try await remote.rewindChat(id, to: check, restoreFiles: files)
-            let merged = [draft.text, message.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
-            draft.text = merged
-            if let view = draft.visible { view.editor.setPrompt(merged, style: view.s) }
-            append(restored)
-            draft.visible?.window?.makeFirstResponder(draft.visible?.editor)
-          }
-        }
-      }
-    }
 
     func chooseContext() {
       prompt(
@@ -325,3 +223,117 @@ extension NSMenu {
     }
   }
 #endif
+
+import FoxKit
+
+/// What an undo takes back, in words.
+struct UndoWords: Equatable {
+  let title, detail: String
+  let choices: [Choice]
+  enum Choice: String { case both = "Undo chat and files", chat = "Undo chat only", only = "Undo chat" }
+
+  @MainActor init(_ message: ChatMessage, in items: [ChatMessage], plan: ChatRewind) {
+    let start = items.firstIndex { $0.id == message.id } ?? items.count
+    let later = items[start...]
+    let turns = later.count { $0.role == .user && $0.state != .queued && $0.inputIntent != "steer" } - 1
+    title = turns < 1 ? NativeStrings.text("Undo this turn?")
+      : turns == 1 ? NativeStrings.text("Undo this turn and the one after it?")
+      : NativeStrings.text("Undo this turn and the %@ after it?", String(turns))
+    var names = [String]()
+    for item in later {
+      guard case .diff(let path, _) = item.detail, item.state == .completed || item.state == .failed else { continue }
+      let name = (path as NSString).lastPathComponent
+      if !names.contains(name) { names.append(name) }
+    }
+    let restores = plan.restore != nil
+    var lines = [String]()
+    if !names.isEmpty {
+      let shown = names.prefix(6).joined(separator: ", ")
+        + (names.count > 6 ? NativeStrings.text(" and %@ more", String(names.count - 6)) : "")
+      lines.append(names.count == 1 ? NativeStrings.text("1 file changed: %@.", shown)
+        : NativeStrings.text("%@ files changed: %@.", String(names.count), shown))
+    }
+    if restores {
+      lines.append(NativeStrings.text("Undoing files also takes back your own edits since then."))
+      if plan.restore == .repositories {
+        lines.append(NativeStrings.text("Files in the project folder stay as they are."))
+      }
+      if !plan.submodules.isEmpty {
+        lines.append(NativeStrings.text("These submodules stay as they are: %@.", plan.submodules.joined(separator: ", ")))
+      }
+      if !plan.programs.isEmpty {
+        lines.append(NativeStrings.text("Undoing files stops these programs: %@.",
+          plan.programs.prefix(12).map { $0.name + " (" + $0.command + ")" }.joined(separator: ", ")))
+      }
+      if plan.programs.count > 12 { lines.append(NativeStrings.text("Too many programs run here to undo the files.")) }
+    } else if !names.isEmpty {
+      lines.append(NativeStrings.text("The files stay as they are."))
+    }
+    lines.append(NativeStrings.text("Your message goes back to the composer."))
+    detail = lines.joined(separator: "\n")
+    choices = restores && plan.programs.count <= 12 ? [.both, .chat] : restores ? [.chat] : [.only]
+  }
+}
+
+extension Conversation {
+  func rewind(_ message: ChatMessage) {
+    guard let provider, provider.supportsConversationRollback != false else {
+      report?("This agent cannot undo turns of the chat.")
+      return
+    }
+    guard let remote = server as? RemoteServer, window != nil, canRewind, !chatActionPending else { return }
+    changeChat { [self] in
+      let plan = try await remote.inspectRewind(chat: id, message: message.id)
+      guard canRewind, transcript.items.contains(where: { $0.id == message.id }) else { return }
+      let words = UndoWords(message, in: transcript.items, plan: plan)
+      ask(words.title, words.detail, choices: words.choices.map { choice in
+        (choice.rawValue, { [weak self] in self?.rewind(message, to: plan, files: choice == .both, remote: remote) })
+      })
+    }
+  }
+
+  private var canRewind: Bool { online && !working && !draft.sending && draft.loadingFiles == 0 }
+
+  private func rewind(_ message: ChatMessage, to plan: ChatRewind, files: Bool, remote: RemoteServer) {
+    guard canRewind else { return }
+    changeChat { [self] in
+      let check = try await remote.inspectRewind(chat: id, message: message.id)
+      guard check.scope == plan.scope, check.checkpoint == plan.checkpoint, !files || check == plan, canRewind else {
+        report?("The chat changed in the meantime. Choose Undo from here again.")
+        return
+      }
+      guard draft.files.count + message.attachments.count <= 100 else {
+        report?("Remove some attachments from the composer first.")
+        return
+      }
+      var restored = [Attachment]()
+      let available = 83_886_080 - draft.files.reduce(0) { $0 + $1.data.count }
+      var size = 0
+      for attachment in message.attachments {
+        guard attachment.sizeBytes <= 52_428_800, attachment.sizeBytes <= available - size else {
+          report?("The attachments of this message need more room in the composer. Remove some first.")
+          return
+        }
+        let data = try await remote.asset(["_tag": "attachment", "attachmentId": attachment.id])
+        guard data.count <= available - size else { throw CocoaError(.fileReadTooLarge) }
+        size += data.count
+        restored.append(.init(name: attachment.name, bytes: data))
+      }
+      try await remote.rewindChat(id, to: check, restoreFiles: files)
+      (draft.visible ?? self).insertPrompt(message.text)
+      append(restored)
+    }
+  }
+
+  func changeChat(_ action: @escaping () async throws -> Void) {
+    guard online, !chatActionPending else { return }
+    chatActionPending = true
+    Task {
+      defer { chatActionPending = false }
+      do {
+        try await action()
+        report?("")
+      } catch { report?(error.localizedDescription) }
+    }
+  }
+}

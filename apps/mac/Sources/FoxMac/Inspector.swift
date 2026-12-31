@@ -157,10 +157,9 @@ final class Inspector: Surface {
   #endif
   var loadTask, previewTask: Task<Void, Never>?
   var busy = false
-  struct SubagentEntry: Equatable {
-    let id, title: String
-  }
-  var subagentRoster: [SubagentEntry]?
+  var subagentRoster: [Chat]?
+  var subagentGroups = [WorkGroups.Group]()
+  var subagentTask, subagentClock: Task<Void, Never>?
   var reloadAction: (() -> Void)?
   var previewLanguage = "diff"
   var showingChanges = false
@@ -316,6 +315,8 @@ final class Inspector: Surface {
     refTask?.cancel()
     contextTasks.values.forEach { $0.cancel() }
     loadTask?.cancel()
+    subagentTask?.cancel()
+    subagentClock?.cancel()
     if let dockPane, workspace?.leaves.contains(dockPane) == true {
       workspace?.closePane(dockPane)
     } else {
@@ -737,7 +738,8 @@ final class Inspector: Surface {
     super.layout()
     let w = bounds.width
     let h = bounds.height
-    let inline = doc.subviews.contains { $0 is InspectorDiffFile }
+    let roster = subagentRoster != nil
+    let inline = roster || doc.subviews.contains { $0 is InspectorDiffFile }
     if showingChanges {
       layoutChanges(width: w, height: h)
       return
@@ -760,14 +762,15 @@ final class Inspector: Surface {
     }
     put(status, 16, 39, w - 32, 22)
     put(controls, 12, 66, w - 24, 32)
-    let top: CGFloat = controls.arrangedSubviews.isEmpty ? 66 : 104
+    status.isHidden = roster && !doc.subviews.isEmpty
+    let top: CGFloat = status.isHidden ? 44 : controls.arrangedSubviews.isEmpty ? 66 : 104
     let l = inline ? max(0, h - top - 8) : min(floor(h * 0.3), CGFloat(doc.subviews.count) * 30 + 12)
     put(list, 12, top, w - 24, l)
     let rowWidth = list.contentSize.width
     var y: CGFloat = 0
     for row in doc.subviews {
       let file = row as? InspectorDiffFile
-      let height = file?.layoutPatch(width: rowWidth) ?? 30
+      let height = file?.layoutPatch(width: rowWidth) ?? (roster ? AgentRow.height : 30)
       row.frame = NSRect(x: 0, y: y, width: rowWidth, height: height)
       y += height
       if let button = row as? ActionButton {

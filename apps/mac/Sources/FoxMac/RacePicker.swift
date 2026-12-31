@@ -66,7 +66,6 @@
             self.editor.string = ""
           }
           if self.draft.files == files { self.draft.files = [] }
-          self.report?("Race started. Open Groups and races to follow the results.")
         }
       }
     }
