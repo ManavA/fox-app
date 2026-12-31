@@ -1,4 +1,10 @@
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import {
+  EventId,
+  NodeId,
+  RuntimeRequestId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
@@ -16,6 +22,7 @@ import {
   answerRpc,
   installFakeEnvironment,
   publishLaunchedThread,
+  pushThreadEvent,
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
@@ -131,4 +138,60 @@ it("keeps the goal and its checks when the message is not sent", async () => {
     .element(page.getByRole("textbox", { name: "Goal", exact: true }))
     .toHaveValue("The harbour list loads");
   await expect.element(check).toHaveValue("npm test harbour");
+});
+
+it("keeps the goal and its checks while the agent asks a question", async () => {
+  const thread = threadWithHistory("asked-goal", 1);
+  const at = thread.runs[0]!.requestedAt;
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true, goals: true });
+  using _propose = answerProposal();
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await typeMessage("/goal The harbour list loads");
+  await check.fill("npm test harbour");
+  const requestId = RuntimeRequestId.make("asked-goal-request");
+  const event = { threadId: thread.id, occurredAt: at };
+  pushThreadEvent({
+    ...event,
+    id: EventId.make("asked-goal-item"),
+    type: "turn-item.updated",
+    payload: {
+      ...thread.items[0]!,
+      id: TurnItemId.make("asked-goal-question"),
+      ordinal: 9,
+      type: "user_input_request",
+      requestId,
+      questions: [
+        {
+          id: "name",
+          header: "name",
+          question: "Which name?",
+          options: [{ label: "Default", description: "Keep it" }],
+          multiSelect: false,
+        },
+      ],
+    } as never,
+  });
+  pushThreadEvent({
+    ...event,
+    id: EventId.make("asked-goal-request-event"),
+    type: "runtime-request.updated",
+    payload: {
+      id: requestId,
+      nodeId: NodeId.make("asked-goal-node"),
+      providerTurnId: null,
+      nativeRequestRef: null,
+      kind: "user_input",
+      status: "pending",
+      responseCapability: { type: "message" },
+      createdAt: at,
+      resolvedAt: null,
+    } as never,
+  });
+  await expect.element(page.getByText("Which name?").first()).toBeVisible();
+  await expect.element(check).toHaveValue("npm test harbour");
+  await expect
+    .element(page.getByRole("textbox", { name: "Goal", exact: true }))
+    .toHaveValue("The harbour list loads");
+  await expect.element(page.getByRole("button", { name: "Start", exact: true })).toBeDisabled();
 });

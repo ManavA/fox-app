@@ -22,6 +22,7 @@ export function useGoalComposer({
   isServerThread,
   hasProviderGoal,
   available,
+  questionOpen,
   prompt,
   onPromptChange,
   onSend,
@@ -33,6 +34,8 @@ export function useGoalComposer({
   /** A goal that the provider itself keeps; `/goal` still talks to that one. */
   readonly hasProviderGoal: boolean;
   readonly available: boolean;
+  /** The agent waits for an answer, so a goal cannot start now. */
+  readonly questionOpen: boolean;
   readonly prompt: string;
   readonly onPromptChange: (prompt: string) => void;
   readonly onSend: (goal: GoalSettings, onStarted: () => void) => Promise<void>;
@@ -44,7 +47,7 @@ export function useGoalComposer({
   const act = useAtomCommand(orchestrationEnvironment.goal.act, { reportFailure: false });
   const goal = useThreadGoals(environmentId, isServerThread ? threadId : null).data?.goals[0];
   const openGoal = goal !== undefined && !isGoalOver(goal.status) ? goal : null;
-  const canOpen =
+  const canShow =
     supported &&
     canStart &&
     available &&
@@ -52,7 +55,8 @@ export function useGoalComposer({
     openGoal === null &&
     threadId !== null &&
     projectId != null;
-  const isOpen = canOpen && openFor === threadId;
+  const canOpen = canShow && !questionOpen;
+  const isOpen = canShow && openFor === threadId;
   const proposal = useEnvironmentQuery(
     isOpen && projectId != null
       ? orchestrationEnvironment.goal.propose({
@@ -116,6 +120,7 @@ export function useGoalComposer({
             error: proposal.error,
             retry: proposal.refresh,
           }}
+          busy={questionOpen}
           onClose={() => setOpenFor(null)}
           onSubmit={(settings) =>
             void onSend(settings, () =>

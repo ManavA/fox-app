@@ -1756,10 +1756,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     threadId: activeThreadId,
     isServerThread: routeKind === "server",
     hasProviderGoal: activeThread?.goal != null,
-    available: canOperateThread && activePendingProgress === null && !isEditingQueuedMessage,
+    available: canOperateThread && !isEditingQueuedMessage,
+    questionOpen: activePendingProgress !== null,
     prompt,
     onPromptChange: (next) => {
-      promptRef.current = next;
+      // While a question is open this holds the answer to it.
+      if (activePendingProgress === null) promptRef.current = next;
       setPrompt(next);
     },
     onSend: onGoalSend,
