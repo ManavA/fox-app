@@ -237,6 +237,21 @@ function snoozeTimeOfDayLabel(date: Date): string {
   return timeOfDayFormat.format(date);
 }
 
+const wakeDayFormats = new Map<string, Intl.DateTimeFormat>();
+function snoozeWakeDayLabel(
+  date: Date,
+  locale: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+): string {
+  const key = `${locale}:${options.weekday}:${options.year}`;
+  let format = wakeDayFormats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options);
+    wakeDayFormats.set(key, format);
+  }
+  return format.format(date);
+}
+
 // Build the local date and time in one constructor call: advancing a Date that sits
 // in a DST gap (setDate, then setHours) can carry the skipped hour into the next day.
 function snoozeDateAt(base: Date, daysAhead: number, hour: number, minute: number): Date {
@@ -384,7 +399,7 @@ export function resolveSnoozePreset(
     whenLabel:
       labelNamesDay || wake.toDateString() === now.toDateString()
         ? time
-        : `${wake.toLocaleDateString(locale, day)} ${time}`,
+        : `${snoozeWakeDayLabel(wake, locale, day)} ${time}`,
     snoozedUntil: wake.toISOString(),
   };
 }
