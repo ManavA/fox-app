@@ -1,7 +1,6 @@
 import AppKit
 
 @MainActor final class AppearanceCard: ActionButton {
-  override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
   static let edge: CGFloat = 5
   var previewFocus: ((Bool) -> Void)?
   private var mouseInside = false
