@@ -736,8 +736,8 @@ final class Welcome: Surface {
 
   func application(_ application: NSApplication, open urls: [URL]) {
     openFolders(urls.filter { $0.isFileURL && $0.hasDirectoryPath })
-    for url in urls where DraftLink.handles(url) {
-      if let workspace = app?.workspace, workspace.hasShell { workspace.openDraftLink(url) }
+    for url in urls where Workspace.readsLink(url) {
+      if let workspace = app?.workspace, workspace.hasShell { workspace.openLink(url) }
       else if let workspace = app?.workspace { workspace.pendingDraftLink = url }
       else { pendingPromptLink = url }
     }

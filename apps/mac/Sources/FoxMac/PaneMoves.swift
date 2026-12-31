@@ -57,6 +57,9 @@ extension Workspace {
   }
 
   private func showMoveNotice() {
+    sidebarUndoExpiry?.cancel()
+    sidebarUndo = nil
+    sidebarUndoLine.isHidden = true
     moveNoticeTimer?.invalidate()
     moveNotice.removeFromSuperview()
     moveNotice.subviews = [
@@ -76,9 +79,10 @@ extension Workspace {
     hideMoveNotice()
   }
 
-  private func hideMoveNotice() {
+  func hideMoveNotice(atOnce: Bool = false) {
     moveNoticeTimer?.invalidate()
     moveNoticeTimer = nil
+    if atOnce { moveNotice.removeFromSuperview() }
     if moveNotice.superview != nil { Motion.leave(moveNotice) }
   }
 
@@ -92,12 +96,8 @@ extension Workspace {
     let words = ceil(label.intrinsicContentSize.width) + 4
     let button = ceil(undo.intrinsicContentSize.width) + 12
     let width = words + button + 26
-    let room = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0.frame } ?? canvas.bounds
-    var floor = room.maxY - 16
-    if let chat = selected.flatMap({ panes[$0] })?.content as? Conversation, !chat.isHidden, room != canvas.bounds {
-      floor = canvas.convert(NSPoint(x: 0, y: chat.noticeFloor(30)), from: chat).y
-    }
-    canvas.put(moveNotice, (room.midX - width / 2).rounded(.down), (floor - 30).rounded(.down), width, 30)
+    let spot = undoSpot(width: width, height: 30)
+    canvas.put(moveNotice, spot.minX, spot.minY, spot.width, spot.height)
     moveNotice.paint(s.panel, s.corner(15))
     moveNotice.layer?.zPosition = 3
     moveNotice.layer?.shadowColor = NSColor.black.cgColor

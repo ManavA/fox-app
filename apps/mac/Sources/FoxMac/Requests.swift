@@ -334,6 +334,7 @@ extension Conversation {
       do {
         try await operation()
         report?("")
+        workspace?.answerAccepted(in: self)
       } catch {
         draft.answers[key] = nil
         transcript.answered(key, nil)

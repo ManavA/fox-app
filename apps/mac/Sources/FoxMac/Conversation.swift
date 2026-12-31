@@ -354,6 +354,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var pendingComposerRequests = [ChatMessage]()
   var composerPlan: ChatMessage?
   lazy var composerRequest = makeComposerRequestCard()
+  var composerLine: ComposerLine?
   var stoppingRun = false
   private var workingSince: Date?
   private var stopNotice = false
@@ -1361,6 +1362,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     put(composer, composerX, base, w, h)
     composer.isHidden = left
+    placeComposerLine()
     composer.put(queueList, 0, 0, w, queueHeight)
     composer.put(freshSessionButton, 10, 4 + queueHeight, 156, 23)
     if !canInlineFile { composer.put(files, 12, 6 + sessionHeight, w - 24, Measures.composerPicture + 6) }
@@ -1485,6 +1487,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
     if workspace?.moveNotice.superview != nil { workspace?.placeMoveNotice() }
+    workspace?.placeFloatingUndo()
   }
 
   /// Where a short notice may end without covering the message box, its rows or a question.

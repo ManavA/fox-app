@@ -222,7 +222,7 @@ extension Application: NSMenuItemValidation {
   func menuState(_ title: String) -> MenuState {
     let w = workspace, chat = w.focused
     let chats = w.sidebarActionChats
-    func snoozed(_ chat: Chat) -> Bool { (chat.snoozedUntil ?? .distantPast) > .now }
+    func snoozed(_ chat: Chat) -> Bool { chat.isAsleep }
     switch title {
     case "Confirm Terminal Close": return .init(checked: w.confirmsTerminalClose)
     case "Confirm Terminal Paste": return .init(checked: w.confirmsTerminalPaste)

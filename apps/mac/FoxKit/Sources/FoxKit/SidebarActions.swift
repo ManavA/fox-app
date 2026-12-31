@@ -197,9 +197,17 @@ package struct SidebarSnoozePreset: Decodable, Sendable {
     Self(kind: "at", day: "monday", time: "09:00"),
   ]
 
+  /// The server keeps this date as a snooze without end.
+  package static let withoutEnd = Date(timeIntervalSince1970: 253_402_300_799)
+
   package struct Choice: Equatable {
     package let label: String
     package let date: Date
+
+    package init(label: String, date: Date) {
+      self.label = label
+      self.date = date
+    }
   }
 
   package static func choices(_ settings: [Self], now: Date, calendar: Calendar = .current) -> [Choice] {

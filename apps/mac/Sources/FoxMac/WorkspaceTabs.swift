@@ -100,6 +100,10 @@ final class TabButton: ActionButton {
   }
 
   override func mouseDown(with event: NSEvent) {
+    if event.clickCount == 2, let workspace, workspace.canPerform(.rename, on: tabID) {
+      workspace.perform(.rename, on: tabID)
+      return
+    }
     highlight(true)
     workspace?.beginDrag(tab: tabID, pane: nil, at: event.locationInWindow)
   }
@@ -331,6 +335,9 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     field.drawsBackground = false
     field.isBordered = false
     field.focusRingType = .none
+    field.usesSingleLineMode = true
+    field.cell?.wraps = false
+    field.cell?.isScrollable = true
     field.paint(style.panel, style.corner(4), style.accent)
     field.setAccessibilityLabel("Tab name")
     field.delegate = self
@@ -341,7 +348,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     needsLayout = true
     layoutSubtreeIfNeeded()
     window.makeFirstResponder(field)
-    field.selectText(nil)
+    field.currentEditor()?.selectAll(nil)
   }
 
   func controlTextDidEndEditing(_ notification: Notification) {

@@ -32,14 +32,8 @@ extension ChatMessage {
   }
 
   @MainActor var promptLink: String? {
-    let prompt = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !prompt.isEmpty, prompt.utf16.count <= 8_000 else { return nil }
-    var url = URLComponents()
-    url.scheme = "fox-app"
-    url.host = "new"
-    url.queryItems = [URLQueryItem(name: "prompt", value: prompt)]
-    url.percentEncodedQuery = url.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-    return url.url?.absoluteString
+    Workspace.palettePromptLink(promptText.trimmingCharacters(in: .whitespacesAndNewlines), repositoryKey: nil, provider: nil, model: nil)?
+      .absoluteString
   }
 }
 

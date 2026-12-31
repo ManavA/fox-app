@@ -16,6 +16,10 @@ import Testing
   #expect(workspace.start.title == "New chat  ⌘N")
   #expect(workspace.start.isEnabled && workspace.start.contentTintColor == workspace.reopenHint.contentTintColor)
   #expect(workspace.start.frame.height == workspace.reopenHint.frame.height)
+  #expect(workspace.recentChats.isHidden)
+  workspace.toggleSidebar()
+  workspace.layoutSubtreeIfNeeded()
+  #expect(!workspace.recentChats.isHidden)
   let recent = workspace.recentChats.subviews.compactMap { $0 as? SidebarAction }
   let newest = workspace.shell.chats.filter { $0.parentID == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5)
   #expect(!recent.isEmpty && recent.map(\.label.stringValue) == newest.map(\.title))

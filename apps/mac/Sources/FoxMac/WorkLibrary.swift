@@ -4,7 +4,6 @@
 
   final class WorkLibrary: Surface, NSSearchFieldDelegate {
     enum Page: String, CaseIterable {
-      case search = "Chat search"
       case archive = "Archived"
       case needs = "Needs you"
       case importing = "Import chats"
@@ -28,8 +27,8 @@
       appearance = workspace.appearance
       paint(s.canvas)
       search.delegate = self
-      search.placeholderString = "Search chat titles and messages"
-      search.setAccessibilityLabel("Search chats")
+      search.placeholderString = "Search archived chats"
+      search.setAccessibilityLabel("Search archived chats")
       choice.choose = { [weak self] value in
         guard let self, let page = Page(rawValue: value) else { return }
         self.page = page
@@ -46,21 +45,12 @@
     func render() {
       loading?.cancel()
       rows.clear()
-      let searchable = page == .search || page == .archive
+      let searchable = page == .archive
       search.isHidden = !searchable
       needsLayout = true
       guard let workspace else { return }
       let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-      if page == .search {
-        let hits = workspace.shell.chats.filter {
-          query.isEmpty || $0.title.localizedStandardContains(query)
-        }
-        rows.section("Chats")
-        if hits.isEmpty {
-          rows.item("No matching chats", "Search by title or message.", icon: "magnifyingglass")
-        }
-        for chat in hits.prefix(40) { chatRow(chat.id, title: chat.title) }
-      } else if page == .needs {
+      if page == .needs {
         let local = workspace.shell.chats.filter(\.needsYou)
         rows.text("This computer", heading: true)
         for chat in local {
@@ -72,7 +62,6 @@
         rows.text("Connect to a computer to see server results.")
         return
       }
-      if page == .search && query.count < 2 { return }
       if page == .importing {
         rows.section("Chat history")
         rows.item(
@@ -87,18 +76,6 @@
         guard let self else { return }
         do {
           switch selected {
-          case .search:
-            try await Task.sleep(for: .milliseconds(180))
-            let matches = try await remote.searchChatHistory(String(query.prefix(200)))
-            try Task.checkCancellation()
-            let byID = Dictionary(
-              uniqueKeysWithValues: workspace.shell.chats.map { ($0.id, $0.title) })
-            if !matches.isEmpty { rows.text("Matching messages", heading: true) }
-            for match in matches {
-              chatRow(
-                match.threadId, title: byID[match.threadId] ?? "Matching chat", state: match.snippet
-              )
-            }
           case .archive:
             let archive = try await remote.archivedChats()
             try Task.checkCancellation()
