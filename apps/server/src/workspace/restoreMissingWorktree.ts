@@ -450,7 +450,18 @@ export const makeRestoreMissingWorktree = Effect.fn("makeRestoreMissingWorktree"
         Effect.map(Option.getOrUndefined),
         Effect.orElseSucceed(() => undefined),
       );
-      return project === undefined ? undefined : { project, worktreePath };
+      if (project === undefined) return;
+      if (
+        Option.isSome(copyStart) &&
+        taskFolder.projectIsWorktree &&
+        worktreePath === taskFolder.projectPath
+      )
+        yield* copyStart.value.again({
+          threadId: thread.id,
+          copy: worktreePath,
+          folder: project.workspaceRoot,
+        });
+      return { project, worktreePath };
     }
     const exists = yield* fileSystem.exists(worktreePath).pipe(Effect.orElseSucceed(() => true));
     const leftover = exists && (yield* isLeftoverFolder(worktreePath));
