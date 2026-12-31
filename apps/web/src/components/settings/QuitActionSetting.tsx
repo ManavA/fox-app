@@ -51,39 +51,38 @@ export function QuitActionSetting({
   const setQuitAction = window.desktopBridge?.setQuitAction;
   if (!setting?.supported || !setQuitAction) return null;
 
-  const change = async (action: DesktopQuitAction) => {
-    setSaving(true);
-    try {
-      let terminalSettingFailed = false;
-      if (action === "keep") {
-        const environmentId = setupEnvironmentId ?? appAtomRegistry.get(localEnvironmentIdAtom);
-        const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
-        if (
-          environmentId !== null &&
-          config?.environment.capabilities?.terminalHost === "available" &&
-          !config.settings.terminalHost
-        ) {
-          const result = await updateSettings({
-            environmentId,
-            input: { patch: { terminalHost: true } },
-          });
-          terminalSettingFailed = result._tag !== "Success";
-        }
-      }
-      await setQuitAction(action);
-      setSetting({ ...setting, action });
-      if (terminalSettingFailed) {
-        toastManager.add({
-          type: "warning",
-          title: gt`Fox will keep running after you quit`,
-          description: gt`Fox could not enable shell recovery through server restarts.`,
+  const save = async (action: DesktopQuitAction) => {
+    let terminalSettingFailed = false;
+    if (action === "keep") {
+      const environmentId = setupEnvironmentId ?? appAtomRegistry.get(localEnvironmentIdAtom);
+      const config = appAtomRegistry.get(serverEnvironment.configValueAtom(environmentId));
+      if (
+        environmentId !== null &&
+        config?.environment.capabilities?.terminalHost === "available" &&
+        !config.settings.terminalHost
+      ) {
+        const result = await updateSettings({
+          environmentId,
+          input: { patch: { terminalHost: true } },
         });
+        terminalSettingFailed = result._tag !== "Success";
       }
-    } catch {
-      toastManager.add({ type: "error", title: gt`Could not save how Fox quits` });
-    } finally {
-      setSaving(false);
     }
+    await setQuitAction(action);
+    setSetting({ ...setting, action });
+    if (terminalSettingFailed) {
+      toastManager.add({
+        type: "warning",
+        title: gt`Fox will keep running after you quit`,
+        description: gt`Fox could not enable shell recovery through server restarts.`,
+      });
+    }
+  };
+  const change = (action: DesktopQuitAction) => {
+    setSaving(true);
+    return save(action)
+      .catch(() => toastManager.add({ type: "error", title: gt`Could not save how Fox quits` }))
+      .finally(() => setSaving(false));
   };
 
   const title = gt`Keep my work running when I quit Fox`;

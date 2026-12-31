@@ -81,40 +81,41 @@ function RebootWorkCard({
   const chatCount = items.filter((item) => item.kind === "chat").length;
   const terminalCount = items.length - chatCount;
   const selected = items.filter((item) => !unchecked.has(keyOf(item)));
-  const finish = async (targets: ReadonlyArray<RebootWorkItem>, action: "continue" | "dismiss") => {
-    setBusy(true);
-    try {
-      let failed = false;
-      for (const item of targets) {
-        if (action === "continue") {
-          const outcome = await resumeRebootWork(environmentId, item, startTurn, openTerminal);
-          if (outcome._tag !== "Success") {
-            failed = true;
-            continue;
-          }
+  const run = async (targets: ReadonlyArray<RebootWorkItem>, action: "continue" | "dismiss") => {
+    let failed = false;
+    for (const item of targets) {
+      if (action === "continue") {
+        const outcome = await resumeRebootWork(environmentId, item, startTurn, openTerminal);
+        if (outcome._tag !== "Success") {
+          failed = true;
+          continue;
         }
-        const input =
-          item.kind === "chat"
-            ? { kind: item.kind, threadId: item.threadId, runId: item.runId }
-            : { kind: item.kind, threadId: item.threadId, terminalId: item.terminalId };
-        const acknowledged = await resolve({ environmentId, input });
-        failed ||= acknowledged._tag !== "Success" || !acknowledged.value;
       }
-      if (failed) {
-        toastManager.add({
-          type: "error",
-          title:
-            action === "continue"
-              ? gt`Some work could not continue.`
-              : gt`Some work could not be dismissed.`,
-        });
-      } else {
-        setChoosing(false);
-      }
-    } finally {
+      const input =
+        item.kind === "chat"
+          ? { kind: item.kind, threadId: item.threadId, runId: item.runId }
+          : { kind: item.kind, threadId: item.threadId, terminalId: item.terminalId };
+      const acknowledged = await resolve({ environmentId, input });
+      failed ||= acknowledged._tag !== "Success" || !acknowledged.value;
+    }
+    if (failed) {
+      toastManager.add({
+        type: "error",
+        title:
+          action === "continue"
+            ? gt`Some work could not continue.`
+            : gt`Some work could not be dismissed.`,
+      });
+    } else {
+      setChoosing(false);
+    }
+  };
+  const finish = (targets: ReadonlyArray<RebootWorkItem>, action: "continue" | "dismiss") => {
+    setBusy(true);
+    return run(targets, action).finally(() => {
       refresh();
       setBusy(false);
-    }
+    });
   };
   const title =
     terminalCount === 0
