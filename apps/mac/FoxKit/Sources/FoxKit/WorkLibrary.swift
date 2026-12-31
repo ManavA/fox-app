@@ -96,7 +96,7 @@ extension RemoteServer {
       [
         "compactShell": false, "compactIds": false,
       ])
-    return result.threads
+    return result.threads.map { SavedChat(id: ComputerID.join(link.computer, $0.id), title: $0.title) }
   }
 
   package func searchChatHistory(_ query: String, olderSettled: OlderSettledShelf? = nil) async throws
@@ -114,12 +114,16 @@ extension RemoteServer {
     }
     guard (2...200).contains(query.count) else { return [] }
     let result: Result = try await read("orchestration.searchThreads",
-      Input(query: query, olderSettledBefore: olderSettled?.before))
+      Input(query: query, olderSettledBefore: olderSettled?.before), marking: false)
     if let olderSettled, let sequence = result.snapshotSequence, let threads = result.threads, !threads.isEmpty {
       try Task.checkCancellation()
       try await link.mergeOlderSettled(OlderSettledPage(snapshotSequence: sequence, threads: threads), for: olderSettled)
     }
-    return result.matches
+    guard let computer = link.computer else { return result.matches }
+    return result.matches.map { match in
+      ChatSearchMatch(threadId: ComputerID.join(computer, match.threadId), snippet: match.snippet,
+        messageId: match.messageId)
+    }
   }
 
   package func agentImportCandidates() async throws -> [AgentImportCandidate] {

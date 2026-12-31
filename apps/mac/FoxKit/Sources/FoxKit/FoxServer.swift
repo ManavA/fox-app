@@ -47,7 +47,7 @@ public enum ChatStatus: String, Codable, Sendable, CaseIterable {
 }
 
 public struct Project: Codable, Sendable, Identifiable, Equatable {
-  public let id: ProjectID
+  public internal(set) var id: ProjectID
   public let name, path: String
   package var createdAt: Date?
   package var updatedAt: Date?
@@ -73,8 +73,8 @@ package struct GitLabIssueBinding: Codable, Sendable, Equatable {
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {
-  public let id: ChatID
-  public let projectID: ProjectID
+  public internal(set) var id: ChatID
+  public internal(set) var projectID: ProjectID
   public var title: String
   public var status: ChatStatus
   public var updatedAt: Date

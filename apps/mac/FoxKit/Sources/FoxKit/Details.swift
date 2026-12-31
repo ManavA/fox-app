@@ -346,7 +346,8 @@ public enum NativeAgent: String, Sendable, CaseIterable {
   case claude, codex, opencode, deepseek, antigravity
 }
 public struct TerminalInfo: Decodable, Sendable, Equatable {
-  public let threadId, terminalId, cwd, status: String
+  public internal(set) var threadId: String
+  public let terminalId, cwd, status: String
   public private(set) var label: String
   package var paneDetail: String {
     if hasRunningSubprocess == true, let programName { return programName }

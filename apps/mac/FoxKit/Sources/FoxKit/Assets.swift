@@ -1,10 +1,10 @@
 import Foundation
 
 extension RemoteServer {
-  func read<I: Encodable & Sendable, O: Decodable & Sendable>(_ tag: String, _ input: I)
+  func read<I: Encodable & Sendable, O: Decodable & Sendable>(_ tag: String, _ input: I, marking: Bool = true)
     async throws -> O
   {
-    let data = try await link.response(tag, input)
+    let data = try await link.response(tag, input, marking: marking)
     return try JSONDecoder().decode(ResultFrame<O>.self, from: data).exit.value
   }
   public func upload(name: String, mime: String, data: Data) async throws -> Attachment {

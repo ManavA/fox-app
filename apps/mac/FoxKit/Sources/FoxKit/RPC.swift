@@ -29,14 +29,24 @@ private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) th
     decoding: try JSONEncoder().encode(Request(id: id, tag: tag, payload: payload)), as: UTF8.self)
 }
 
+private func request(_ id: String, _ tag: String, json: Data) throws -> String {
+  let name = String(decoding: try JSONEncoder().encode(tag), as: UTF8.self)
+  return #"{"_tag":"Request","id":"\#(id)","tag":\#(name),"headers":[],"payload":"#
+    + String(decoding: json, as: UTF8.self) + "}"
+}
+
 private final class Subscription {
   let feed: Feed
+  let computer: String?
   var terminals: [TerminalInfo] = []
   var cursor = Cursor()
   var messageSnapshot: WireHistory?
   var size: TerminalSize?
   var id: String = ""
-  init(_ feed: Feed) { self.feed = feed }
+  init(_ feed: Feed, computer: String? = nil) {
+    self.feed = feed
+    self.computer = computer
+  }
 
   func start(_ shell: ShellProjection, pagedSettledChats: Bool) throws -> String {
     switch feed {
@@ -75,7 +85,7 @@ private final class Subscription {
   ) throws {
     let decoder = JSONDecoder()
     switch feed {
-    case .decoded(_, _, _, let c): c.yield(data)
+    case .decoded(_, _, _, let c): c.yield(ComputerID.mark(data, computer))
     case .commandOutput(_, _, let c):
       for frame in try decoder.decode(Chunk<CommandOutputFrame>.self, from: data).values { c.yield(frame) }
     case .terminals(let c):
@@ -97,12 +107,12 @@ private final class Subscription {
       }
     case .timeline(_, let c):
       for item in try decoder.decode(Chunk<WireChatPlans>.self, from: data).values {
-        cursor.changes(item.chat, planIDs: item.planIDs) { c.yield(.change($0)) }
+        cursor.changes(item.chat, planIDs: item.planIDs) { c.yield(.change($0.marked(computer))) }
         if item.chat.kind == "synchronized" { c.yield(.stale(false)) }
       }
     case .chat(_, let c):
       for item in try decoder.decode(Chunk<WireChatPlans>.self, from: data).values {
-        cursor.changes(item.chat, planIDs: item.planIDs) { c.yield($0) }
+        cursor.changes(item.chat, planIDs: item.planIDs) { c.yield($0.marked(computer)) }
       }
     case .terminal(_, _, let c):
       for item in try decoder.decode(Chunk<WireTerminal>.self, from: data).values {
@@ -210,7 +220,7 @@ actor Link {
     connect()
   }
 
-  func subscribe(_ feed: Feed) async {
+  func subscribe(_ feed: Feed, computer: String? = nil) async {
     if let stopped {
       feed.finish(stopped)
       return
@@ -248,7 +258,7 @@ actor Link {
         pipe.onTermination = { [weak self] _ in Task { await self?.remove(key) } }
       }
     }
-    let sub = Subscription(feed)
+    let sub = Subscription(feed, computer: computer)
     feeds[key] = sub
     if let socket {
       do { try await start(key, socket) } catch { socket.cancel() }
@@ -323,21 +333,15 @@ actor Link {
     _ = try await response(tag, payload)
   }
   func response<T: Encodable & Sendable>(_ tag: String, _ payload: T, timeout: Duration = .seconds(30)) async throws -> Data {
-    try await requestResponse(tag, payload, snapshot: false, timeout: timeout)
+    try await send(tag, JSONEncoder().encode(payload), timeout: timeout)
   }
-  func snapshot(_ tag: String) async throws -> Data {
-    try await snapshot(tag, [String: String]())
-  }
-  func snapshot<T: Encodable & Sendable>(_ tag: String, _ payload: T) async throws -> Data {
-    try await requestResponse(tag, payload, snapshot: true)
-  }
-  private func requestResponse<T: Encodable & Sendable>(
-    _ tag: String, _ payload: T, snapshot: Bool, timeout: Duration = .seconds(30)
+  func send(
+    _ tag: String, _ payload: Data, snapshot: Bool = false, timeout: Duration = .seconds(30)
   ) async throws -> Data {
     guard let socket else { throw stopped ?? FoxClientError.disconnected }
     try Task.checkCancellation()
     let id = next()
-    let frame = try request(id, tag, payload)
+    let frame = try request(id, tag, json: payload)
     let deadline = Task {
       try await Task.sleep(for: timeout)
       if snapshot { await interrupt(id, socket) } else { fail(id) }

@@ -226,10 +226,11 @@ package struct ComposerProjectTools: Decodable, Sendable {
   package func scripts(_ project: Project) -> [ComposerProjectScript] {
     let projectScripts = project.scripts?.compactMap { $0.decode(ComposerProjectScript.self) } ?? []
     if let settings {
-      if let scripts = settings.projectSettingsOverrides?[project.id]?.defaultProjectScripts { return scripts }
+      let id = ComputerID.local(project.id)
+      if let scripts = settings.projectSettingsOverrides?[id]?.defaultProjectScripts { return scripts }
       let fallback = settings.defaultProjectScripts ?? []
       if settings.projectSettingsFolded == true { return fallback }
-      if let entry = settings.projectScriptOverrides?[project.id] { return entry ?? fallback }
+      if let entry = settings.projectScriptOverrides?[id] { return entry ?? fallback }
       if !projectScripts.isEmpty { return projectScripts }
       return fallback
     }
@@ -257,7 +258,7 @@ extension RemoteServer {
       let projectScriptOverrides: [String: [ComposerProjectScript]]?
     }
     struct Input: Encodable { let patch: Patch }
-    let current = selected.settings?.projectSettingsOverrides?[project] ?? .init()
+    let current = selected.settings?.projectSettingsOverrides?[ComputerID.local(project)] ?? .init()
     var override = current
     override.defaultProjectScripts = scripts
     let modern = selected.settings?.projectSettingsOverrides != nil

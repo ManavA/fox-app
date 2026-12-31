@@ -11,11 +11,19 @@ public struct FoxModel: Codable, Sendable, Equatable {
 }
 
 public final class RemoteServer: FoxServer {
-  let link: Link
+  let link: ComputerRouter
+  let routes = ComputerRoutes()
   let expectedID: String?
-  init(link: Link, expectedID: String) {
-    self.link = link
+  private let origin: RemoteServer?
+  init(link: Link, expectedID: String?) {
+    self.link = ComputerRouter(link, routes: routes)
     self.expectedID = expectedID
+    origin = nil
+  }
+  init(marking server: RemoteServer, as computer: String) {
+    link = ComputerRouter(server.link.link, computer: computer)
+    expectedID = server.expectedID
+    origin = server
   }
 
   public convenience init(
@@ -40,9 +48,8 @@ public final class RemoteServer: FoxServer {
         store: store),
       model: model, expectedID: expectedEnvironmentID)
   }
-  init(auth: SignIn, model: FoxModel, expectedID: String? = nil) {
-    self.expectedID = expectedID
-    link = Link(auth: auth, model: model)
+  convenience init(auth: SignIn, model: FoxModel, expectedID: String? = nil) {
+    self.init(link: Link(auth: auth, model: model), expectedID: expectedID)
   }
   #if os(macOS) && !FOX_STORE
     package func desktopIdle() async -> Bool {
@@ -115,15 +122,20 @@ public final class RemoteServer: FoxServer {
   public func signOut() async throws { try await link.signOut() }
   public func revoke(sessionID: String) async throws { try await link.revoke(sessionID) }
   public func refresh() async throws { try await link.refresh() }
-  deinit { Task { [link] in await link.close() } }
+  deinit {
+    guard origin == nil else { return }
+    Task { [link] in await link.close() }
+  }
 
   public func connection() -> AsyncStream<ConnectionState> {
     AsyncStream { c in Task { [link] in await link.watch(c) } }
   }
   public func shell() -> AsyncThrowingStream<ShellState, Error> {
-    AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { c in
+    let states = AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { c in
       Task { [link] in await link.subscribe(.shell(c)) }
     }
+    guard let computer = link.computer else { return states }
+    return markedStream(states) { $0.marked(computer) }
   }
   public func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> {
     AsyncThrowingStream { c in Task { [link] in await link.subscribe(.chat(id, c)) } }
@@ -158,6 +170,7 @@ public final class RemoteServer: FoxServer {
   package func registerDraftProject(_ id: String, title: String, path: String) async throws -> Project {
     let data = try await link.registerProject(id, title: title, path: path, commandID: id, createRoot: true)
     return try JSONDecoder().decode(ResultFrame<WireProject>.self, from: data).exit.value.row
+      .marked(link.computer)
   }
 
   public func terminal(_ ref: TerminalRef, size: TerminalSize) -> any TerminalSession {
@@ -349,7 +362,7 @@ package struct WorkspaceLaunchSettings: Decodable, Sendable {
   package let projectSettingsOverrides: [String: ProjectOverride]?
 
   package func model(for project: Project) -> FoxModel? {
-    if let local = projectSettingsOverrides?[project.id], local.setsDefaultModel {
+    if let local = projectSettingsOverrides?[ComputerID.local(project.id)], local.setsDefaultModel {
       return local.defaultModelSelection
     }
     return (projectSettingsFolded == true ? nil : project.defaultModelSelection) ?? defaultModelSelection
@@ -399,7 +412,7 @@ enum Feed: Sendable {
   }
 }
 
-extension Link {
+extension ComputerRouter {
   func registerProject(_ id: String, title: String, path: String, commandID: String, createRoot: Bool?) async throws -> Data {
     struct Input: Encodable {
       let type = "project.create"
@@ -565,9 +578,11 @@ struct ResultFrame<Value: Decodable>: Decodable {
 }
 extension RemoteServer {
   public func terminals() -> AsyncThrowingStream<[TerminalInfo], Error> {
-    AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { c in
+    let lists = AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { c in
       Task { [link] in await link.subscribe(.terminals(c)) }
     }
+    guard let computer = link.computer else { return lists }
+    return markedStream(lists) { $0.map { $0.marked(computer) } }
   }
   public func providers() async throws -> [Provider] {
     try await workspaceProviderConfiguration().providers

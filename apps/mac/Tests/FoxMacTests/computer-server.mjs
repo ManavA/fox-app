@@ -1,0 +1,292 @@
+// A loopback computer with sample chats. Every copy uses the same project, chat, request and terminal names.
+// It closes when the test closes stdin.
+import * as NodeHttp from "node:http";
+import * as NodeModule from "node:module";
+import * as NodeFS from "node:fs";
+
+const store = new URL("../../../../node_modules/.pnpm/", import.meta.url);
+const ws = NodeFS.readdirSync(store).find((part) => part.startsWith("ws@8."));
+const { WebSocketServer } = NodeModule.createRequire(import.meta.url)(
+  new URL(ws + "/node_modules/ws/index.js", store).pathname,
+);
+
+const [environment, label, count = "3", fixedPort = "0"] = process.argv.slice(2);
+const model = { instanceId: "codex", model: "gpt-5.6-sol", options: [] };
+const now = Date.now();
+const time = (minutes) => new Date(now - minutes * 60000).toISOString();
+const projects = ["trail-map", "field-notes"].map((title, index) => ({
+  id: `project-${index + 1}`,
+  title,
+  workspaceRoot: `/sample/${title}`,
+  createdAt: time(9000),
+  updatedAt: time(9000),
+  defaultModelSelection: model,
+  scripts: [],
+}));
+const titles = ["Plan the river route", "Check the hut list", "Name the summit photos"];
+const thread = (index) => ({
+  id: `chat-${index + 1}`,
+  projectId: `project-${(index % 2) + 1}`,
+  title: titles[index] ?? `Route note ${index + 1}`,
+  status: "idle",
+  createdAt: time(5000 + index),
+  updatedAt: time(index * 3),
+  lineage: {},
+  modelSelection: model,
+  lastVisitedAt: time(0),
+  latestRunId: `run-${index + 1}`,
+  latestRunCompletedAt: time(index * 3),
+  latestUserMessageAt: time(index * 3),
+  latestUserAuthoredMessageAt: time(index * 3),
+  activeOrderKey: null,
+});
+const threads = new Map(
+  Array.from({ length: Number(count) }, (_, index) => thread(index)).map((row) => [row.id, row]),
+);
+const request = {
+  id: "request-1",
+  summary: "Run the route check",
+  createdAt: time(1),
+  kind: "command",
+};
+threads.get("chat-2").pendingRuntimeRequest = request;
+const messages = new Map();
+const rows = (id) => {
+  if (!messages.has(id))
+    messages.set(id, [
+      { id: "message-1", role: "user", text: `Hello from ${label}`, streaming: false, createdAt: time(5) },
+      { id: "message-2", role: "assistant", text: `This is ${label}.`, streaming: false, createdAt: time(4) },
+    ]);
+  return messages.get(id);
+};
+const items = (id) =>
+  id === "chat-2" && threads.get(id).pendingRuntimeRequest
+    ? [
+        {
+          id: "approval-1",
+          type: "approval_request",
+          requestId: "request-1",
+          status: "waiting",
+          requestKind: "command",
+          prompt: "Run the route check",
+          startedAt: time(1),
+        },
+      ]
+    : [];
+const permissions = [
+  "orchestration:read",
+  "orchestration:operate",
+  "settings:write",
+  "providers:manage",
+  "environment:maintain",
+  "terminal:read",
+  "terminal:operate",
+  "source-control:write",
+  "filesystem:read",
+  "filesystem:write",
+  "access:read",
+  "access:write",
+];
+const provider = {
+  instanceId: "codex",
+  driver: "codex",
+  displayName: "Codex",
+  enabled: true,
+  installed: true,
+  status: "ready",
+  version: "1.0.0",
+  auth: { status: "authenticated" },
+  models: [{ slug: "gpt-5.6-sol", name: "GPT-5.6 Sol", isCustom: false }],
+  slashCommands: [],
+  skills: [],
+};
+const config = () => ({
+  environment: { environmentId: environment, label, capabilities: {} },
+  providers: [provider],
+  settings: { projectSettingsOverrides: {} },
+  keybindings: [],
+  availableEditors: [],
+});
+const log = [];
+const connections = new Set();
+let revoked = false;
+let quiet = false;
+let sequence = 1;
+
+const http = NodeHttp.createServer((incoming, response) => {
+  const path = incoming.url.split("?")[0];
+  const reply = (status, body) => {
+    response.writeHead(status, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(body));
+  };
+  if (path === "/test/log") return reply(200, log);
+  if (path === "/test/drop") {
+    quiet = true;
+    for (const connection of connections) connection.terminate();
+    return reply(200, {});
+  }
+  if (path === "/test/return") {
+    quiet = false;
+    return reply(200, {});
+  }
+  if (path === "/test/revoke") {
+    revoked = true;
+    for (const connection of connections) connection.terminate();
+    return reply(200, {});
+  }
+  if (quiet) return incoming.socket.destroy();
+  if (path === "/.well-known/t3/environment")
+    return reply(200, {
+      environmentId: environment,
+      label,
+      serverVersion: "fixture",
+      orchestrationProtocolVersion: 2,
+      capabilities: {},
+    });
+  if (revoked) return reply(401, {});
+  if (path === "/api/auth/session")
+    return reply(200, { authenticated: true, permissions, scopes: permissions, sessionId: "session-1" });
+  if (path.startsWith("/api/auth/websocket-ticket")) return reply(200, { ticket: "fixture" });
+  if (path === "/oauth/token")
+    return reply(200, { access_token: "fixture", token_type: "DPoP", expires_in: 3600 });
+  return reply(404, {});
+});
+const sockets = new WebSocketServer({ server: http });
+const shells = new Set();
+const chats = new Set();
+const terminals = new Set();
+const screens = new Map();
+sockets.on("connection", (connection) => {
+  connections.add(connection);
+  const send = (message) => connection.readyState === 1 && connection.send(JSON.stringify(message));
+  const chunk = (id, ...values) => send({ _tag: "Chunk", requestId: id, values });
+  const exit = (id, value) => send({ _tag: "Exit", requestId: id, exit: { _tag: "Success", value } });
+  const mine = [];
+  const watch = (set, entry) => {
+    set.add(entry);
+    mine.push([set, entry]);
+  };
+  connection.on("close", () => {
+    connections.delete(connection);
+    for (const [set, entry] of mine) set.delete(entry);
+  });
+  connection.on("message", (data) => {
+    const { _tag, id, tag, payload } = JSON.parse(data);
+    if (_tag === "Ping") return send({ _tag: "Pong" });
+    if (_tag !== "Request") return;
+    if (JSON.stringify(payload ?? {}).includes("\\u001e")) {
+      log.push({ tag: "marked", payload });
+      return connection.close();
+    }
+    if (!tag.startsWith("subscribe") && !tag.startsWith("server.get")) log.push({ tag, payload });
+    switch (tag) {
+      case "orchestration.subscribeShell":
+        watch(shells, { chunk, id });
+        return chunk(id, {
+          kind: "snapshot",
+          snapshot: { snapshotSequence: sequence, eventLogId: "log-1", projects, threads: [...threads.values()] },
+        });
+      case "orchestration.subscribeThread":
+        watch(chats, { chunk, id, chat: payload.threadId });
+        return chunk(id, {
+          kind: "snapshot",
+          snapshotSequence: sequence,
+          projection: {
+            messages: rows(payload.threadId),
+            turnItems: items(payload.threadId),
+            runs: [],
+            runtimeRequests: items(payload.threadId).length
+              ? [{ id: "request-1", responseCapability: { type: "live" } }]
+              : [],
+          },
+        });
+      case "subscribeServerConfig":
+        return chunk(id, { type: "snapshot", config: config() });
+      case "server.getConfig":
+        return exit(id, config());
+      case "server.getSettings":
+        return exit(id, config().settings);
+      case "subscribeTerminalMetadata":
+        return chunk(id, { type: "snapshot", terminals: [] });
+      case "terminal.open":
+        screens.set(payload.threadId + payload.terminalId, `${label} $ `);
+        return exit(id, {});
+      case "terminal.attach": {
+        const key = payload.threadId + payload.terminalId;
+        if (!screens.has(key)) screens.set(key, `${label} $ `);
+        watch(terminals, { chunk, id, key });
+        return chunk(id, {
+          type: "snapshot",
+          snapshot: {
+            history: screens.get(key),
+            label: "zsh",
+            sequence,
+            status: "running",
+            cols: payload.cols ?? 80,
+            rows: payload.rows ?? 24,
+          },
+        });
+      }
+      case "terminal.write": {
+        const key = payload.threadId + payload.terminalId;
+        screens.set(key, (screens.get(key) ?? "") + payload.data);
+        sequence += 1;
+        for (const entry of terminals)
+          if (entry.key === key) entry.chunk(entry.id, { type: "output", sequence, data: payload.data });
+        return exit(id, {});
+      }
+      case "terminal.resize":
+      case "terminal.close":
+        return exit(id, {});
+      case "orchestration.searchThreads":
+        return exit(id, {
+          matches: [...threads.values()]
+            .filter((row) => row.title.toLowerCase().includes(payload.query.toLowerCase()))
+            .slice(0, 5)
+            .map((row) => ({ threadId: row.id, snippet: `${row.title} on ${label}`, messageId: "message-1" })),
+        });
+      case "projects.searchEntries":
+      case "projects.listEntries":
+        return exit(id, { entries: [{ path: `${label.toLowerCase().replaceAll(" ", "-")}.md`, kind: "file" }], truncated: false });
+      case "orchestration.dispatchCommand": {
+        sequence += 1;
+        const chat = payload.threadId;
+        if (payload.type === "thread.create")
+          threads.set(chat, { ...thread(0), id: chat, projectId: payload.projectId, title: payload.title, updatedAt: new Date().toISOString() });
+        const row = threads.get(chat);
+        if (!row && payload.type?.startsWith("thread.") && !payload.projectId) return exit(id, { sequence });
+        if (payload.type === "message.dispatch") {
+          const message = {
+            id: payload.messageId,
+            role: "user",
+            text: payload.text,
+            streaming: false,
+            createdAt: new Date().toISOString(),
+          };
+          rows(chat).push(message);
+          for (const entry of chats)
+            if (entry.chat === chat)
+              entry.chunk(entry.id, { kind: "event", sequence, event: { type: "message.updated", payload: message } });
+        }
+        if (payload.type === "runtime-request.respond" && row) delete row.pendingRuntimeRequest;
+        if (payload.type === "thread.metadata.update" && row && payload.title) row.title = payload.title;
+        if (payload.type === "thread.archive") {
+          threads.delete(chat);
+          for (const entry of shells) entry.chunk(entry.id, { kind: "thread-removed", sequence, threadId: chat });
+        } else if (row) {
+          for (const entry of shells) entry.chunk(entry.id, { kind: "thread-upserted", sequence, thread: row });
+        }
+        return exit(id, { sequence });
+      }
+      default:
+        return send({
+          _tag: "Exit",
+          requestId: id,
+          exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { message: "Not in this sample" } }] },
+        });
+    }
+  });
+});
+http.listen(Number(fixedPort), "127.0.0.1", () => console.log(http.address().port));
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));

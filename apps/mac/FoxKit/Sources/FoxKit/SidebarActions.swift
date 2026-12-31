@@ -345,9 +345,10 @@ struct OlderSettledPage: Decodable, Sendable {
 
 extension RemoteServer {
   package func recoverOlderSidebarChat(_ id: String, shelf: OlderSettledShelf) async throws -> Chat? {
-    let page: OlderSettledPage = try await read("orchestration.getThreadFamily", ["threadId": id])
+    let page: OlderSettledPage = try await read(
+      "orchestration.getThreadFamily", ["threadId": id], marking: false)
     try Task.checkCancellation()
-    let merged = try await link.mergeOlderSettled(page, for: shelf)
+    let merged = try await link.mergeOlderSettled(page, for: shelf, near: id)
     return merged.first { $0.id == id }
   }
 
@@ -360,7 +361,7 @@ extension RemoteServer {
       let limit: Int
     }
     let page: OlderSettledPage = try await read("orchestration.getOlderSettledThreads",
-      Input(before: before, projectIds: projectIDs, limit: limit))
+      Input(before: before, projectIds: projectIDs, limit: limit), marking: false)
     try Task.checkCancellation()
     let rows = try await link.mergeOlderSettled(page, for: shelf)
     let next = page.threads.count == limit ? page.threads.last.flatMap { thread in
