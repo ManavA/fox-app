@@ -19,20 +19,33 @@ import Testing
     #expect(next(.ask, busy, everything: true, mayStop: false) == .leave)
   }
 
-  @Test func quitQuestionNamesTheWork() {
+  @Test func quitQuestionNamesTheWork() throws {
     let work = QuitWork(agents: ["Route", "Huts", "Photos"], terminals: ["Server"])
-    let alert = quitAlert(Style(Preferences()), work: work)
-    #expect(alert.messageText == "Keep 3 agents and 1 terminal working?")
-    #expect(alert.informativeText.contains("• Route\n• Huts\n• Photos\nand 1 more"))
-    #expect(!alert.informativeText.contains("control this computer"))
-    #expect(alert.buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
-    #expect(alert.buttons[0].keyEquivalent == "\r" && alert.buttons[1].keyEquivalent.isEmpty)
-    #expect(alert.suppressionButton?.state == .off && alert.showsSuppressionButton)
+    var answers = [String]()
+    func parts(stopping: Bool) throws -> (words: String, buttons: [ActionButton], box: ActionButton?) {
+      let dialog = quitDialog(Style(Preferences()), work: work, stopping: stopping) { answers.append("\($0) \($1)") }
+      let views = pageViews(try #require(dialog.panel.contentView))
+      let buttons = views.compactMap { $0 as? ActionButton }
+      return (views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n"),
+        buttons.filter { $0.accessibilityRole() != .checkBox }, buttons.first { $0.accessibilityRole() == .checkBox })
+    }
+    let ask = try parts(stopping: false)
+    #expect(ask.words.contains("Keep 3 agents and 1 terminal working?"))
+    #expect(ask.words.contains("• Route\n• Huts\n• Photos\nand 1 more"))
+    #expect(!ask.words.contains("control this computer"))
+    #expect(ask.buttons.map(\.title) == ["Cancel", "Stop everything", "Keep working"])
+    let box = try #require(ask.box)
+    #expect(box.state == .off)
+    ask.buttons[2].invoke()
+    box.state = .on
+    box.invoke()
+    ask.buttons[1].invoke()
+    #expect(answers == ["keep false", "stop true"])
     #expect(QuitAction.keep.remembered(ticked: false) == .keep)
     #expect(QuitAction.stop.remembered(ticked: false) == nil && QuitAction.stop.remembered(ticked: true) == .stop)
-    let stop = quitAlert(Style(Preferences()), work: work, stopping: true)
-    #expect(stop.messageText == "Stop 3 agents and 1 terminal and quit?")
-    #expect(stop.buttons.map(\.title) == ["Stop everything", "Cancel"])
+    let stop = try parts(stopping: true)
+    #expect(stop.words.contains("Stop 3 agents and 1 terminal and quit?"))
+    #expect(stop.buttons.map(\.title) == ["Cancel", "Stop everything"] && stop.box == nil)
     let chats = [Chat(id: "a", projectID: "p", title: "Busy", status: .working, updatedAt: .now),
       Chat(id: "b", projectID: "p", title: "Idle", status: .done, updatedAt: .now)]
     #expect(QuitWork(chats: chats, terminals: [], known: true, controlsComputer: false).agents == ["Busy"])

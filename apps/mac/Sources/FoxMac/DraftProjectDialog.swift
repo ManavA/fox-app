@@ -1,13 +1,20 @@
 import AppKit
 import FoxKit
 
+struct FoundFolder: Equatable {
+  let title, path: String
+}
+
 @MainActor
 struct DraftProjectDialogActions {
   let root: () async throws -> String?
   let create: (String) async throws -> (Project, String?)
   let clone: (String, String, DraftProjectDialog) async throws -> Project
-  let pick: (Project, String?) -> Void
-  let folder: () -> Void
+  var pick: (Project, String?) -> Void
+  var chooseFolder: ((@escaping (String) -> Void) -> Void)?
+  var add: ((String) async throws -> Project)?
+  var folders: ((String) async throws -> ServerFolders)?
+  var found: (() async throws -> [FoundFolder])?
   var importWork: (() -> Void)?
   var loadForges: (() async throws -> ([DraftForge], Bool))?
   var lookup: ((String, String) async throws -> DraftForgeRepository)?
@@ -20,208 +27,228 @@ struct DraftProjectDialogActions {
 
 final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   enum Step: Equatable {
-    case newProject, existing, repository, forge(DraftForge), destination(String)
+    case start, computers, newProject, repository, forge(DraftForge), destination(String)
 
     var placeholder: String {
       switch self {
+      case .start: "Search, or type a folder or an address"
+      case .computers: "Search computers"
       case .newProject: "Project name"
-      case .existing: "Add existing project"
-      case .repository: "Git clone URL"
-      case .forge(let forge): forge.label + " repository"
-      case .destination: "Clone destination"
-      }
-    }
-
-    var submit: String {
-      switch self {
-      case .newProject: "Create"
-      case .existing, .repository, .forge: "Continue"
-      case .destination: "Clone"
+      case .repository: "owner/name or an address"
+      case .forge: "owner/name"
+      case .destination: "Folder to clone into"
       }
     }
   }
 
-  let field = NSTextField()
-  private let style: Style
+  enum Input: Equatable {
+    case words, folder, address
+
+    init(_ text: String) {
+      let path = #"^(?:[/~]|\.\.?(?:[/\\]|$)|\\\\|[A-Za-z]:[/\\])"#
+      if text.range(of: path, options: .regularExpression) != nil { self = .folder }
+      else if DraftProjectDialog.repositoryName(DraftProjectDialog.normalizedCloneURL(text)) != nil { self = .address }
+      else { self = .words }
+    }
+  }
+
   struct Machine {
     let label: String
     let actions: DraftProjectDialogActions
+    var local = false
   }
 
+  let field = LiteralTextField()
+  private let style: Style
   private var actions: DraftProjectDialogActions
   private let machines: [Machine]
   private(set) var selectedMachine = 0
-  private var machineButton: ActionButton!
   private var cloneAccepted = false
-  private let card: Surface
-  private let cardShadow = DraftProjectDialogShadow()
+  private let card = Surface()
+  private let well = Surface()
+  private let glass = NSImageView()
+  private let scroll = OverlayScroll()
   private let rows = Surface()
-  private let footer = Surface()
+  private let footer = OverlayFooter()
+  private let spinner = NSProgressIndicator()
   private let status: NSTextField
-  private var submit: ActionButton!
   private var back: ActionButton!
   private var root: String?
-  private var name = ""
   private var repository = ""
   private var foundRepository: DraftForgeRepository?
-  private let repositoryHeading = NSTextField(labelWithString: "Repository")
   private var error: String?
   private var busy = false
-  private var loadRoot: Task<Void, Never>?
-  private var loadForges: Task<Void, Never>?
+  private var loads: [Task<Void, Never>] = []
+  private var browsing: Task<Void, Never>?
+  private var listed: (query: String, target: (path: String, name: String, creates: Bool)?, folders: [ServerFolder])?
+  private var listError: String?
+  private var found: [FoundFolder] = []
   private var forges: [DraftForge] = []
   private var ghqCloneLayout = false
   private var publishForge: DraftForge?
   private var selectedForge: DraftForge?
   private var forgeInput = ""
-  private var choices: [SidebarAction] = []
-  private var selected: Int?
-  private(set) var step: Step = .newProject
+  private var choices: [OverlayAction] = []
+  private var headings: [(view: NSTextField, before: Int)] = []
+  private var selected = 0
+  private var placed = false
+  private(set) var step: Step = .start
   var dismiss: (() -> Void)?
   var statusText: String { status.stringValue }
+  var rowTitles: [String] { choices.map(\.row.title.stringValue) }
 
   init(style: Style, actions: DraftProjectDialogActions, root: String? = nil, machines: [Machine] = []) {
     self.style = style
     self.actions = actions
     self.machines = machines
     self.root = root
-    status = style.label("", -1, style.muted)
-    card = draftMenuSurface(style, width: 574, height: 194)
-    card.paintChrome(style.dark ? style.panel.mixed(toward: NSColor(rgb: 0), amount: 0.86)
-      : style.panel.mixed(toward: style.canvas, amount: 0.5), radius: style.corner(16),
-      edge: style.windowLine.withAlphaComponent(style.dark ? 0.52 : 0.62))
-    cardShadow.dark = style.dark
+    status = NSTextField(wrappingLabelWithString: "")
     super.init(frame: .zero)
     appearance = style.appearance
     autoresizingMask = [.width, .height]
-    let blur = NSVisualEffectView()
-    blur.blendingMode = .withinWindow
-    blur.material = style.dark ? .hudWindow : .underWindowBackground
-    blur.state = .active
-    blur.autoresizingMask = [.width, .height]
-    addSubview(blur)
-    blur.frame = bounds
-    let shade = Surface(frame: bounds)
-    shade.autoresizingMask = [.width, .height]
-    shade.paint((style.dark ? NSColor.black : NSColor.white).withAlphaComponent(style.dark ? 0.80 : 0.22))
-    addSubview(shade)
-    addSubview(cardShadow)
-    addSubview(card)
+    Overlay.paint(card, style)
+    well.paint(style.text.withAlphaComponent(0.08), style.corner(9))
+    glass.image = style.symbol("magnifyingglass", size: 13)
+    glass.contentTintColor = style.overlayMuted
+    glass.setAccessibilityElement(false)
+    status.font = style.font(-2)
+    status.textColor = style.overlayMuted
+    status.isSelectable = false
+    spinner.style = .spinning
+    spinner.controlSize = .small
+    spinner.isDisplayedWhenStopped = false
     field.isBezeled = false
     field.drawsBackground = false
     field.focusRingType = .none
     field.font = style.font(-1)
     field.textColor = style.text
     field.delegate = self
-    submit = style.button("Create") { [weak self] in self?.runPrimary() }
-    submit.setChromeFocus(style.accent)
-    back = style.button("Back", "arrow.left") { [weak self] in self?.goBack() }
+    back = style.button(NativeStrings.text("Back"), "chevron.left") { [weak self] in self?.goBack() }
+    back.imagePosition = .imageOnly
+    back.contentTintColor = style.overlayMuted
     back.setChromeFocus(style.accent)
-    machineButton = style.button("Computers", "desktopcomputer") { [weak self] in self?.showMachines() }
-    open(.newProject)
+    scroll.drawsBackground = false
+    scroll.hasVerticalScroller = true
+    scroll.scrollerStyle = .overlay
+    scroll.documentView = rows
+    card.subviews = [well, glass, back, field, scroll, status, spinner, footer]
+    addSubview(card)
+    open(.start)
     loadEnvironment()
   }
 
-  private func showMachines() {
-    let menu = NSMenu()
-    menu.appearance = appearance
-    for (index, machine) in machines.enumerated() {
-      menu.chatAction(machine.label) { [weak self] in self?.selectMachine(index) }
-      menu.items.last?.state = index == selectedMachine ? .on : .off
-    }
-    menu.popUp(positioning: nil, at: .zero, in: machineButton)
+  private func text(_ source: String, _ value: String? = nil) -> String {
+    let words = NativeStrings.text(source)
+    return value.map { words.replacingOccurrences(of: "%@", with: $0) } ?? words
+  }
+
+  private var machine: String? {
+    guard machines.count > 1, machines.indices.contains(selectedMachine), !machines[selectedMachine].local else { return nil }
+    return machines[selectedMachine].label
   }
 
   @discardableResult
   func selectMachine(_ index: Int) -> Task<Void, Never>? {
     guard !busy, machines.indices.contains(index), selectedMachine != index else { return nil }
-    loadRoot?.cancel()
-    loadForges?.cancel()
+    loads.forEach { $0.cancel() }
+    browsing?.cancel()
     selectedMachine = index
     actions = machines[index].actions
     root = nil
+    found = []
+    listed = nil
     forges = []
     ghqCloneLayout = false
     publishForge = nil
     selectedForge = nil
-    open(.newProject, input: step == .newProject ? input : name)
-    loadEnvironment()
-    return loadRoot
+    open(step == .newProject ? .newProject : .start, input: step == .newProject ? input : nil)
+    return loadEnvironment()
   }
 
-  private func loadEnvironment() {
-    machineButton.toolTip = machines.indices.contains(selectedMachine) ? machines[selectedMachine].label : nil
+  @discardableResult
+  private func loadEnvironment() -> Task<Void, Never>? {
+    loads = []
     if let load = actions.loadForges {
-      loadForges = Task { [weak self] in
+      loads.append(Task { [weak self] in
         guard let (forges, ghq) = try? await load(), !Task.isCancelled, let self else { return }
         self.forges = forges
         self.ghqCloneLayout = ghq
         rebuildRows()
-      }
+      })
     }
-    if root == nil {
-      let load = actions.root
-      loadRoot = Task { [weak self] in
-        do {
-          let root = try await load()
-          guard let self, !Task.isCancelled else { return }
-          self.root = root
-          if root == nil && step == .newProject { open(.existing) }
-          else { rebuildRows() }
-        } catch {
-          guard let self, !Task.isCancelled else { return }
-          self.error = error.localizedDescription
-          rebuildRows()
-        }
-      }
+    if let load = actions.found {
+      loads.append(Task { [weak self] in
+        guard let folders = try? await load(), !Task.isCancelled, let self else { return }
+        found = folders.filter { Self.isProjectFolder($0.path) }
+        if !busy { rebuildRows() }
+      })
     }
+    guard root == nil else { return nil }
+    let load = actions.root
+    let task = Task { [weak self] in
+      do {
+        let root = try await load()
+        guard let self, !Task.isCancelled else { return }
+        self.root = root
+      } catch {
+        guard let self, !Task.isCancelled else { return }
+        if step == .newProject { self.error = error.localizedDescription }
+      }
+      if let self, !busy { rebuildRows() }
+    }
+    loads.append(task)
+    return task
   }
 
   required init?(coder: NSCoder) { fatalError() }
-  deinit { loadRoot?.cancel(); loadForges?.cancel() }
+  deinit {
+    loads.forEach { $0.cancel() }
+    browsing?.cancel()
+  }
 
   override func layout() {
     super.layout()
-    let width = min(574, max(300, bounds.width - 24))
-    let contentHeight: CGFloat = switch step {
-    case .existing: CGFloat(94 + choices.count * 37)
-    case .repository, .forge: 190
-    case .newProject: choices.count > 2 ? 234 : 194
-    case .destination: busy ? 194 : actions.browse == nil ? 246 : 279
-    }
-    let height = contentHeight + (error == nil ? 0 : 26)
-    put(cardShadow, 0, 0, bounds.width, bounds.height)
-    put(card, (bounds.width - width) / 2, floor(bounds.height * 0.25), width, height)
-    cardShadow.cardRect = card.frame
-    card.put(back, 8, 10, 32, 28)
-    machineButton.isHidden = machines.count < 2
-    card.put(field, 41, 14, width - 170 - (machineButton.isHidden ? 0 : 30), 24)
-    if !machineButton.isHidden { card.put(machineButton, width - 155, 10, 30, 28) }
-    let submitWidth: CGFloat = step == .newProject ? 96 : 110
-    card.put(submit, width - submitWidth - 12, 12, submitWidth, 25)
-    card.put(rows, 8, 49, width - 16, height - 90)
-    card.put(footer, 1, height - 41, width - 2, 40)
-    if repositoryHeading.superview === rows { rows.put(repositoryHeading, 8, 5, width - 32, 18) }
-    if status.superview === rows {
-      let y: CGFloat = repositoryHeading.superview === rows ? (actions.browse == nil ? 79 : 113) : choices.isEmpty ? 38 : CGFloat(choices.count * 37)
-      rows.put(status, 8, y, width - 32, 24)
-    }
-    for (index, choice) in choices.enumerated() {
-      let inline = step == .newProject && index == choices.count - 1
-      let y = step == .newProject ? (index == 0 ? 12 : CGFloat(22 + index * 40)) : (repositoryHeading.superview === rows ? 25 : 0) + CGFloat(index * 37)
-      rows.put(choice, 0, y, width - 16, 36)
-      if let subtitle = choice.subviews.compactMap({ $0 as? NSTextField }).first(where: { $0 !== choice.label }) {
-        let titleWidth = ceil((choice.label.stringValue as NSString)
-          .size(withAttributes: [.font: choice.label.font ?? style.font(-1)]).width)
-        let x = inline ? choice.leadingLabelX + titleWidth + 19 : choice.leadingLabelX
-        choice.trailingInset = inline ? max(30, width - 16 - x + 7) : 10
-        choice.put(subtitle, x, inline ? 10 : 20, max(0, width - x - 45), 16)
-        choice.needsLayout = true
+    let edge = Overlay.inset
+    let width = Overlay.frame(0, in: bounds).width
+    let line = Overlay.rowHeight(style)
+    var y: CGFloat = 0
+    for index in choices.indices {
+      for heading in headings where heading.before == index {
+        rows.put(heading.view, 9, y + Overlay.section - 19, width - edge * 2 - 18, 16)
+        y += Overlay.section
       }
-      if inline, let chevron = choice.subviews.compactMap({ $0 as? NSImageView }).first(where: { $0 !== choice.icon }) {
-        choice.put(chevron, width - 43, 11, 12, 13)
-      }
+      rows.put(choices[index], 0, y, width - edge * 2, line)
+      y += line
     }
+    rows.setFrameSize(NSSize(width: width - edge * 2, height: y))
+    let shown = min(y, Overlay.listSpace(in: bounds))
+    let words = status.stringValue.isEmpty ? 0
+      : ceil(status.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 52, height: 200)).height ?? 18) + 14
+    let height = Overlay.listTop + shown + words + 6 + Overlay.footer
+    let area = Overlay.frame(height, in: bounds)
+    put(card, area.minX, area.minY, area.width, area.height)
+    card.put(well, edge, edge, width - edge * 2, Overlay.field)
+    card.put(glass, edge + 9, edge + 8, 16, 16)
+    card.put(back, edge + 2, edge + 3, 26, 26)
+    let fieldHeight = ceil(field.intrinsicContentSize.height)
+    card.put(field, edge + 31, edge + floor((Overlay.field - fieldHeight) / 2), width - edge * 2 - 40, fieldHeight)
+    card.put(scroll, edge, Overlay.listTop, width - edge * 2, shown)
+    let left: CGFloat = busy ? 39 : 15
+    card.put(spinner, 15, Overlay.listTop + shown + 8, 16, 16)
+    card.put(status, left, Overlay.listTop + shown + 7, width - left - 14, max(0, words - 14))
+    card.put(footer, 0, height - Overlay.footer, width, Overlay.footer)
+    showHints()
+    guard !placed, window != nil else { return }
+    placed = true
+    Overlay.open(card)
+  }
+
+  private func showHints() {
+    var hints = step == .start ? [] : [OverlayFooter.Hint(label: "Back", keys: "⎋") { [weak self] in self?.goBack() }]
+    if choices.indices.contains(selected), choices[selected].isEnabled, !busy {
+      hints.append(.init(label: "Choose", keys: "↩") { [weak self] in self?.chooseSelected() })
+    }
+    footer.show(hints, style: style)
   }
 
   override func mouseDown(with event: NSEvent) {
@@ -231,160 +258,277 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   func open(_ step: Step, input: String? = nil) {
     self.step = step
     error = nil
-    selected = nil
-    field.placeholderString = step.placeholder
-    field.setAccessibilityLabel(step.placeholder)
-    field.stringValue = input ?? (step == .newProject ? name : step == .repository ? repository : "")
+    selected = 0
+    field.placeholderAttributedString = NSAttributedString(string: text(step.placeholder), attributes: [
+      .font: style.font(-1), .foregroundColor: style.overlayMuted,
+    ])
+    field.setAccessibilityLabel(text(step.placeholder))
+    field.stringValue = input ?? (step == .repository ? repository : "")
     if case .forge(let forge) = step { selectedForge = forge }
     if step == .repository { selectedForge = nil; foundRepository = nil }
-    field.isEditable = true
+    glass.isHidden = step != .start
+    back.isHidden = step == .start
     rebuildRows()
+    if step == .start { listFolders() }
     window?.makeFirstResponder(field)
+    field.currentEditor()?.selectedRange = NSRange(location: field.stringValue.utf16.count, length: 0)
   }
 
-  private func addRow(_ title: String, detail: String, icon: String, inline: Bool = false, enabled: Bool = true, action: @escaping () -> Void) {
-    let row = SidebarAction(title, icon, style, action)
-    row.label.font = style.font(-1, .regular)
-    row.label.textColor = style.text
-    row.isEnabled = enabled
-    row.labelVerticalOffset = inline ? 0 : -7
-    row.icon.image = style.symbol(icon, size: 14)
-    row.setAccessibilityHelp(detail)
-    row.addSubview(style.label(detail, -3, style.muted))
-    if inline, let image = style.symbol("chevron.right", size: 11) {
-      let chevron = NSImageView(image: image)
-      chevron.contentTintColor = style.muted
-      row.addSubview(chevron)
-    }
+  private func section(_ title: String) {
+    let heading = style.label(title, -3, style.overlayMuted, .medium)
+    headings.append((heading, choices.count))
+    rows.addSubview(heading)
+  }
+
+  private func addRow(_ title: String, detail: String = "", icon: String, trailing: String? = nil,
+    enabled: Bool = true, path: Bool = false, action: @escaping () -> Void
+  ) {
+    let row = OverlayAction(OverlayRow(title, detail: detail, symbol: icon, trailing: trailing, style: style, path: path),
+      enabled: enabled, action: action)
+    let index = choices.count
+    row.pointed = { [weak self] in self?.select(index, reveal: false) }
     choices.append(row)
     rows.addSubview(row)
+  }
+
+  private func select(_ index: Int, reveal: Bool = true) {
+    guard choices.indices.contains(index), choices[index].isEnabled else { return }
+    selected = index
+    for (place, choice) in choices.enumerated() { choice.row.chosen = place == index }
+    if reveal { choices[index].scrollToVisible(choices[index].bounds) }
+    showHints()
   }
 
   private func rebuildRows() {
     rows.subviews = []
     choices = []
+    headings = []
     if !busy {
       switch step {
-      case .newProject:
-        let summary = newProjectSummary
-        addRow(summary.title, detail: summary.detail, icon: "folder.badge.gearshape") { [weak self] in self?.runPrimary() }
-        let targets = forges.filter(\.canPublish)
-        if actions.publish != nil, let target = publishForge ?? targets.first {
-          let title = "Create private repository on " + target.label
-          let checked = publishForge != nil
-          addRow(title, detail: target.auth.account?.value ?? "Your account",
-            icon: checked ? "checkmark.square" : "square") { [weak self] in
-            self?.selectPublishForge(checked ? nil : target)
-          }
-          if targets.count > 1, let row = choices.last {
-            let menu = NSMenu()
-            for forge in targets {
-              menu.chatAction(forge.label) { [weak self] in self?.selectPublishForge(forge) }
-            }
-            row.menu = menu
-            row.toolTip = "Open the menu to choose a repository host."
+      case .start: startRows()
+      case .computers:
+        for (index, machine) in machines.enumerated() where input.isEmpty || machine.label.localizedStandardContains(input) {
+          addRow(machine.label, icon: "desktopcomputer", trailing: index == selectedMachine ? "checkmark" : nil) { [weak self] in
+            guard let self else { return }
+            if index == selectedMachine { open(.start) } else { selectMachine(index) }
           }
         }
-        addRow("Add existing project", detail: "Open a folder or clone a repository", icon: "folder.badge.plus", inline: true) { [weak self] in
-          guard let self else { return }
-          name = input
-          open(.existing)
-        }
-      case .existing:
-        if root != nil {
-          addRow("New project", detail: "Start a new Git repository from a name", icon: "folder.badge.gearshape") { [weak self] in
-            self?.open(.newProject)
-          }
-        }
-        addRow("Local folder", detail: "Add a folder on this computer", icon: "folder.badge.plus") { [weak self] in
-          guard let self else { return }
-          dismiss?()
-          actions.folder()
-        }
-        if let importWork = actions.importWork {
-          addRow("Import", detail: "Projects and chats from Codex, Claude and ChatGPT", icon: "square.and.arrow.down") { [weak self] in
-            self?.dismiss?()
-            importWork()
-          }
-        }
-        addRow("Git URL", detail: "Clone from a remote URL", icon: "link", enabled: actions.canClone) { [weak self] in
-          self?.selectedForge = nil
-          self?.open(.repository)
-        }
+      case .newProject: newProjectRows()
+      case .repository:
+        let address = Self.repositoryName(Self.normalizedCloneURL(input)) != nil
+        addRow(address ? text("Clone “%@”", input) : text("Clone"), detail: address ? "" : text("owner/name or an address"),
+          icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in self?.runPrimary() }
+        if !forges.isEmpty { section(text("Find a repository on")) }
         for forge in forges {
-          addRow(forge.label + " repository", detail: forge.canRead ? "Clone a repository" : "Sign in to " + forge.label,
-            icon: "folder", enabled: forge.canRead && actions.lookup != nil) { [weak self] in self?.open(.forge(forge)) }
+          addRow(forge.label, detail: forge.canRead ? "" : text("Sign in to %@", forge.label), icon: "folder",
+            trailing: "chevron.right", enabled: forge.canRead && actions.lookup != nil) { [weak self] in
+              self?.open(.forge(forge), input: self?.input)
+            }
         }
+      case .forge(let forge):
+        addRow(input.isEmpty ? text("Find a repository") : text("Find “%@”", input), detail: forge.label,
+          icon: "magnifyingglass", enabled: !input.isEmpty) { [weak self] in self?.runPrimary() }
       case .destination(let url):
-        repositoryHeading.font = style.font(-3, .medium)
-        repositoryHeading.textColor = style.muted
-        rows.addSubview(repositoryHeading)
-        let title = foundRepository?.nameWithOwner ?? (repository.isEmpty ? url : repository)
-        let description = foundRepository?.url ?? url
-        addRow(title, detail: description, icon: "link", enabled: false) {}
-        if actions.browse != nil {
-          addRow("Select where to clone", detail: "Choose a destination folder", icon: "folder") {
-            [weak self] in self?.browseDestination()
-          }
+        section(text("Repository"))
+        addRow(foundRepository?.nameWithOwner ?? (repository.isEmpty ? url : repository),
+          detail: foundRepository?.url ?? url, icon: "link", enabled: false, path: true) {}
+        section(text("Clone to"))
+        addRow(Self.shortPath(input), icon: "arrow.down.to.line", enabled: !input.isEmpty, path: true) { [weak self] in
+          self?.runPrimary()
         }
-      case .repository, .forge:
-        break
+        if actions.browse != nil {
+          addRow(text("Another folder…"), icon: "folder") { [weak self] in self?.browseDestination() }
+        }
       }
-    }
-    if step == .existing && !input.isEmpty {
-      let shown = choices.filter { row in
-        row.label.stringValue.localizedStandardContains(input)
-          || row.accessibilityHelp()?.localizedStandardContains(input) == true
-      }
-      choices.filter { row in !shown.contains { $0 === row } }.forEach { $0.removeFromSuperview() }
-      choices = shown
     }
     let message = if busy {
       switch step {
-      case .newProject: "Creating project…"
-      case .forge: "Looking up repository…"
-      default: "Cloning repository…"
+      case .newProject: text("Creating project…")
+      case .forge: text("Looking up repository…")
+      case .destination: text("Cloning repository…")
+      default: text("Adding project…")
       }
-    } else if let error {
-      error
-    } else {
-      switch step {
-      case .existing where choices.isEmpty: "No matching results."
-      case .repository: "Enter a Git clone URL and press Enter to continue."
-      case .forge: "Enter a repository path and press Enter to look it up."
-      case .destination: "Choose a destination path and press Enter to clone."
-      default: ""
-      }
-    }
+    } else if let error { error }
+    else if step == .start, inputKind == .folder, let listError { listError }
+    else if choices.isEmpty { text(step == .start && inputKind == .folder && listed == nil ? "Loading folders…" : "No matches") }
+    else { "" }
     status.stringValue = message
-    status.alignment = choices.isEmpty || repositoryHeading.superview === rows ? .center : .left
-    if !message.isEmpty { rows.addSubview(status) }
-    let rule = Surface()
-    rule.paint(style.windowLine)
-    footer.subviews = []
-    footer.put(rule, 0, 0, 574, 1)
-    footer.paint(style.dark ? style.panel.mixed(toward: NSColor(rgb: 0), amount: 0.79)
-      : style.panel.mixed(toward: style.canvas, amount: 0.58), style.corner(9))
-    var x: CGFloat = 16
-    for (text, key) in [("↑", true), ("↓", true), ("Navigate", false), ("Enter", true), (step.submit, false), ("Esc", true), ("Back", false)] {
-      let label = style.label(text, key ? -3 : -1, style.muted)
-      label.alignment = .center
-      let width = ceil(label.intrinsicContentSize.width) + (key ? 8 : 4)
-      if key { label.paint(style.panel.mixed(toward: style.text, amount: 0.11), style.corner(4)) }
-      footer.put(label, x, 11, width, 19)
-      x += width + 5
+    status.textColor = error == nil ? style.overlayMuted : style.red.readable(on: [style.overlaySurface])
+    if busy { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+    back.isEnabled = !busy
+    field.isEditable = !busy
+    if !choices.indices.contains(selected) || !choices[selected].isEnabled {
+      selected = choices.firstIndex(where: \.isEnabled) ?? 0
     }
-    updateSubmit()
+    if choices.indices.contains(selected), choices[selected].isEnabled { choices[selected].row.chosen = true }
     needsLayout = true
+  }
+
+  private var inputKind: Input { Input(input) }
+
+  private func startRows() {
+    switch inputKind {
+    case .folder: folderRows()
+    case .address:
+      addRow(text("Clone “%@”", input), icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in
+        guard let self else { return }
+        let value = input
+        open(.repository, input: value)
+        runPrimary()
+      }
+    case .words:
+      if input.isEmpty { section(machine ?? text("Add a project")) }
+      func offers(_ title: String) -> Bool { input.isEmpty || title.localizedStandardContains(input) }
+      let open = text("Open a folder…"), clone = text("Clone from GitHub or an address…")
+      let empty = text("New empty project…"), other = text("On another computer…"), work = text("Import projects and chats…")
+      if offers(open) { addRow(open, icon: "folder") { [weak self] in self?.chooseFolder() } }
+      if offers(clone) {
+        addRow(clone, icon: "arrow.down.to.line", enabled: actions.canClone) { [weak self] in
+          self?.repository = ""
+          self?.open(.repository)
+        }
+      }
+      if offers(empty) { addRow(empty, icon: "plus.square") { [weak self] in self?.open(.newProject) } }
+      if machines.count > 1, offers(other) {
+        addRow(other, icon: "desktopcomputer", trailing: "chevron.right") { [weak self] in self?.open(.computers) }
+      }
+      if let importWork = actions.importWork, offers(work) {
+        addRow(work, icon: "square.and.arrow.down") { [weak self] in
+          self?.dismiss?()
+          importWork()
+        }
+      }
+      let folders = found.filter { offers($0.title) || $0.path.localizedStandardContains(input) }.prefix(input.isEmpty ? 6 : 30)
+      if !folders.isEmpty {
+        section(machine.map { text("Found on %@", $0) } ?? text("Found on this Mac"))
+        for folder in folders {
+          addRow(folder.title, detail: Self.shortPath(folder.path), icon: "folder.badge.plus", path: true) { [weak self] in
+            self?.addFolder(folder.path)
+          }
+        }
+      }
+      if !input.isEmpty {
+        let name = input
+        addRow(text("New project “%@”", name), icon: "plus.square") { [weak self] in self?.open(.newProject, input: name) }
+      }
+    }
+  }
+
+  private func folderRows() {
+    guard let listed else { return }
+    if let target = listed.target {
+      addRow(text(target.creates ? "Create “%@”" : "Add “%@”", target.name), detail: Self.shortPath(target.path),
+        icon: "folder.badge.plus", path: true) { [weak self] in self?.addFolder(target.path) }
+    }
+    for folder in listed.folders {
+      addRow(folder.name, icon: "folder", trailing: "chevron.right") { [weak self] in
+        self?.open(.start, input: Self.shortPath(folder.fullPath) + (folder.fullPath.contains("/") ? "/" : "\\"))
+      }
+    }
+  }
+
+  private func listFolders() {
+    browsing?.cancel()
+    listError = nil
+    guard step == .start, inputKind == .folder, let folders = actions.folders else {
+      listed = nil
+      return
+    }
+    guard let query = resolvedCloneDestination(input) else {
+      listed = nil
+      listError = text("Open a project first to use a relative path.")
+      rebuildRows()
+      return
+    }
+    browsing = Task { [weak self] in
+      do {
+        try await Task.sleep(for: .milliseconds(120))
+        let result = try await folders(query)
+        guard !Task.isCancelled, let self else { return }
+        listed = (query, Self.target(query, in: result), Self.shown(result.entries, for: query))
+      } catch {
+        guard !Task.isCancelled, let self else { return }
+        listed = nil
+        listError = error.localizedDescription
+      }
+      if let self, !busy { rebuildRows() }
+    }
+  }
+
+  func foldersListed() async { await browsing?.value }
+
+  static func target(_ query: String, in folders: ServerFolders) -> (path: String, name: String, creates: Bool)? {
+    guard let target = folders.projectFolder(for: query, allowCreation: true), isProjectFolder(target.path),
+      !target.creates || folders.entries.isEmpty else { return nil }
+    return target
+  }
+
+  static func shown(_ folders: [ServerFolder], for query: String) -> [ServerFolder] {
+    let typed = query == "~" ? "" : query.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last ?? ""
+    return typed.hasPrefix(".") ? folders : folders.filter { !$0.name.hasPrefix(".") }
+  }
+
+  static func isProjectFolder(_ path: String) -> Bool {
+    let home = #"^(?:~|/root|/var/root|/(?:Users|home)(?:/[^/]+)?|[A-Za-z]:|[A-Za-z]:[/\\]Users(?:[/\\][^/\\]+)?)?[/\\]*$"#
+    guard path.range(of: home, options: .regularExpression) == nil else { return false }
+    return true
+  }
+
+  static func shortPath(_ path: String) -> String {
+    path.replacingOccurrences(of: #"^/(?:Users|home)/[^/]+(?=/|$)"#, with: "~", options: .regularExpression)
+  }
+
+  private func chooseFolder() {
+    if let choose = actions.chooseFolder { choose { [weak self] in self?.addFolder($0) } }
+    else { open(.start, input: "~/") }
+  }
+
+  @discardableResult
+  func addFolder(_ path: String) -> Task<Void, Never>? {
+    guard !busy, let add = actions.add else { return nil }
+    guard Self.isProjectFolder(path) else {
+      error = text("Choose a folder inside your home folder.")
+      rebuildRows()
+      return nil
+    }
+    busy = true
+    error = nil
+    rebuildRows()
+    return Task { [self] in
+      do {
+        let project = try await add(path)
+        busy = false
+        actions.pick(project, nil)
+        dismiss?()
+      } catch {
+        busy = false
+        self.error = error.localizedDescription
+        rebuildRows()
+        window?.makeFirstResponder(field)
+      }
+    }
   }
 
   private var input: String { field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  private var newProjectSummary: (title: String, detail: String) {
-    let target = root ?? "…"
-    let machine = machines.count > 1 ? " on " + machines[selectedMachine].label : ""
-    guard !input.isEmpty, root != nil else { return ("New project", "Goes in " + target + machine) }
-    return (input, "Creates " + Self.projectPath(in: target, named: input) + machine)
+  private func newProjectRows() {
+    if let machine { section(machine) }
+    let path = root.map { input.isEmpty ? $0 : Self.projectPath(in: $0, named: input) } ?? ""
+    addRow(input.isEmpty ? text("Create") : text("Create “%@”", input), detail: Self.shortPath(path), icon: "plus.square",
+      enabled: !input.isEmpty && root != nil, path: true) { [weak self] in self?.runPrimary() }
+    let targets = forges.filter(\.canPublish)
+    guard actions.publish != nil, let target = publishForge ?? targets.first else { return }
+    let checked = publishForge != nil
+    addRow(text("Create private repository on %@", target.label), detail: target.auth.account?.value ?? "",
+      icon: checked ? "checkmark.square.fill" : "square") { [weak self] in self?.selectPublishForge(checked ? nil : target) }
+    choices.last?.setAccessibilityRole(.checkBox)
+    choices.last?.setAccessibilityValue(checked ? 1 : 0)
+    if targets.count > 1, let row = choices.last {
+      let menu = NSMenu()
+      for forge in targets { menu.chatAction(forge.label) { [weak self] in self?.selectPublishForge(forge) } }
+      row.menu = menu
+      row.toolTip = text("Open the menu to choose a repository host.")
+    }
   }
 
   static func projectPath(in root: String, named name: String) -> String {
@@ -405,31 +549,16 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     return parent + separator + folder
   }
 
-  private func updateSubmit() {
-    submit.title = step.submit + "  Enter"
-    submit.setAccessibilityLabel(step.submit)
-    submit.isHidden = step == .existing
-    submit.isEnabled = !busy && !input.isEmpty && (step != .newProject || root != nil)
-    submit.paint(.clear, style.corner(7), submit.isEnabled ? style.muted : style.windowLine)
-    back.isEnabled = !busy
-    machineButton.isEnabled = !busy
-    field.isEditable = !busy
+  func controlTextDidChange(_ notification: Notification) {
+    selected = 0
+    error = nil
+    if step == .start { listFolders() }
+    if step != .start || inputKind != .folder || listed == nil { rebuildRows() }
   }
 
-  func controlTextDidChange(_ notification: Notification) {
-    if step == .existing {
-      selected = nil
-      rebuildRows()
-    } else if step == .newProject, let summary = choices.first {
-      let content = newProjectSummary
-      summary.label.stringValue = content.title
-      summary.setAccessibilityLabel(content.title)
-      summary.setAccessibilityHelp(content.detail)
-      summary.subviews.compactMap { $0 as? NSTextField }.first { $0 !== summary.label }?.stringValue = content.detail
-      updateSubmit()
-    } else {
-      updateSubmit()
-    }
+  private func chooseSelected() {
+    guard choices.indices.contains(selected), choices[selected].isEnabled else { return }
+    choices[selected].invoke()
   }
 
   func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
@@ -437,26 +566,35 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     switch command {
     case #selector(NSResponder.cancelOperation(_:)): goBack()
     case #selector(NSResponder.insertNewline(_:)):
-      if let selected, choices.indices.contains(selected), choices[selected].isEnabled { choices[selected].invoke() } else { runPrimary() }
+      if step == .start, inputKind == .folder { chooseTypedFolder() } else { chooseSelected() }
     case #selector(NSResponder.moveDown(_:)), #selector(NSResponder.moveUp(_:)):
       let enabled = choices.indices.filter { choices[$0].isEnabled }
       guard !enabled.isEmpty else { return false }
-      let forward = command == #selector(NSResponder.moveDown(_:))
-      let position = selected.flatMap { enabled.firstIndex(of: $0) } ?? (forward ? -1 : 0)
-      selected = enabled[(position + enabled.count + (forward ? 1 : -1)) % enabled.count]
-      for (index, row) in choices.enumerated() { row.paint(index == selected ? style.hover : .clear, style.corner(5)) }
+      let place = enabled.firstIndex(of: selected) ?? 0
+      let next = command == #selector(NSResponder.moveDown(_:)) ? place + 1 : place - 1
+      select(enabled[(next + enabled.count) % enabled.count])
     default: return false
     }
     return true
   }
 
+  private func chooseTypedFolder() {
+    guard let query = resolvedCloneDestination(input) else { return }
+    if listed?.query == query { return chooseSelected() }
+    let typed = input
+    Task { [weak self] in
+      await self?.browsing?.value
+      guard let self, input == typed, listed?.query == query else { return }
+      chooseSelected()
+    }
+  }
+
   func goBack() {
     guard !busy else { return }
     switch step {
-    case .newProject: dismiss?()
-    case .existing:
-      if root == nil { dismiss?() } else { open(.newProject) }
-    case .repository, .forge: open(.existing)
+    case .start: if input.isEmpty { dismiss?() } else { open(.start) }
+    case .newProject, .computers, .repository: open(.start)
+    case .forge: open(.repository)
     case .destination:
       if let selectedForge { open(.forge(selectedForge), input: forgeInput) }
       else { open(.repository) }
@@ -541,7 +679,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       guard let self, step == .destination(url) else { return }
       let name = Self.repositoryName(url) ?? (input as NSString).lastPathComponent
       field.stringValue = (folder as NSString).appendingPathComponent(name)
-      updateSubmit()
+      rebuildRows()
       window?.makeFirstResponder(field)
     }
   }
@@ -578,26 +716,23 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     guard !busy, !input.isEmpty else { return nil }
     let value = input
     switch step {
-    case .existing:
-      if Self.repositoryName(Self.normalizedCloneURL(value)) != nil {
-        open(.repository, input: value)
-        return runPrimary()
-      }
-      choices.first(where: \.isEnabled)?.invoke()
+    case .start, .computers:
+      chooseSelected()
       return nil
     case .repository:
       let url = Self.normalizedCloneURL(value)
       guard actions.canClone else {
-        error = "This connection cannot clone repositories."
+        error = text("This connection cannot clone repositories.")
         rebuildRows()
         return nil
       }
       guard Self.repositoryName(url) != nil else {
-        error = "Enter a valid Git clone URL."
+        error = text("Enter a valid Git clone URL.")
         rebuildRows()
         return nil
       }
       repository = value
+      foundRepository = nil
       open(.destination(url), input: cloneDestination(url))
       return nil
     case .forge(let forge):
@@ -622,7 +757,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
       guard step != .newProject || root != nil else { return nil }
       let destination = resolvedCloneDestination(value)
       if case .destination = step, destination == nil {
-        error = "Choose an absolute path or open a project to use a relative path."
+        error = text("Choose an absolute path or open a project to use a relative path.")
         rebuildRows()
         return nil
       }
@@ -660,57 +795,116 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 }
 
-private final class DraftProjectDialogShadow: Surface {
-  var cardRect = NSRect.zero { didSet { if oldValue != cardRect { needsDisplay = true } } }
-  var dark = false
-
-  override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-  override func draw(_ dirtyRect: NSRect) {
-    super.draw(dirtyRect)
-    NSGraphicsContext.saveGraphicsState()
-    let shadow = NSShadow()
-    shadow.shadowBlurRadius = 34
-    shadow.shadowColor = .black.withAlphaComponent(dark ? 0.54 : 0.39)
-    shadow.shadowOffset = NSSize(width: 0, height: 19)
-    shadow.set()
-    NSColor.black.setFill()
-    NSBezierPath(roundedRect: cardRect.insetBy(dx: 2, dy: 2), xRadius: 14, yRadius: 14).fill()
-    NSGraphicsContext.restoreGraphicsState()
-  }
+extension Conversation {
+  func openDraftProjectDialog() { workspace?.showProjectPanel(for: self) }
 }
 
-extension Conversation {
-  func openDraftProjectDialog() {
-    guard let workspace else { return }
-    let own = ComputerID.computer(id)
-    let places = workspace.places.filter { $0.id == own } + workspace.places.filter { $0.id != own }
-      .sorted { $0.name < $1.name }
-    let machines = places.compactMap { place -> DraftProjectDialog.Machine? in
-      let target = ComputerID.any(place.id)
+extension Workspace {
+  func showProjectPanel(for chat: Conversation? = nil, step: DraftProjectDialog.Step = .start) {
+    let own = chat.map { ComputerID.computer($0.id) } ?? ComputerID.computer(hereID)
+    let ordered = places.filter { $0.id == own } + places.filter { $0.id != own }.sorted { $0.name < $1.name }
+    let machines = ordered.compactMap { place -> DraftProjectDialog.Machine? in
       guard place.facts.connected, place.facts.permissions.contains("orchestration:operate"),
-        let remote = workspace.server(for: target) as? RemoteServer else { return nil }
-      return .init(label: place.name, actions: draftProjectActions(place, remote: remote))
+        let remote = server(for: ComputerID.any(place.id)) as? RemoteServer else { return nil }
+      return .init(label: place.name, actions: projectActions(place, remote: remote, chat: chat), local: isThisMac(place))
     }
     guard let first = machines.first else {
-      showDraftFailure(.notice(self.place.connected ? "This connection cannot add projects." : "The computer is disconnected."))
+      let connected = chat?.place.connected ?? here.connected
+      let message = connected ? "This connection cannot add projects." : "The computer is disconnected."
+      if let chat { chat.showDraftFailure(.notice(message)) } else { report(message) }
       return
     }
+    hidePalette()
+    projectPanel?.removeFromSuperview()
     let dialog = DraftProjectDialog(style: s, actions: first.actions, machines: machines)
-    workspace.addSubview(dialog)
-    dialog.frame = workspace.bounds
-    dialog.dismiss = { [weak self, weak dialog] in
+    dialog.dismiss = { [weak self, weak dialog, weak chat] in
       dialog?.removeFromSuperview()
-      if let self { window?.makeFirstResponder(editor) }
+      guard let self else { return }
+      if let chat, chat.window != nil { window?.makeFirstResponder(chat.editor) } else { focus(selected) }
     }
+    addSubview(dialog)
+    dialog.frame = bounds
+    if step != .start { dialog.open(step) }
     window?.makeFirstResponder(dialog.field)
   }
 
-  private func draftProjectActions(_ place: Workspace.Place, remote: RemoteServer) -> DraftProjectDialogActions {
-    let workspace = self.workspace
-    let own = place.id == ComputerID.computer(id)
-    let findProject: (String) async throws -> Project = { [weak workspace] id in
-      if let project = workspace?.shell.projects.first(where: { $0.id == id }) { return project }
+  var projectPanel: DraftProjectDialog? { subviews.lazy.compactMap { $0 as? DraftProjectDialog }.first }
+
+  func isThisMac(_ place: Place) -> Bool {
+    guard let destination = place.id == nil ? owner?.root.destination : place.facts.destination else { return false }
+    return destination.local || ["localhost", "127.0.0.1", "::1", "[::1]"].contains(destination.base.host ?? "")
+  }
+
+  func chooseMacFolder(startingAt path: String? = nil, done: @escaping (String) -> Void) {
+    guard let window else { return }
+    let panel = NSOpenPanel()
+    panel.canChooseFiles = false
+    panel.canChooseDirectories = true
+    panel.canCreateDirectories = true
+    panel.prompt = NativeStrings.text("Open")
+    if let path { panel.directoryURL = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory) }
+    panel.beginSheetModal(for: window) { answer in
+      if answer == .OK, let folder = panel.url { done(folder.path) }
+    }
+  }
+
+  func registerFolder(_ path: String, on computer: String?, server: any FoxServer) async throws -> Project {
+    if let known = shell.projects.first(where: {
+      $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == computer
+    }) { return known }
+    let id = ComputerID.join(computer, UUID().uuidString)
+    let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
+    let project: Project
+    if let remote = server as? RemoteServer {
+      project = try await remote.registerDraftProject(id, title: name, path: path)
+    } else {
+      try await server.send(.newProject(id: id, title: name, path: path, commandID: id, createRoot: true))
+      var snapshots = server.shell().makeAsyncIterator()
+      guard let state = try await snapshots.next(), let registered = state.projects.first(where: { $0.id == id }) else {
+        throw FoxClientError.rejected("The project is unavailable.")
+      }
+      project = registered
+    }
+    showProject(project)
+    return project
+  }
+
+  private func showProject(_ project: Project) {
+    guard !shell.projects.contains(where: { $0.id == project.id }) else { return }
+    var state = shell
+    state.projects.append(project)
+    update(state)
+  }
+
+  @discardableResult
+  func addDroppedFolders(_ urls: [URL]) -> Bool {
+    let folders = urls.filter(\.hasDirectoryPath).map(\.path).filter(DraftProjectDialog.isProjectFolder)
+    guard !folders.isEmpty, folders.count == urls.count, let place = places.first(where: isThisMac), place.facts.connected,
+      place.facts.permissions.contains("orchestration:operate") else { return false }
+    let server = server(for: ComputerID.any(place.id))
+    Task { [weak self] in
+      do {
+        var last: Project?
+        for folder in folders { last = try await self?.registerFolder(folder, on: place.id, server: server) }
+        if let last { self?.openAddedProject(last.id) }
+      } catch { self?.report(error.localizedDescription) }
+    }
+    return true
+  }
+
+  static func droppedFolders(_ sender: any NSDraggingInfo) -> [URL] {
+    let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+    return urls.allSatisfy(\.hasDirectoryPath) ? urls : []
+  }
+
+  func acceptsFolders(_ sender: any NSDraggingInfo) -> Bool {
+    !Self.droppedFolders(sender).isEmpty && places.contains(where: isThisMac)
+  }
+
+  private func projectActions(_ place: Place, remote: RemoteServer, chat: Conversation?) -> DraftProjectDialogActions {
+    let own = place.id == chat.flatMap { ComputerID.computer($0.id) }
+    let findProject: (String) async throws -> Project = { [weak self] id in
+      if let project = self?.shell.projects.first(where: { $0.id == id }) { return project }
       return try await withThrowingTaskGroup(of: Project.self) { group in
         group.addTask {
           for try await shell in remote.shell() {
@@ -730,7 +924,7 @@ extension Conversation {
     #if FOX_STORE
       let importWork: (() -> Void)? = nil
     #else
-      let importWork: (() -> Void)? = { [weak workspace] in workspace?.openWorkLibrary(.importing) }
+      let importWork: (() -> Void)? = { [weak self] in self?.openWorkLibrary(.importing) }
     #endif
     let canWriteSourceControl = place.facts.permissions.contains("source-control:write")
     let loadForges: (() async throws -> ([DraftForge], Bool))? = canWriteSourceControl ? {
@@ -743,13 +937,18 @@ extension Conversation {
     let publish: ((String, String, String) async throws -> Void)? = canWriteSourceControl ? {
       try await remote.draftPublishRepository($0, cwd: $1, repository: $2)
     } : nil
-    let browse: ((String, @escaping (String) -> Void) -> Void)? = self.workspace.map { source in
-      { [weak source] initial, picked in
-        source?.browseServerFolders(remote, initial: initial, register: picked, choiceTitle: "Select")
-      }
+    let local = isThisMac(place)
+    let browse: (String, @escaping (String) -> Void) -> Void = { [weak self] initial, picked in
+      if local { self?.chooseMacFolder(startingAt: initial, done: picked) }
+      else { self?.browseServerFolders(remote, initial: initial, register: picked, choiceTitle: "Select") }
     }
-    let initialProject = draft.newChat?.projectID
-    let initialWorkspace = self.workspace
+    let chooseFolder: ((@escaping (String) -> Void) -> Void)? = local ? { [weak self] done in
+      Task { [weak self] in
+        let base = try? await remote.hostPreferences().addProjectBaseDirectory
+        self?.chooseMacFolder(startingAt: base.flatMap { $0.isEmpty ? nil : $0 }, done: done)
+      }
+    } : nil
+    let initialProject = chat?.draft.newChat?.projectID
     return DraftProjectDialogActions(root: { try await remote.draftProjectsRoot() },
       create: { name in
         let result = try await remote.createPaletteProject(named: name)
@@ -758,31 +957,35 @@ extension Conversation {
         let project = try await remote.clonePaletteProject(remoteURL: url, to: destination)
         dialog.acceptClone()
         Task { [weak self] in
-          guard let self else { return }
-          do { try await waitForLinkedClone(project, remote: remote) }
-          catch { report?("Clone failed. " + error.localizedDescription) }
+          do { try await Conversation.waitForLinkedClone(project, remote: remote) }
+          catch { self?.report("Clone failed. " + error.localizedDescription) }
         }
         return try await findProject(project)
-      }, pick: { [weak self, weak workspace, weak initialWorkspace] project, commitError in
-        guard let self, let workspace, let initialWorkspace, draft.newChat != nil,
-          self.workspace === initialWorkspace, initialWorkspace.focused === self,
-          draft.newChat?.projectID == initialProject else { return }
-        if !workspace.shell.projects.contains(where: { $0.id == project.id }) {
-          var state = workspace.shell
-          state.projects.append(project)
-          workspace.update(state)
+      }, pick: { [weak self, weak chat] project, commitError in
+        guard let self else { return }
+        showProject(project)
+        if let chat {
+          guard chat.draft.newChat != nil, chat.workspace === self, focused === chat,
+            chat.draft.newChat?.projectID == initialProject else { return }
+          if own { chat.setDraftFolder(project.path) }
+          else { chat.moveComposer(to: place.id, matching: project, exact: true) }
+          if let commitError { focused?.showDraftFailure(.notice(commitError)) }
+        } else {
+          openAddedProject(project.id)
+          if let commitError { report(commitError) }
         }
-        if own { setDraftFolder(project.path) }
-        else { moveComposer(to: place.id, matching: project, exact: true) }
-        if let commitError { workspace.focused?.showDraftFailure(.notice(commitError)) }
-      }, folder: { [weak self, weak workspace] in
-        guard let self, let workspace else { return }
-        if !own { moveComposer(to: place.id, matching: nil) }
-        if let chat = own ? self : workspace.focused { workspace.chooseDraftFolder(chat) }
+      }, chooseFolder: chooseFolder, add: { [weak self] path in
+        guard let self else { throw CancellationError() }
+        return try await registerFolder(path, on: place.id, server: remote)
+      }, folders: { try await remote.browseFolders($0) }, found: { [weak self] in
+        let candidates = try await remote.agentImportCandidates()
+        let known = Set((self?.shell.projects ?? []).filter { ComputerID.computer($0.id) == place.id }.map(\.path))
+        return candidates.filter { $0.projectId == nil && !known.contains($0.path) && !$0.path.contains("/.") }
+          .sorted { ($0.lastActiveAt ?? "") > ($1.lastActiveAt ?? "") }
+          .map { FoundFolder(title: $0.title, path: $0.path) }
       }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish, browse: browse,
       canClone: canWriteSourceControl,
-      activeProjectPath: own ? draftProject?.path ?? draft.newChat?.folder : nil,
-      reportCloneFailure: { [weak self] error in self?.report?("Clone failed. " + error) })
+      activeProjectPath: own ? chat?.draftProject?.path ?? chat?.draft.newChat?.folder : nil,
+      reportCloneFailure: { [weak self] error in self?.report("Clone failed. " + error) })
   }
-
 }

@@ -106,6 +106,23 @@ indirect enum Layout: Codable, Equatable {
     return a.terminalGroup(containing: pane) ?? b.terminalGroup(containing: pane)
   }
 
+  /// The smallest length along an axis that keeps every pane readable, with the gaps of the cards.
+  func least(down: Bool) -> CGFloat {
+    switch self {
+    case .pane(let pane):
+      return PaneView.gap + (pane.isConversation ? (down ? 200 : 320) : (down ? 120 : 240))
+    case .split(_, let axis, _, let a, let b):
+      let (first, second) = (a.least(down: down), b.least(down: down))
+      return axis == down ? first + second : max(first, second)
+    }
+  }
+
+  static func fraction(_ wanted: CGFloat, _ first: CGFloat, _ second: CGFloat, in length: CGFloat) -> CGFloat {
+    guard length > 0 else { return wanted }
+    guard first + second <= length else { return first / (first + second) }
+    return min(1 - second / length, max(first / length, wanted))
+  }
+
   func equalized() -> Self {
     guard case .split(let id, let down, _, let first, let second) = self else { return self }
     let firstCount = CGFloat(first.leaves.count)

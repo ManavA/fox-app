@@ -1,9 +1,17 @@
 import AppKit
 import FoxKit
 
+struct ListedTerminal {
+  let id, title: String
+  let shown: Bool
+  let pane: Pane
+}
+
 struct PaneMove {
   let before: PaneArrangement
   let after: PaneArrangement
+  /// Brings back what came from another window.
+  var back: (() -> Void)?
 }
 
 extension Workspace {
@@ -27,11 +35,13 @@ extension Workspace {
     motion.begin()
     defer { motion.end() }
     hideMoveNotice()
-    tabs.arrangement = last.before
+    if let back = last.back { back() } else { tabs.arrangement = last.before }
     zoomed = nil
     displayTab()
     revealActiveTab()
     focus(selected)
+    pointerSettles = true
+    needsLayout = true
     changed?()
   }
 
@@ -61,6 +71,11 @@ extension Workspace {
     }
   }
 
+  func forgetMove() {
+    _ = paneMoves.popLast()
+    hideMoveNotice()
+  }
+
   private func hideMoveNotice() {
     moveNoticeTimer?.invalidate()
     moveNoticeTimer = nil
@@ -77,11 +92,39 @@ extension Workspace {
     let words = ceil(label.intrinsicContentSize.width) + 4
     let button = ceil(undo.intrinsicContentSize.width) + 12
     let width = words + button + 26
-    canvas.put(moveNotice, floor((canvas.bounds.width - width) / 2), canvas.bounds.height - 46, width, 32)
-    moveNotice.paint(s.panel, 16, s.line)
+    let room = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0.frame } ?? canvas.bounds
+    canvas.put(moveNotice, floor(room.midX - width / 2), floor(room.maxY - 16 - 30), width, 30)
+    moveNotice.paint(s.panel, s.corner(15))
     moveNotice.layer?.zPosition = 3
-    moveNotice.put(label, 14, 7, words, 18)
-    moveNotice.put(undo, 14 + words, 4, button, 24)
+    moveNotice.layer?.shadowColor = NSColor.black.cgColor
+    moveNotice.layer?.shadowOpacity = s.dark ? 0.45 : 0.18
+    moveNotice.layer?.shadowRadius = 10
+    moveNotice.layer?.shadowOffset = CGSize(width: 0, height: 3)
+    moveNotice.put(label, 14, 6, words, 18)
+    moveNotice.put(undo, 14 + words, 3, button, 24)
+  }
+
+  /// Terminals that do not belong to the chat of their tab. A terminal keeps its row when it moves into a split.
+  func listedTerminals() -> [ListedTerminal] {
+    return tabs.ids.flatMap { id -> [ListedTerminal] in
+      let subject = tabActionTarget(id)
+      return (tabs.layouts[id]?.leaves ?? []).compactMap { pane in
+        guard let ref = pane.terminalRef else { return nil }
+        guard pane == subject || subject?.chatID != ref.chatID else { return nil }
+        return ListedTerminal(id: pane == subject ? id : ref.chatID + "/" + ref.terminalID, title: paneTitle(pane),
+          shown: id == tabs.active, pane: pane)
+      }
+    }
+  }
+
+  var listedTerminal: String? {
+    listedTerminals().first { $0.pane == selected }?.id
+  }
+
+  func openListedTerminal(_ id: String) {
+    guard let row = listedTerminals().first(where: { $0.id == id }), let tab = tabs.containing(row.pane) else { return }
+    if tab != tabs.active { selectTab(tab) }
+    focus(row.pane)
   }
 
   func canSplitPane(_ pane: Pane) -> Bool {
@@ -172,22 +215,21 @@ extension Workspace {
     return lands
   }
 
-  private func source(of info: any NSDraggingInfo) -> DragSource? {
-    let board = info.draggingPasteboard
+  func source(from board: NSPasteboard) -> DragSource? {
     if let chat = board.string(forType: PaletteBackdrop.chatType) { return dragSource(chat: chat) }
     if let project = board.string(forType: SourceList.projectType) { return dragSource(project: project) }
     return nil
   }
 
   override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
-    guard let source = source(of: info) else { return [] }
+    guard let source = source(from: info.draggingPasteboard) else { return acceptsFolders(info) ? .copy : [] }
     beginDrag(source, at: info.draggingLocation)
     dragSession?.pictured = true
     return draggingUpdated(info)
   }
 
   override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
-    guard let drag = dragSession else { return [] }
+    guard let drag = dragSession else { return acceptsFolders(info) ? .copy : [] }
     trackDrag(at: info.draggingLocation)
     return drag.drop?.isTarget == true ? .copy : []
   }
@@ -195,7 +237,7 @@ extension Workspace {
   override func draggingExited(_ info: (any NSDraggingInfo)?) { cancelDrag() }
 
   override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
-    guard dragSession != nil else { return false }
+    guard dragSession != nil else { return addDroppedFolders(Self.droppedFolders(info)) }
     if palette != nil { hidePalette() }
     endDrag(at: info.draggingLocation)
     return true

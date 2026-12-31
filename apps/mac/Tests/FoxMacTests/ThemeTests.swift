@@ -194,15 +194,15 @@ struct NativeThemeTests {
     for size in [NSSize(width: 1440, height: 900), NSSize(width: 700, height: 530)] {
       workspace.setFrameSize(size)
       workspace.layoutSubtreeIfNeeded()
-      #expect(palette.frame.width == 576)
+      #expect(palette.frame.width == Overlay.width)
       #expect(abs(palette.frame.midX - workspace.bounds.midX) <= 1)
       let visible = palette.table.visibleRect
       let rows = palette.table.rows(in: visible)
-      #expect(rows.length >= 4 && palette.frame.height <= size.height * 0.6)
+      #expect(rows.length >= 4 && palette.frame.maxY <= size.height - 24)
       #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
       #expect(palette.table.selectedRow == 0)
       let first = try #require(palette.table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-      #expect(first.subviews.last?.layer?.backgroundColor == workspace.s.sidebarSelected.cgColor)
+      #expect(pageViews(first).contains { $0.layer?.backgroundColor == workspace.s.accent.cgColor })
     }
   }
 
@@ -272,10 +272,10 @@ struct NativeThemeTests {
       if let rowAction {
         let icon = try #require(rowAction.subviews.compactMap { $0 as? NSImageView }.first { $0.image != nil })
         #expect(icon.convert(.zero, to: workspace.rail).x == actionColumns[0])
-        #expect(label.convert(.zero, to: workspace.rail).x - actionColumns[1] == 8)
+        #expect(label.convert(.zero, to: workspace.rail).x - actionColumns[1] == 0)
       } else {
         #expect(cell.subviews.compactMap { $0 as? NSImageView }.isEmpty)
-        #expect(label.convert(.zero, to: workspace.rail).x > actionColumns[1])
+        #expect(label.convert(.zero, to: workspace.rail).x == actionColumns[1])
       }
     }
     #expect(!workspace.rail.subviews.contains { ($0 as? NSTextField)?.stringValue == "Chats" })
@@ -343,9 +343,8 @@ extension NativeThemeTests {
         check("interactive tab", s.muted, background)
         check("interactive icon", s.text, background, 3)
       }
-      for grain in [0, 0xffffff] {
-        let renderedSidebar = s.sidebar.mixed(
-          toward: NSColor(rgb: grain), amount: s.sidebarGrainOpacity)
+      do {
+        let renderedSidebar = s.sidebar
         check("sidebar title", s.sidebarText, renderedSidebar)
         check("sidebar muted text", s.sidebarMuted, renderedSidebar)
         check("sidebar icon", s.sidebarMuted, renderedSidebar, 3)
