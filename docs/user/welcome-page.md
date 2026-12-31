@@ -16,7 +16,7 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 ## Sample project
 
-**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then stands beside the real buttons and goes on when you did a step: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. It takes about four minutes.
+**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then stands beside the real buttons and goes on when you did a step: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. It takes about four minutes. The last card leads on to a new project of your own.
 
 - **Your agent account**: The tour sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing.
 - **Stop and go on**: **Skip this** leaves out a step and **End** closes the card. Go on later from **Help** or the command palette with **Try the sample project**. On the keyboard, **F6** moves to the card.

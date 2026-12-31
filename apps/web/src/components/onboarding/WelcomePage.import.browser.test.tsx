@@ -421,7 +421,9 @@ it("reads no agent history until asked, then imports it with one button and says
   expect(state.mutateProviderInstance).not.toHaveBeenCalled();
   expect(state.createProject).toHaveBeenCalledTimes(3);
   await expect.element(screen.getByText("1 chat could not be imported.")).toBeVisible();
-  await expect.element(screen.getByText("Could not import third.")).toBeVisible();
+  await expect
+    .element(screen.getByText("Could not import third. The folder is gone"))
+    .toBeVisible();
   await expect
     .element(screen.getByText("1 other project was found and not imported."))
     .toBeVisible();
