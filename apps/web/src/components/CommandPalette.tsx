@@ -229,6 +229,7 @@ import {
   threadHasStarted,
 } from "../lib/chatThreadActions";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { askForNewProject } from "./newProject/newProjectStore";
 import {
   appendBrowsePathSegment,
   findProjectByPath,
@@ -535,7 +536,26 @@ function OpenCommandPaletteDialog(props: {
   const linkedEnvironmentId = linkedThreadSearch?.linkedThreads?.environmentId ?? null;
   const hidingAnywhere = useAnyEnvironmentHiding();
   const linkedThreadRefs = useEnvironmentThreadRefs(linkedEnvironmentId);
+  const [browseIntentEnvironmentId] = useState(() =>
+    props.openIntent?.kind === "add-project" && !props.initialContext
+      ? (props.openIntent.browseEnvironmentId ?? null)
+      : null,
+  );
   const [searchState, dispatchSearch] = useReducer(reduceCommandPaletteSearchState, null, () => {
+    if (browseIntentEnvironmentId !== null) {
+      const owner = environments.find(
+        ({ environmentId }) => environmentId === browseIntentEnvironmentId,
+      );
+      const query = getAddProjectInitialQuery(
+        owner?.serverConfig?.settings.addProjectBaseDirectory,
+      );
+      const view: CommandPaletteView = {
+        addonIcon: <FolderPlusIcon className={ADDON_ICON_CLASS} />,
+        groups: [],
+        initialQuery: query,
+      };
+      return { query, views: [{ view, parentQuery: "" }] };
+    }
     const view = props.initialContext ? null : openIntentView(props.openIntent, messages);
     return view
       ? { query: "", views: [{ view, parentQuery: "" }] }
@@ -709,7 +729,7 @@ function OpenCommandPaletteDialog(props: {
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
   const [pendingBrowseItemValue, setPendingBrowseItemValue] = useState<string | null>(null);
   const [addProjectEnvironmentId, setAddProjectEnvironmentId] = useState<EnvironmentId | null>(
-    null,
+    browseIntentEnvironmentId,
   );
   const [isPickingProjectFolder, setIsPickingProjectFolder] = useState(false);
   const [addProjectCloneFlow, setAddProjectCloneFlow] = useState<AddProjectCloneFlow | null>(null);
@@ -1647,11 +1667,17 @@ function OpenCommandPaletteDialog(props: {
     }
   };
 
-  const openNewProjectFlow = () => {
-    const defaultOption = newProjectEnvironmentOptions.toSorted(
-      compareAddProjectEnvironmentBaseOrder,
-    )[0];
-    if (defaultOption) startNewProject(defaultOption.environmentId, null);
+  // The name is asked on the page of a new chat, so what is typed there stays.
+  const openNewProjectField = async () => {
+    const draftOnScreen = () =>
+      router.state.matches.map(({ params }) => (params as { draftId?: DraftId }).draftId).at(-1);
+    if (draftOnScreen() === undefined) {
+      if (defaultProjectRef) await handleNewThread(readNewThreadProjectRef(defaultProjectRef));
+      else if (scratchTargetEnvironmentId !== null)
+        await startScratchThread(scratchTargetEnvironmentId);
+      else await navigate({ to: "/" });
+    }
+    askForNewProject(draftOnScreen() ?? null);
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
@@ -2323,9 +2349,8 @@ function OpenCommandPaletteDialog(props: {
       searchTerms: ["new project", "create project", "empty", "repository", "repo", "git init"],
       title: gt`New project`,
       icon: <FolderGit2Icon className={ITEM_ICON_CLASS} />,
-      keepOpen: true,
       run: async () => {
-        openNewProjectFlow();
+        runAfterCommandPalette(() => void openNewProjectField());
       },
     });
   }

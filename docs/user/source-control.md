@@ -52,7 +52,9 @@ Select **Cancel** during **Push** or **Commit & push** to stop the action. This 
 
 ## Start, clone, or publish a project
 
-- **New project**: Run **New project** from the command palette (`Cmd/Ctrl+K`) or **Add Project** to initialize a new Git repo in `~/.fox/projects/<slug>` with a README, icon, and first commit (optionally creating a private GitHub repo).
+- **New project**: On the page of a new chat, open the project button and choose **New project…**, or run **New project** from the command palette (`Cmd/Ctrl+K`). Type a name and press Return. The line below the name shows the folder and the computer the project is made on; **Change** picks another. Fox makes the folder with a README, an icon, and a first Git commit, and keeps what you typed in the chat. A name that is taken shows a message and changes nothing. Type a word no project has in the menu's search to use it as the name.
+- **New private repository**: Use **Add Project** to also create a private GitHub repository for the new project.
+- **Open a folder**: Choose **Open a folder…** in the same menu to use a folder you already have.
 - **Clone**: Use **Add Project** to pick a host (enable non-GitHub hosts in **Settings → Source control & issues**) or paste a Git URL or web page URL. Cloning runs in the background so you can draft your first prompt immediately; falls back to HTTPS if SSH auth fails, and to SSH if GitHub HTTPS auth fails. Enable **Clone into host folders** (**Settings → Agent defaults**, or **Source control** on mobile) for `ghq`-style `<host>/<owner>/<repo>` paths.
 - **Publish**: For a local repo without a remote, choose **Publish Repository** in [Git actions](#show-git-actions) to create the remote, add `origin`, and push commits.
 

@@ -1,4 +1,5 @@
 import { CommandId, ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectCreateNewError } from "@t3tools/contracts/project";
 import { GitCommandError, type GitManagerServiceError } from "@t3tools/contracts/git";
 import type { ProjectScript } from "@t3tools/contracts/project";
 import { VcsProcessSpawnError } from "@t3tools/contracts/vcs";
@@ -20,6 +21,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { expandHomePath } from "../os-jank.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
@@ -92,7 +94,7 @@ export class NamedProjectFolderError extends Schema.TaggedError<NamedProjectFold
 ) {
   override get message(): string {
     return isGitCommandError(this.cause) && isMissingExecutable(this.cause.cause)
-      ? "Git isn't installed on this machine. Install Git to create a project."
+      ? "Git isn't installed on this computer. Install Git to create a project."
       : "Failed to create the project folder.";
   }
 }
@@ -109,7 +111,10 @@ export class NamedProjectCreateError extends Schema.TaggedError<NamedProjectCrea
   }
 }
 
-export type NamedProjectError = NamedProjectFolderError | NamedProjectCreateError;
+export type NamedProjectError =
+  | NamedProjectFolderError
+  | NamedProjectCreateError
+  | ProjectCreateNewError;
 
 export class ManagedProjectFolders extends Context.Service<
   ManagedProjectFolders,
@@ -134,6 +139,9 @@ export class ManagedProjectFolders extends Context.Service<
     /** Removes failed/cancelled creations' folders only while no project owns them. */
     readonly createNamedProject: (input: {
       readonly name: string;
+      readonly parentPath?: string;
+      /** Fails instead of adding a number when the name is taken. */
+      readonly exactName?: boolean;
       readonly scripts?: readonly ProjectScript[];
     }) => Effect.Effect<
       {
@@ -214,14 +222,38 @@ function namedProjectReadme(name: string): string {
     "",
     `# ${name}`,
     "",
-    "Created in [T3 Code](https://t3.codes).",
+    "Created in Fox.",
     "",
   ].join("\n");
 }
 
+function describeNamedProjectFailure(
+  error: NamedProjectFolderError | NamedProjectCreateError,
+): ProjectCreateNewError {
+  const { cause } = error;
+  if (PlatformError.isPlatformError(cause)) {
+    if (
+      cause.reason._tag === "PermissionDenied" ||
+      /EACCES|EPERM|EROFS|permission denied|read-only/i.test(String(cause.reason.cause ?? ""))
+    )
+      return new ProjectCreateNewError({
+        reason: "no-permission",
+        message: "Fox may not write in this folder.",
+      });
+    if (cause.reason._tag === "NotFound")
+      return new ProjectCreateNewError({
+        reason: "no-parent",
+        message: "This folder does not exist.",
+      });
+  }
+  if (isGitCommandError(cause) && isMissingExecutable(cause.cause))
+    return new ProjectCreateNewError({ reason: "no-git", message: error.message });
+  return new ProjectCreateNewError({ reason: "failed", message: error.message });
+}
+
 function describeCommitFailure(stderr: string): string {
   if (/identity unknown|tell me who you are|no (name|email) was given/i.test(stderr)) {
-    return "Git has no name or email on this machine. Set user.name and user.email, then commit.";
+    return "Git has no name or email on this computer. Set user.name and user.email, then commit.";
   }
   const lines = stderr
     .split("\n")
@@ -505,25 +537,31 @@ const make = Effect.gen(function* () {
 
   const claimNamedFolder = Effect.fn("ManagedProjectFolders.claimNamedFolder")(function* (
     name: string,
+    parentPath: string | undefined,
+    exactName: boolean,
   ) {
-    yield* fileSystem
-      .makeDirectory(namedProjectsRoot, { recursive: true })
-      .pipe(
-        Effect.mapError(
-          (cause) => new NamedProjectFolderError({ folder: namedProjectsRoot, cause }),
-        ),
-      );
+    const parent =
+      parentPath === undefined
+        ? namedProjectsRoot
+        : path.resolve(
+            yield* expandHomePath(parentPath).pipe(Effect.provideService(Path.Path, path)),
+          );
+    if (parentPath === undefined) {
+      yield* fileSystem
+        .makeDirectory(parent, { recursive: true })
+        .pipe(Effect.mapError((cause) => new NamedProjectFolderError({ folder: parent, cause })));
+    }
     const folderName = newProjectFolderName(name);
+    // A name in another script has no folder name of its own, so its folder still gets a number.
+    const attempts =
+      exactName && /[a-z0-9]/i.test(foldLatinDiacritics(name)) ? 1 : MAX_NAMED_FOLDER_ATTEMPTS;
     const claimed = yield* claimFreeFolder(
       (attempt) =>
         Effect.succeed(
-          attempt > MAX_NAMED_FOLDER_ATTEMPTS
+          attempt > attempts
             ? Option.none()
             : Option.some(
-                path.join(
-                  namedProjectsRoot,
-                  attempt === 1 ? folderName : `${folderName}-${attempt}`,
-                ),
+                path.join(parent, attempt === 1 ? folderName : `${folderName}-${attempt}`),
               ),
         ),
       (folder, cause) => new NamedProjectFolderError({ folder, cause }),
@@ -536,8 +574,13 @@ const make = Effect.gen(function* () {
         ),
     );
     if (Option.isSome(claimed)) return claimed.value;
+    if (attempts === 1)
+      return yield* new ProjectCreateNewError({
+        reason: "name-taken",
+        message: `There is already a folder named ${folderName} here.`,
+      });
     return yield* new NamedProjectFolderError({
-      folder: path.join(namedProjectsRoot, folderName),
+      folder: path.join(parent, folderName),
       cause: `Every folder name for "${folderName}" is taken.`,
     });
   });
@@ -586,10 +629,19 @@ const make = Effect.gen(function* () {
       );
   });
 
-  const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
+  const makeNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
     "ManagedProjectFolders.createNamedProject",
   )(function* (input) {
-    const workspaceRoot = yield* claimNamedFolder(input.name);
+    if (input.exactName && (/[\\/\p{Cc}]/u.test(input.name) || !/[\p{L}\p{N}]/u.test(input.name)))
+      return yield* new ProjectCreateNewError({
+        reason: "bad-name",
+        message: "A name needs a letter or a number, and no slash.",
+      });
+    const workspaceRoot = yield* claimNamedFolder(
+      input.name,
+      input.parentPath,
+      input.exactName === true,
+    );
     const removeFolder = fileSystem
       .remove(workspaceRoot, { recursive: true })
       .pipe(Effect.ignoreCause);
@@ -632,6 +684,15 @@ const make = Effect.gen(function* () {
       ...(commitError === undefined ? {} : { commitError }),
     };
   });
+
+  const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = (input) =>
+    input.exactName || input.parentPath !== undefined
+      ? makeNamedProject(input).pipe(
+          Effect.mapError((error) =>
+            error._tag === "ProjectCreateNewError" ? error : describeNamedProjectFailure(error),
+          ),
+        )
+      : makeNamedProject(input);
 
   return ManagedProjectFolders.of({
     scratchRoot,

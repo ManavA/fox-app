@@ -32,6 +32,7 @@ const row =
 /** Recent folders, and a path field over the folders inside it. */
 export function FolderChooser({
   environmentId,
+  initialPath = HOME,
   recent,
   disabled,
   onChange,
@@ -40,17 +41,18 @@ export function FolderChooser({
   onClone,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly initialPath?: string;
   readonly recent: ReadonlyArray<ChosenFolder>;
   readonly disabled: boolean;
   readonly onChange: (folder: ChosenFolder | null) => void;
   readonly onOpen: (folder: ChosenFolder) => void;
   /** The computer's own folder window, where Fox can open one. */
   readonly onPickNative: (() => void) | null;
-  readonly onClone: () => void;
+  readonly onClone: (() => void) | null;
 }) {
   const gt = useGT();
   const access = useFilesystemReadAccess(environmentId, useMessages());
-  const [path, setPath] = useState(HOME);
+  const [path, setPath] = useState(initialPath);
   const directory = getBrowseDirectoryPath(path);
   const typed = hasTrailingPathSeparator(path) ? "" : getBrowseLeafPathSegment(path);
   const query = useEnvironmentQuery(
@@ -143,10 +145,12 @@ export function FolderChooser({
           </p>
         ) : null}
       </div>
-      <Button variant="ghost" size="sm" onClick={onClone}>
-        <GitBranchIcon className="size-4" />
-        <T>Copy a project from a web address</T>
-      </Button>
+      {onClone === null ? null : (
+        <Button variant="ghost" size="sm" onClick={onClone}>
+          <GitBranchIcon className="size-4" />
+          <T>Copy a project from a web address</T>
+        </Button>
+      )}
     </fieldset>
   );
 }

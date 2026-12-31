@@ -587,8 +587,28 @@ export type ProjectEnsureScratchResult = typeof ProjectEnsureScratchResult.Type;
 
 export const ProjectCreateNewInput = Schema.Struct({
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  /** Makes the folder in this existing one instead of `newProjectsRoot`. */
+  parentPath: Schema.optionalKey(TrimmedNonEmptyString),
+  /** A taken or unusable name fails with `ProjectCreateNewError` instead of being changed. */
+  exactName: Schema.optionalKey(Schema.Boolean),
 });
 export type ProjectCreateNewInput = typeof ProjectCreateNewInput.Type;
+
+/** Sent only to a client that asked for `exactName` or `parentPath`. Nothing was made. */
+export class ProjectCreateNewError extends Schema.TaggedError<ProjectCreateNewError>()(
+  "ProjectCreateNewError",
+  {
+    reason: Schema.Literals([
+      "name-taken",
+      "bad-name",
+      "no-permission",
+      "no-parent",
+      "no-git",
+      "failed",
+    ]),
+    message: TrimmedNonEmptyString,
+  },
+) {}
 
 export const ProjectCreateNewResult = Schema.Struct({
   projectId: ProjectId,
