@@ -653,7 +653,7 @@ extension Settings {
     let names = ["Use global default", "Group by repository", "Group by repository path", "Keep separate"]
     for member in members {
       let selection = workspace.p.sidebarProjectGroupingOverrides?[member.groupingKey]?.rawValue ?? "inherit"
-      let choice = Choice("Grouping rule for " + member.project.path + " on " + member.environment.label,
+      let choice = Choice(NativeStrings.format("Grouping rule for %1$@ on %2$@", member.project.path, member.environment.label),
         names, names[rules.firstIndex(of: selection) ?? 0]) { value in
         guard let index = names.firstIndex(of: value) else { return }
         self.change { prefs in

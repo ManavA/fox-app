@@ -160,13 +160,13 @@ extension Settings {
         }
         patchSourceHost(rows, target, kind, ["hosts": .object(updated)])
       }
-      let toggle = SettingsSwitch("Use \(label) on \(domain)", on: enabled, enabled: writable) { save(["enabled": .bool($0)]) }
+      let toggle = SettingsSwitch(NativeStrings.format("Use %1$@ on %2$@", label, domain), on: enabled, enabled: writable) { save(["enabled": .bool($0)]) }
       let signedInAs = available.count == 1 ? NativeStrings.format("Signed in as %@", revealed ? available[0] : "••••••") : ""
       rows.item(domain, signedInAs,
         icon: "", controls: [toggle])
       if available.count > 1 {
         sourceAccountPicker(rows, title: kind == "github" ? "Default account" : "Account",
-          defaultTitle: "Active \(login.cli) account", accounts: available, current: pinned,
+          defaultTitle: NativeStrings.format("Active %@ account", login.cli), accounts: available, current: pinned,
           enabled: enabled && writable, revealed: revealed, showStale: false) { value in save(["account": value ?? .null]) }
       }
       if let pinned, !available.contains(pinned) {
@@ -239,7 +239,7 @@ extension Settings {
 
   private func sourceAccountPicker(_ rows: SettingsRows, title: String, defaultTitle: String, accounts: [String],
     current: String?, enabled: Bool, revealed: Bool, showStale: Bool = true, canClear: Bool? = nil, leading: [NSView] = [], detail: String = "", change: @escaping (JSONValue?) -> Void) {
-    let labels = distinctDisplayNames([defaultTitle] + (revealed ? accounts : accounts.indices.map { "Account \($0 + 1)" }))
+    let labels = distinctDisplayNames([defaultTitle] + (revealed ? accounts : accounts.indices.map { NativeStrings.format("Account %@", String($0 + 1)) }))
     let index = accounts.firstIndex { $0 == current }.map { $0 + 1 } ?? 0
     let choice = SourceSettingsChoice(title, labels, labels[index], width: 224) { selected in
       guard let index = labels.firstIndex(of: selected) else { return }

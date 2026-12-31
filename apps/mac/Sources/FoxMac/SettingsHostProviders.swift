@@ -151,7 +151,7 @@ extension Settings {
     rows.section(provider.name)
     rows.item(NativeStrings.parts(provider.headline), [provider.version, provider.detail.map(NativeStrings.text)].compactMap { $0 }.joined(separator: " · "),
       image: workspace.s.providerIcon(driver: driver, name: provider.name),
-      controls: [SettingsSwitch("Enable " + provider.name, on: provider.enabled, enabled: editable) { [weak self] on in
+      controls: [SettingsSwitch(NativeStrings.format("Enable %@", provider.name), on: provider.enabled, enabled: editable) { [weak self] on in
         self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
       }])
     var next: [NSView] = []
@@ -172,7 +172,7 @@ extension Settings {
           host.call("provider.install.start", ["instanceId": .string(id)])
         })
       }
-      rows.item(provider.installed ? "Account" : "Set up " + provider.name,
+      rows.item(provider.installed ? "Account" : NativeStrings.format("Set up %@", provider.name),
         !provider.installed ? "Install the command on this computer, then sign in."
           : provider.signedIn ? value["auth"]?["email"]?.string ?? "" : "Sign in, or use an API key.",
         controls: next)
@@ -287,7 +287,7 @@ extension Settings {
       modelOptions(host, provider)
     #endif
     if shown.count < models.count {
-      rows.item("Showing \(shown.count) of \(models.count)", controls: [host.button("Show all", for: "models") { [weak self] in
+      rows.item(NativeStrings.format("Showing %1$@ of %2$@", String(shown.count), String(models.count)), controls: [host.button("Show all", for: "models") { [weak self] in
         self?.hostState.open.insert("models|" + provider.id)
         self?.redrawHostPage()
       }])
@@ -373,7 +373,7 @@ extension Settings {
           host.confirm(NativeStrings.format("Remove %@?", name), service.removal, "Remove") { host.patch([service.key: .object([id: .null])]) }
         },
         host.button("Edit", for: name, enabled: editable) { [weak self] in self?.editService(host, service, id: id, entry: entry) },
-        SettingsSwitch("Enable " + name, on: entry["enabled"]?.bool != false, enabled: editable) { on in
+        SettingsSwitch(NativeStrings.format("Enable %@", name), on: entry["enabled"]?.bool != false, enabled: editable) { on in
           var next = entry.fields
           next["enabled"] = .bool(on)
           host.patch([service.key: .object([id: service.key == "textGenerators" ? .object(["update": .object(next)]) : .object(next)])])
@@ -386,7 +386,7 @@ extension Settings {
     guard let window else { return }
     let field = service.key == "textGenerators" ? "baseUrl" : "url"
     let old = entry?[field]?.string ?? ""
-    let form = SettingsForm(workspace.s, title: entry == nil ? service.add : "Edit " + (entry?["label"]?.string ?? service.title.lowercased()),
+    let form = SettingsForm(workspace.s, title: entry == nil ? service.add : NativeStrings.format("Edit %@", entry?["label"]?.string ?? NativeStrings.text(service.title)),
       language: workspace.p.language)
     var picker: Choice?
     let address: NSTextField
@@ -461,13 +461,13 @@ extension Settings {
       let text = [foxdb[agent["foxdb"]?.string ?? ""], skills[state]].compactMap { $0.map(NativeStrings.text) }.joined(separator: " · ")
       var controls: [NSView] = []
       if let pack = agent["skillPack"]?.string, ["fox", "off", "other-pack"].contains(state) {
-        controls.append(host.choice("Fox skills for \(name)",
-          [("Fox first", "fox-first"), ("Only \(pack)", "only-pack"), ("Both, no order", "both")],
+        controls.append(host.choice(NativeStrings.format("Fox skills for %@", name),
+          [("Fox first", "fox-first"), (NativeStrings.format("Only %@", pack), "only-pack"), ("Both, no order", "both")],
           selected: agent["skillOrder"]?.string ?? (state == "other-pack" ? "only-pack" : nil), enabled: canChoose) {
           choose(id, .string($0))
         })
       } else if ["fox", "off"].contains(state) {
-        controls.append(SettingsSwitch("Fox skills for \(name)", on: state == "fox", enabled: canChoose) { choose(id, .bool($0)) })
+        controls.append(SettingsSwitch(NativeStrings.format("Fox skills for %@", name), on: state == "fox", enabled: canChoose) { choose(id, .bool($0)) })
       }
       rows.item(name, text, controls: controls)
     }

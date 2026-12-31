@@ -155,7 +155,7 @@ final class SidebarAppearanceEditor: Surface {
         view.isBordered = false
         view.font = style.font(-3, .medium)
         view.contentTintColor = style.text
-        view.setAccessibilityLabel("Move " + name)
+        view.setAccessibilityLabel(NativeStrings.format("Move %@", NativeStrings.text(name)))
         view.payload = "\(location):\(item)"
         view.run = { [weak self] in
           self?.lane = location

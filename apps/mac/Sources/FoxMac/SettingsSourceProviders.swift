@@ -118,7 +118,7 @@ extension Settings {
         guard let self, let rows else { return }
         toggleSourceDisclosure(key, rows: rows)
       }
-      expand.setAccessibilityLabel("Toggle \(label) details")
+      expand.setAccessibilityLabel(NativeStrings.format("Toggle %@ details", label))
       controls.append(expand)
     }
     let config = scope.configs[host.id]
@@ -126,7 +126,7 @@ extension Settings {
       let offered = config?.settings["offeredSourceControlProviders"]?.fields[kind] ?? .bool(kind == "github")
       let enabled = host.permissions.contains("settings:write")
         && config != nil && config?.managedPolicy?.locks("offeredSourceControlProviders.\(kind)") != true
-      controls.append(SettingsSwitch("Offer \(label)", on: offered == .bool(true), enabled: enabled) {
+      controls.append(SettingsSwitch(NativeStrings.format("Offer %@", label), on: offered == .bool(true), enabled: enabled) {
         [weak self, weak rows] value in
         guard let self, let rows else { return }
         sourceHostPatch(rows, host, "offeredSourceControlProviders", .object([kind: .bool(value)]))

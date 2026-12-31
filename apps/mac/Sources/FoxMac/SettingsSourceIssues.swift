@@ -48,7 +48,7 @@ extension Settings {
         guard let self, let rows else { return }
         toggleSourceDisclosure(key, rows: rows)
       }
-      expand.setAccessibilityLabel("Toggle \(title) details")
+      expand.setAccessibilityLabel(NativeStrings.format("Toggle %@ details", title))
       rows.item(title, summary, icon: "", image: sourceMark(kind, ready: connected && account != nil), controls: [expand],
         stateColor: workspace.s.muted.withAlphaComponent(0.8),
         headingDetail: tracker["workspace"]?.string, badge: connected && account == nil ? "Credential rejected" : nil)

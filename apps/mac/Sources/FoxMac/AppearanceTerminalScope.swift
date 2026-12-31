@@ -201,7 +201,7 @@ extension Settings {
 
     let lines = Set(available.map { appearanceTerminalHosts[$0.id]?.terminalHistoryLines ?? 5_000 })
     let options = Set([5_000, 10_000, 25_000, 50_000]).union(lines).sorted()
-    let labels = options.map { $0.formatted(.number.locale(Locale(identifier: "en_US"))) + " lines" }
+    let labels = options.map { NativeStrings.format("%@ lines", $0.formatted(.number.locale(Locale(identifier: NativeStrings.resolvedLanguage)))) }
     let selected = lines.count > 1 ? "Mixed" : labels[options.firstIndex(of: lines.first ?? 5_000) ?? 0]
     let history = Choice("Lines kept in a terminal", (lines.count > 1 ? ["Mixed"] : []) + labels, selected) {
       [weak self] value in

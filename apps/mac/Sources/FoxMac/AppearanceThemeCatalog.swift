@@ -398,7 +398,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       card.paint(style.panel, style.corner(8), style.line)
       card.put(style.label(entry.title, -1, style.text, .medium), 12, 7, 251, 20)
       let count = entry.downloadCount ?? 0
-      let downloads = count == 1 ? "1 download" : "\(count.formatted()) downloads"
+      let downloads = NativeStrings.format("Downloads: %@", count.formatted())
       card.put(style.label("\(entry.namespace) · \(downloads)", -3, style.muted), 12, 27, 249, 17)
       let descriptionText = entry.description.flatMap { $0.isEmpty ? nil : $0 }
       let description = NSTextField(wrappingLabelWithString: descriptionText ?? "A community color theme for your editor.")
@@ -408,7 +408,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       card.put(description, 12, 48, 355, 30)
       if let source = entry.homepage, source.scheme == "https", source.user == nil, source.password == nil {
         let link = style.button("", "arrow.up.right.square") { NSWorkspace.shared.open(source) }
-        link.setAccessibilityLabel("View source for " + entry.title)
+        link.setAccessibilityLabel(NativeStrings.format("View source for %@", entry.title))
         card.put(link, 263, 8, 24, 25)
       }
       let updating = isInstalled?(entry) == true

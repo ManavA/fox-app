@@ -243,7 +243,7 @@ extension Settings {
     hosts: [GeneralTelemetryHost], raises: [GeneralTelemetryHost]
   ) -> GeneralDialog {
     let dialog = GeneralDialog(workspace.s, language: workspace.p.language)
-    dialog.note(tier == .off ? "Turn telemetry off?" : "Use " + tier.title + " telemetry?", heading: true)
+    dialog.note(tier == .off ? "Turn telemetry off?" : NativeStrings.format("Use %@ telemetry?", NativeStrings.text(tier.title)), heading: true)
     dialog.linkedNote(tier == .off ? "Fox will stop sending usage data from this device." : tier.description,
       link: "Usage data guide", url: telemetryGuide)
     let raiseIDs = Set(raises.map(\.id))
@@ -276,7 +276,7 @@ extension Settings {
     updateSummary()
     let cancel = dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
     cancel.keyEquivalent = "\u{1b}"
-    let confirm = dialog.button(tier == .off ? "Turn off" : "Use " + tier.title, primary: true, footer: true) {}
+    let confirm = dialog.button(tier == .off ? "Turn off" : NativeStrings.format("Use %@", NativeStrings.text(tier.title)), primary: true, footer: true) {}
     let disableChecks = { [weak dialog] in dialog?.disableOptions() }
     confirm.run = { [weak self, weak dialog, weak confirm, weak cancel] in
       guard let self, let dialog, !generalHost.telemetryWriting, deviceTelemetryLock == nil else { return }

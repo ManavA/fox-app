@@ -147,7 +147,7 @@ final class ThemeColorEditor: Surface, NSSearchFieldDelegate {
   ) {
     let words = name.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).lowercased()
     let title = words.prefix(1).uppercased() + words.dropFirst()
-    let entry = Entry(name: title, key: key, set: set, label: style.label(title, -2, style.text), well: NSColorWell())
+    let entry = Entry(name: title, key: key, set: set, label: style.label(NativeStrings.text(title), -2, style.text), well: NSColorWell())
     prepare(entry.well, title)
     document.addSubview(entry.label)
     document.addSubview(entry.well)
@@ -166,6 +166,7 @@ final class ThemeColorEditor: Surface, NSSearchFieldDelegate {
 
   func well(_ name: String) -> NSColorWell? { entries.first { $0.name == name }?.well }
 
+  var shownTitles: [String] { entries.filter { !$0.label.isHidden }.map(\.label.stringValue) }
   var shownNames: [String] { entries.filter { !$0.label.isHidden }.map(\.name) }
 
   func controlTextDidChange(_ notification: Notification) { filterColors() }

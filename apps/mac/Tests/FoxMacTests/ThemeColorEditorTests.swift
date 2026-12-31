@@ -50,10 +50,10 @@ struct ThemeColorEditorTests {
   }
 
   @Test func everyColorNameIsTranslated() {
-    let editor = ThemeColorEditor(Look.fox.dark!, derives: true, style: Style(Preferences()))
     NativeStrings.choice = "ja"
     defer { NativeStrings.choice = nil }
-    let english = editor.shownNames.filter { NativeStrings.text($0) == $0 && !$0.hasPrefix("Terminal ") }
+    let editor = ThemeColorEditor(Look.fox.dark!, derives: true, style: Style(Preferences()))
+    let english = editor.shownTitles.filter { $0.allSatisfy(\.isASCII) && $0.last?.isNumber != true }
     #expect(english.isEmpty, "\(english)")
   }
 

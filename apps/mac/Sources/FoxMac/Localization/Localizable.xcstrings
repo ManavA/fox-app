@@ -43821,7 +43821,7 @@
     },
     "No theme has that name.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Kein Theme heißt so." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Kein Design heißt so." } },
         "es": { "stringUnit": { "state": "translated", "value": "Ningún tema se llama así." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Aucun thème ne porte ce nom." } },
         "ja": { "stringUnit": { "state": "translated", "value": "その名前のテーマはありません。" } },
@@ -43891,7 +43891,7 @@
     },
     "Only built-in themes show artwork.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Nur eingebaute Themes zeigen Bilder." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Nur eingebaute Designs zeigen Bilder." } },
         "es": { "stringUnit": { "state": "translated", "value": "Solo los temas integrados muestran ilustraciones." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Seuls les thèmes intégrés affichent des illustrations." } },
         "ja": { "stringUnit": { "state": "translated", "value": "イラストが出るのは内蔵テーマだけです。" } },
@@ -44017,7 +44017,7 @@
     },
     "The terminal can keep the colors of one theme while the app has another.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Das Terminal kann die Farben eines Themes behalten, während die App ein anderes hat." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Das Terminal kann die Farben eines Designs behalten, während die App ein anderes hat." } },
         "es": { "stringUnit": { "state": "translated", "value": "El terminal puede conservar los colores de un tema mientras la app usa otro." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Le terminal peut garder les couleurs d’un thème pendant que l’app en utilise un autre." } },
         "ja": { "stringUnit": { "state": "translated", "value": "アプリと違うテーマの色をターミナルに使えます。" } },
@@ -44185,7 +44185,7 @@
     },
     "Open VSX theme details are unavailable right now.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Theme-Details von Open VSX sind gerade nicht verfügbar." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Design-Details von Open VSX sind gerade nicht verfügbar." } },
         "es": { "stringUnit": { "state": "translated", "value": "Los detalles de temas de Open VSX no están disponibles ahora." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Les détails des thèmes d’Open VSX sont indisponibles pour l’instant." } },
         "ja": { "stringUnit": { "state": "translated", "value": "Open VSXのテーマ情報を取得できません。" } },
@@ -44199,7 +44199,7 @@
     },
     "That Open VSX theme failed its integrity check.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Dieses Theme von Open VSX hat die Echtheitsprüfung nicht bestanden." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Dieses Design von Open VSX hat die Echtheitsprüfung nicht bestanden." } },
         "es": { "stringUnit": { "state": "translated", "value": "Ese tema de Open VSX no pasó la comprobación de integridad." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Ce thème d’Open VSX a échoué au contrôle d’intégrité." } },
         "ja": { "stringUnit": { "state": "translated", "value": "このOpen VSXテーマは整合性の確認に失敗しました。" } },
@@ -44213,7 +44213,7 @@
     },
     "That extension does not contain supported color themes.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Diese Erweiterung enthält keine unterstützten Farbthemes." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Diese Erweiterung enthält keine unterstützten Farbdesigns." } },
         "es": { "stringUnit": { "state": "translated", "value": "Esa extensión no contiene temas de color compatibles." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Cette extension ne contient aucun thème de couleur pris en charge." } },
         "ja": { "stringUnit": { "state": "translated", "value": "この拡張機能に対応するカラーテーマはありません。" } },
@@ -44255,7 +44255,7 @@
     },
     "Find open-source themes from Open VSX.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Finde freie Themes bei Open VSX." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Finde freie Designs bei Open VSX." } },
         "es": { "stringUnit": { "state": "translated", "value": "Encuentra temas de código abierto en Open VSX." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Trouvez des thèmes libres sur Open VSX." } },
         "ja": { "stringUnit": { "state": "translated", "value": "Open VSXのオープンソーステーマを探します。" } },
@@ -44269,7 +44269,7 @@
     },
     "Search themes...": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Themes suchen …" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Designs suchen …" } },
         "es": { "stringUnit": { "state": "translated", "value": "Buscar temas…" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Rechercher des thèmes…" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマを検索…" } },
@@ -44283,7 +44283,7 @@
     },
     "Searching themes...": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Suche Themes …" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Suche Designs …" } },
         "es": { "stringUnit": { "state": "translated", "value": "Buscando temas…" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Recherche de thèmes…" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマを検索中…" } },
@@ -44297,7 +44297,7 @@
     },
     "No supported open-source themes found. Try a broader search.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Keine passenden freien Themes gefunden. Suche weiter gefasst." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Keine passenden freien Designs gefunden. Suche weiter gefasst." } },
         "es": { "stringUnit": { "state": "translated", "value": "No hay temas compatibles. Prueba una búsqueda más amplia." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Aucun thème libre pris en charge. Élargissez la recherche." } },
         "ja": { "stringUnit": { "state": "translated", "value": "対応するテーマが見つかりません。もっと広い言葉で検索してください。" } },
@@ -44325,7 +44325,7 @@
     },
     "A community color theme for your editor.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Ein Farbtheme der Gemeinschaft für deinen Editor." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Ein Farbdesign der Gemeinschaft für deinen Editor." } },
         "es": { "stringUnit": { "state": "translated", "value": "Un tema de color de la comunidad para tu editor." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Un thème de couleur de la communauté pour votre éditeur." } },
         "ja": { "stringUnit": { "state": "translated", "value": "コミュニティ製のエディタ用カラーテーマ。" } },
@@ -44465,7 +44465,7 @@
     },
     "Theme CSS must be text of 100,000 characters or fewer.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Theme-CSS muss Text mit höchstens 100.000 Zeichen sein." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Design-CSS muss Text mit höchstens 100.000 Zeichen sein." } },
         "es": { "stringUnit": { "state": "translated", "value": "El CSS del tema debe ser texto de hasta 100 000 caracteres." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Le CSS du thème doit être un texte de 100 000 caractères au plus." } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマのCSSは10万文字以内のテキストにしてください。" } },
@@ -44479,7 +44479,7 @@
     },
     "Couldn’t save theme.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Das Theme ließ sich nicht sichern." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Das Design ließ sich nicht sichern." } },
         "es": { "stringUnit": { "state": "translated", "value": "No se pudo guardar el tema." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Impossible d’enregistrer le thème." } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマを保存できませんでした。" } },
@@ -44493,7 +44493,7 @@
     },
     "Choose up to 24 theme files.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Wähle höchstens 24 Theme-Dateien." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Wähle höchstens 24 Design-Dateien." } },
         "es": { "stringUnit": { "state": "translated", "value": "Elige hasta 24 archivos de tema." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Choisissez 24 fichiers de thème au plus." } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマファイルは24個まで選べます。" } },
@@ -44507,7 +44507,7 @@
     },
     "That theme file is invalid.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Diese Theme-Datei ist ungültig." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Diese Design-Datei ist ungültig." } },
         "es": { "stringUnit": { "state": "translated", "value": "Ese archivo de tema no es válido." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Ce fichier de thème n’est pas valide." } },
         "ja": { "stringUnit": { "state": "translated", "value": "このテーマファイルは無効です。" } },
@@ -44521,7 +44521,7 @@
     },
     "Saved with this theme and included when you export it. Web and desktop only. Rules that load remote files are ignored.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Wird mit dem Theme gesichert und exportiert. Nur für Web und Desktop. Regeln, die fremde Dateien laden, gelten nicht." } },
+        "de": { "stringUnit": { "state": "translated", "value": "Wird mit dem Design gesichert und exportiert. Nur für Web und Desktop. Regeln, die fremde Dateien laden, gelten nicht." } },
         "es": { "stringUnit": { "state": "translated", "value": "Se guarda y se exporta con el tema. Solo web y escritorio. Se ignoran las reglas que cargan archivos remotos." } },
         "fr": { "stringUnit": { "state": "translated", "value": "Enregistré et exporté avec le thème. Web et ordinateur seulement. Les règles qui chargent des fichiers distants sont ignorées." } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマと一緒に保存・書き出しされます。Webとデスクトップのみ。外部ファイルを読み込むルールは無視されます。" } },
@@ -47489,7 +47489,7 @@
     },
     "Remove themes from “%@”?": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Themes aus „%@“ entfernen?" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Designs aus „%@“ entfernen?" } },
         "es": { "stringUnit": { "state": "translated", "value": "¿Quitar temas de «%@»?" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Retirer des thèmes de « %@ » ?" } },
         "ja": { "stringUnit": { "state": "translated", "value": "「%@」のテーマを削除しますか？" } },
@@ -47573,7 +47573,7 @@
     },
     "%@: Not a theme file.": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "%@: keine Theme-Datei." } },
+        "de": { "stringUnit": { "state": "translated", "value": "%@: keine Design-Datei." } },
         "es": { "stringUnit": { "state": "translated", "value": "%@: no es un archivo de tema." } },
         "fr": { "stringUnit": { "state": "translated", "value": "%@ : ce n’est pas un fichier de thème." } },
         "ja": { "stringUnit": { "state": "translated", "value": "%@：テーマファイルではありません。" } },
@@ -48889,7 +48889,7 @@
     },
     "Custom themes": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Eigene Themes" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Eigene Designs" } },
         "es": { "stringUnit": { "state": "translated", "value": "Temas propios" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Thèmes personnalisés" } },
         "ja": { "stringUnit": { "state": "translated", "value": "カスタムテーマ" } },
@@ -49519,7 +49519,7 @@
     },
     "Search community themes": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Themes der Gemeinschaft suchen" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Designs der Gemeinschaft suchen" } },
         "es": { "stringUnit": { "state": "translated", "value": "Buscar temas de la comunidad" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Rechercher des thèmes de la communauté" } },
         "ja": { "stringUnit": { "state": "translated", "value": "コミュニティのテーマを検索" } },
@@ -49533,7 +49533,7 @@
     },
     "Search Open VSX themes": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Themes bei Open VSX suchen" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Designs bei Open VSX suchen" } },
         "es": { "stringUnit": { "state": "translated", "value": "Buscar temas en Open VSX" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Rechercher des thèmes Open VSX" } },
         "ja": { "stringUnit": { "state": "translated", "value": "Open VSXのテーマを検索" } },
@@ -49561,7 +49561,7 @@
     },
     "Sort themes": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Themes sortieren" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Designs sortieren" } },
         "es": { "stringUnit": { "state": "translated", "value": "Ordenar temas" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Trier les thèmes" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマの並び順" } },
@@ -49645,7 +49645,7 @@
     },
     "Imported theme": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Importiertes Theme" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Importiertes Design" } },
         "es": { "stringUnit": { "state": "translated", "value": "Tema importado" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Thème importé" } },
         "ja": { "stringUnit": { "state": "translated", "value": "読み込んだテーマ" } },
@@ -49701,7 +49701,7 @@
     },
     "Your themes": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Deine Themes" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Deine Designs" } },
         "es": { "stringUnit": { "state": "translated", "value": "Tus temas" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Vos thèmes" } },
         "ja": { "stringUnit": { "state": "translated", "value": "あなたのテーマ" } },
@@ -49813,7 +49813,7 @@
     },
     "Edit theme": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Theme bearbeiten" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Design bearbeiten" } },
         "es": { "stringUnit": { "state": "translated", "value": "Editar tema" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Modifier le thème" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマを編集" } },
@@ -49841,7 +49841,7 @@
     },
     "Theme name": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Name des Themes" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Name des Designs" } },
         "es": { "stringUnit": { "state": "translated", "value": "Nombre del tema" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Nom du thème" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマ名" } },
@@ -49869,7 +49869,7 @@
     },
     "Theme JSON": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "JSON des Themes" } },
+        "de": { "stringUnit": { "state": "translated", "value": "JSON des Designs" } },
         "es": { "stringUnit": { "state": "translated", "value": "JSON del tema" } },
         "fr": { "stringUnit": { "state": "translated", "value": "JSON du thème" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマのJSON" } },
@@ -49911,7 +49911,7 @@
     },
     "Theme file": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Theme-Datei" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Design-Datei" } },
         "es": { "stringUnit": { "state": "translated", "value": "Archivo de tema" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Fichier de thème" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマファイル" } },
@@ -52263,7 +52263,7 @@
     },
     "Match theme": {
       "localizations": {
-        "de": { "stringUnit": { "state": "translated", "value": "Wie das Theme" } },
+        "de": { "stringUnit": { "state": "translated", "value": "Wie das Design" } },
         "es": { "stringUnit": { "state": "translated", "value": "Igual que el tema" } },
         "fr": { "stringUnit": { "state": "translated", "value": "Comme le thème" } },
         "ja": { "stringUnit": { "state": "translated", "value": "テーマに合わせる" } },
@@ -54219,6 +54219,384 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Код: тег" } },
         "sv": { "stringUnit": { "state": "translated", "value": "Kod: tagg" } },
         "zh": { "stringUnit": { "state": "translated", "value": "代码：标签" } }
+      }
+    },
+    "Name of %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Name von %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Nombre de %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Nom de %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@の名前" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@의 이름" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nazwa: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nome de %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Имя: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Namn på %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 的名称" } }
+      }
+    },
+    "%1$@ shares “%2$@”": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%1$@ teilt „%2$@“" } },
+        "es": { "stringUnit": { "state": "translated", "value": "%1$@ comparte «%2$@»" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%1$@ partage « %2$@ »" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%1$@が「%2$@」を共有中" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%1$@에서 ‘%2$@’ 공유 중" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "%1$@ udostępnia „%2$@”" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "%1$@ compartilha “%2$@”" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "%1$@ делится «%2$@»" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "%1$@ delar ”%2$@”" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%1$@ 共享了“%2$@”" } }
+      }
+    },
+    "Connect %@ to": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ verbinden mit" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Conectar %@ con" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Relier %@ à" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@の接続先" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 연결 대상" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Połącz %@ z" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Conectar %@ a" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Связать %@ с" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Anslut %@ till" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "将 %@ 连接到" } }
+      }
+    },
+    "Showing %1$@ of %2$@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%1$@ von %2$@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "%1$@ de %2$@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%1$@ sur %2$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%2$@件中%1$@件を表示" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%2$@개 중 %1$@개 표시" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "%1$@ z %2$@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "%1$@ de %2$@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "%1$@ из %2$@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Visar %1$@ av %2$@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "显示 %2$@ 项中的 %1$@ 项" } }
+      }
+    },
+    "Build %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Build %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Compilación %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Build %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ビルド %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "빌드 %@" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kompilacja %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Compilação %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сборка %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bygge %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "构建版本 %@" } }
+      }
+    },
+    "Enable %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ einschalten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Activar %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Activer %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@をオンにする" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 켜기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Włącz: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ativar %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Включить %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Slå på %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "开启 %@" } }
+      }
+    },
+    "%@, in days": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@, in Tagen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "%@, en días" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%@, en jours" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@（日数）" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@(일)" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "%@, w dniach" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "%@, em dias" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "%@, в днях" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "%@, i dagar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@（天）" } }
+      }
+    },
+    "Set up %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ einrichten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Configurar %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Configurer %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を設定" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 설정" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Skonfiguruj %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Configurar %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Настроить %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ställ in %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "设置 %@" } }
+      }
+    },
+    "Edit %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ bearbeiten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Editar %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Modifier %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を編集" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 편집" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Edytuj: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Editar %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Изменить: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Redigera %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "编辑 %@" } }
+      }
+    },
+    "Fox skills for %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fox-Skills für %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Skills de Fox para %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Compétences Fox pour %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@のFoxスキル" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@용 Fox 스킬" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Umiejętności Foxa dla %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Skills do Fox para %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Навыки Fox для %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Fox-färdigheter för %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 的 Fox 技能" } }
+      }
+    },
+    "Only %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nur %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Solo %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%@ seulement" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@のみ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@만" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tylko %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Só %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Только %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bara %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "仅 %@" } }
+      }
+    },
+    "Grouping rule for %1$@ on %2$@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gruppierung für %1$@ auf %2$@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Regla de agrupación de %1$@ en %2$@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Règle de regroupement de %1$@ sur %2$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%2$@の%1$@のグループ分け" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%2$@의 %1$@ 묶기 규칙" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Reguła grupowania %1$@ na %2$@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Regra de agrupamento de %1$@ em %2$@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Группировка %1$@ на %2$@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Grupperingsregel för %1$@ på %2$@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%2$@ 上 %1$@ 的分组规则" } }
+      }
+    },
+    "Use %1$@ on %2$@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%1$@ auf %2$@ nutzen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usar %1$@ en %2$@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utiliser %1$@ sur %2$@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%2$@で%1$@を使う" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%2$@에서 %1$@ 사용" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Używaj %1$@ na %2$@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Usar %1$@ em %2$@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Использовать %1$@ на %2$@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Använd %1$@ på %2$@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在 %2$@ 上使用 %1$@" } }
+      }
+    },
+    "Active %@ account": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Aktives Konto von %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cuenta activa de %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Compte %@ actif" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@の現在のアカウント" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@의 현재 계정" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Aktywne konto %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Conta ativa do %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Текущая запись %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Aktivt %@-konto" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 当前账户" } }
+      }
+    },
+    "Account %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Konto %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cuenta %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Compte %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アカウント%@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "계정 %@" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Konto %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Conta %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Запись %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Konto %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "账户 %@" } }
+      }
+    },
+    "Toggle %@ details": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Details zu %@ ein- oder ausblenden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mostrar u ocultar detalles de %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Afficher ou masquer les détails de %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@の詳細を切り替え" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 세부 정보 전환" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Pokaż lub ukryj szczegóły: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mostrar ou ocultar detalhes de %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Показать или скрыть сведения: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Visa eller dölj detaljer för %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "展开或收起 %@ 详情" } }
+      }
+    },
+    "Offer %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ anbieten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ofrecer %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Proposer %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を提供" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 제공" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Oferuj %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Oferecer %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Предлагать %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Erbjud %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "提供 %@" } }
+      }
+    },
+    "Check %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ prüfen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Comprobar: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Vérifier : %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を確認" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 확인" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Sprawdź: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Verificar: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Проверить: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Kontrollera %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "检查%@" } }
+      }
+    },
+    "Save %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ sichern" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Guardar: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Enregistrer : %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を保存" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 저장" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zapisz: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Salvar: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сохранить: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Spara %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "保存%@" } }
+      }
+    },
+    "Move %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ bewegen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Mover: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Déplacer : %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を移動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 이동" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Przenieś: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mover: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Переместить: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Flytta %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "移动%@" } }
+      }
+    },
+    "%@ lines": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ Zeilen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "%@ líneas" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%@ lignes" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@行" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@줄" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "%@ wierszy" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "%@ linhas" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Строк: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "%@ rader" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 行" } }
+      }
+    },
+    "Downloads: %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Downloads: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Descargas: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Téléchargements : %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ダウンロード数：%@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다운로드: %@" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Pobrania: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Downloads: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Загрузок: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Hämtningar: %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "下载次数：%@" } }
+      }
+    },
+    "View source for %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Quellcode von %@ ansehen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Ver el código de %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Voir la source de %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@のソースを見る" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 소스 보기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zobacz źródło: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ver o código de %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Исходный код %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Visa källkod för %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "查看 %@ 的源代码" } }
+      }
+    },
+    "Shortcut for %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Kurzbefehl für %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Atajo de %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Raccourci pour %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@のショートカット" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 단축키" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Skrót: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Atalho de %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Сочетание для %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Kortkommando för %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 的快捷键" } }
+      }
+    },
+    "Unknown name: %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Unbekannter Name: %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Nombre desconocido: %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Nom inconnu : %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "不明な名前：%@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "알 수 없는 이름: %@" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nieznana nazwa: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Nome desconhecido: %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Неизвестное имя: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Okänt namn: %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "未知名称：%@" } }
+      }
+    },
+    "Use %@ telemetry?": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nutzungsdaten auf „%@“ stellen?" } },
+        "es": { "stringUnit": { "state": "translated", "value": "¿Usar datos de uso: %@?" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Données d’utilisation : %@ ?" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "使用状況データを「%@」にしますか？" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "사용 데이터를 ‘%@’(으)로 할까요?" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ustawić dane o użyciu: %@?" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Usar dados de uso: %@?" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Данные об использовании: %@?" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Använda användningsdata: %@?" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "要将使用数据设为“%@”吗？" } }
+      }
+    },
+    "Use %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ nutzen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usar %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utiliser %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@を使う" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 사용" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Użyj: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Usar %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Использовать: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Använd %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "使用%@" } }
       }
     }
   },

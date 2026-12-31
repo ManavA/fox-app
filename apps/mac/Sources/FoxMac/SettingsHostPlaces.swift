@@ -42,7 +42,7 @@ extension Settings {
         controls.append(host.button("Connect", for: name) { [weak app] in app?.connectAgain(target.id) })
       }
       if shared || known {
-        let field = host.field("Name of \(name)", value: name, width: 176) { [weak app] text in
+        let field = host.field(NativeStrings.format("Name of %@", name), value: name, width: 176) { [weak app] text in
           if shared {
             host.call("server.updateSettings", ["patch": .object(["environmentName": .string(text)])], on: target)
           }
@@ -162,8 +162,8 @@ extension Settings {
       ], status: computer["problem"].flatMap { $0 == .null ? nil : "The last sync failed." })
       for offer in computer["offers"]?.elements ?? [] {
         let label = offer["label"]?.string ?? ""
-        rows.item("\(name) shares “\(label)”", "No project here has the same Git history. Choose the one it belongs to.", controls: [
-          host.choice("Connect \(label) to", projects.map { ($0["title"]?.string ?? "", $0["projectId"]?.string ?? "") },
+        rows.item(NativeStrings.format("%1$@ shares “%2$@”", name, label), "No project here has the same Git history. Choose the one it belongs to.", controls: [
+          host.choice(NativeStrings.format("Connect %@ to", label), projects.map { ($0["title"]?.string ?? "", $0["projectId"]?.string ?? "") },
             selected: nil, enabled: editable) {
             host.call("pairing.memory.connect", ["key": offer["key"] ?? .null, "projectId": .string($0)])
           },
@@ -363,7 +363,7 @@ extension Settings {
         height: SettingsMeasures.tallRow, target: title)
     }
     if hostState.archivedLimit < found.count {
-      rows.item("Showing \(hostState.archivedLimit) of \(found.count)", controls: [
+      rows.item(NativeStrings.format("Showing %1$@ of %2$@", String(hostState.archivedLimit), String(found.count)), controls: [
         host.button("Show more", for: "archived chats") { [weak self] in
           self?.hostState.archivedLimit += 100
           self?.redrawHostPage()
@@ -378,7 +378,7 @@ extension Settings {
     let rows = host.rows
     let info = Bundle.main.infoDictionary ?? [:]
     let version = info["FoxReleaseVersion"] as? String ?? info["CFBundleShortVersionString"] as? String
-    let build = (info["CFBundleVersion"] as? String).map { "Build " + $0 }
+    let build = (info["CFBundleVersion"] as? String).map { NativeStrings.format("Build %@", $0) }
     let label = [version, build].compactMap { $0 }.joined(separator: ", ")
     rows.section("App")
     rows.item("Version", label.isEmpty ? "Development build" : label)
@@ -539,7 +539,7 @@ extension Settings {
           self?.editSchedule(host, task: task, draft: nil)
         })
       }
-      controls.append(SettingsSwitch("Enable \(title)", on: on, enabled: editable) {
+      controls.append(SettingsSwitch(NativeStrings.format("Enable %@", title), on: on, enabled: editable) {
         host.call("scheduledTasks.setEnabled", ["id": id, "enabled": .bool($0)])
       })
       rows.item(title, [NativeStrings.text(ScheduleText.timing(task["schedule"] ?? .null)), project].compactMap { $0 }.joined(separator: " · "),
@@ -1110,7 +1110,7 @@ struct CleanupRules {
     let current = value(field)?.number.map { Int($0) }
     var controls: [NSView] = []
     if let current {
-      controls.append(host.number(title + " in days", value: mixed(field) ? nil : current, range: minimum...3650, enabled: enabled) {
+      controls.append(host.number(NativeStrings.format("%@, in days", NativeStrings.text(title)), value: mixed(field) ? nil : current, range: minimum...3650, enabled: enabled) {
         save(field, .number(Double($0)))
       })
       controls.append(SettingsUnit("days", style: host.style))

@@ -110,7 +110,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
       }
       button.isBordered = false
       button.paint(style.panel, style.corner(8), style.line)
-      button.setAccessibilityLabel("Check " + label)
+      button.setAccessibilityLabel(NativeStrings.format("Check %@", NativeStrings.text(label)))
       checkButton = button
       addSubview(button)
     }
@@ -121,7 +121,7 @@ final class SourceSecretEditor: Surface, NSTextFieldDelegate {
       }
       button.isBordered = false
       button.paint(style.panel, style.corner(8), style.line)
-      button.setAccessibilityLabel("Save " + label)
+      button.setAccessibilityLabel(NativeStrings.format("Save %@", NativeStrings.text(label)))
       saveButton = button
       for input in [password, reference] as [NSTextField] {
         input.target = button

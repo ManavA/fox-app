@@ -11,7 +11,7 @@ final class SettingsForm {
   private var closed: () -> Void = {}
   private var saved = false
 
-  init(_ style: Style, title: String, verb: String = "Save", language: String? = nil) {
+  init(_ style: Style, title: String, verb: String = "Save", language: String? = NativeStrings.choice) {
     self.style = style
     self.verb = verb
     dialog = GeneralDialog(style, language: language)

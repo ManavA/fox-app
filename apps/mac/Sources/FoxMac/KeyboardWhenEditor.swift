@@ -125,7 +125,7 @@ final class KeyboardWhenEditor: Surface, NSTextFieldDelegate {
     let node = KeyboardWhenExpression.parse(source)
     let unknown = Set(node?.identifiers ?? []).subtracting(KeyboardShortcutDefaults.variables).sorted()
     status.stringValue = valid
-      ? (unknown.isEmpty ? "" : "Unknown when variable: " + unknown.joined(separator: ", "))
+      ? (unknown.isEmpty ? "" : NativeStrings.format("Unknown name: %@", unknown.joined(separator: ", ")))
       : "Use variables with !, &&, ||, and parentheses."
     status.textColor = valid ? style.amber : style.red
     var height: CGFloat = 37

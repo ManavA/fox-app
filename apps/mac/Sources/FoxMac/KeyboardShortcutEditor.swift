@@ -58,7 +58,7 @@ extension Settings {
     }
 
     let recorder = KeyboardRecorder(style: s, draft: draft) { [weak self] key in self?.recordedKeyboard(key, for: draft) }
-    recorder.setAccessibilityLabel(new ? "Shortcut" : "Shortcut for " + (draft.original?.label ?? ""))
+    recorder.setAccessibilityLabel(new ? "Shortcut" : NativeStrings.format("Shortcut for %@", NativeStrings.text(draft.original?.label ?? "")))
     recorder.isEnabled = active
     let recorderX: CGFloat = compact ? 16 : width - 321
     editor.put(recorder, recorderX, controlsY, min(176, width - 145 - recorderX), 30)
