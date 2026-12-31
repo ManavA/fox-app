@@ -118,8 +118,8 @@ function RebootWorkCard({
 
   return (
     <aside className="mx-3 my-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
-      <p className="text-sm font-medium">{title}</p>
-      <div className="flex flex-wrap items-center gap-2">
+      <p className="min-w-0 flex-1 text-sm font-medium">{title}</p>
+      <div className="flex flex-wrap items-center gap-2 max-sm:order-1 max-sm:w-full">
         <Button
           size="xs"
           variant="ghost"
@@ -137,16 +137,16 @@ function RebootWorkCard({
         >
           {gt`Continue all`}
         </Button>
-        <Button
-          size="icon-xs"
-          variant="ghost-muted"
-          aria-label={gt`Dismiss`}
-          disabled={busy}
-          onClick={() => void finish(items, "dismiss")}
-        >
-          <XIcon />
-        </Button>
       </div>
+      <Button
+        size="icon-xs"
+        variant="ghost-muted"
+        aria-label={gt`Dismiss`}
+        disabled={busy}
+        onClick={() => void finish(items, "dismiss")}
+      >
+        <XIcon />
+      </Button>
       <Dialog
         open={choosing}
         onOpenChange={(open) => {
