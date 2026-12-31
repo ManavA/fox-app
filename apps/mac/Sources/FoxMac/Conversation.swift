@@ -736,20 +736,25 @@ final class Conversation: Surface, NSTextViewDelegate {
     refreshAwayNotice()
     composerRequest.canDismiss = pendingComposerRequests.first?.requestID != nil
     hint.isHidden = !draft.text.isEmpty
-    chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
-    chooseAgent.attributedTitle = NSAttributedString(
-      string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
-        .foregroundColor: s.muted.readable(on: [s.composerSurface], minimum: 4.55)])
     chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
+    if !chooseAgent.isHidden {
+      chooseAgent.title = isHero ? "Set up an agent" : "Choose agent"
+      chooseAgent.attributedTitle = NSAttributedString(
+        string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
+          .foregroundColor: s.muted.readable(on: [s.composerSurface], minimum: 4.55)])
+    }
     modelControl.isHidden = catalog.isEmpty && rememberedModel == nil
     modelControl.lineBreakMode = .byTruncatingTail
     chooseAgent.lineBreakMode = .byTruncatingTail
     modelControl.isEnabled = !draft.sending && !draft.pendingLaunch
     updateModelButton()
     #if !FOX_STORE
-      microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
-        accessibilityDescription: nil)
-      microphone.setAccessibilityLabel(speech.active ? "Stop dictation" : "Dictate")
+      let dictation = speech.active ? "Stop dictation" : "Dictate"
+      if microphone.accessibilityLabel() != dictation || microphone.image == nil {
+        microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
+          accessibilityDescription: nil)
+        microphone.setAccessibilityLabel(dictation)
+      }
       microphone.contentTintColor = speech.active ? s.accent : s.muted
       microphone.isEnabled = !draft.sending && !draft.pendingLaunch
       microphone.toolTip = speech.active ? "Stop voice input. Esc discards the recording." : "Dictate"
