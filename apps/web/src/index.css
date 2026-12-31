@@ -3422,18 +3422,6 @@ code {
   color: var(--muted-foreground);
 }
 
-:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
-  [data-chat-canvas]
-  [data-chat-user-row] {
-  align-items: flex-start;
-}
-
-:root:not([data-chat-width="comfortable"], [data-chat-width="full"])
-  [data-chat-canvas]
-  [data-user-message-bubble] {
-  max-inline-size: 100%;
-}
-
 @container chat (min-width: 640px) {
   :root:not([data-chat-width="comfortable"], [data-chat-width="full"], [data-app-look="terminal"])
     [data-chat-canvas]
@@ -3457,7 +3445,14 @@ code {
 :root[data-page-marks~="panel-open"] [data-slot="toast-viewport"][data-position="top-right"] {
   right: auto;
   left: var(--toast-inset);
-  max-width: min(22.5rem, calc(30vw - 2 * var(--toast-inset)));
+  max-width: clamp(18rem, calc(30vw - 2 * var(--toast-inset)), 22.5rem);
+}
+
+/* Too little is left beside the panel here, so a notice lies over it. */
+@media (width < 40rem) {
+  :root[data-page-marks~="panel-open"] [data-slot="toast-viewport"][data-position="top-right"] {
+    max-width: 22.5rem;
+  }
 }
 
 :root[data-page-marks~="panel-maximized"] [data-slot="toast-viewport"][data-position="top-right"] {

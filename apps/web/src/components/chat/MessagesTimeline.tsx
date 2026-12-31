@@ -2098,6 +2098,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   const listExtraData = {
     identity: listIdentityKey,
     sharedState,
+    stepEntryId,
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };

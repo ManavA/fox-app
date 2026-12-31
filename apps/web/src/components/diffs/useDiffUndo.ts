@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReviewOrderInput, ReviewUndonePart } from "@t3tools/contracts/reviewOrder";
-import { useGT } from "gt-react";
+import { fileBasename } from "@t3tools/shared/path";
+import { useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -11,6 +12,7 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { toastManager } from "../ui/toast";
 import type { ChangedBlock } from "./changedBlocks";
+import { partFailureText } from "./partFailure";
 
 const NONE: ReadonlyArray<ReviewUndonePart> = [];
 
@@ -28,6 +30,7 @@ export function useDiffUndo(
   onChanged: () => void,
 ): DiffUndo | null {
   const gt = useGT();
+  const m = useMessages();
   const allowed = useAtomValue(reviewOrderEnvironment.undoPart.permissionAtom(environmentId));
   const undoPart = useAtomCommand(reviewOrderEnvironment.undoPart, { reportFailure: false });
   const redoPart = useAtomCommand(reviewOrderEnvironment.redoPart, { reportFailure: false });
@@ -43,7 +46,10 @@ export function useDiffUndo(
       : null,
   );
   const run = async (
-    action: (environmentId: EnvironmentId, order: ReviewOrderInput) => Promise<{ _tag: string }>,
+    action: (
+      environmentId: EnvironmentId,
+      order: ReviewOrderInput,
+    ) => ReturnType<typeof undoPart> | ReturnType<typeof redoPart>,
     failure: string,
   ) => {
     if (!usable || busy) return;
@@ -56,7 +62,7 @@ export function useDiffUndo(
     toastManager.add({
       type: "error",
       title: failure,
-      description: gt`The file changed at this place. Nothing was written.`,
+      description: partFailureText(result, m),
     });
   };
   const undo = useStableCallback((path: string, block?: ChangedBlock) => {
@@ -80,13 +86,14 @@ export function useDiffUndo(
             },
           },
         }),
-      gt`Not undone`,
+      gt`Could not undo in ${{ file: fileBasename(path) }}`,
     );
   });
   const restore = useStableCallback((undoId: string) => {
+    const path = query.data?.undone.find((part) => part.undoId === undoId)?.path;
     void run(
       (id, input) => redoPart({ environmentId: id, input: { cwd: input.cwd, undoId } }),
-      gt`Not restored`,
+      path === undefined ? gt`Not restored` : gt`Could not restore ${{ file: fileBasename(path) }}`,
     );
   });
   return usable ? { busy, undone: query.data?.undone ?? NONE, undo, restore } : null;

@@ -23,7 +23,9 @@ it("shows what each agent gets", async () => {
   );
   const line = (name: string) => screen.getByRole("listitem").filter({ hasText: name });
   await expect.element(line("dsh").getByText("Fox skills on", { exact: true })).toBeVisible();
-  await expect.element(line("Codex").getByText(/FoxDB unavailable/)).toBeVisible();
+  await expect
+    .element(line("Codex").getByText("FoxDB did not answer. The agent works without it."))
+    .toBeVisible();
   await expect.element(line("Cursor").getByText(/Fox skills unavailable/)).toBeVisible();
   await expect.element(line("OpenCode").getByText(/Own OpenCode server/)).toBeVisible();
   await expect.element(line("Grok").getByText(/FoxDB folder missing/)).toBeVisible();

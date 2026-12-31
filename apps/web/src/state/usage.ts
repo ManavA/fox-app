@@ -18,7 +18,9 @@ import {
   type EnvironmentUsageStatus,
 } from "@t3tools/client-runtime/state/usage-selection";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { bareReason } from "../lib/bareReason";
 import { environmentPresentations } from "./presentation";
+import { formatEnvironmentQueryError } from "./query";
 import { serverEnvironment } from "./server";
 import { environmentSession, readEnvironmentScope, sessionHasScope } from "./session";
 
@@ -77,6 +79,7 @@ const usageByWindowAtom = Atom.family((windowKey: string) =>
               }),
         isConnected,
         error: result._tag === "Failure" ? msg("This computer could not report usage.") : null,
+        cause: result._tag === "Failure" ? result.cause : undefined,
         summary,
       });
     }
@@ -131,7 +134,16 @@ export function useUsage(
     locale,
     ...selectEnvironmentUsage(
       marked.map((environment) =>
-        environment.error === null ? environment : { ...environment, error: m(environment.error) },
+        environment.error === null
+          ? environment
+          : {
+              ...environment,
+              error: environment.cause
+                ? m(
+                    msg`This computer could not report usage: ${{ reason: bareReason(formatEnvironmentQueryError(environment.cause, m)) }}.`,
+                  )
+                : m(environment.error),
+            },
       ),
       selectedEnvironmentIds,
       hiddenProviders,

@@ -201,6 +201,7 @@ export function useReviewFilePatches({
                 !patch.value.patch.files.some(
                   (candidate) => resolveFileDiffPath(candidate) === file.path,
                 ))),
+          cause: patch?._tag === "Failure" ? patch.cause : undefined,
           truncated: patch?._tag === "Success" && patch.value.source.truncated,
         },
       ] as const;

@@ -312,6 +312,8 @@ import {
 } from "./CommandPalette.logic";
 import { useTaughtTaskItems } from "./taughtTasks/useTaughtTaskItems";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
+import { cloneFlowName, cloneName } from "./cloneName";
+import { SearchFailedOn } from "./CommandPaletteSearchFailed";
 import { CommandPaletteContent, type PendingInputSelection } from "./CommandPaletteContent";
 import {
   selectCommandPaletteClientSettings,
@@ -1234,6 +1236,7 @@ function OpenCommandPaletteDialog(props: {
     now: searchNow,
     isSearchPending: isThreadSearchPending,
     isSearchFailed: isThreadSearchFailed,
+    searchFailedOn,
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
@@ -2927,7 +2930,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to add project`,
+          title: gt`Could not add ${{ folder: inferProjectTitleFromPath(input.rawCwd) }}`,
           description: messages(projectPathWhitespaceMessage),
         }),
       );
@@ -2995,7 +2998,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to add project`,
+          title: gt`Could not add ${{ folder: inferProjectTitleFromPath(rawCwd) }}`,
           description: gt`Windows-style paths are only supported on Windows.`,
         }),
       );
@@ -3006,7 +3009,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to add project`,
+          title: gt`Could not add ${{ folder: inferProjectTitleFromPath(rawCwd) }}`,
           description: gt`Relative paths require an active project.`,
         }),
       );
@@ -3057,7 +3060,7 @@ function OpenCommandPaletteDialog(props: {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt`Failed to open project`,
+              title: gt`Could not open ${{ project: existing.title }}`,
               description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
             }),
           );
@@ -3097,7 +3100,7 @@ function OpenCommandPaletteDialog(props: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Failed to add project`,
+            title: gt`Could not add ${{ folder: inferProjectTitleFromPath(cwd) }}`,
             description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
           }),
         );
@@ -3117,7 +3120,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to add project`,
+          title: gt`Added ${{ folder: inferProjectTitleFromPath(cwd) }}, but could not open it`,
           description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         }),
       );
@@ -3183,6 +3186,7 @@ function OpenCommandPaletteDialog(props: {
           workspaceFolder.mode === "project-directory"
             ? gt`Project folder updated`
             : gt`Chat workspace updated`,
+        description: rawCwd,
       });
       close();
       return;
@@ -3347,7 +3351,7 @@ function OpenCommandPaletteDialog(props: {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt`Repository lookup failed`,
+              title: gt`Could not look up ${{ repository: cloneName(rawRepository) }}`,
               description: errorMessage(squashAtomCommandFailure(lookupResult), messages),
             }),
           );
@@ -3375,6 +3379,7 @@ function OpenCommandPaletteDialog(props: {
       return;
     }
 
+    const cloneFailed = gt`Could not clone ${{ repository: cloneFlowName(addProjectCloneFlow) }}`;
     const destinationInput = destinationPathInput ?? query;
     const rawDestination = destinationInput.trim();
     if (
@@ -3396,7 +3401,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Clone failed`,
+          title: cloneFailed,
           description: gt`Windows-style paths are only supported on Windows.`,
         }),
       );
@@ -3407,7 +3412,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Clone failed`,
+          title: cloneFailed,
           description: gt`Relative paths require an active project.`,
         }),
       );
@@ -3424,7 +3429,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Clone failed`,
+          title: cloneFailed,
           description: messages(projectPathWhitespaceMessage),
         }),
       );
@@ -3460,7 +3465,7 @@ function OpenCommandPaletteDialog(props: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt`Clone failed`,
+            title: cloneFailed,
             description: errorMessage(squashAtomCommandFailure(startResult), messages),
           }),
         );
@@ -3498,7 +3503,7 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Failed to open project`,
+          title: gt`Could not open ${{ project: project?.title ?? inferProjectTitleFromPath(destinationPath) }}`,
           description: thrownErrorMessage(error, messages) ?? gt`An error occurred.`,
         }),
       );
@@ -4066,7 +4071,10 @@ function OpenCommandPaletteDialog(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt`Unable to run command`,
+          title:
+            typeof item.title === "string"
+              ? gt`${{ action: item.title }} did not work`
+              : gt`Unable to run command`,
           description: thrownErrorMessage(error, messages) ?? gt`An unexpected error occurred.`,
         }),
       );
@@ -4183,7 +4191,7 @@ function OpenCommandPaletteDialog(props: {
           toastManager.add(
             stackedThreadToast({
               type: "error",
-              title: gt`Clone failed`,
+              title: gt`Could not clone ${{ repository: cloneFlowName(addProjectCloneFlow) }}`,
               description: gt`Choose a folder on the computer the repository is cloned into.`,
             }),
           );
@@ -4466,6 +4474,13 @@ function OpenCommandPaletteDialog(props: {
                       ? { emptyStateMessage: gt`Couldn't search chat messages.` }
                       : {})}
         />
+        {isThreadSearchFailed && resultRows.rows.length === 0 ? null : (
+          <SearchFailedOn
+            computers={environments
+              .filter(({ environmentId }) => searchFailedOn.includes(environmentId))
+              .map(({ label }) => label)}
+          />
+        )}
       </CommandPaletteThreadQueryContext>
     </CommandPaletteContent>
   );

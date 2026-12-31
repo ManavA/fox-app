@@ -2,12 +2,15 @@ import { useAtomValue } from "@effect/atom-react";
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { PageChangesRun } from "@t3tools/contracts/pageChanges";
-import { part, plural, useGT } from "gt-react";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { AppWindowIcon, ChevronRightIcon } from "lucide-react";
 
+import { useNowMinute } from "../../hooks/useNowMinute";
 import { previewEnvironment } from "../../state/preview";
 import { Button } from "../ui/button";
 import { FoxSection } from "../fox/FoxSection";
+import { pagesOf } from "./pageViews";
 import { openPageChanges, useComparePages, usePageChanges } from "./usePageChanges";
 
 function usePagesLabel() {
@@ -43,6 +46,8 @@ export function PageChangesRow({
 
 function useOutcome() {
   const gt = useGT();
+  const m = useMessages();
+  const now = Date.parse(`${useNowMinute()}:00.000Z`);
   const label = usePagesLabel();
   return (run: PageChangesRun) => {
     if (run.changedPages > 0) return label(run.changedPages);
@@ -51,7 +56,10 @@ function useOutcome() {
     if (run.views.some((view) => view.state === "unsteady")) {
       return gt`Looks different on every load`;
     }
-    return run.views.length === 0 ? gt`No page compared` : gt`No visible change`;
+    if (run.views.length === 0) return gt`No page compared`;
+    const count = pagesOf(run.views).length;
+    const when = formatRelativeTimeLabel(run.comparedAt, m, now);
+    return gt`${plural({ count }, { one: part`No visible change on ${{ count }} page, compared ${{ when }}`, other: part`No visible change on ${{ count }} pages, compared ${{ when }}` })}`;
   };
 }
 

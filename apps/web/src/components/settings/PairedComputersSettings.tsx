@@ -21,12 +21,14 @@ import {
   type PairingJoinInput,
   type PairingStep,
 } from "@t3tools/contracts/pairing";
+import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { getMessages, msg, T, useGT, useMessages } from "gt-react";
 import { type ReactNode, useEffect, useEffectEvent, useId, useState } from "react";
 
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useNowMinute } from "~/hooks/useNowMinute";
+import { useClientSettings } from "~/hooks/useSettings";
 import { readLocalApi } from "~/localApi";
 import { useEnvironment, usePrimaryEnvironmentId } from "~/state/environments";
 import { pairingEnvironment } from "~/state/pairing";
@@ -34,6 +36,7 @@ import { useLinksFollowPairing } from "~/state/peerLinks";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { textDirection } from "../../textDirection";
+import { formatShortTimestamp } from "../../timestampFormat";
 import { ConnectionStatusDot } from "../ConnectionStatusDot";
 import { Button } from "../ui/button";
 import {
@@ -216,6 +219,7 @@ export function PairedComputersSettings({
         <PairingDialog
           environmentId={environmentId}
           step={state.data?.step ?? { step: "idle" }}
+          computers={computers}
           onClose={() => onPairingChange(false)}
         />
       ) : null}
@@ -325,10 +329,12 @@ export function PairedComputerRow({
 function PairingDialog({
   environmentId,
   step,
+  computers,
   onClose,
 }: {
   readonly environmentId: EnvironmentId;
   readonly step: PairingStep;
+  readonly computers: ReadonlyArray<PairedComputer>;
   readonly onClose: () => void;
 }) {
   const m = useMessages();
@@ -362,6 +368,7 @@ function PairingDialog({
   return (
     <PairingSteps
       step={step}
+      computers={computers}
       nearby={nearby.data ?? []}
       problem={failure === null ? null : pairingFailureText(failure, m)}
       mac={mac}
@@ -382,6 +389,7 @@ function PairingDialog({
 
 interface PairingStepsProps {
   readonly step: PairingStep;
+  readonly computers?: ReadonlyArray<PairedComputer>;
   readonly nearby: ReadonlyArray<NearbyComputer>;
   readonly problem: string | null;
   /** This computer is a Mac, where macOS asks before Fox may use the local network. */
@@ -414,6 +422,7 @@ export function PairingSteps(props: PairingStepsProps) {
 
 function PairingStepContent({
   step,
+  computers = [],
   nearby,
   problem,
   mac = false,
@@ -428,6 +437,7 @@ function PairingStepContent({
 }: PairingStepsProps) {
   const m = useMessages();
   const gt = useGT();
+  const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   const [entering, setEntering] = useState(false);
   switch (step.step) {
     case "idle":
@@ -474,7 +484,7 @@ function PairingStepContent({
       return (
         <StepLayout
           title={gt`Enter this code on the other computer`}
-          description={gt`There, open Settings, Computers, Add a computer. The code works once, for five minutes.`}
+          description={gt`There, open Settings, Computers, Add a computer. The code works once, until ${{ time: formatShortTimestamp(DateTime.formatIso(step.expiresAt), timestampFormat) }}.`}
           problem={problem}
         >
           <p className="text-center font-mono text-2xl font-semibold tracking-wider select-all">
@@ -496,10 +506,11 @@ function PairingStepContent({
           onCancel={onCancel}
         />
       );
-    case "paired":
+    case "paired": {
+      const paired = computers.find((one) => one.environmentId === step.environmentId);
       return (
         <StepLayout
-          title={gt`Paired`}
+          title={paired ? gt`Paired with ${{ label: paired.label }}` : gt`Paired`}
           description={gt`The two computers now know each other.`}
           problem={null}
           footer={
@@ -509,6 +520,7 @@ function PairingStepContent({
           }
         />
       );
+    }
     case "failed":
       return (
         <StepLayout
@@ -690,7 +702,11 @@ function ConfirmPair({
       </div>
       {waiting ? (
         <p role="status" className="text-center text-sm text-muted-foreground">
-          <T>Waiting for the other computer…</T>
+          {!confirmed
+            ? gt`Confirm on ${{ label }} first.`
+            : showedCode
+              ? gt`Waiting for ${{ label }}…`
+              : gt`Now confirm on ${{ label }}.`}
         </p>
       ) : (
         <RadioGroup

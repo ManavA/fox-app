@@ -99,7 +99,7 @@ export function EnvironmentRoutesList({
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt`Could not pair directly`,
+        title: gt`Could not pair directly with ${{ computer: environment.label }}`,
         description: errorDisplayMessage(failure, messages) ?? undefined,
       }),
     );
