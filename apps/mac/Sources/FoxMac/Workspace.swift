@@ -592,6 +592,7 @@ final class Workspace: Surface {
     }
     lazy var updateRow = UpdatePill(s) { [weak self] force in self?.updater?.apply(force: force) }
     var workLibrary: NSWindow?
+    var pairedChats = [NSWindow]()
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
@@ -842,7 +843,7 @@ final class Workspace: Surface {
   var foxPanelOpen: Bool {
     if isWorkspaceSplitOpen(.ready) { return true }
     guard let title = inspector?.titleLabel.stringValue else { return false }
-    return title == "FoxDB" || title.hasPrefix("FoxDB for ")
+    return title == NativeStrings.text("Memory")
   }
 
   func toggleFoxPanel() {
@@ -1183,8 +1184,6 @@ final class Workspace: Surface {
     #if !FOX_STORE
       if let panel = workLibrary, let old = panel.contentView as? WorkLibrary {
         let view = WorkLibrary(self, old.page)
-        view.search.stringValue = old.search.stringValue
-        view.render()
         panel.contentView = view
       }
     #endif
@@ -1756,7 +1755,7 @@ final class Workspace: Surface {
       }
     }
     if contextChat != nil, canReadWorkspaceFiles {
-      choice("Ready check", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
+      choice("Memory", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
