@@ -5,7 +5,8 @@
 
   @MainActor protocol FirstRunPermissionHelping: AnyObject {
     func states() async -> [String: String]
-    func open(start: String?)
+    func allow(_ id: String, onward: Bool)
+    func leave()
   }
 
   @MainActor final class EnginePermissions: FirstRunPermissionHelping {
@@ -50,7 +51,10 @@
     var onChange: (() -> Void)?
     var onFinished: (() -> Void)?
     var onFocus: ((String) -> Void)?
-    var advanceAutomatically = false
+    private var advanceAutomatically = false
+    private var active: String?
+    /// The rows of the first start. The card then goes away after its last answer.
+    private var wanted: [String]?
     var resumeFocus: String?
     var restart: (() -> Void)?
 
@@ -75,8 +79,33 @@
       ]
     }
 
+    func allow(_ id: String, onward: Bool) {
+      wanted = FirstRunPermissionCard.order
+      advanceAutomatically = onward
+      resumeFocus = id
+      open(start: id)
+    }
+
+    func leave() {
+      if wanted != nil { closeCard() }
+      wanted = nil
+      advanceAutomatically = false
+      resumeFocus = nil
+    }
+
+    private func closeCard() {
+      if process?.isRunning == true { process?.terminate() }
+    }
+
     func open(start: String? = nil) {
-      guard process?.isRunning != true,
+      if process?.isRunning == true {
+        if let start {
+          active = start
+          send(["type": "start", "id": start])
+        }
+        return
+      }
+      guard
         let base = Bundle.main.resourceURL,
         let icon = NSImage(contentsOf: base.appending(path: "AppIcon.icns"))?.tiffRepresentation,
         let png = NSBitmapImageRep(data: icon)?.representation(using: .png, properties: [:])
@@ -86,14 +115,19 @@
       events = Task { [weak self] in
         guard let self else { return }
         var states = await states()
-        var activePermission = start
-        let rows = Self.rows()
+        active = start
+        let rows = Self.rows().filter { wanted?.contains($0.id) != false }
         @MainActor func advance(after id: String) {
           states[id] = "Granted"
-          guard advanceAutomatically, activePermission == id,
-            let next = rows.first(where: { $0.id != "microphone" && states[$0.id] == "Not granted" })
-          else { return }
-          activePermission = next.id
+          guard wanted != nil, active == id else { return }
+          let order = FirstRunPermissionCard.order.compactMap { id in rows.first { $0.id == id } }
+          guard advanceAutomatically, let next = order.first(where: { states[$0.id] == "Not granted" }) else {
+            closeCard()
+            onFinished?()
+            return
+          }
+          active = next.id
+          onFocus?(next.id)
           send(["type": "start", "id": next.id])
         }
         let center = UNUserNotificationCenter.current()
@@ -148,7 +182,7 @@
             else { continue }
             switch (event.event, event.id) {
             case ("focus", let id?):
-              activePermission = id
+              active = id
               onFocus?(id)
             case ("ask", "notifications"):
               _ = try? await center.requestAuthorization(options: [.alert, .badge])
