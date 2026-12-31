@@ -323,12 +323,15 @@ import Testing
 
   @Test func quitChoicesLookDifferent() throws {
     let style = Style(Preferences())
-    let buttons = quitAlert(style).buttons
-    #expect(buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
-    #expect(buttons.map(\.keyEquivalent) == ["\r", "", "\u{1b}"])
-    #expect(buttons.map(\.contentTintColor) == [style.onAccent, style.red, style.muted])
-    #expect(buttons[0].layer?.backgroundColor == style.accent.cgColor)
-    #expect(!buttons[2].isBordered)
+    var answers = [QuitChoice]()
+    let dialog = quitDialog(style) { choice, _ in answers.append(choice) }
+    let buttons = pageViews(try #require(dialog.panel.contentView)).compactMap { $0 as? ActionButton }
+      .filter { $0.accessibilityRole() != .checkBox }
+    #expect(buttons.map(\.title) == ["Cancel", "Stop everything", "Keep working"])
+    #expect(buttons.map(\.keyEquivalent) == ["\u{1b}", "", "\r"])
+    #expect(buttons[1] is DangerButton)
+    buttons.forEach { $0.invoke() }
+    #expect(answers == [.cancel, .stop, .keep])
   }
 
   @Test func requestRowsNameOnlyRealCommandsAsRuns() {

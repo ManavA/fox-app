@@ -679,43 +679,46 @@ final class Welcome: Surface {
       return .terminateLater
     case .ask, .confirmStop: break
     }
-    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()), work: app?.quitWork ?? QuitWork(known: false),
-      stopping: everything)
+    let dialog = { [weak self] (answer: @escaping (QuitChoice) -> Void) in
+      quitDialog(self?.app?.workspace.s ?? Style(Preferences()), work: self?.app?.quitWork ?? QuitWork(known: false),
+        stopping: everything) { choice, ticked in
+        self?.rememberQuit(choice, ticked: ticked, everything: everything)
+        answer(choice)
+      }
+    }
     guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
       NSApp.activate()
-      switch quitChoice(alert.runModal(), of: alert, everything: everything) {
+      var choice = QuitChoice.cancel
+      dialog { choice = $0 }.runAlone()
+      switch choice {
       case .keep:
         engine.detach()
         return .terminateNow
       case .stop:
         stopForQuit(sender)
         return .terminateLater
-      default: return .terminateCancel
+      case .cancel: return .terminateCancel
       }
     }
-    alert.beginSheetModal(for: main) { [weak self] answer in
+    dialog { [weak self] choice in
       guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
-      switch quitChoice(answer, of: alert, everything: everything) {
+      switch choice {
       case .keep:
         engine.detach()
         sender.reply(toApplicationShouldTerminate: true)
       case .stop: stopForQuit(sender)
-      default: sender.reply(toApplicationShouldTerminate: false)
+      case .cancel: sender.reply(toApplicationShouldTerminate: false)
       }
-    }
+    }.present(on: main)
     return .terminateLater
   }
 
-  /// Nil when the person cancelled. A single "Quit and Stop Everything" is never remembered.
-  private func quitChoice(_ answer: NSApplication.ModalResponse, of alert: NSAlert, everything: Bool) -> QuitAction? {
-    let choice: QuitAction? = switch answer {
-    case .alertFirstButtonReturn: everything ? .stop : .keep
-    case .alertSecondButtonReturn: everything ? nil : .stop
-    default: nil
-    }
-    if !everything, let kept = choice?.remembered(ticked: alert.suppressionButton?.state == .on) { app?.rememberQuit(kept) }
-    if choice == nil { permissionRestart = false }
-    return choice
+  /// A single "Quit and Stop Everything" is never remembered.
+  private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
+    if choice == .cancel { permissionRestart = false; return }
+    guard !everything else { return }
+    let action = choice == .keep ? QuitAction.keep : .stop
+    if let kept = action.remembered(ticked: ticked) { app?.rememberQuit(kept) }
   }
 
   private func stopForQuit(_ sender: NSApplication) {

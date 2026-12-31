@@ -162,30 +162,7 @@ extension Workspace {
     }
     let original = chat.draft.newChat
     do {
-      let project: Project
-      if let existing = shell.projects.first(where: {
-        $0.path == path && ComputerID.computer($0.id) == ComputerID.computer(chat.id)
-      }) {
-        project = existing
-      } else {
-        let id = ComputerID.join(ComputerID.computer(chat.id), UUID().uuidString)
-        let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
-        if let remote = server as? RemoteServer {
-          project = try await remote.registerDraftProject(id, title: name, path: path)
-        } else {
-          try await server.send(.newProject(id: id, title: name, path: path, commandID: id, createRoot: true))
-          var snapshots = server.shell().makeAsyncIterator()
-          guard let state = try await snapshots.next(), let registered = state.projects.first(where: { $0.id == id }) else {
-            throw FoxClientError.rejected("The project is unavailable.")
-          }
-          project = registered
-        }
-        if !shell.projects.contains(where: { $0.id == project.id }) {
-          var current = shell
-          current.projects.append(project)
-          update(current)
-        }
-      }
+      let project = try await registerFolder(path, on: ComputerID.computer(chat.id), server: server)
       guard chat.draft.newChat == original, !chat.draft.sending else { return }
       chat.setDraftFolder(project.path)
     } catch {

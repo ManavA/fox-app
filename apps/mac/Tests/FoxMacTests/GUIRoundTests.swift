@@ -442,11 +442,13 @@ private struct LayoutTerminal: TerminalSession {
   palette.frame.size = NSSize(width: 350, height: 180)
   palette.layoutSubtreeIfNeeded()
   let row = try #require(palette.tableView(palette.table, viewFor: palette.table.tableColumns.first, row: 0))
+  row.frame.size = NSSize(width: 420, height: 54)
+  row.layoutSubtreeIfNeeded()
   let labels = descendants(row).compactMap { $0 as? NSTextField }
   let title = try #require(labels.first(where: { $0.stringValue == "Add existing folder" }))
   let detail = try #require(labels.first(where: { $0.stringValue == "Open a folder on this computer" }))
-  #expect(title.frame.minX == detail.frame.minX)
-  #expect(detail.frame.minY >= title.frame.maxY)
+  #expect(detail.frame.minX >= title.frame.maxX)
+  #expect(detail.frame.minY >= title.frame.minY && detail.frame.maxY <= title.frame.maxY)
 }
 
 @Test @MainActor func guiRoundSetupButtonInsets() throws {

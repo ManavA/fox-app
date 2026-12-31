@@ -28328,7 +28328,255 @@
     } },
     "macOS asks for permission to open your keychain.": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "macOS 正在请求打开钥匙串的权限。"}}, "ja": {"stringUnit": {"state": "translated", "value": "macOSがキーチェーンを開く許可を求めています。"}}, "de": {"stringUnit": {"state": "translated", "value": "macOS fragt, ob dein Schlüsselbund geöffnet werden darf."}}, "ru": {"stringUnit": {"state": "translated", "value": "macOS запрашивает разрешение открыть вашу связку ключей."}}, "pl": {"stringUnit": {"state": "translated", "value": "macOS prosi o zgodę na otwarcie pęku kluczy."}}, "fr": {"stringUnit": {"state": "translated", "value": "macOS demande l’autorisation d’ouvrir votre trousseau."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "O macOS pede permissão para abrir suas chaves."}}, "ko": {"stringUnit": {"state": "translated", "value": "macOS에서 키체인을 열 권한을 요청합니다."}}, "sv": {"stringUnit": {"state": "translated", "value": "macOS ber om tillåtelse att öppna din nyckelring."}}, "es": {"stringUnit": {"state": "translated", "value": "macOS pide permiso para abrir tu llavero."}} } },
     "Sign in again": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "重新登录"}}, "ja": {"stringUnit": {"state": "translated", "value": "再度サインイン"}}, "de": {"stringUnit": {"state": "translated", "value": "Erneut anmelden"}}, "ru": {"stringUnit": {"state": "translated", "value": "Войдите снова"}}, "pl": {"stringUnit": {"state": "translated", "value": "Zaloguj się ponownie"}}, "fr": {"stringUnit": {"state": "translated", "value": "Se reconnecter"}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "Entrar novamente"}}, "ko": {"stringUnit": {"state": "translated", "value": "다시 로그인"}}, "sv": {"stringUnit": {"state": "translated", "value": "Logga in igen"}}, "es": {"stringUnit": {"state": "translated", "value": "Inicia sesión de nuevo"}} } },
-    "Fox could not open your keychain. It does not keep drafts and tabs this time.": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法打开你的钥匙串。本次不会保留草稿和标签页。"}}, "ja": {"stringUnit": {"state": "translated", "value": "Foxはキーチェーンを開けませんでした。今回は下書きとタブを保存しません。"}}, "de": {"stringUnit": {"state": "translated", "value": "Fox konnte deinen Schlüsselbund nicht öffnen. Entwürfe und Tabs werden dieses Mal nicht gespeichert."}}, "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось открыть связку ключей. На этот раз черновики и вкладки не сохранятся."}}, "pl": {"stringUnit": {"state": "translated", "value": "Fox nie może otworzyć pęku kluczy. Tym razem nie zachowa szkiców ani kart."}}, "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu ouvrir votre trousseau. Cette fois, les brouillons et les onglets ne seront pas conservés."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu abrir suas chaves. Desta vez, rascunhos e abas não serão mantidos."}}, "ko": {"stringUnit": {"state": "translated", "value": "Fox가 키체인을 열 수 없습니다. 이번에는 초안과 탭을 보관하지 않습니다."}}, "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte öppna din nyckelring. Utkast och flikar sparas inte den här gången."}}, "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo abrir tu llavero. Esta vez no conservará los borradores ni las pestañas."}} } }
+    "Fox could not open your keychain. It does not keep drafts and tabs this time.": { "localizations": { "zh": {"stringUnit": {"state": "translated", "value": "Fox 无法打开你的钥匙串。本次不会保留草稿和标签页。"}}, "ja": {"stringUnit": {"state": "translated", "value": "Foxはキーチェーンを開けませんでした。今回は下書きとタブを保存しません。"}}, "de": {"stringUnit": {"state": "translated", "value": "Fox konnte deinen Schlüsselbund nicht öffnen. Entwürfe und Tabs werden dieses Mal nicht gespeichert."}}, "ru": {"stringUnit": {"state": "translated", "value": "Fox не удалось открыть связку ключей. На этот раз черновики и вкладки не сохранятся."}}, "pl": {"stringUnit": {"state": "translated", "value": "Fox nie może otworzyć pęku kluczy. Tym razem nie zachowa szkiców ani kart."}}, "fr": {"stringUnit": {"state": "translated", "value": "Fox n’a pas pu ouvrir votre trousseau. Cette fois, les brouillons et les onglets ne seront pas conservés."}}, "pt-BR": {"stringUnit": {"state": "translated", "value": "O Fox não conseguiu abrir suas chaves. Desta vez, rascunhos e abas não serão mantidos."}}, "ko": {"stringUnit": {"state": "translated", "value": "Fox가 키체인을 열 수 없습니다. 이번에는 초안과 탭을 보관하지 않습니다."}}, "sv": {"stringUnit": {"state": "translated", "value": "Fox kunde inte öppna din nyckelring. Utkast och flikar sparas inte den här gången."}}, "es": {"stringUnit": {"state": "translated", "value": "Fox no pudo abrir tu llavero. Esta vez no conservará los borradores ni las pestañas."}} } },
+    "Choose where a new chat runs…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいチャットの実行場所を選択…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Ort für neuen Chat wählen…"}}
+    } },
+    "Steps, thinking and terminal output": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "手順、思考、ターミナル出力"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Schritte, Denken und Terminal"}}
+    } },
+    "Everything in order, open": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "すべてを順に開いて表示"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Alles der Reihe nach, offen"}}
+    } },
+    "Steps folded in one line": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "手順は1行にまとめる"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Schritte in einer Zeile"}}
+    } },
+    "Full output": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "すべての出力"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Volle Ausgabe"}}
+    } },
+    "Every step": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "すべての手順"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Jeder Schritt"}}
+    } },
+    "Answer first": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "回答を先に"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Antwort zuerst"}}
+    } },
+    "Style of the conversation": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "会話のスタイル"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Stil des Gesprächs"}}
+    } },
+    "Text in the conversation": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "会話に表示する量"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Text im Gespräch"}}
+    } },
+    "Add a project": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを追加"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Projekt hinzufügen"}}
+    } },
+    "Searching chat messages…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "メッセージを検索中…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Nachrichten werden durchsucht…"}}
+    } },
+    "In messages": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "メッセージ内"}},
+      "de": {"stringUnit": {"state": "translated", "value": "In Nachrichten"}}
+    } },
+    "Search commands, projects, and chats…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "コマンド、プロジェクト、チャットを検索…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Befehle, Projekte und Chats suchen…"}}
+    } },
+    "Change shortcut": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "ショートカットを変更"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Kurzbefehl ändern"}}
+    } },
+    "Actions": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "操作"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Aktionen"}}
+    } },
+    "Recent chats": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "最近のチャット"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Letzte Chats"}}
+    } },
+    "No matching results.": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "一致する結果がありません。"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Keine Treffer."}}
+    } },
+    "Search, or type a folder or an address": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "検索、またはフォルダかアドレスを入力"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Suchen oder Ordner oder Adresse eingeben"}}
+    } },
+    "Search computers": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "コンピュータを検索"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Computer suchen"}}
+    } },
+    "Project name": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクト名"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Projektname"}}
+    } },
+    "owner/name or an address": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "所有者/名前、またはアドレス"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Besitzer/Name oder eine Adresse"}}
+    } },
+    "owner/name": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "所有者/名前"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Besitzer/Name"}}
+    } },
+    "Folder to clone into": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "クローン先のフォルダ"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Zielordner"}}
+    } },
+    "Open a folder…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "フォルダを開く…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Ordner öffnen…"}}
+    } },
+    "Clone from GitHub or an address…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "GitHubまたはアドレスからクローン…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Von GitHub oder einer Adresse klonen…"}}
+    } },
+    "New empty project…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "新しい空のプロジェクト…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Neues leeres Projekt…"}}
+    } },
+    "On another computer…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "別のコンピュータで…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Auf einem anderen Computer…"}}
+    } },
+    "Import projects and chats…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトとチャットを読み込む…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Projekte und Chats importieren…"}}
+    } },
+    "Found on this Mac": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "このMacで見つかったもの"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Mac gefunden"}}
+    } },
+    "Found on %@": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "%@で見つかったもの"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Auf %@ gefunden"}}
+    } },
+    "New project “%@”": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "新規プロジェクト「%@」"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Neues Projekt „%@“"}}
+    } },
+    "Clone": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "クローン"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Klonen"}}
+    } },
+    "Clone “%@”": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "「%@」をクローン"}},
+      "de": {"stringUnit": {"state": "translated", "value": "„%@“ klonen"}}
+    } },
+    "Clone to": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "クローン先"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Klonen nach"}}
+    } },
+    "Another folder…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "別のフォルダ…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Anderer Ordner…"}}
+    } },
+    "Add “%@”": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "「%@」を追加"}},
+      "de": {"stringUnit": {"state": "translated", "value": "„%@“ hinzufügen"}}
+    } },
+    "Create": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "作成"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Erstellen"}}
+    } },
+    "Create “%@”": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "「%@」を作成"}},
+      "de": {"stringUnit": {"state": "translated", "value": "„%@“ erstellen"}}
+    } },
+    "Create private repository on %@": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "%@に非公開リポジトリを作成"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Privates Repository auf %@ erstellen"}}
+    } },
+    "Find a repository": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "リポジトリを探す"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Repository suchen"}}
+    } },
+    "Find a repository on": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "リポジトリの検索先"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Repository suchen auf"}}
+    } },
+    "Find “%@”": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "「%@」を探す"}},
+      "de": {"stringUnit": {"state": "translated", "value": "„%@“ suchen"}}
+    } },
+    "Repository": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "リポジトリ"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Repository"}}
+    } },
+    "Sign in to %@": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "%@にサインイン"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Bei %@ anmelden"}}
+    } },
+    "Creating project…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを作成中…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Projekt wird erstellt…"}}
+    } },
+    "Looking up repository…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "リポジトリを検索中…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Repository wird gesucht…"}}
+    } },
+    "Cloning repository…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "リポジトリをクローン中…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Repository wird geklont…"}}
+    } },
+    "Adding project…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを追加中…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Projekt wird hinzugefügt…"}}
+    } },
+    "Loading folders…": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "フォルダを読み込み中…"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Ordner werden geladen…"}}
+    } },
+    "Choose a folder inside your home folder.": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "ホームフォルダ内のフォルダを選択してください。"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle einen Ordner in deinem Benutzerordner."}}
+    } },
+    "Open a project first to use a relative path.": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "相対パスを使うには、先にプロジェクトを開いてください。"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Öffne zuerst ein Projekt, um einen relativen Pfad zu verwenden."}}
+    } },
+    "Set up another agent": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "別のエージェントを設定"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Weiteren Agenten einrichten"}}
+    } },
+    "Open agent settings": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェント設定を開く"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten-Einstellungen öffnen"}}
+    } },
+    "Use for new chats": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいチャットで使用"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Für neue Chats verwenden"}}
+    } },
+    "Saved for new chats": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいチャット用に保存済み"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Für neue Chats gespeichert"}}
+    } },
+    "Search models": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "モデルを検索"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Modelle suchen"}}
+    } },
+    "Thinking": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "思考"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Denken"}}
+    } },
+    "Speed": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "速度"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Tempo"}}
+    } },
+    "Favourites": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "お気に入り"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Favoriten"}}
+    } },
+    "Recent": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "最近使用"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Zuletzt verwendet"}}
+    } },
+    "Current models": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "現在のモデル"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Aktuelle Modelle"}}
+    } },
+    "Older models": { "localizations": {
+      "ja": {"stringUnit": {"state": "translated", "value": "以前のモデル"}},
+      "de": {"stringUnit": {"state": "translated", "value": "Ältere Modelle"}}
+    } }
   },
   "version": "1.0"
 }

@@ -8,7 +8,8 @@ extension Workspace {
     overlay = false
     palette?.searchTask?.cancel()
     palette?.removeFromSuperview()
-    let view = Palette(s, commandPaletteActions(), "Search commands, projects, and chats…")
+    let actions = commandPaletteActions()
+    let view = Palette(s, actions, "Search commands, projects, and chats…")
     view.appearance = appearance
     view.centered = true
     view.dropChat = { [weak self] chat, point in self?.dropPaletteChat(chat, at: point) == true }
@@ -17,10 +18,54 @@ extension Workspace {
       guard let self, let view else { return }
       searchPalette(view, query: query)
     }
+    view.used = { item in
+      guard item.group == "Actions" else { return }
+      Self.recentPaletteCommands.removeAll { $0 == item.title }
+      Self.recentPaletteCommands.insert(item.title, at: 0)
+    }
+    view.canChangeShortcut = { [weak self] item in self?.shortcutLabel(for: item) != nil }
+    view.changeShortcut = { [weak self] item in
+      guard let self, let label = shortcutLabel(for: item) else { return }
+      owner?.root.openSettings(.keyboard, target: label)
+    }
     palette = view
+    view.showResults(paletteHome(actions))
     addSubview(view)
     needsLayout = true
     window?.makeFirstResponder(view.field)
+  }
+
+  static var recentPaletteCommands = [String]()
+
+  func paletteHome(_ actions: [Command]) -> [Command] {
+    let current = contextChat?.id
+    let waiting = Array(shell.chats.filter { $0.status == .needsYou && $0.archivedAt == nil && $0.id != current }.prefix(3))
+    let shown = Set(waiting.map(\.id))
+    let chats = waiting.map { chat in
+      Command("Needs you", chat.title, icon: "exclamationmark.bubble", subtitle: projectName(of: chat), chatID: chat.id) { [weak self] in
+        self?.openPaletteChat(chat.id)
+      }
+    } + actions.filter { $0.group == "Recent chats" && !shown.contains($0.chatID ?? "") }.prefix(6)
+    let commands = actions.filter { $0.group == "Actions" }
+    let usual = ["Add project", "Open settings", "Change theme"]
+    let newChat = commands.first { $0.title.hasPrefix("New chat in ") && $0.next == nil }
+      ?? commands.first { $0.title == "New chat without a project" }
+    var titles = Set([newChat?.title].compactMap { $0 })
+    let recent = (Self.recentPaletteCommands + usual).filter { titles.insert($0).inserted }
+      .compactMap { title in commands.first { $0.title == title } }.prefix(4)
+    return chats + [newChat].compactMap { $0 } + recent
+  }
+
+  private func projectName(of chat: Chat) -> String {
+    shell.projects.first { $0.id == chat.projectID }?.name ?? ""
+  }
+
+  func shortcutLabel(for item: Command) -> String? {
+    guard !item.key.isEmpty, let sharedKeybindings else { return nil }
+    return KeyboardShortcutRows.resolved(sharedKeybindings).first { rule in
+      guard let binding = rule.shortcut.binding else { return false }
+      return binding.key == item.key.lowercased() && binding.flags == item.flags.rawValue
+    }?.label
   }
 
   func commandPaletteActions() -> [Command] {
@@ -79,10 +124,10 @@ extension Workspace {
         self?.openCreatedPaletteProject(remote) { try await remote.ensureScratchProject() }
       })
       items.append(Command(group, "New project", icon: "folder.badge.plus") { [weak self] in
-        self?.createPaletteProject(remote)
+        self?.showProjectPanel(step: .newProject)
       })
       items.append(Command(group, "Clone repository…", icon: "arrow.down.to.line") { [weak self] in
-        self?.clonePaletteProject(remote)
+        self?.showProjectPanel(step: .repository)
       })
       if let chat = contextChat, !chat.id.isEmpty {
         items.append(Command(group, "Share with guest", icon: "person.badge.plus") { [weak self] in
@@ -181,6 +226,10 @@ extension Workspace {
       searchTerms: "next agent waiting approval question needs you") { [weak self] in
       self?.openNextAttention()
     })
+    if hasSeveralComputers {
+      items.append(Command(group, NativeStrings.text("Choose where a new chat runs…"), icon: "desktopcomputer",
+        searchTerms: "new chat computer host remote") { [weak self] in self?.askWhereToRun() })
+    }
     items.append(Command(group,
       p.sidebarAgentsByState == true ? "Stop listing agents by state" : "List agents by state",
       icon: "list.bullet", searchTerms: "agents by state needs you sidebar") { [weak self] in
@@ -196,9 +245,8 @@ extension Workspace {
       icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
         self?.changePaletteAppearance { $0.paneHeadersOnHover = $0.paneHeadersOnHover != true }
       })
+    items += conversationLookActions
     if let chat = contextChat {
-      items.append(Command(group, "Change chat detail", icon: "text.alignleft",
-        searchTerms: "brief normal everything activity") { [weak self] in self?.cycleChatDetail() })
       let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
         self?.toggleTabMute(.chat(chat.id))
@@ -245,8 +293,8 @@ extension Workspace {
     let recent = shell.chats.filter { $0.id != activeID }.sorted {
       max($0.updatedAt, visits[$0.id] ?? .distantPast) > max($1.updatedAt, visits[$1.id] ?? .distantPast)
     }
-    items += recent.prefix(8).map { chat in
-      Command("Recent chats", chat.title, icon: "clock", subtitle: markStyle(for: chat.id)?.summary ?? "", chatID: chat.id) { [weak self] in
+    items += recent.prefix(9).map { chat in
+      Command("Recent chats", chat.title, icon: "bubble.left", subtitle: projectName(of: chat), chatID: chat.id) { [weak self] in
         self?.openPaletteChat(chat.id)
       }
     }
@@ -296,6 +344,37 @@ extension Workspace {
         ?? apps.lazy.compactMap { $0.workspace.panes[pane]?.content as? Conversation }.first
       chat?.transcript.revealMessage(message)
     }
+  }
+
+  var conversationLookActions: [Command] {
+    let amount = p.chatDetail ?? .normal, style = p.appLook ?? .standard
+    let amounts: [(ChatDetail, String, String)] = [
+      (.brief, "Answer first", "Steps folded in one line"), (.normal, "Every step", "Everything in order, open"),
+      (.everything, "Full output", "Steps, thinking and terminal output"),
+    ]
+    return [
+      Command("Actions", NativeStrings.text("Text in the conversation"), icon: "text.alignleft",
+        subtitle: amounts.first { $0.0 == amount }.map { NativeStrings.text($0.1) } ?? "",
+        searchTerms: "amount detail answer first every step full output brief normal everything activity",
+        next: { [weak self] in
+          Palette.Level(prompt: "Text in the conversation", commands: amounts.map { value, title, detail in
+            Command("Text in the conversation", NativeStrings.text(title), icon: "text.alignleft",
+              subtitle: NativeStrings.text(detail), checked: value == amount) { [weak self] in
+              self?.changePaletteAppearance { $0.chatDetail = value }
+            }
+          })
+        }),
+      Command("Actions", NativeStrings.text("Style of the conversation"), icon: "textformat",
+        subtitle: NativeStrings.text(style.title), searchTerms: "standard monospace terminal look",
+        next: { [weak self] in
+          Palette.Level(prompt: "Style of the conversation", commands: AppLook.allCases.map { value in
+            Command("Style of the conversation", NativeStrings.text(value.title), icon: "textformat",
+              checked: value == style) { [weak self] in
+              self?.changePaletteAppearance { $0.appLook = value }
+            }
+          })
+        }),
+    ]
   }
 
   private var paletteAppearanceActions: [Command] {
@@ -360,9 +439,9 @@ extension Workspace {
   private func searchPalette(_ view: Palette, query: String) {
     view.searchTask?.cancel()
     let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    let local = view.matching(phrase).filter { phrase.isEmpty || $0.group != "Recent chats" }
+    let local = view.matching(phrase).filter { $0.group != "Recent chats" }
     guard !phrase.isEmpty else {
-      view.showResults(local)
+      view.showResults(paletteHome(view.matching("")))
       return
     }
     let chats = shell.chats.filter { chat in
@@ -427,17 +506,15 @@ extension Workspace {
             hit.messageId != nil || !titleIDs.contains(hit.threadId) else {
             return nil
           }
-          return Command("Chat messages", title, icon: "text.bubble", subtitle: hit.snippet) {
+          return Command("In messages", title, icon: "text.bubble", subtitle: hit.snippet) {
             [weak self] in
             self?.openPaletteChat(hit.threadId, archivedTitle: archivedTitle, message: hit.messageId)
           }
         }
-        view?.showResults(
-          Palette.ranked(local + titleResults + messages + archivedResults + projects + settings, for: phrase),
-          empty: "No matching results.")
+        view?.append(messages + archivedResults, empty: "No matching results.")
       } catch {
         guard !Task.isCancelled else { return }
-        view?.showResults(results, empty: "Couldn't search chat messages.")
+        view?.append([], empty: "Couldn't search chat messages.")
       }
     }
   }
@@ -467,33 +544,6 @@ extension Workspace {
         }
         openAddedProject(id)
       } catch { report(error.localizedDescription) }
-    }
-  }
-
-  private func createPaletteProject(_ remote: RemoteServer) {
-    prompt("New project", "Create a Git repository on the connected computer.", submit: "Create") {
-      [weak self] name in
-      self?.openCreatedPaletteProject(remote) {
-        let project = try await remote.createPaletteProject(named: name)
-        if let error = project.commitError { self?.report(error) }
-        return project.id
-      }
-    }
-  }
-
-  private func clonePaletteProject(_ remote: RemoteServer) {
-    prompt("Clone repository", "Enter the Git repository URL.", submit: "Continue") {
-      [weak self] url in
-      Task { [weak self] in
-        let preferences = try? await remote.hostPreferences()
-        guard let self, (hereServer as? RemoteServer) === remote else { return }
-        let start = Self.suggestedClonePath(
-          url, base: preferences?.addProjectBaseDirectory, grouped: preferences?.ghqCloneLayout == true)
-        prompt("Clone destination", "Enter a folder path on the connected computer.", start, submit: "Clone") {
-          [weak self] path in
-          self?.openCreatedPaletteProject(remote) { try await remote.clonePaletteProject(remoteURL: url, to: path) }
-        }
-      }
     }
   }
 

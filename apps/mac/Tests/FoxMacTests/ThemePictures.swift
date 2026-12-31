@@ -1450,15 +1450,7 @@ struct ThemePictures {
     let view = try #require(window.contentView)
     view.layoutSubtreeIfNeeded()
     let workspace = view as? Workspace
-    // The centered palette shades the whole canvas, including the verification pixel.
-    let expectedCanvas: NSColor
-    if workspace?.palette?.centered == true, let rgb = style.canvas.usingColorSpace(.sRGB) {
-      let transmission: CGFloat = style.dark ? 0.62 : 0.85
-      expectedCanvas = NSColor(srgbRed: rgb.redComponent * transmission,
-        green: rgb.greenComponent * transmission, blue: rgb.blueComponent * transmission, alpha: 1)
-    } else {
-      expectedCanvas = style.canvas
-    }
+    let expectedCanvas = style.canvas
     let sample = NSPoint(
       x: (workspace?.canvas.frame.minX ?? view.bounds.maxX - 19) + 6, y: view.bounds.maxY - 7)
     func hasTerminalText(_ rep: NSBitmapImageRep, real: Bool) -> Bool {
@@ -2330,7 +2322,7 @@ extension ThemePictures {
       workspace.layoutSubtreeIfNeeded()
       conversation.transcript.scrollToEnd()
       let dialog = DraftProjectDialog(style: workspace.s, actions: .init(root: { "/sample/projects" },
-        create: { _ in (trail, nil) }, clone: { _, _, _ in trail }, pick: { _, _ in }, folder: {}),
+        create: { _ in (trail, nil) }, clone: { _, _, _ in trail }, pick: { _, _ in }),
         root: "/sample/projects")
       workspace.put(dialog, 0, 0, workspace.bounds.width, workspace.bounds.height)
       try await shot("new-project-dialog", verifyCanvas: false)
