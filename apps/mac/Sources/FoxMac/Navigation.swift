@@ -212,6 +212,32 @@ final class SidebarAction: ActionButton {
   var leadingLabelX = SidebarAction.labelX
   var labelVerticalOffset: CGFloat = 0
   var iconSize = Measures.standardSymbol
+  /// Set for a row that can be dragged. The click then waits for the button to go up.
+  var dragged: ((NSEvent) -> Void)?
+  private var pressed: NSEvent?
+
+  override func mouseDown(with event: NSEvent) {
+    guard dragged != nil, isEnabled else { return super.mouseDown(with: event) }
+    pressed = event
+    highlight(true)
+  }
+
+  override func mouseDragged(with event: NSEvent) {
+    guard let start = pressed else { return super.mouseDragged(with: event) }
+    guard hypot(event.locationInWindow.x - start.locationInWindow.x,
+      event.locationInWindow.y - start.locationInWindow.y) >= 4 else { return }
+    pressed = nil
+    highlight(false)
+    dragged?(event)
+  }
+
+  override func mouseUp(with event: NSEvent) {
+    guard pressed != nil else { return super.mouseUp(with: event) }
+    pressed = nil
+    highlight(false)
+    if bounds.contains(convert(event.locationInWindow, from: nil)) { invoke() }
+  }
+
   init(_ title: String, _ symbol: String?, _ style: Style, _ action: @escaping () -> Void) {
     label = style.label(title, -1, style.sidebarText)
     super.init(frame: .zero)
@@ -480,7 +506,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var chatDropped: ((Chat, SidebarDrop) -> Void)?
   var groupMoved: (([Chat], NamedChatGroup) -> Void)?
   var sidebarAction: ((String, [Chat], NamedChatGroup?) -> Void)?
-  private let dragType = NSPasteboard.PasteboardType("com.foxapp.sidebar")
+  static let dragType = NSPasteboard.PasteboardType("com.foxapp.sidebar")
   private var foldedGroups = Set<String>()
   private var noProjectFolded = false
   var expandedShelves = Set<String>()
@@ -717,8 +743,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     table.selectionHighlightStyle = .none
     table.allowsMultipleSelection = true
-    table.registerForDraggedTypes([dragType])
-    table.setDraggingSourceOperationMask(.move, forLocal: true)
+    table.registerForDraggedTypes([Self.dragType])
+    table.setDraggingSourceOperationMask([.move, .copy], forLocal: true)
     table.headerView = nil
     table.backgroundColor = .clear
     table.intercellSpacing = .zero
@@ -1157,6 +1183,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         self?.toggleProject(project.id)
       }
       b.leadingLabelX = SidebarAction.projectLabelX
+      b.dragged = { [weak self] in self?.dragProject(project.id, with: $0) }
       b.setAccessibilityLabel(e.accessibilityName)
       b.setAccessibilityHelp(open ? "Collapse project" : "Expand project")
       b.autoresizingMask = [.width]
@@ -1946,11 +1973,7 @@ extension SourceList: NSMenuDelegate {
   }
 
   func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
-    let entry = entries[row]
-    guard let value = entry.chat.map({ "chat:" + $0.id }) ?? entry.project.map({ "project:" + $0.id }) else { return nil }
-    let item = NSPasteboardItem()
-    item.setString(value, forType: dragType)
-    return item
+    dragItem(row)
   }
 
   func dropTarget(for chat: Chat, row: Int, operation: NSTableView.DropOperation) -> SidebarDrop? {
@@ -1989,7 +2012,7 @@ extension SourceList: NSMenuDelegate {
     proposedDropOperation operation: NSTableView.DropOperation) -> NSDragOperation
   {
     guard info.draggingSource as? NSTableView === table, (0...entries.count).contains(row),
-      let value = info.draggingPasteboard.pasteboardItems?.first?.string(forType: dragType) else { return [] }
+      let value = info.draggingPasteboard.pasteboardItems?.first?.string(forType: Self.dragType) else { return [] }
     let entry = entries.indices.contains(row) ? entries[row] : nil
     if value.hasPrefix("project:"), entry?.project != nil {
       tableView.setDropRow(row, dropOperation: .on)
@@ -2011,7 +2034,7 @@ extension SourceList: NSMenuDelegate {
   {
     guard info.draggingSource as? NSTableView === table, (0...entries.count).contains(row),
       let items = info.draggingPasteboard.pasteboardItems else { return false }
-    let values = items.compactMap { $0.string(forType: dragType) }
+    let values = items.compactMap { $0.string(forType: Self.dragType) }
     let entry = entries.indices.contains(row) ? entries[row] : nil
     if let project = entry?.project, let value = values.first, value.hasPrefix("project:") {
       projectMoved?(String(value.dropFirst(8)), project.id)
