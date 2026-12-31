@@ -163,6 +163,34 @@ it("makes the project in another folder and remembers that folder", async () => 
   );
 });
 
+it("follows the folder field up to the home folder, and stops at a folder that is missing", async () => {
+  using _environment = environment();
+  using _browse = answerRpc(WS_METHODS.filesystemBrowse, () =>
+    Effect.succeed({ parentPath: ROOT, entries: [{ name: "work", fullPath: `${ROOT}/work` }] }),
+  );
+  const draftId = startDraft("draft-new-project-up");
+  await using _app = await openApp(`/draft/${draftId}`);
+  await trigger().click();
+  await page.getByRole("option", { name: "New project…" }).click();
+  await nameField().fill("Bakery");
+  const create = page.getByRole("button", { name: "Create", exact: true });
+  await page.getByRole("button", { name: "Change" }).click();
+  await page.getByRole("button", { name: "Up", exact: true }).click();
+  await expect.element(page.getByText("in ~", { exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "work" })).toBeVisible();
+  const folder = page.getByRole("textbox", { name: "Folder path" });
+  await folder.fill("~/nowhere");
+  await expect.element(page.getByText("This folder does not exist.")).toBeVisible();
+  await expect.element(create).toBeDisabled();
+  await folder.fill("~/work");
+  await expect.element(page.getByText("in ~/projects/work", { exact: true })).toBeVisible();
+  await expect.element(create).toBeEnabled();
+  // The folders of another place are not read yet, so the server decides.
+  await folder.fill("/srv/sites");
+  await expect.element(page.getByText("in /srv/sites", { exact: true })).toBeVisible();
+  await expect.element(create).toBeEnabled();
+});
+
 it("sends nothing to the old project while the new one is being named", async () => {
   using _environment = environment();
   const launched = vi.fn(() => Effect.never);
