@@ -10,16 +10,10 @@ extension RemoteServer {
   }
 
   package func pushChanges(_ directory: String, branch: String) async throws {
-    let data = try await link.response(
-      "git.runStackedAction",
-      [
-        "cwd": directory, "expectedBranch": branch, "action": "push",
-        "actionId": UUID().uuidString,
-      ])
-    struct Event: Decodable { let kind: String }
-    guard
-      try JSONDecoder().decode(Chunk<Event>.self, from: data).values.last?.kind == "action_finished"
-    else { throw FoxClientError.rejected("Push") }
+    for try await event in land(SourceGitAction(.push, cwd: directory, branch: branch)) {
+      if case .finished = event { return }
+    }
+    throw FoxClientError.rejected("Push")
   }
 }
 

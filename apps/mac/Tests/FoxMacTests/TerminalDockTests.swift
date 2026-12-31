@@ -166,7 +166,7 @@ private func terminalDockFixture(server: any FoxServer = FixtureServer(sample: t
   #expect(restored.focusedTerminal(in: [first, second]) == second)
 }
 
-private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDetailReader {
+private actor TerminalLaunchFixture: FoxServer, ProjectReader, TerminalProjectGit, TerminalDetailReader {
   private let base = FixtureServer(sample: true)
   nonisolated let interrupted = AsyncStream<(TerminalRef, InterruptedTerminalAction)>.makeStream()
   nonisolated let closeRequests = AsyncStream<TerminalRef>.makeStream()
@@ -220,6 +220,13 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
     return nil
   }
   func initializeGit(_ cwd: String) async throws { Issue.record("Unexpected Git initialization.") }
+  func patch(_ cwd: String, path: String) async throws -> String { "" }
+  func readiness(_ project: String, _ chat: String) async throws -> Readiness { throw FoxClientError.disconnected }
+  func modules(_ project: String, _ chat: String) async throws -> ModuleMap { throw FoxClientError.disconnected }
+  func decisions(_ project: String, query: String, cursor: Int?, reference: String?) async throws -> Decisions {
+    throw FoxClientError.disconnected
+  }
+  func asset(_ resource: [String: String]) async throws -> Data { throw FoxClientError.disconnected }
 
 
   nonisolated func connection() -> AsyncStream<ConnectionState> { base.connection() }
@@ -479,7 +486,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
 }
 
 
-@Test @MainActor func terminalProjectRowOpensGitActionsForTheOwningCheckout() async throws {
+@Test @MainActor func terminalProjectRowOpensChanges() async throws {
   let server = TerminalLaunchFixture()
   let (workspace, first, _, _) = try terminalDockFixture(server: server)
   let window = NSWindow(contentRect: workspace.bounds, styleMask: [.titled], backing: .buffered, defer: false)
@@ -494,11 +501,7 @@ private actor TerminalLaunchFixture: FoxServer, TerminalProjectGit, TerminalDeta
   let project = try #require(panel.documentView?.subviews.compactMap { $0 as? ActionButton }.first)
   #expect(project.title == "trail-map")
   project.run?()
-  #expect(workspace.workspaceMenu?.subviews.compactMap { $0.accessibilityLabel() }.contains("Loading Git status…") == true)
-  await panel.gitRequest?.value
-  #expect(await server.checkouts == ["/sample/field-notes"])
-  let actions = workspace.workspaceMenu?.subviews.compactMap { $0.accessibilityLabel() }
-  #expect(actions == ["Commit", "Push", "Create PR"])
+  #expect(workspace.inspector?.showingChanges == true)
 }
 
 @Test @MainActor func zoomShowsOnePaneAndKeepsTheLayout() throws {

@@ -63,7 +63,7 @@ extension Workspace {
     settings.change { $0.diffLayout = layout }
   }
 
-  func inspectChanges() {
+  func inspectChanges(repository: String? = nil) {
     guard let panel = inspector("Changes") else { return }
     panel.showingChanges = true
     let options = tabs.changesDiffOptions
@@ -76,6 +76,10 @@ extension Workspace {
       panel.selectedCommitTitle = selection.commitTitle
       panel.reviewRepository = selection.gitRepository
       panel.turnRepository = selection.turnRepository
+    }
+    if let repository {
+      if !panel.changesScope.readsWorkingTree { panel.changesScope = .branch }
+      panel.reviewRepository = repository
     }
     panel.reload()
   }
@@ -111,6 +115,8 @@ final class Inspector: Surface {
   let doc = Surface()
   let controls = NSStackView()
   lazy var inlineDiff = ChangesInlineDiff(s)
+  lazy var bar = ChangesBar(s)
+  let landingState = ChangesLanding()
   var branchLabel = ""
   var branchStats = (added: 0, removed: 0)
   lazy var branchCaption = s.label("", -2, s.muted)
@@ -140,7 +146,6 @@ final class Inspector: Surface {
   var patchRevision = 0
   var cwd = ""
   var staged = Set<String>()
-  private weak var sourceWriterButton: NSButton?
   var selectedPath: String? {
     didSet { if let selectedPath, showingChanges { inlineDiff.revealPath = selectedPath } }
   }
@@ -151,9 +156,6 @@ final class Inspector: Surface {
     var unstagedPaths: Set<String>?
     var serverIndex: (server: RemoteServer, root: String, branch: String)?
     var hasIndex: Bool { localIndex != nil || serverIndex != nil }
-    var showStaged = false
-    var localPatch: LocalGitIndex.Patch?
-    let patchControls = NSStackView()
   #endif
   var loadTask, previewTask: Task<Void, Never>?
   var busy = false
@@ -245,7 +247,7 @@ final class Inspector: Surface {
     close = s.button("Close", "xmark") {}
     refresh = s.button("Refresh", "arrow.clockwise") {}
     super.init(frame: .zero)
-    if title == "Changes" { connectChanges() }
+    if title == "Changes" { connectChanges(); connectLanding() }
     close.run = { [weak self] in self?.dismiss() }
     refresh.run = { [weak self] in self?.reload() }
     paint(s.panel, 0, s.line)
@@ -282,7 +284,7 @@ final class Inspector: Surface {
     titleLabel.font = s.font(-2, .medium)
     inlineDiff.style = s
     inlineDiff.paint(s.canvas)
-    inlineDiff.needsLayout = true
+    bar.apply(s)
     status.textColor = s.muted
     status.font = s.font(-2)
     files?.apply(style)
@@ -305,6 +307,8 @@ final class Inspector: Surface {
   }
   func dismiss() {
     changesChatDetails.close()
+    landingState.moved?.cancel()
+    landingState.fade?.cancel()
     patchRevision += 1
     revision += 1
     inlineTasks.values.forEach { $0.cancel() }
@@ -394,16 +398,13 @@ final class Inspector: Surface {
     inlineDiff.context.removeAll()
     inlineDiff.contextLoading.removeAll()
     inlineDiff.contextErrors.removeAll()
-    inlineDiff.contextVisible.removeAll()
+    inlineDiff.contextOpened.removeAll()
     inlineDiff.rawPatch = ""
     reviewSource = nil
     reviewFiles.removeAll()
     turnPatch = nil
     diffNotice.stringValue = ""
     for child in controls.arrangedSubviews { child.removeFromSuperview() }
-    #if !FOX_STORE
-      clearPatchControls()
-    #endif
     show("")
     status.stringValue = "Loading…"
     needsLayout = true
@@ -469,6 +470,7 @@ final class Inspector: Surface {
     }
     guard value.isRepo else {
       status.stringValue = "No repository in this folder"
+      updateBar()
       return
     }
     #if FOX_STORE
@@ -490,64 +492,10 @@ final class Inspector: Surface {
         staged.formIntersection(shown)
       }
     #endif
-    let branch = value.refName ?? "Detached HEAD"
     status.stringValue =
-      branch
+      (value.refName ?? "Detached HEAD")
       + (value.workingTree.filesOmitted == true
         ? " (File list omitted by server)" : " (\(files.count) changed file\(files.count == 1 ? "" : "s"))")
-    let canWrite =
-      remote is RemoteServer && workspace?.facts(for: chat).permissions.contains("source-control:write") == true
-      && value.refName != nil
-    let commit = s.button("Commit selected…") { [weak self] in
-      guard let self, !busy, !staged.isEmpty else { return }
-      let paths = staged.sorted()
-      #if FOX_STORE
-        prompt("Commit to " + branch, cwd + "\n" + paths.joined(separator: "\n"), submit: "Commit")
-        {
-          [weak self] message in self?.performGit(branch, message, paths)
-        }
-      #else
-        let suggested = Self.suggestCommit(paths)
-        prompt("Commit to " + branch, paths.joined(separator: "\n"), suggested, submit: "Commit") {
-          [weak self] message in
-          guard let self else { return }
-          if let index = localIndex {
-            changeIndex { try index.commit(message, paths: Set(paths)) }
-          } else if let index = serverIndex {
-            run { [self] in
-              status.stringValue = "Committing…"
-              try await index.server.commitIndex(
-                index.root, branch: index.branch, paths: paths, message: message)
-              await refreshChanges(cwd)
-            }
-          } else {
-            performGit(branch, message, paths)
-          }
-        }
-      #endif
-    }
-    #if !FOX_STORE
-      if hasIndex { commit.title = "Commit staged…" }
-    #endif
-    commit.isBordered = true
-    commit.isEnabled = canWrite && !staged.isEmpty
-    if canWrite && !files.isEmpty {
-      controls.addArrangedSubview(commit)
-      let write = s.button("Write and commit…") { [weak self] in
-        guard let self, let window, !busy, !staged.isEmpty else { return }
-        let paths = staged.sorted()
-        let form = SettingsForm(s, title: "Write and commit to " + branch + "?", verb: "Write and commit")
-        form.note("Use the source control writer to write a message and commit the selected files.")
-        form.present(on: window) { [weak self] in
-          self?.performGit(branch, nil, paths)
-          return nil
-        }
-      }
-      write.paint(s.panel, s.corner(8), s.line)
-      write.isEnabled = !staged.isEmpty
-      controls.addArrangedSubview(write)
-      sourceWriterButton = write
-    }
     if showingChanges, populateFiles {
       inlineDiff.files = files.map { .init(path: $0.path, added: $0.insertions, removed: $0.deletions) }
       inlineDiff.patches = [:]
@@ -557,132 +505,16 @@ final class Inspector: Surface {
         loadInlinePatch(file.path)
       }
     }
-    for file in files {
-      let row = Surface()
-      let check = NSButton(checkboxWithTitle: "", target: self, action: #selector(stage))
-      check.identifier = .init(file.path)
-      check.toolTip = "Stage for this commit"
-      check.setAccessibilityLabel("Stage " + file.path + " for this commit")
-      check.isEnabled = canWrite
-      check.isHidden = !canWrite
-      #if !FOX_STORE
-        if hasIndex {
-          check.toolTip = "Stage or unstage this file in Git"
-          check.setAccessibilityLabel("Staged changes in " + file.path)
-        }
-      #endif
-      check.state = staged.contains(file.path) ? .on : .off
-      let button = s.button(file.path) {
-        [weak self] in self?.toggleDiff(file.path)
-      }
-      button.alignment = .left
-      button.lineBreakMode = .byTruncatingMiddle
-      let stats = s.label("", -4, s.muted)
-      updateChangeCounts(stats, added: file.insertions, removed: file.deletions)
-      stats.alignment = .right
-      button.setAccessibilityLabel(
-        "\(file.path), \(file.insertions) added, \(file.deletions) removed")
-      stats.setAccessibilityElement(false)
-      row.subviews = [check, button, stats]
-      doc.addSubview(row)
-    }
-    if canWrite, !value.hasPrimaryRemote {
-      addSourcePublish()
-    }
-    if let pr = value.pr, pr.state == "open" {
-      let open = s.button("Open pull request") { Self.openPR(pr.url) }
-      #if !FOX_STORE
-        open.title = "Open PR"
-      #endif
-      open.isBordered = true
-      controls.addArrangedSubview(open)
-      addSourcePullRequestActions(pr, beside: open)
-    } else if canWrite, value.hasPrimaryRemote, !value.isDefaultRef,
-      value.sourceControlProvider != nil
-    {
-      let create = s.button("Create pull request…") { [weak self] in
-        guard let self, let window else { return }
-        let alert = NSAlert()
-        alert.messageText = "Open a pull request for " + branch + "?"
-        alert.informativeText = cwd + "\nThe server may push commits and publish the pull request."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Create pull request")
-        alert.beginSheetModal(for: window) { [weak self] in
-          if $0 == .alertSecondButtonReturn { self?.performGit(branch, nil, nil) }
-        }
-      }
-      #if !FOX_STORE
-        create.title = "Create PR…"
-      #endif
-      create.isBordered = true
-      controls.addArrangedSubview(create)
-    }
+    updateBar()
     needsLayout = true
-    #if !FOX_STORE
-      if canWrite { addBranchControls(value) }
-    #endif
     if !showingChanges {
       if let previous = selectedPath, files.contains(where: { $0.path == previous }) {
         diff(previous)
       }
     }
   }
-  private func updateChangeCounts(_ label: NSTextField, added: Int, removed: Int) {
-    let counts = NSMutableAttributedString(string: "+\(added)", attributes: [
-      .font: s.font(-4), .foregroundColor: s.codeAdded,
-    ])
-    counts.append(NSAttributedString(string: " −\(removed)", attributes: [
-      .font: s.font(-4), .foregroundColor: s.codeRemoved,
-    ]))
-    label.attributedStringValue = counts
-  }
-
   static func openPR(_ raw: String) {
     if let url = webAddress(raw) { NSWorkspace.shared.open(url) }
-  }
-  func performGit(_ branch: String, _ message: String?, _ paths: [String]?) {
-    guard let remote = remote as? RemoteServer, !busy, let workspace, workspace.facts(for: chat).connected else { return }
-    let project = workspace.shell.chats.first { $0.id == chat }?.projectID
-    status.stringValue = "Working…"
-    run { [self] in
-      if let url = try await remote.git(cwd, branch: branch, message: message, paths: paths,
-        project: project, chat: chat) {
-        Self.openPR(url)
-      }
-      staged.removeAll()
-      reset()
-      let checkout = try await remote.checkout(cwd)
-      #if !FOX_STORE
-        await refreshIndex(checkout)
-      #endif
-      render(checkout)
-    }
-  }
-  @objc func stage(_ check: NSButton) {
-    guard let path = check.identifier?.rawValue else { return }
-    #if !FOX_STORE
-      if let index = localIndex {
-        let stage = check.state == .on
-        check.state = staged.contains(path) ? .on : .off
-        changeIndex { try index.stageFile(path, staged: stage) }
-        return
-      }
-      if let index = serverIndex {
-        let stage = check.state == .on
-        check.state = staged.contains(path) ? .on : .off
-        guard workspace?.facts(for: chat).connected == true else { return }
-        run { [self] in
-          status.stringValue = "Updating Git…"
-          try await index.server.stagePath(
-            path, in: index.root, branch: index.branch, staged: stage)
-          await refreshChanges(cwd)
-        }
-        return
-      }
-    #endif
-    staged.formSymmetricDifference([path])
-    (controls.arrangedSubviews.first as? NSButton)?.isEnabled = !staged.isEmpty
-    sourceWriterButton?.isEnabled = !staged.isEmpty
   }
   func toggleDiff(_ path: String) {
     if showingChanges {
@@ -697,9 +529,6 @@ final class Inspector: Surface {
     previewTask?.cancel()
     selectedPath = nil
     for row in doc.subviews { row.paint(.clear, s.corner(6)) }
-    #if !FOX_STORE
-      clearPatchControls()
-    #endif
     show("")
   }
 
@@ -713,12 +542,6 @@ final class Inspector: Surface {
     let token = patchRevision
     previewTask?.cancel()
     show("Loading " + path + "…")
-    #if !FOX_STORE
-      if let index = localIndex, !showingChanges || changesScope != .uncommitted {
-        showLocalPatch(index, path: path, revision: token)
-        return
-      }
-    #endif
     previewTask = Task {
       let result = try? await previewPatch(path)
       if patchRevision == token { show(result?.isEmpty == false ? result! : "No preview for " + path) }
@@ -734,6 +557,17 @@ final class Inspector: Surface {
       try await remote.patch(cwd, path: path)
     }
   }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    let keys = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if showingChanges, event.keyCode == 36 || event.keyCode == 76, keys == [.command, .shift], !reviewComments.isEmpty,
+      (window?.firstResponder as? NSView)?.isDescendant(of: self) == true || workspace?.selected == dockPane
+    {
+      sendComments()
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+
   override func layout() {
     super.layout()
     let w = bounds.width
@@ -745,7 +579,7 @@ final class Inspector: Surface {
       return
     }
     for view in [inlineDiff, automatic, branchCaption, addedCaption, removedCaption, chatDetails,
-      scopeButton, stacked, columns, more] { view.isHidden = true }
+      scopeButton, stacked, columns, more, bar] { view.isHidden = true }
     for view in [list, detail, controls, status, refresh] { view.isHidden = false }
     put(titleLabel, 16, 9, w - 133, 26)
     put(close, w - 40, 8, 28, 28)
@@ -793,14 +627,7 @@ final class Inspector: Surface {
       return
     }
     let detailTop = top + l + 6
-    #if FOX_STORE
-      layoutDiff(at: detailTop)
-    #else
-      let hasPatchControls = !patchControls.arrangedSubviews.isEmpty
-      let inset = CGFloat(patchControls.arrangedSubviews.count) * 32
-      if hasPatchControls { put(patchControls, 12, detailTop, w - 24, inset - 5) }
-      layoutDiff(at: detailTop + inset)
-    #endif
+    layoutDiff(at: detailTop)
   }
   var inlineTasks = [String: Task<Void, Never>]()
   func loadInlinePatch(_ path: String) {
@@ -951,7 +778,10 @@ final class Inspector: Surface {
     options.hideWhitespace = hidesWhitespace
     inlineDiff.options = options
     inlineDiff.split = sideBySide
-    put(inlineDiff, 0, y, width, max(0, height - y))
+    bar.isHidden = !landingState.visible
+    let barHeight = bar.isHidden ? 0 : min(bar.height(width, room: height * 0.4), max(0, height - y))
+    put(inlineDiff, 0, y, width, max(0, height - y - barHeight))
+    if !bar.isHidden { put(bar, 0, height - barHeight, width, barHeight) }
   }
 
   func pickBaseRef() {
@@ -1061,68 +891,15 @@ final class Inspector: Surface {
     }
   }
 
+  /// The menu bar opens what the arrow of the bottom bar holds.
   func showChangesCommands() {
-    guard showingChanges, let workspace else { return }
-    let menu = NSMenu()
-    for control in controls.arrangedSubviews {
-      if let button = control as? ActionButton {
-        menu.chatAction(button.title, enabled: button.isEnabled) { [weak button] in button?.run?() }
-      } else if let popup = control as? NSPopUpButton, let branch = popup.menu {
-        let submenu = NSMenu()
-        for original in branch.items where original.action != nil {
-          submenu.chatAction(original.title, enabled: original.isEnabled) {
-            if let action = original.action { NSApp.sendAction(action, to: original.target, from: original) }
-          }
-        }
-        let item = NSMenuItem(title: "Branch actions", action: nil, keyEquivalent: "")
-        item.submenu = submenu
-        menu.addItem(item)
-      }
-    }
-    let files = NSMenu()
-    for row in doc.subviews {
-      guard let box = row.subviews.first as? NSButton, box.isEnabled, !box.isHidden,
-        let path = box.identifier?.rawValue else { continue }
-      let operation = box.state == .on ? "Unstage" : "Stage"
-      files.chatAction(operation + " " + path) { [weak self, weak box] in
-        guard let self, let box else { return }
-        box.state = box.state == .on ? .off : .on
-        stage(box)
-      }
-    }
-    if !files.items.isEmpty {
-      let item = NSMenuItem(title: "Stage files", action: nil, keyEquivalent: "")
-      item.submenu = files
-      menu.addItem(item)
-    }
-    #if !FOX_STORE
-      if hasIndex {
-        for case let row as NSStackView in patchControls.arrangedSubviews {
-          for case let button as ActionButton in row.arrangedSubviews {
-            menu.chatAction(button.title, enabled: button.isEnabled) { [weak button] in button?.run?() }
-          }
-        }
-        let selectFile = NSMenu()
-        for file in inlineDiff.files {
-          selectFile.chatAction(file.path) { [weak self] in self?.diff(file.path) }
-        }
-        if !selectFile.items.isEmpty {
-          let item = NSMenuItem(title: "Select file for hunk staging", action: nil, keyEquivalent: "")
-          item.submenu = selectFile
-          menu.addItem(item)
-        }
-      }
-    #endif
-    if menu.items.isEmpty {
-      menu.chatAction("No changes actions available", enabled: false) {}
-    }
-    workspace.showWorkspaceMenu(menu, at: more, trailing: true, width: 245)
+    guard showingChanges else { return }
+    showLandingChoices(bar.isHidden ? more : bar)
   }
 
   private func showDiffOptions() {
     guard let workspace else { return }
     let menu = NSMenu()
-    menu.chatAction("Refresh diff", enabled: !busy) { [weak self] in self?.reload() }
     func option(_ title: String, _ key: WritableKeyPath<ChangesDiffOptions, Bool>) {
       menu.chatAction(title) { [weak self, weak workspace] in
         workspace?.tabs.changesDiffOptions[keyPath: key].toggle()
@@ -1155,9 +932,6 @@ final class Inspector: Surface {
       menu.chatAction(collapsed ? "Expand all files" : "Collapse all files") { [weak self] in
         self?.inlineDiff.setCollapsed(!collapsed)
       }
-    }
-    if dockPane == nil {
-      menu.chatAction("Changes actions…") { [weak self] in self?.showChangesCommands() }
     }
     workspace.showWorkspaceMenu(menu, at: more, trailing: true, width: 214)
   }

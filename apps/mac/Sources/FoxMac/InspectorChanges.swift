@@ -28,125 +28,7 @@
       unstagedPaths = files.unstaged
     }
 
-    func clearPatchControls() {
-      for view in patchControls.arrangedSubviews { view.removeFromSuperview() }
-      localPatch = nil
-      needsLayout = true
-    }
-
-    func showLocalPatch(_ index: LocalGitIndex, path: String, revision token: Int) {
-      clearPatchControls()
-      let showing = showStaged
-      previewTask = Task { [weak self] in
-        guard let self else { return }
-        let patch = try? await Task.detached { try index.patch(path, staged: showing) }.value
-        guard patchRevision == token, !Task.isCancelled else { return }
-        if let patch, !patch.header.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-          localPatch = patch
-          let raw = patch.header + patch.hunks.joined()
-          show(hidesWhitespace ? DiffWhitespace.filtered(raw) : raw)
-        } else if showing {
-          show("No staged patch for " + path)
-        } else if staged.contains(path) {
-          show("No unstaged patch for " + path)
-        } else {
-          let fallback = try? await previewPatch(path)
-          guard patchRevision == token, !Task.isCancelled else { return }
-          show(fallback?.isEmpty == false ? fallback! : "No preview for " + path)
-        }
-        addPatchControls(index, path: path)
-      }
-    }
-
-    private func addPatchControls(_ index: LocalGitIndex, path: String) {
-      patchControls.spacing = 6
-      let fileRow = NSStackView()
-      fileRow.spacing = 6
-      patchControls.orientation = .vertical
-      patchControls.alignment = .leading
-      patchControls.addArrangedSubview(fileRow)
-      let staged = showStaged
-      let file = s.button(staged ? "Unstage file" : "Stage file") { [weak self] in
-        self?.changeIndex { try index.stageFile(path, staged: !staged) }
-      }
-      file.isBordered = true
-      file.isEnabled =
-        staged
-        ? self.staged.contains(path)
-        : localPatch != nil || !self.staged.contains(path)
-      fileRow.addArrangedSubview(file)
-      if let patch = localPatch, patch.hunk(0) != nil {
-        let indices = patch.hunks.indices.filter { index in
-          guard hidesWhitespace else { return true }
-          return DiffWhitespace.filtered(patch.hunks[index]).split(separator: "\n").contains {
-            $0.hasPrefix("+") || $0.hasPrefix("-")
-          }
-        }
-        guard let first = indices.first else { needsLayout = true; return }
-        let labels = indices.map { String(patch.hunks[$0].prefix(while: { !$0.isNewline })) }
-        let hunks = Choice("Hunk", labels, String(patch.hunks[first].prefix(while: { !$0.isNewline }))) { _ in }
-        hunks.widthAnchor.constraint(lessThanOrEqualToConstant: 125).isActive = true
-        let hunkRow = NSStackView(views: [hunks])
-        hunkRow.spacing = 6
-        patchControls.addArrangedSubview(hunkRow)
-        let button = s.button(staged ? "Unstage hunk" : "Stage hunk") { [weak self, weak hunks] in
-          guard let hunk = hunks?.indexOfSelectedItem, hunk >= 0 else { return }
-          self?.changeIndex {
-            try index.stageHunk(indices[hunk], path: path, displayed: patch, staged: !staged)
-          }
-        }
-        button.isBordered = true
-        hunkRow.addArrangedSubview(button)
-      }
-      needsLayout = true
-    }
-
-    func changeIndex(_ edit: @escaping @Sendable () throws -> Void) {
-      guard workspace?.facts(for: chat).connected == true,
-        workspace?.facts(for: chat).permissions.contains("source-control:write") == true
-      else { return }
-      let root = cwd
-      run { [self] in
-        status.stringValue = "Updating Git…"
-        try await Task.detached(operation: edit).value
-        await refreshChanges(root)
-      }
-    }
-
-    func addBranchControls(_ checkout: Checkout) {
-      guard let branch = checkout.refName, let server = remote as? RemoteServer else { return }
-      let root = cwd
-      let actions = NSMenu()
-      func add(_ title: String, _ run: @escaping () -> Void) {
-        let item = GitMenuItem(
-          title: title, action: #selector(GitMenuItem.invoke), keyEquivalent: "")
-        item.run = run
-        item.target = item
-        actions.addItem(item)
-      }
-      add("Switch branch…") { [weak self] in self?.chooseBranch(server, root: root, current: branch)
-      }
-      if checkout.hasPrimaryRemote {
-        add("Pull…") { [weak self] in
-          self?.confirmGit("Pull changes into " + branch + "?", details: root, verb: "Pull") {
-            try await server.pullChanges(root)
-          }
-        }
-        add("Push…") { [weak self] in
-          self?.confirmGit("Push " + branch + "?", details: root, verb: "Push") {
-            try await server.pushChanges(root, branch: branch)
-          }
-        }
-      }
-      let menu = NSPopUpButton(frame: .zero, pullsDown: true)
-      let title = NSMenuItem(title: "Branch", action: nil, keyEquivalent: "")
-      actions.insertItem(title, at: 0)
-      menu.menu = actions
-      menu.setAccessibilityLabel("Branch actions")
-      controls.addArrangedSubview(menu)
-    }
-
-    private func chooseBranch(_ server: RemoteServer, root: String, current: String) {
+    func chooseBranch(_ server: RemoteServer, root: String, current: String) {
       guard !busy, workspace?.facts(for: chat).connected == true else { return }
       run { [self] in
         let alternatives = try await server.branches(root).map(\.name).filter { $0 != current }
@@ -168,21 +50,6 @@
           }
           self?.runBranchAction { try await server.switchChangeBranch(name, in: root) }
         }
-      }
-    }
-
-    private func confirmGit(
-      _ title: String, details: String, verb: String, _ action: @escaping () async throws -> Void
-    ) {
-      guard !busy, let window else { return }
-      let alert = NSAlert()
-      alert.messageText = title
-      alert.informativeText = details
-      alert.addButton(withTitle: verb)
-      alert.buttons[0].keyEquivalent = ""
-      alert.addButton(withTitle: "Cancel")
-      alert.beginSheetModal(for: window) { [weak self] response in
-        if response == .alertFirstButtonReturn { self?.runBranchAction(action) }
       }
     }
 
@@ -223,10 +90,5 @@
       }
       return "Update " + String(paths.count) + " files"
     }
-  }
-
-  private final class GitMenuItem: NSMenuItem {
-    var run: (() -> Void)?
-    @objc func invoke() { run?() }
   }
 #endif

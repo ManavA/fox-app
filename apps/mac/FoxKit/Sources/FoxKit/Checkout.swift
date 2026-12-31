@@ -19,6 +19,7 @@ package struct Checkout: Codable, Sendable {
   package let sourceControlProvider: Provider?
   package let isRepo, hasPrimaryRemote, isDefaultRef: Bool
   package let refName: String?
+  package var hasUpstream: Bool? = nil
   package var hasWorkingTreeChanges: Bool? = nil
   package var aheadCount: Int? = nil
   package var behindCount: Int? = nil
@@ -80,20 +81,8 @@ extension RemoteServer: ProjectReader {
   ) async throws -> String? {
     guard let action = SourceGitAction(cwd: cwd, branch: branch, project: project, chat: chat,
       message: message, paths: paths) else { throw FoxClientError.invalidFrame }
-    struct Event: Decodable, Sendable {
-      struct Result: Decodable, Sendable {
-        struct PR: Decodable, Sendable { let url: String? }
-        let pr: PR
-      }
-      let kind: String
-      let result: Result?
-    }
-    let progress = decodedStream("git.runStackedAction", action, reconnect: false) {
-      try JSONDecoder().decode(Chunk<Event>.self, from: $0).values
-    }
-    for try await event in progress {
-      if event.kind == "action_finished", let result = event.result { return result.pr.url }
-      if event.kind == "action_failed" { break }
+    for try await event in land(action) {
+      if case .finished(let result) = event { return result.pr.url }
     }
     throw FoxClientError.rejected("Git action")
   }
@@ -101,19 +90,30 @@ extension RemoteServer: ProjectReader {
 
 package struct SourceGitAction: Encodable, Sendable {
   let actionId = UUID().uuidString
-  let cwd, expectedBranch, action: String
-  let projectId, threadId, commitMessage: String?
-  let filePaths: [String]?
+  package let cwd, expectedBranch: String
+  package let action: GitStep
+  let projectId, threadId: String?
+  package let commitMessage: String?
+  package let filePaths: [String]?
+  package let featureBranch: Bool?
 
-  package init?(cwd: String, branch: String, project: String?, chat: String?, message: String?, paths: [String]?) {
-    guard paths?.isEmpty != true, paths != nil || message == nil else { return nil }
+  package init(_ step: GitStep, cwd: String, branch: String, project: String? = nil, chat: String? = nil,
+    message: String? = nil, paths: [String]? = nil, newBranch: Bool = false)
+  {
     self.cwd = cwd
     expectedBranch = branch
-    action = paths == nil ? "create_pr" : "commit"
+    action = step
     projectId = project
     threadId = chat
     commitMessage = message
     filePaths = paths
+    featureBranch = newBranch ? true : nil
+  }
+
+  package init?(cwd: String, branch: String, project: String?, chat: String?, message: String?, paths: [String]?) {
+    guard paths?.isEmpty != true, paths != nil || message == nil else { return nil }
+    self.init(paths == nil ? .request : .commit, cwd: cwd, branch: branch, project: project, chat: chat,
+      message: message, paths: paths)
   }
 }
 
