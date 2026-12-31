@@ -127,9 +127,9 @@ import Testing
       """,
   ]
 
-  static func open(_ server: LandingServer, width: CGFloat = 1200) async throws -> (Application, Inspector) {
+  static func open(_ server: LandingServer, width: CGFloat = 1200, window given: NSWindow? = nil) async throws -> (Application, Inspector) {
     _ = NSApplication.shared
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: .borderless,
+    let window = given ?? NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 800), styleMask: .borderless,
       backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     let app = Application(server: server, live: false, window: window)

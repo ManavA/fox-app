@@ -214,7 +214,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
     let indexed = staged.contains(path)
     let touched = modified || indexed || folder && changed.contains { $0.hasPrefix(path + "/") }
     let cell = FileCell(name, symbol: folder ? "folder" : Self.symbol(path), style: style,
-      color: entry.ignored == true ? style.muted : touched ? style.orange : style.text)
+      color: entry.ignored == true ? style.muted : touched ? style.blue : style.text)
     cell.toolTip = path
     cell.setAccessibilityElement(true)
     cell.setAccessibilityRole(.staticText)

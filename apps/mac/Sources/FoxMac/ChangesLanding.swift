@@ -36,19 +36,15 @@ extension Inspector {
   }
 
   private var changedPaths: [String] { checkoutStatus?.workingTree.files.map(\.path) ?? [] }
-  private var requestWord: (long: String, short: String) {
-    checkoutStatus?.sourceControlProvider?.name.lowercased().contains("gitlab") == true
-      ? ("merge request", "MR") : ("pull request", "PR")
-  }
+  private var merges: Bool { checkoutStatus?.sourceControlProvider?.name.lowercased().contains("gitlab") == true }
 
   func landingTitle(_ step: Landing.Step) -> String {
-    let word = requestWord
     let title = switch step {
     case .git(.commit): "Commit"
     case .git(.push): "Push"
     case .git(.commitPush): "Commit & push"
-    case .git(.request): "Create " + word.long
-    case .git(.commitPushRequest): "Commit, push & create " + word.short
+    case .git(.request): merges ? "Create merge request" : "Create pull request"
+    case .git(.commitPushRequest): merges ? "Commit, push & create MR" : "Commit, push & create PR"
     case .pull: "Pull"
     case .publish: "Publish repository…"
     case .initialize: "Initialize Git"
@@ -193,7 +189,8 @@ extension Inspector {
         if commits, try await panel.follow(lander.land(action(.commit))) == nil { throw FoxClientError.disconnected }
         let added = try await lander.addToProject(copy: root, branch: checkout.refName ?? "", project: folder)
         let words = (added.files == 1 ? panel.text("Added 1 file to %@", added.branch)
-          : panel.text("Added %@ files to ", added.files) + added.branch)
+          : NativeStrings.text("Added %1$@ files to %2$@").replacingOccurrences(of: "%1$@", with: String(added.files))
+            .replacingOccurrences(of: "%2$@", with: added.branch))
         return .init(text: words, undo: { [weak panel] in
           panel?.start(NativeStrings.text("Undoing…"), stops: false) { panel in
             try await lander.undoAddToProject(project: folder, added)
@@ -256,7 +253,7 @@ extension Inspector {
 
   private func finished(_ git: GitStep, _ result: GitResult) -> Landed {
     if let url = result.pr.url {
-      return .init(text: text(requestWord.short == "MR" ? "Merge request #%@" : "Pull request #%@",
+      return .init(text: text(merges ? "Merge request #%@" : "Pull request #%@",
         result.pr.number.map(String.init) ?? ""), open: { [weak self] in self?.openRequest(url) })
     }
     if result.push.status == "pushed" {

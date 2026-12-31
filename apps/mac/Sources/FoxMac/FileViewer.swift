@@ -49,14 +49,16 @@ import Quartz
       }
     #endif
     say(NativeStrings.text("Loading…"), stops: true)
+    let tell: @Sendable (FileFetchProgress) -> Void = { [weak self] step in
+      guard let self else { return }
+      Task { @MainActor in self.tell(step) }
+    }
     fetch = Task { [weak self] in
       let folder = FileManager.default.temporaryDirectory.appending(path: "fox-preview-" + UUID().uuidString)
       let file = folder.appending(path: (path as NSString).lastPathComponent)
       do {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try await remote.fetchFile(path, cwd: cwd, chat: chat, to: file) { step in
-          Task { @MainActor [weak self] in self?.tell(step) }
-        }
+        try await remote.fetchFile(path, cwd: cwd, chat: chat, to: file, progress: tell)
         try Task.checkCancellation()
         guard let self else { return try FileManager.default.removeItem(at: folder) }
         fetch = nil
