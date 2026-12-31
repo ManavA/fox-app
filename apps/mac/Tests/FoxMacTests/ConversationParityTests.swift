@@ -448,61 +448,6 @@ private func parityViews(_ view: NSView) -> [NSView] {
   #expect(copied?.string(forType: .string) == "/sample/trail-map/Sources/Distance.swift:12")
 }
 
-private struct TrailReports: WorkspaceReportReader {
-  func listPullRequests(_ preferences: PullRequestListPreferences) async throws -> WorkspacePullRequests {
-    #expect(preferences.state == "merged")
-    #expect(preferences.involvement == "authored")
-    return try JSONDecoder().decode(WorkspacePullRequests.self, from: Data("""
-      {"entries":[{"title":"Fix the distance function","url":"https://example.test/pull/12",
-      "repository":"trail-map","projectTitle":"trail-map","state":"merged","updatedAt":"2026-11-04",
-      "createdAt":"2026-11-03","number":12,"additions":2,"deletions":1,"isDraft":false}],
-      "errors":[],"truncated":false}
-      """.utf8))
-  }
-
-  func usageReport(days: Int) async throws -> WorkspaceUsage {
-    #expect(days == 7)
-    return try JSONDecoder().decode(WorkspaceUsage.self, from: Data("""
-      {"buckets":[{"provider":"codex","model":"GPT-5.4","costUsd":0.24,
-      "totals":{"uncachedInputTokens":20,"cachedInputTokens":10,"cacheCreationTokens":0,"outputTokens":4}}],
-      "sources":[{"status":"ok"}]}
-      """.utf8))
-  }
-}
-
-@Test @MainActor func workspaceFooterOpensReportWindowsWithSavedPreferences() async throws {
-  var preferences = Preferences()
-  var pullPreferences = PullRequestListPreferences()
-  pullPreferences.state = "merged"
-  pullPreferences.involvement = "authored"
-  preferences.pullRequestList = pullPreferences
-  preferences.usageReportDays = 7
-  let saved = try JSONDecoder().decode(Preferences.self, from: JSONEncoder().encode(preferences))
-  let workspace = Workspace(FixtureServer(), saved, Tabs(), live: false)
-  let buttons = workspace.footerButtons
-  for (index, report) in [(0, WorkspaceReport.pulls), (2, .usage)] {
-    buttons[index].performClick(nil)
-    let window = try #require(workspace.reportWindows[report])
-    defer { window.close() }
-    #expect(window.title == report.rawValue)
-    buttons[index].performClick(nil)
-    #expect(workspace.reportWindows[report] === window)
-    let view = WorkspaceReportView(report, workspace: workspace, reader: TrailReports())
-    await view.waitForReport()
-    if report == .pulls {
-      #expect(view.status.stringValue == "1 pull request")
-      #expect(view.rows.arrangedSubviews.contains { ($0 as? NSButton)?.title == "Fix the distance function" })
-    } else {
-      #expect(view.status.stringValue.contains("34 tokens"))
-      #expect(view.rows.arrangedSubviews.contains { ($0 as? NSTextField)?.stringValue.contains("GPT-5.4") == true })
-    }
-    workspace.connected = false
-    view.reload()
-    #expect(view.status.stringValue == "Disconnected")
-    workspace.connected = true
-  }
-}
-
 @Test @MainActor func workspaceInactiveTabRevealsCloseAndProofUsesWholeSummary() throws {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let tab = WorkspaceTab(workspace, "field-notes")

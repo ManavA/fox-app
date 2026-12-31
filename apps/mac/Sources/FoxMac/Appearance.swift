@@ -139,6 +139,11 @@ struct Preferences: Codable {
   var sidebarRecentQueries: [String]?
   var pullRequestList: PullRequestListPreferences?
   var usageReportDays: Int?
+  var pullRequestViews: [SavedPageView<PullRequestListPreferences>]?
+  var issueList: IssueListPreferences?
+  var issueViews: [SavedPageView<IssueListPreferences>]?
+  var usageMetric: String?
+  var usageHiddenProviders: [String]?
   var sidebarWorkingShelfEnabled: Bool?
   var boringSidebarEnabled: Bool?
   var mutedChats: Set<String>?

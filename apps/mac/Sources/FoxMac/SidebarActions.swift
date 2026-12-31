@@ -463,15 +463,28 @@ extension Workspace {
 
 
 extension Workspace {
-  func returnSidebarChatToMainWindow(_ chat: Chat) {
-    let pane = Pane.chat(chat.id)
+  func leaveWindow() {
+    guard let child = owner, child.parent != nil else { return }
+    for id in tabs.layouts.values.flatMap(\.leaves).compactMap({ if case .chat(let id) = $0 { id } else { nil } }) {
+      returnChatToMainWindow(id)
+    }
+    if !tabs.ids.isEmpty {
+      tabs.ids.reversed().forEach { tabs.close($0, remembering: true) }
+      child.main.close()
+    }
+  }
+
+  func returnSidebarChatToMainWindow(_ chat: Chat) { returnChatToMainWindow(chat.id) }
+
+  func returnChatToMainWindow(_ id: String) {
+    let pane = Pane.chat(id)
     guard let root = owner?.root,
       let child = root.children.first(where: { $0.workspace.tabs.containing(pane) != nil }),
       let source = child.workspace.tabs.containing(pane)
     else { return }
     let workspace = root.workspace
     let other = child.workspace
-    if let draft = other.drafts.removeValue(forKey: chat.id) { workspace.drafts[chat.id] = draft }
+    if let draft = other.drafts.removeValue(forKey: id) { workspace.drafts[id] = draft }
     if let host = other.panes.removeValue(forKey: pane) ?? other.parked.removeValue(forKey: pane) {
       host.removeFromSuperview()
       workspace.bindPane(host, to: pane)
@@ -479,7 +492,7 @@ extension Workspace {
     }
     other.extract(source, pane)
     other.displayTab()
-    workspace.open(chat.id)
+    workspace.open(id)
     if other.tabs.ids.isEmpty { child.main.close() }
     if workspace.live { root.main.makeKeyAndOrderFront(nil) }
   }

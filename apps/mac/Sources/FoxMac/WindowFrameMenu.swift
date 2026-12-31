@@ -5,6 +5,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
   private let style: Style
   private let width: CGFloat
   private let search = LiteralSearchField()
+  private let glass = NSImageView()
   private var modelRows = [NSMenuItem]()
   private let list = Surface()
   private let scroll = OverlayScroll()
@@ -72,6 +73,11 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       search.setAccessibilityLabel("Search projects")
       search.focusRingType = .none
       search.isBezeled = false
+      (search.cell as? NSSearchFieldCell)?.searchButtonCell = nil
+      glass.image = style.symbol("magnifyingglass", size: Measures.compactSymbol)
+      glass.contentTintColor = style.muted
+      glass.setAccessibilityElement(false)
+      addSubview(glass)
       search.drawsBackground = false
       search.font = style.font(-1)
       search.delegate = self
@@ -125,7 +131,8 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
     var y: CGFloat = 4
     let top: CGFloat = search.superview == nil ? 0 : 30
     if top > 0 {
-      put(search, 10, 7, width - 20, 24)
+      put(glass, 12, 8, 16, 16)
+      put(search, 31, 7, width - 41, 20)
       let rule = Surface()
       rule.paint(style.accent.withAlphaComponent(0.6))
       list.put(rule, 9, 0, width - 18, Measures.hairline(in: window))
@@ -138,6 +145,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
         y += 7
         continue
       }
+      let model = item as? ChatMenuItem
       let row = SidebarAction(item.title, nil, style) { [weak self] in
         self?.invoke(item)
       }
@@ -157,16 +165,11 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
             row?.paint(pressing ? style.pressed : style.hover, Measures.rowRadius)
           }
           row.refreshInteraction()
-          if let check = style.symbol("checkmark.circle.fill", size: 8) {
-            let badge = NSImageView(image: check)
-            badge.contentTintColor = style.accent
-            badge.setAccessibilityElement(false)
-            row.put(badge, 19, 18, 8, 8)
-          }
-        } else if item.image != nil {
+        }
+        if item.image != nil, model?.rowActions == nil {
           let check = NSImageView(image: style.symbol("checkmark", size: Measures.foldSymbol)!)
           check.contentTintColor = style.muted
-          row.put(check, width - 24, 9, 10, 10)
+          row.put(check, width - 24, top > 0 ? 11 : 9, 10, 10)
         }
       }
       if item.submenu != nil {
@@ -174,7 +177,6 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
         arrow.contentTintColor = style.muted
         row.put(arrow, width - 23, 9, 9, 10)
       }
-      let model = item as? ChatMenuItem
       var height = Measures.tabHeight + (top > 0 ? 4 : 0)
       if let detail = model?.detail {
         height = 42

@@ -164,7 +164,7 @@ extension Workspace {
         close(tab)
         return nil
       }
-    } else if palette == nil && !overlay, let (pane, host) = pane(at: event.locationInWindow) {
+    } else if palette == nil && !overlay, page == nil, usageSheet == nil, let (pane, host) = pane(at: event.locationInWindow) {
       let inDivider = handles.values.contains {
         $0.frame.contains(canvas.convert(event.locationInWindow, from: nil))
       }
@@ -533,7 +533,9 @@ extension Application: NSWindowDelegate {
     guard let tree = w.tabs.layouts[tab] else { return }
     let moved = pane.map(Layout.pane) ?? tree
     var saved = SavedWorkspace(w)
+    saved.frame = nil
     saved.tabs = Tabs()
+    saved.tabs.sidebar = false
     let newID = pane == nil ? tab : UUID().uuidString
     saved.tabs.insert(moved, id: newID, focused: pane ?? w.tabs.focused(in: tab))
     saved.tabs.draftTitles = w.tabs.draftTitles
@@ -586,10 +588,12 @@ extension Application: NSWindowDelegate {
     }
     sync(child)
     w.focus(w.selected, markRead: false)
+    if saved.frame == nil { child.main.setContentSize(Measures.poppedWindow) }
     child.main.center()
     if let frame = saved.frame { child.main.setFrame(from: frame) }
     if let point { child.main.setFrameTopLeftPoint(point) }
     if workspace.live { child.main.makeKeyAndOrderFront(nil) }
+    w.changed?()
     scheduleSave()
   }
   func sync(_ child: Application) {

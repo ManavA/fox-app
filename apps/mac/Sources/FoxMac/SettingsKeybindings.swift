@@ -53,7 +53,7 @@ extension Workspace {
       "previewOpen": previewOpen || panel is Browser,
       "draftThreadRoute": focused?.draft.newChat != nil,
       "modelPickerOpen": focused?.modelPopover?.isShown == true,
-      "usagePageOpen": (owner?.root.workspace ?? self).reportWindows[.usage]?.isVisible == true,
+      "usagePageOpen": usageSheet != nil,
       "terminalFocus": terminal != nil,
       "previewFocus": focusedBrowser != nil,
       "editableFocus": (responder as? NSTextView)?.isEditable == true,

@@ -1086,6 +1086,7 @@ extension Workspace {
     host.zoom.run = { [weak host] in host?.workspace?.toggleZoom(key) }
   }
   func displayTab() {
+    if page != nil, tabs.active != pageTab { closePage(focusing: false) }
     let chat = current?.id
     if chat != lastProactiveChat {
       lastProactiveChat = chat

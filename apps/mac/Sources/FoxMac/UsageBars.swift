@@ -5,6 +5,7 @@ struct UsageBarReading {
   let label: String
   let used: Double
   let resetsAt: String?
+  var minutes: Int?
 
   static func rows(providers: [Provider], sources: [NativeUsageSource], model: FoxModel?) -> [Self] {
     let selected = providers.filter { model == nil || $0.instanceId == model?.instanceId }
@@ -19,7 +20,7 @@ struct UsageBarReading {
         return pool(sources.filter { $0.kind == "cliproxy" && $0.origin == endpoint },
           driver: provider.driver, model: model?.model)
       }
-      return own.map { Self(label: label + " · " + $0.label, used: $0.usedPercent, resetsAt: $0.resetsAt) }
+      return own.map { Self(label: label + " · " + $0.label, used: $0.usedPercent, resetsAt: $0.resetsAt, minutes: $0.windowDurationMins) }
     }
     let quotaRows = sources.flatMap { source in
       (source.quotaAccounts ?? []).filter { model == nil || $0.providerInstanceId == model?.instanceId }

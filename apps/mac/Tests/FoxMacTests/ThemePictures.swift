@@ -2028,9 +2028,6 @@ extension ThemePictures {
       workspace.sidebar.canHandOffChats = true
       workspace.sidebar.popOut = nil
       workspace.sidebarProjectPin = { _, _ in }
-      let issues = try JSONDecoder().decode(SidebarIssues.self,
-        from: Data(#"{"entries":[],"errors":[],"nextCursors":{}}"#.utf8))
-      workspace.sidebarIssueFetch = { _, _, _ in issues }
 
       func shot(_ name: String, menu: NSMenu? = nil, anchor: NSView? = nil,
         terminal: TerminalView? = nil) async throws

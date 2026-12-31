@@ -116,7 +116,18 @@ public struct Provider: Decodable, Sendable {
       package let resetsAt: String?
       package let id, kind: String?
       package let modelIds: [String]?
+      package var windowDurationMins: Int?
     }
+    package struct Credits: Decodable, Sendable, Equatable {
+      package struct Option: Decodable, Sendable, Equatable {
+        package let creditId, label, description: String
+        package let availableCount: Int
+      }
+      package let availableCount: Int
+      package let nextCreditId: String?
+      package let options: [Option]?
+    }
+    package var resetCredits: Credits?
     package let windows: [Window]
     package let needsUsageAccess: Bool?
     package let unavailable: Unavailable?

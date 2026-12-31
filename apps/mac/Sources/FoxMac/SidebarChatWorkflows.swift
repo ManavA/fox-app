@@ -3,11 +3,6 @@ import FoxKit
 
 extension Workspace {
   func applySidebarCapabilities(_ capabilities: SidebarCapabilities?) {
-    if let remote = server as? RemoteServer, capabilities?.environment.capabilities.issues == true {
-      sidebarIssueFetch = { try await remote.sidebarIssues(state: $0, query: $1, cursors: $2) }
-    } else {
-      sidebarIssueFetch = nil
-    }
     needsLayout = true
     sidebar.snoozePresets = capabilities?.settings?.snoozePresets ?? SidebarSnoozePreset.defaults
     sidebar.canGroupChats = capabilities?.settings?.threadGroupsEnabled ?? !live

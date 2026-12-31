@@ -71,6 +71,10 @@ package struct PagePerson: Codable, Equatable, Sendable {
 package struct PageLabel: Codable, Equatable, Sendable {
   package let name: String
   package var color, description: String?
+  package init(name: String, color: String?) {
+    self.name = name
+    self.color = color
+  }
 }
 
 package struct PageReaction: Codable, Equatable, Sendable {
@@ -138,5 +142,11 @@ package enum PageText {
   package static func ago(_ value: String?, now: Date = .now) -> String {
     let age = age(value, now: now)
     return age.isEmpty ? "" : age == "now" ? "just now" : age + " ago"
+  }
+}
+
+extension ChatMessage {
+  package static func page(_ text: String) -> Self {
+    Self(id: "page", role: .assistant, text: text, createdAt: .distantPast)
   }
 }

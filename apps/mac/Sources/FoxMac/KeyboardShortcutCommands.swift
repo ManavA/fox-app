@@ -35,6 +35,8 @@ extension Workspace {
         .map { "> " + $0 }.joined(separator: "\n")
       chat.replaceComposerPrompt(chat.draft.text + (chat.draft.text.isEmpty ? "" : "\n\n") + quote + "\n\n")
       window?.makeFirstResponder(chat.editor)
+    case "navigation.back" where usageSheet != nil: usageSheet?.close()
+    case "navigation.back" where page != nil: closePage()
     case "navigation.back": guard back.isEnabled else { return false }; back.run?()
     case "navigation.forward": guard forward.isEnabled else { return false }; forward.run?()
     case "rightPanel.close":
@@ -106,18 +108,14 @@ extension Workspace {
       }
     case "agent.peekNextNeedsYou": needsAttention.run?()
     case "usage.open":
-      let root = owner?.root.workspace ?? self
-      if let report = root.reportWindows[.usage], report.isVisible { report.close() }
-      else { openReport(.usage) }
+      if let usageSheet { usageSheet.close() } else { openUsage() }
     case "usage.cost", "usage.tokens", "usage.limits":
-      guard let report = (owner?.root.workspace ?? self).reportWindows[.usage]?.contentView as? WorkspaceReportView else { return false }
-      if id == "usage.limits" { showUsageLimits(anchor: report.status) }
-      else { report.setUsageMetric(cost: id == "usage.cost") }
+      guard let usageSheet else { return false }
+      usageSheet.metric = String(id.dropFirst("usage.".count))
     case "usage.period.day", "usage.period.week", "usage.period.month", "usage.period.quarter":
       let days = ["usage.period.day": 1, "usage.period.week": 7, "usage.period.month": 30, "usage.period.quarter": 90]
-      guard let report = (owner?.root.workspace ?? self).reportWindows[.usage]?.contentView as? WorkspaceReportView,
-        let period = days[id] else { return false }
-      report.setUsagePeriod(period)
+      guard let usageSheet, let period = days[id] else { return false }
+      usageSheet.days = period
     default:
       if id.hasPrefix("composer."), chat?.runComposerKeyboardCommand(id) == true { return true }
       guard let title = keybindingCommand(id), let command = commands.first(where: { $0.title == title }) else {

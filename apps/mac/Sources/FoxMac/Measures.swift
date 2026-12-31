@@ -28,11 +28,11 @@ import AppKit
   static let toolbarProjectMaximum: CGFloat = 180
   static let toolbarProjectInset: CGFloat = 14
   static let toolbarChangesInset: CGFloat = 22
-  static let emptyWorkspaceActionWidth: CGFloat = 106
-  static let emptyWorkspaceHintInset: CGFloat = 8
+  static let poppedWindow = NSSize(width: 720, height: 820)
+  static let promptAttachmentGap: CGFloat = 8
+  static let emptyWorkspaceListWidth: CGFloat = 360
+  static let emptyWorkspaceListGap: CGFloat = 18
   static let emptyWorkspaceReopenGap: CGFloat = 12
-  static let emptyWorkspaceHintHeight: CGFloat = 23
-  static let emptyWorkspaceHintOffset: CGFloat = 3
   static let tabInset: CGFloat = 8
   static let tabHeight: CGFloat = 28
   static let chromeControl: CGFloat = 28

@@ -800,15 +800,15 @@ import FoxKit
       if w.terminal == nil { w.findProjectFile(contents: true) }
     }
     add("View", "FoxDB") { _, w in w.toggleFoxPanel() }
-    add("View", "Pull requests") { _, w in w.openReport(.pulls) }
+    add("View", "Pull requests") { _, w in w.openPage(.pulls) }
     for filter in SourceList.Filter.allCases {
       add("View", "Sidebar: " + filter.rawValue) { _, workspace in workspace.sidebar.filter = filter }
     }
-    add("View", "Issues") { _, w in w.showSidebarIssues() }
+    add("View", "Issues") { _, w in w.openPage(.issues) }
     #if !FOX_STORE
       add("View", "Needs you") { _, w in w.openWorkLibrary(.needs) }
     #endif
-    add("View", "Usage") { _, w in w.openReport(.usage) }
+    add("View", "Usage") { _, w in w.openUsage() }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
     add(clientName, "Settings…", ",") { a, _ in a.root.showSettings() }
     add(clientName, "Source Control & Issues Settings…") { a, _ in a.root.openSettings(.sourceControl) }
@@ -905,6 +905,10 @@ import FoxKit
         w.hidePalette()
       } else if w.overlay {
         w.toggleSidebar()
+      } else if let usage = w.usageSheet {
+        usage.close()
+      } else if w.page != nil {
+        w.closePage()
       } else if let inspector = w.overlayInspector {
         inspector.dismiss()
       } else if !w.usesWorkspaceTabs {
@@ -923,7 +927,9 @@ import FoxKit
     }
     add("File", "Close Window", "w", [.shift, .command]) { _, _ in NSApp.keyWindow?.close() }
     add("Edit", "Find…", "f") { _, w in
-      if let browser = w.focusedBrowser {
+      if let page = w.page {
+        page.focusSearch()
+      } else if let browser = w.focusedBrowser {
         browser.showFind()
       } else if let key = w.selected, w.terminal != nil {
         w.panes[key]?.search(true)

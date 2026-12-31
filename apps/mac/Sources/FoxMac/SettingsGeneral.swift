@@ -525,13 +525,9 @@ extension Workspace {
 
   func openNavigationEntry(_ entry: NavigationEntry) {
     switch entry {
-    case .usage: showUsageLimits()
-    case .pullRequests, .issues:
-      guard let base = here.destination?.base ?? webAddress(p.origin) else {
-        report("Connect to your Fox environment first.")
-        return
-      }
-      NSWorkspace.shared.open(base.appending(path: entry == .pullRequests ? "pull-requests" : "issues"))
+    case .usage: openUsage()
+    case .pullRequests: openPage(.pulls)
+    case .issues: openPage(.issues)
     }
   }
 

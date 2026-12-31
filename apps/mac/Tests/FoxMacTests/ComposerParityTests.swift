@@ -13,7 +13,12 @@ import Testing
   workspace.commands = [.init("Chat", "New Chat…", "n", [.command]) {}]
   workspace.frame.size = NSSize(width: 1440, height: 900)
   workspace.layout()
-  #expect(workspace.startHint.stringValue == "⌘N")
+  #expect(workspace.start.title == "New chat  ⌘N")
+  #expect(workspace.start.isEnabled && workspace.start.contentTintColor == workspace.reopenHint.contentTintColor)
+  #expect(workspace.start.frame.height == workspace.reopenHint.frame.height)
+  let recent = workspace.recentChats.subviews.compactMap { $0 as? SidebarAction }
+  let newest = workspace.shell.chats.filter { $0.parentID == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5)
+  #expect(!recent.isEmpty && recent.map(\.label.stringValue) == newest.map(\.title))
   #expect(workspace.reopenHint.title.hasPrefix("Reopen tab"))
   #expect(workspace.reopenHint.frame.minY == workspace.start.frame.minY)
   workspace.reopenHint.performClick(nil)

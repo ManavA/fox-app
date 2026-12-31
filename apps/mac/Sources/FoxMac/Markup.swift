@@ -1102,6 +1102,7 @@ final class MessageRow: Surface {
       box.put(preview, (w - width) / 2, y, width, CGFloat(render.height))
       y += CGFloat(render.height) + 10
     }
+    if user, !body.isHidden, !item.attachments.isEmpty { y += Measures.promptAttachmentGap }
     for file in item.attachments where file.id != item.htmlRender?.attachmentId {
       if item.role == .assistant && file.mimeType.lowercased().hasPrefix("text/html") {
         let previewWidth = s.htmlAttachmentWidth(available: width, chat: w - 2 * inset)

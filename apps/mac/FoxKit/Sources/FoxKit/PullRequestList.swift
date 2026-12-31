@@ -226,6 +226,7 @@ package enum PullRequestQuery {
       case "draft": filters.draft == nil
       case "review": filters.review == nil
       case "checks": filters.checks == nil
+      case "label": filters.labels.isEmpty
       default: true
       }
     }.joined(separator: " ")

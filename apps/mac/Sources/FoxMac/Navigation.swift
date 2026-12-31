@@ -244,6 +244,15 @@ final class SidebarAction: ActionButton {
 
 final class SidebarTable: NSTableView {
   var focusChanged: ((Bool) -> Void)?
+  var rowMenu: ((Int) -> NSMenu)?
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let row = row(at: convert(event.locationInWindow, from: nil))
+    guard row >= 0, let rowMenu else { return nil }
+    (view(atColumn: 0, row: row, makeIfNecessary: false) as? ChatCell)?.hover(true)
+    let menu = rowMenu(row)
+    return menu.items.isEmpty ? nil : menu
+  }
   private var pointerFocus = false
 
   override func mouseDown(with event: NSEvent) {
@@ -684,6 +693,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     table.menu = NSMenu()
     table.menu?.autoenablesItems = false
     table.menu?.delegate = self
+    table.rowMenu = { [weak self] in self?.contextMenu($0) ?? NSMenu() }
     table.delegate = self
     table.dataSource = self
     table.setAccessibilityLabel("Chats and projects")
