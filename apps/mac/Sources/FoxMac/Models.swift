@@ -302,6 +302,7 @@ extension Conversation {
         && $0.supportedRuntimeModes == $1.supportedRuntimeModes
         && $0.models == $1.models && $0.pickerStatus == $1.pickerStatus && $0.subProviders == $1.subProviders
         && $0.updateRequiredModels == $1.updateRequiredModels && $0.workspaceSnapshots == $1.workspaceSnapshots
+        && $0.slashCommands == $1.slashCommands && $0.skills == $1.skills
     })
     if !catalogChanged, draft.selection == selected, !catalog.isEmpty { return }
     if catalogChanged {

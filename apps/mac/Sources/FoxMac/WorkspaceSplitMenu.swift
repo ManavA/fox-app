@@ -613,7 +613,7 @@ extension Workspace {
         body.renderPlan(item)
       } else if let remote {
         do {
-          for try await frame in remote.commandOutput(chat: chat, item: item.id) {
+          for try await frame in remote.commandOutput(thread: chat, item: item.id) {
             guard !Task.isCancelled else { return }
             body.append(frame)
           }
@@ -628,7 +628,7 @@ extension Workspace {
     panel.previewTask = Task {
       if surface == .output, let remote, let itemID {
         do {
-          for try await frame in remote.commandOutput(chat: chat, item: itemID) {
+          for try await frame in remote.commandOutput(thread: chat, item: itemID) {
             guard !Task.isCancelled else { return }
             body.append(frame)
           }

@@ -97,7 +97,7 @@ struct SettingsPaletteParityTests {
       }
       let choice = try #require(picker(in: settings))
       #expect(choice.titleOfSelectedItem == "Stacked")
-      choice.selectItem(withTitle: "Side by side")
+      choice.selectItem(withTitle: "Split")
       choice.change()
       #expect(workspace.p.diffLayout == .split)
       let inspector = Inspector("Changes", "sample", fixture, workspace)

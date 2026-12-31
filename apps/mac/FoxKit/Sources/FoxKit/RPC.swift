@@ -42,7 +42,7 @@ private final class Subscription {
     switch feed {
     case .decoded(let tag, let payload, _, _): return try request(id, tag, payload)
     case .commandOutput(let chat, let item, _):
-      return try request(id, "orchestration.subscribeCommandOutput", ["threadId": chat, "itemId": item])
+      return try request(id, Wire.commandOutput, ["threadId": chat, "itemId": item])
     case .terminals: return try request(id, Wire.terminals, [String: String]())
     case .shell:
       return try request(

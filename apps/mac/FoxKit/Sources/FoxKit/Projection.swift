@@ -379,7 +379,8 @@ extension WireProject {
       repositoryName: repositoryIdentity?.name, hasCustomTitle: hasCustomTitle,
       archivedAt: archivedAt.map(date), projectIcon: projectIcon, faviconPath: faviconPath,
       defaultModelSelection: defaultModelSelection, defaultThreadEnvMode: defaultThreadEnvMode,
-      scripts: scripts, trackedFolders: trackedFolders)
+      scripts: scripts, trackedFolders: trackedFolders,
+      gitLabIssueBinding: repositoryIdentity?.gitLabIssueBinding)
   }
 }
 
@@ -387,6 +388,7 @@ struct WireRepositoryIdentity: Codable, Sendable {
   struct Origin: Codable, Sendable {
     let canonicalKey: String
     let displayName: String?
+    let remoteUrl: String?
   }
   let canonicalKey: String
   let origin: Origin?
@@ -394,9 +396,46 @@ struct WireRepositoryIdentity: Codable, Sendable {
   let displayName: String?
   let name: String?
 
+  struct Locator: Codable, Sendable { let remoteUrl: String }
+  let provider: String?
+  let locator: Locator?
+  let webUrl: String?
+
   var groupDisplayName: String? {
     if let origin { return origin.displayName ?? origin.canonicalKey }
     return displayName
+  }
+
+  var gitLabIssueBinding: GitLabIssueBinding? {
+    func address(_ key: String) -> (host: String, scope: String)? {
+      let parts = key.lowercased().split(separator: "/", maxSplits: 1)
+      guard parts.count == 2 else { return nil }
+      let host = parts[0] == "altssh.gitlab.com" ? "gitlab.com" : String(parts[0])
+      let scope = String(parts[1])
+      return (host, scope.hasSuffix(".git") ? String(scope.dropLast(4)) : scope)
+    }
+    func httpOrigin(_ value: String?) -> URLComponents? {
+      guard let value, let url = URLComponents(string: value),
+        let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+        let host = url.host?.lowercased() else { return nil }
+      var origin = URLComponents()
+      origin.scheme = scheme
+      origin.host = host
+      if url.port != (scheme == "https" ? 443 : 80) { origin.port = url.port }
+      return origin
+    }
+    guard provider == "gitlab", let primary = address(canonicalKey) else { return nil }
+    var scopes = [primary.scope]
+    if let origin, let upstream = address(origin.canonicalKey), upstream.host == primary.host,
+      upstream.scope != primary.scope {
+      let originURL = httpOrigin(origin.remoteUrl)
+      let primaryURL = httpOrigin(locator?.remoteUrl) ?? httpOrigin(webUrl)
+      if originURL == nil || originURL == primaryURL ||
+        (primaryURL == nil && originURL?.port == nil && originURL?.host == primary.host) {
+        scopes.append(upstream.scope)
+      }
+    }
+    return GitLabIssueBinding(host: primary.host, scopes: scopes)
   }
 }
 

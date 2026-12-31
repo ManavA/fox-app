@@ -140,6 +140,10 @@ final class Inspector: Surface {
   #endif
   var loadTask, previewTask, initialDiffLoads: Task<Void, Never>?
   var busy = false
+  struct SubagentEntry: Equatable {
+    let id, title: String
+  }
+  var subagentRoster: [SubagentEntry]?
   var reloadAction: (() -> Void)?
   var previewLanguage = "diff"
   var showingChanges = false
@@ -259,6 +263,7 @@ final class Inspector: Surface {
       show(patchText)
     }
     for row in doc.subviews {
+      (row as? SubagentRow)?.apply(style)
       let selected = row.subviews.first?.identifier?.rawValue == selectedPath && selectedPath != nil
       row.paint(selected ? s.raised : .clear, 6)
       if let counts = (row as? InspectorDiffFile)?.counts {

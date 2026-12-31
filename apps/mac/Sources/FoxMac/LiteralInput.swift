@@ -18,12 +18,26 @@ private final class LiteralTextCell: NSTextFieldCell {
 
 private final class LiteralSearchCell: NSSearchFieldCell {
   var centersSearchText = false
+  var centeredPlaceholder: NSAttributedString?
+
+  override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
+    super.drawInterior(withFrame: cellFrame, in: controlView)
+    guard stringValue.isEmpty, let centeredPlaceholder,
+      (controlView as? NSControl)?.currentEditor() == nil else { return }
+    let text = searchTextRect(forBounds: cellFrame)
+    centeredPlaceholder.draw(at: NSPoint(x: text.minX,
+      y: floor(cellFrame.midY - centeredPlaceholder.size().height / 2)))
+  }
+
   override func searchTextRect(forBounds rect: NSRect) -> NSRect {
-    let text = super.searchTextRect(forBounds: rect)
+    var text = super.searchTextRect(forBounds: rect)
     guard centersSearchText else { return text }
     let iconEnd = searchButtonCell == nil ? rect.minX : searchButtonRect(forBounds: rect).maxX
     let start = min(text.maxX, max(rect.minX + 10, iconEnd + 6))
-    return NSRect(x: start, y: rect.midY - text.height / 2, width: text.maxX - start, height: text.height)
+    if centeredPlaceholder != nil, let font {
+      text.size.height = min(text.height, ceil(font.ascender - font.descender + font.leading) + 2)
+    }
+    return NSRect(x: start, y: floor(rect.midY - text.height / 2), width: text.maxX - start, height: text.height)
   }
 
   override func setUpFieldEditorAttributes(_ textObj: NSText) -> NSText {
@@ -41,6 +55,10 @@ final class LiteralTextField: NSTextField {
 }
 
 final class LiteralSearchField: NSSearchField {
+  func setCenteredPlaceholder(_ placeholder: NSAttributedString) {
+    (cell as? LiteralSearchCell)?.centeredPlaceholder = placeholder
+  }
+
   convenience init(centersSearchText: Bool) {
     self.init(frame: .zero)
     (cell as? LiteralSearchCell)?.centersSearchText = centersSearchText

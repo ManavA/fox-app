@@ -70,6 +70,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private let hints = NSTextField(wrappingLabelWithString: "")
   private(set) var finding = false
   private var prefix = false
+  private var prefixHelp: Task<Void, Never>?
   private var copying = false
   private var stopped = false
   private var palette: Style?
@@ -95,9 +96,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       } else {
         term.theme = base
       }
-      term.alternatePrefix = prefs.terminalPrefixSpace == true
     #endif
-    term.prefixEnabled = prefs.terminalPrefix == true
+    term.alternatePrefix = prefs.keyboardTerminalPrefix == .controlSpace
+    term.prefixEnabled = prefs.keyboardTerminalPrefix != .off
     term.optionAsMeta = prefs.terminalOptionAsAlt == nil && prefs.optionMeta == true
     term.optionAsAlt = prefs.terminalOptionAsAlt ?? "off"
     term.confirmPaste = prefs.confirmTerminalPaste != false
@@ -194,9 +195,18 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     ]
     for button in tools.subviews.prefix(2) { (button as? ActionButton)?.isEnabled = false }
     term.modeChanged = { [weak self] prefix, copy in
-      self?.prefix = prefix
-      self?.copying = copy
-      self?.needsLayout = true
+      guard let self else { return }
+      prefixHelp?.cancel()
+      self.prefix = false
+      copying = copy
+      needsLayout = true
+      if prefix {
+        prefixHelp = Task { [weak self] in
+          do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+          self?.prefix = true
+          self?.needsLayout = true
+        }
+      }
     }
     terminalTitle(program, stopped: stopped)
     needsLayout = true
@@ -465,12 +475,9 @@ final class PaneView: Surface, NSSearchFieldDelegate {
         prefix
         ? "C tab, % right, \" down, Z zoom, X close\nN/P cycle, 1–9 tab, [ copy, / find, ⌃B send"
         : "Copy mode (↑↓ move, V select, Y copy, Esc exit)"
-      #if !FOX_STORE
-        if prefix, (content as? TerminalView)?.alternatePrefix == true {
-          hints.stringValue = hints.stringValue.replacingOccurrences(
-            of: "⌃B send", with: "⌃Space send")
-        }
-      #endif
+      if prefix, (content as? TerminalView)?.alternatePrefix == true {
+        hints.stringValue = hints.stringValue.replacingOccurrences(of: "⌃B send", with: "⌃Space send")
+      }
       let height =
         ceil(
           hints.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(30, w - 24), height: 200))
@@ -1036,7 +1043,8 @@ extension Workspace {
     if let zoomed, !wanted.contains(zoomed) { self.zoomed = nil }
     updateSidebar()
     for key in displayed {
-      let host = panes[key] ?? parked.removeValue(forKey: key) ?? makePane(key)
+      let returning = parked.removeValue(forKey: key)
+      let host = panes[key] ?? returning ?? makePane(key)
       panes[key] = host
       if let chat = host.content as? Conversation {
         let info = shell.chats.first { $0.id == chat.id }
@@ -1064,6 +1072,7 @@ extension Workspace {
         chat.refresh()
         chat.working = info?.status == .working
         chat.updateResume(info)
+        if returning != nil { chat.transcript.reopenAtPreferredPosition() }
         chat.markUnread = { [weak self] in self?.markUnread(key.chatID ?? "") }
       }
       if key.isBrowser {

@@ -14,9 +14,7 @@ enum ChatDetail: String, Codable, CaseIterable {
     }
   }
 
-  func opensGroup(stepCount: Int) -> Bool {
-    self == .everything || (self == .normal && stepCount <= 5)
-  }
+  var showsSteps: Bool { self != .brief }
 }
 
 enum FollowUpBehavior: String, Codable, CaseIterable {
@@ -33,14 +31,19 @@ enum FollowUpBehavior: String, Codable, CaseIterable {
 enum ScreenReaderAnnouncements: String, Codable, CaseIterable {
   case status, messages, everything
 
-  static func statusChange(from previous: ChatStatus, to next: ChatStatus) -> String? {
-    guard previous != next else { return nil }
-    switch next {
-    case .working: return "The agent started working."
-    case .needsYou: return "The agent needs your attention."
-    case .done: return "The agent finished."
-    case .idle: return previous == .working ? "The agent stopped." : nil
+  static func statusChange(from previous: Chat, to next: Chat) -> String? {
+    if next.needsYou, next.requestID != nil {
+      guard !previous.needsYou || previous.requestID != next.requestID
+        || previous.pendingRequestKind != next.pendingRequestKind else { return nil }
+      return next.windowTitleStatus ?? "Needs approval"
     }
+    if next.failed == true, previous.failed != true { return "Failed" }
+    if next.interrupted == true, previous.interrupted != true { return "Stopped" }
+    if next.status == .working, previous.status != .working || previous.activeRunID != next.activeRunID {
+      return "Working"
+    }
+    if next.status == .done, previous.status != .done || previous.resultID != next.resultID { return "Done" }
+    return nil
   }
 
   var title: String {
@@ -77,6 +80,7 @@ enum ToolCallVisibility: String, Codable, CaseIterable {
     if case .questions = row.detail { return false }
     if case .tool(_, _, let status) = row.detail, let status, status != 0 { return false }
     if row.state == .failed || row.state == .interrupted || row.state == .waiting { return false }
+    if case .thinking = row.detail { return self == .zen }
     return self == .zen || self == .hideAll || row.state == .completed && !row.streaming
   }
 }
@@ -154,25 +158,31 @@ extension Settings {
       \.resizeImageAttachments, default: true, reset: "Reset image attachment resizing to default")
     if targetRow == "Show skills in slash menu" { composerAdvancedExpanded = true }
     let style = workspace.s
-    let advanced = SidebarAction("Advanced", nil, style) { [weak self] in
-      guard let self else { return }
+    let skillsRow = "Show skills in slash menu"
+    let advanced = SidebarAction(NativeStrings.text("Advanced"), nil, style) {}
+    func updateDisclosure(_ button: SidebarAction, _ expanded: Bool, language: String?) {
+      button.icon.image = style.symbol(expanded ? "chevron.down" : "chevron.right", size: 10)
+      button.setAccessibilityValue(NativeStrings.text(expanded ? "Expanded" : "Collapsed", language: language))
+    }
+    let language = workspace.p.language
+    advanced.run = { [weak self, weak rows, weak advanced] in
+      guard let self, let advanced else { return }
       composerAdvancedExpanded.toggle()
       targetRow = nil
-      render()
+      rows?.setRow(skillsRow, visible: composerAdvancedExpanded)
+      updateDisclosure(advanced, composerAdvancedExpanded, language: language)
     }
-    advanced.leadingIconX = 17
-    advanced.leadingLabelX = 37
-    advanced.icon.image = style.symbol(composerAdvancedExpanded ? "chevron.down" : "chevron.right", size: 10)
+    advanced.leadingIconX = 16
+    advanced.leadingLabelX = 36
     advanced.iconSize = 10
     advanced.label.font = style.font(-2)
     advanced.label.textColor = style.muted
-    advanced.setAccessibilityValue(composerAdvancedExpanded ? "Expanded" : "Collapsed")
+    updateDisclosure(advanced, composerAdvancedExpanded, language: language)
     rows.block(advanced, height: 42, target: "Advanced")
-    if composerAdvancedExpanded {
-      chatToggle(rows, "Show skills in slash menu",
-        "Also include skills in the / command menu. Skills always appear when you type $.",
-        \.showSkillsInSlashMenu, default: true, reset: "Reset skills in slash menu to default")
-    }
+    chatToggle(rows, skillsRow,
+      "Also include skills in the / command menu. Skills always appear when you type $.",
+      \.showSkillsInSlashMenu, default: true, reset: "Reset skills in slash menu to default")
+    rows.setRow(skillsRow, visible: composerAdvancedExpanded)
 
     rows.section("Follow-ups")
     chatChoice(rows, "Follow-up behavior", FollowUpBehavior.help(for: shortcut),
@@ -234,7 +244,7 @@ extension Settings {
       \.proactivePanelsEnabled, default: false, reset: "Reset proactive panels to default")
     chatToggle(rows, "Open pull requests and issues in Fox",
       "Clicking a pull request or issue link opens it in Fox. Turn off to open these links like any other link.",
-      \.pullRequestLinksOpenInApp, default: true)
+      \.pullRequestLinksOpenInApp, default: true, reset: "Reset open pull requests and issues in Fox to default")
     rows.section("Screen reader")
     chatChoice(rows, "Screen reader announcements",
       "What a screen reader hears from the open chat: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.",
@@ -250,7 +260,7 @@ extension Settings {
     default baseline: Bool, canReset: Bool = true, reset: String? = nil, accessibility: String? = nil
   ) {
     let current = workspace.p[keyPath: key] ?? baseline
-    let control = SettingsSwitch(accessibility ?? label, on: current) { [weak self] value in
+    let control = SettingsSwitch(NativeStrings.text(accessibility ?? label), on: current) { [weak self] value in
       self?.change { $0[keyPath: key] = value }
     }
     let restore = chatReset(label, reset, changed: canReset && current != baseline) { [weak self] in
@@ -264,15 +274,17 @@ extension Settings {
     default baseline: Value? = nil, title: @escaping (Value) -> String, menuTitle: ((Value) -> String)? = nil,
     reset: String? = nil, _ save: @escaping (inout Preferences, Value) -> Void
   ) {
-    let names = options.map(menuTitle ?? title)
-    let control = ChatSettingsChoice(workspace.s, label, names, (menuTitle ?? title)(current)) { [weak self] selected in
-      guard let index = names.firstIndex(of: selected) else { return }
+    let name = menuTitle ?? title
+    let names = options.map { NativeStrings.text(name($0)) }
+    let control = ChatSettingsChoice(workspace.s, NativeStrings.text(label), names, NativeStrings.text(name(current))) { _ in }
+    control.chooseItem = { [weak self, weak control] _ in
+      guard let index = control?.indexOfSelectedItem, options.indices.contains(index) else { return }
       self?.change { save(&$0, options[index]) }
     }
-    control.shownTitle = title(current)
+    control.shownTitle = NativeStrings.text(title(current))
     if let colors = current as? DiffColors {
       control.settingsSwatches = colors == .redGreen
-        ? [workspace.s.codeRemoved, workspace.s.codeAdded] : [workspace.s.codeAdded, workspace.s.codeRemoved]
+        ? [workspace.s.diffRemovedFill, workspace.s.diffAddedFill] : [workspace.s.diffAddedFill, workspace.s.diffRemovedFill]
     }
     let restore = chatReset(label, reset, changed: baseline != nil && current != baseline) { [weak self] in
       guard let baseline else { return }
@@ -285,7 +297,8 @@ extension Settings {
     _ title: String, _ label: String?, changed: Bool, _ reset: @escaping () -> Void
   ) -> ActionButton? {
     guard changed else { return nil }
-    return workspace.s.button(label ?? "Reset " + title.lowercased() + " to default", "arrow.counterclockwise", reset)
+    return workspace.s.button(NativeStrings.text(label ?? "Reset " + title.lowercased() + " to default"),
+      "arrow.counterclockwise", reset)
   }
 }
 
@@ -299,11 +312,7 @@ extension Workspace {
       settings.change { $0.chatDetail = next.chatDetail }
       return
     }
-    #if FOX_STORE
-      apply(next)
-    #else
-      applySettings(next)
-    #endif
+    applySettings(next)
   }
 }
 

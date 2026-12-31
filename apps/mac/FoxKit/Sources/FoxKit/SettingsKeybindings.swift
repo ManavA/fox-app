@@ -24,8 +24,8 @@ package struct SettingsKeybindings: Decodable, Sendable {
     package let metaKey, ctrlKey, shiftKey, altKey, modKey: Bool
 
     package var source: String {
-      [(modKey, "mod"), (metaKey, "cmd"), (ctrlKey, "ctrl"), (altKey, "alt"), (shiftKey, "shift")]
-        .compactMap { $0.0 ? $0.1 : nil }.joined(separator: "+").withKey(key == " " ? "space" : key)
+      [(modKey, "mod"), (metaKey, "meta"), (ctrlKey, "ctrl"), (altKey, "alt"), (shiftKey, "shift")]
+        .compactMap { $0.0 ? $0.1 : nil }.joined(separator: "+").withKey(key == " " ? "space" : key == "escape" ? "esc" : key)
     }
   }
 

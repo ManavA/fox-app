@@ -101,7 +101,7 @@ enum Mode: String, CaseIterable, Codable {
 enum DiffLayoutPreference: String, CaseIterable, Codable {
   case stacked, split
 
-  var title: String { self == .stacked ? "Stacked" : "Side by side" }
+  var title: String { self == .stacked ? "Stacked" : "Split" }
 }
 struct Preferences: Codable {
   var look = Look.fox
@@ -218,7 +218,6 @@ struct Preferences: Codable {
   #if !FOX_STORE
     var terminalColors: TerminalColors?
     var importedTerminalLook: GhosttyLook?
-    var terminalPrefixSpace: Bool?
     var terminalLayouts: [String: Layout]?
     var agentModels: [String: String]?
     var threadPermissions: String?
@@ -232,7 +231,9 @@ struct Preferences: Codable {
   }
   var terminalFont: String?
   var terminalFontSize: Int?
+  var terminalPrefixKey: TerminalPrefixChoice?
   var terminalPrefix: Bool?
+  var terminalPrefixSpace: Bool?
   var optionMeta: Bool?
   var origin = ""
   var favoriteDraftEditor: String?
@@ -345,6 +346,7 @@ extension NSColor {
   let composerHighlight, composerBottom: NSColor?
   let sidebarGrainOpacity: CGFloat
   let settingsControlAccent: NSColor
+  let diffAddedFill, diffRemovedFill: NSColor
   let code: [String: NSColor]
   var sendHover: NSColor { accent.mixed(toward: canvas, amount: 0.12).readable(on: [onAccent]) }
   var keyword: NSColor { code["keyword"] ?? text }
@@ -492,9 +494,13 @@ extension NSColor {
     codeMuted = adjusted(NSColor(rgb: colors.muted)).readable(on: [codeSurface, header, hover, pressed])
     let diffSurfaces = [codeSurface, canvas, panel]
     if p.diffColors == .blueOrange {
+      diffAddedFill = NSColor(rgb: dark ? 0x51a2ff : 0x155dfb)
+      diffRemovedFill = NSColor(rgb: dark ? 0xff8904 : 0xf54900)
       codeAdded = NSColor(rgb: dark ? 0x78b9ff : 0x1154a2).readable(on: diffSurfaces)
       codeRemoved = NSColor(rgb: dark ? 0xffad75 : 0xa63e08).readable(on: diffSurfaces)
     } else {
+      diffAddedFill = NSColor(rgb: colors.added)
+      diffRemovedFill = NSColor(rgb: colors.removed)
       codeAdded = NSColor(rgb: colors.addedForeground).readable(on: diffSurfaces)
       codeRemoved = NSColor(rgb: colors.removedForeground).readable(on: diffSurfaces)
     }
@@ -724,6 +730,7 @@ private final class SettingsButtonGlyph: NSImageView {
 class Choice: NSPopUpButton {
   var choose: ((String) -> Void)?
   private var chevron: NSImageView?
+  private var settingsTextColor: NSColor?
   var shownTitle: String?
   var settingsSwatches = [NSColor]()
   var chooseItem: ((NSMenuItem) -> Void)?
@@ -751,6 +758,7 @@ class Choice: NSPopUpButton {
     isBordered = false
     alignment = .left
     font = style.font(general ? -1 : -2)
+    settingsTextColor = isEnabled ? style.text : style.muted
     if general {
       for item in itemArray {
         item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
@@ -764,7 +772,7 @@ class Choice: NSPopUpButton {
     paint(fill, 8, style.muted.withAlphaComponent(isEnabled ? 0.75 : 0.45))
     let disclosure = ChoiceChevron()
     disclosure.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
-    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: 0.25)
+    disclosure.contentTintColor = style.muted.mixed(toward: style.text, amount: isEnabled ? 0.55 : 0.12)
     disclosure.setAccessibilityElement(false)
     addSubview(disclosure)
     chevron = disclosure
@@ -773,8 +781,7 @@ class Choice: NSPopUpButton {
   override func draw(_ dirtyRect: NSRect) {
     guard let shownTitle, let font else { super.draw(dirtyRect); return }
     let attrs: [NSAttributedString.Key: Any] = [.font: font,
-      .foregroundColor: itemArray.first?.attributedTitle?.attribute(.foregroundColor, at: 0, effectiveRange: nil)
-        ?? NSColor.labelColor]
+      .foregroundColor: settingsTextColor ?? NSColor.labelColor]
     let height = (shownTitle as NSString).size(withAttributes: attrs).height
     var x: CGFloat = 10
     for color in settingsSwatches {

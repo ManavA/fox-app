@@ -253,6 +253,9 @@
         result.screenReaderAnnouncements =
           (settings["screenReaderAnnouncements"] as? String).flatMap(ScreenReaderAnnouncements.init)
         result.screenReaderWindowTitle = settings["screenReaderWindowTitle"] as? Bool
+        if let prefix = (settings["terminalPrefixKey"] as? String).flatMap(TerminalPrefixChoice.init(rawValue:)) {
+          result.keyboardTerminalPrefix = prefix
+        }
         if let mode = (settings["sendShortcut"] as? String).flatMap(SendShortcut.init) {
           result.sendShortcut = mode
           result.sendReturn = mode != .modifier

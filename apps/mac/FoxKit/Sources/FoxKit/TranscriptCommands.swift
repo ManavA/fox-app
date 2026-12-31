@@ -92,3 +92,31 @@ extension RemoteServer {
         theme: dark ? "dark" : "light", index: index))
   }
 }
+
+package struct CommandOutputFrame: Decodable, Sendable {
+  package let kind: String
+  package let text: String
+  package let truncated: Bool
+  package let running: Bool
+  package let savedOutputPath: String?
+
+  package init(kind: String, text: String, truncated: Bool, running: Bool, savedOutputPath: String? = nil) {
+    self.kind = kind
+    self.text = text
+    self.truncated = truncated
+    self.running = running
+    self.savedOutputPath = savedOutputPath
+  }
+}
+
+package protocol CommandOutputReader {
+  func commandOutput(thread: String, item: String) -> AsyncThrowingStream<CommandOutputFrame, Error>
+}
+
+extension RemoteServer: CommandOutputReader {
+  package func commandOutput(thread: String, item: String) -> AsyncThrowingStream<CommandOutputFrame, Error> {
+    AsyncThrowingStream { continuation in
+      Task { [link] in await link.subscribe(.commandOutput(thread, item, continuation)) }
+    }
+  }
+}

@@ -72,6 +72,12 @@ enum ChatLink: Equatable {
     }) {
       return request(authority, parts[..<marker], parts[marker + 2])
     }
+    if let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath,
+      let match = path.firstMatch(of: #/^\/(?!groups\/)([^/]+(?:\/[^/]+)+)\/-\/(?:issues(?:\/incident)?|work_items)\/([0-9]+)(?:\/|$)/#),
+      let number = Int(match.2), number > 0, number <= 9_007_199_254_740_991 {
+      return .issue(ChatIssueRef(projectId: project, tracker: "gitlab", host: authority,
+        scope: match.1.lowercased(), key: String(number)))
+    }
     if parts.count >= 5, ["cursor.com", "www.cursor.com"].contains(host),
       parts[0] == "codebase", parts[3] == "pull" {
       return request("origin.cursor.com", parts[1..<3], parts[4])
@@ -244,17 +250,32 @@ extension Workspace {
     panel.customContent = conversation
   }
 
-  private func forgeTarget(_ url: URL, projectID: String?, projects: [Project]) -> ChatForgeItem? {
+  func forgeTarget(_ url: URL, projectID: String?, projects: [Project]) -> ChatForgeItem? {
     guard let reference = ChatLink.web(url).forgeItem(project: projectID ?? "") else { return nil }
-    guard case .pullRequest(let ref) = reference else {
-      return projectID == nil ? nil : reference
-    }
     let ordered = projects.filter { $0.id == projectID } + projects.filter { $0.id != projectID }
+    if case .issue(let ref) = reference {
+      guard ref.tracker == "gitlab" else { return projectID == nil ? nil : reference }
+      return gitLabIssueTarget(ref, hostname: url.host?.lowercased() ?? ref.host, projects: ordered)
+    }
+    guard case .pullRequest(let ref) = reference else { return nil }
     let exact = ordered.first { $0.repositoryKey?.lowercased() == "\(ref.host)/\(ref.repository)" }
     let sameHost = ordered.first { $0.repositoryKey?.lowercased().hasPrefix(ref.host + "/") == true }
     let workspaceFolder = ordered.first { $0.id == projectID && $0.repositoryKey == nil }
     guard let project = exact ?? sameHost ?? workspaceFolder else { return nil }
     return ChatLink.web(url).forgeItem(project: project.id)
+  }
+
+  private func gitLabIssueTarget(_ ref: ChatIssueRef, hostname: String, projects: [Project]) -> ChatForgeItem? {
+    let matches = projects.compactMap { project -> (id: String, binding: GitLabIssueBinding)? in
+      guard let binding = project.gitLabIssueBinding,
+        binding.host == ref.host || binding.host == hostname else { return nil }
+      return (project.id, binding)
+    }
+    let onAuthority = matches.filter { $0.binding.host == ref.host }
+    let bound = onAuthority.isEmpty ? matches : onAuthority
+    guard let lender = bound.first(where: { $0.binding.scopes.contains(ref.scope) }) ?? bound.first else { return nil }
+    return .issue(ChatIssueRef(projectId: lender.id, tracker: ref.tracker,
+      host: lender.binding.host, scope: ref.scope, key: ref.key))
   }
 
   @discardableResult
@@ -302,29 +323,43 @@ extension Workspace {
   }
 
   func offerChatPanel(previous: Chat? = nil) {
+    if let panel = inspector, panel.subagentRoster != nil {
+      panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
+    }
     guard p.proactivePanelsEnabled == true, connected, let chat = current else { return }
     let children = shell.chats.filter { $0.parentID == chat.id }
     let activeChildren = children.contains { $0.status == .working || $0.needsYou }
-    let pullRequest = chat.sidebarPullRequests?.lazy.compactMap { webAddress($0.url) }
-      .first { forgeTarget($0, projectID: chat.projectID, projects: shell.projects) != nil }
-    let kind = ProactiveChatPanel.choose(subagents: activeChildren, pullRequest: pullRequest != nil, files: 0, lines: 0)
-    if let kind, inspector == nil, offeredChatPanels[chat.id, default: []].insert(kind).inserted {
-      switch kind {
-      case .subagents:
-        if let panel = inspector("Subagents", chatID: chat.id) {
-          panel.status.stringValue = "Subagents"
-          for child in children {
-            panel.line(child.title) { [weak self] in self?.openSideThread(child.id) }
+    let pullRequests = chat.sidebarPullRequests?.compactMap { entry -> (URL, ChatPullRequestRef)? in
+      guard let url = webAddress(entry.url),
+        case .pullRequest(let reference) = self.forgeTarget(url, projectID: chat.projectID, projects: self.shell.projects)
+      else { return nil }
+      return (url, reference)
+    } ?? []
+    if inspector == nil {
+      if activeChildren {
+        if offeredChatPanels[chat.id, default: []].insert(.subagents).inserted,
+          let panel = inspector("Subagents", chatID: chat.id) {
+          panel.reloadAction = { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
           }
+          panel.reload()
         }
-      case .pullRequest:
-        if let pullRequest { showForgeLink(pullRequest, chat: chat.id) }
-      case .changes: break
+      } else {
+        let observed = offeredPullRequests[chat.id] ?? []
+        let references = Set(pullRequests.map { $0.1 })
+        if references.isEmpty {
+          offeredPullRequests[chat.id] = nil
+        } else if references != observed,
+          let next = pullRequests.first(where: { !observed.contains($0.1) }) ?? pullRequests.first,
+          showForgeLink(next.0, chat: chat.id) {
+          offeredPullRequests[chat.id] = references
+        }
       }
     }
 
     guard chat.status == .done, chat.activeRunID == nil, let run = chat.resultID,
-      proactiveTurnSeen[chat.id] != run, pullRequest == nil, !activeChildren,
+      proactiveTurnSeen[chat.id] != run, pullRequests.isEmpty, !activeChildren,
       previous?.id != chat.id || previous?.activeRunID == nil || previous?.activeRunID == run else { return }
     guard inspector == nil else {
       proactiveTurnSeen[chat.id] = run
@@ -374,6 +409,48 @@ extension Workspace {
     }
   }
 
+  var canOpenChatOutput: Bool {
+    guard let command = focused?.transcript.outputCommand else { return false }
+    return command.activityInProgress || canStreamChatOutput
+  }
+
+  private var canStreamChatOutput: Bool {
+    connected && (!(server is RemoteServer) || serverInfo?.commandOutputStreaming == true)
+  }
+
+  func showChatOutput() {
+    if inspector?.pinnedKind == .output {
+      inspector?.dismiss()
+      return
+    }
+    guard canOpenChatOutput, let chat = focused, let panel = inspector("Live output", chatID: chat.id) else { return }
+    panel.pinnedKind = .output
+    panel.previewLanguage = "text"
+    var itemID: String?
+    panel.reloadAction = { [weak self, weak chat, weak panel] in
+      guard let self, let chat, let panel else { return }
+      guard let command = chat.transcript.outputCommand else {
+        panel.dismiss()
+        return
+      }
+      guard canStreamChatOutput, let reader = chat.server as? any CommandOutputReader else {
+        if itemID != nil {
+          panel.previewTask?.cancel()
+          itemID = nil
+        }
+        panel.status.stringValue = "Live output"
+        if let output = chat.transcript.liveOutput, panel.patchText != output { panel.show(output) }
+        return
+      }
+      guard command.id != itemID else { return }
+      itemID = command.id
+      panel.displayCommandOutput(reader.commandOutput(thread: chat.id, item: command.id)) {
+        itemID = nil
+      }
+    }
+    panel.reload()
+  }
+
   func togglePinnedChatPane() {
     let pane = p.pinnedWorkspacePane ?? .none
     if inspector?.pinnedKind == pane {
@@ -386,30 +463,79 @@ extension Workspace {
       if let terminal = leaves.first(where: { if case .terminal = $0 { return true }; return false }) {
         closePane(terminal)
       } else { addTerminal() }
-    case .preview:
-      if let browser = leaves.first(where: \.isBrowser) { closePane(browser) }
-      else { showBrowser() }
+    case .preview: toggleChatPreview()
     case .changes: toggleChanges()
     case .files: inspectFiles()
-    case .ready: inspectDatabase()
-    case .output, .plan:
-      guard let panel = inspector(pane.title) else { return }
-      panel.status.stringValue = pane.title
-      panel.reloadAction = { [weak self, weak panel] in
-        guard let self, let panel else { return }
-        let messages = (panes[.chat(panel.chat)]?.content as? Conversation)?.transcript.items ?? []
-        let text: String
-        if pane == .plan {
-          text = messages.last { $0.text.hasPrefix("## Proposed plan") }?.text ?? "No plan yet."
-        } else {
-          text = messages.filter { $0.role == .tool }.map(\.text).joined(separator: "\n\n")
-        }
-        let visible = text.isEmpty ? "No live output yet." : text
-        if panel.patchText != visible { panel.show(visible) }
-      }
-      panel.reload()
+    case .ready: toggleFoxPanel()
+    case .output: showChatOutput()
+    case .plan: toggleChatPlan()
     }
     inspector?.pinnedKind = pane
+  }
+}
+
+final class SubagentRow: ActionButton {
+  var open: ((Bool) -> Void)?
+  private var alternate = false
+
+  override func mouseDown(with event: NSEvent) {
+    alternate = event.modifierFlags.contains(.command)
+    defer { alternate = false }
+    super.mouseDown(with: event)
+  }
+
+  override func otherMouseUp(with event: NSEvent) {
+    if isEnabled && event.buttonNumber == 2 { open?(true) }
+    else { super.otherMouseUp(with: event) }
+  }
+
+  @objc override func invoke() { open?(alternate) }
+
+  func apply(_ style: Style) {
+    font = style.font(-2)
+    contentTintColor = style.text
+    setInteraction(hover: style.hover, pressed: style.pressed)
+  }
+}
+
+extension Inspector {
+  func displayCommandOutput(
+    _ updates: AsyncThrowingStream<CommandOutputFrame, Error>, onFailure: @escaping () -> Void
+  ) {
+    previewTask?.cancel()
+    status.stringValue = "Loading…"
+    show("")
+    previewTask = Task { [weak self] in
+      var tail = ""
+      var truncated = false
+      do {
+        for try await update in updates {
+          guard let self, !Task.isCancelled else { return }
+          if update.kind == "replace" {
+            tail = update.text
+            truncated = update.truncated
+          } else {
+            tail += update.text
+            truncated = truncated || update.truncated
+          }
+          if tail.utf8.count > 240_000 {
+            tail = String(decoding: tail.utf8.suffix(240_000), as: UTF8.self)
+            truncated = true
+          }
+          status.stringValue = if truncated { "Earlier output omitted" }
+            else if tail.isEmpty && !update.running { "No output." }
+            else { "Live output" }
+          show(tail)
+        }
+        if let self, !Task.isCancelled, tail.isEmpty, !truncated {
+          status.stringValue = "No output."
+        }
+      } catch {
+        guard let self, !Task.isCancelled else { return }
+        onFailure()
+        status.stringValue = "Could not load command output. Refresh to retry."
+      }
+    }
   }
 }
 
@@ -494,6 +620,36 @@ struct ChatReviewFile {
 }
 
 extension Inspector {
+  func updateSubagentRoster(_ children: [Chat]) {
+    let roster = children.map { SubagentEntry(id: $0.id, title: $0.title) }
+    guard roster != subagentRoster else { return }
+    subagentRoster = roster
+    status.stringValue = roster.isEmpty ? "No subagents yet" : "Subagents"
+    let existing = Dictionary(uniqueKeysWithValues: doc.subviews.compactMap { view in
+      (view as? SubagentRow).flatMap { row in row.identifier.map { ($0.rawValue, row) } }
+    })
+    let rows = roster.map { entry -> SubagentRow in
+      let row: SubagentRow
+      if let previous = existing[entry.id] { row = previous }
+      else {
+        row = SubagentRow(title: "", target: nil, action: nil)
+        row.identifier = NSUserInterfaceItemIdentifier(entry.id)
+        row.target = row
+        row.action = #selector(ActionButton.invoke)
+        row.isBordered = false
+        row.alignment = .left
+        row.lineBreakMode = .byTruncatingTail
+        row.apply(s)
+        row.open = { [weak workspace] alternate in workspace?.openSideThread(entry.id, alternate: alternate) }
+      }
+      row.title = entry.title
+      row.setAccessibilityLabel(entry.title)
+      return row
+    }
+    doc.subviews = rows
+    needsLayout = true
+  }
+
   func loadLinkedItem(_ reference: ChatForgeItem, url: URL, reader: (any ChatLinkSourceControl)?) {
     guard !busy else { return }
     reset()

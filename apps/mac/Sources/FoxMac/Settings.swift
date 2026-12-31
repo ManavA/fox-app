@@ -143,9 +143,18 @@ final class Settings: Surface, NSSearchFieldDelegate {
   let selection = Surface()
   let shortcutSearch = LiteralSearchField(centersSearchText: true)
   var keybindingsError: String?
-  private var addKeybinding: ActionButton?
-  private var openKeybindingsFile: ActionButton?
-  private var shortcutsScroll: NSScrollView?
+  var keyboardHostFixtures: [KeyboardEnvironment]?
+  var keyboardMutation: Task<Void, Never>?
+  var keyboardEnvironment: String?
+  var keyboardProject: String?
+  var keyboardConfigs: [String: SettingsKeybindings] = [:]
+  var keyboardLoading = false
+  var keyboardWriting = false
+  var keyboardNewDraft: KeyboardShortcutDraft?
+  var keyboardDraft: KeyboardShortcutDraft?
+  var keyboardWhenPopover: NSPopover?
+
+  var shortcutsScroll: NSScrollView?
   private var shortcutLayoutWidth: CGFloat = 0
   var appearancePromptSample: String?
   lazy var appearanceTerminalSample = AppearanceTerminalSample()
@@ -223,10 +232,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   private var searchResults: [SearchResult] {
     let previous = NativeStrings.choice
-    if page == .general { NativeStrings.choice = workspace.p.language }
+    if [.general, .chat].contains(page) { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = previous }
     return Self.searchResults(search.stringValue, keybindings: workspace.sharedKeybindings,
-      localized: page == .general)
+      localized: [.general, .chat].contains(page))
   }
 
   @objc func openSearchResult() {
@@ -244,6 +253,11 @@ final class Settings: Surface, NSSearchFieldDelegate {
 
   func select(_ item: Page, target: String? = nil) {
     if item != .sourceControl { sourceControl.trackerDrafts.removeAll() }
+    if page == .keyboard, item != .keyboard {
+      keyboardDraft = nil
+      keyboardNewDraft = nil
+      keyboardWhenPopover?.close()
+    }
     page = item
     if item == .appearance {
       if ["Panel animations", "Environment identification"].contains(target ?? "") {
@@ -381,16 +395,23 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   override func cancelOperation(_ sender: Any?) {
     if endAppearancePreview() { return }
+    if page == .keyboard, !keyboardWriting, keyboardDraft != nil || keyboardNewDraft != nil {
+      if keyboardDraft != nil { keyboardDraft = nil } else { keyboardNewDraft = nil }
+      filterShortcuts()
+      return
+    }
     if window?.attachedSheet == nil { window?.close() }
   }
   func change(_ mutation: (inout Preferences) -> Void) {
     endAppearancePreview()
     let position = subviews.compactMap { $0 as? SettingsRows }.first?.contentView.bounds.origin
+    let shortcutPosition = page == .keyboard ? shortcutsScroll?.contentView.bounds.origin : nil
     var p = workspace.p
     mutation(&p)
     let old = workspace.p
     #if FOX_STORE
-      workspace.apply(p, refreshSettings: false)
+      if [.chat, .keyboard].contains(page) { workspace.applySettings(p, refreshSettings: false) }
+      else { workspace.apply(p, refreshSettings: false) }
     #else
       workspace.applySettings(p, refreshSettings: false)
     #endif
@@ -408,7 +429,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
       if workspace.live {
         for child in owner.children {
           #if FOX_STORE
-            child.workspace.apply(p)
+            if [.chat, .keyboard].contains(page) { child.workspace.applySettings(p) }
+            else { child.workspace.apply(p) }
           #else
             child.workspace.applySettings(p)
           #endif
@@ -441,14 +463,19 @@ final class Settings: Surface, NSSearchFieldDelegate {
       rows.contentView.scroll(to: position)
       rows.reflectScrolledClipView(rows.contentView)
     }
+    if let shortcutPosition, let shortcutsScroll {
+      layoutSubtreeIfNeeded()
+      shortcutsScroll.contentView.scroll(to: shortcutPosition)
+      shortcutsScroll.reflectScrolledClipView(shortcutsScroll.contentView)
+    }
   }
   func renderSelection() {
     if page != .appearance { endAppearancePreview() }
     let priorLanguage = NativeStrings.choice
-    if page == .general { NativeStrings.choice = workspace.p.language }
+    if [.general, .chat].contains(page) { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     let s = workspace.s
-    let compact = [.general, .appearance, .chat, .projects, .sourceControl].contains(page)
+    let compact = [.general, .appearance, .chat, .keyboard, .projects, .sourceControl].contains(page)
     let searching = !search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     search.isHidden = false
     searchHint.isHidden = page == .general && searching
@@ -463,7 +490,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       _ title: String, icon: String, selected: Bool, subtitle: String? = nil,
       action: @escaping () -> Void
     ) {
-      let title = page == .general ? NativeStrings.text(title) : title
+      let title = [.general, .chat].contains(page) ? NativeStrings.text(title) : title
       let button = SettingsSidebarButton(title: "", target: nil, action: nil)
       button.isBordered = false
       button.target = button
@@ -483,7 +510,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       image.image = NSImage(systemSymbolName: icon, accessibilityDescription: nil)
       image.contentTintColor = selected ? s.text : s.muted
       image.setAccessibilityElement(false)
-      let selectedWeight: NSFont.Weight = page == .sourceControl ? .regular : compact ? .medium : .semibold
+      let selectedWeight: NSFont.Weight = [.sourceControl, .keyboard].contains(page) ? .regular : compact ? .medium : .semibold
       let label = s.label(title, -1, selected ? s.text : s.muted, selected ? selectedWeight : .regular)
       label.lineBreakMode = .byTruncatingTail
       label.setAccessibilityElement(false)
@@ -512,8 +539,8 @@ final class Settings: Surface, NSSearchFieldDelegate {
           }
           if !advancedExpanded { continue }
         } else if let heading = group.heading {
-          selection.put(s.label(page == .general ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
-          y += [.general, .chat, .projects, .sourceControl].contains(page) ? 21 : 23
+          selection.put(s.label([.general, .chat].contains(page) ? NativeStrings.text(heading) : heading, -3, s.muted, .medium), 16, y + 2, width - 32, 19)
+          y += [.general, .chat, .keyboard, .projects, .sourceControl].contains(page) ? 21 : 23
         }
         for item in group.pages where pageIsAvailable(item) {
           addItem(item.rawValue, icon: item.icon, selected: item == page.sidebarPage) {
@@ -523,7 +550,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         y += [.general, .chat].contains(page) && group.heading == "Projects & environments" ? 10 : 12
       }
     } else if searchResults.isEmpty {
-      let empty = s.label(page == .general ? NativeStrings.text("No settings found") : "No matching settings", -2, s.muted)
+      let empty = s.label([.general, .chat].contains(page) ? NativeStrings.text("No settings found") : "No matching settings", -2, s.muted)
       if page == .general { empty.alignment = .center }
       selection.put(empty, 16, y + (page == .general ? 12 : 0), width - 32, 24)
     } else {
@@ -537,7 +564,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       }
     }
     selection.frame.size = NSSize(width: width, height: max(navigation.contentSize.height, y + 24))
-    if [.appearance, .chat, .projects].contains(page) && !searching {
+    if ([.appearance, .chat, .projects].contains(page) || (page == .keyboard && !advancedExpanded)) && !searching {
       navigation.contentView.scroll(to: .zero)
       navigation.reflectScrolledClipView(navigation.contentView)
     } else if let selectedButton {
@@ -546,12 +573,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
   func render() {
     let priorLanguage = NativeStrings.choice
-    if page == .general { NativeStrings.choice = workspace.p.language }
+    if [.general, .chat].contains(page) { NativeStrings.choice = workspace.p.language }
     defer { NativeStrings.choice = priorLanguage }
     shortcutsScroll = nil
     shortcutLayoutWidth = 0
-    addKeybinding = nil
-    openKeybindingsFile = nil
     hostTask?.cancel()
     hostGeneration += 1
     sourceControl.inheritancePopover?.close()
@@ -575,26 +600,26 @@ final class Settings: Surface, NSSearchFieldDelegate {
     addSubview(navigation)
     title.font = s.font(0, .semibold)
     title.textColor = s.text
-    if [.general, .appearance, .chat, .projects, .sourceControl].contains(page) {
+    if [.general, .appearance, .chat, .keyboard, .projects, .sourceControl].contains(page) {
       let breadcrumb = NSMutableAttributedString(string: NativeStrings.text("Settings") + " / ", attributes: [
-        .font: s.font(-1, .medium), .foregroundColor: s.muted,
+        .font: s.font(-1, page == .keyboard ? .regular : .medium), .foregroundColor: s.muted,
       ])
       breadcrumb.append(NSAttributedString(string: NativeStrings.text(page.rawValue), attributes: [
-        .font: s.font(-1, page == .sourceControl ? .regular : .medium), .foregroundColor: s.text,
+        .font: s.font(-1, [.sourceControl, .keyboard].contains(page) ? .regular : .medium), .foregroundColor: s.text,
       ]))
       if let space = breadcrumb.string.range(of: " / ") {
-        breadcrumb.addAttribute(.kern, value: page == .chat ? 5 : page == .sourceControl ? 5.5 : 2.5, range: NSRange(space, in: breadcrumb.string))
+        breadcrumb.addAttribute(.kern, value: [.chat, .keyboard].contains(page) ? 5 : page == .sourceControl ? 5.5 : 2.5, range: NSRange(space, in: breadcrumb.string))
       }
       title.attributedStringValue = breadcrumb
     } else {
       title.stringValue = "Settings / " + page.rawValue
     }
-    headerLine.paint(s.line)
+    headerLine.paint(page == .keyboard ? s.windowLine : s.line)
     let cancelCell = searchCancelCell
     (search.cell as? NSSearchFieldCell)?.cancelButtonCell = page == .general ? nil : cancelCell
-    search.placeholderString = page == .general ? NativeStrings.text("Search") : "Search"
-    search.setAccessibilityLabel(page == .general ? NativeStrings.text("Search Settings") : "Search Settings")
-    search.isBezeled = ![.general, .appearance, .chat, .projects, .sourceControl].contains(page)
+    search.placeholderString = [.general, .chat].contains(page) ? NativeStrings.text("Search") : "Search"
+    search.setAccessibilityLabel([.general, .chat].contains(page) ? NativeStrings.text("Search Settings") : "Search Settings")
+    search.isBezeled = ![.general, .appearance, .chat, .keyboard, .projects, .sourceControl].contains(page)
     search.drawsBackground = ![.general, .chat, .projects].contains(page)
     navigation.automaticallyAdjustsContentInsets = page != .projects
     search.focusRingType = page == .general ? .none : .default
@@ -611,7 +636,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     closeButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
     closeButton.contentTintColor = s.muted
     closeButton.isBordered = false
-    closeButton.setAccessibilityLabel("Close Settings")
+    closeButton.setAccessibilityLabel([.general, .chat].contains(page) ? NativeStrings.text("Close Settings") : "Close Settings")
     closeButton.target = closeButton
     closeButton.action = #selector(ActionButton.invoke)
     closeButton.run = { [weak self] in self?.window?.close() }
@@ -622,7 +647,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let nativeRows = SettingsRows(s, general: [.general, .appearance, .chat].contains(page),
       appearancePage: page == .appearance, chatPage: page == .chat)
     switch page {
-    case .access, .archived, .about, .voice, .browser, .secrets, .labs, .projects, .sourceControl:
+    case .access, .archived, .about, .voice, .browser, .secrets, .labs, .keyboard, .projects, .sourceControl:
       break
     #if !FOX_STORE
       case .agents, .maintenance, .learning, .computers, .tools, .scheduling, .worktrees,
@@ -686,7 +711,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
         "Prefix key",
         Choice("Prefix key", ["Off", "⌃B"], p.terminalPrefix == true ? "⌃B" : "Off") {
           [weak self] value in
-          self?.change { $0.terminalPrefix = value == "⌃B" }
+          self?.change { $0.keyboardTerminalPrefix = value == "⌃B" ? .controlB : .off }
         })
       row(
         "Option as Meta",
@@ -700,30 +725,15 @@ final class Settings: Surface, NSSearchFieldDelegate {
     case .keys:
       showShortcuts(row: row)
     case .keyboard:
-      #if FOX_STORE
-        row(
-          "Terminal prefix key",
-          Choice(
-            "Terminal prefix key", ["Off", "⌃B"],
-            p.terminalPrefix == true ? "⌃B" : "Off"
-          ) { [weak self] value in
-            self?.change { $0.terminalPrefix = value != "Off" }
-          })
-      #else
-        row(
-          "Terminal prefix key",
-          Choice(
-            "Terminal prefix key", ["Off", "⌃B", "⌃Space"],
-            p.terminalPrefixSpace == true ? "⌃Space" : p.terminalPrefix == true ? "⌃B" : "Off"
-          ) {
-            [weak self] value in
-            self?.change {
-              $0.terminalPrefix = value != "Off"
-              $0.terminalPrefixSpace = value == "⌃Space"
-            }
-          })
-      #endif
-      showShortcuts(row: row)
+      let scroll = OverlayScroll()
+      scroll.documentView = Surface()
+      scroll.drawsBackground = false
+      scroll.hasVerticalScroller = true
+      shortcutsScroll = scroll
+      addSubview(scroll)
+      generalSidebarLine.paint(s.windowLine)
+      addSubview(generalSidebarLine)
+      configureKeyboardSearch()
       loadSharedKeybindings()
     #if !FOX_STORE
       case .maintenance, .learning, .computers, .tools, .scheduling, .worktrees, .diagnostics:
@@ -906,26 +916,13 @@ final class Settings: Surface, NSSearchFieldDelegate {
   }
 
   private func showShortcuts(row: (String, NSView) -> Void) {
-    if page == .keys {
-      row(
-        "Quick Entry (⌃⌥⌘Space)",
-        Choice("Global shortcut", ["Off", "Quick Entry"], workspace.p.quick == true ? "Quick Entry" : "Off") {
-          [weak self] in
-          let on = $0 == "Quick Entry"
-          self?.change { $0.quick = on }
-        })
-    } else {
-      let add = workspace.s.button("Add keybinding", "plus") { [weak self] in self?.editSharedKeybinding() }
-      add.isBordered = true
-      addKeybinding = add
-      let open = workspace.s.button("", "doc.text") { [weak self] in self?.openSharedKeybindingsFile() }
-      open.isBordered = true
-      open.toolTip = "Open keybindings.json"
-      open.setAccessibilityLabel("Open keybindings.json")
-      openKeybindingsFile = open
-      addSubview(add)
-      addSubview(open)
-    }
+    row(
+      "Quick Entry (⌃⌥⌘Space)",
+      Choice("Global shortcut", ["Off", "Quick Entry"], workspace.p.quick == true ? "Quick Entry" : "Off") {
+        [weak self] in
+        let on = $0 == "Quick Entry"
+        self?.change { $0.quick = on }
+      })
     let list = OverlayScroll()
     list.documentView = Surface()
     list.drawsBackground = false
@@ -938,6 +935,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
 
   func filterShortcuts() {
     guard let list = shortcutsScroll, let doc = list.documentView as? Surface else { return }
+    if page == .keyboard {
+      renderKeyboardPage(in: list, document: doc)
+      return
+    }
     let query = shortcutSearch.stringValue.split(whereSeparator: \.isWhitespace)
     let s = workspace.s
     let matching = workspace.commands.filter { command in
@@ -951,16 +952,6 @@ final class Settings: Surface, NSSearchFieldDelegate {
     var y: CGFloat = 0
     let width = max(280, list.contentSize.width)
     shortcutLayoutWidth = list.contentSize.width
-    if page == .keyboard, let config = workspace.sharedKeybindings {
-      addKeybinding?.isEnabled = workspace.connected && workspace.permissions.contains("settings:write")
-      openKeybindingsFile?.isEnabled = workspace.connected && config.keybindingsConfigPath != nil
-        && config.availableEditors?.isEmpty == false
-      renderSharedKeybindings(config, in: doc, width: width, query: query)
-      if let targetRow, revealSharedKeybinding(targetRow, in: list) { self.targetRow = nil }
-      return
-    }
-    addKeybinding?.isEnabled = false
-    openKeybindingsFile?.isEnabled = false
     let keysX = width - 267
     let contextX = width - 152
     for (title, x, columnWidth) in [
@@ -1035,7 +1026,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
       put(searchHint, sidebar - 36, 14, 20, 20)
       projectNavigationChanged()
     } else {
-      put(search, 12, 13, sidebar - 50, 26)
+      put(search, 12, page == .chat ? 15 : 13, sidebar - 50, 26)
       put(searchHint, sidebar - 31, 16, 20, 20)
     }
     if page == .general { put(clearGeneralSearch, sidebar - 31, 16, 20, 20) }
@@ -1047,12 +1038,21 @@ final class Settings: Surface, NSSearchFieldDelegate {
     let restoreWidth: CGFloat = compact ? 28 : 171
     let restoreX = w - sidebar - 44 - restoreWidth
     let projectPage = [.projects, .sourceControl].contains(page)
-    let titleEnd = projectPage ? w - sidebar - 44 : restoreX - 8
-    header.put(title, 20, projectPage ? 15 : 10, max(0, titleEnd - 20), 27)
+    let titleEnd = page != .general ? w - sidebar - 44 : restoreX - 8
+    header.put(title, 20, projectPage || [.general, .appearance, .chat, .keyboard].contains(page) ? 15 : 10, max(0, titleEnd - 20), 27)
     header.put(restore, restoreX, 10, restoreWidth, 27)
     header.put(closeButton, w - sidebar - 36, 10, 27, 27)
     put(headerLine, sidebar, top - 1, w - sidebar, 1)
     selection.frame.size.height = max(navigation.contentSize.height, selection.frame.height)
+    if page == .keyboard, let scroll = shortcutsScroll {
+      put(scroll, sidebar, top, w - sidebar, bounds.height - top)
+      put(generalSidebarLine, sidebar - 0.5, 0, 0.5, bounds.height)
+      if shortcutLayoutWidth != scroll.contentSize.width {
+        shortcutLayoutWidth = scroll.contentSize.width
+        filterShortcuts()
+      }
+      return
+    }
     if let rows = subviews.compactMap({ $0 as? SettingsRows }).first {
       if [.general, .appearance, .chat, .projects, .sourceControl].contains(page) {
         put(rows, sidebar, top, w - sidebar, bounds.height - top)
@@ -1070,13 +1070,10 @@ final class Settings: Surface, NSSearchFieldDelegate {
       let rowsTop: CGFloat = scopeBar == nil ? 68 : 109
       if let scopeBar { put(scopeBar, x + 21, 62, width - 36, 33) }
       if let shortcutsScroll {
-        let controlsHeight: CGFloat = page == .keyboard ? 94 : 68
+        let controlsHeight: CGFloat = 68
         put(rows, x, rowsTop, width, controlsHeight)
         let y = rowsTop + 4 + controlsHeight
-        let actionsWidth: CGFloat = addKeybinding == nil ? 0 : 165
-        put(shortcutSearch, x + 7, y, width - 14 - actionsWidth, 28)
-        if let addKeybinding { put(addKeybinding, x + width - 168, y, 125, 28) }
-        if let openKeybindingsFile { put(openKeybindingsFile, x + width - 37, y, 30, 28) }
+        put(shortcutSearch, x + 7, y, width - 14, 28)
         put(shortcutsScroll, x + 7, y + 33, width - 14, bottom - y - 39)
         shortcutsScroll.tile()
         if shortcutLayoutWidth != shortcutsScroll.contentSize.width { filterShortcuts() }

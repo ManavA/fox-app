@@ -24,6 +24,7 @@ final class Workspace: Surface {
   var serverInfo: ServerInfo? {
     didSet {
       sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
+      if oldValue?.commandOutputStreaming != serverInfo?.commandOutputStreaming { needsLayout = true }
       guard oldValue?.sessionID != serverInfo?.sessionID || oldValue?.environmentID != serverInfo?.environmentID else { return }
       sidebarCapabilitiesTask?.cancel()
       applySidebarCapabilities(nil)
@@ -246,6 +247,7 @@ final class Workspace: Surface {
   }
   lazy var pinnedChatPane = s.button("Pin a pane") { [weak self] in self?.togglePinnedChatPane() }
   var offeredChatPanels: [String: Set<ProactiveChatPanel>] = [:]
+  var offeredPullRequests: [String: Set<ChatPullRequestRef>] = [:]
   var externalChatLinkOpen: ((URL) -> Void)?
   var lastProactiveChat: String?
   var proactiveTurnRead: ((String, String) async throws -> CompletedTurnChanges)?
@@ -418,7 +420,7 @@ final class Workspace: Surface {
       self?.openWorkLibrary(.importing)
     }
   #endif
-  private lazy var emptyScratch = s.button("Chat without a project", "square.dashed") { [weak self] in
+  lazy var emptyScratch = s.button("Chat without a project", "square.dashed") { [weak self] in
     guard let self else { return }
     newChat()
     focused?.startWithoutProject()
@@ -1107,17 +1109,7 @@ final class Workspace: Surface {
     }
   }
   func apply(_ value: Preferences, refreshSettings: Bool = true, appearancePreview: Preferences? = nil) {
-    let changedLayout = p.showTabs != value.showTabs
-    let previousChat = current?.id ?? selected?.chatID
-    p = value
-    if changedLayout {
-      cancelDrag()
-      zoomed = nil
-      if usesWorkspaceTabs { tabs.promoteClassicChat() }
-      if !usesWorkspaceTabs, selected == nil, let id = previousChat ?? shell.chats.first?.id {
-        tabs.openClassicChat(id)
-      }
-    }
+    updateLayoutPreferences(value)
     if live { NativeStrings.choice = value.language }
     s = Style(appearancePreview ?? value)
     configure()
@@ -1147,50 +1139,79 @@ final class Workspace: Surface {
     parked = parked.filter { !($0.value.content is Conversation) }
     displayTab()
   }
-  #if !FOX_STORE
-    func applySettings(_ value: Preferences, refreshSettings: Bool = true) {
-      let previous = p
-      if previous.settingsStyleDiffers(from: value)
-        || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
-        || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
-      {
-        apply(value, refreshSettings: refreshSettings)
-        return
-      }
-      p = value
-      if previous.pinnedWorkspacePane != value.pinnedWorkspacePane { needsLayout = true }
-      if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
-      for host in Array(panes.values) + Array(parked.values) {
-        if let conversation = host.content as? Conversation {
-          conversation.editor.sendShortcut = value.effectiveSendShortcut
-          conversation.followUpBehavior = value.followUpBehavior ?? .steer
-          conversation.resizeImageAttachments = value.resizeImageAttachments != false
-          conversation.showSkillsInSlashMenu = value.showSkillsInSlashMenu != false
-          if previous.richTextComposer != value.richTextComposer {
-            conversation.editor.showsMarkdown = value.richTextComposer != false
-            conversation.editor.styleMarkdown(s)
-          }
-          conversation.screenReaderAnnouncements = value.screenReaderAnnouncements ?? .status
-          conversation.transcript.openAtLastUserMessage = value.openChatAtLastMessage == true
-          if previous.chatDetail != value.chatDetail {
-            conversation.transcript.setChatDetail(value.chatDetail ?? .normal)
-          }
-          if previous.toolCallVisibility != value.toolCallVisibility {
-            conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
-          }
+  private func updateLayoutPreferences(_ value: Preferences) {
+    let changedLayout = p.showTabs != value.showTabs
+    let previousChat = current?.id ?? selected?.chatID
+    p = value
+    guard changedLayout else { return }
+    cancelDrag()
+    zoomed = nil
+    if usesWorkspaceTabs { tabs.promoteClassicChat() }
+    if !usesWorkspaceTabs, selected == nil, let id = previousChat ?? shell.chats.first?.id {
+      tabs.openClassicChat(id)
+    }
+  }
+
+  func applySettings(_ value: Preferences, refreshSettings: Bool = true) {
+    let previous = p
+    var appearance = value
+    appearance.showTabs = previous.showTabs
+    appearance.chatDetail = previous.chatDetail
+    appearance.diffColors = previous.diffColors
+    if previous.settingsStyleDiffers(from: appearance)
+      || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
+      || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
+    {
+      apply(value, refreshSettings: refreshSettings)
+      return
+    }
+    let layoutChanged = previous.showTabs != value.showTabs
+    updateLayoutPreferences(value)
+    if previous.diffColors != value.diffColors {
+      s = Style(value)
+      inspector?.apply(s)
+    }
+    if previous.pinnedWorkspacePane != value.pinnedWorkspacePane { needsLayout = true }
+    if previous.sidebarProjectSortOrder != value.sidebarProjectSortOrder { updateSidebar() }
+    for host in Array(panes.values) + Array(parked.values) {
+      if let conversation = host.content as? Conversation {
+        if previous.diffColors != value.diffColors { conversation.transcript.applyDiffColors(s) }
+        conversation.editor.sendShortcut = value.effectiveSendShortcut
+        conversation.followUpBehavior = value.followUpBehavior ?? .steer
+        conversation.resizeImageAttachments = value.resizeImageAttachments != false
+        conversation.showSkillsInSlashMenu = value.showSkillsInSlashMenu != false
+        if previous.showSkillsInSlashMenu != value.showSkillsInSlashMenu, !conversation.suggestions.values.isEmpty {
+          conversation.updateSuggestions()
         }
+        if previous.richTextComposer != value.richTextComposer {
+          conversation.editor.showsMarkdown = value.richTextComposer != false
+          conversation.editor.styleMarkdown(s)
+        }
+        conversation.screenReaderAnnouncements = value.screenReaderAnnouncements ?? .status
+        conversation.transcript.openAtLastUserMessage = value.openChatAtLastMessage == true
+        if previous.chatDetail != value.chatDetail {
+          conversation.transcript.setChatDetail(value.chatDetail ?? .normal)
+        }
+        if previous.toolCallVisibility != value.toolCallVisibility {
+          conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
+        }
+      }
+      if previous.keyboardTerminalPrefix != value.keyboardTerminalPrefix || previous.sendReturn != value.sendReturn {
+        host.configure(s, value)
+      }
+      #if !FOX_STORE
         if previous.terminalColors != value.terminalColors
           || previous.terminalFont != value.terminalFont || previous.terminalFontSize != value.terminalFontSize
-          || previous.terminalPrefix != value.terminalPrefix
-          || previous.terminalPrefixSpace != value.terminalPrefixSpace || previous.optionMeta != value.optionMeta
-          || previous.sendReturn != value.sendReturn
+          || previous.optionMeta != value.optionMeta
         {
           host.configure(s, value)
         }
-      }
-      changed?()
+      #endif
     }
-  #endif
+    if layoutChanged { displayTab() }
+    else { changed?() }
+    if previous.proactivePanelsEnabled != value.proactivePanelsEnabled { offerChatPanel() }
+  }
   func update(_ state: ShellState) {
     let initial = !hasShell
     let previousChat = current
@@ -1219,6 +1240,7 @@ final class Workspace: Surface {
     let ids = Set(shell.chats.map(\.id))
     pendingChats.subtract(ids)
     offeredChatPanels = offeredChatPanels.filter { ids.contains($0.key) }
+    offeredPullRequests = offeredPullRequests.filter { ids.contains($0.key) }
     proactiveTurnSeen = proactiveTurnSeen.filter { ids.contains($0.key) }
     for id in tabs.ids {
       var tree = tabs.layouts[id]
@@ -1255,7 +1277,7 @@ final class Workspace: Surface {
       if chat.status == .working && (previousChat.status != .working || previousChat.activeRunID != chat.activeRunID) {
         offeredChatPanels[chat.id]?.subtract([.subagents, .changes])
       }
-      if let announcement = ScreenReaderAnnouncements.statusChange(from: previousChat.status, to: chat.status) {
+      if let announcement = ScreenReaderAnnouncements.statusChange(from: previousChat, to: chat) {
         focused?.announceChat(announcement)
       }
     }
@@ -1418,8 +1440,9 @@ final class Workspace: Surface {
   func bindConversation(_ view: Conversation) {
     let id = view.id
     view.transcript.contentChanged = { [weak self] in
-      if let panel = self?.inspector, panel.chat == id,
-        panel.pinnedKind == .plan || panel.pinnedKind == .output {
+      guard let self else { return }
+      if current?.id == id, p.pinnedWorkspacePane == .output { needsLayout = true }
+      if let panel = inspector, panel.chat == id, panel.pinnedKind == .plan || panel.pinnedKind == .output {
         panel.reload()
       }
     }
@@ -1599,23 +1622,17 @@ final class Workspace: Surface {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
     } else if connected, !live || permissions.contains("preview:operate") {
       choice("Preview", "globe", open: false) { [weak self] in
-        guard let self else { return }
-        let url = (focused ?? primary)?.transcript.previewURL
-        guard let browser = showBrowser() else { return }
-        if let url {
-          browser.address.stringValue = url.absoluteString
-          browser.loadPage()
-        }
+        self?.toggleChatPreview()
       }
     }
-    if let transcript = focused?.transcript, transcript.hasLiveOutput {
-      choice("Live output", "terminal", open: supplementalPanel == .output && inspector != nil && inspector === supplementalInspector) { [weak self] in
-        self?.toggleSupplement(.output)
+    if canOpenChatOutput {
+      choice("Live output", "terminal", open: inspector?.pinnedKind == .output) { [weak self] in
+        self?.showChatOutput()
       }
     }
     if focused?.composerPlan != nil {
-      choice("Plan and tasks", "doc.text", open: supplementalPanel == .plan && inspector != nil && inspector === supplementalInspector) { [weak self] in
-        self?.toggleSupplement(.plan)
+      choice("Plan and tasks", "doc.text", open: inspector?.pinnedKind == .plan) { [weak self] in
+        self?.toggleChatPlan()
       }
     }
     if let selected, case .terminal = selected, leaves.count == 1, canLaunchTerminal {
@@ -1626,36 +1643,35 @@ final class Workspace: Surface {
     return menu
   }
 
-  private enum Supplement: String {
-    case output = "Live output"
-    case plan = "Plan and tasks"
-  }
-
-  private weak var supplementalInspector: Inspector?
-  private var supplementalPanel: Supplement?
-  private func toggleSupplement(_ kind: Supplement) {
-    if supplementalPanel == kind, inspector != nil, inspector === supplementalInspector {
-      inspector?.dismiss()
+  func toggleChatPreview() {
+    if let browser = leaves.first(where: \.isBrowser) {
+      closePane(browser)
       return
     }
-    guard let conversation = focused, let panel = inspector(kind.rawValue) else { return }
-    supplementalPanel = kind
-    supplementalInspector = panel
-    panel.reloadAction = { [weak conversation, weak panel] in
+    guard connected, !live || permissions.contains("preview:operate") else { return }
+    let url = (focused ?? primary)?.transcript.previewURL
+    guard let browser = showBrowser(), let url else { return }
+    browser.address.stringValue = url.absoluteString
+    browser.loadPage()
+  }
+
+  func toggleChatPlan() {
+    if inspector?.pinnedKind == .plan { inspector?.dismiss(); return }
+    guard let chat = focused, chat.composerPlan != nil, let panel = inspector("Plan and tasks") else { return }
+    panel.pinnedKind = .plan
+    panel.reloadAction = { [weak chat, weak panel] in
       guard let panel else { return }
-      panel.reset()
-      switch kind {
-      case .plan:
-        panel.show(conversation?.composerPlan?.planMarkdown ?? "No plan")
-      case .output:
-        panel.show(conversation?.transcript.liveOutput ?? "Waiting for output…")
+      let plan = chat?.composerPlan?.planMarkdown ?? "No plan"
+      if panel.patchText != plan {
+        panel.reset()
+        panel.show(plan)
       }
     }
     panel.reload()
   }
 
   func refreshSupplement(for conversation: Conversation) {
-    if supplementalInspector === inspector, focused === conversation { inspector?.reload() }
+    if inspector?.pinnedKind == .plan && focused === conversation { inspector?.reload() }
   }
 
   func showPalette(panes: Bool = false) {
@@ -1906,7 +1922,15 @@ final class Workspace: Surface {
     pinnedChatPane.title = pin.title
     pinnedChatPane.setAccessibilityLabel(pin.title)
     pinnedChatPane.contentTintColor = s.text
-    let pinVisible = usesWorkspaceTabs && current != nil && pin != .none
+    let pinAvailable = switch pin {
+    case .none: false
+    case .terminal: canLaunchTerminal
+    case .changes, .files, .ready: canReadWorkspaceFiles
+    case .preview: leaves.contains(where: \.isBrowser) || (connected && (!live || permissions.contains("preview:operate")))
+    case .output: canOpenChatOutput
+    case .plan: focused?.composerPlan != nil
+    }
+    let pinVisible = usesWorkspaceTabs && current != nil && pinAvailable
     if pin == .changes { pinnedChatPane.title = rightPanel.title }
     pinnedChatPane.image = s.symbol(pin == .changes ? "arrow.triangle.branch" : "sidebar.right")
     pinnedChatPane.imagePosition = .imageLeading

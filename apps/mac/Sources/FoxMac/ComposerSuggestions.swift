@@ -23,7 +23,7 @@ final class ComposerSuggestions: Surface {
 
   required init?(coder: NSCoder) { fatalError() }
 
-  func show(_ values: [String], descriptions: [String: String] = [:]) {
+  func show(_ values: [String], descriptions: [String: String] = [:], labels: [String: String] = [:]) {
     let visible = Array(values.prefix(7))
     guard self.values != visible else { return }
     self.values = visible
@@ -33,7 +33,7 @@ final class ComposerSuggestions: Surface {
     }
     buttons = self.values.map { value in
       let path = value.hasPrefix("@") ? String(value.dropFirst()) : nil
-      let name = path.map { ($0 as NSString).lastPathComponent } ?? value
+      let name = path.map { ($0 as NSString).lastPathComponent } ?? labels[value] ?? value
       let detail = path ?? descriptions[value] ?? ""
       let button = style.button(name) { [weak self] in self?.choose?(value) }
       let title = NSMutableAttributedString(string: (path == nil ? "›  " : "◇  ") + name,
@@ -85,10 +85,10 @@ final class ComposerSuggestions: Surface {
 extension Conversation {
   static func suggestionToken(_ text: String, at cursor: Int) -> (String, NSRange)? {
     let input = text as NSString
-    guard cursor <= input.length else { return nil }
+    guard cursor >= 0, cursor <= input.length else { return nil }
     let prefix = input.substring(to: cursor)
     guard let word = prefix.split(whereSeparator: \.isWhitespace).last.map(String.init),
-      prefix.hasSuffix(word), word.hasPrefix("@") || word.hasPrefix("/")
+      prefix.hasSuffix(word), word.first.map({ "@/$".contains($0) }) == true
     else { return nil }
     let length = (word as NSString).length
     let start = cursor - length
@@ -122,7 +122,7 @@ extension Conversation {
     guard !editor.hasMarkedText(), selection.length == 0,
       let (token, range) = Self.suggestionToken(snapshot, at: selection.location)
     else {
-      if force { report?("Type / for commands or @ for files.") }
+      if force { report?("Type / for commands, $ for skills or @ for files.") }
       return
     }
     suggestions.choose = { [weak self] value in
@@ -140,26 +140,33 @@ extension Conversation {
         if value.hasPrefix("@") {
           editor.insertFileMention(String(value.dropFirst()), in: range, style: s)
         } else {
-          replaceSuggestion(value + " ", range: range)
+          let promptValue = value.hasPrefix("/skill:") ? "$" + value.dropFirst(7) : value
+          replaceSuggestion(promptValue + " ", range: range)
         }
       }
       dismissSuggestions()
       window?.makeFirstResponder(editor)
     }
-    if token.hasPrefix("/") {
-      let commands = (provider?.slashCommands ?? []).map { "/" + $0.name }
-      let shownSkills = showSkillsInSlashMenu ? provider?.skills ?? [] : []
-      let skills = shownSkills.map { "/" + $0.name }
-      var appCommands = working ? [] : ["/clear"]
-      if !modelControl.isHidden && modelControl.isEnabled { appCommands.append("/model") }
-      suggestions.show(
-        Array(Set(appCommands + commands + skills)).sorted().filter {
-          $0.localizedStandardContains(token)
-        }, descriptions: Dictionary(
-          [("/clear", "Start with fresh context"), ("/model", "Choose a model")]
-            + (provider?.slashCommands ?? []).map { ("/" + $0.name, $0.description ?? "Agent command") }
-            + shownSkills.map { ("/" + $0.name, $0.description ?? "Skill") },
-          uniquingKeysWith: { first, _ in first }))
+    if token.hasPrefix("/") || token.hasPrefix("$") {
+      let skillOnly = token.hasPrefix("$")
+      let skills = (skillOnly || showSkillsInSlashMenu)
+        ? (provider?.skills ?? []).filter { $0.enabled != false && $0.userInvocable != false } : []
+      let skillPrefix = skillOnly ? "$" : "/skill:"
+      let commands = skillOnly ? [] : provider?.slashCommands ?? []
+      var entries = commands.map { ("/" + $0.name, $0.description ?? "Agent command") }
+      if !skillOnly {
+        if !working { entries.insert(("/clear", "Start with fresh context"), at: 0) }
+        if !modelControl.isHidden && modelControl.isEnabled { entries.insert(("/model", "Choose a model"), at: 0) }
+      }
+      entries += skills.map { (skillPrefix + $0.name, $0.shortDescription ?? $0.description ?? "Run provider skill") }
+      let labels = Dictionary(skills.map { (skillPrefix + $0.name, $0.displayName ?? $0.name) },
+        uniquingKeysWith: { first, _ in first })
+      let descriptions = Dictionary(entries, uniquingKeysWith: { first, _ in first })
+      let query = String(token.dropFirst())
+      suggestions.show(descriptions.keys.sorted().filter {
+        query.isEmpty || String($0.dropFirst()).localizedStandardContains(query)
+          || labels[$0]?.localizedStandardContains(query) == true
+      }, descriptions: descriptions, labels: skillOnly ? labels : [:])
     } else if draft.newChat == nil, let remote = server as? RemoteServer {
       let id = self.id
       suggestionTask = Task { [weak self] in

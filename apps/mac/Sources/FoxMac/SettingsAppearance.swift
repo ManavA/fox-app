@@ -356,17 +356,11 @@ extension Settings {
       themeGallerySlot = slots[index]
       redrawAppearance()
     }
-    let create = rows.action("Create theme", for: "Appearance") { [weak self] in
+    let create = rows.action("Create theme", for: "Appearance", symbol: "paintbrush") { [weak self] in
       self?.editNativeTheme()
     }
-    let add = rows.action("Add theme", for: "Appearance") { [weak self] in self?.importNativeTheme()
+    let add = rows.action("Add theme", for: "Appearance", symbol: "plus") { [weak self] in self?.importNativeTheme()
     }
-    create.image = NSImage(systemSymbolName: "paintbrush", accessibilityDescription: nil)
-    create.imagePosition = .imageLeading
-    add.image = NSImage(systemSymbolName: "plus", accessibilityDescription: nil)
-    add.imagePosition = .imageLeading
-    create.settingsImageInsets = true
-    add.settingsImageInsets = true
     themeSearch.placeholderString = "Search themes"
     themeSearch.setAccessibilityLabel("Search themes")
     themeSearch.stringValue = themeQuery
@@ -1019,15 +1013,15 @@ private final class AppearanceThemeToolbar: Surface {
     put(heading, 8, 0, max(0, right - 224), 24)
     var trailing = right
     for button in actions.reversed() {
-      let width = max(87, button.intrinsicContentSize.width + 10)
+      let width = max(87, (button as? SidebarAction).map { ceil($0.label.fittingSize.width) + 34 }
+        ?? button.intrinsicContentSize.width + 10)
       trailing -= width
       put(button, trailing, 0, width, 24)
       trailing -= 8
     }
     put(segment, right - 126, 36, 126, 28)
-    let labelWidth = ceil(useFor.intrinsicContentSize.width)
-    let labelHeight = ceil(useFor.intrinsicContentSize.height)
-    put(useFor, right - 132 - labelWidth, 36 + (28 - labelHeight) / 2, labelWidth, labelHeight)
+    let labelSize = useFor.fittingSize
+    put(useFor, right - 132 - labelSize.width, 50 - labelSize.height / 2, labelSize.width, labelSize.height)
     put(search, 8, 36, min(192, max(100, right - 195)), 28)
   }
 

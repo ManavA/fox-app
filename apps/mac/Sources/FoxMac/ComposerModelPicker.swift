@@ -874,13 +874,14 @@ struct ModelPickerCatalog {
   private func searchShortcut(_ event: NSEvent) -> Bool {
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     let key = event.charactersIgnoringModifiers?.lowercased()
-    let configured = keybindings?.keybindings.last { rule in
+    let configured = KeyboardShortcutRows.resolved(keybindings).last { rule in
       (rule.command.hasPrefix("modelPicker.") || rule.command == "composer.effort")
         && rule.whenAst?.matches(["modelPickerOpen": true, "isDesktop": true, "isMac": true,
           "editableFocus": true, "composerFocus": false]) != false
         && rule.shortcut.binding.map { $0.key == key && $0.flags == flags.rawValue } == true
     }?.command
 
+    if configured == "modelPicker.toggle" { close(); return true }
     if configured == "composer.effort" {
       traitFocus = traitOrder.first
       return traitFocus != nil

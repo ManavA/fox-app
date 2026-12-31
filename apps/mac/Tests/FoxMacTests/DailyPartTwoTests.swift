@@ -93,9 +93,8 @@ struct DailyPartTwoTests {
     #expect(!transcript.detailIsOpen(tool))
     transcript.setChatDetail(.brief)
     #expect(!transcript.detailIsOpen(tool))
-    #expect(!ChatDetail.brief.opensGroup(stepCount: 2))
-    #expect(ChatDetail.normal.opensGroup(stepCount: 2))
-    #expect(!ChatDetail.normal.opensGroup(stepCount: 6))
+    #expect(!ChatDetail.brief.showsSteps)
+    #expect(ChatDetail.normal.showsSteps)
   }
 
   @Test func sharedKeybindingMatchesTheServerCondition() throws {

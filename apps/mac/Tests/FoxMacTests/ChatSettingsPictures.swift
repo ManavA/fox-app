@@ -5,6 +5,25 @@ import Testing
 
 @testable import FoxMac
 
+private final class ChatSettingsPictureShadow: NSView {
+  var surfaceColor = NSColor.white
+  var dark = false
+  override var isFlipped: Bool { true }
+
+  override func draw(_ dirtyRect: NSRect) {
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(dark ? 0.5 : 0.22)
+    shadow.shadowBlurRadius = 17
+    shadow.shadowOffset = NSSize(width: 0, height: 12)
+    shadow.set()
+    surfaceColor.setFill()
+    NSBezierPath(roundedRect: NSRect(x: 180, y: 96, width: 1080, height: 760),
+      xRadius: 12, yRadius: 12).fill()
+  }
+}
+
 @MainActor
 struct ChatSettingsPictures {
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_CHAT_PICTURES"] != nil))
@@ -37,7 +56,8 @@ struct ChatSettingsPictures {
     workspace.update(shell)
     workspace.connected = true
     let settings = Settings(workspace)
-    let scene = Surface(frame: frame), shadow = Surface(), border = Surface()
+    let scene = Surface(frame: frame), border = Surface()
+    let shadow = ChatSettingsPictureShadow()
     window.contentView = scene
     window.setContentSize(size)
     defer { window.close() }
@@ -58,13 +78,11 @@ struct ChatSettingsPictures {
         ChatMessage(id: "question", role: .user, text: "Check the distance calculation on the trail map.", createdAt: .now),
         ChatMessage(id: "answer", role: .assistant, text: "I corrected the distance function and checked the north ridge loop. The route now measures 6.4 km.", createdAt: .now),
       ]))
-      scene.put(shadow, 180, 96, 1080, 760)
-      shadow.paint(style.canvas, 12)
-      shadow.layer?.shadowColor = NSColor.black.cgColor
-      shadow.layer?.shadowOpacity = style.dark ? 0.5 : 0.22
-      shadow.layer?.shadowRadius = 14
-      shadow.layer?.shadowOffset = CGSize(width: 0, height: -10)
-      shadow.put(border, 0, 0, 1080, 760)
+      shadow.surfaceColor = style.canvas
+      shadow.dark = style.dark
+      shadow.needsDisplay = true
+      scene.put(shadow, 0, 0, 1440, 900)
+      scene.put(border, 180, 96, 1080, 760)
       border.paint(style.canvas, 12, style.line.withAlphaComponent(0.65))
       border.layer?.masksToBounds = true
       border.put(settings, 1, 1, 1078, 758)

@@ -37,6 +37,7 @@ final class WorkspaceReportView: Surface {
   private var task: Task<Void, Never>?
   private var viewPreferences: PullRequestListPreferences
   private var usageDays: Int
+  private var showUsageCost: Bool?
   private var accessTask: Task<Void, Never>?
 
   init(_ report: WorkspaceReport, workspace: Workspace, reader: (any WorkspaceReportReader)? = nil) {
@@ -104,6 +105,25 @@ final class WorkspaceReportView: Surface {
   }
 
   required init?(coder: NSCoder) { fatalError() }
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if report == .usage, window?.attachedSheet == nil, workspace?.runSharedKeybinding(event) == true { return true }
+    return super.performKeyEquivalent(with: event)
+  }
+
+  func setUsageMetric(cost: Bool) {
+    guard report == .usage else { return }
+    showUsageCost = cost
+    reload()
+  }
+
+  func setUsagePeriod(_ days: Int) {
+    guard report == .usage, [1, 7, 30, 90].contains(days) else { return }
+    usageDays = days
+    let picker = stack.arrangedSubviews.compactMap { $0 as? Choice }.first
+    picker?.selectItem(withTitle: days == 1 ? "Past 24h" : "\(days) days")
+    saveAndReload()
+  }
 
   private func pullFilters() -> NSMenu {
     let menu = NSMenu()
@@ -250,8 +270,7 @@ final class WorkspaceReportView: Surface {
     guard let style = workspace?.s else { return }
     let totalTokens = result.buckets.reduce(0) { $0 + $1.totals.tokens }
     let cost = result.buckets.reduce(0) { $0 + $1.costUsd }
-    status.stringValue = result.buckets.isEmpty ? "No usage" :
-      "\(totalTokens.formatted()) tokens · \(cost.formatted(.currency(code: "USD")))"
+    status.stringValue = result.buckets.isEmpty ? "No usage" : usageDetail(tokens: totalTokens, cost: cost)
     if result.sources.contains(where: { $0.status == "partial" || $0.status == "failed" }) {
       rows.addArrangedSubview(style.label("Some usage sources could not be read.", -2, style.amber))
     }
@@ -267,9 +286,16 @@ final class WorkspaceReportView: Surface {
         let tokens = values.reduce(0) { $0 + $1.totals.tokens }
         let modelCost = values.reduce(0) { $0 + $1.costUsd }
         rows.addArrangedSubview(style.label(
-          "\(model) · \(tokens.formatted()) tokens · \(modelCost.formatted(.currency(code: "USD")))", -2, style.muted))
+          "\(model) · " + usageDetail(tokens: tokens, cost: modelCost), -2, style.muted))
       }
     }
+  }
+
+  private func usageDetail(tokens: Int, cost: Double) -> String {
+    let tokenLabel = "\(tokens.formatted()) tokens"
+    let costLabel = cost.formatted(.currency(code: "USD"))
+    guard let showUsageCost else { return tokenLabel + " · " + costLabel }
+    return showUsageCost ? costLabel : tokenLabel
   }
 
   private func askForUsageAccess(_ requests: [WorkspaceUsage.AccessRequest]) {

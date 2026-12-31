@@ -30,6 +30,7 @@ public struct ServerInfo: Sendable, Equatable {
   public var permissions: Set<String> = []
   public var sessionID: String?
   package var pagedSettledChats = false
+  package var commandOutputStreaming = false
 }
 
 public enum ConnectionState: Sendable, Equatable {
@@ -62,6 +63,12 @@ public struct Project: Codable, Sendable, Identifiable, Equatable {
   package var defaultThreadEnvMode: String?
   package var scripts: [JSONValue]?
   package var trackedFolders: [JSONValue]?
+  package var gitLabIssueBinding: GitLabIssueBinding?
+}
+
+package struct GitLabIssueBinding: Codable, Sendable, Equatable {
+  package let host: String
+  package let scopes: [String]
 }
 
 public struct Chat: Codable, Sendable, Identifiable, Equatable {

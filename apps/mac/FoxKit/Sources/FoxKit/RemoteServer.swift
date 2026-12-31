@@ -137,9 +137,6 @@ public final class RemoteServer: FoxServer {
     return config.environment.capabilities
   }
 
-  package func commandOutput(chat: ChatID, item: String) -> AsyncThrowingStream<CommandOutputFrame, Error> {
-    AsyncThrowingStream { c in Task { [link] in await link.subscribe(.commandOutput(chat, item, c)) } }
-  }
   package func terminalTabTitle(_ ref: TerminalRef) async throws -> String? {
     struct Result: Decodable, Sendable { let title: String? }
     let result: Result = try await read("terminal.inspectTab",
@@ -372,12 +369,6 @@ struct TerminalCloseInput: Encodable {
     threadId = ref.chatID
     terminalId = ref.terminalID
   }
-}
-
-package struct CommandOutputFrame: Decodable, Sendable {
-  package let kind, text: String
-  package let running, truncated: Bool
-  package let savedOutputPath: String?
 }
 
 enum Feed: Sendable {

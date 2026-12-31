@@ -96,7 +96,7 @@ final class Transcript: OverlayScroll {
     return items[i - 1]
   }
   let sheet = Surface()
-  let style: Style
+  private(set) var style: Style
   private(set) var items = [ChatMessage]()
   private var indices = [String: Int]()
   private var heights = [CGFloat]()
@@ -117,9 +117,21 @@ final class Transcript: OverlayScroll {
     #if !FOX_STORE
       showToolDetails = false
     #endif
+    rebuildForSettings()
+  }
+
+  func applyDiffColors(_ style: Style) {
+    self.style = style
+    changed.formUnion(visible.keys)
+    refresh(follow: following)
+  }
+
+  private func rebuildForSettings() {
     let follow = following
+    let first = index(contentView.bounds.minY)
+    let position = (first, contentView.bounds.minY - offsets[first])
     resetRows()
-    refresh(follow: follow)
+    if query.isEmpty { refresh(follow: follow, anchor: position) } else { indexMatches() }
   }
 
   func detailIsOpen(_ item: ChatMessage) -> Bool {
@@ -129,10 +141,8 @@ final class Transcript: OverlayScroll {
 
   func setToolCallVisibility(_ value: ToolCallVisibility) {
     guard toolCallVisibility != value else { return }
-    let follow = following
     toolCallVisibility = value
-    resetRows()
-    if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
+    rebuildForSettings()
   }
 
   var effectiveToolCallVisibility: ToolCallVisibility {
@@ -144,12 +154,18 @@ final class Transcript: OverlayScroll {
   }
 
   func groupIsOpen(_ index: Int) -> Bool {
-    guard let count = groupSizes[index] else { return false }
+    guard groupSizes[index] != nil else { return false }
     let id = items[index].id
-    return ((terminalView || chatDetail.opensGroup(stepCount: count)) != openedGroups.contains(id))
+    return (groupStartsOpen(index) != openedGroups.contains(id))
       || matchingGroups.contains(id)
   }
+  private func groupStartsOpen(_ index: Int) -> Bool {
+    terminalView || chatDetail.showsSteps && !longCompletedGroups.contains(index)
+  }
+
   private var groupSizes = [Int: Int]()
+  private var longCompletedGroups = Set<Int>()
+  private var groupSummaryOnly = Set<Int>()
   private var indentedRows = Set<Int>()
   private var foldedRows = Set<Int>()
   private var runs = [Int: TranscriptRun]()
@@ -187,24 +203,23 @@ final class Transcript: OverlayScroll {
         detailOverrides[items[i].id] = enabled
         changed.insert(i)
       }
-      openedGroups = Set(groupSizes.compactMap { index, count in
-        enabled != chatDetail.opensGroup(stepCount: count) ? items[index].id : nil
+      openedGroups = Set(groupSizes.keys.compactMap { index in
+        enabled != groupStartsOpen(index) ? items[index].id : nil
       })
-      if enabled { openedRuns.formUnion(runs.values.map(\.id)) }
-      else { openedRuns.removeAll() }
+      openedRuns = Set(runs.values.compactMap { enabled != chatDetail.showsSteps ? $0.id : nil })
       regroup()
       refresh(follow: following)
     }
   #endif
   var compactToolSteps = true
-  private var currentCommand: ChatMessage? {
-    items.last { $0.isCommand == true && $0.activityInProgress }
+  var outputCommand: ChatMessage? {
+    items.last { $0.isCommand == true }
   }
 
-  var hasLiveOutput: Bool { currentCommand != nil }
+  var hasLiveOutput: Bool { outputCommand != nil }
 
   var liveOutput: String? {
-    guard let item = currentCommand, case .tool(let command, let output, _) = item.detail else { return nil }
+    guard let item = outputCommand, case .tool(let command, let output, _) = item.detail else { return nil }
     return [command, output].compactMap { $0 }.joined(separator: "\n")
   }
 
@@ -293,6 +308,8 @@ final class Transcript: OverlayScroll {
         if visible[i] != nil || groupSizes[i] != nil || runs[i] != nil || foldedRows.contains(i) || indentedRows.contains(i) {
           changed.insert(i)
         }
+        longCompletedGroups.remove(i)
+        groupSummaryOnly.remove(i)
         groupSizes[i] = nil
         groupTitles[i] = nil
         runs[i] = nil
@@ -361,7 +378,7 @@ final class Transcript: OverlayScroll {
             !isInterruptResult(items[end]) { end += 1 }
           let range = i..<end
           next = rows.integerGreaterThan(end - 1)
-          let expanded = opensAllWork || !finished && chatDetail != .brief || openedRuns.contains(run)
+          let expanded = terminalView || chatDetail.showsSteps != openedRuns.contains(run)
             || matchingRuns.contains(run)
           if !headed {
             let started = start ?? items[i].createdAt
@@ -371,6 +388,7 @@ final class Transcript: OverlayScroll {
             headed = true
           }
           groupSizes[i] = range.count
+          if finished && chatDetail == .normal && range.count > 5 { longCompletedGroups.insert(i) }
           changed.insert(i)
           if !expanded {
             for index in range where runs[index] == nil { foldedRows.insert(index) }
@@ -380,7 +398,13 @@ final class Transcript: OverlayScroll {
           let commands = range.filter { items[$0].isCommand == true }
           let lastCommands = Set(commands.suffix(2))
           indentedRows.formUnion(range)
-          if !groupIsOpen(i) && range.count > 3 {
+          if finished && chatDetail == .normal && !groupIsOpen(i) {
+            let tailCount = longCompletedGroups.contains(i) && !openedGroups.contains(items[i].id) ? 2 : 0
+            for index in range.dropLast(tailCount) where !items[index].workFailed {
+              if index == i { groupSummaryOnly.insert(i) }
+              else { foldedRows.insert(index) }
+            }
+          } else if !groupIsOpen(i) && range.count > 3 {
             for index in range.dropFirst()
             where !lastCommands.contains(index) && !items[index].workFailed
               && items[index].role != .diff && !items[index].activityInProgress
@@ -441,8 +465,16 @@ final class Transcript: OverlayScroll {
   private var searchGeneration = 0
   var searchStateChanged: ((TranscriptFindState) -> Void)?
   private var destinationMessage: String?
+  private var openingAnchor: String?
   var openAtLastUserMessage = false
   private var receivedInitialSnapshot = false
+
+  func reopenAtPreferredPosition() {
+    guard receivedInitialSnapshot, openAtLastUserMessage, following, destinationMessage == nil,
+      let id = items.last(where: { $0.role == .user && $0.state != .queued })?.id else { return }
+    openingAnchor = id
+    revealMessage(id)
+  }
   var matchChanged: ((Int?, Int) -> Void)?
 
   func revealMessage(_ id: String) {
@@ -454,9 +486,7 @@ final class Transcript: OverlayScroll {
   private func revealDestinationMessage() {
     guard let id = destinationMessage, let row = indices[id], contentSize.height > 0 else { return }
     destinationMessage = nil
-    contentView.scroll(to: NSPoint(x: 0, y: max(0, offsets[row] - 12)))
-    reflectScrolledClipView(contentView)
-    refresh(follow: false)
+    refresh(follow: false, anchor: (row, -12))
   }
 
   func find(_ text: String) {
@@ -642,7 +672,11 @@ final class Transcript: OverlayScroll {
       object: contentView)
   }
   required init?(coder: NSCoder) { fatalError() }
-  var following: Bool { sheet.frame.height - contentView.bounds.maxY < 4 }
+  var following: Bool {
+    let end = offsets.last ?? 0
+    let padded = openingAnchor != nil && sheet.frame.height > max(contentSize.height, end) + 1
+    return !padded && sheet.frame.height - contentView.bounds.maxY < 4
+  }
   private var followResize: Bool?
   override func setFrameSize(_ newSize: NSSize) {
     if newSize != frame.size && followResize == nil { followResize = following }
@@ -670,6 +704,8 @@ final class Transcript: OverlayScroll {
     turnIndices.removeAll()
     groupSizes.removeAll()
     groupTitles.removeAll()
+    longCompletedGroups.removeAll()
+    groupSummaryOnly.removeAll()
     runs.removeAll()
     proofs.removeAll()
     indentedRows.removeAll()
@@ -702,6 +738,7 @@ final class Transcript: OverlayScroll {
       let follow = items.isEmpty || following
       if !receivedInitialSnapshot, openAtLastUserMessage, destinationMessage == nil {
         destinationMessage = rows.last { $0.role == .user && $0.state != .queued }?.id
+        openingAnchor = destinationMessage
       }
       receivedInitialSnapshot = true
       pending.removeAll()
@@ -821,6 +858,7 @@ final class Transcript: OverlayScroll {
   }
 
   func scrollToEnd() {
+    openingAnchor = nil
     refresh(follow: true)
   }
   func scrollToStart() {
@@ -911,17 +949,18 @@ final class Transcript: OverlayScroll {
     }
     return item
   }
-  private func refresh(follow: Bool) {
+  private func refresh(follow: Bool, anchor proposed: (index: Int, distance: CGFloat)? = nil) {
     let w = contentSize.width
     let h = contentSize.height
     guard !rendering, w > 100, h > 0 else { return }
     rendering = true
     defer { rendering = false }
-    let anchor = index(contentView.bounds.minY)
-    let distance = contentView.bounds.minY - offsets[anchor]
+    let anchor = proposed?.index ?? index(contentView.bounds.minY)
+    let distance = proposed?.distance ?? (contentView.bounds.minY - offsets[anchor])
     // Keep the reader's first line stable as estimates give way to measured heights.
     for _ in 0..<max(5, Int(h / 24) + 2) {
-      let end = max(0, (offsets.last ?? 0) - h)
+      let desiredEnd = openingAnchor.flatMap { indices[$0] }.map { offsets[$0] - 12 } ?? 0
+      let end = max(desiredEnd, (offsets.last ?? 0) - h, 0)
       let top = follow ? end : min(end, max(0, offsets[anchor] + distance))
       let first = index(top)
       let limit = index(top + h)
@@ -1052,7 +1091,7 @@ final class Transcript: OverlayScroll {
           if let target = item.targetChatID {
             let title = item.activityVerb == "Subagent" ? "Open subagent" : "Open chat"
             row.activityActions.append((title, "arrow.up.right", { [weak self] in
-              self?.conversation?.workspace?.open(target)
+              self?.conversation?.workspace?.openSideThread(target)
             }))
           }
           #if !FOX_STORE
@@ -1081,7 +1120,7 @@ final class Transcript: OverlayScroll {
             item, width: w, style: style, open: open, answer: answers[id],
             agent: agent, agentLogo: agentLogo, root: root, proposal: proposal,
             groupCount: groupSizes[i], showGroup: groupIsOpen(i),
-            insideGroup: indentedRows.contains(i),
+            summaryOnly: groupSummaryOnly.contains(i), insideGroup: indentedRows.contains(i),
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },
@@ -1104,7 +1143,7 @@ final class Transcript: OverlayScroll {
         reindex(dirty)
         continue
       }
-      sheet.setFrameSize(NSSize(width: w, height: max(h, offsets.last ?? 0)))
+      sheet.setFrameSize(NSSize(width: w, height: h + end))
       if abs(contentView.bounds.minY - top) > 0.1 {
         contentView.scroll(to: NSPoint(x: 0, y: top))
         reflectScrolledClipView(contentView)
