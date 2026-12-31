@@ -209,6 +209,8 @@ const startApp = Effect.fn("startApp")(function* (input: {
       ...webEnv,
       T3CODE_DEV_ALLOWED_ORIGINS: origin,
       T3CODE_DEV_AUTH_TOKEN: credential,
+      // The page for a browser in another network: the same files, on an origin of their own.
+      FOX_LINK_PAGE_URL: `http://localhost:${webPort}`,
     };
     const startServer = start({
       cwd: checkout,

@@ -7,6 +7,7 @@ import * as NodeWS from "@effect/platform-node/NodeWS";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import type { BrowserLinkOffer } from "@t3tools/contracts/pairing";
 import {
+  computerHost,
   newLinkSecret,
   pairRoomOf,
   readSocket,
@@ -144,6 +145,7 @@ const make = Effect.gen(function* () {
   };
 
   const passRequest = async (
+    host: string,
     browser: Browser,
     channel: SecureChannel,
     ask: Record<string, unknown>,
@@ -160,7 +162,8 @@ const make = Effect.gen(function* () {
       await sendJson(channel, { status: 503, headers: [] });
       return channel.end();
     }
-    const passed: Record<string, string> = { host: `${browser.peer.toLowerCase()}.invalid` };
+    // Its own address, which the browser signed: the host checks the proof against these two.
+    const passed: Record<string, string> = { host, "x-forwarded-proto": "https" };
     for (const [name, value] of headers as ReadonlyArray<[string, string]>) {
       const lower = name.toLowerCase();
       if (!HOP_HEADERS.has(lower) && !isProxyHeader(lower)) passed[lower] = value;
@@ -218,12 +221,15 @@ const make = Effect.gen(function* () {
     const { access_token: token } = yield* decodeSignIn(answer);
     const { sessionId } = yield* sessions.verify(token);
     yield* remember(browser.peer, { sessionId });
+    // It may have been taken away before the line above.
+    yield* tidy;
   });
 
-  const passSocket = async (channel: SecureChannel, path: string) => {
+  const passSocket = async (host: string, channel: SecureChannel, path: string) => {
     const socket = connectMain();
     if (socket === null || !path.startsWith("/")) return channel.close();
-    const main = new NodeWS.WebSocket(`ws://browser.invalid${path}`, {
+    const main = new NodeWS.WebSocket(`ws://${host}${path}`, {
+      headers: { "x-forwarded-proto": "https" },
       createConnection: () => socket as never,
       perMessageDeflate: false,
       maxPayload: MAX_MESSAGE_BYTES,
@@ -260,6 +266,7 @@ const make = Effect.gen(function* () {
   const serve = Effect.fn("BrowserLinks.serve")(
     function* (browser: Browser, stream: ByteStream) {
       const own = yield* identity;
+      const host = computerHost(linkKeyId(own.publicKey));
       const streams = open.get(browser.peer) ?? new Set();
       open.set(browser.peer, streams.add(stream));
       yield* Effect.tryPromise({
@@ -272,9 +279,9 @@ const make = Effect.gen(function* () {
             peer: browser.peer,
           });
           const ask = await receiveJson(channel);
-          if (ask.do === "request") return passRequest(browser, channel, ask);
+          if (ask.do === "request") return passRequest(host, browser, channel, ask);
           if (ask.do === "socket" && typeof ask.path === "string") {
-            return passSocket(channel, ask.path);
+            return passSocket(host, channel, ask.path);
           }
           channel.close();
         },
@@ -329,9 +336,10 @@ const make = Effect.gen(function* () {
     yield* Effect.suspend(() => save(browsers.filter(({ peer }) => peer !== browser.peer))).pipe(
       lock.withPermits(1),
     );
-    yield* relay.removeGuest(browser.peer);
+    // Before the line goes, or the browser would take this for a network that is away.
     for (const stream of open.get(browser.peer) ?? []) stream.close();
     open.delete(browser.peer);
+    yield* relay.removeGuest(browser.peer);
     yield* relay.leave({ ...roomOf(browser), fingerprint: browser.peer }, Effect.void);
   });
   const withdraw = (pairingLinkId: string) =>

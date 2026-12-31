@@ -799,7 +799,8 @@ function LiveCode({
                 <QRCodeSvg
                   value={link}
                   size={196}
-                  level="M"
+                  // The relay's link is longer; fewer spare dots keep it easy to scan.
+                  level={way === null ? "M" : "L"}
                   marginSize={1}
                   title={gt`Pairing link for the phone`}
                 />
@@ -812,7 +813,7 @@ function LiveCode({
                 <div className="min-w-0 text-center text-sm">
                   <p>
                     {way !== null
-                      ? gt`Works from any network, encrypted through the relay`
+                      ? gt`Works from anywhere through the relay`
                       : needsTailscale
                         ? gt`Works through Tailscale`
                         : gt`Works on the same network`}

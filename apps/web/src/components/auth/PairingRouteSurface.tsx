@@ -14,7 +14,6 @@ import {
 } from "../../environments/primary";
 import { readHostedPairingRequest } from "../../hostedPairing";
 import { resolveRemotePairingTarget } from "@t3tools/shared/remote";
-import { hostedThreadLink } from "@t3tools/shared/threadLinks";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { StandalonePage, StandalonePageHeader } from "../ui/standalone-page";
@@ -146,7 +145,14 @@ export function PairingRouteSurface({
   );
 }
 
-export function HostedPairingRouteSurface() {
+export function HostedPairingRouteSurface({
+  nextPath = "/",
+  onPaired,
+}: {
+  /** Where "Open app" leads: the chat that the link was made for, else the start page. */
+  readonly nextPath?: string;
+  readonly onPaired?: () => void;
+}) {
   const m = useMessages();
   const connectPairingEnvironment = useAtomCommand(connectPairing, {
     reportFailure: false,
@@ -170,7 +176,9 @@ export function HostedPairingRouteSurface() {
   );
   const [message, setMessage] = useState(() =>
     origin
-      ? m(msg("This link adds a backend to this browser. Continue only if you trust it."))
+      ? request?.invitation
+        ? m(msg("This browser can then use Fox there. Continue only if you made this code."))
+        : m(msg("This link adds a backend to this browser. Continue only if you trust it."))
       : request
         ? m(msg("This pairing link has an invalid backend host."))
         : m(msg("This pairing link is missing its backend host or token.")),
@@ -223,6 +231,7 @@ export function HostedPairingRouteSurface() {
       pairingCode: request.token,
     });
     if (result._tag === "Success") {
+      onPaired?.();
       setStatus("paired");
       setMessage(
         request.label
@@ -245,11 +254,15 @@ export function HostedPairingRouteSurface() {
       <StandalonePageHeader
         title={
           status === "paired"
-            ? gt`Backend paired`
+            ? request?.invitation
+              ? gt`Connected to the computer`
+              : gt`Backend paired`
             : status === "error"
               ? gt`Pairing failed`
               : status === "confirm"
-                ? gt`Add this backend?`
+                ? request?.invitation
+                  ? gt`Connect to this computer?`
+                  : gt`Add this backend?`
                 : gt`Pairing backend`
         }
         description={message}
@@ -291,7 +304,7 @@ export function HostedPairingRouteSurface() {
         {status === "confirm" ? (
           <>
             <Button size="sm" onClick={() => void submitHostedPairingRequest()}>
-              <T>Add backend</T>
+              {request?.invitation ? <T>Connect</T> : <T>Add backend</T>}
             </Button>
             <Button
               size="sm"
@@ -314,29 +327,13 @@ export function HostedPairingRouteSurface() {
           </Button>
         ) : null}
         {status === "paired" ? (
-          <Button size="sm" variant="outline" onClick={() => (window.location.href = chatPath())}>
+          <Button size="sm" variant="outline" onClick={() => (window.location.href = nextPath)}>
             <T>Open app</T>
           </Button>
         ) : null}
       </div>
     </StandalonePage>
   );
-}
-
-/** The chat that the link was made for, else the start page. */
-function chatPath(): string {
-  try {
-    const session = JSON.parse(new URL(window.location.href).searchParams.get("session") ?? "");
-    if (typeof session.environmentId !== "string" || typeof session.threadId !== "string")
-      return "/";
-    const next = new URL(hostedThreadLink(session, window.location.origin));
-    if (typeof session.terminalId === "string") {
-      next.searchParams.set("terminal", JSON.stringify(session.terminalId));
-    }
-    return next.pathname + next.search;
-  } catch {
-    return "/";
-  }
 }
 
 function errorMessageFromUnknown(error: unknown, m: M): string {

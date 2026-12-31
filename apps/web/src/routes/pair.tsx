@@ -8,6 +8,7 @@ import {
   PairingPendingSurface,
   PairingRouteSurface,
 } from "../components/auth/PairingRouteSurface";
+import { skipPermissionNotice } from "../components/PermissionUpdateNotice";
 
 const SessionHandoff = Schema.Struct({
   environmentId: EnvironmentId,
@@ -53,6 +54,14 @@ export const Route = createFileRoute("/pair")({
   pendingComponent: PairRoutePendingView,
 });
 
+function chatPath(session: SessionHandoff): string {
+  const next = new URL(hostedThreadLink(session, window.location.origin));
+  if (session.terminalId !== undefined) {
+    next.searchParams.set("terminal", JSON.stringify(session.terminalId));
+  }
+  return next.pathname + next.search;
+}
+
 function PairRouteView() {
   const router = useRouter();
   const { session } = Route.useSearch();
@@ -63,7 +72,14 @@ function PairRouteView() {
   }
 
   if (authGateState.status === "hosted-pairing") {
-    return <HostedPairingRouteSurface />;
+    return session === undefined ? (
+      <HostedPairingRouteSurface />
+    ) : (
+      <HostedPairingRouteSurface
+        nextPath={chatPath(session)}
+        onPaired={() => skipPermissionNotice(session.environmentId)}
+      />
+    );
   }
 
   return (
@@ -72,11 +88,8 @@ function PairRouteView() {
       onAuthenticated={() => {
         // Recreate the connection so WebSocket and cached scopes use the new pairing cookie.
         if (session !== undefined) {
-          const next = new URL(hostedThreadLink(session, window.location.origin));
-          if (session.terminalId !== undefined) {
-            next.searchParams.set("terminal", JSON.stringify(session.terminalId));
-          }
-          window.location.replace(next);
+          skipPermissionNotice(session.environmentId);
+          window.location.replace(chatPath(session));
           return;
         }
         router.history.replace("/");

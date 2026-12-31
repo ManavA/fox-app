@@ -1,4 +1,6 @@
 import {
+  COMPUTER_HOST_SUFFIX,
+  computerHost,
   ComputerTunnel,
   joinComputer,
   sendSocketClose,
@@ -7,15 +9,12 @@ import {
   type BrowserPair,
 } from "@t3tools/shared/foxLink/browserLink";
 import type { LinkPlatform, LinkSocket } from "@t3tools/shared/foxLink/client";
-import { fromBase64Url } from "@t3tools/shared/foxLink/protocol";
 import {
   browserIdentity,
   makeBrowserKey,
   type SecureChannel,
 } from "@t3tools/shared/foxLink/secureChannel";
 
-/** Computers behind the relay have an address that no name server knows, so nothing leaves by mistake. */
-const SUFFIX = ".fox-link.invalid";
 const DATABASE = "fox-link";
 const STORE = "computers";
 
@@ -55,12 +54,9 @@ const store = async (mode: IDBTransactionMode) => {
   return (await settled(opening)).transaction(STORE, mode).objectStore(STORE);
 };
 
-const hostOf = (computer: string) =>
-  `${Array.from(fromBase64Url(computer)!.subarray(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("")}${SUFFIX}`;
-
 export const isTunnelUrl = (url: string | URL) => {
   const parsed = typeof url === "string" ? URL.parse(url) : url;
-  return parsed?.hostname.endsWith(SUFFIX) === true;
+  return parsed?.hostname.endsWith(COMPUTER_HOST_SUFFIX) === true;
 };
 
 const tunnels = new Map<string, Promise<ComputerTunnel>>();
@@ -87,7 +83,7 @@ const tunnelTo = (host: string) => {
 export const joinOverRelay = async (invitation: BrowserInvitation): Promise<string> => {
   const key = await makeBrowserKey();
   const pair = await joinComputer({ invitation, identity: await browserIdentity(key), platform });
-  const host = hostOf(pair.computer);
+  const host = computerHost(pair.computer);
   await settled((await store("readwrite")).put({ pair, key } satisfies SavedComputer, host));
   const old = tunnels.get(host);
   tunnels.delete(host);

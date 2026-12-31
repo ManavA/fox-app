@@ -186,6 +186,14 @@ export const joinComputer = async (input: {
   }
 };
 
+/**
+ * The host name in a paired browser's requests. No name server knows it, so nothing leaves by
+ * mistake. The computer checks a sign-in's key proof against the same address.
+ */
+export const COMPUTER_HOST_SUFFIX = ".fox-link.invalid";
+export const computerHost = (computer: string) =>
+  `${Array.from(fromBase64Url(computer)!.subarray(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("")}${COMPUTER_HOST_SUFFIX}`;
+
 export const pairRoomOf = (peer: string, secret: Uint8Array) => ({
   peer,
   salt: linkPairSecrets(secret).salt,

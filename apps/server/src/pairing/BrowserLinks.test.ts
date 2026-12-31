@@ -2,6 +2,7 @@ import { expect, it } from "@effect/vitest";
 import { nodePlatform } from "@t3tools/fox-link/testkit/device";
 import { startWorker } from "@t3tools/fox-link/testkit/localWorker";
 import {
+  computerHost,
   ComputerTunnel,
   joinComputer,
   sendSocketMessage,
@@ -125,6 +126,9 @@ it.live.each(settings)("lets a browser in through %s", ([, access]) =>
     const shown = (yield* Effect.promise(() => who.json())) as { headers: Record<string, string> };
     expect(shown.headers["x-kept"]).toBe("yes");
     expect(shown.headers["x-forwarded-for"]).toBeUndefined();
+    // A key proof names the address that the browser used.
+    expect(shown.headers.host).toBe(computerHost(pair.computer));
+    expect(shown.headers["x-forwarded-proto"]).toBe("https");
     expect(JSON.stringify(shown)).not.toContain("127.0.0.1");
 
     const events: Array<SocketEvent> = [];
