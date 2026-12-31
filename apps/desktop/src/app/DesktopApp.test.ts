@@ -515,3 +515,22 @@ it.effect.each(["Turn off and open", "Quit"])(
       assert.equal(events.includes("quit"), choice === "Quit");
     }).pipe(Effect.provide(Layer.mergeAll(DesktopShutdown.layer, NodeServices.layer))),
 );
+
+it.effect("counts a start as healthy only when the same server stays ready", () =>
+  Effect.gen(function* () {
+    let pid = 1;
+    let ready = true;
+    const healthy = yield* DesktopApp.awaitStableBackend(
+      Effect.sync(() => ({ ready, activePid: Option.some(pid) })),
+    ).pipe(Effect.forkChild);
+    yield* TestClock.adjust("20 seconds");
+    ready = false;
+    yield* TestClock.adjust("5 seconds");
+    ready = true;
+    pid = 2;
+    yield* TestClock.adjust("29 seconds");
+    assert.isUndefined(healthy.pollUnsafe());
+    yield* TestClock.adjust("5 seconds");
+    assert.isDefined(healthy.pollUnsafe());
+  }),
+);

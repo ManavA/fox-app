@@ -6,8 +6,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Fiber from "effect/Fiber";
+import * as TestClock from "effect/testing/TestClock";
 
-import { NewerDatabaseError } from "./databaseUse.ts";
+import { NewerDatabaseError, noteStableStart, noteUpgradeStarted } from "./databaseUse.ts";
 import { BUILD_MIGRATION_HEAD, runMigrations } from "./Migrations.ts";
 import { bringBackNewerDatabase } from "./newerDatabase.ts";
 import * as SqlitePersistence from "./Sqlite.ts";
@@ -131,6 +133,30 @@ it.layer(NodeServices.layer)("data from a newer Fox", (it) => {
       yield* bringBackNewerDatabase(home.dbPath);
       yield* home.start;
       expect(yield* home.query(tables)).toEqual([{ name: "newer_chats" }]);
+    }),
+  );
+});
+
+it.layer(NodeServices.layer)("a start that ends early", (it) => {
+  it.effect("does not count as good until the server ran for half a minute", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const home = yield* makeHome;
+      yield* noteUpgradeStarted(home.dbPath, OLD, HEAD);
+      const note = Effect.map(
+        fs.readFileString(home.file("last-used-by.json")),
+        (text) => JSON.parse(text) as { unfinished?: unknown },
+      );
+      const ended = yield* Effect.forkChild(noteStableStart(home.dbPath, HEAD));
+      yield* TestClock.adjust("29 seconds");
+      yield* TestClock.withLive(Effect.timeoutOption(Fiber.await(ended), "500 millis"));
+      yield* Fiber.interrupt(ended);
+      expect((yield* note).unfinished).toMatchObject({ from: OLD });
+
+      const running = yield* Effect.forkChild(noteStableStart(home.dbPath, HEAD));
+      yield* TestClock.adjust("30 seconds");
+      yield* Fiber.join(running);
+      expect((yield* note).unfinished).toBeUndefined();
     }),
   );
 });

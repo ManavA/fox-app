@@ -66,6 +66,10 @@ export const noteGoodStart = Effect.fn("databaseUse.noteGoodStart")(
   Effect.ignoreCause({ log: true }),
 );
 
+/** As long as the desktop app counts an end as part of a failed start (STABLE_RUN_MS there). */
+export const noteStableStart = (dbPath: string, migrationHead: number) =>
+  noteGoodStart(dbPath, migrationHead).pipe(Effect.delay("30 seconds"));
+
 export const noteUpgradeStarted = Effect.fn("databaseUse.noteUpgradeStarted")(
   function* (dbPath: string, from: number, migrationHead: number) {
     const use = withUpgradeStarted(readNote(dbPath), {

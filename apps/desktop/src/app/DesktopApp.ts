@@ -1,5 +1,4 @@
 import { PreviewManager } from "../preview/Manager.ts";
-import * as Schedule from "effect/Schedule";
 import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Deferred from "effect/Deferred";
@@ -558,18 +557,29 @@ const startup = Effect.gen(function* () {
   const readiness = yield* backendPool.primary;
   yield* Effect.gen(function* () {
     if (backendStarted) {
-      yield* readiness.snapshot.pipe(
-        Effect.repeat({
-          schedule: Schedule.spaced("1 second"),
-          until: (snapshot) => snapshot.ready,
-        }),
-        Effect.timeout("2 minutes"),
-      );
+      yield* awaitStableBackend(readiness.snapshot).pipe(Effect.timeout("3 minutes"));
     }
     if (!(yield* Ref.get((yield* DesktopState.DesktopState).quitting)))
       yield* updates.markStartupHealthy;
   }).pipe(Effect.ignore, Effect.forkScoped);
 }).pipe(Effect.withSpan("desktop.startup"));
+
+type BackendReadiness = Pick<DesktopBackendManager.DesktopBackendSnapshot, "ready" | "activePid">;
+
+/** A server that ends soon after it was ready is a failed start, not a good one. */
+export const awaitStableBackend = Effect.fnUntraced(function* (
+  snapshot: Effect.Effect<BackendReadiness>,
+) {
+  let readyFor = 0;
+  let pid: number | undefined;
+  while (readyFor < DesktopBackendManager.STABLE_RUN_MS) {
+    yield* Effect.sleep("1 second");
+    const { ready, activePid } = yield* snapshot;
+    const same = ready && Option.getOrUndefined(activePid) === pid;
+    readyFor = same ? readyFor + 1_000 : 0;
+    pid = Option.getOrUndefined(activePid);
+  }
+});
 
 const scopedProgram = Effect.scoped(
   Effect.gen(function* () {
