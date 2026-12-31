@@ -1417,7 +1417,7 @@ it("returns focus to the pop-out composer when one of its menus closes", async (
   const popoutWindow = threadPopoutWindow(threadRef)!;
   const popout = popoutWindow.document;
   const trigger = await vi.waitFor(() => {
-    const button = popout.querySelector<HTMLButtonElement>('button[aria-label="GPT-5.4"]');
+    const button = popout.querySelector<HTMLButtonElement>('button[aria-label^="GPT-5.4"]');
     expect(button).not.toBeNull();
     return button!;
   });
@@ -2186,7 +2186,7 @@ it("a model picked for an existing thread reaches the server before any message 
   const modelSets = () =>
     dispatchedCommands().filter((command) => command.type === "thread.model-selection.set");
 
-  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+  await page.getByRole("button", { name: /^GPT-5\.4(,|$)/ }).click();
   await page.getByRole("option", { name: /GPT-5\.5/ }).click();
   await vi.waitFor(() =>
     expect(modelSets()).toEqual([
@@ -2201,7 +2201,7 @@ it("a model picked for an existing thread reaches the server before any message 
   await userEvent.keyboard("{Escape}");
   await app.router.navigate({ href: `/${ENVIRONMENT_ID}/${aliasThread.id}` });
   await expect.element(page.getByText("Answer 0 for thread-model-alias.")).toBeVisible();
-  await page.getByRole("button", { name: "GPT-5.4", exact: true }).click();
+  await page.getByRole("button", { name: /^GPT-5\.4(,|$)/ }).click();
   await page.getByRole("option", { name: /GPT-5\.4/ }).click();
   await vi.waitFor(() =>
     expect(modelSets().at(-1)).toEqual(
@@ -3929,11 +3929,11 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   const compactAndSend = page.getByRole("button", { name: "Compact and send" });
   await expect.element(compactAndSend).toBeVisible();
 
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await page.getByRole("button", { name: /^Claude Opus 4\.6(,|$)/ }).click();
   // The picker lists only the active provider's models until you search.
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^GPT-5\.4(,|$)/ })).toBeVisible();
   await expect.element(compactAndSend).not.toBeInTheDocument();
   // Picking a model leaves the composer's settings menu open.
   await userEvent.keyboard("{Escape}");
@@ -3972,7 +3972,7 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   const claudeContext = page.getByText("250k / 1m", { exact: true });
   await expect.element(claudeContext).toBeVisible();
 
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await page.getByRole("button", { name: /^Claude Opus 4\.6(,|$)/ }).click();
   await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
   await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
   await expect.element(page.getByText("Context handoff pending")).toBeVisible();
@@ -4006,7 +4006,7 @@ it("the empty thread the server made on Codex uses the agent that is set up", as
 
   await expect.element(page.getByRole("button", { name: /Opus 4\.6/ })).toBeVisible();
   await expect
-    .element(page.getByRole("button", { name: "GPT-5.4", exact: true }))
+    .element(page.getByRole("button", { name: /^GPT-5\.4(,|$)/ }))
     .not.toBeInTheDocument();
   await expect.element(page.getByText(/Codex is not set up/)).not.toBeInTheDocument();
 
@@ -4036,7 +4036,7 @@ it("keeps Codex while it is still being checked", async () => {
     auth: { status: "unknown" },
   });
 
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  await expect.element(page.getByRole("button", { name: /^GPT-5\.4(,|$)/ })).toBeVisible();
 });
 
 it("folds large logs containing thread links in both focused and redirected pastes", async () => {
