@@ -72,8 +72,8 @@ import FoxKit
     }
   }
   private func offerPausedSetup() {
-    workspace.reportConnection("Setup is not finished.", actions: [
-      ("Continue setup", { [weak self] in
+    workspace.reportConnection(NativeStrings.text("Setup is not finished."), actions: [
+      (NativeStrings.text("Continue setup"), { [weak self] in
         self?.workspace.reportConnection("")
         self?.showFirstRun()
       }),

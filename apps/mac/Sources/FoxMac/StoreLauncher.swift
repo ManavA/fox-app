@@ -172,6 +172,7 @@
 
     private func connect(previous: Destination? = nil, link: URL? = nil) {
       task?.cancel()
+      welcome.show(.connect)
       welcome.note.stringValue = "Connecting…"
       task = Task { [self] in
         do {

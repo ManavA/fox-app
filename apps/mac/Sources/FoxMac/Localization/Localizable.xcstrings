@@ -14380,7 +14380,651 @@
           }
         }
       }
-    }
+    },
+    "%d agents are ready.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%d Agenten sind bereit."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%d 個のエージェントが使えます。"}}
+    } },
+    "1 agent is ready.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "1 Agent ist bereit."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "1 個のエージェントが使えます。"}}
+    } },
+    "%d projects found": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%d Projekte gefunden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%d 件のプロジェクトが見つかりました"}}
+    } },
+    "1 project found": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "1 Projekt gefunden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "1 件のプロジェクトが見つかりました"}}
+    } },
+    "%d projects chosen": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%d Projekte ausgewählt"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%d 件のプロジェクトを選択中"}}
+    } },
+    "1 project chosen": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "1 Projekt ausgewählt"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "1 件のプロジェクトを選択中"}}
+    } },
+    "%d chats are in the sidebar now.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%d Chats sind jetzt in der Seitenleiste."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%d 件のチャットをサイドバーに追加しました。"}}
+    } },
+    "1 chat is in the sidebar now.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "1 Chat ist jetzt in der Seitenleiste."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "1 件のチャットをサイドバーに追加しました。"}}
+    } },
+    "Accessible": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Barrierefrei"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "見やすさ重視"}}
+    } },
+    "Add": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Hinzufügen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "追加"}}
+    } },
+    "Add more agents": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Weitere Agenten hinzufügen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントを追加"}}
+    } },
+    "Agents can click and type in your apps.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten können in deinen Apps klicken und tippen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントがアプリ内でクリックや入力をできます。"}}
+    } },
+    "Agents can see the app they work in.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten sehen die App, in der sie arbeiten."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントが作業中のアプリを見られます。"}}
+    } },
+    "Agents can then use your apps. A Stop button stays on the screen.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten bedienen dann deine Apps. Eine Stopp-Taste bleibt sichtbar."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントがアプリを使えます。停止ボタンは常に表示されます。"}}
+    } },
+    "Agents may use this Mac": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten dürfen diesen Mac bedienen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントにこの Mac の使用を許可"}}
+    } },
+    "All Agents": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle Agenten"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべてのエージェント"}}
+    } },
+    "All set": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alles bereit"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "準備完了"}}
+    } },
+    "All themes": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle Designs"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべてのテーマ"}}
+    } },
+    "Allow": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erlauben"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "許可"}}
+    } },
+    "Allow all": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle erlauben"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべて許可"}}
+    } },
+    "Allowed": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erlaubt"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "許可済み"}}
+    } },
+    "Also from the ChatGPT and Claude websites.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Auch von den Websites ChatGPT und Claude."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ChatGPT と Claude のウェブサイトからも取り込めます。"}}
+    } },
+    "Bring them in": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Übernehmen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "取り込む"}}
+    } },
+    "Bring your work": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Bring deine Arbeit mit"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "作業を持ち込む"}}
+    } },
+    "Bringing them in…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wird übernommen…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "取り込んでいます…"}}
+    } },
+    "Browse": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Durchsuchen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "参照"}}
+    } },
+    "Check Again": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erneut prüfen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "もう一度確認"}}
+    } },
+    "Checking agents…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten werden geprüft…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントを確認しています…"}}
+    } },
+    "Checking sign-in methods…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Anmeldearten werden geprüft…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインイン方法を確認しています…"}}
+    } },
+    "Checking…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wird geprüft…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "確認しています…"}}
+    } },
+    "Choose": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Auswählen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "選択"}}
+    } },
+    "Choose light or dark, a style and a theme.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle hell oder dunkel, einen Stil und ein Design."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "明るさ、スタイル、テーマを選びます。"}}
+    } },
+    "Classics": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Klassiker"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "定番"}}
+    } },
+    "Close list": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Liste schließen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "リストを閉じる"}}
+    } },
+    "Close setup": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Einrichtung schließen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "初期設定を閉じる"}}
+    } },
+    "Codex and Claude Code projects": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Projekte aus Codex und Claude Code"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Codex と Claude Code のプロジェクト"}}
+    } },
+    "Connect": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbinden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "接続"}}
+    } },
+    "Connect a phone": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Telefon verbinden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "スマートフォンを接続"}}
+    } },
+    "Connect your agents": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbinde deine Agenten"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントを接続"}}
+    } },
+    "Connect your computer": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbinde deinen Computer"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "コンピュータを接続"}}
+    } },
+    "Connecting to %@…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verbindung zu %@…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%@ に接続しています…"}}
+    } },
+    "Continue": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Weiter"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "続ける"}}
+    } },
+    "Continue the projects and chats you started in other apps.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Setze Projekte und Chats aus anderen Apps fort."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ほかのアプリで始めたプロジェクトとチャットを続けられます。"}}
+    } },
+    "Copy Code": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Code kopieren"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "コードをコピー"}}
+    } },
+    "Couldn’t check GitHub. Try again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "GitHub konnte nicht geprüft werden. Versuche es erneut."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "GitHub を確認できませんでした。もう一度お試しください。"}}
+    } },
+    "Couldn’t load agents. Try again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Agenten konnten nicht geladen werden. Versuche es erneut."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントを読み込めませんでした。もう一度お試しください。"}}
+    } },
+    "Couldn’t load sign-in methods.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Anmeldearten konnten nicht geladen werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインイン方法を読み込めませんでした。"}}
+    } },
+    "Couldn’t look for projects.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Suche nach Projekten ist fehlgeschlagen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを検索できませんでした。"}}
+    } },
+    "Couldn’t refresh the connection.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Verbindung konnte nicht aktualisiert werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "接続を更新できませんでした。"}}
+    } },
+    "Couldn’t save the key. Enter it again to retry.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Der Schlüssel wurde nicht gesichert. Gib ihn erneut ein."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "キーを保存できませんでした。もう一度入力してください。"}}
+    } },
+    "Couldn’t send the sign-in response.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Anmeldeantwort konnte nicht gesendet werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインインの応答を送信できませんでした。"}}
+    } },
+    "Couldn’t start sign-in.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Anmeldung konnte nicht gestartet werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインインを開始できませんでした。"}}
+    } },
+    "Couldn’t turn on the agent.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Der Agent konnte nicht aktiviert werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントをオンにできませんでした。"}}
+    } },
+    "Couldn’t verify the sign-in response.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Anmeldeantwort konnte nicht geprüft werden."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインインの応答を確認できませんでした。"}}
+    } },
+    "Dark": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dunkel"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ダーク"}}
+    } },
+    "Device Control and Data Access": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gerätesteuerung und Datenzugriff"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "デバイスの制御とデータへのアクセス"}}
+    } },
+    "Enter key": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schlüssel eingeben"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "キーを入力"}}
+    } },
+    "Enter this one-time code in your browser.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gib diesen einmaligen Code im Browser ein."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "この 1 回限りのコードをブラウザで入力してください。"}}
+    } },
+    "Everything is allowed.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alles ist erlaubt."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべて許可されています。"}}
+    } },
+    "Fewer themes": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Weniger Designs"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "テーマを減らす"}}
+    } },
+    "Finish signing in in your browser. Fox will update this page when you return.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schließe die Anmeldung im Browser ab. Fox aktualisiert diese Seite, wenn du zurückkommst."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ブラウザでサインインを完了してください。戻ると Fox がこのページを更新します。"}}
+    } },
+    "Follow your agents and answer them from your phone or tablet.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verfolge deine Agenten und antworte ihnen von Telefon oder Tablet."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "スマートフォンやタブレットからエージェントを確認し、返答できます。"}}
+    } },
+    "Fox copies the last 30 days. The originals stay.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox kopiert die letzten 30 Tage. Die Originale bleiben."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "直近 30 日分をコピーします。元のデータは残ります。"}}
+    } },
+    "Fox on a tablet and a phone": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox auf Tablet und Telefon"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "タブレットとスマートフォンの Fox"}}
+    } },
+    "Fox sends no usage data.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox sendet keine Nutzungsdaten."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox は利用データを送信しません。"}}
+    } },
+    "Fox tells you when an agent is done or needs you.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox sagt dir, wenn ein Agent fertig ist oder dich braucht."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "エージェントの完了時や確認が必要なときにお知らせします。"}}
+    } },
+    "Fox will run this command in a terminal on this Mac.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox führt diesen Befehl in einem Terminal auf diesem Mac aus."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox がこの Mac のターミナルでこのコマンドを実行します。"}}
+    } },
+    "Fox works with the agents you already pay for.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox arbeitet mit den Agenten, die du schon bezahlst."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すでに契約しているエージェントを使えます。"}}
+    } },
+    "Fox works with the agents you already pay for. One is enough.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox arbeitet mit den Agenten, die du schon bezahlst. Einer genügt."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すでに契約しているエージェントを使えます。1 つで十分です。"}}
+    } },
+    "Imported": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Importiert"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "取り込み済み"}}
+    } },
+    "Install…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Installieren…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "インストール…"}}
+    } },
+    "Installation Instructions": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Installationsanleitung"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "インストール手順"}}
+    } },
+    "Let Fox use your Mac": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Lass Fox deinen Mac bedienen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox にこの Mac の使用を許可"}}
+    } },
+    "Light": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Hell"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ライト"}}
+    } },
+    "Light or dark": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Hell oder dunkel"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ライトまたはダーク"}}
+    } },
+    "Looking for projects…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Projekte werden gesucht…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを探しています…"}}
+    } },
+    "Make it yours": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Mach es zu deinem"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "自分好みに"}}
+    } },
+    "Manage": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Verwalten"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "管理"}}
+    } },
+    "Microphone": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Mikrofon"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "マイク"}}
+    } },
+    "Monospace": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Monospace"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "等幅"}}
+    } },
+    "New chat": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Neuer Chat"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "新しいチャット"}}
+    } },
+    "Next agent": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Nächster Agent"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "次のエージェント"}}
+    } },
+    "No agents are configured on this computer.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Computer sind keine Agenten eingerichtet."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このコンピュータにはエージェントが設定されていません。"}}
+    } },
+    "No projects found": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Keine Projekte gefunden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトが見つかりません"}}
+    } },
+    "Not now": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Nicht jetzt"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "今はしない"}}
+    } },
+    "Notifications": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Mitteilungen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "通知"}}
+    } },
+    "Older chats and website exports": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ältere Chats und Website-Exporte"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "以前のチャットとウェブの書き出し"}}
+    } },
+    "On your phone": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Auf deinem Telefon"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "スマートフォンでも"}}
+    } },
+    "Only for dictation.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Nur zum Diktieren."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "音声入力にのみ使います。"}}
+    } },
+    "Open Browser": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Browser öffnen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ブラウザを開く"}}
+    } },
+    "Open Sign-in Page": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Anmeldeseite öffnen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインインページを開く"}}
+    } },
+    "Open Sign-in Terminal…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Anmeldeterminal öffnen…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインイン用ターミナルを開く…"}}
+    } },
+    "Pick a look, connect your agents and bring your work.\nIt takes about a minute.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Wähle ein Aussehen, verbinde deine Agenten und bring deine Arbeit mit.\nDas dauert etwa eine Minute."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "外観を選び、エージェントをつなぎ、作業を持ち込みましょう。\n1 分ほどで終わります。"}}
+    } },
+    "Quit Fox, choose Stop everything, then open it again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Beende Fox, wähle Alles stoppen und öffne es wieder."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox を終了し「すべて停止」を選んでから開き直してください。"}}
+    } },
+    "Ready": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Bereit"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "準備完了"}}
+    } },
+    "Run in Terminal": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Im Terminal ausführen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ターミナルで実行"}}
+    } },
+    "Runs on Cursor. Needs a paid Grok Build plan.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Läuft über Cursor. Braucht einen bezahlten Grok-Build-Tarif."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Cursor で動作します。Grok Build の有料プランが必要です。"}}
+    } },
+    "Save": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Sichern"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "保存"}}
+    } },
+    "Save and Sign In": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Sichern und anmelden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "保存してサインイン"}}
+    } },
+    "Screen & System Audio Recording": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aufnahme von Bildschirm & Systemaudio"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "画面収録とシステムオーディオ録音"}}
+    } },
+    "Screen Recording": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Bildschirmaufnahme"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "画面収録"}}
+    } },
+    "Accessibility": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Bedienungshilfen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "アクセシビリティ"}}
+    } },
+    "Search and commands": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Suche und Befehle"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "検索とコマンド"}}
+    } },
+    "See it work": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Ausprobieren"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "動作を確認"}}
+    } },
+    "Select all": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle auswählen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべて選択"}}
+    } },
+    "Select none": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Keine auswählen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "選択を解除"}}
+    } },
+    "Set up all": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Alle einrichten"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "すべて設定"}}
+    } },
+    "Show the terminal": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Terminal zeigen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ターミナルを表示"}}
+    } },
+    "Sign in": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Anmelden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインイン"}}
+    } },
+    "Sign-in failed. Choose a method to try again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Anmeldung fehlgeschlagen. Wähle eine Art und versuche es erneut."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインインできませんでした。方法を選んでもう一度お試しください。"}}
+    } },
+    "Signed in": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Angemeldet"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サインイン済み"}}
+    } },
+    "Skip for now": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Vorerst überspringen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "今はスキップ"}}
+    } },
+    "Standard": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Standard"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "標準"}}
+    } },
+    "Start using Fox": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox verwenden"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox を使い始める"}}
+    } },
+    "Style": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Stil"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "スタイル"}}
+    } },
+    "Terminal colors from Ghostty": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Terminalfarben aus Ghostty"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Ghostty のターミナルカラー"}}
+    } },
+    "The provider wants to store this login in a file on this computer.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Der Anbieter möchte diese Anmeldung in einer Datei auf diesem Computer speichern."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロバイダがこのサインイン情報をこのコンピュータのファイルに保存しようとしています。"}}
+    } },
+    "Theme": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Design"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "テーマ"}}
+    } },
+    "They see the screen and use your apps until you quit Fox.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Sie sehen den Bildschirm und bedienen Apps, bis du Fox beendest."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox を終了するまで画面を見てアプリを操作します。"}}
+    } },
+    "This theme has one appearance.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Dieses Design hat nur ein Aussehen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このテーマの外観は 1 つだけです。"}}
+    } },
+    "Three keys worth knowing.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drei nützliche Tastenkürzel."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "覚えておくと便利な 3 つのキー。"}}
+    } },
+    "Try again": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erneut versuchen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "再試行"}}
+    } },
+    "Turn On": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktivieren"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "オンにする"}}
+    } },
+    "Turn on": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktivieren"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "オンにする"}}
+    } },
+    "Turns on all five. macOS asks you about each one.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktiviert alle fünf. macOS fragt jeweils nach."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "5 つすべてをオンにします。macOS が 1 つずつ確認します。"}}
+    } },
+    "Turns on everything that is missing. macOS asks you about each one.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Aktiviert alles, was fehlt. macOS fragt jeweils nach."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "残りをすべてオンにします。macOS が 1 つずつ確認します。"}}
+    } },
+    "Undo": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Rückgängig"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "元に戻す"}}
+    } },
+    "Use Gemini models with your Google account.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gemini-Modelle mit deinem Google-Konto nutzen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Google アカウントで Gemini モデルを使えます。"}}
+    } },
+    "Use a Personal Access Token…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Persönliches Zugriffstoken verwenden…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "個人用アクセストークンを使う…"}}
+    } },
+    "Use an API Key…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "API-Schlüssel verwenden…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "API キーを使う…"}}
+    } },
+    "Use my Ghostty look": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Mein Ghostty-Aussehen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "自分の Ghostty の外観を使う"}}
+    } },
+    "Verify": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Prüfen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "確認"}}
+    } },
+    "Vivid": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Kräftig"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "鮮やか"}}
+    } },
+    "Waiting for the provider…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Warten auf den Anbieter…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プロバイダを待っています…"}}
+    } },
+    "Welcome to Fox": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Willkommen bei Fox"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox へようこそ"}}
+    } },
+    "Welcome to Fox-App": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Willkommen bei Fox-App"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox-App へようこそ"}}
+    } },
+    "Your coding agents, in one window. They work on your own computer.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Deine Programmieragenten in einem Fenster. Sie arbeiten auf deinem eigenen Computer."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "コーディングエージェントを 1 つのウインドウに。自分のコンピュータで動作します。"}}
+    } },
+    "Try a sample project": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Beispielprojekt ausprobieren"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サンプルプロジェクトを試す"}}
+    } },
+    "Privacy Policy": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Datenschutz"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "プライバシーポリシー"}}
+    } },
+    "Pairing link": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Kopplungslink"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ペアリングリンク"}}
+    } },
+    "Address and code": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Adresse und Code"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "アドレスとコード"}}
+    } },
+    "Server address": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Serveradresse"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "サーバのアドレス"}}
+    } },
+    "Recent servers": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Letzte Server"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "最近のサーバ"}}
+    } },
+    "Paste pairing link": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Kopplungslink einsetzen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ペアリングリンクをペースト"}}
+    } },
+    "Pairing code": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Kopplungscode"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ペアリングコード"}}
+    } },
+    "Check your link or code. Use HTTPS except for local or private addresses.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Prüfe Link oder Code. Verwende HTTPS, außer bei lokalen oder privaten Adressen."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "リンクまたはコードを確認してください。ローカルまたはプライベートアドレス以外では HTTPS を使います。"}}
+    } },
+    "In Fox on your computer, open Settings, then Sharing & access. Choose Create pairing link and paste it here.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Öffne in Fox auf deinem Computer die Einstellungen, dann Teilen & Zugriff. Wähle Kopplungslink erstellen und setze ihn hier ein."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "コンピュータの Fox で「設定」から「共有とアクセス」を開き、ペアリングリンクを作成してここにペーストしてください。"}}
+    } },
+    "Enter the address of your computer and the one-time code from Settings, Sharing & access.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Gib die Adresse deines Computers und den einmaligen Code aus Einstellungen, Teilen & Zugriff ein."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "コンピュータのアドレスと、「設定」の「共有とアクセス」にある 1 回限りのコードを入力してください。"}}
+    } },
+    "Drag the fox into the list": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zieh den Fuchs in die Liste"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "キツネをリストにドラッグ"}}
+    } },
+    "Then turn on its switch.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schalte dann den Schalter ein."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "そのあとスイッチをオンにします。"}}
+    } },
+    "Click + below the list": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Klicke auf + unter der Liste"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "リストの下の + をクリック"}}
+    } },
+    "Then drag the fox into the window that opens.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zieh dann den Fuchs in das neue Fenster."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "開いたウインドウにキツネをドラッグします。"}}
+    } },
+    "Check that the switch for Fox is on": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Prüfe, ob der Schalter für Fox an ist"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox のスイッチがオンか確認"}}
+    } },
+    "Allow Fox in the question from macOS": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Erlaube Fox in der Frage von macOS"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "macOS の確認で Fox を許可"}}
+    } },
+    "Turn on the switch for Fox": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Schalte den Schalter für Fox ein"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox のスイッチをオンにする"}}
+    } },
+    "Restart Fox": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Fox neu starten"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox を再起動"}}
+    } },
+    "Setup is not finished.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Die Einrichtung ist nicht fertig."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "初期設定が完了していません。"}}
+    } },
+    "Continue setup": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Einrichtung fortsetzen"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "初期設定を続ける"}}
+    } },
+    "Press the button that adds Fox": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Drücke die Taste, die Fox hinzufügt"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Fox を追加するボタンを押してください"}}
+    } },
+    "%d chats": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "%d Chats"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "%d 件のチャット"}}
+    } },
+    "1 chat": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "1 Chat"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "1 件のチャット"}}
+    } }
   },
   "version": "1.0"
 }

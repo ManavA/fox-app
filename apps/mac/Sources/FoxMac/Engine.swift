@@ -84,8 +84,7 @@
     var computerPermissions: (() -> Void)?
     private var computerChannel: EngineComputerChannel?
     var allowsComputerControl: Bool { computerChannel != nil }
-    func allowControlFromPage() { computerChannel?.allowFromPage() }
-
+    func allowControlFromPage(_ yes: ControlYes) { computerChannel?.allowFromPage(yes) }
 
     init(
       resources: URL = Bundle.main.resourceURL!,

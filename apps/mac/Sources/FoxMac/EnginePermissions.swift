@@ -107,8 +107,7 @@
       }
       guard
         let base = Bundle.main.resourceURL,
-        let icon = NSImage(contentsOf: base.appending(path: "AppIcon.icns"))?.tiffRepresentation,
-        let png = NSBitmapImageRep(data: icon)?.representation(using: .png, properties: [:])
+        let png = Self.picture(base, compact: wanted != nil)
       else { return }
       let helper = base.appending(path: "computer-control/t3-computer-control")
       events?.cancel()
@@ -142,7 +141,8 @@
               "refused": states[row.id] == "Refused", "optional": row.id == "microphone",
             ] as [String: Any]
           },
-          "text": [
+          "compact": wanted != nil,
+          "text": wanted != nil ? Self.compactText() : [
             "title": "Allow Fox on this Mac", "grant": "Grant", "notNow": "Not now",
             "granted": "Granted", "drag": "Drag this icon into the list",
             "plus": "Press + below the list, then drag this icon into the window that opens",
@@ -211,6 +211,39 @@
           }
         } catch {}
       }
+    }
+
+    /// The first start shows the fox itself, the settings the icon of the app.
+    static func picture(_ resources: URL, compact: Bool) -> Data? {
+      guard compact else {
+        return NSImage(contentsOf: resources.appending(path: "AppIcon.icns"))?.tiffRepresentation
+          .flatMap(NSBitmapImageRep.init(data:))?.representation(using: .png, properties: [:])
+      }
+      let side = 352
+      guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8,
+        samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+      else { return nil }
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+      ProviderLogo.image("fox-app", name: "Fox", ink: .black, dark: true)
+        .draw(in: NSRect(x: 0, y: 0, width: side, height: side))
+      return bitmap.representation(using: .png, properties: [:])
+    }
+
+    /// The text before a line break is the headline.
+    static func compactText() -> [String: String] {
+      func text(_ source: String) -> String { NativeStrings.text(source) }
+      return [
+        "title": text("Let Fox use your Mac"), "grant": text("Allow"), "notNow": text("Not now"), "granted": text("Allowed"),
+        "drag": text("Drag the fox into the list") + "\n" + text("Then turn on its switch."),
+        "plus": text("Click + below the list") + "\n" + text("Then drag the fox into the window that opens."),
+        "add": text("Press the button that adds Fox"),
+        "confirm": text("Check that the switch for Fox is on"),
+        "answer": text("Allow Fox in the question from macOS"),
+        "switch": text("Turn on the switch for Fox"),
+        "restart": text("Restart Fox"),
+      ]
     }
 
     private func send(_ value: [String: Any]) {
