@@ -177,8 +177,8 @@ function Verdict({
         </div>
         {refreshButton}
       </div>
-      {why === null ? null : <p>{why}</p>}
-      {step ? <p className="text-muted-foreground wrap-anywhere">{step}</p> : null}
+      {why === null ? null : <p className="text-sm">{why}</p>}
+      {step ? <p className="text-sm text-muted-foreground wrap-anywhere">{step}</p> : null}
       <p className="text-xs text-muted-foreground">
         <T>
           Checked{" "}
