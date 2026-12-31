@@ -591,6 +591,7 @@ import {
   SwarmRunOn,
   StorageCleanupReport,
   DatabaseReclaimError,
+  SafetyCopiesError,
   DatabaseStorageStatus,
   ServerSettings,
   ServerSettingsError,
@@ -939,6 +940,7 @@ export const WS_METHODS = {
   serverGetStorageCleanupReport: "server.getStorageCleanupReport",
   serverGetDatabaseStorage: "server.getDatabaseStorage",
   serverReclaimDatabaseSpace: "server.reclaimDatabaseSpace",
+  serverRemoveOldSafetyCopies: "server.removeOldSafetyCopies",
   peerLinksList: "peerLinks.list",
   peerLinksNames: "peerLinks.names",
   threadHandoffOptions: "threadHandoff.options",
@@ -1428,6 +1430,11 @@ const WsThreadHandoffAdoptRpc = Rpc.make(WS_METHODS.threadHandoffAdopt, {
 const WsServerReclaimDatabaseSpaceRpc = Rpc.make(WS_METHODS.serverReclaimDatabaseSpace, {
   payload: Schema.Struct({}),
   error: Schema.Union([DatabaseReclaimError, EnvironmentAuthorizationError]),
+});
+
+const WsServerRemoveOldSafetyCopiesRpc = Rpc.make(WS_METHODS.serverRemoveOldSafetyCopies, {
+  payload: Schema.Struct({}),
+  error: Schema.Union([SafetyCopiesError, EnvironmentAuthorizationError]),
 });
 
 const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
@@ -3960,6 +3967,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsServerGetDatabaseStorageRpc,
   WsServerGetSettingsRpc,
   WsServerReclaimDatabaseSpaceRpc,
+  WsServerRemoveOldSafetyCopiesRpc,
   WsServerUpdateSettingsRpc,
   WsPeerLinksListRpc,
   WsPeerLinksNamesRpc,

@@ -897,7 +897,6 @@
   "36ece9a6a959f73c": "Det gick inte att starta kloningen.",
   "d374555bd90eaa78": "Startar kloning…",
   "b32c7529737314e1": "Klona projekt",
-  "f547f83be0bbe900": "Skapat utan en första commit",
   "9311d191093f2b50": ["Kunde inte skapa ", ["provider"], "-repot"],
   "146f0153eea600a0": "Projektnamn",
   "14bbcad4e392e8f7": ["Skapar ", ["path"], " på ", ["environment"]],
@@ -5540,6 +5539,7 @@
   "ec2f6296de408e69": ["Uppdatering av ", ["agent"]],
   "42b9d69515ab9e04": "Uppdatering av en agent",
   "6771c511d008e89a": "Import av chattar",
+  "6854f7ca049751b2": "Git-åtgärd",
   "07fb07896acb9436": "Kloning av ett repo",
   "5e5df9af28edd21b": "Skript för en klar chatt",
   "1cab150a53448f4a": "Osparad uppgift",
@@ -8480,5 +8480,6 @@
   "5610d1ca33ce0313": "Den här miljöns Fox-server väljer versioner av enhetsverktygen för sig själv och sina SSH-värdar. Uppdatera den servern för att få nyare verktygsversioner; att bara uppdatera webbläsaren eller mobilappen uppdaterar inte en fjärrserver.",
   "79251d601d53c582": [["status", "select", { "completed": "Skrev Fox-feedback", "declined": "Avböjde att skriva Fox-feedback", "failed": "Kunde inte skriva Fox-feedback", "inProgress": "Skriver Fox-feedback", "other": "Skriver Fox-feedback", "stopped": "Slutade skriva Fox-feedback" }]],
   "805c1c628d3a4479": [["status", "select", { "completed": "Sökte bland Fox-verktyg", "declined": "Avböjde att söka bland Fox-verktyg", "failed": "Kunde inte söka bland Fox-verktyg", "inProgress": "Söker bland Fox-verktyg", "other": "Söker bland Fox-verktyg", "stopped": "Slutade söka bland Fox-verktyg" }]],
-  "09a0aa7f2856292b": ["När du stoppar skickar ", ["environment"], " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. Fox begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."]
+  "09a0aa7f2856292b": ["När du stoppar skickar ", ["environment"], " inspelningen till OpenRouter. OpenRouter väljer vem som kör din modell. Fox begär att ingen data sparas; ditt OpenRouter-konto kan tillåta lagring av säkerhetsskäl."],
+  "4a6c409cea3fd8b4": "Git behöver ett namn och en e-postadress för dina commits. Kör git config --global user.name \"Ditt namn\" och git config --global user.email \"you@example.com\" i en terminal och gör sedan om din commit."
 }

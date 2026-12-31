@@ -1,6 +1,7 @@
 import { withFormerChatWords } from "@t3tools/shared/searchRanking";
 import { HOSTED_APP_CHANNEL } from "~/branding";
 import { isElectron } from "~/env";
+import { foldSearchQuery, scoreSearchTerms } from "@t3tools/shared/paletteSearch";
 import { isMacPlatform, isWindowsPlatform, normalizeSearchText } from "~/lib/utils";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { STATIC_KEYBINDING_COMMANDS, type KeybindingCommand } from "@t3tools/contracts/keybindings";
@@ -19,7 +20,7 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { SUPPORTED_LOCALES } from "../../i18n/locales";
 import type { MessageResolver } from "../../i18n/messages";
-import { withEverydayWords } from "../everydayWords";
+import { saysEverydayWords, withEverydayWords } from "../everydayWords";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
 
@@ -2655,42 +2656,58 @@ export function searchSettings(
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
   const queryTokens = normalizedQuery.split(" ");
+  const shownItems = settingsForThisPlatform(items);
+  // The palette's own matching, so a word that it finds is found here too.
+  const paletteMatch = (fields: ReadonlyArray<string>, typos: boolean) =>
+    scoreSearchTerms(foldSearchQuery(query), fields, { typos }) !== null;
 
-  return settingsForThisPlatform(items)
-    .flatMap((item, index) => {
-      const title = normalizeSearchText(mSource(item.title));
-      // The title as displayed, so search also works in the active language.
-      const displayedTitle = normalizeSearchText(translate(item.title));
-      const navLabel = SETTINGS_NAV_LABELS[item.to];
-      const displayedNavLabel = translate(navLabel);
-      const fields = withFormerChatWords([
-        title,
-        normalizeSearchText(mSource(SETTINGS_SECTION_LABELS[item.to])),
-        displayedTitle,
-        normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
-        normalizeSearchText(displayedNavLabel),
-        ...[FORMER_PAGE_LABELS[item.to] ?? []]
-          .flat()
-          .flatMap((label) => [mSource(label), translate(label)].map(normalizeSearchText)),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
-        ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
-      ]).map(normalizeSearchText);
-      if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
+  const search = (typos: boolean) =>
+    shownItems
+      .flatMap((item, index) => {
+        const title = normalizeSearchText(mSource(item.title));
+        // The title as displayed, so search also works in the active language.
+        const displayedTitle = normalizeSearchText(translate(item.title));
+        const navLabel = SETTINGS_NAV_LABELS[item.to];
+        const displayedNavLabel = translate(navLabel);
+        const fields = withFormerChatWords([
+          title,
+          normalizeSearchText(mSource(SETTINGS_SECTION_LABELS[item.to])),
+          displayedTitle,
+          normalizeSearchText(translate(SETTINGS_SECTION_LABELS[item.to])),
+          normalizeSearchText(displayedNavLabel),
+          ...[FORMER_PAGE_LABELS[item.to] ?? []]
+            .flat()
+            .flatMap((label) => [mSource(label), translate(label)].map(normalizeSearchText)),
+          ...(item.searchTerms ?? []).map((term) => normalizeSearchText(mSource(term))),
+          ...(item.searchTerms ?? []).map((term) => normalizeSearchText(translate(term))),
+        ]).map(normalizeSearchText);
+        const everyday =
+          item.everydayWords !== undefined &&
+          saysEverydayWords(normalizedQuery, item.everydayWords);
+        if (
+          !everyday &&
+          !queryTokens.every((token) => fields.some((field) => field.includes(token))) &&
+          !paletteMatch(fields, typos)
+        )
+          return [];
 
-      const rank = Math.max(
-        titleMatchRank(title, normalizedQuery, queryTokens),
-        titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
-        fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
-      );
-      return [{ item, index, rank }];
-    })
-    .toSorted(
-      (left, right) =>
-        Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
-        right.rank - left.rank ||
-        left.index - right.index,
-    )
-    .map(({ item }) => item);
+        const rank = Math.max(
+          titleMatchRank(title, normalizedQuery, queryTokens),
+          titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
+          everyday ? 4.5 : 0,
+          fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
+        );
+        return [{ item, index, rank }];
+      })
+      .toSorted(
+        (left, right) =>
+          Number(left.item.secondary ?? false) - Number(right.item.secondary ?? false) ||
+          right.rank - left.rank ||
+          left.index - right.index,
+      )
+      .map(({ item }) => item);
+  const found = search(false);
+  return found.length > 0 ? found : search(true);
 }
 
 // These rows only exist with separate fonts on, so a search jump to one turns them on.

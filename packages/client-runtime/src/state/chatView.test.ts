@@ -241,8 +241,7 @@ it("gives every open chat exactly one place, for each organization and sort", ()
           .map(({ id }) => id)
           .sort(),
       ).toEqual(all);
-      expect(placed.needsYou).toHaveLength(
-        organization === "status" ? 0 : organization === "project" ? 5 : 4,
-      );
+      expect(placed.pinned).toEqual(pinned);
+      expect(placed.needsYou).toHaveLength(organization === "status" ? 0 : 4);
     }
 });

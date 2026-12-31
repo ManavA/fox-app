@@ -1449,6 +1449,11 @@ export function createServerEnvironmentAtoms<R, E>(
     tag: WS_METHODS.serverReclaimDatabaseSpace,
     concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
   });
+  const removeOldSafetyCopies = createEnvironmentRpcCommand(runtime, {
+    label: "environment-data:server:remove-old-safety-copies",
+    tag: WS_METHODS.serverRemoveOldSafetyCopies,
+    concurrency: { mode: "singleFlight", key: ({ environmentId }) => environmentId },
+  });
   // Keyed by a JSON array of environment ids so one notice can list every machine.
   const databaseCompactionRecommendations = Atom.family((environmentIdsKey: string) => {
     const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
@@ -1608,6 +1613,7 @@ export function createServerEnvironmentAtoms<R, E>(
     databaseStorage,
     databaseCompactionRecommendations,
     reclaimDatabaseSpace,
+    removeOldSafetyCopies,
     storageCleanupReport: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:server:storage-cleanup-report",
       tag: WS_METHODS.serverGetStorageCleanupReport,

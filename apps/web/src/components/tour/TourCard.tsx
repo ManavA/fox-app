@@ -433,7 +433,7 @@ function useContent(
       return {
         title: gt`Find everything`,
         text: isPhone
-          ? gt`Type what you want, for example "text size" or "help". Later: open the menu at the top left, type in "Search" and press "Search all of Fox".`
+          ? gt`Type what you want, for example "text size" or "help". Later: open the menu at the top left and type in "Search".`
           : gt`Press ${{ keys }} and type what you want, for example "text size" or "help". The whole guide is in there too.`,
         main: { label: gt`Open search`, run: () => openCommandPalette() },
       };

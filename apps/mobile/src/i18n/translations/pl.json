@@ -899,7 +899,6 @@
   "36ece9a6a959f73c": "Nie udało się rozpocząć klonowania.",
   "d374555bd90eaa78": "Rozpoczynanie klonowania…",
   "b32c7529737314e1": "Klonuj projekt",
-  "f547f83be0bbe900": "Utworzono bez pierwszego commita",
   "9311d191093f2b50": ["Nie udało się utworzyć repozytorium ", ["provider"]],
   "146f0153eea600a0": "Nazwa projektu",
   "14bbcad4e392e8f7": ["Tworzy ", ["path"], " na ", ["environment"]],
@@ -6119,6 +6118,7 @@
   "ec2f6296de408e69": ["Aktualizacja: ", ["agent"]],
   "42b9d69515ab9e04": "Aktualizacja agenta",
   "6771c511d008e89a": "Import czatów",
+  "6854f7ca049751b2": "Operacja Git",
   "07fb07896acb9436": "Klonowanie repozytorium",
   "5e5df9af28edd21b": "Skrypt dokończonego czatu",
   "1cab150a53448f4a": "Niezapisane zadanie",
@@ -9344,5 +9344,6 @@
   "805c1c628d3a4479": [
     ["status", "select", { "completed": "Przeszukano narzędzia Fox", "declined": "Odrzucono przeszukiwanie narzędzi Fox", "failed": "Nie udało się przeszukać narzędzi Fox", "inProgress": "Przeszukiwanie narzędzi Fox", "other": "Przeszukiwanie narzędzi Fox", "stopped": "Zatrzymano przeszukiwanie narzędzi Fox" }]
   ],
-  "09a0aa7f2856292b": ["Po zatrzymaniu ", ["environment"], " wysyła nagranie do OpenRouter. OpenRouter wybiera, kto uruchamia Twój model. Fox żąda zerowego przechowywania danych; Twoje konto OpenRouter może zezwalać na przechowywanie ze względów bezpieczeństwa."]
+  "09a0aa7f2856292b": ["Po zatrzymaniu ", ["environment"], " wysyła nagranie do OpenRouter. OpenRouter wybiera, kto uruchamia Twój model. Fox żąda zerowego przechowywania danych; Twoje konto OpenRouter może zezwalać na przechowywanie ze względów bezpieczeństwa."],
+  "4a6c409cea3fd8b4": "Git potrzebuje nazwy i adresu e-mail do Twoich commitów. W terminalu uruchom git config --global user.name \"Twoje imię\" i git config --global user.email \"you@example.com\", a potem ponów commit."
 }

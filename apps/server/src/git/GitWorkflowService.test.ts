@@ -15,6 +15,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as TestClock from "effect/testing/TestClock";
 
 import { FolderPrograms, FolderProgramsRunningError } from "../orchestration-v2/FolderPrograms.ts";
+import { listMemoryWork } from "../background/memoryWork.ts";
 import * as ServerConfig from "../config.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as GitWorkflowService from "./GitWorkflowService.ts";
@@ -59,6 +60,34 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
     }).pipe(Effect.scoped, Effect.provide(layerGitWorkflow())),
   );
 
+  it.effect("holds back an update of Fox while it changes a checkout", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-git-hold-" });
+      const workflow = yield* GitWorkflowService.GitWorkflowService;
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      for (const args of [
+        ["init", "-b", "main"],
+        ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "--allow-empty", "-m", "init"],
+        ["branch", "other"],
+      ]) {
+        yield* driver.execute({ operation: "test.setupRepo", cwd, args });
+      }
+      const held: Array<ReadonlyArray<string | undefined>> = [];
+      const beforeCheckout = Effect.map(listMemoryWork, (works) => {
+        held.push(works.map((work) => work.holder));
+      });
+      yield* workflow.switchRef({ cwd, refName: "other" }, { beforeCheckout });
+      yield* workflow.createRef({ cwd, refName: "new", switchRef: true }, { beforeCheckout });
+      yield* workflow.pullCurrentBranch(cwd, { beforeCheckout }).pipe(Effect.flip);
+      yield* workflow
+        .preparePullRequestThread({ cwd, reference: "1", mode: "local" }, { beforeCheckout })
+        .pipe(Effect.exit);
+      assert.deepEqual(held, [["git-action"], ["git-action"], ["git-action"], ["git-action"]]);
+      assert.deepEqual(yield* listMemoryWork, []);
+    }).pipe(Effect.scoped, Effect.provide(layerGitWorkflow())),
+  );
+
   it.effect("leaves an automatic pull for later while a program of an agent can write there", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -78,6 +107,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
         },
       ];
       const asked: Array<unknown> = [];
+      const held: Array<string | undefined> = [];
       yield* Effect.gen(function* () {
         const driver = yield* GitVcsDriver.GitVcsDriver;
         const workflow = yield* GitWorkflowService.GitWorkflowService;
@@ -104,13 +134,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("GitWorkflowServi
         programs = [];
         yield* workflow.autoPullDefaultBranch(cwd, "main");
         assert.isTrue(yield* fileSystem.exists(path.join(cwd, "new.txt")));
+        assert.deepEqual(held, ["git-action", "git-action"]);
       }).pipe(
         Effect.provide(
           layerGitWorkflow(
             Layer.succeed(FolderPrograms, {
               running: () => Effect.succeed(programs),
               prepare: (...input) =>
-                Effect.suspend(() => {
+                Effect.flatMap(listMemoryWork, (works) => {
+                  held.push(...works.map((work) => work.holder));
                   asked.push(input);
                   return programs.length === 0
                     ? Effect.void

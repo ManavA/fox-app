@@ -44,6 +44,7 @@ import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as EffectWorker from "./orchestration-v2/EffectWorker.ts";
 import * as LegacyV1ThreadImporter from "./orchestration-v2/legacy/LegacyV1ThreadImporter.ts";
 import { noteStart } from "./persistence/databaseUse.ts";
+import { removeOldSafetyCopies } from "./persistence/safetyCopies.ts";
 import { BUILD_MIGRATION_HEAD } from "./persistence/Migrations.ts";
 import * as Orchestrator from "./orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
@@ -851,7 +852,12 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         },
       }),
     );
-    yield* Effect.forkScoped(noteStart(serverConfig.dbPath, BUILD_MIGRATION_HEAD));
+    yield* Effect.forkScoped(
+      noteStart(serverConfig.dbPath, BUILD_MIGRATION_HEAD).pipe(
+        Effect.andThen(removeOldSafetyCopies(serverConfig.dbPath)),
+        Effect.ignoreCause({ log: true }),
+      ),
+    );
     yield* Effect.logDebug("startup phase: complete");
     yield* flushCompileCache;
   }).pipe(

@@ -6,12 +6,17 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { databaseReclaimMinutes, type DatabaseStorageStatus } from "@t3tools/contracts/settings";
-import { useMessages, msg, T, useGT, Var } from "gt-react";
+import {
+  databaseReclaimMinutes,
+  type DatabaseStorageStatus,
+  type SafetyCopies,
+} from "@t3tools/contracts/settings";
+import { useMessages, msg, part, plural, T, useGT, Var } from "gt-react";
 import { useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { formatFixed } from "../../lib/formatBytes";
+import { formatBytes, formatFixed } from "../../lib/formatBytes";
+import { environmentAtomList, environmentIdsKey } from "../../state/environmentAtomList";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -180,6 +185,103 @@ function ReclaimRow({
             </AlertDialogPopup>
           </AlertDialog>
         </>
+      }
+    />
+  );
+}
+
+const databaseStorageAtom = environmentAtomList("web-safety-copies", (environmentId) =>
+  serverEnvironment.databaseStorage({ environmentId, input: {} }),
+);
+const removePermissionsAtom = environmentAtomList(
+  "web-safety-copies-permissions",
+  serverEnvironment.removeOldSafetyCopies.permissionAtom,
+);
+
+/** The copies of the database from before updates, on every computer that has some. */
+export function SafetyCopiesSection({
+  environments,
+}: {
+  environments: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>;
+}) {
+  const gt = useGT();
+  const key = environmentIdsKey(environments.map(({ environmentId }) => environmentId));
+  const statuses = useAtomValue(databaseStorageAtom(key));
+  const permissions = useAtomValue(removePermissionsAtom(key));
+  const rows = environments.flatMap((environment, index) => {
+    const status = statuses[index]!;
+    const copies = status._tag === "Success" ? status.value?.safetyCopies : undefined;
+    return copies === undefined || copies.count === 0
+      ? []
+      : [{ ...environment, copies, allowed: permissions[index]! }];
+  });
+  if (rows.length === 0) return null;
+  return (
+    <SettingsSection id="storage-safety-copies" title={gt`Copies from before updates`}>
+      {rows.map((row) => (
+        <SafetyCopiesRow key={row.environmentId} {...row} named={environments.length > 1} />
+      ))}
+    </SettingsSection>
+  );
+}
+
+function SafetyCopiesRow({
+  environmentId,
+  label,
+  copies,
+  allowed,
+  named,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly label: string;
+  readonly copies: SafetyCopies;
+  readonly allowed: boolean;
+  readonly named: boolean;
+}) {
+  const m = useMessages();
+  const gt = useGT();
+  const remove = useAtomCommand(serverEnvironment.removeOldSafetyCopies);
+  const [removing, setRemoving] = useState(false);
+  const size = formatBytes(copies.bytes);
+  const amount = gt`${plural(
+    { count: copies.count },
+    {
+      one: part`${{ count: copies.count }} copy, ${{ size }}`,
+      other: part`${{ count: copies.count }} copies, ${{ size }}`,
+    },
+  )}`;
+  const start = async () => {
+    setRemoving(true);
+    const result = await remove({ environmentId, input: {} });
+    setRemoving(false);
+    if (result._tag === "Success" || isAtomCommandInterrupted(result)) return;
+    const error = squashAtomCommandFailure(result);
+    toastManager.add({
+      type: "error",
+      title: gt`Could not remove old copies on ${{ environment: label }}`,
+      description:
+        error instanceof Error
+          ? (thrownErrorMessage(error, m) ?? error.message)
+          : gt`An error occurred.`,
+    });
+  };
+  return (
+    <SettingsRow
+      title={named ? `${label}: ${amount}` : amount}
+      description={
+        copies.oldCount > 0
+          ? gt`Old copies use ${{ size: formatBytes(copies.oldBytes) }}. Fox keeps the newest three and all from the last 14 days.`
+          : gt`Nothing to remove. Fox keeps the newest three and all from the last 14 days.`
+      }
+      control={
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={removing || !allowed || copies.oldCount === 0}
+          onClick={() => void start()}
+        >
+          {removing ? gt`Removing…` : gt`Remove old copies`}
+        </Button>
       }
     />
   );

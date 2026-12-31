@@ -10,6 +10,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/components/ChatView";
 import { openCommandPalette } from "~/commandPaletteBus";
+import { toastManager } from "~/components/ui/toast";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
   answerRpc,
@@ -65,12 +66,17 @@ const nameField = () => page.getByRole("textbox", { name: "Project name" });
 
 it("makes a project from the menu of a new chat and keeps what was typed and chosen", async () => {
   using _environment = environment();
+  using shown = vi.spyOn(toastManager, "add");
   const asked: ProjectCreateNewInput[] = [];
   const projectId = ProjectId.make("project-bakery");
   using _create = answerRpc(WS_METHODS.projectsCreateNew, (input: ProjectCreateNewInput) => {
     asked.push(input);
     publishFakeProject(projectId, `${ROOT}/bakery`, input.name);
-    return Effect.succeed({ projectId, workspaceRoot: `${ROOT}/bakery` });
+    return Effect.succeed({
+      projectId,
+      workspaceRoot: `${ROOT}/bakery`,
+      commitError: "Git could not sign.",
+    });
   });
   const draftId = startDraft("draft-new-project");
   useComposerDraftStore.getState().setPrompt(draftId, "Make a price list");
@@ -92,6 +98,7 @@ it("makes a project from the menu of a new chat and keeps what was typed and cho
   await userEvent.keyboard("Bakery{Enter}");
   await expect.element(page.getByRole("combobox", { name: "Bakery", exact: true })).toBeVisible();
   expect(asked).toEqual([{ name: "Bakery", exactName: true }]);
+  expect(shown).not.toHaveBeenCalled();
   expect(app.router.state.location.pathname).toBe(`/draft/${draftId}`);
   const store = useComposerDraftStore.getState();
   expect(store.getComposerDraft(draftId)?.prompt).toBe("Make a price list");

@@ -2562,6 +2562,7 @@ export const runGitStackedActionStream = (
         Effect.tap(deps.onSuccess),
         // A branch or commit can land before a later step fails or the client stops the stream.
         Effect.ensuring(deps.refreshStatus(input.cwd)),
+        holdsUpdate("git-action"),
         Effect.andThen(Queue.end(queue)),
       ),
   );
@@ -4990,6 +4991,7 @@ const layerWsRpc = (
           [WS_METHODS.serverGetStorageCleanupReport]: () => storageCleanup.reports,
           [WS_METHODS.serverGetDatabaseStorage]: () => databaseStorage.status,
           [WS_METHODS.serverReclaimDatabaseSpace]: () => databaseStorage.requestReclaim,
+          [WS_METHODS.serverRemoveOldSafetyCopies]: () => databaseStorage.removeOldCopies,
           [WS_METHODS.pairingSubscribe]: (_input) => pairedComputers.subscribe,
           [WS_METHODS.pairingNearby]: (_input) => pairedComputers.nearby,
           [WS_METHODS.pairingShowCode]: (_input) => pairedComputers.showCode,
