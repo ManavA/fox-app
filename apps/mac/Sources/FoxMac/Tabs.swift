@@ -403,3 +403,50 @@ struct Tabs: Codable {
     if active == id { active = ids.isEmpty ? nil : ids[min(i, ids.count - 1)] }
   }
 }
+
+extension Tabs {
+  mutating func renameAll(_ change: (String) -> String?) {
+    func panes(_ set: Set<Pane>) -> Set<Pane> { Set(set.compactMap { $0.renaming(change) }) }
+    func keyed<Value>(_ table: [Pane: Value]) -> [Pane: Value] {
+      Dictionary(table.compactMap { pane, value in pane.renaming(change).map { ($0, value) } },
+        uniquingKeysWith: { first, _ in first })
+    }
+    func named<Value>(_ table: [String: Value]) -> [String: Value] {
+      Dictionary(table.compactMap { id, value in change(id).map { ($0, value) } },
+        uniquingKeysWith: { first, _ in first })
+    }
+    for id in ids {
+      let focused = focus[id]?.renaming(change)
+      let owner = tabTerminalOwners[id]?.renaming(change)
+      guard let tree = layouts[id]?.renaming(change) else { close(id); continue }
+      layouts[id] = tree
+      focus[id] = focused
+      tabTerminalOwners[id] = owner
+    }
+    hiddenTerminalLayouts = hiddenTerminalLayouts.compactMapValues { $0.renaming(change) }
+    hiddenTerminalFocus = hiddenTerminalFocus.compactMapValues { $0.renaming(change) }
+    inactiveTerminalGroups = inactiveTerminalGroups.compactMap { $0.renaming(change) }
+    terminalSurfaceOrder = terminalSurfaceOrder.compactMap { $0.renaming(change) }
+    terminalGroupFocus = keyed(terminalGroupFocus).compactMapValues { $0.renaming(change) }
+    unreadTabSubjects = unreadTabSubjects.compactMapValues { $0.renaming(change) }
+    recentlyClosed = recentlyClosed.compactMap { tab in
+      tab.layout.renaming(change).map {
+        Closed(id: tab.id, layout: $0, focused: tab.focused?.renaming(change), index: tab.index)
+      }
+    }
+    outputItems = keyed(outputItems)
+    terminalLaunchFailures = keyed(terminalLaunchFailures)
+    markedUnread = panes(markedUnread)
+    mutedTerminals = panes(mutedTerminals)
+    mutedPanes = panes(mutedPanes)
+    projectOrder = projectOrder.compactMap(change)
+    sidebarProjectScope = Set(sidebarProjectScope.compactMap(change))
+    comparisonRefs = named(comparisonRefs)
+    terminalRepositoryPins = named(terminalRepositoryPins)
+    draftTitles = named(draftTitles)
+  }
+
+  mutating func rename(_ id: String, to next: String) {
+    renameAll { $0 == id ? next : $0 }
+  }
+}

@@ -53,13 +53,13 @@ extension Settings {
     let id = current?.environmentID ?? "current"
     let local = ProjectSettingsState.Target(id: id,
       label: current == nil ? (workspace.live ? "Connected environment" : "Studio Mac") : owner?.machine == "Server" ? current?.base.host ?? "Environment" : owner?.machine ?? "Environment",
-      shell: workspace.shell, host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
+      shell: workspace.ownShell, host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
       server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
       address: current?.base.absoluteString)
     var known = [local]
     if let root, let destination = root.destination, destination.environmentID != id {
       let workspace = root.workspace
-      known.append(.init(id: destination.environmentID, label: root.machine, shell: workspace.shell,
+      known.append(.init(id: destination.environmentID, label: root.machine, shell: workspace.ownShell,
         host: workspace.connected ? workspace.server as? any ProjectSettingsHost : nil,
         server: workspace.connected ? workspace.server : nil, permissions: workspace.permissions,
         address: destination.base.absoluteString))
@@ -69,7 +69,7 @@ extension Settings {
       let id = peer.environmentID
       let permissions = root?.pairedPermissions[id]
       let server = permissions == nil ? nil : root?.pairedServers[id]
-      return .init(id: id, label: peer.base.host ?? "Paired environment",
+      return .init(id: id, label: root?.computers.first { $0.id == id }?.name ?? peer.base.host ?? "Paired environment",
         shell: root?.workspace.pairedProjectShells[id]?.1 ?? ShellState(),
         host: server, server: server, permissions: permissions ?? [], address: peer.base.absoluteString)
     }
@@ -98,7 +98,8 @@ extension Settings {
   }
 
   func selectProjectSettings(_ id: String) {
-    guard let member = projectGroups.lazy.flatMap({ $0 }).first(where: { $0.project.id == id }) else { return }
+    guard let member = projectGroups.lazy.flatMap({ $0 }).first(where: { $0.project.id == ComputerID.local(id) && (ComputerID.computer(id) == nil || $0.environment.id == ComputerID.computer(id))
+    }) else { return }
     projectSettings.group = grouping(member)
     projectSettings.checkout = nil
     projectSettings.environment = nil

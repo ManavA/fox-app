@@ -69,6 +69,7 @@ private final class ChatCell: NSTableCellView {
   var buildActions: (() -> Void)?
   weak var time: NSTextField?
   weak var clock: NSImageView?
+  weak var computer: NSImageView?
   weak var inlineDetail: NSTextField?
   weak var name: NSTextField?
   var restingTrailing: CGFloat = 29
@@ -92,6 +93,7 @@ private final class ChatCell: NSTableCellView {
     actions.isHidden = !on
     time?.isHidden = on
     clock?.isHidden = on
+    computer?.isHidden = on
     inlineDetail?.isHidden = on
     if let name { name.frame.size.width = max(0, bounds.width - name.frame.minX - (on ? hoverTrailing : restingTrailing)) }
   }
@@ -523,7 +525,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var popOut: ((Chat) -> Void)?
   var isPoppedOut: ((Chat) -> Bool)?
   var returnToMainWindow: ((Chat) -> Void)?
-  var canWriteSidebar = true
+  var mayWrite: (String?) -> Bool = { _ in true }
+  var isScratch: ((Project) -> Bool)?
+  var computerMark: ((String) -> SidebarComputerMark?)?
+  private func scratch(_ project: Project) -> Bool { isScratch?(project) ?? (project.path == scratchRoot) }
   var hasRegenerateTitle = false
   var isRegeneratingTitle: ((Chat) -> Bool)?
   var canSaveSkills = false
@@ -598,7 +603,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
 
   func togglePin(_ chat: Chat, confirmed: Bool = false) {
-    guard canWriteSidebar, pendingPins[chat.id] == nil else { return }
+    guard mayWrite(chat.id), pendingPins[chat.id] == nil else { return }
     let pin = !isPinned(chat)
     if !pin, !confirmed, s.confirmThreadUnpin {
       if sharedPin == nil, confirmSettingsUnpin(chat) { return }
@@ -642,6 +647,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   }
   var opened = Set<String>()
   var shell = ShellState()
+  private var projectRows = [String: Project]()
   var providers = [String: Provider]()
   var terminalCounts: [String: Int] = [:]
   var isAppearanceSample = false
@@ -709,7 +715,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       olderSettledFailed = false
       olderSettledExhausted = false
     }
-    let realProjects = shell.projects.filter { $0.path != scratchRoot }
+    let realProjects = shell.projects.filter { !scratch($0) }
+    projectRows = Dictionary(realProjects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     let ids = Set(realProjects.map(\.id))
     let positions = Dictionary(projectOrder.enumerated().map { ($0.element, $0.offset) },
       uniquingKeysWith: { first, _ in first })
@@ -718,11 +725,13 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     opened.formUnion(ids.subtracting(knownProjects))
     knownProjects = ids
     let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    let sorted = shell.chats.filter { chat in
+    let shown = shell.chats.indices.filter { index in
+      let chat = shell.chats[index]
       guard filter.includes(chat), matchesScope(chat.projectID, known: ids) else { return false }
       return query.isEmpty || messageSearchMatches.contains(chat.id) || chat.title.localizedStandardContains(query)
         || projectsByID[chat.projectID]?.name.localizedStandardContains(query) == true
-    }.sorted { $0.updatedAt > $1.updatedAt }
+    }
+    let sorted = shown.map { ($0, shell.chats[$0].updatedAt) }.sorted { $0.1 > $1.1 }.map { shell.chats[$0.0] }
 
     let tree = shell.agentTree
     let teamIDs = Set(tree.map { $0.0.id })
@@ -1107,10 +1116,20 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       chevron.autoresizingMask = [.minXMargin]
       b.put(chevron, w - 21, floor((h - 12) / 2), 12, 12)
       let countHeight = s.size + 2
+      var markWidth: CGFloat = 0
+      if let computer = computerMark?(project.id) {
+        let mark = NSImageView(image: computer.image(s.sidebarMuted))
+        mark.autoresizingMask = [.minXMargin]
+        mark.setAccessibilityElement(false)
+        mark.toolTip = computer.summary
+        b.put(mark, w - 43, floor((h - 15) / 2), 17, 15)
+        b.setAccessibilityLabel(e.accessibilityName + ", on " + computer.summary)
+        markWidth = 21
+      }
       b.trailingInset =
-        26
+        26 + markWidth
         + addCount(
-          to: b, rightInset: 26, y: floor((h - countHeight) / 2), height: countHeight)
+          to: b, rightInset: 26 + markWidth, y: floor((h - countHeight) / 2), height: countHeight)
       return cell
     }
     guard let chat = e.chat else {
@@ -1165,7 +1184,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         cell.put(icon, SidebarAction.iconX + indent + statusOffset, y + 2, 14, 16)
       }
       if !e.underProject && (!showStatus || showProjectAndStatus) {
-        let project = shell.projects.first { $0.id == chat.projectID && $0.path != scratchRoot }
+        let project = projectRows[chat.projectID]
         let icon = NSImageView()
         icon.image = project.map { ProjectMark.image($0, style: s, muted: !selected) } ?? s.symbol("square.dashed")
         icon.contentTintColor = s.sidebarMuted
@@ -1196,14 +1215,26 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       cell.put(time, w - trailing - timeWidth, y + 1, timeWidth, s.size + 2)
     }
     let showClock = wake != nil
-    let symbolInset: CGFloat = trailing + timeWidth + (showClock ? 10 : 4)
+    var symbolInset: CGFloat = trailing + timeWidth + (showClock ? 10 : 4)
+    let computer = computerMark?(chat.id)
+    if let computer, s.sidebarRowLayout == nil {
+      let mark = NSImageView(image: computer.image(s.sidebarMuted))
+      mark.autoresizingMask = [.minXMargin]
+      mark.setAccessibilityElement(false)
+      mark.toolTip = computer.summary
+      cell.computer = mark
+      if showClock { symbolInset += 14 }
+      cell.put(mark, w - symbolInset - 15, y + 1, 17, 15)
+      cell.name?.setAccessibilityLabel((cell.name?.accessibilityLabel() ?? chat.title) + ", on " + computer.summary)
+      symbolInset += 21
+    }
     cell.restingTrailing = max(29, cell.inlineDetail.map { $0.frame.width + 14 } ?? 0, symbolInset + (pin ? 15 : 0))
     if showClock, let glyph = s.symbol("alarm", size: Measures.foldSymbol) {
       let clock = NSImageView(image: glyph)
       clock.contentTintColor = s.blue
       clock.autoresizingMask = [.minXMargin]
       clock.setAccessibilityLabel("Time until wake")
-      cell.put(clock, w - symbolInset, y + 2, 12, 13)
+      cell.put(clock, w - trailing - timeWidth - 10, y + 2, 12, 13)
       cell.clock = clock
     }
     let actionWidth: CGFloat = showClock ? 26 : pin ? 50 : 78
@@ -1214,7 +1245,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       marker.setAccessibilityLabel("Unpin chat")
       marker.image = s.symbol("pin", size: Measures.foldSymbol)
       marker.contentTintColor = s.sidebarMuted
-      marker.isEnabled = canWriteSidebar
+      marker.isEnabled = mayWrite(chat.id)
       marker.autoresizingMask = [.minXMargin]
       cell.put(marker, w - pinInset - 14, y, 14, s.size + 4)
       cell.restingTrailing = max(cell.restingTrailing, pinInset + 16)
@@ -1227,7 +1258,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if showClock {
         let wakeNow = s.button("Wake chat now", "alarm") { [weak self] in self?.snooze?(chat) }
         wakeNow.contentTintColor = s.sidebarMuted
-        wakeNow.isEnabled = canWriteSidebar
+        wakeNow.isEnabled = mayWrite(chat.id)
         cell.actions.put(wakeNow, 0, 0, 26, 26)
         return
       }
@@ -1248,7 +1279,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       for (i, b) in buttons.enumerated() { cell.actions.put(b, CGFloat(i * 25), 0, 25, 26) }
     }
     cell.hover(false)
-    cell.toolTip = [chat.title, e.summary, s.timestampFormat.display(chat.updatedAt)].compactMap { $0 }.joined(
+    cell.toolTip = [chat.title, computer?.summary, e.summary, s.timestampFormat.display(chat.updatedAt)].compactMap { $0 }.joined(
       separator: "\n")
     return cell
   }
@@ -1273,7 +1304,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     switch AppearanceSidebarRows.id(token) {
     case "title": chat.title
     case "projectName": shell.projects.first { $0.id == chat.projectID }?.name
-    case "environment": (environmentNamesByChat[chat.id] ?? environmentName).map {
+    case "environment": (computerMark?(chat.id)?.name ?? environmentNamesByChat[chat.id] ?? environmentName).map {
       token.hasSuffix(":compact") ? "▣" : $0
     }
     case "branch":
@@ -1744,42 +1775,43 @@ extension SourceList: NSMenuDelegate {
     }
 
     if let chat = entry.chat {
+      let canWrite = mayWrite(chat.id)
       let running = chat.status == .working || chat.activeRunID != nil
-      add(isPinned(chat) ? "Unpin" : "Pin", to: menu, enabled: canWriteSidebar)
+      add(isPinned(chat) ? "Unpin" : "Pin", to: menu, enabled: canWrite)
       if snooze != nil || sidebarAction != nil {
-        if Filter.snoozed.includes(chat) { add("Wake", to: menu, enabled: canWriteSidebar) }
+        if Filter.snoozed.includes(chat) { add("Wake", to: menu, enabled: canWrite) }
         else {
           let submenu = NSMenu(title: "Snooze")
           let targets = selectedChats.contains { $0.id == chat.id } ? selectedChats : [chat]
           for preset in snoozeChoices() {
-            submenu.chatAction(preset.label, enabled: canWriteSidebar && !running) { [weak self] in
+            submenu.chatAction(preset.label, enabled: canWrite && !running) { [weak self] in
               self?.snoozeSelection?(targets, preset.date)
             }
             submenu.items.last?.toolTip = preset.date.formatted(date: .abbreviated, time: .shortened)
           }
           if !submenu.items.isEmpty { submenu.addItem(.separator()) }
-          add("Custom…", to: submenu, enabled: canWriteSidebar && !running)
+          add("Custom…", to: submenu, enabled: canWrite && !running)
           let item = NSMenuItem(title: "Snooze", action: nil, keyEquivalent: "")
           item.submenu = submenu
-          item.isEnabled = canWriteSidebar && !running
+          item.isEnabled = canWrite && !running
           menu.addItem(item)
         }
       }
       if settle != nil || sidebarAction != nil {
-        add(chat.settledOverride == "settled" ? "Un-settle" : "Settle", to: menu, enabled: canWriteSidebar)
+        add(chat.settledOverride == "settled" ? "Un-settle" : "Settle", to: menu, enabled: canWrite)
       }
       if !running && (chat.resultID != nil || chat.status == .done) {
-        add("Mark unread", to: menu, enabled: canWriteSidebar)
+        add("Mark unread", to: menu, enabled: canWrite)
       }
       menu.addItem(.separator())
-      add("Rename…", to: menu, enabled: canWriteSidebar)
+      add("Rename…", to: menu, enabled: canWrite)
       if hasRegenerateTitle {
         let regenerating = isRegeneratingTitle?(chat) == true
         add(regenerating ? "Regenerating…" : "Regenerate title", to: menu,
-          enabled: canWriteSidebar && !regenerating)
+          enabled: canWrite && !regenerating)
       }
       if canSaveSkills && !running && (chat.resultID != nil || chat.status == .done) {
-        add("Save as skill…", to: menu, enabled: canWriteSidebar)
+        add("Save as skill…", to: menu, enabled: canWrite)
       }
       var organize: [(String, Bool)] = []
       if canGroupChats {
@@ -1788,19 +1820,19 @@ extension SourceList: NSMenuDelegate {
       }
       if canMoveChats && chat.parentID == nil {
         organize.append(("Move to project…", !running))
-        if shell.projects.contains(where: { $0.id == chat.projectID && $0.path == scratchRoot }) {
+        if shell.projects.contains(where: { $0.id == chat.projectID && scratch($0) }) {
           organize.append(("Turn into project", !running))
         }
       }
       if let first = organize.first, organize.count == 1 {
-        add(first.0, to: menu, enabled: canWriteSidebar && first.1)
+        add(first.0, to: menu, enabled: canWrite && first.1)
       } else if !organize.isEmpty {
         let submenu = NSMenu(title: "Organize")
         submenu.autoenablesItems = false
-        for (title, enabled) in organize { add(title, to: submenu, enabled: canWriteSidebar && enabled) }
+        for (title, enabled) in organize { add(title, to: submenu, enabled: canWrite && enabled) }
         let item = NSMenuItem(title: "Organize", action: nil, keyEquivalent: "")
         item.submenu = submenu
-        item.isEnabled = canWriteSidebar
+        item.isEnabled = canWrite
         menu.addItem(item)
       }
       menu.addItem(.separator())
@@ -1809,13 +1841,13 @@ extension SourceList: NSMenuDelegate {
       } else if popOut != nil {
         add("Pop out into window", to: menu)
       }
-      if canHandOffChats { add("Continue on another machine…", to: menu, enabled: canWriteSidebar && !running) }
-      if guestShare != nil { add("Share with guest…", to: menu, enabled: canWriteSidebar) }
+      if canHandOffChats { add("Continue on another machine…", to: menu, enabled: canWrite && !running) }
+      if guestShare != nil { add("Share with guest…", to: menu, enabled: canWrite) }
       if hasCopyLink { add("Copy link", to: menu) }
       addSubmenu("Copy other", copyChatLocation == nil ? ["Chat ID"] : ["Chat ID", "Branch", "Path"])
       menu.addItem(.separator())
-      add("Archive", to: menu, enabled: canWriteSidebar && !running)
-      add(confirmDelete ? "Delete…" : "Delete", to: menu, enabled: canWriteSidebar)
+      add("Archive", to: menu, enabled: canWrite && !running)
+      add(confirmDelete ? "Delete…" : "Delete", to: menu, enabled: canWrite)
     } else if entry.project != nil {
       add("New chat", to: menu)
       add("Copy path", to: menu)
@@ -1865,7 +1897,7 @@ extension SourceList: NSMenuDelegate {
   }
 
   func dropTarget(for chat: Chat, row: Int, operation: NSTableView.DropOperation) -> SidebarDrop? {
-    guard canWriteSidebar, query.isEmpty, (0...entries.count).contains(row), chat.status != .working else { return nil }
+    guard mayWrite(chat.id), query.isEmpty, (0...entries.count).contains(row), chat.status != .working else { return nil }
     let visible = entries.compactMap(\.chat).filter { $0.id != chat.id
       && !Filter.settled.includes($0) && !Filter.snoozed.includes($0) && $0.status != .working }
     let active = visible.filter { !isPinned($0) }
@@ -1906,8 +1938,8 @@ extension SourceList: NSMenuDelegate {
       tableView.setDropRow(row, dropOperation: .on)
       return .move
     }
-    guard canWriteSidebar, value.hasPrefix("chat:"),
-      let chat = shell.chats.first(where: { $0.id == value.dropFirst(5) }) else { return [] }
+    guard value.hasPrefix("chat:"),
+      let chat = shell.chats.first(where: { $0.id == value.dropFirst(5) }), mayWrite(chat.id) else { return [] }
     if entry?.group != nil {
       tableView.setDropRow(row, dropOperation: .on)
       return .move
@@ -1930,7 +1962,7 @@ extension SourceList: NSMenuDelegate {
     }
     let ids = Set(values.filter { $0.hasPrefix("chat:") }.map { String($0.dropFirst(5)) })
     let chats = shell.chats.filter { ids.contains($0.id) }
-    guard canWriteSidebar, !chats.isEmpty else { return false }
+    guard !chats.isEmpty, chats.allSatisfy({ mayWrite($0.id) }) else { return false }
     if let group = entry?.group {
       groupMoved?(chats, group)
       return true

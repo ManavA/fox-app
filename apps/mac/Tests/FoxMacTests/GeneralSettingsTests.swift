@@ -261,15 +261,21 @@ extension GeneralSettingsTests {
 
 extension GeneralSettingsTests {
   @Test func projectGroupingCombinesOnlyMatchingRepositoriesAcrossEnvironments() throws {
-    let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+    let app = Application(server: FixtureServer(), live: false)
+    let workspace = app.workspace
     let decode = JSONDecoder()
     let local = try decode.decode([Project].self, from: Data(
       #"[{"id":"trail","name":"trail-map","path":"/sample/trail-map","repositoryKey":"remote:trail-map"}]"#.utf8))
     let paired = try decode.decode([Project].self, from: Data(
       #"[{"id":"trail","name":"trail-map","path":"/sample/second/trail-map","repositoryKey":"remote:trail-map"},{"id":"notes","name":"field-notes","path":"/sample/field-notes","repositoryKey":"remote:field-notes"}]"#.utf8))
-    workspace.update(ShellState(projects: local))
     let peer = Destination(base: URL(string: "https://field-notes.example")!, environmentID: "field-notes", local: false)
-    workspace.pairedProjectShells[peer.environmentID] = (peer, ShellState(projects: paired))
+    let computer = Computer(peer, name: "Field notes")
+    computer.facts.connected = true
+    computer.receivedShell = true
+    computer.shell = ShellState(projects: paired).marked(peer.environmentID)
+    app.computers = [computer]
+    app.homeShell = ShellState(projects: local)
+    app.mergeComputers()
     let group = try #require(workspace.projectPickerGroups.first { $0.count == 2 })
     #expect(group.first?.destination == nil)
     #expect(group.last?.destination == peer)

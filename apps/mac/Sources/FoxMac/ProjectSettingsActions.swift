@@ -628,7 +628,7 @@ extension Workspace {
   }
 
   func loadWorkspaceDefault(for draft: Draft, project: Project?) {
-    guard let project, connected, permissions.contains("filesystem:read"), project.path != scratchRoot,
+    guard let project, facts(for: project.id).connected, facts(for: project.id).permissions.contains("filesystem:read"), !isScratch(project),
       let host = server as? any ProjectSettingsHost else { return }
     let key = "defaultThreadEnvMode"
     let override = ProjectSettingsValues.overrides(project.id, in: projectDefaults)[key]?.string

@@ -136,7 +136,7 @@ extension Workspace {
 
 extension Workspace {
   func findProjectFile(contents: Bool = false, fromCommands: Bool = false) {
-    guard let chat = contextChat?.id, let remote = server as? RemoteServer, connected else {
+    guard let chat = contextChat?.id, let remote = hereServer as? RemoteServer, here.connected else {
       report("Connect and open a chat first.")
       return
     }

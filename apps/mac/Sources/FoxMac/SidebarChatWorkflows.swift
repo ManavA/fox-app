@@ -24,8 +24,10 @@ extension Workspace {
 
   func moveChatToProject(_ chat: Chat, via remote: RemoteServer) {
     guard let window else { return }
-    let projects = orderedSettingsProjects.filter { $0.id != chat.projectID && $0.path != scratchRoot }
-    let scratch = shell.projects.contains { $0.id == chat.projectID && $0.path == scratchRoot }
+    let projects = orderedSettingsProjects.filter {
+      $0.id != chat.projectID && !isScratch($0) && ComputerID.computer($0.id) == ComputerID.computer(chat.id)
+    }
+    let scratch = shell.projects.contains { $0.id == chat.projectID && isScratch($0) }
     let targets = projects.map { (name: $0.name, project: Optional($0.id)) }
       + (scratch ? [] : [(name: "No project", project: nil)])
     let alert = NSAlert()
@@ -100,12 +102,12 @@ extension Workspace {
 
   func saveChatAsSidebarSkill(_ chat: Chat, via remote: RemoteServer) {
     guard window != nil else { return }
-    let provider = providers.first { $0.instanceId == chat.model?.instanceId }?.displayName ?? "The agent"
+    let provider = facts(for: chat.id).providers.first { $0.instanceId == chat.model?.instanceId }?.displayName ?? "The agent"
     report(provider + " reads this chat and writes a draft. This can take a few minutes.")
     runSidebarRequest {
       let draft = try await remote.draftSidebarSkill(chat.id)
       self.report("")
-      self.editSidebarSkill(draft, project: self.shell.projects.first { $0.id == chat.projectID && $0.path != self.scratchRoot },
+      self.editSidebarSkill(draft, project: self.shell.projects.first { $0.id == chat.projectID && !self.isScratch($0) },
         allProjects: false, via: remote)
     }
   }

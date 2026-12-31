@@ -82,7 +82,7 @@ extension Inspector {
     guard let remote = remote as? any ChangesReader else { return }
     previewTask?.cancel()
     reset()
-    if workspace?.connected == false {
+    if workspace?.facts(for: chat).connected == false {
       status.stringValue = "This connection cannot read local diffs."
       return
     }

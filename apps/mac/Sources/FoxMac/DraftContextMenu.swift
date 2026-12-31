@@ -358,7 +358,7 @@ extension Conversation {
     } else {
       startFromRemote = nil
     }
-    let canWrite = workspace?.permissions.contains("source-control:write") == true && online
+    let canWrite = place.permissions.contains("source-control:write") && online
       && draft.newChat != nil && server is RemoteServer
     let create: ((String) -> Void)? = canWrite && startFromRemote == nil ? { [weak self] in self?.createDraftRef($0) } : nil
     let checkout: ((String) -> Void)? = canWrite ? { [weak self] in self?.resolveDraftPullRequest($0) } : nil
@@ -458,7 +458,7 @@ extension Conversation {
             }
           }
           choice.paint(s.hover, 6, s.windowLine)
-          choice.isEnabled = !worktree || workspace?.permissions.contains("orchestration:operate") == true
+          choice.isEnabled = !worktree || place.permissions.contains("orchestration:operate")
           surface.put(choice, 233 + CGFloat(index * 87), 109, 83, 29)
         }
         showDraftFloatingMenu(controller, anchor: branch, placement: .trailing)
@@ -604,7 +604,7 @@ extension Conversation {
     toggle.isEnabled = false
     surface.put(toggle, 261, 156, 25, 20)
     #if !FOX_STORE
-      if workspace?.owner?.root.localSetup != nil, online, let remote = server as? RemoteServer {
+      if workspace?.owner?.root.localSetup != nil, ComputerID.computer(id) == nil, online, let remote = server as? RemoteServer {
         Task { [weak toggle] in
           guard let status = try? await remote.macControlStatus(), let toggle else { return }
           toggle.value = status.superAgentOn
@@ -651,7 +651,7 @@ extension Conversation {
       return
     }
     let instances = Set(draft.newChat?.selectedModels?.map(\.instanceId) ?? [draft.selection?.instanceId].compactMap { $0 })
-    let target = DraftPermissionTarget(session: workspace?.serverInfo?.sessionID,
+    let target = DraftPermissionTarget(session: place.serverInfo?.sessionID,
       instance: instances.count == 1 ? instances.first : nil, path: draft.newChat?.worktreePath ?? draftProject?.path ?? draft.newChat?.folder)
     guard draftPermissionTarget != target else { return }
     draftPermissionTask?.cancel()

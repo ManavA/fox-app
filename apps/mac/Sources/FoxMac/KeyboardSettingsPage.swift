@@ -100,7 +100,7 @@ extension Settings {
     let projects = if let keyboardEnvironment, keyboardEnvironment != hosts.first?.id {
       owner?.root.workspace.pairedProjectShells[keyboardEnvironment]?.1.projects ?? []
     } else {
-      workspace.shell.projects
+      workspace.ownShell.projects
     }
     let projectTitles = ["All projects"] + distinctDisplayNames(projects.map(\.name))
     let projectIndex = projects.firstIndex { $0.id == keyboardProject }.map { $0 + 1 } ?? 0

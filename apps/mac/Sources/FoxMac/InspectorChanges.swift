@@ -9,7 +9,7 @@
       serverIndex = nil
       guard checkout.isRepo, let root = checkout.workingTree.rootPath,
         let branch = checkout.refName,
-        workspace?.permissions.contains("source-control:write") == true
+        workspace?.facts(for: chat).permissions.contains("source-control:write") == true
       else { return }
       if let server = remote as? RemoteServer,
         let paths = try? await server.stagedPaths(in: root, branch: branch)
@@ -18,7 +18,7 @@
         staged = paths
       }
       // Local hunk staging also works with hosts that predate the index RPC.
-      guard workspace?.owner?.root.destination?.local == true, root.hasPrefix("/") else { return }
+      guard workspace?.facts(for: chat).destination?.local == true, root.hasPrefix("/") else { return }
       let index = LocalGitIndex(root: URL(filePath: root), branch: branch)
       guard let files = try? await Task.detached(operation: {
         (staged: try index.stagedPaths(), unstaged: try index.unstagedPaths())
@@ -102,8 +102,8 @@
     }
 
     func changeIndex(_ edit: @escaping @Sendable () throws -> Void) {
-      guard workspace?.connected == true,
-        workspace?.permissions.contains("source-control:write") == true
+      guard workspace?.facts(for: chat).connected == true,
+        workspace?.facts(for: chat).permissions.contains("source-control:write") == true
       else { return }
       let root = cwd
       run { [self] in
@@ -147,7 +147,7 @@
     }
 
     private func chooseBranch(_ server: RemoteServer, root: String, current: String) {
-      guard !busy, workspace?.connected == true else { return }
+      guard !busy, workspace?.facts(for: chat).connected == true else { return }
       run { [self] in
         let alternatives = try await server.branches(root).map(\.name).filter { $0 != current }
         guard let first = alternatives.first, let window else {
@@ -187,8 +187,8 @@
     }
 
     private func runBranchAction(_ action: @escaping () async throws -> Void) {
-      guard workspace?.connected == true,
-        workspace?.permissions.contains("source-control:write") == true
+      guard workspace?.facts(for: chat).connected == true,
+        workspace?.facts(for: chat).permissions.contains("source-control:write") == true
       else { return }
       let root = cwd
       run { [self] in

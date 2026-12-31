@@ -1,0 +1,372 @@
+import AppKit
+import CryptoKit
+import FoxKit
+
+/// What one computer offers. A window reads it for the chat, project or terminal at hand.
+struct ComputerFacts {
+  var name: String?
+  var destination: Destination?
+  var connected = false
+  var permissions = Set<String>()
+  var serverInfo: ServerInfo?
+  var providers = [Provider]()
+  var launchSettings: WorkspaceLaunchSettings?
+  var workspaceCapabilities: WorkspaceCapabilities?
+  var projectDefaults: [String: JSONValue] = [:]
+  var terminalAppearance = AppearanceTerminalSettings.defaults
+  var scratchRoot: String?
+  var canStoreComposerSecret = false
+
+  var canOperate: Bool { connected && permissions.contains("orchestration:operate") }
+
+  func defaultModel(_ p: Preferences) -> FoxModel? {
+    let list = providers.filter(\.acceptsMessages)
+    guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
+      let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
+    else { return nil }
+    return .init(instanceId: agent.instanceId, model: model.slug,
+      options: p.settingOptions(agent: agent.instanceId, model: model.slug))
+  }
+}
+
+struct ComputerRecord: Codable, Equatable {
+  let environmentID: String
+  var name: String?
+  var customName: String?
+  var paused: Bool?
+  var importedDrafts: Bool?
+}
+
+/// One paired computer next to the computer that the window opened with.
+@MainActor final class Computer {
+  let destination: Destination
+  var id: String { destination.environmentID }
+  var facts = ComputerFacts()
+  var state: ConnectionState = .connecting
+  var paused = false
+  var shell: ShellState?
+  var receivedShell = false
+  var terminals = [TerminalInfo]()
+  var lastSeen: Date?
+  #if !FOX_STORE
+    let forwards = PalettePortForwards()
+  #endif
+  private(set) var raw: RemoteServer?
+  private(set) var server: RemoteServer?
+  var tasks = [Task<Void, Never>]()
+
+  init(_ destination: Destination, name: String) {
+    self.destination = destination
+    facts.name = name
+    facts.destination = destination
+  }
+
+  var name: String { facts.name ?? destination.base.host ?? "Computer" }
+  var current: Bool { receivedShell && facts.connected && shell?.stale == false }
+
+  var label: String {
+    if paused { return "Disconnected" }
+    return switch state {
+    case .ready: "Connected"
+    case .connecting: "Connecting…"
+    case .waiting: "Offline"
+    case .needsPairing: "Needs pairing"
+    case .failed: "Unavailable"
+    }
+  }
+
+  func attach(_ remote: RemoteServer) {
+    raw = remote
+    server = remote.marked(as: id)
+  }
+
+  func detach() {
+    tasks.forEach { $0.cancel() }
+    tasks = []
+    if let raw { Task { await raw.disconnect() } }
+    raw = nil
+    server = nil
+    receivedShell = false
+    facts.connected = false
+    facts.permissions = []
+    terminals = []
+    #if !FOX_STORE
+      forwards.stopAll()
+    #endif
+    shell?.markStale()
+  }
+}
+
+extension Workspace {
+  var root: Workspace { owner?.root.workspace ?? self }
+  var computers: [Computer] { owner?.root.computers ?? [] }
+  var hasSeveralComputers: Bool { !computers.isEmpty }
+
+  func computer(for id: String?) -> Computer? {
+    guard let mark = ComputerID.computer(id) else { return nil }
+    return computers.first { $0.id == mark }
+  }
+
+  var homeFacts: ComputerFacts {
+    .init(name: owner?.root.homeName ?? serverInfo?.name, destination: owner?.root.destination,
+      connected: connected, permissions: permissions, serverInfo: serverInfo, providers: providers,
+      launchSettings: launchSettings, workspaceCapabilities: workspaceCapabilities,
+      projectDefaults: projectDefaults, terminalAppearance: terminalAppearance, scratchRoot: scratchRoot,
+      canStoreComposerSecret: canStoreComposerSecret)
+  }
+
+  func facts(for id: String?) -> ComputerFacts {
+    guard let mark = ComputerID.computer(id) else { return homeFacts }
+    return computers.first { $0.id == mark }?.facts ?? ComputerFacts()
+  }
+
+  /// The chat that decides which computer the toolbar, menus and panels act on.
+  var hereID: String? {
+    selected?.chatID ?? leaves.lazy.compactMap(\.chatID).first ?? inspector?.chat
+  }
+  var here: ComputerFacts { facts(for: hereID) }
+
+  func server(for id: String?) -> any FoxServer { computer(for: id)?.server ?? server }
+  var hereServer: any FoxServer { server(for: hereID) }
+
+  #if !FOX_STORE
+    var hereForwards: PalettePortForwards? { computer(for: hereID)?.forwards ?? owner?.root.paletteForwards }
+  #endif
+
+  func setProviders(_ list: [Provider], for id: String?) {
+    if let computer = computer(for: id) { computer.facts.providers = list } else { providers = list }
+  }
+
+  struct Place {
+    let id: String?
+    let facts: ComputerFacts
+    var name: String { facts.name ?? "This machine" }
+  }
+
+  var places: [Place] {
+    [Place(id: nil, facts: homeFacts)] + computers.map { Place(id: $0.id, facts: $0.facts) }
+  }
+
+  func environment(of id: String?) -> String {
+    ComputerID.computer(id) ?? owner?.root.homeID ?? serverInfo?.environmentID ?? ""
+  }
+
+  func mayOperate(_ id: String?) -> Bool {
+    if ComputerID.computer(id) == nil {
+      return connected && (!live || permissions.contains("orchestration:operate"))
+    }
+    return computer(for: id)?.facts.canOperate == true
+  }
+
+  /// The chats and projects of the computer that this window opened with.
+  var ownShell: ShellState {
+    guard hasSeveralComputers else { return shell }
+    return owner?.root.homeShell ?? ShellState()
+  }
+
+  func isScratch(_ project: Project) -> Bool {
+    guard let folder = ComputerID.computer(project.id) == nil ? scratchRoot
+      : computer(for: project.id)?.facts.scratchRoot else { return false }
+    return project.path == folder
+  }
+
+  var scratchProjects: Set<String> { Set(shell.projects.lazy.filter(isScratch).map(\.id)) }
+
+  /// False while the list of this computer is unknown or old. A tab then stays open.
+  func knowsChats(of id: String) -> Bool {
+    guard ComputerID.computer(id) != nil else { return owner?.root.waitsForHome != true }
+    return computer(for: id)?.current == true
+  }
+
+  func isStale(_ id: String) -> Bool {
+    if ComputerID.computer(id) != nil { return computer(for: id)?.current != true }
+    return !connected || (hasSeveralComputers ? owner?.root.homeShell?.stale != false : shell.stale)
+  }
+
+  func olderShelf(for id: String?) -> OlderSettledShelf? {
+    guard hasSeveralComputers else { return shell.olderSettled }
+    if ComputerID.computer(id) != nil { return computer(for: id)?.shell?.olderSettled }
+    return owner?.root.homeShell?.olderSettled
+  }
+
+  func markStyle(for id: String) -> SidebarComputerMark? {
+    guard hasSeveralComputers else { return nil }
+    return owner?.root.computerMarks[ComputerID.computer(id) ?? ""]
+  }
+
+  func rekeyDraft(_ id: String, to computer: String?) -> String {
+    let next = ComputerID.join(computer, ComputerID.local(id))
+    guard next != id else { return id }
+    let draft = drafts[id] ?? root.drafts[id]
+    for workspace in [self, root] {
+      workspace.drafts[id] = nil
+      workspace.drafts[next] = draft
+    }
+    if let view = panes.removeValue(forKey: .chat(id)) ?? parked.removeValue(forKey: .chat(id)) {
+      view.removeFromSuperview()
+    }
+    tabs.rename(id, to: next)
+    return next
+  }
+
+  func dropConversations(of computer: String) {
+    for (key, host) in panes where ComputerID.computer(key.chatID) == computer {
+      host.removeFromSuperview()
+      panes[key] = nil
+    }
+    parked = parked.filter { ComputerID.computer($0.key.chatID) != computer }
+  }
+
+  /// Computers and projects for a new chat. The last choice comes first.
+  func newChatPlaces(_ choose: @escaping (Computer?, Project?) -> Void) -> [Command] {
+    let saved = root.p.lastComputer
+    let places: [(id: String?, facts: ComputerFacts)] = [(nil, homeFacts)] + computers.map { ($0.id, $0.facts) }
+    let ordered = places.enumerated().sorted { first, second in
+      let a = (first.element.id ?? "") == saved, b = (second.element.id ?? "") == saved
+      return a == b ? first.offset < second.offset : a
+    }.map(\.element)
+    let last = root.p.lastProjects ?? [:]
+    return ordered.flatMap { place -> [Command] in
+      let name = place.facts.name ?? "This computer"
+      let target = place.id.flatMap { id in computers.first { $0.id == id } }
+      guard mayOperate(ComputerID.join(place.id, "chat")) else {
+        return [Command(name, name + " is not connected", icon: "bolt.horizontal.circle") {}]
+      }
+      let projects = orderedSettingsProjects.filter {
+        ComputerID.computer($0.id) == place.id && $0.archivedAt == nil && !isScratch($0)
+      }
+      let recent = last[place.id ?? ""]
+      let rows = (projects.filter { $0.id == recent } + projects.filter { $0.id != recent }).map { project in
+        Command(name, project.name, icon: "folder", subtitle: project.path, searchTerms: name) {
+          choose(target, project)
+        }
+      }
+      let scratch = place.facts.scratchRoot == nil && !rows.isEmpty ? [] : [
+        Command(name, "No project", icon: "square.dashed", searchTerms: name) { choose(target, nil) },
+      ]
+      return rows + scratch
+    }
+  }
+
+  func askWhereToRun(group: NamedChatGroup? = nil) {
+    showSidebarChoices(newChatPlaces { [weak self] computer, project in
+      guard let self else { return }
+      if let project { newChat(project.id, group: group) }
+      else {
+        newChat(on: computer?.id)
+        if facts(for: focused?.id).scratchRoot != nil { focused?.startWithoutProject() }
+      }
+    }, title: "Where should this chat run?")
+  }
+
+  func rememberPlace(_ project: String?, of chat: String) {
+    guard hasSeveralComputers else { return }
+    let place = ComputerID.computer(chat) ?? ""
+    root.p.lastComputer = place
+    if let project { root.p.lastProjects = (root.p.lastProjects ?? [:]).merging([place: project]) { $1 } }
+    owner?.root.saveDevicePreferences()
+  }
+}
+
+extension Conversation {
+  var place: ComputerFacts { workspace?.facts(for: id) ?? ComputerFacts() }
+}
+
+extension Layout {
+  func renaming(_ change: (String) -> String?) -> Self? {
+    switch self {
+    case .pane(let pane): return pane.renaming(change).map(Layout.pane)
+    case .split(let id, let down, let ratio, let first, let second):
+      guard let a = first.renaming(change) else { return second.renaming(change) }
+      guard let b = second.renaming(change) else { return a }
+      return .split(id, down, ratio, a, b)
+    }
+  }
+}
+
+extension Pane {
+  func renaming(_ change: (String) -> String?) -> Self? {
+    switch self {
+    case .chat(let id): change(id).map(Pane.chat)
+    case .terminal(let id, let terminal): change(id).map { .terminal($0, terminal) }
+    case .dock(let surface, let id): change(id).map { .dock(surface, $0) }
+    case .web, .browser: self
+    }
+  }
+}
+
+extension SavedWorkspace {
+  /// Gives every saved chat and project a new name, and drops those without one.
+  func renaming(_ change: (String) -> String?) -> Self {
+    var next = self
+    next.tabs.renameAll(change)
+    next.windows = windows?.map { $0.renaming(change) }.filter { !$0.tabs.ids.isEmpty }
+    next.pins = pins.map { Set($0.compactMap(change)) }
+    next.drafts = Dictionary(drafts.compactMap { id, message in
+      guard let name = change(id) else { return nil }
+      var message = message
+      if var choices = message.newChat {
+        choices.projectID = choices.projectID.flatMap(change)
+        choices.group = choices.group.flatMap { group in
+          change(group.id).map { NamedChatGroup(id: $0, name: group.name, icon: group.icon) }
+        }
+        choices.pendingModelLaunches = nil
+        message.newChat = choices
+      }
+      message.pendingFirstMessage = nil
+      message.pendingFirstUploads = nil
+      return (name, message)
+    }, uniquingKeysWith: { first, _ in first })
+    return next
+  }
+
+  /// Makes another computer the one that the window opens with.
+  func opening(on next: String, instead previous: String, keepingPrevious: Bool) -> Self {
+    renaming { id in
+      switch ComputerID.computer(id) {
+      case nil: keepingPrevious ? ComputerID.join(previous, id) : nil
+      case next?: ComputerID.local(id)
+      default: id
+      }
+    }
+  }
+}
+
+struct SidebarComputerMark: Equatable {
+  let name, letters, label: String
+  let connected: Bool
+  var summary: String { connected ? name : name + ", " + label.lowercased() }
+
+  static func letters(_ names: [String]) -> [String] {
+    let clean = names.map { name in name.filter { $0.isLetter || $0.isNumber }.uppercased() }
+    return clean.enumerated().map { index, name in
+      guard let first = name.first else { return String(index + 1) }
+      let same = clean.enumerated().filter { $0.element.first == first }
+      if same.count == 1 { return String(first) }
+      return String(first) + String((same.firstIndex { $0.offset == index } ?? 0) + 1)
+    }
+  }
+
+  func image(_ color: NSColor) -> NSImage {
+    let image = NSImage(size: NSSize(width: 17, height: 15), flipped: false) { [letters, connected] _ in
+      color.setStroke()
+      let screen = NSBezierPath(roundedRect: NSRect(x: 1, y: 3.5, width: 15, height: 10.5), xRadius: 2, yRadius: 2)
+      screen.lineWidth = 1
+      if !connected { screen.setLineDash([2, 1.6], count: 2, phase: 0) }
+      screen.stroke()
+      let foot = NSBezierPath()
+      foot.move(to: NSPoint(x: 5.5, y: 1))
+      foot.line(to: NSPoint(x: 11.5, y: 1))
+      foot.lineWidth = 1
+      foot.stroke()
+      let text = NSAttributedString(string: letters, attributes: [
+        .font: NSFont.systemFont(ofSize: 7.5, weight: .semibold), .foregroundColor: color,
+      ])
+      let size = text.size()
+      text.draw(at: NSPoint(x: 8.5 - size.width / 2, y: 8.75 - size.height / 2))
+      return true
+    }
+    image.accessibilityDescription = connected ? name : name + ", " + label
+    return image
+  }
+}

@@ -749,6 +749,7 @@ final class Settings: Surface, NSSearchFieldDelegate {
     #endif
     #if FOX_STORE
       case .threads, .learning, .computers, .tools:
+        if page == .computers { windowComputers(nativeRows) }
         nativeRows.section(page.rawValue)
         if let base = workspace.owner?.destination?.base {
           let url = scopedProjectSettingsURL(base: base, route: page.route)

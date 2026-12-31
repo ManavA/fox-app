@@ -37,14 +37,14 @@ extension Workspace {
   var workspaceLaunchProject: Project? {
     let draftProject = selected?.chatID.flatMap { drafts[$0]?.newChat?.projectID }
     return chromeProject ?? shell.projects.first { $0.id == draftProject }
-      ?? shell.projects.first { $0.path != scratchRoot }
+      ?? shell.projects.first { !isScratch($0) }
   }
 
   func terminalLaunchSelection(_ agent: NativeAgent, project: Project) -> (Provider?, FoxModel?) {
-    let installed = workspaceCapabilities?.terminalAgents.contains(agent) == true
-    let candidates = providers.filter { provider in
+    let installed = here.workspaceCapabilities?.terminalAgents.contains(agent) == true
+    let candidates = here.providers.filter { provider in
       guard provider.enabled != false, provider.installed != false || installed,
-        launchSettings?.providerInstances?[provider.instanceId]?.permits(agent, installed: provider.installed) != false
+        here.launchSettings?.providerInstances?[provider.instanceId]?.permits(agent, installed: provider.installed) != false
       else { return false }
       switch agent {
       case .claude: return provider.driver == "claudeAgent" && provider.vendor == nil
@@ -52,7 +52,7 @@ extension Workspace {
       default: return provider.driver == agent.rawValue
       }
     }
-    let configured = launchSettings.map { $0.model(for: project) } ?? project.defaultModelSelection
+    let configured = here.launchSettings.map { $0.model(for: project) } ?? project.defaultModelSelection
     let remembered = (owner?.root.workspace ?? self).tabs.rememberedTerminalModels
     let preferences = owner?.root.workspace.p ?? p
     let projectSelection = configured.flatMap { model in
@@ -100,12 +100,12 @@ extension Workspace {
     ]
     if canLaunch {
       choices.append(("terminal", "Terminal", nil, nil, nil))
-      let nativeAgents = workspaceCapabilities?.terminalAgents ?? []
+      let nativeAgents = here.workspaceCapabilities?.terminalAgents ?? []
       for agent in NativeAgent.allCases {
         guard let project else { continue }
         let (provider, selection) = terminalLaunchSelection(agent, project: project)
         guard selection != nil || (provider == nil && nativeAgents.contains(agent)) else { continue }
-        if agent == .deepseek, workspaceCapabilities?.hasAgentInventory == true,
+        if agent == .deepseek, here.workspaceCapabilities?.hasAgentInventory == true,
           !nativeAgents.contains(agent) { continue }
         let title = provider?.title ?? (agent == .deepseek ? "DeepSeek" : agent.rawValue.capitalized)
         choices.append((agent.rawValue, title, agent, selection,
@@ -139,11 +139,11 @@ extension Workspace {
         worktreeMenu.items.last?.image = choice.image
       }
     }
-    if canLaunch, workspaceCapabilities?.hasAgentInventory == true,
-      workspaceCapabilities?.terminalAgents.contains(.deepseek) == false, let project
+    if canLaunch, here.workspaceCapabilities?.hasAgentInventory == true,
+      here.workspaceCapabilities?.terminalAgents.contains(.deepseek) == false, let project
     {
-      let configured = providers.first { ["dsh", "deepseek"].contains($0.vendor ?? "") && $0.acceptsMessages }
-      let installAvailable = workspaceCapabilities?.dshInstalled == true
+      let configured = here.providers.first { ["dsh", "deepseek"].contains($0.vendor ?? "") && $0.acceptsMessages }
+      let installAvailable = here.workspaceCapabilities?.dshInstalled == true
         && allowsWorkspaceOperation("providers:manage") && allowsWorkspaceOperation("settings:write")
       if configured != nil || installAvailable {
         menu.chatAction("DeepSeek") { [weak self] in self?.openDeepSeekChat(project, provider: configured) }
@@ -170,18 +170,18 @@ extension Workspace {
     func open(_ selection: FoxModel) {
       newChat(project.id)
       focused?.draft.selection = selection
-      focused?.configureModels(providers, selection)
+      focused?.configureModels(here.providers, selection)
     }
     if let provider, let model = provider.models.first {
       open(FoxModel(instanceId: provider.instanceId, model: model.slug))
-    } else if let remote = server as? RemoteServer, allowsWorkspaceOperation("providers:manage"),
+    } else if let remote = hereServer as? RemoteServer, allowsWorkspaceOperation("providers:manage"),
       allowsWorkspaceOperation("settings:write")
     {
       Task {
         do {
           let instance = try await remote.addInstalledDeepSeek()
-          providers = try await remote.refreshWorkspaceProvider(instance, cwd: project.path)
-          let model = providers.first { $0.instanceId == instance }?.models.first?.slug ?? "default"
+          setProviders(try await remote.refreshWorkspaceProvider(instance, cwd: project.path), for: project.id)
+          let model = here.providers.first { $0.instanceId == instance }?.models.first?.slug ?? "default"
           open(FoxModel(instanceId: instance, model: model))
         } catch { report(error.localizedDescription) }
       }
@@ -189,7 +189,7 @@ extension Workspace {
   }
 
   func withWorkspaceProjectRef(_ done: @escaping () -> Void) {
-    guard let project = workspaceLaunchProject, let remote = server as? RemoteServer,
+    guard let project = workspaceLaunchProject, let remote = hereServer as? RemoteServer,
       allowsWorkspaceOperation("source-control:write")
     else { done(); return }
     Task { [weak self] in
@@ -212,7 +212,7 @@ extension Workspace {
       var branch: String?
       var worktree: String?
       do {
-        if let source = worktreeFrom, let remote = server as? RemoteServer {
+        if let source = worktreeFrom, let remote = hereServer as? RemoteServer {
           let name = "terminal/\(id)"
           worktree = try await remote.createWorktree(project.path, source, newRef: name)
           branch = name
@@ -243,7 +243,7 @@ extension Workspace {
   }
 
   func offerTerminalRecovery(_ pane: Pane, message: String) {
-    guard connected, let ref = pane.terminalRef,
+    guard here.connected, let ref = pane.terminalRef,
       let tab = tabs.containing(pane), tabs.terminalLaunchFailures[pane] == nil
     else { return }
     let draft = drafts[ref.chatID] ?? owner?.root.workspace.drafts[ref.chatID]
@@ -348,12 +348,12 @@ extension Workspace {
     displayTab()
     focus(pane)
     return Task {
-      let remoteWorktree = await (server as? RemoteServer)?.threadWorktree(chat)
+      let remoteWorktree = await (hereServer as? RemoteServer)?.threadWorktree(chat)
       let worktree = knownWorktree ?? remoteWorktree
       let directory: String?
       if let known = sourceInfo?.cwd ?? worktree ?? emptyDirectory { directory = known }
       else if draft != nil { directory = projectPath ?? workspaceLaunchProject?.path }
-      else if let remote = server as? RemoteServer { directory = await remote.directory(chat) ?? projectPath }
+      else if let remote = hereServer as? RemoteServer { directory = await remote.directory(chat) ?? projectPath }
       else { directory = projectPath }
       var failure: TerminalLaunchFailure?
       do {
@@ -418,11 +418,11 @@ extension Workspace {
       case .files: return canRead && server is any ProjectFilesReader
       case .preview:
         return selected != nil && allowsWorkspaceOperation("preview:operate")
-          && (owner?.root.destination?.local != false || workspaceCapabilities?.serverBrowser == true)
+          && (here.destination?.local != false || here.workspaceCapabilities?.serverBrowser == true)
       case .output:
-        return connected && workspaceCommandOutput != nil
-          && (workspaceCapabilities?.commandOutputStreaming == true || !live)
-      case .plan: return connected && workspacePlan != nil
+        return here.connected && workspaceCommandOutput != nil
+          && (here.workspaceCapabilities?.commandOutputStreaming == true || !live)
+      case .plan: return here.connected && workspacePlan != nil
       }
     }
   }
@@ -609,8 +609,8 @@ extension Workspace {
     let body = WorkspaceItemPanel(s)
     panel.workspaceBody = body
     let chat = panel.chat
-    let remote = server as? RemoteServer
-    let server = server
+    let remote = hereServer as? RemoteServer
+    let server = hereServer
     if surface == .output, restoringInspector == nil, let pane = panel.dockPane, let initial {
       tabs.outputItems[pane] = initial.id
       changed?()

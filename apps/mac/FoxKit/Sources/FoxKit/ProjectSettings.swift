@@ -98,7 +98,7 @@ extension JSONValue {
 
 package enum ProjectSettingsValues {
   package static func overrides(_ project: String, in settings: [String: JSONValue]) -> [String: JSONValue] {
-    settings["projectSettingsOverrides"]?.fields[project]?.fields ?? [:]
+    settings["projectSettingsOverrides"]?.fields[ComputerID.local(project)]?.fields ?? [:]
   }
 
   package static func effective(_ key: String, project: String?, in settings: [String: JSONValue]) -> JSONValue? {
@@ -111,7 +111,7 @@ package enum ProjectSettingsValues {
     guard let project else { return [key: value ?? .null] }
     var entry = overrides(project, in: settings)
     entry[key] = value
-    return ["projectSettingsOverrides": .object([project: entry.isEmpty ? .null : .object(entry)])]
+    return ["projectSettingsOverrides": .object([ComputerID.local(project): entry.isEmpty ? .null : .object(entry)])]
   }
 
   package static func scripts(for project: Project?, in settings: [String: JSONValue]) -> [JSONValue] {
@@ -119,7 +119,7 @@ package enum ProjectSettingsValues {
     guard let project else { return defaults }
     if let scripts = overrides(project.id, in: settings)["defaultProjectScripts"] { return scripts.elements }
     if settings["projectSettingsFolded"] == .bool(true) { return defaults }
-    if let legacy = settings["projectScriptOverrides"]?.fields[project.id] {
+    if let legacy = settings["projectScriptOverrides"]?.fields[ComputerID.local(project.id)] {
       return legacy == .null ? defaults : legacy.elements
     }
     guard let scripts = project.scripts, !scripts.isEmpty else { return defaults }

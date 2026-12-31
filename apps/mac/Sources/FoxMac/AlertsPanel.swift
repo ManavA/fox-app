@@ -45,7 +45,8 @@ final class AlertsPanel: NSPanel {
         if !group.isEmpty { list.section(title) }
         for chat in group {
           let action = list.action("Show", for: chat.title) { [weak self] in self?.select(chat.id) }
-          list.item(chat.title, chat.pendingSummary ?? "", controls: [action])
+          list.item(chat.title,
+            [app.workspace.markStyle(for: chat.id)?.name, chat.pendingSummary].compactMap { $0 }.joined(separator: " · "), controls: [action])
         }
       }
     }

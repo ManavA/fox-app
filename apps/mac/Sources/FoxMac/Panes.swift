@@ -583,7 +583,7 @@ extension Workspace {
         if case .chat(let id) = pane { return id }
         return nil
       })
-    sidebar.providers = Dictionary(providers.map { ($0.instanceId, $0) }, uniquingKeysWith: { first, _ in first })
+    sidebar.providers = Dictionary((providers + computers.flatMap(\.facts.providers)).map { ($0.instanceId, $0) }, uniquingKeysWith: { first, _ in first })
     sidebar.visibleChats = chats
     sidebar.projectOrder = orderedSettingsProjects.map(\.id)
     sidebar.update(shell, current?.id)
@@ -605,7 +605,7 @@ extension Workspace {
       rebuildStrip()
       changed?()
     }
-    if markRead, case .chat(let chat) = pane, live && connected,
+    if markRead, case .chat(let chat) = pane, live && facts(for: chat).connected,
       shell.chats.first(where: { $0.id == chat })?.unread == true,
       unreadSubmitted.insert(chat).inserted
     {
@@ -975,8 +975,8 @@ extension Workspace {
         }
         else { host?.workspace?.offerTerminalRecovery(key, message: "Process exited (\(code))") }
       }
-      if let remote = server as? RemoteServer {
-        view.usesLocalDropPaths = owner?.root.destination?.local == true
+      if let remote = server(for: chat) as? RemoteServer {
+        view.usesLocalDropPaths = facts(for: chat).destination?.local == true
         view.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: chat) }
         view.openFileLink = { [weak host] candidates in
           guard let workspace = host?.workspace,
@@ -1010,9 +1010,9 @@ extension Workspace {
           if let number = Int(keyName) { self.selectTabNumber(number) }
         }
       }
-      configureTerminalBehavior(view)
+      configureTerminalBehavior(view, of: chat)
       if live {
-        view.connect(server.terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
+        view.connect(server(for: chat).terminal(.init(chatID: chat, terminalID: id), size: view.terminalSize))
       }
     }
     bindPane(host, to: key)
@@ -1118,13 +1118,14 @@ extension Workspace {
         host.name(
           paneTitle(key),
           folder: shell.projects.first { $0.id == info?.projectID }?.name ?? "")
-        chat.online = connected
+        let place = facts(for: chat.id)
+        chat.online = place.connected
         chat.waitingWorkers = shell.chats.filter { $0.parentID == chat.id && $0.needsYou }
-        chat.workerApprovals.enabled = connected
-        chat.workerApprovals.observe(chat.waitingWorkers, live: live && connected && chat.window != nil)
+        chat.workerApprovals.enabled = place.connected
+        chat.workerApprovals.observe(chat.waitingWorkers, live: live && place.connected && chat.window != nil)
         chat.activeRunID = info?.activeRunID
         let instance = info?.model?.instanceId ?? ""
-        let provider = sidebar.providers[instance]
+        let provider = place.providers.first { $0.instanceId == instance }
         chat.transcript.setAgent(
           provider?.title ?? (instance.isEmpty ? "Agent" : instance),
           driver: provider?.driver ?? instance, vendor: provider?.vendor)
@@ -1134,8 +1135,8 @@ extension Workspace {
           if chat.draft.newChat != nil { owner.showAgentOnboarding() }
           else { owner.openSettings(.agents) }
         }
-        chat.configureModels(providers, info?.model ?? (chat.draft.newChat != nil
-          ? chat.draft.selection ?? defaultModel : nil))
+        chat.configureModels(place.providers, info?.model ?? (chat.draft.newChat != nil
+          ? chat.draft.selection ?? place.defaultModel(root.p) : nil))
         chat.refresh()
         chat.working = info?.status == .working
         chat.updateResume(info)

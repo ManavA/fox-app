@@ -11,7 +11,7 @@ import AppKit
       name.isEditable = skill == nil
       let description = form.field("When to use it", value: skill?.description ?? "")
       let instructions = form.multiline("Instructions", value: skill?.instructions ?? "")
-      let projects = workspace.shell.projects
+      let projects = workspace.ownShell.projects
       let scope = Choice("Project", ["All projects"] + projects.map(\.name), "All projects") { _ in
       }
       if let skill {

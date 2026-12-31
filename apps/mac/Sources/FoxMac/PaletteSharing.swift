@@ -27,7 +27,7 @@ extension Workspace {
       Command("Actions", "Copy prompt link", icon: "link") { [weak self] in self?.copyPaletteLink(link) },
     ]
     let model = conversation.draft.selection ?? contextChat?.model
-    let driver = providers.first { $0.instanceId == model?.instanceId }?.driver
+    let driver = here.providers.first { $0.instanceId == model?.instanceId }?.driver
     if let key = project?.repositoryKey,
       let link = Self.palettePromptLink(text, repositoryKey: key, provider: driver, model: model?.model)
     {

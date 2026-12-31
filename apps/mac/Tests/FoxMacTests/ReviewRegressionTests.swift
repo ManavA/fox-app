@@ -28,35 +28,33 @@ import Testing
   #expect(chat.draftRetry.toolTip == "Frozen first prompt")
 }
 
-@Test @MainActor func linkedChatReusesPeerDraftAfterWindowClose() throws {
+@Test @MainActor func linkedChatOfAnotherComputerKeepsItsDraft() throws {
   NSApplication.shared.setActivationPolicy(.prohibited)
   let suite = "FoxNativeReviewTests." + UUID().uuidString
   let defaults = try #require(UserDefaults(suiteName: suite))
   defer { defaults.removePersistentDomain(forName: suite) }
   let local = Destination(base: try #require(URL(string: "https://local.example")), environmentID: "local", local: false)
   let peer = Destination(base: try #require(URL(string: "https://peer.example")), environmentID: "peer", local: false)
-  let root = Application(server: FixtureServer(), live: false, destination: local, defaults: defaults)
   let key = SymmetricKey(size: .bits256)
-  let child = Application(server: FixtureServer(), live: false, destination: peer, workspaceKey: key, defaults: defaults)
-  child.composerHome = root
-  root.composerPeers[peer.environmentID] = child
+  let root = Application(server: FixtureServer(), live: false, destination: local, workspaceKey: key, defaults: defaults)
   let project = Project(id: "project", name: "Fixture", path: "/fixture")
   let row = Chat(id: "chat", projectID: project.id, title: "Linked", status: .idle, updatedAt: .now)
+  let computer = Computer(peer, name: "Peer")
+  computer.facts.connected = true
+  computer.receivedShell = true
+  computer.shell = ShellState(projects: [project], chats: [row]).marked("peer")
+  root.computers = [computer]
+  root.homeShell = ShellState(projects: [project], chats: [row])
+  root.mergeComputers()
   root.workspace.p.sideThreadOpenTarget = .main
-  root.workspace.openChatLink(.chat(row.id, environment: peer.environmentID), in: "source")
-  let chat = try #require(child.workspace.focused)
+  root.workspace.openChatLink(.chat(row.id, environment: "peer"), in: row.id)
+  let chat = try #require(root.workspace.focused)
+  #expect(chat.id == ComputerID.join("peer", row.id))
   chat.replaceComposerPrompt("Keep the linked draft")
-  child.workspace.p.language = "fr"
-  child.windowWillClose(Notification(name: NSWindow.willCloseNotification, object: child.main))
-  root.workspace.openChatLink(.chat(row.id, environment: peer.environmentID), in: "source")
-  #expect(root.composerPeers[peer.environmentID] === child)
-  #expect(child.workspace.focused?.draft.text == "Keep the linked draft")
-  let saved = try SavedWorkspace.open(try #require(defaults.data(forKey: peer.key)), using: key)
-  #expect(saved.drafts[row.id]?.text == "Keep the linked draft")
-  let preferences = try Preferences.decodeSaved(try #require(defaults.data(forKey: "appearance")))
-  #expect(preferences.language == "fr")
-  child.applyPairedShell(.init(projects: [project], chats: [row]))
-  #expect(child.workspace.focused?.draft.text == "Keep the linked draft")
+  root.save()
+  let saved = try SavedWorkspace.open(try #require(defaults.data(forKey: local.key)), using: key)
+  #expect(saved.drafts[chat.id]?.text == "Keep the linked draft")
+  #expect(saved.drafts[row.id]?.text.isEmpty != false)
 }
 
 @Test @MainActor func queuedEditRoundTripPreservesBothPrompts() throws {

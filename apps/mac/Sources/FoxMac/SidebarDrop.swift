@@ -63,7 +63,7 @@ enum SidebarDrop {
 
 extension Workspace {
   func moveSidebarChat(_ chat: Chat, to destination: SidebarDrop) async {
-    guard sidebar.canWriteSidebar, let request = sidebarShelfRequest else { return }
+    guard mayOperate(chat.id), let request = sidebarShelfRequest else { return }
     if case .settled = destination {
       await saveSidebarShelf("thread.settle", chats: [chat])
       return

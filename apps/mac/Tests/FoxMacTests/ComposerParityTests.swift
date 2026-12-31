@@ -326,30 +326,45 @@ import Testing
   #expect(active.mark.isHidden)
 }
 
+@MainActor private func twoComputers(_ projects: [Project], _ others: [Project], chats: [Chat] = []) throws -> Application {
+  let destination = Destination(base: try #require(URL(string: "https://home.example")), environmentID: "home", local: false)
+  let app = Application(server: FixtureServer(), live: false, destination: destination,
+    defaults: try #require(UserDefaults(suiteName: "FoxTwoComputers." + UUID().uuidString)))
+  let peer = Computer(Destination(base: try #require(URL(string: "https://desk.example")), environmentID: "desk", local: false),
+    name: "Desk")
+  peer.facts.connected = true
+  peer.facts.permissions = ["orchestration:operate"]
+  peer.receivedShell = true
+  peer.shell = ShellState(projects: others).marked("desk")
+  app.computers = [peer]
+  app.homeShell = ShellState(projects: projects, chats: chats)
+  app.workspace.tabs.sidebar = true
+  app.mergeComputers()
+  return app
+}
+
 @Test @MainActor func routeDraftToIsolatedComputerAndResolveScripts() async throws {
-  let home = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
-  let peer = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let project = Project(id: "same-project", name: "Trail", path: "/home/trail", repositoryKey: "github.com/demo/trail")
   let other = Project(id: "same-project", name: "Trail", path: "/other/trail", repositoryKey: "github.com/demo/trail")
-  home.shell.projects = [project]
-  peer.shell.projects = [other]
-  home.shell.chats = [.init(id: "same-chat", projectID: project.id, title: "Busy", status: .working, updatedAt: .now)]
-  home.newChat(project.id)
-  let source = try #require(home.focused)
+  let app = try twoComputers([project], [other],
+    chats: [.init(id: "same-chat", projectID: project.id, title: "Busy", status: .working, updatedAt: .now)])
+  let workspace = app.workspace
+  workspace.newChat(project.id)
+  let source = try #require(workspace.focused)
   source.replaceComposerPrompt("Use the computer that is free.")
   source.draft.newChat?.permission = "approval-required"
   source.draft.newChat?.interactionMode = "plan"
-  #expect(Conversation.balancedWorkspace([home, peer]) === peer)
-  source.moveComposer(to: peer, matching: project)
-  let moved = try #require(peer.focused)
-  #expect(moved.draft.text == source.draft.text)
+  #expect(workspace.calmest(workspace.places)?.id == "desk")
+  source.moveComposer(to: "desk", matching: project)
+  let moved = try #require(workspace.focused)
+  #expect(moved.draft.text == "Use the computer that is free.")
   #expect(moved.draftProject?.path == other.path)
-  #expect(moved.id == source.id)
+  #expect(moved.id == ComputerID.join("desk", source.id))
   #expect(moved.draft === source.draft)
   #expect(moved.draft.newChat?.permission == "approval-required")
   #expect(moved.draft.newChat?.interactionMode == "plan")
-  #expect(home.tabs.containing(.chat(source.id)) == nil)
-  #expect(moved.server as? FixtureServer !== source.server as? FixtureServer)
+  #expect(workspace.tabs.containing(.chat(source.id)) == nil)
+  #expect(workspace.drafts[source.id] == nil)
   let config = try JSONDecoder().decode(ComposerProjectTools.self, from: Data("""
     {"availableEditors":["vscode","zed"],"settings":{"defaultProjectScripts":[],"projectSettingsOverrides":{
       "same-project":{"defaultProjectScripts":[{"id":"test","name":"Test","command":"npm test","icon":"test","runOnWorktreeCreate":false}]}
@@ -1207,24 +1222,21 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
 }
 
 @Test @MainActor func newChatMovesUntypedDraftWithItsSelectedModelAndPermission() throws {
-  let home = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
-  let peer = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
   let target = Project(id: "field-notes", name: "field-notes", path: "/sample/field-notes")
-  home.shell.projects = [project]
-  peer.shell.projects = [target]
-  home.newChat(project.id)
-  let source = try #require(home.focused)
+  let workspace = try twoComputers([project], [target]).workspace
+  workspace.newChat(project.id)
+  let source = try #require(workspace.focused)
   let selection = FoxModel(instanceId: "codex", model: "gpt-5.4",
     options: [.init("effort", .choice("high"))])
   source.draft.selection = selection
   source.draft.newChat?.permission = "approval-required"
-  source.moveComposer(to: peer, matching: target, exact: true)
-  let moved = try #require(peer.focused)
-  #expect(moved.id == source.id)
+  source.moveComposer(to: "desk", matching: target.marked("desk"), exact: true)
+  let moved = try #require(workspace.focused)
+  #expect(moved.id == ComputerID.join("desk", source.id))
   #expect(moved.draft.selection == selection)
   #expect(moved.draft.newChat?.permission == "approval-required")
-  #expect(moved.draft.newChat?.projectID == target.id)
+  #expect(moved.draft.newChat?.projectID == ComputerID.join("desk", target.id))
 }
 
 @Test @MainActor func newChatPinShortcutActsOnHighlightedProject() throws {

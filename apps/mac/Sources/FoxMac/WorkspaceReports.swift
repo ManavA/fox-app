@@ -43,7 +43,7 @@ final class WorkspaceReportView: Surface {
   init(_ report: WorkspaceReport, workspace: Workspace, reader: (any WorkspaceReportReader)? = nil) {
     self.report = report
     self.workspace = workspace
-    self.reader = reader ?? (workspace.server as? any WorkspaceReportReader)
+    self.reader = reader ?? (workspace.hereServer as? any WorkspaceReportReader)
     let style = workspace.s
     let root = workspace.owner?.root.workspace ?? workspace
     viewPreferences = root.p.pullRequestList ?? PullRequestListPreferences()
@@ -208,7 +208,7 @@ final class WorkspaceReportView: Surface {
   func reload() {
     task?.cancel()
     for row in rows.arrangedSubviews { row.removeFromSuperview() }
-    guard let workspace, workspace.connected else {
+    guard let workspace, workspace.here.connected else {
       status.stringValue = "Disconnected"
       return
     }
@@ -299,7 +299,7 @@ final class WorkspaceReportView: Surface {
   }
 
   private func askForUsageAccess(_ requests: [WorkspaceUsage.AccessRequest]) {
-    guard let window, let remote = workspace?.server as? RemoteServer else { return }
+    guard let window, let remote = workspace?.hereServer as? RemoteServer else { return }
     let alert = NSAlert()
     alert.messageText = "Allow Fox to read agent usage?"
     alert.informativeText = "Fox reads local usage records to calculate tokens and cost."

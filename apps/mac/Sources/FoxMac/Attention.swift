@@ -160,12 +160,13 @@ extension Preferences {
   }
 
   @objc func refresh() {
-    guard let app, app.workspace.connected, !app.workspace.shell.stale else {
-      stop()
-      return
-    }
+    guard let app else { stop(); return }
     let workspace = app.workspace
-    let chats = workspace.shell.chats
+    let reachable = Set(workspace.places.map { $0.id ?? "" }.filter { id in
+      !workspace.isStale(ComputerID.any(id.isEmpty ? nil : id))
+    })
+    guard !reachable.isEmpty else { stop(); return }
+    let chats = workspace.shell.chats.filter { reachable.contains(ComputerID.computer($0.id) ?? "") }
     let front = frontChat
     lastFrontChat = front
     let current = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
@@ -173,7 +174,7 @@ extension Preferences {
     let waiting = chats.filter { $0.id != front && $0.needsYou && !muted.contains($0.id) }
     setWaiting(waiting, showPanel: workspace.p.attentionPanelEnabled != false)
     if alertsPanel?.isVisible == true { alertsPanel?.refresh() }
-    for (id, notice) in pending {
+    for (id, notice) in pending where reachable.contains(ComputerID.computer(notice.chat.id) ?? "") {
       let row = current[notice.chat.id]
       if workspace.p.alertMode(notice.kind) == .off || muted.contains(notice.chat.id)
         || row == nil || front == notice.chat.id
@@ -184,7 +185,7 @@ extension Preferences {
       }
     }
     let old = observations
-    observations = current
+    observations = current.merging(old.filter { !reachable.contains(ComputerID.computer($0.key) ?? "") }) { row, _ in row }
     if let front, let chat = current[front], let view = NSApp.keyWindow?.contentView,
       NSWorkspace.shared.isVoiceOverEnabled
     {
@@ -258,6 +259,7 @@ extension Preferences {
       guard let self, pending[id] != nil, frontChat != chat.id else { return }
       let content = UNMutableNotificationContent()
       content.title = chat.title
+      if let name = workspace.markStyle(for: chat.id)?.name { content.subtitle = name }
       content.categoryIdentifier = "waiting"
       switch kind {
       case .request: content.body = chat.pendingSummary ?? "An agent needs your answer."
@@ -334,7 +336,7 @@ extension Preferences {
       options.contains(where: {
         $0.decision == (action == "allow" ? .accept : .decline) && $0.warning == nil
       }),
-      w.connected, frontChat != chat,
+      w.facts(for: chat).connected, frontChat != chat,
       w.shell.chats.contains(where: { $0.id == chat && $0.requestID == notice.chat.requestID })
     else {
       open(chat)

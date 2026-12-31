@@ -158,7 +158,6 @@ final class Welcome: Surface {
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
   private var restoreTask: Task<Void, Never>?
-  private var pendingPairedProject: String?
   private var resumePhonePairing = false
   private var paired: [Destination] {
     get {
@@ -273,10 +272,6 @@ final class Welcome: Surface {
     task?.cancel()
     app?.saveOpenWorkspaces()
     for child in app?.children ?? [] { child.main.close() }
-    for peer in app?.composerPeers.values.map({ $0 }) ?? [] {
-      peer.main.close()
-      for child in peer.children { child.main.close() }
-    }
     app?.closeQuickEntry()
     app?.attention.stop()
     app?.shellTask?.cancel()
@@ -363,15 +358,13 @@ final class Welcome: Surface {
         }
         for await state in server.connection() {
           try Task.checkCancellation()
-          if case .ready(let info) = state, app == nil {
+          if app == nil, let destination = opening(state, base: base, previous: previous, local: local) {
             restoreTask?.cancel()
-            let destination = Destination(
-              base: base, environmentID: info.environmentID, local: local)
             let key = try await store.workspaceKey(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
             let defaults = UserDefaults.standard
-            let importKey = "nativeDesktopDraftsImported:" + info.environmentID
+            let importKey = "nativeDesktopDraftsImported:" + destination.environmentID
             var storage: [String: String]?
             var clientSettings: Data?
             if Bundle.main.bundleIdentifier == "com.foxapp.desktop", !defaults.bool(forKey: importKey) {
@@ -393,15 +386,15 @@ final class Welcome: Surface {
             controller.connectJoinNotices = connectJoinNotices
             controller.pairedEnvironments = paired
             controller.pairedSessionStore = store
-            controller.openPairedProject = { [weak self] peer, project in
-              guard let self else { return }
-              showWelcome()
-              pendingPairedProject = project
-              connect(local: false, previous: peer)
+            controller.waitsForHome = !state.isReady
+            controller.computersPaired = { [weak self] in self?.paired = $0 }
+            controller.openHome = { [weak self] peer in
+              self?.showWelcome()
+              self?.connect(local: false, previous: peer)
             }
             controller.disconnect = { [weak self] in self?.showWelcome() }
             if storage != nil {
-              let drafts = handoff.drafts(for: info.environmentID)
+              let drafts = handoff.drafts(for: destination.environmentID)
               controller.workspace.recoveredDrafts.append(contentsOf: drafts.unsent)
               for (id, message) in drafts.threads {
                 guard controller.workspace.drafts[id] == nil else {
@@ -445,10 +438,6 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
-            if let project = pendingPairedProject {
-              pendingPairedProject = nil
-              controller.workspace.newChat(project)
-            }
             if let bounds = handoffSettings?.mainWindowBounds, let screen = NSScreen.screens.first,
               let frame = bounds.frame(in: screen.frame, visible: screen.visibleFrame) {
               main.setFrame(frame, display: true)
@@ -493,6 +482,13 @@ final class Welcome: Surface {
         else { showConnectionError(error.localizedDescription) }
       }
     }
+  }
+  /// One computer that does not answer must not keep the window with the others closed.
+  private func opening(_ state: ConnectionState, base: URL, previous: Destination?, local: Bool) -> Destination? {
+    if case .ready(let info) = state { return Destination(base: base, environmentID: info.environmentID, local: local) }
+    guard let previous, state != .connecting, paired.contains(where: { $0.environmentID != previous.environmentID })
+    else { return nil }
+    return previous
   }
   private func allowPhonePairing(
     _ controller: Application, server: RemoteServer, destination: Destination

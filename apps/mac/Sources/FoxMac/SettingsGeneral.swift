@@ -87,7 +87,7 @@ extension Chat {
 extension SourceList {
   func settingsInboxSections(_ chats: [Chat]) -> [(title: String, chats: [Chat])] {
     let working = s.sidebarWorkingShelfEnabled && !s.sidebarGroupChatsByProject && !s.sidebarAgentsByState
-    let ranked = chats.sorted {
+    let ranked = inboxReturns.isEmpty && !chats.contains(where: { $0.activeOrderKey != nil }) ? chats : chats.sorted {
       let left = inboxReturns[$0.id] ?? $0.updatedAt
       let right = inboxReturns[$1.id] ?? $1.updatedAt
       return left > right
@@ -490,20 +490,13 @@ extension Workspace {
   }
 
   var projectPickerGroups: [[ProjectChoice]] {
-    let local = orderedSettingsProjects.filter { $0.path != scratchRoot && $0.archivedAt == nil }
-      .map { ProjectChoice(project: $0, destination: nil) }
-    let peers = (owner?.root.workspace.pairedProjectShells ?? pairedProjectShells).values
-      .filter { !$0.1.stale }.sorted { $0.0.environmentID < $1.0.environmentID }
-    let projects = local + peers.flatMap { peer, shell in
-      shell.projects.filter { $0.archivedAt == nil }.map { ProjectChoice(project: $0, destination: peer) }
-    }
+    let projects = orderedSettingsProjects.filter { $0.archivedAt == nil && !isScratch($0) }
+      .map { ProjectChoice(project: $0, destination: computer(for: $0.id)?.destination) }
     let mode = p.sidebarProjectGroupingMode ?? .repository
     func key(_ choice: ProjectChoice) -> String {
       let environment = choice.destination?.environmentID ?? owner?.destination?.environmentID ?? ""
       let override = p.sidebarProjectGroupingOverrides?[choice.project.groupingPreferenceKey(environment: environment)]
-      let key = (override ?? mode).key(for: choice.project)
-      if key.hasPrefix("project:") { return (choice.destination?.environmentID ?? "") + "\0" + key }
-      return key
+      return (override ?? mode).key(for: choice.project)
     }
     let groups = Dictionary(grouping: projects, by: key)
     var seen: Set<String> = []
@@ -513,14 +506,10 @@ extension Workspace {
     }
     let order = p.sidebarProjectSortOrder ?? .updated
     guard order != .manual else { return ordered }
-    let localDates = shell.projectActivity(order)
-    let peerDates = Dictionary(uniqueKeysWithValues: peers.map { ($0.0.environmentID, $0.1.projectActivity(order)) })
+    let dates = shell.projectActivity(order)
     let ranked = ordered.compactMap { group -> ([ProjectChoice], Date, Bool)? in
       guard let first = group.first else { return nil }
-      let activity = group.compactMap { member in
-        if let peer = member.destination { return peerDates[peer.environmentID]?[member.id] }
-        return localDates[member.id]
-      }.max()
+      let activity = group.compactMap { dates[$0.id] }.max()
       return (group, activity ?? first.project.sortFallback(order), group.contains { $0.project.pinnedAt != nil })
     }
     return ranked.sorted {
@@ -531,18 +520,14 @@ extension Workspace {
   }
 
   func newChat(in choice: ProjectChoice) {
-    if let destination = choice.destination {
-      owner?.root.openPairedProject?(destination, choice.id)
-    } else {
-      newChat(choice.id)
-    }
+    newChat(choice.id)
   }
 
   func openNavigationEntry(_ entry: NavigationEntry) {
     switch entry {
     case .usage: showUsageLimits()
     case .pullRequests, .issues:
-      guard let base = owner?.destination?.base ?? webAddress(p.origin) else {
+      guard let base = here.destination?.base ?? webAddress(p.origin) else {
         report("Connect to your Fox environment first.")
         return
       }

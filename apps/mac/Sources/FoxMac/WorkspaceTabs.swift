@@ -792,7 +792,7 @@ extension Workspace {
       else { unused = !live && !shell.chats.contains { $0.id == ref.chatID } && drafts[ref.chatID] != nil }
       if unused { checked.insert(id) }
     }
-    guard connected else { return }
+    guard here.connected else { return }
     closeTabs(candidates.compactMap { id, ref in
       checked.contains(id) && unusedTerminalCandidate(id) == ref ? id : nil
     })
@@ -804,7 +804,7 @@ extension Workspace {
     defer { closingOtherTabs = false }
     let project = tabProjectScope(target)
     let others = otherTabsInProject(target).compactMap { id in tabs.layouts[id].map { (id, $0) } }
-    func canOperate() -> Bool { connected && (!live || permissions.contains("terminal:operate")) }
+    func canOperate() -> Bool { here.connected && (!live || here.permissions.contains("terminal:operate")) }
     let operate = canOperate()
     let busy = operate ? others.compactMap { standaloneTerminal(in: $0.0) }.filter {
       terminalStatus($0) == .busy
@@ -980,7 +980,7 @@ extension Workspace {
   }
 
   func allowsWorkspaceOperation(_ scope: String) -> Bool {
-    connected && (!live || permissions.contains(scope))
+    here.connected && (!live || here.permissions.contains(scope))
   }
 
   func isTabMuted(_ pane: Pane) -> Bool {
@@ -995,7 +995,7 @@ extension Workspace {
   }
 
   private func mutedChatKey(_ chat: String) -> String {
-    guard let environment = serverInfo?.environmentID, !environment.isEmpty else { return chat }
+    guard let environment = facts(for: chat).serverInfo?.environmentID, !environment.isEmpty else { return chat }
     return "\(environment.utf8.count):\(environment)\(chat)"
   }
 

@@ -3,8 +3,8 @@ import FoxKit
 
 extension Workspace {
   func openSourceProjectIssues() {
-    guard connected, let project = contextChat?.projectID ?? focused?.draft.newChat?.projectID,
-      let host = server as? any ProjectSettingsHost, let window else {
+    guard here.connected, let project = contextChat?.projectID ?? focused?.draft.newChat?.projectID,
+      let host = hereServer as? any ProjectSettingsHost, let window else {
       report("Connect and open a project first.")
       return
     }
@@ -22,7 +22,7 @@ extension Workspace {
       guard let self, let window else { return }
       do {
         let result = try await host.projectSettingsRequest("issues.list", input)
-        guard window.attachedSheet == nil, connected else { return }
+        guard window.attachedSheet == nil, here.connected else { return }
         let entries = collected + (result.fields["entries"]?.elements ?? [])
         let rows = entries.compactMap { value -> (String, URL)? in
           let issue = value.fields

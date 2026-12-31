@@ -10,6 +10,9 @@ package enum ComputerID {
     return "\u{1e}" + computer + "\u{1f}" + id
   }
 
+  /// Stands for anything on this computer.
+  package static func any(_ computer: String?) -> String { join(computer, "any") }
+
   package static func split(_ value: String) -> (computer: String?, id: String) {
     let bytes = value.utf8
     guard bytes.first == open, let end = bytes.firstIndex(of: close) else { return (nil, value) }
@@ -73,6 +76,18 @@ package enum ComputerID {
   private static let owners = Set([
     "threadId", "projectId", "swarmId", "leadThreadId", "targetThreadId", "childThreadId", "parentThreadId", "sourceThreadId",
   ].map { Array($0.utf8) })
+
+  static func namesOwnItem(_ json: Data) -> Bool {
+    let text = String(decoding: json, as: UTF8.self)
+    return ["\"threadId\":\"", "\"projectId\":\""].contains { key in
+      var rest = text[...]
+      while let found = rest.range(of: key) {
+        rest = rest[found.upperBound...]
+        if !rest.hasPrefix("\\u001e"), !rest.hasPrefix("\"") { return true }
+      }
+      return false
+    }
+  }
 
   /// Adds the mark to every chat and project reference in a compact JSON reply.
   static func mark(_ json: Data, _ computer: String?) -> Data {
@@ -242,7 +257,11 @@ struct ComputerRouter: Sendable {
   }
 
   private func prepared<T: Encodable>(_ payload: T) throws -> (link: Link, computer: String?, json: Data) {
-    let (owner, json) = try ComputerID.strip(JSONEncoder().encode(payload))
+    let encoded = try JSONEncoder().encode(payload)
+    let (owner, json) = try ComputerID.strip(encoded)
+    if owner != nil, computer == nil, ComputerID.namesOwnItem(encoded) {
+      throw FoxClientError.rejected("These items belong to different computers.")
+    }
     let place = try target(owner)
     return (place.link, place.computer, json)
   }
@@ -372,6 +391,7 @@ extension RemoteServer {
     routes[computer] = server.link.link
   }
   package func leave(_ computer: String) { routes[computer] = nil }
+  package func disconnect() async { await link.close() }
 
   func markedStream<T: Sendable>(
     _ source: AsyncThrowingStream<T, Error>, _ change: @escaping @Sendable (T) -> T
@@ -386,4 +406,8 @@ extension RemoteServer {
       sink.onTermination = { _ in task.cancel() }
     }
   }
+}
+
+extension ConnectionState {
+  package var isReady: Bool { if case .ready = self { true } else { false } }
 }

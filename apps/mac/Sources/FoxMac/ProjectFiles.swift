@@ -9,9 +9,9 @@ extension Workspace {
       files.reload(path: path, line: line)
       return
     }
-    guard let remote = server as? any ProjectFilesReader, let panel = inspector("Files", chatID: chat) else { return }
+    guard let remote = server(for: target) as? any ProjectFilesReader, let panel = inspector("Files", chatID: chat) else { return }
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
-      local: owner?.root.destination?.local == true)
+      local: facts(for: target).destination?.local == true)
     panel.files = files
     panel.addSubview(files)
     panel.status.isHidden = true

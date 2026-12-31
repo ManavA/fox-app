@@ -26,7 +26,7 @@ extension NSView {
 
 extension Workspace {
   func dispatch(_ command: FoxCommand, then: (() -> Void)? = nil) {
-    guard connected else { return }
+    guard here.connected else { return }
     report("")
     Task {
       do {
@@ -36,8 +36,8 @@ extension Workspace {
     }
   }
   func addProject() {
-    guard connected else { return }
-    if let remote = server as? RemoteServer, live, let window {
+    guard here.connected else { return }
+    if let remote = hereServer as? RemoteServer, live, let window {
       showSourceProjectAdd(remote, on: window)
     } else {
       addProjectFolder()
@@ -45,11 +45,11 @@ extension Workspace {
   }
 
   func addProjectFolder() {
-    guard connected else { return }
-    if let remote = server as? RemoteServer, live {
+    guard here.connected else { return }
+    if let remote = hereServer as? RemoteServer, live {
       Task { [weak self] in
         let preferences = try? await remote.hostPreferences()
-        guard let self, (server as? RemoteServer) === remote else { return }
+        guard let self, (hereServer as? RemoteServer) === remote else { return }
         let base = preferences?.addProjectBaseDirectory ?? ""
         let start = base.isEmpty ? "~/" : base
         #if !FOX_STORE
@@ -63,7 +63,7 @@ extension Workspace {
     #if !FOX_STORE
       if let setup = owner?.root.localSetup { setup.openProject(); return }
     #endif
-    if let remote = server as? any ServerFolderReader {
+    if let remote = hereServer as? any ServerFolderReader {
       browseServerFolders(remote)
       return
     }
@@ -73,7 +73,7 @@ extension Workspace {
       Task {
         do {
           let path = value.hasSuffix("/") ? String(value.dropLast()) : value
-          let entries = try await server.folders(path)
+          let entries = try await hereServer.folders(path)
           guard
             let folder = entries.first(where: {
               $0.fullPath == path
@@ -257,7 +257,7 @@ extension ShellState {
 extension Workspace {
   func stopGroup(_ id: String) {
     let team = shell.team(id)
-    guard connected, let window, let lead = team.first else {
+    guard here.connected, let window, let lead = team.first else {
       report("Select an agent group first.")
       return
     }
@@ -267,7 +267,7 @@ extension Workspace {
     alert.addButton(withTitle: "Cancel")
     alert.addButton(withTitle: "Stop All")
     alert.beginSheetModal(for: window) { [weak self] result in
-      guard let self, result == .alertSecondButtonReturn, connected else { return }
+      guard let self, result == .alertSecondButtonReturn, here.connected else { return }
       Task {
         var failed = [String]()
         for chat in team where chat.status == .working || chat.needsYou {

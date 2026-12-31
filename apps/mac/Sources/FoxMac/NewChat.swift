@@ -137,7 +137,7 @@ extension Workspace {
       guard let self, let chat else { return }
       Task { await self.registerDraftFolder(path, for: chat) }
     }
-    if let reader = server as? any ServerFolderReader {
+    if let reader = chat.server as? any ServerFolderReader {
       let relativeTo = presenter === self ? chat.draftProject?.path : nil
       presenter.browseServerFolders(reader, register: add, allowCreation: true, relativeTo: relativeTo)
     } else {
@@ -146,17 +146,20 @@ extension Workspace {
   }
 
   func registerDraftFolder(_ path: String, for chat: Conversation) async {
-    guard connected, permissions.contains("orchestration:operate"), chat.draft.newChat != nil else {
+    let place = chat.place, server = chat.server
+    guard place.connected, place.permissions.contains("orchestration:operate"), chat.draft.newChat != nil else {
       chat.showDraftFailure(.notice("This connection cannot add projects."))
       return
     }
     let original = chat.draft.newChat
     do {
       let project: Project
-      if let existing = shell.projects.first(where: { $0.path == path }) {
+      if let existing = shell.projects.first(where: {
+        $0.path == path && ComputerID.computer($0.id) == ComputerID.computer(chat.id)
+      }) {
         project = existing
       } else {
-        let id = UUID().uuidString
+        let id = ComputerID.join(ComputerID.computer(chat.id), UUID().uuidString)
         let name = path.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? path
         if let remote = server as? RemoteServer {
           project = try await remote.registerDraftProject(id, title: name, path: path)
@@ -175,8 +178,7 @@ extension Workspace {
         }
       }
       guard chat.draft.newChat == original, !chat.draft.sending else { return }
-      if chat.workspace === self { chat.setDraftFolder(project.path) }
-      else { chat.moveComposer(to: self, matching: project, exact: true) }
+      chat.setDraftFolder(project.path)
     } catch {
       chat.showDraftFailure(.failed(error.localizedDescription)) { [weak self, weak chat] in
         guard let self, let chat else { return }
@@ -194,19 +196,14 @@ extension Conversation {
 
   var isScratchChat: Bool {
     draft.newChat?.scratch == true
-      || draftProject.map { $0.path == workspace?.scratchRoot } == true
+      || draftProject.map { workspace?.isScratch($0) == true } == true
   }
 
   var hasDraftProject: Bool { !isScratchChat && (draftProject != nil || draft.newChat?.folder != nil) }
   var canLaunchDraft: Bool { hasDraftProject || isScratchChat }
   var hasPickableDraftProject: Bool {
     guard let workspace else { return false }
-    if workspace.shell.projects.contains(where: { $0.path != workspace.scratchRoot }) { return true }
-    let home = workspace.owner?.root.composerHome ?? workspace.owner?.root
-    return home?.composerPeers.values.contains { app in
-      let peer = app.workspace
-      return peer.connected && peer.shell.projects.contains { $0.path != peer.scratchRoot }
-    } ?? false
+    return workspace.shell.projects.contains { !workspace.isScratch($0) }
   }
 
   func showDraftFailure(_ feedback: DraftFeedback?, retry: (() -> Void)? = nil) {
@@ -224,7 +221,7 @@ extension Conversation {
   }
 
   func startWithoutProject() {
-    guard online, workspace?.scratchRoot != nil, !draft.sending, let original = draft.newChat,
+    guard online, place.scratchRoot != nil, !draft.sending, let original = draft.newChat,
       !draft.pendingLaunch else { return }
     let ensureScratch: () async throws -> String
     if let draftLinkPort { ensureScratch = draftLinkPort.scratch }
@@ -301,12 +298,14 @@ extension Conversation {
 
   func setDraftFolder(_ path: String) {
     guard let workspace, draft.newChat != nil, !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
-    let existing = workspace.shell.projects.first { $0.path == path && $0.archivedAt == nil }
+    let existing = workspace.shell.projects.first {
+      $0.path == path && $0.archivedAt == nil && ComputerID.computer($0.id) == ComputerID.computer(id)
+    }
     if draft.newChat?.folder == path || (existing != nil && draft.newChat?.projectID == existing?.id) { return }
     draftFeedback = nil
     retryDraft = nil
     draft.registeredFolder = false
-    draft.newChat?.projectID = existing?.id ?? UUID().uuidString
+    draft.newChat?.projectID = existing?.id ?? ComputerID.join(ComputerID.computer(id), UUID().uuidString)
     draft.newChat?.scratch = nil
     draft.newChat?.folder = existing == nil ? path : nil
     draft.newChat?.repositories = nil
@@ -340,7 +339,7 @@ extension Conversation {
     heroHeading.stringValue = hasDraftProject ? "What should we build?" : "Add a project to start"
     let title = draftProject?.name ?? draft.newChat?.folder.map { ($0 as NSString).lastPathComponent }
     heroProject.title = isScratchChat ? "No project" : title ?? "Open Folder…"
-    scratchLink.isHidden = triage != nil || !empty || isScratchChat || workspace?.scratchRoot == nil
+    scratchLink.isHidden = triage != nil || !empty || isScratchChat || place.scratchRoot == nil
       || draft.newChat == nil || (!hasDraftProject && !hasPickableDraftProject)
     heroProject.setAccessibilityLabel(heroProject.title)
     let editable = !draft.sending && !draft.pendingLaunch
@@ -399,9 +398,9 @@ extension Conversation {
       branch.isHidden = true
       checkout.isHidden = true
     }
-    draftMachineButton.isHidden = !new || isScratchChat || (workspace?.draftMachines.count ?? 0) < 2
+    draftMachineButton.isHidden = !new || isScratchChat || (workspace?.draftComputers(for: id).count ?? 0) < 2
     draftMachineButton.isEnabled = editable && online && !switchingDraftBranch
-    draftMachineButton.title = workspace?.serverInfo?.name ?? "Run on"
+    draftMachineButton.title = place.name ?? "Run on"
     updateDraftRepositoryControls()
     if new {
       checkout.image = checkout.title == "New worktree" ? s.symbol("folder.badge.plus", size: 12)
@@ -428,50 +427,18 @@ extension Conversation {
 
   func showDraftProjects(anchor: NSView? = nil) {
     guard let workspace, draft.newChat != nil else { return }
-    let computer = workspace.serverInfo?.name ?? workspace.owner?.destination?.base.host ?? "This machine"
-    let projects = workspace.shell.projects.filter { $0.path != workspace.scratchRoot }
-    let home = workspace.owner?.root.composerHome ?? workspace.owner?.root
-    let other = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
-      .map(\.workspace).filter { $0 !== workspace && $0.connected && $0.hasShell }
-    var targets = [String: (Workspace, Project)]()
-    var paired = [String: Workspace.ProjectChoice]()
-    let hosts = Dictionary(other.compactMap { host in
-      host.serverInfo.map { ($0.environmentID, host) }
-    }, uniquingKeysWith: { first, _ in first })
-    var seen = Set<String>()
-    func row(_ project: Project, id: String, computer: String, group: String? = nil,
-      repositoryKey: String? = nil
-    ) -> DraftProjectRow {
-      seen.insert(id)
-      return DraftProjectRow(id: id, title: group == nil ? project.name : project.path,
-        path: project.path, computer: computer, pinned: project.pinnedAt != nil,
-        image: ProjectMark.image(project, style: s), group: group, repositoryKey: repositoryKey)
-    }
-    var rows = workspace.projectPickerGroups.flatMap { group -> [DraftProjectRow] in
+    let computer = place.name ?? place.destination?.base.host ?? "This machine"
+    let projects = workspace.shell.projects.filter { !workspace.isScratch($0) }
+    var targets = [String: Project]()
+    let rows = workspace.projectPickerGroups.flatMap { group -> [DraftProjectRow] in
       let heading = group.count > 1 ? group.first?.name : nil
-      return group.map { choice in
-        let project = choice.project
-        if let destination = choice.destination {
-          let key = destination.environmentID + ":" + project.id
-          if let target = hosts[destination.environmentID] {
-            targets[key] = (target, project)
-          } else {
-            paired[key] = choice
-          }
-          return row(project, id: key, computer: hosts[destination.environmentID]?.serverInfo?.name
-            ?? destination.base.host ?? "Connected computer", group: heading)
-        }
-        targets[project.id] = (workspace, project)
-        return row(project, id: project.id, computer: computer, group: heading)
-      }
-    }
-    for host in other {
-      for project in host.shell.projects where project.path != host.scratchRoot {
-        let key = (host.serverInfo?.environmentID ?? "") + ":" + project.id
-        guard !seen.contains(key) else { continue }
-        targets[key] = (host, project)
-        rows.append(row(project, id: key, computer: host.serverInfo?.name ?? "Connected computer",
-          repositoryKey: workspace.p.sidebarProjectGroupingMode == .separate ? nil : project.repositoryKey))
+      return group.compactMap { choice in
+        let project = choice.project, facts = workspace.facts(for: project.id)
+        guard facts.connected || ComputerID.computer(project.id) == ComputerID.computer(id) else { return nil }
+        targets[project.id] = project
+        return DraftProjectRow(id: project.id, title: heading == nil ? project.name : project.path,
+          path: project.path, computer: facts.name ?? facts.destination?.base.host ?? "This machine",
+          pinned: project.pinnedAt != nil, image: ProjectMark.image(project, style: s), group: heading)
       }
     }
     let recent = workspace.recentDraftFolders.filter { path in !projects.contains { $0.path == path } }.map {
@@ -481,10 +448,8 @@ extension Conversation {
       select: { [weak self] row in
         guard let self else { return }
         closeDraftFloatingMenu()
-        if let (target, project) = targets[row.id], target !== workspace {
-          moveComposer(to: target, matching: project, exact: true)
-        } else if let choice = paired[row.id] {
-          workspace.newChat(in: choice)
+        if let project = targets[row.id], ComputerID.computer(project.id) != ComputerID.computer(id) {
+          moveComposer(to: ComputerID.computer(project.id), matching: project, exact: true)
         } else {
           if draft.newChat?.projectID != row.id { setDraftFolder(row.path) }
           window?.makeFirstResponder(editor)
@@ -493,9 +458,8 @@ extension Conversation {
         guard let self else { return nil }
         let members = row.memberIDs.isEmpty ? [row.id] : row.memberIDs
         let requests = members.compactMap { id -> (RemoteServer, String)? in
-          guard let (target, project) = targets[id], target.connected,
-            target.permissions.contains("orchestration:operate"), let remote = target.server as? RemoteServer else { return nil }
-          return (remote, project.id)
+          guard targets[id] != nil, workspace.mayOperate(id), let remote = workspace.server as? RemoteServer else { return nil }
+          return (remote, id)
         }
         guard requests.count == members.count else { return nil }
         Task {
@@ -510,7 +474,7 @@ extension Conversation {
       }, add: { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.openDraftProjectDialog()
-      }, scratch: workspace.scratchRoot == nil ? nil : { [weak self] in
+      }, scratch: place.scratchRoot == nil ? nil : { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.startWithoutProject()
       })
@@ -694,6 +658,7 @@ extension Conversation {
       }
       draft.pendingFirstMessage = nil
       draft.newChat = nil
+      workspace.rememberPlace(message.projectId, of: id)
       draft.visible?.showDraftFailure(nil)
       draft.launched = true
       let defaults = workspace.owner?.root.workspace ?? workspace

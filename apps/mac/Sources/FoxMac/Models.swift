@@ -298,7 +298,7 @@ extension Conversation {
   private var modelPreferences: Workspace? { workspace?.owner?.root.workspace ?? workspace }
 
   var allowsMultipleDraftModels: Bool {
-    draft.newChat != nil && workspace?.serverInfo?.requiredWorktreeBootstrap == true
+    draft.newChat != nil && place.serverInfo?.requiredWorktreeBootstrap == true
   }
 
   func rememberedModel(_ model: FoxModel) -> FoxModel {
@@ -459,7 +459,7 @@ extension Conversation {
       selection: multiple?.models.first ?? draft.selection, multiple: multiple, close: close,
       refreshProvider: { [weak self] in await self?.pickerProvider($0) },
       keybindings: workspace?.sharedKeybindings, prompt: draft.text,
-      canWriteFavorites: !(server is RemoteServer) || workspace?.permissions.contains("settings:write") == true,
+      canWriteFavorites: !(server is RemoteServer) || place.permissions.contains("settings:write"),
       initiallyFocusThinking: focusThinking,
       thinkingHelp: ModelPickerShortcut.thinkingHelp(in: workspace), fastHelp: ModelPickerShortcut.fast.help(in: workspace),
       loadProviderLock: { [weak self] in
@@ -491,7 +491,7 @@ extension Conversation {
         root.p.favoriteModels = favorites.sorted()
         root.changed?()
         guard let self, online, let remote = server as? RemoteServer,
-          workspace?.permissions.contains("settings:write") == true,
+          place.permissions.contains("settings:write"),
           let favorite = FoxModel.pickerFavorite(key) else { return }
         let previous = pickerFavoriteTask
         pickerFavoriteTask = Task { [weak self] in

@@ -97,7 +97,8 @@ final class Workspace: Surface {
   var sidebarOlderRead: ((OlderSettledShelf, OlderSettledCursor, [String]?, Int) async throws
     -> (chats: [Chat], next: OlderSettledCursor?))?
   var sidebarOlderTask: Task<Void, Never>?
-  var sidebarOlderCursor: OlderSettledCursor?
+  var sidebarOlderCursors = [String: OlderSettledCursor]()
+  var sidebarOlderDone = Set<String>()
   private var recoveringOlderTabs = Set<String>()
   private var missingOlderTabs = Set<String>()
   var sidebarParking = Set<String>()
@@ -128,8 +129,8 @@ final class Workspace: Surface {
     for chat in sidebar.attentionChats {
       menu.chatAction(chat.title) { [weak self] in self?.open(chat.id) }
       if let item = menu.items.last as? ChatMenuItem {
-        let project = shell.projects.first { $0.id == chat.projectID && $0.path != scratchRoot }
-        item.detail = [project?.name, chat.sidebarAttentionReason ?? chat.pendingSummary ?? "Needs you"].compactMap { $0 }.joined(separator: " · ")
+        let project = shell.projects.first { $0.id == chat.projectID && !isScratch($0) }
+        item.detail = [markStyle(for: chat.id)?.name, project?.name, chat.sidebarAttentionReason ?? chat.pendingSummary ?? "Needs you"].compactMap { $0 }.joined(separator: " · ")
       }
     }
     return menu
@@ -273,8 +274,8 @@ final class Workspace: Surface {
     }
     changesChat = target
     changesTask?.cancel()
-    guard let target, let reader = server as? any ProjectReader else { return }
-    let remote = server as? RemoteServer
+    guard let target, let reader = server(for: target) as? any ProjectReader else { return }
+    let remote = server(for: target) as? RemoteServer
     let read = sidebarChangesRead
     changesTask = Task { [weak self] in
       do {
@@ -339,7 +340,7 @@ final class Workspace: Surface {
     didSet {
       guard terminalAppearance != oldValue else { return }
       for host in Array(panes.values) + Array(parked.values) {
-        if let terminal = host.content as? TerminalView { configureTerminalBehavior(terminal) }
+        if let terminal = host.content as? TerminalView { configureTerminalBehavior(terminal, of: host.pane?.chatID) }
       }
       if let terminal = overlayInspector?.classicPane?.content as? TerminalView {
         configureTerminalBehavior(terminal)
@@ -351,7 +352,8 @@ final class Workspace: Surface {
     }
   }
 
-  func configureTerminalBehavior(_ terminal: TerminalView) {
+  func configureTerminalBehavior(_ terminal: TerminalView, of chat: String? = nil) {
+    let terminalAppearance = facts(for: chat).terminalAppearance
     terminal.commandMarks = terminalAppearance.terminalCommandMarks != false
     terminal.highlightInput = terminalAppearance.terminalInputHighlighting != false
     terminal.historyLines = terminalAppearance.terminalHistoryLines ?? 5_000
@@ -377,7 +379,6 @@ final class Workspace: Surface {
   }
   var permissions = Set<String>() {
     didSet {
-      sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
       if permissions.contains("terminal:operate") != oldValue.contains("terminal:operate") {
         refreshTerminalMessageAvailability()
       }
@@ -397,14 +398,7 @@ final class Workspace: Surface {
   var pendingChats = Set<String>()
   var unreadSubmitted = Set<String>()
   var defaultModel: FoxModel? {
-    let p = owner?.root.workspace.p ?? self.p
-    let list = providers.filter(\.acceptsMessages)
-    guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
-      let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
-    else { return nil }
-    return .init(
-      instanceId: agent.instanceId, model: model.slug,
-      options: p.settingOptions(agent: agent.instanceId, model: model.slug))
+    homeFacts.defaultModel(root.p)
   }
   lazy var add = SidebarAction("Add project", nil, s) { [weak self] in
     self?.addProject()
@@ -430,7 +424,6 @@ final class Workspace: Surface {
   lazy var switchPane = s.button("Switch pane") { [weak self] in self?.showPaneSelection() }
   var connected = true {
     didSet {
-      sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
       if connected != oldValue { refreshTerminalMessageAvailability() }
     }
   }
@@ -525,8 +518,9 @@ final class Workspace: Surface {
     self?.startSidebarChat(usingCurrent: NSApp?.currentEvent?.modifierFlags.contains(.shift) == true)
   }
   func startSidebarChat(usingCurrent: Bool) {
-    guard sidebar.canWriteSidebar else { return }
-    let available = orderedSettingsProjects.filter { $0.path != scratchRoot }
+    if hasSeveralComputers, !usingCurrent { askWhereToRun(); return }
+    guard mayOperate(hereID) else { return }
+    let available = orderedSettingsProjects.filter { !isScratch($0) }
     let scoped = available.filter { sidebar.scopeContains($0.id) }
     if !usingCurrent, scoped.isEmpty, sidebar.scopeContains(nil), scratchRoot != nil {
       emptyScratch.invoke()
@@ -631,18 +625,42 @@ final class Workspace: Surface {
     window?.appearance = appearance
     _ = Self.workspaceEvents
   }
+  /// Asks every connected computer. One that fails leaves the results of the others.
+  func historySearch(older: Bool = true) -> (@Sendable (String) async throws -> [ChatSearchMatch])? {
+    let ids = [nil] + computers.map { Optional(ComputerID.any($0.id)) }
+    let sources = ids.compactMap { id -> (RemoteServer, OlderSettledShelf?)? in
+      guard facts(for: id).connected, let remote = server(for: id) as? RemoteServer else { return nil }
+      return (remote, older ? olderShelf(for: id) : nil)
+    }
+    guard !sources.isEmpty else { return nil }
+    return { query in
+      try await withThrowingTaskGroup(of: Result<[ChatSearchMatch], Error>.self) { group in
+        for (remote, shelf) in sources {
+          group.addTask {
+            do { return .success(try await remote.searchChatHistory(query, olderSettled: shelf)) }
+            catch { return .failure(error) }
+          }
+        }
+        var matches = [ChatSearchMatch](), failure: Error?, answered = false
+        for try await result in group {
+          switch result {
+          case .success(let found): matches += found; answered = true
+          case .failure(let error): failure = error
+          }
+        }
+        if !answered, let failure { throw failure }
+        return matches
+      }
+    }
+  }
+
   @objc func searchSidebar() {
     let query = sidebarQuery.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     needsLayout = true
     sidebarSearchTask?.cancel()
     sidebarSearchResults.removeAll()
     sidebar.setSearch(query)
-    guard query.count >= 2, connected else { return }
-    let remote = server as? RemoteServer
-    let olderSettled = shell.olderSettled
-    guard let search = sidebarMessageSearch ?? remote.map({ remote in
-      { query in try await remote.searchChatHistory(query, olderSettled: olderSettled) }
-    }) else { return }
+    guard query.count >= 2, let search = sidebarMessageSearch ?? historySearch() else { return }
     sidebarSearchTask = Task { [weak self] in
       do {
         try await Task.sleep(for: .milliseconds(180))
@@ -752,7 +770,7 @@ final class Workspace: Surface {
   func sidebarFilterMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    menu.chatAction("Add project", enabled: sidebar.canWriteSidebar) { [weak self] in self?.addProject() }
+    menu.chatAction("Add project", enabled: mayOperate(hereID)) { [weak self] in self?.addProject() }
     menu.items.last?.image = ChromeGlyph.addFolder
     menu.addItem(.separator())
     menu.chatAction("All projects") { [weak self] in self?.sidebar.scope = .all }
@@ -776,7 +794,21 @@ final class Workspace: Surface {
       }
     }
     scope("No project", nil)
-    for project in orderedSettingsProjects where project.path != scratchRoot { scope(project.name, project) }
+    for project in orderedSettingsProjects where !isScratch(project) {
+      scope([project.name, markStyle(for: project.id)?.name].compactMap { $0 }.joined(separator: " · "), project)
+    }
+    if owner?.root.pairedSessionStore != nil || hasSeveralComputers {
+      menu.addItem(.separator())
+      if hasSeveralComputers {
+        for item in computersMenu().items {
+          item.menu?.removeItem(item)
+          menu.addItem(item)
+        }
+      } else {
+        menu.chatAction("Add computer…") { [weak self] in self?.addComputer() }
+        menu.items.last?.image = s.symbol("desktopcomputer")
+      }
+    }
     return menu
   }
 
@@ -786,7 +818,8 @@ final class Workspace: Surface {
   }
 
   var canReadWorkspaceFiles: Bool {
-    connected && server is any ProjectReader && (!live || permissions.contains("filesystem:read"))
+    let here = here
+    return here.connected && server is any ProjectReader && (!live || here.permissions.contains("filesystem:read"))
   }
 
   var foxPanelOpen: Bool {
@@ -949,7 +982,9 @@ final class Workspace: Surface {
     sidebar.isRegeneratingTitle = { [weak self] in self?.sidebarRegenerating.contains($0.id) == true }
     sidebar.hasCopyLink = serverInfo?.environmentID.isEmpty == false
     sidebar.confirmDelete = p.confirmThreadDelete != false
-    sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
+    sidebar.mayWrite = { [weak self] in self?.mayOperate($0) == true }
+    sidebar.isScratch = { [weak self] in self?.isScratch($0) == true }
+    sidebar.computerMark = { [weak self] in self?.markStyle(for: $0) }
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in
       guard let self else { return }
@@ -1089,7 +1124,6 @@ final class Workspace: Surface {
     preferences.boringSidebarEnabled = folders
     sidebar.s = Style(preferences, sidebarState: sidebarStateOverride ?? true)
     sidebar.confirmDelete = p.confirmThreadDelete != false
-    sidebar.canWriteSidebar = connected && (!live || permissions.contains("orchestration:operate"))
     let byState = sidebar.s.sidebarAgentsByState
     let label = !byState ? "List agents by state" : folders ? "Show project folders" : "Show the plain chat list"
     sidebarListSwitch.image = byState && folders ? ChromeGlyph.folderTree : s.symbol(
@@ -1248,9 +1282,9 @@ final class Workspace: Surface {
       var tree = tabs.layouts[id]
       for pane in tree?.leaves ?? [] {
         if case .chat(let chat) = pane, !ids.contains(chat), !pendingChats.contains(chat), drafts[chat]?.newChat == nil,
-          owner?.root.archivedPaletteChats[chat] == nil
+          owner?.root.archivedPaletteChats[chat] == nil, knowsChats(of: chat)
         {
-          if let shelf = state.olderSettled, let remote = server as? RemoteServer,
+          if let shelf = olderShelf(for: chat), let remote = server(for: chat) as? RemoteServer,
             !missingOlderTabs.contains(chat)
           {
             recoverOlderTab(chat, shelf: shelf, remote: remote)
@@ -1286,13 +1320,13 @@ final class Workspace: Surface {
     offerChatPanel(previous: previousChat)
   }
   private func recoverOlderTab(_ id: String, shelf: OlderSettledShelf, remote: RemoteServer) {
-    guard connected, hasShell, !shell.stale, recoveringOlderTabs.insert(id).inserted else { return }
+    guard hasShell, !isStale(id), recoveringOlderTabs.insert(id).inserted else { return }
     Task { [weak self] in
       do {
         let recovered = try await remote.recoverOlderSidebarChat(id, shelf: shelf)
         guard let self else { return }
         recoveringOlderTabs.remove(id)
-        guard shell.olderSettled == shelf, !shell.chats.contains(where: { $0.id == id }) else { return }
+        guard olderShelf(for: id) == shelf, !shell.chats.contains(where: { $0.id == id }) else { return }
         var updated = shell
         if let recovered { updated.chats.append(recovered) }
         else { missingOlderTabs.insert(id) }
@@ -1300,7 +1334,7 @@ final class Workspace: Surface {
       } catch {
         guard let self else { return }
         recoveringOlderTabs.remove(id)
-        if shell.olderSettled != shelf, let current = shell.olderSettled {
+        if olderShelf(for: id) != shelf, let current = olderShelf(for: id) {
           recoverOlderTab(id, shelf: current, remote: remote)
         }
       }
@@ -1397,7 +1431,7 @@ final class Workspace: Surface {
     changed?()
   }
   private func openHome() {
-    let projects = shell.projects.filter { $0.path != scratchRoot }
+    let projects = shell.projects.filter { !isScratch($0) }
     let projectIDs = Set(projects.map(\.id))
     let recent = shell.chats.filter { projectIDs.contains($0.projectID) }.max { $0.updatedAt < $1.updatedAt }
     let project = recent?.projectID ?? projects.first?.id
@@ -1415,15 +1449,28 @@ final class Workspace: Surface {
     }
   }
 
+  func newChat(on computer: String?) {
+    let last = (root.p.lastProjects ?? [:])[computer ?? ""]
+    let projects = orderedSettingsProjects.filter {
+      ComputerID.computer($0.id) == computer && $0.archivedAt == nil && !isScratch($0)
+    }
+    let project = projects.first { $0.id == last } ?? projects.first
+    openNewChat(project?.id, on: computer, group: nil)
+  }
+
   func newChat(_ project: String? = nil, group: NamedChatGroup? = nil) {
-    let id = UUID().uuidString
-    let draft = Draft(p)
     let selected = project ?? current?.projectID ?? focused?.draft.newChat?.projectID
-      ?? shell.projects.first { $0.path != scratchRoot && $0.archivedAt == nil }?.id
+      ?? shell.projects.first { !isScratch($0) && $0.archivedAt == nil }?.id
+    openNewChat(selected, on: ComputerID.computer(selected), group: group)
+  }
+
+  private func openNewChat(_ selected: String?, on computer: String?, group: NamedChatGroup?) {
+    let id = ComputerID.join(computer, UUID().uuidString)
+    let draft = Draft(p)
     let project = shell.projects.first { $0.id == selected }
     let defaults = newProjectChatDefaults(project)
     draft.newChat = NewChatChoices(projectID: selected, permission: lastDraftPermission, worktree: defaults.worktree, group: group)
-    draft.selection = defaults.model ?? defaultModel
+    draft.selection = defaults.model ?? facts(for: id).defaultModel(root.p)
     drafts[id] = draft
     owner?.root.workspace.drafts[id] = draft
     loadWorkspaceDefault(for: draft, project: project)
@@ -1439,7 +1486,7 @@ final class Workspace: Surface {
 
   func conversation(_ id: String) -> Conversation {
     let draft = chatDraft(id)
-    let view = Conversation(id, draft, p, server, live: live)
+    let view = Conversation(id, draft, p, server(for: id), live: live)
     bindConversation(view)
     return view
   }
@@ -1466,9 +1513,9 @@ final class Workspace: Surface {
       updateChromeChanges(for: id, refresh: true)
     }
     view.transcript.openWeb = { [weak self] in
-      guard let self, let destination = owner?.root.destination else { return }
+      guard let self, let destination = facts(for: id).destination else { return }
       let url = destination.base.appending(component: destination.environmentID).appending(
-        component: id)
+        component: ComputerID.local(id))
       #if FOX_STORE
         NSWorkspace.shared.open(url)
       #else
@@ -1508,7 +1555,8 @@ final class Workspace: Surface {
     needsLayout = true
   }
   private var canLaunchTerminal: Bool {
-    connected && chromeProject != nil && (!live || permissions.contains("terminal:operate"))
+    let here = here
+    return here.connected && chromeProject != nil && (!live || here.permissions.contains("terminal:operate"))
   }
 
   func tabLaunchMenu() -> NSMenu {
@@ -1520,7 +1568,7 @@ final class Workspace: Surface {
     let choices: [(String, NativeAgent?)] = [("Terminal", nil)]
       + NativeAgent.allCases.compactMap { agent in
         let driver = agent == .claude ? "claudeAgent" : agent.rawValue
-        guard let provider = providers.first(where: { $0.driver == driver && $0.acceptsMessages })
+        guard let provider = here.providers.first(where: { $0.driver == driver && $0.acceptsMessages })
         else { return nil }
         return (provider.displayName ?? agent.rawValue.capitalized, agent)
       }
@@ -1570,7 +1618,7 @@ final class Workspace: Surface {
       do {
         let model: FoxModel? = agent.flatMap { agent in
           let driver = agent == .claude ? "claudeAgent" : agent.rawValue
-          guard let provider = providers.first(where: { $0.driver == driver && $0.acceptsMessages }),
+          guard let provider = here.providers.first(where: { $0.driver == driver && $0.acceptsMessages }),
             let fallback = provider.models.first else { return nil }
           if let current = focused?.draft.selection, current.instanceId == provider.instanceId {
             return current
@@ -1627,7 +1675,7 @@ final class Workspace: Surface {
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
-    } else if connected, !live || permissions.contains("preview:operate") {
+    } else if here.connected, !live || here.permissions.contains("preview:operate") {
       choice("Preview", "globe", open: false) { [weak self] in
         self?.toggleChatPreview()
       }
@@ -1655,7 +1703,7 @@ final class Workspace: Surface {
       closePane(browser)
       return
     }
-    guard connected, !live || permissions.contains("preview:operate") else { return }
+    guard here.connected, !live || here.permissions.contains("preview:operate") else { return }
     let url = (focused ?? primary)?.transcript.previewURL
     guard let browser = showBrowser(), let url else { return }
     browser.address.stringValue = url.absoluteString
@@ -1774,11 +1822,11 @@ final class Workspace: Surface {
     put(rail, 0, 0, rw, h)
     let lights = window?.styleMask.contains(.titled) == true ? Measures.sidebarTitleOffset : Measures.sidebarInset
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
-    let hasProjects = shell.projects.contains { $0.path != scratchRoot }
+    let hasProjects = shell.projects.contains { !isScratch($0) }
     sidebarListSwitch.isHidden = !hasProjects
     sidebarFilter.isHidden = !hasProjects
     add.isHidden = false
-    newChatAction.isEnabled = sidebar.canWriteSidebar
+    newChatAction.isEnabled = mayOperate(nil) || computers.contains { mayOperate(ComputerID.join($0.id, "chat")) }
     let count = sidebar.attentionChats.count
     let attentionHeight: CGFloat = count == 0 ? 0 : 25
     needsAttention.isHidden = count == 0
@@ -1867,7 +1915,7 @@ final class Workspace: Surface {
       sidebarUndoButton.title = label
       sidebarUndoButton.font = s.font(-4)
       sidebarUndoButton.contentTintColor = s.sidebarMuted
-      sidebarUndoButton.isEnabled = sidebar.canWriteSidebar
+      sidebarUndoButton.isEnabled = true
       sidebarUndoButton.imagePosition = .noImage
       if width < sidebarUndoButton.intrinsicContentSize.width { sidebarUndoButton.imagePosition = .imageOnly }
       rail.put(sidebarUndoButton, leading, footerY - undoHeight, width, 24)
@@ -1937,7 +1985,7 @@ final class Workspace: Surface {
     case .none: false
     case .terminal: canLaunchTerminal
     case .changes, .files, .ready: canReadWorkspaceFiles
-    case .preview: leaves.contains(where: \.isBrowser) || (connected && (!live || permissions.contains("preview:operate")))
+    case .preview: leaves.contains(where: \.isBrowser) || (here.connected && (!live || here.permissions.contains("preview:operate")))
     case .output: canOpenChatOutput
     case .plan: focused?.composerPlan != nil
     }
@@ -2090,8 +2138,8 @@ final class Workspace: Surface {
       }
     #endif
     updateEnvironmentBadge(sidebarWidth: sw)
-    let ready = hasShell && leaves.isEmpty && connected
-    let empty = ready && !shell.projects.contains { $0.path != scratchRoot }
+    let ready = hasShell && leaves.isEmpty && (connected || computers.contains { $0.facts.connected })
+    let empty = ready && !shell.projects.contains { !isScratch($0) }
     start.isHidden = !ready || empty
     start.title = NativeStrings.text("New chat")
     start.setAccessibilityLabel(start.title)

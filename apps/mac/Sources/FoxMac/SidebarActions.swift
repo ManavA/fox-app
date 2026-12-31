@@ -58,7 +58,7 @@ extension Workspace {
   }
 
   func undoSidebarAction() async {
-    guard sidebar.canWriteSidebar, let notice = sidebarUndo else { return }
+    guard let notice = sidebarUndo else { return }
     sidebarUndo = nil
     sidebarUndoExpiry?.cancel()
     for operation in notice.operations.reversed() {
@@ -70,28 +70,43 @@ extension Workspace {
   func resetOlderSidebarPage() {
     sidebarOlderTask?.cancel()
     sidebarOlderTask = nil
-    sidebarOlderCursor = nil
+    sidebarOlderCursors = [:]
+    sidebarOlderDone = []
     sidebar.olderSettledLoading = false
     sidebar.olderSettledFailed = false
     sidebar.olderSettledExhausted = false
   }
 
+  /// Older chats come one computer at a time, the one that this window opened with first.
+  private func nextOlderShelf() -> (computer: String, shelf: OlderSettledShelf, projects: [String]?)? {
+    for computer in [""] + computers.map(\.id) where !sidebarOlderDone.contains(computer) {
+      let sample = ComputerID.any(computer.isEmpty ? nil : computer)
+      guard facts(for: sample).connected, let shelf = olderShelf(for: sample) else { continue }
+      let projects = sidebar.scope == .all ? nil : shelf.counts.map(\.projectId).filter { id in
+        sidebar.scopeContains(shell.projects.first { $0.id == id }.map(isScratch) == true ? nil : id)
+      }
+      if projects?.isEmpty != true { return (computer, shelf, projects) }
+    }
+    return nil
+  }
+
   func loadOlderSidebarChats() async {
     defer { if !Task.isCancelled { sidebarOlderTask = nil } }
-    guard connected, !sidebar.olderSettledLoading,
-      let shelf = shell.olderSettled, let read = sidebarOlderRead else { return }
-    let projects = sidebar.scope == .all ? nil : shelf.counts.map(\.projectId).filter { id in
-      let scratch = shell.projects.first { $0.id == id }?.path == scratchRoot
-      return sidebar.scopeContains(scratch ? nil : id)
-    }
-    guard projects?.isEmpty != true else { return }
+    guard !sidebar.olderSettledLoading, let read = sidebarOlderRead,
+      let source = nextOlderShelf() else { return }
+    let (computer, shelf, projects) = source
     sidebar.olderSettledLoading = true
     updateSidebar()
     do {
-      let page = try await read(shelf, sidebarOlderCursor ?? OlderSettledCursor(settledAt: shelf.before), projects, 6)
-      guard !Task.isCancelled, shell.olderSettled == shelf else { return }
-      sidebarOlderCursor = page.next
-      sidebar.olderSettledExhausted = page.next == nil
+      let remote = computer.isEmpty ? nil : self.computers.first { $0.id == computer }?.server
+      let load = remote.map { remote in
+        { try await remote.olderSidebarChats(shelf: $0, before: $1, projectIDs: $2, limit: $3) }
+      } ?? read
+      let page = try await load(shelf, sidebarOlderCursors[computer] ?? OlderSettledCursor(settledAt: shelf.before), projects, 6)
+      guard !Task.isCancelled, olderShelf(for: ComputerID.any(computer.isEmpty ? nil : computer)) == shelf else { return }
+      sidebarOlderCursors[computer] = page.next
+      if page.next == nil { sidebarOlderDone.insert(computer) }
+      sidebar.olderSettledExhausted = nextOlderShelf() == nil
       sidebar.olderSettledLoading = false
       sidebar.olderSettledFailed = false
       var updated = shell
@@ -126,10 +141,14 @@ extension Workspace {
   }
 
   func setSidebarGroup(_ chats: [Chat], group: NamedChatGroup?) {
-    guard connected, let remote = server as? RemoteServer else { return }
+    guard let remote = server as? RemoteServer else { return }
     Task {
       do {
-        for chat in chats where chat.namedGroup != group {
+        for chat in chats {
+          let group = group.map {
+            NamedChatGroup(id: ComputerID.join(ComputerID.computer(chat.id), ComputerID.local($0.id)), name: $0.name, icon: $0.icon)
+          }
+          guard chat.namedGroup != group else { continue }
           try await remote.groupChat(chat.id, group: group, expected: chat.namedGroup)
         }
       } catch { report(error.localizedDescription) }
@@ -141,16 +160,19 @@ extension Workspace {
   ) {
     guard !chats.isEmpty else { return }
     if action == "Copy link" {
-      guard let environment = serverInfo?.environmentID, !environment.isEmpty else {
+      guard let environment = facts(for: chats[0].id).serverInfo?.environmentID, !environment.isEmpty else {
         report("Chat link unavailable")
         return
       }
       let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
-      let segments = [environment, chats[0].id].compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
+      let segments = [environment, ComputerID.local(chats[0].id)].compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
       if segments.count == 2 { SourceList.copy("https://app.t3.codes/threads/" + segments.joined(separator: "/")) }
       return
     }
-    guard connected else { return }
+    if let offline = chats.first(where: { !facts(for: $0.id).connected }) {
+      if hasSeveralComputers { report((facts(for: offline.id).name ?? "This computer") + " is not connected.") }
+      return
+    }
     switch action {
     case "New chat in group": newChat(chats.first?.projectID, group: group)
     case "Archive":
@@ -258,12 +280,12 @@ extension Workspace {
   }
 
   func mutateSidebar(_ action: String, chats: [Chat], until: Date? = nil) {
-    guard sidebar.canWriteSidebar, sidebarShelfRequest != nil else { return }
+    guard chats.allSatisfy({ mayOperate($0.id) }), sidebarShelfRequest != nil else { return }
     Task { await saveSidebarShelf(action, chats: chats, until: until) }
   }
 
   func saveSidebarShelf(_ action: String, chats: [Chat], until: Date? = nil) async {
-    guard sidebar.canWriteSidebar, let request = sidebarShelfRequest else { return }
+    guard chats.allSatisfy({ mayOperate($0.id) }), let request = sidebarShelfRequest else { return }
     let chats = chats.filter { sidebarParking.insert($0.id).inserted }
     let parked = Set(chats.map(\.id))
     defer { sidebarParking.subtract(parked) }
@@ -341,12 +363,12 @@ extension Workspace {
     let menu = NSMenu()
     menu.appearance = appearance
     menu.chatAction("Open tabs") { [weak self] in self?.openSidebarProjectTabs(project) }
-    menu.chatAction("New chat", enabled: sidebar.canWriteSidebar) { [weak self] in self?.newChat(project.id) }
+    menu.chatAction("New chat", enabled: mayOperate(project.id)) { [weak self] in self?.newChat(project.id) }
     menu.chatAction("Copy path") { SourceList.copy(project.path) }
     if sidebarProjectPin != nil {
       let pin = project.pinnedAt == nil
-      menu.chatAction(pin ? "Pin project" : "Unpin project", enabled: sidebar.canWriteSidebar) { [weak self] in
-        guard let self, sidebar.canWriteSidebar, let pinProject = sidebarProjectPin else { return }
+      menu.chatAction(pin ? "Pin project" : "Unpin project", enabled: mayOperate(project.id)) { [weak self] in
+        guard let self, mayOperate(project.id), let pinProject = sidebarProjectPin else { return }
         runSidebarRequest { try await pinProject(project.id, pin) }
       }
       menu.items.last?.image = s.symbol(pin ? "pin" : "pin.slash")
@@ -370,12 +392,12 @@ extension Workspace {
       name.sizeToFit()
       name.frame.size.width = 260
       name.setAccessibilityLabel("Project name")
-      let canRename = sidebar.canWriteSidebar && server is RemoteServer
+      let canRename = mayOperate(project.id) && server is RemoteServer
       name.isEditable = canRename
       alert.accessoryView = name
       if canRename { alert.addButton(withTitle: "Save") }
       alert.addButton(withTitle: canRename ? "Cancel" : "Done")
-      let web = owner?.root.destination.map { Self.sidebarProjectWebURL(project, destination: $0) }
+      let web = facts(for: project.id).destination.map { Self.sidebarProjectWebURL(project, destination: $0) }
       if web != nil { alert.addButton(withTitle: "Open Project Settings in Browser") }
       if canRename { alert.window.initialFirstResponder = name }
       alert.beginSheetModal(for: window) { [weak self] response in
@@ -384,7 +406,7 @@ extension Workspace {
           return
         }
         guard let self, canRename, response == .alertFirstButtonReturn,
-          sidebar.canWriteSidebar, let remote = server as? RemoteServer else { return }
+          mayOperate(project.id), let remote = server as? RemoteServer else { return }
         let title = name.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty, title != project.name else { return }
         runSidebarRequest { try await remote.updatePaletteProject(project.id, title: title) }
@@ -414,7 +436,7 @@ extension Workspace {
       selectTab(tab)
     } else if let recent = shell.chats.filter({ $0.projectID == project.id }).max(by: { $0.updatedAt < $1.updatedAt }) {
       open(recent.id)
-    } else if sidebar.canWriteSidebar {
+    } else if mayOperate(project.id) {
       newChat(project.id)
     }
   }

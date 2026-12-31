@@ -142,7 +142,7 @@ final class QuickTerminal: Surface {
     hide.setInteraction(hover: style.hover, pressed: style.pressed)
     if let terminal {
       PaneView.configureTerminalAppearance(terminal, style: style, preferences: workspace.p)
-      workspace.configureTerminalBehavior(terminal)
+      workspace.configureTerminalBehavior(terminal, of: session?.chatID)
     }
   }
 
@@ -173,14 +173,15 @@ final class QuickTerminal: Surface {
       return
     }
     guard workspace.allowsWorkspaceOperation("terminal:operate") else {
-      status.stringValue = workspace.connected ? "Terminal access is unavailable." : "Connecting…"
+      status.stringValue = workspace.here.connected ? "Terminal access is unavailable." : "Connecting…"
       return
     }
     if let terminal {
       panel.makeFirstResponder(terminal)
       return
     }
-    let ref = TerminalRef(chatID: "quick-terminal", terminalID: project.id)
+    let ref = TerminalRef(
+      chatID: ComputerID.join(ComputerID.computer(project.id), "quick-terminal"), terminalID: ComputerID.local(project.id))
     session = ref
     status.stringValue = "Opening terminal…"
     opening?.cancel()
@@ -195,7 +196,7 @@ final class QuickTerminal: Surface {
         PaneView.configureTerminalAppearance(terminal, style: style, preferences: workspace.p)
         terminal.canWrite = { [weak workspace] in workspace?.allowsWorkspaceOperation("terminal:operate") == true }
         terminal.shouldConfirmPaste = { [weak workspace] in workspace?.confirmsTerminalPaste ?? true }
-        if let remote = workspace.server as? RemoteServer {
+        if let remote = workspace.server(for: ref.chatID) as? RemoteServer {
           terminal.resolveDroppedURL = { url in try await remote.uploadTerminalFile(url, threadID: ref.chatID) }
         }
         terminal.onExit = { [weak self, weak workspace, weak terminal] _ in
@@ -219,7 +220,7 @@ final class QuickTerminal: Surface {
         addSubview(terminal)
         needsLayout = true
         layoutSubtreeIfNeeded()
-        terminal.connect(workspace.server.terminal(ref, size: terminal.terminalSize))
+        terminal.connect(workspace.server(for: ref.chatID).terminal(ref, size: terminal.terminalSize))
         if showWindow { panel.makeFirstResponder(terminal) }
       } catch {
         guard !Task.isCancelled, session == ref else { return }

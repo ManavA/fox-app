@@ -102,7 +102,7 @@ extension Settings {
       appearanceTerminalCheckout = nil
       redrawAppearance()
     }
-    let local = workspace.shell.projects
+    let local = workspace.ownShell.projects
     let projectLists = targets.enumerated().map { index, target in
       index == 0 ? local : (workspace.owner?.root.workspace ?? workspace).pairedProjectShells[target.id]?.1.projects ?? []
     }

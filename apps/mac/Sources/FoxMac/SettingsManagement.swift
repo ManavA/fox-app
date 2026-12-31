@@ -231,7 +231,7 @@
         guard let self, let rows else { return }
         editSchedule(rows, server, task: nil)
       }
-      let available = !workspace.shell.projects.isEmpty && workspace.defaultModel != nil
+      let available = !workspace.ownShell.projects.isEmpty && workspace.defaultModel != nil
       add.isEnabled = available
       rows.item(
         "New scheduled task",
@@ -292,7 +292,7 @@
     private func editSchedule(_ rows: SettingsRows, _ server: RemoteServer, task: NativeSchedule?) {
       guard let window, workspace.live, let model = task?.modelSelection ?? workspace.defaultModel
       else { return }
-      let projectList = workspace.shell.projects
+      let projectList = workspace.ownShell.projects
       guard let first = projectList.first else { return }
       let form = SettingsForm(title: task == nil ? "Schedule task" : "Edit scheduled task")
       let title = form.field("Name", value: task?.title ?? "")

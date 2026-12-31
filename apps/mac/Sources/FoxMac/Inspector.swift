@@ -3,8 +3,8 @@ import FoxKit
 
 extension Workspace {
   func inspector(_ title: String, chatID: String? = nil) -> Inspector? {
-    guard connected, let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id,
-      let remote = server as? any ProjectReader
+    guard let chat = restoringInspector?.chatID ?? chatID ?? contextChat?.id, facts(for: chat).connected,
+      let remote = server(for: chat) as? any ProjectReader
     else {
       report("Connect and open a chat first.")
       return nil
@@ -492,7 +492,7 @@ final class Inspector: Surface {
       + (value.workingTree.filesOmitted == true
         ? " (File list omitted by server)" : " (\(files.count) changed file\(files.count == 1 ? "" : "s"))")
     let canWrite =
-      remote is RemoteServer && workspace?.permissions.contains("source-control:write") == true
+      remote is RemoteServer && workspace?.facts(for: chat).permissions.contains("source-control:write") == true
       && value.refName != nil
     let commit = s.button("Commit selected…") { [weak self] in
       guard let self, !busy, !staged.isEmpty else { return }
@@ -637,7 +637,7 @@ final class Inspector: Surface {
     if let url = webAddress(raw) { NSWorkspace.shared.open(url) }
   }
   func performGit(_ branch: String, _ message: String?, _ paths: [String]?) {
-    guard let remote = remote as? RemoteServer, !busy, let workspace, workspace.connected else { return }
+    guard let remote = remote as? RemoteServer, !busy, let workspace, workspace.facts(for: chat).connected else { return }
     let project = workspace.shell.chats.first { $0.id == chat }?.projectID
     status.stringValue = "Working…"
     run { [self] in
@@ -666,7 +666,7 @@ final class Inspector: Surface {
       if let index = serverIndex {
         let stage = check.state == .on
         check.state = staged.contains(path) ? .on : .off
-        guard workspace?.connected == true else { return }
+        guard workspace?.facts(for: chat).connected == true else { return }
         run { [self] in
           status.stringValue = "Updating Git…"
           try await index.server.stagePath(
@@ -947,7 +947,7 @@ final class Inspector: Surface {
   }
 
   func pickBaseRef() {
-    guard let remote = remote as? RemoteServer, workspace?.connected == true else { return }
+    guard let remote = remote as? RemoteServer, workspace?.facts(for: chat).connected == true else { return }
     let picker = ChangesRefPicker(s, selected: baseRef) { [weak self] ref in
       guard let self else { return }
       refPicker?.close()

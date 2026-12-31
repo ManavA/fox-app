@@ -39,19 +39,16 @@ extension Conversation {
 
   func draftMachineMenu() -> NSMenu? {
     guard let workspace else { return nil }
-    let host = workspace.serverInfo
-    let machines = workspace.draftMachines
+    let here = workspace.environment(of: id)
+    let machines = workspace.draftComputers(for: id)
     guard machines.count > 1 else { return nil }
     let hosts = NSMenu()
     hosts.autoenablesItems = false
-    let home = workspace.owner?.root.composerHome ?? workspace.owner?.root
-    let available = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
-      .filter { $0.workspace.connected && $0.workspace.hasShell }
-      .filter { app in Self.projectOn(app.workspace, matching: draftProject) != nil }
+    let available = placesWithProject
     if available.count > 1 {
       hosts.chatAction("Auto balance") { [weak self] in
-        guard let self, let target = Self.balancedWorkspace(available.map(\.workspace)) else { return }
-        if target !== workspace { moveComposer(to: target, matching: draftProject) }
+        guard let self, let target = workspace.calmest(available) else { return }
+        moveComposer(to: target.id, matching: draftProject)
       }
       hosts.items.last?.image = NSImage(systemSymbolName: "scalemass", accessibilityDescription: nil)
     }
@@ -61,10 +58,10 @@ extension Conversation {
       let second = workspace.pinnedDraftMachines.contains($1.environmentId)
       return first != second ? first : $0.label.localizedStandardCompare($1.label) == .orderedAscending
     }) {
-      let current = machine.environmentId == host?.environmentID
-      let ready = home?.composerPeers[machine.environmentId]?.workspace.connected == true
-        || home?.destination?.environmentID == machine.environmentId
-      let canConnect = workspace.permissions.contains("access:write") && machine.access == "full"
+      let current = machine.environmentId == here
+      let ready = machine.environmentId == workspace.environment(of: nil)
+        || workspace.computers.contains { $0.id == machine.environmentId && $0.facts.connected }
+      let canConnect = place.permissions.contains("access:write") && machine.access == "full"
       let locked = !current && !ready && !canConnect
       hosts.chatAction(machine.label, enabled: !locked) { [weak self] in
         if !current { self?.runDraftOn(machine, addProject: false) }
@@ -94,18 +91,10 @@ extension Conversation {
     return hosts
   }
 
-  static func projectOn(_ workspace: Workspace, matching project: Project?) -> Project? {
-    guard let key = project?.repositoryKey else { return nil }
-    return workspace.shell.projects.first { $0.repositoryKey == key }
-  }
-
-  static func balancedWorkspace(_ choices: [Workspace]) -> Workspace? {
-    choices.min { first, second in
-      let firstWork = first.shell.chats.count { $0.status == .working }
-      let secondWork = second.shell.chats.count { $0.status == .working }
-      if firstWork != secondWork { return firstWork < secondWork }
-      return (first.serverInfo?.name ?? "") < (second.serverInfo?.name ?? "")
-    }
+  /// The connected computers that hold the project of this draft.
+  private var placesWithProject: [Workspace.Place] {
+    guard let workspace else { return [] }
+    return workspace.places.filter { $0.facts.connected && workspace.project(on: $0.id, like: draftProject) != nil }
   }
 
   func loadDraftMachines() {
@@ -115,18 +104,7 @@ extension Conversation {
     Task { [weak workspace] in
       defer { workspace?.loadingDraftMachines = false }
       guard let workspace else { return }
-      let home = workspace.owner?.composerHome ?? workspace.owner?.root
-      let connected = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
-        .map(\.workspace).filter(\.connected).compactMap(\.serverInfo)
       workspace.draftMachines = (try? await remote.composerMachines()) ?? []
-      for peer in connected where !workspace.draftMachines.contains(where: { $0.environmentId == peer.environmentID }) {
-        workspace.draftMachines.append(.init(environmentId: peer.environmentID,
-          label: peer.name, access: "full", status: "connected"))
-      }
-      if let host = workspace.serverInfo, !workspace.draftMachines.contains(where: { $0.environmentId == host.environmentID }) {
-        workspace.draftMachines.insert(ComposerMachine(environmentId: host.environmentID,
-          label: host.name, access: "full", status: "connected"), at: 0)
-      }
       workspace.focused?.refresh()
     }
   }
@@ -134,88 +112,57 @@ extension Conversation {
   private func runDraftOn(_ machine: ComposerMachine, addProject: Bool) {
     guard let workspace, let owner = workspace.owner, let remote = server as? RemoteServer,
       !draft.sending, !draft.pendingLaunch else { return }
-    let home = owner.root.composerHome ?? owner.root
+    let root = owner.root
     let project = draftProject
+    let id = machine.environmentId
     showDraftFailure(.notice("Connecting to " + machine.label + "…"))
     Task {
       do {
-        let app: Application
-        if home.destination?.environmentID == machine.environmentId {
-          app = home
-        } else if let existing = home.composerPeers[machine.environmentId] {
-          app = existing
-        } else {
-          let pairing = try await remote.pairComposerMachine(machine.environmentId)
-          guard pairing.type == "credential", pairing.environmentId == machine.environmentId,
-            let credential = pairing.credential,
+        let target = id == root.homeID ? nil : id
+        if let target, root.computers.first(where: { $0.id == target })?.facts.connected != true {
+          let pairing = try await remote.pairComposerMachine(id)
+          guard pairing.type == "credential", pairing.environmentId == id,
+            let credential = pairing.credential, let store = root.pairedSessionStore,
             let base = pairing.urls.first(where: { url in
               guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                 parts.query == nil, parts.fragment == nil else { return false }
               return Destination.allows(parts)
             }) else {
-            throw FoxClientError.rejected("Pair this computer in Connections before running a chat there.")
+            throw FoxClientError.rejected("Add this computer before running a chat there.")
           }
-          let destination = Destination(base: base, environmentID: machine.environmentId, local: false)
-          let keychain = NativeKeychain()
-          let model = draft.selection ?? FoxModel(instanceId: "codex", model: "")
-          let linked = try RemoteServer(base: base, credential: .pairing(credential), model: model,
-            expectedEnvironmentID: machine.environmentId, store: keychain)
-          guard let info = try await Self.waitForMachine(linked.connection()) else { throw FoxClientError.disconnected }
-          let key = try await keychain.workspaceKey(destination)
-          let providers = try await linked.providers()
-          var shells = linked.shell().makeAsyncIterator()
-          let shell = try await shells.next()
-          if let existing = home.composerPeers[machine.environmentId] {
-            app = existing
-          } else {
-            app = Application(server: linked, destination: destination, workspaceKey: key,
-              defaults: home.workspaceDefaults)
-            app.composerHome = home
-            app.workspace.serverInfo = info
-            app.workspace.permissions = info.permissions
-            app.workspace.providers = providers
-            if let shell { app.applyPairedShell(shell) }
-            home.composerPeers[machine.environmentId] = app
-            app.start(hidden: true)
+          let linked = try RemoteServer(base: base, credential: .pairing(credential),
+            model: draft.selection ?? FoxModel(instanceId: "codex", model: ""),
+            expectedEnvironmentID: id, store: store)
+          let info = try await Application.waitUntilReady(linked)
+          root.join(Destination(base: base, environmentID: id, local: false), linked, name: info.name)
+          for _ in 0..<100 where root.computers.first(where: { $0.id == target })?.current != true {
+            try await Task.sleep(for: .milliseconds(100))
           }
+          root.mergeComputers()
         }
-        let target = app.workspace
-        if let match = Self.projectOn(target, matching: project) {
+        if let match = workspace.project(on: target, like: project) {
           moveComposer(to: target, matching: match, exact: true)
         } else if addProject {
           moveComposer(to: target, matching: nil)
-          if let destinationDraft = target.focused { target.chooseDraftFolder(destinationDraft) }
+          if let moved = workspace.focused { workspace.chooseDraftFolder(moved) }
         } else {
           showDraftFailure(.notice("Add this project to " + machine.label + " before running it there."))
           return
         }
-        showDraftFailure(nil)
+        draft.visible?.showDraftFailure(nil)
       } catch { draft.visible?.showDraftFailure(.notice(error.localizedDescription)) }
     }
   }
 
-  private nonisolated static func waitForMachine(_ states: AsyncStream<ConnectionState>) async throws -> ServerInfo? {
-    for await state in states {
-      switch state {
-      case .ready(let info): return info
-      case .connecting: continue
-      case .needsPairing: throw FoxClientError.needsPairing
-      case .waiting: throw FoxClientError.disconnected
-      case .failed(let error): throw FoxClientError.rejected(error)
-      }
-    }
-    return nil
-  }
-
-  func moveComposer(to target: Workspace, matching project: Project?, exact: Bool = false) {
+  func moveComposer(to computer: String?, matching project: Project?, exact: Bool = false) {
     guard !draft.sending, !draft.pendingLaunch, !switchingDraftBranch else { return }
     guard !draft.text.contains("read it inside commands and never print it)") else {
       showDraftFailure(.notice("Remove host-specific secret references before moving the draft."))
       return
     }
-    let destination = exact ? project : Self.projectOn(target, matching: project)
-    guard let source = workspace, var choices = draft.newChat else { return }
-    if source === target {
+    guard let workspace, var choices = draft.newChat else { return }
+    let destination = exact ? project : workspace.project(on: computer, like: project)
+    if computer == ComputerID.computer(id) {
       if let destination { setDraftFolder(destination.path) }
       return
     }
@@ -226,6 +173,7 @@ extension Conversation {
     choices.worktreePath = nil
     choices.startFromOrigin = nil
     choices.repositories = nil
+    let target = workspace.facts(for: ComputerID.join(computer, id))
     if !target.providers.isEmpty {
       func isAvailable(_ model: FoxModel) -> Bool {
         target.providers.contains { $0.acceptsMessages && $0.instanceId == model.instanceId
@@ -239,30 +187,17 @@ extension Conversation {
       choices.selectedModels = matchingModels.count > 1 && target.serverInfo?.requiredWorktreeBootstrap == true
         ? matchingModels : nil
       let primary = matchingModels.first ?? draft.selection.flatMap { isAvailable($0) ? $0 : nil }
-      draft.selection = primary ?? target.defaultModel
+      draft.selection = primary ?? target.defaultModel(workspace.root.p)
     }
     draft.newChat = choices
     draft.registeredFolder = false
     draft.uploadedFiles.removeAll()
     draft.failedUploads.removeAll()
-    let pane = Pane.chat(id)
-    if let tab = source.tabs.containing(pane) {
-      if let remaining = source.tabs.layouts[tab]?.removing(pane) {
-        source.tabs.replace(tab, with: remaining)
-      } else {
-        source.tabs.close(tab)
-      }
-    }
-    source.drafts[id] = nil
-    source.owner?.root.workspace.drafts[id] = nil
-    source.displayTab()
-    source.focus(source.selected, takingResponder: false)
-    source.changed?()
-    target.drafts[id] = draft
-    target.owner?.root.workspace.drafts[id] = draft
-    target.open(id)
-    target.changed?()
-    target.window?.makeKeyAndOrderFront(nil)
+    workspace.draftMachines = []
+    let next = workspace.rekeyDraft(id, to: computer)
+    workspace.open(next)
+    workspace.changed?()
+    if let moved = workspace.focused { workspace.window?.makeFirstResponder(moved.editor) }
   }
 
   func loadProjectTools() {
@@ -278,11 +213,11 @@ extension Conversation {
     project: Project, remote: RemoteServer, path: String
   ) {
     let scripts = NSMenu()
-    let canEdit = workspace?.permissions.isSuperset(of: ["settings:write", "orchestration:operate"]) == true
+    let canEdit = place.permissions.isSuperset(of: ["settings:write", "orchestration:operate"])
     let configured = tools.scripts(project)
     for script in configured {
       let row = NSMenu()
-      row.chatAction("Run", enabled: workspace?.permissions.contains("terminal:operate") == true) { [weak self] in
+      row.chatAction("Run", enabled: place.permissions.contains("terminal:operate")) { [weak self] in
         self?.runDraftScript(script, remote: remote, path: path)
       }
       row.chatAction("Edit…", enabled: canEdit) { [weak self] in
@@ -316,7 +251,7 @@ extension Conversation {
   }
 
   func runKeyboardProjectScript(_ id: String) -> Bool {
-    guard workspace?.permissions.contains("terminal:operate") == true,
+    guard place.permissions.contains("terminal:operate"),
       let project = draftProject, let remote = server as? RemoteServer,
       let script = projectTools?.scripts(project).first(where: { $0.id == id }),
       let path = draft.newChat?.worktreePath ?? draftProject?.path else { return false }
@@ -325,17 +260,13 @@ extension Conversation {
   }
 
   func cycleKeyboardComposerHost() -> Bool {
-    guard let workspace, let owner = workspace.owner else { return false }
-    let home = owner.composerHome ?? owner.root
-    let available = ([home] + home.composerPeers.values.sorted {
-      ($0.destination?.environmentID ?? "") < ($1.destination?.environmentID ?? "")
-    }).filter { $0.workspace.connected && $0.workspace.hasShell
-      && Self.projectOn($0.workspace, matching: draftProject) != nil }
-    guard available.count > 1, let index = available.firstIndex(where: { $0.workspace === workspace }) else {
+    guard let workspace else { return false }
+    let available = placesWithProject.sorted { workspace.environment(of: ComputerID.any($0.id)) < workspace.environment(of: ComputerID.any($1.id)) }
+    guard available.count > 1, let index = available.firstIndex(where: { $0.id == ComputerID.computer(id) }) else {
       loadDraftMachines()
       return false
     }
-    moveComposer(to: available[(index + 1) % available.count].workspace, matching: draftProject)
+    moveComposer(to: available[(index + 1) % available.count].id, matching: draftProject)
     return true
   }
 
@@ -410,5 +341,33 @@ extension Conversation {
       do { try await remote.openDraftEditor(path, editor: editor) }
       catch { draft.visible?.showDraftFailure(.notice(error.localizedDescription)) }
     }
+  }
+}
+
+extension Workspace {
+  func project(on computer: String?, like project: Project?) -> Project? {
+    guard let key = project?.repositoryKey else { return nil }
+    return shell.projects.first { $0.repositoryKey == key && ComputerID.computer($0.id) == computer }
+  }
+
+  /// The computer with the fewest running chats.
+  func calmest(_ choices: [Place]) -> Place? {
+    let running = Dictionary(grouping: shell.chats.lazy.filter { $0.status == .working }.map(\.id)) {
+      ComputerID.computer($0) ?? ""
+    }.mapValues(\.count)
+    return choices.min { first, second in
+      let a = running[first.id ?? ""] ?? 0, b = running[second.id ?? ""] ?? 0
+      return a == b ? first.name < second.name : a < b
+    }
+  }
+
+  func draftComputers(for id: String) -> [ComposerMachine] {
+    let own = places.filter(\.facts.connected).compactMap { place -> ComposerMachine? in
+      let environment = environment(of: ComputerID.join(place.id, id))
+      guard !environment.isEmpty else { return nil }
+      return .init(environmentId: environment, label: place.name, access: "full", status: "connected")
+    }
+    let known = Set(own.map(\.environmentId))
+    return own + draftMachines.filter { !known.contains($0.environmentId) }
   }
 }

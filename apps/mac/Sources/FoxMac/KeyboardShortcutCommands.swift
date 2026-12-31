@@ -166,7 +166,7 @@ extension Workspace {
       guard let tab = tabs.active else { return false }
       perform(.rename, on: tab)
     case "terminal.writeMessage":
-      guard permissions.contains("terminal:operate") || !live else { return false }
+      guard here.permissions.contains("terminal:operate") || !live else { return false }
       showKeyboardTerminalMessage(console)
     case "terminal.balancePanes":
       guard let tab = tabs.active, let layout = tabs.layout else { return false }

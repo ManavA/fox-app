@@ -175,7 +175,7 @@ sockets.on("connection", (connection) => {
     if (_tag === "Ping") return send({ _tag: "Pong" });
     if (_tag !== "Request") return;
     if (JSON.stringify(payload ?? {}).includes("\\u001e")) {
-      log.push({ tag: "marked", payload });
+      log.push({ tag: "marked", payload: { tag, payload } });
       return connection.close();
     }
     if (!tag.startsWith("subscribe") && !tag.startsWith("server.get")) log.push({ tag, payload });
@@ -272,9 +272,9 @@ sockets.on("connection", (connection) => {
         if (payload.type === "thread.metadata.update" && row && payload.title) row.title = payload.title;
         if (payload.type === "thread.archive") {
           threads.delete(chat);
-          for (const entry of shells) entry.chunk(entry.id, { kind: "thread-removed", sequence, threadId: chat });
+          for (const entry of shells) entry.chunk(entry.id, { kind: "thread.removed", location: "active", sequence, threadId: chat });
         } else if (row) {
-          for (const entry of shells) entry.chunk(entry.id, { kind: "thread-upserted", sequence, thread: row });
+          for (const entry of shells) entry.chunk(entry.id, { kind: "thread.updated", location: "active", sequence, thread: row });
         }
         return exit(id, { sequence });
       }

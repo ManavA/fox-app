@@ -97,16 +97,16 @@ extension Workspace {
     popover.contentViewController = controller
     popover.appearance = appearance
     popover.behavior = .transient
-    renderUsageLimits(UsageBarReading.rows(providers: providers, sources: [], model: model), in: popover)
+    renderUsageLimits(UsageBarReading.rows(providers: here.providers, sources: [], model: model), in: popover)
     navigationPopover = popover
     popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
-    guard let server = server as? RemoteServer else { return }
+    guard let server = hereServer as? RemoteServer else { return }
     usageSourcesTask?.cancel()
     usageSourcesTask = Task { [weak self, weak popover] in
       do {
         for try await sources in server.usageLimitSources() {
           guard let self, let popover, popover.isShown, !Task.isCancelled else { return }
-          renderUsageLimits(UsageBarReading.rows(providers: providers, sources: sources, model: model), in: popover)
+          renderUsageLimits(UsageBarReading.rows(providers: here.providers, sources: sources, model: model), in: popover)
           return
         }
       } catch {}
@@ -120,7 +120,7 @@ extension Workspace {
     view.paint(s.panel)
     view.put(s.label("Usage limits", 1, s.text, .semibold), 16, 14, width - 32, 22)
     if windows.isEmpty {
-      view.put(s.label(connected ? "No usage limits available" : "Connect to see usage limits", -2, s.muted),
+      view.put(s.label(here.connected ? "No usage limits available" : "Connect to see usage limits", -2, s.muted),
         16, 52, width - 32, 22)
     } else {
       let list = SettingsRows(s)

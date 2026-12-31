@@ -82,8 +82,8 @@ final class TerminalChatDetails: NSScrollView {
       expandedRepositories = []
       visibleServerCount = 4
     }
-    if changed || workspace.connected != wasConnected {
-      wasConnected = workspace.connected
+    if changed || workspace.facts(for: chat.id).connected != wasConnected {
+      wasConnected = workspace.facts(for: chat.id).connected
       refresh()
       observeServers(workspace, chat: chat.id)
     }
@@ -94,10 +94,10 @@ final class TerminalChatDetails: NSScrollView {
   private func refresh() {
     guard let workspace, let chat else { return }
     request?.cancel()
-    guard workspace.connected else { return }
-    let remote = workspace.server as? RemoteServer
-    let reader = workspace.server as? any TerminalDetailReader
-    let git = workspace.server as? any TerminalProjectGit
+    guard workspace.facts(for: chat.id).connected else { return }
+    let remote = workspace.server(for: chat.id) as? RemoteServer
+    let reader = workspace.server(for: chat.id) as? any TerminalDetailReader
+    let git = workspace.server(for: chat.id) as? any TerminalProjectGit
     request = Task { [weak self] in
       async let usage = try? remote?.composerContextUsage(chat.id)
       async let load = try? remote?.terminalMachineLoad()
@@ -127,7 +127,7 @@ final class TerminalChatDetails: NSScrollView {
     serverRequest?.cancel()
     serverRequest = nil
     servers = []
-    guard workspace.connected, let reader = workspace.server as? any TerminalDetailReader else { return }
+    guard workspace.facts(for: chat).connected, let reader = workspace.server(for: chat) as? any TerminalDetailReader else { return }
     serverRequest = Task { [weak self] in
       do {
         for try await servers in reader.terminalDiscoveredServers(chat: chat) {
@@ -144,19 +144,19 @@ final class TerminalChatDetails: NSScrollView {
 
   private func render(_ workspace: Workspace, chat: Chat, width: CGFloat) {
     let style = workspace.s
-    let provider = workspace.providers.first { $0.instanceId == chat.model?.instanceId }
+    let provider = workspace.facts(for: chat.id).providers.first { $0.instanceId == chat.model?.instanceId }
     let state = RenderState(project: workspace.shell.projects.first { $0.id == chat.projectID },
       sideChats: workspace.shell.chats.filter { $0.sideChatParentID == chat.id },
       limits: provider?.usageLimits, taskFolder: taskFolder, tracked: tracked, pinned: pinned,
-      expandedRepositories: expandedRepositories, servers: workspace.connected ? servers : [],
+      expandedRepositories: expandedRepositories, servers: workspace.facts(for: chat.id).connected ? servers : [],
       visibleServerCount: visibleServerCount,
-      gitAvailable: workspace.connected && workspace.server is any TerminalProjectGit,
+      gitAvailable: workspace.facts(for: chat.id).connected && workspace.server(for: chat.id) is any TerminalProjectGit,
       canOperate: workspace.allowsWorkspaceOperation("orchestration:operate"),
       relatives: workspace.shell.chats.filter { $0.parentID == chat.id || $0.id == chat.parentID },
       steps: workspace.workspacePlan?.planSteps ?? [],
       schedules: schedules.map { "\($0.id) \($0.enabled) \($0.title)" },
       scheduleError: scheduleError, context: usage ?? workspace.primary?.contextUsage,
-      load: workspace.connected ? load : nil, width: width,
+      load: workspace.facts(for: chat.id).connected ? load : nil, width: width,
       canvas: style.canvas, text: style.text, muted: style.muted, font: style.font(-3))
     guard state != rendered else { return }
     rendered = state
@@ -242,7 +242,7 @@ final class TerminalChatDetails: NSScrollView {
         let menu = NSMenu()
         menu.chatAction("Open in browser", enabled: row.isEnabled) { [weak self] in self?.openServer(server, external: true) }
         #if !FOX_STORE
-          if let forwards = workspace.owner?.paletteForwards {
+          if let forwards = workspace.hereForwards {
             let forwarding = forwards.localPort(for: server.port) != nil
             menu.chatAction(forwarding ? "Stop forwarding localhost:\(server.port)"
               : "Forward localhost:\(server.port) to this machine", enabled: row.isEnabled) { [weak self] in
@@ -254,7 +254,7 @@ final class TerminalChatDetails: NSScrollView {
         if let pid = server.pid {
           menu.chatAction("Stop localhost:\(server.port)", enabled: workspace.allowsWorkspaceOperation("terminal:operate")) {
             [weak self, weak workspace] in
-            guard let self, let reader = workspace?.server as? any TerminalDetailReader else { return }
+            guard let self, let reader = workspace?.server(for: chat.id) as? any TerminalDetailReader else { return }
             runAction(scope: "terminal:operate") {
               try await reader.stopTerminalServer(pid: pid, port: server.port)
             }
@@ -360,7 +360,7 @@ final class TerminalChatDetails: NSScrollView {
     for folder in tracked where !paths.contains(folder.path) {
       menu.chatAction(folder.name) { [weak self, weak workspace] in
         guard let self, let workspace else { return }
-        if taskFolder != nil, let reader = workspace.server as? any TerminalDetailReader {
+        if taskFolder != nil, let reader = workspace.server(for: chat.id) as? any TerminalDetailReader {
           runGit { [weak self] in
             try await reader.addTerminalWorktree(chat: chat.id, repository: folder.path)
             self?.refresh()
@@ -378,7 +378,7 @@ final class TerminalChatDetails: NSScrollView {
 
   private func showUsageAccess(_ provider: Provider) {
     guard let workspace, let window, window.attachedSheet == nil,
-      let remote = workspace.server as? RemoteServer else { return }
+      let remote = workspace.server(for: chat?.id) as? RemoteServer else { return }
     let alert = NSAlert()
     alert.messageText = "Show agent usage?"
     alert.informativeText = "Fox reads these from each agent, system-wide."
@@ -390,7 +390,7 @@ final class TerminalChatDetails: NSScrollView {
       runAction(scope: "providers:manage") {
         try await remote.setTerminalUsageAccess(instance: provider.instanceId, driver: provider.driver,
           allow: response == .alertFirstButtonReturn)
-        workspace.providers = try await remote.providers()
+        workspace.setProviders(try await remote.providers(), for: self.chat?.id)
         workspace.needsLayout = true
       }
     }
@@ -410,7 +410,7 @@ extension Workspace {
       canPreview = false
     #else
       canPreview = allowsWorkspaceOperation("preview:operate")
-        && (owner?.root.destination?.local != false || workspaceCapabilities?.serverBrowser == true)
+        && (here.destination?.local != false || here.workspaceCapabilities?.serverBrowser == true)
     #endif
     if terminalLink, !canPreview || external {
       NSWorkspace.shared.open(url)
@@ -435,9 +435,9 @@ extension Workspace {
       if !forwardOnly { open(url) }
       return
     }
-    if owner?.root.destination?.local != false && !forwardOnly { open(url); return }
+    if here.destination?.local != false && !forwardOnly { open(url); return }
     #if !FOX_STORE
-      if let remote = server as? RemoteServer, let forwards = owner?.paletteForwards,
+      if let remote = hereServer as? RemoteServer, let forwards = hereForwards,
         let port = port ?? UInt16(exactly: url.port ?? (url.scheme == "https" ? 443 : 80)), port != 0
       {
         let useLocal: @MainActor @Sendable (UInt16) -> Void = { local in
@@ -469,7 +469,7 @@ extension Workspace {
 
 extension TerminalChatDetails {
   private func showGitActions(_ project: Project, chat: Chat, anchor: NSView, directory: String? = nil) {
-    guard let workspace, workspace.connected, let server = workspace.server as? any TerminalProjectGit else { return }
+    guard let workspace, workspace.facts(for: chat.id).connected, let server = workspace.server(for: chat.id) as? any TerminalProjectGit else { return }
     let loading = NSMenu()
     loading.chatAction("Loading Git status…", enabled: false) {}
     workspace.showWorkspaceMenu(loading, at: anchor, trailing: false, width: 220)
@@ -670,7 +670,7 @@ extension TerminalChatDetails {
   }
 
   private func automationMenu(_ schedule: NativeSchedule) {
-    guard let workspace, let remote = workspace.server as? RemoteServer,
+    guard let workspace, let remote = workspace.server(for: chat?.id) as? RemoteServer,
       workspace.allowsWorkspaceOperation("orchestration:operate")
     else { return }
     let menu = NSMenu()

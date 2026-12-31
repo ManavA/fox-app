@@ -63,7 +63,7 @@ extension Transcript {
 
   func openAutomation(_ id: String) {
     #if FOX_STORE
-      guard let destination = conversation?.workspace?.owner?.root.destination,
+      guard let destination = conversation?.place.destination,
         var link = URLComponents(
           url: destination.base.appending(path: "settings/scheduled-tasks"),
           resolvingAgainstBaseURL: false)

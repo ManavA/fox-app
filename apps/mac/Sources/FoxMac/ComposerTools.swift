@@ -88,7 +88,7 @@ extension Conversation {
     menu.chatAction("Stash prompt", enabled: canStashPrompt) { [weak self] in self?.stashPrompt() }
     menu.chatAction("Show stash", enabled: workspace != nil) { [weak self] in self?.showStash() }
     #if !FOX_STORE
-      if workspace?.owner?.root.localSetup != nil {
+      if workspace?.owner?.root.localSetup != nil, ComputerID.computer(id) == nil {
         menu.chatAction("Super agent mode…") { [weak self] in self?.toggleComposerSuperAgent() }
       }
       if draft.newChat == nil {
@@ -100,7 +100,8 @@ extension Conversation {
 
   #if !FOX_STORE
     func toggleComposerSuperAgent() {
-      guard let remote = server as? RemoteServer, workspace?.owner?.root.localSetup != nil else { return }
+      guard let remote = server as? RemoteServer, workspace?.owner?.root.localSetup != nil,
+        ComputerID.computer(id) == nil else { return }
       Task {
         do {
           let status = try await remote.macControlStatus()

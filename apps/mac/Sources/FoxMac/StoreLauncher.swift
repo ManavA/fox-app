@@ -11,7 +11,6 @@
     let store = NativeKeychain()
     var app: Application?
     private let connectJoinNotices = ConnectJoinNotices()
-    private var pendingPairedProject: String?
     var pendingPromptLink: URL?
     var task: Task<Void, Never>?
     private var pending: URL?
@@ -91,10 +90,6 @@
       task?.cancel()
       app?.saveOpenWorkspaces()
       for child in app?.children ?? [] { child.main.close() }
-      for peer in app?.composerPeers.values.map({ $0 }) ?? [] {
-        peer.main.close()
-        for child in peer.children { child.main.close() }
-      }
       app?.closeQuickEntry()
       app?.attention.stop()
       app?.preferences?.close()
@@ -142,6 +137,14 @@
       }
     }
 
+    /// One computer that does not answer must not keep the window with the others closed.
+    private func opening(_ state: ConnectionState, base: URL, previous: Destination?) -> Destination? {
+      if case .ready(let info) = state { return Destination(base: base, environmentID: info.environmentID, local: false) }
+      guard let previous, state != .connecting, recent.contains(where: { $0.environmentID != previous.environmentID })
+      else { return nil }
+      return previous
+    }
+
     private func connect(previous: Destination? = nil, link: URL? = nil) {
       task?.cancel()
       welcome.note.stringValue = "Connecting…"
@@ -163,23 +166,21 @@
           }
           for await state in server.connection() {
             try Task.checkCancellation()
-            if case .ready(let info) = state, app == nil {
-              let destination = Destination(
-                base: base, environmentID: info.environmentID, local: false)
+            if app == nil, let destination = opening(state, base: base, previous: previous) {
               let key = try await store.workspaceKey(destination)
               try Task.checkCancellation()
-              recent = [destination] + recent.filter { $0.base != base }.prefix(7)
+              recent = [destination] + recent.filter { $0.base != base && $0.environmentID != destination.environmentID }.prefix(15)
               let controller = Application(
                 server: server, window: main,
                 destination: destination, workspaceKey: key)
               controller.connectJoinNotices = connectJoinNotices
               controller.pairedEnvironments = recent
               controller.pairedSessionStore = store
-              controller.openPairedProject = { [weak self] peer, project in
-                guard let self else { return }
-                showWelcome()
-                pendingPairedProject = project
-                connect(previous: peer)
+              controller.waitsForHome = !state.isReady
+              controller.computersPaired = { [weak self] in self?.recent = $0 }
+              controller.openHome = { [weak self] peer in
+                self?.showWelcome()
+                self?.connect(previous: peer)
               }
               controller.disconnect = { [weak self] in self?.showWelcome() }
               controller.signedOut = { [weak self] in
@@ -189,10 +190,6 @@
               pendingPromptLink = nil
               app = controller
               controller.start()
-              if let project = pendingPairedProject {
-                pendingPairedProject = nil
-                controller.workspace.newChat(project)
-              }
               controller.offerFirstRun(upgraded: previous != nil)
             }
             if let app {

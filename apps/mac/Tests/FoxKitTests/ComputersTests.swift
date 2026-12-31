@@ -18,6 +18,8 @@ import Testing
   @Test func oneRequestNeverNamesTwoComputers() throws {
     let both = try JSONEncoder().encode([ComputerID.join("a", "1"), ComputerID.join("b", "1")])
     #expect(throws: FoxClientError.self) { try ComputerID.strip(both) }
+    #expect(ComputerID.namesOwnItem(Data(#"{"threadId":"1","group":"\u001eb\u001fg"}"#.utf8)))
+    #expect(!ComputerID.namesOwnItem(Data(#"{"threadId":"\u001eb\u001f1","projectId":""}"#.utf8)))
     let same = try JSONEncoder().encode([ComputerID.join("a", "1"), ComputerID.join("a", "2")])
     #expect(try ComputerID.strip(same).computer == "a")
   }

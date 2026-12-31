@@ -312,7 +312,7 @@ extension Workspace {
     menu.appearance = appearance
     let path = file.workspaceRelative(to: root)
     let absolute = file.path.hasPrefix("/") ? file.path : root.map { $0 + "/" + path }
-    let local = owner?.root.destination?.local == true
+    let local = here.destination?.local == true
     let fileName = (path as NSString).lastPathComponent
     let fileType = UTType(filenameExtension: (fileName as NSString).pathExtension)
     let insideWorkspace = !path.hasPrefix("/") && !path.split(separator: "/").contains("..")

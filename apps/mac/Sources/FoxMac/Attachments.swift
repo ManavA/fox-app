@@ -271,10 +271,10 @@ extension Conversation {
     let menu = NSMenu()
     menu.appearance = appearance
     menu.chatAction("Files…") { [weak self] in self?.pick() }
-    if workspace?.owner?.destination?.local == true {
+    if place.destination?.local == true {
       menu.chatAction("Folder…") { [weak self] in self?.pickComposerFolder() }
     }
-    if workspace?.canStoreComposerSecret == true && workspace?.permissions.contains("orchestration:operate") == true {
+    if place.canStoreComposerSecret && place.permissions.contains("orchestration:operate") {
       menu.chatAction("Secret…") { [weak self] in self?.askForComposerSecret() }
     }
     if menu.items.count == 1 { pick() }
@@ -282,7 +282,7 @@ extension Conversation {
   }
 
   func pickComposerFolder() {
-    guard let window, workspace?.owner?.destination?.local == true else { return }
+    guard let window, place.destination?.local == true else { return }
     let panel = NSOpenPanel()
     panel.prompt = "Attach"
     panel.canChooseDirectories = true
@@ -361,7 +361,7 @@ extension Conversation {
     do {
       let result: FoxKit.Attachment
       if let legacy = file.legacyFile {
-        let environment = workspace?.owner?.root.destination?.environmentID ?? workspace?.serverInfo?.environmentID
+        let environment = place.destination?.environmentID ?? place.serverInfo?.environmentID
         guard let environment, let reference = legacy.upload, legacy.environmentID == environment else {
           throw FoxClientError.rejected("Reattach \(file.name) to send it from this environment.")
         }

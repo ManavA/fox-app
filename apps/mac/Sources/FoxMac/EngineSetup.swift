@@ -209,7 +209,7 @@
       panel.beginSheetModal(for: controller.main) { [weak controller] answer in
         guard answer == .OK, let folder = panel.url, let controller else { return }
         let workspace = controller.workspace
-        if let existing = workspace.shell.projects.first(where: { $0.path == folder.path }) {
+        if let existing = workspace.ownShell.projects.first(where: { $0.path == folder.path }) {
           workspace.newChat(existing.id)
           return
         }

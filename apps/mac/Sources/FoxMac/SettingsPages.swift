@@ -684,6 +684,7 @@ import FoxKit
           icon: "doc.text", controls: [licence])
         return
       }
+      if page == .computers { windowComputers(rows) }
       guard workspace.connected, let server = workspace.server as? RemoteServer else {
         rows.section("Environment")
         rows.item(
@@ -724,6 +725,7 @@ import FoxKit
             let data = await (computers, memory)
             try Task.checkCancellation()
             rows.clear()
+            windowComputers(rows)
             if let computers = data.0 {
               environments(rows, server, computers: computers, memory: data.1)
             } else {

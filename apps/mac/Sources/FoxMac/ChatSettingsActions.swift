@@ -121,7 +121,7 @@ extension Workspace {
       if usesWorkspaceTabs {
         showPanel(.chat(id))
       } else if let source = current?.id {
-        showSideConversation(id, source: source, server: server, info: shell.chats.first { $0.id == id })
+        showSideConversation(id, source: source, info: shell.chats.first { $0.id == id })
       }
     } else {
       open(id)
@@ -131,8 +131,11 @@ extension Workspace {
   func openChatLink(_ target: ChatLink, in chat: String, alternate: Bool = false) {
     switch target {
     case .chat(let id, let environment):
-      if let environment, let current = owner?.root.destination?.environmentID, environment != current {
-        openPairedChat(id, environment: environment, source: chat, alternate: alternate)
+      let id = linkedChat(id, environment: environment, from: chat)
+      if ComputerID.computer(id) != nil, computer(for: id) == nil {
+        report("Add the linked computer to open this chat.")
+      } else if ComputerID.computer(id) != nil, !knowsChats(of: id) {
+        report("\(computer(for: id)?.name ?? "This computer") is not connected.")
       } else if shell.chats.contains(where: { $0.id == id }) {
         openSideThread(id, alternate: alternate)
       } else {
@@ -151,95 +154,23 @@ extension Workspace {
     }
   }
 
+  private func linkedChat(_ id: String, environment: String?, from chat: String) -> String {
+    guard let environment else { return ComputerID.join(ComputerID.computer(chat), id) }
+    let home = owner?.root.homeID
+    return home == nil || environment == home ? id : ComputerID.join(environment, id)
+  }
+
   private func openExternalChatURL(_ url: URL) {
     if let externalChatLinkOpen { externalChatLinkOpen(url) }
     else { NSWorkspace.shared.open(url) }
   }
 
-  private func openPairedChat(_ id: String, environment: String, source: String, alternate: Bool) {
-    guard let application = owner?.root else { return }
-    let root = application.composerHome ?? application
-    let isRoot = root.destination?.environmentID == environment
-    let opensInPanel = (p.sideThreadOpenTarget ?? .panel).opensInPanel(alternate: alternate)
-    if !opensInPanel, let existing = isRoot ? root : root.composerPeers[environment] {
-      existing.openLinkedChat(id)
-      return
-    }
-    let server: (any FoxServer)? = isRoot
-      ? (root.workspace.connected ? root.workspace.server : nil)
-      : root.pairedServers[environment]
-    let peer = isRoot ? root.destination : root.pairedEnvironments.first { $0.environmentID == environment }
-    let permissions = isRoot ? root.workspace.permissions : root.pairedPermissions[environment]
-    guard let server, let peer, permissions != nil else {
-      report("Connect the linked environment to open this chat.")
-      return
-    }
-    guard opensInPanel else {
-      guard let store = root.pairedSessionStore else {
-        report("Connect the linked environment to open this chat.")
-        return
-      }
-      let live = live
-      Task { [weak self, weak root] in
-        guard let root else { return }
-        do {
-          let key = try await store.workspaceKey(peer)
-          if let existing = root.composerPeers[environment] {
-            existing.openLinkedChat(id)
-            return
-          }
-          guard let permissions = root.pairedPermissions[environment] else { throw FoxClientError.disconnected }
-          let app = Application(server: server, live: live, destination: peer, workspaceKey: key, defaults: root.workspaceDefaults)
-          app.composerHome = root
-          app.workspace.connected = true
-          app.workspace.permissions = permissions
-          if let shell = root.workspace.pairedProjectShells[environment]?.1 { app.applyPairedShell(shell) }
-          root.composerPeers[environment] = app
-          app.openLinkedChat(id)
-          app.refreshProviders()
-        } catch { self?.report(error.localizedDescription) }
-      }
-      return
-    }
-    let peerShell = isRoot ? root.workspace.shell : root.workspace.pairedProjectShells[environment]?.1
-    let info = peerShell?.chats.first { $0.id == id }
-    showSideConversation(id, source: source, server: server, info: info, peer: (environment, peerShell))
-  }
-
   private func showSideConversation(
-    _ id: String, source: String, server: any FoxServer, info: Chat?, peer: (String, ShellState?)? = nil
+    _ id: String, source: String, info: Chat?
   ) {
     guard let panel = inspector("Side chat", chatID: source) else { return }
-    let conversation = peer == nil ? self.conversation(id) : Conversation(id, Draft(p), p, server, live: live)
-    if let (environment, peerShell) = peer {
-      conversation.transcript.openLink = { [weak self, weak conversation] target, alternate in
-        guard let self, let conversation else { return }
-        switch target {
-        case .chat(let linkedID, let linkedEnvironment):
-          openChatLink(.chat(linkedID, environment: linkedEnvironment ?? environment), in: source, alternate: alternate)
-        case .file(let path, let line):
-          guard let reader = server as? any ProjectFilesReader else { return }
-          let relative = ProjectFilesView.relativePath(path, cwd: conversation.transcript.root ?? "")
-          if usesWorkspaceTabs || p.fileLinkOpenTarget == .panel || relative == "." || relative.hasSuffix("/") {
-            guard let panel = inspector("Files", chatID: source) else { return }
-            let files = ProjectFilesView(reader, chat: id, style: s, local: false)
-            panel.customContent = files
-            panel.reloadAction = { [weak files] in files?.reload() }
-            files.reload(path: relative, line: line)
-          } else {
-            showChatFile(relative, line: line, chat: id, remoteReader: reader)
-          }
-        case .web(let url):
-          if !alternate, p.pullRequestLinksOpenInApp != false,
-            let reference = forgeTarget(url, projectID: info?.projectID, projects: peerShell?.projects ?? []),
-            let panel = inspector(reference.title, chatID: source) {
-            configureForgePanel(panel, ref: reference, url: url, reader: server as? any ChatLinkSourceControl)
-          } else { openExternalChatURL(url) }
-        }
-      }
-      conversation.transcript.root = peerShell?.projects.first { $0.id == info?.projectID }?.path
-    }
-    conversation.online = true
+    let conversation = self.conversation(id)
+    conversation.online = facts(for: id).connected
     conversation.report = { [weak self] in self?.report($0) }
     if let peerChat = info {
       conversation.activeRunID = peerChat.activeRunID
@@ -297,7 +228,7 @@ extension Workspace {
   }
 
   func showChatFile(_ path: String, line: Int?, chat: String, remoteReader: (any ProjectFilesReader)? = nil) {
-    guard connected, let reader = remoteReader ?? (server as? any ProjectFilesReader) else {
+    guard facts(for: chat).connected, let reader = remoteReader ?? (self.server(for: chat) as? any ProjectFilesReader) else {
       report("Connect to the chat's environment to open this file.")
       return
     }
@@ -309,7 +240,7 @@ extension Workspace {
     let scene = Surface()
     panel.contentView = scene
     let files = ProjectFilesView(reader, chat: chat, style: s,
-      local: remoteReader == nil && owner?.destination?.local == true, contentsOnly: true)
+      local: remoteReader == nil && facts(for: chat).destination?.local == true, contentsOnly: true)
     scene.put(files, 0, 0, 860, 526)
     files.autoresizingMask = [.width, .height]
     let close = s.button("Done") { [weak panel, weak window] in
@@ -326,7 +257,7 @@ extension Workspace {
     if let panel = inspector, panel.subagentRoster != nil {
       panel.updateSubagentRoster(shell.chats.filter { $0.parentID == panel.chat })
     }
-    guard p.proactivePanelsEnabled == true, connected, let chat = current else { return }
+    guard p.proactivePanelsEnabled == true, here.connected, let chat = current else { return }
     let children = shell.chats.filter { $0.parentID == chat.id }
     let activeChildren = children.contains { $0.status == .working || $0.needsYou }
     let pullRequests = chat.sidebarPullRequests?.compactMap { entry -> (URL, ChatPullRequestRef)? in
@@ -388,7 +319,7 @@ extension Workspace {
         if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
         guard !Task.isCancelled, self?.inspectorRevision == revision else { return }
         let response = try? await read(chat.id, run)
-        guard let self, !Task.isCancelled, p.proactivePanelsEnabled == true, connected,
+        guard let self, !Task.isCancelled, p.proactivePanelsEnabled == true, here.connected,
           current?.id == chat.id, current?.resultID == run, current?.activeRunID == nil,
           inspector == nil, inspectorRevision == revision else { return }
         switch response {
@@ -415,7 +346,7 @@ extension Workspace {
   }
 
   private var canStreamChatOutput: Bool {
-    connected && (!(server is RemoteServer) || serverInfo?.commandOutputStreaming == true)
+    here.connected && (!(server is RemoteServer) || here.serverInfo?.commandOutputStreaming == true)
   }
 
   func showChatOutput() {
@@ -709,17 +640,5 @@ extension Inspector {
       }
       needsLayout = true
     }
-  }
-}
-
-extension Application {
-  fileprivate func openLinkedChat(_ id: String) {
-    let windows = [self] + children
-    let app = windows.first { $0.workspace.tabs.containing(.chat(id)) != nil } ?? self
-    if !app.workspace.shell.chats.contains(where: { $0.id == id }) {
-      app.workspace.pendingChats.insert(id)
-    }
-    app.workspace.open(id)
-    if app.workspace.live { app.main.makeKeyAndOrderFront(nil) }
   }
 }

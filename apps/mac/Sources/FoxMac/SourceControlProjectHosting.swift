@@ -6,8 +6,8 @@ extension Workspace {
     guard window.attachedSheet == nil else { return }
     Task { [weak self, weak window] in
       let hosts = try? await remote.offeredSourceHosts()
-      guard let self, let window, window.attachedSheet == nil, connected,
-        (server as? RemoteServer) === remote else { return }
+      guard let self, let window, window.attachedSheet == nil, here.connected,
+        (hereServer as? RemoteServer) === remote else { return }
       let environment = owner?.machine ?? "Connected environment"
       let sheet = ProjectSettingsSheet("Add project", environment, style: s)
       sheet.action("Local folder") { [weak self, weak sheet] in
@@ -17,7 +17,7 @@ extension Workspace {
       sheet.action("Git URL") { [weak self, weak sheet] in
         sheet?.dismiss()
         guard let self else { return }
-        chooseSourceProjectClone(remote, on: window, environment: environment, permissions: permissions)
+        chooseSourceProjectClone(remote, on: window, environment: environment, permissions: here.permissions)
       }
       for (kind, label) in hosts ?? [] {
         sheet.action(label + " repository") { [weak self, weak sheet] in

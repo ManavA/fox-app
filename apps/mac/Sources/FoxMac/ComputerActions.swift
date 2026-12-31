@@ -1,0 +1,612 @@
+import AppKit
+import CryptoKit
+import FoxKit
+
+extension Application {
+  var homeID: String { destination?.environmentID ?? workspace.serverInfo?.environmentID ?? "" }
+  var homeName: String {
+    record(for: homeID)?.customName ?? record(for: homeID)?.name ?? workspace.serverInfo?.name
+      ?? (destination?.local == true ? "This Mac" : destination?.base.host) ?? "This computer"
+  }
+
+  var computerRecords: [ComputerRecord] {
+    get {
+      workspaceDefaults.data(forKey: "computers").flatMap {
+        try? JSONDecoder().decode([ComputerRecord].self, from: $0)
+      } ?? []
+    }
+    set { workspaceDefaults.set(try? JSONEncoder().encode(newValue), forKey: "computers") }
+  }
+
+  func record(for id: String) -> ComputerRecord? { savedRecords.first { $0.environmentID == id } }
+
+  func changeRecord(_ id: String, _ change: (inout ComputerRecord) -> Void) {
+    var records = savedRecords
+    if let index = records.firstIndex(where: { $0.environmentID == id }) { change(&records[index]) }
+    else {
+      var record = ComputerRecord(environmentID: id)
+      change(&record)
+      records.append(record)
+    }
+    guard records != savedRecords else { return }
+    savedRecords = records
+    if destination != nil { computerRecords = records }
+  }
+
+  func startComputers() {
+    guard let store = pairedSessionStore else { return }
+    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
+      addComputer(peer) { try connectComputer(peer, store) }
+    }
+  }
+
+  private func connectComputer(_ peer: Destination, _ store: NativeKeychain) throws -> RemoteServer {
+    try RemoteServer(base: peer.base, credential: .stored,
+      model: FoxModel(instanceId: "codex", model: "default"),
+      expectedEnvironmentID: peer.environmentID, store: store)
+  }
+
+  @discardableResult
+  func addComputer(_ peer: Destination, paused: Bool? = nil, connect: () throws -> RemoteServer) -> Computer? {
+    if let old = computers.first(where: { $0.id == peer.environmentID }) {
+      stopComputer(old)
+      computers.removeAll { $0 === old }
+    }
+    let saved = record(for: peer.environmentID)
+    let computer = Computer(peer, name: saved?.customName ?? saved?.name ?? peer.base.host ?? "Computer")
+    computer.paused = paused ?? (saved?.paused == true)
+    computer.shell = cachedShell(for: computer.id)
+    if !pairedEnvironments.contains(where: { $0.environmentID == peer.environmentID }) {
+      pairedEnvironments.append(peer)
+    }
+    computers.append(computer)
+    reopenDrafts(of: computer.id)
+    if !computer.paused, let server = try? connect() { startComputer(computer, server) }
+    refreshComputerMarks()
+    importDrafts(of: computer)
+    mergeComputers()
+    refreshSettingsComputers()
+    return computer
+  }
+
+  /// A new chat that was never sent has no row in the sidebar, so its tab comes back.
+  private func reopenDrafts(of id: String) {
+    let open = [self] + children
+    for (chat, draft) in workspace.drafts where ComputerID.computer(chat) == id && draft.newChat != nil && !draft.text.isEmpty {
+      guard !open.contains(where: { $0.workspace.tabs.containing(.chat(chat)) != nil }) else { continue }
+      let active = workspace.tabs.active
+      workspace.tabs.insert(.pane(.chat(chat)))
+      if let active { workspace.tabs.active = active }
+    }
+  }
+
+  private func startComputer(_ computer: Computer, _ server: RemoteServer) {
+    computer.attach(server)
+    pairedServers[computer.id] = server
+    guard let marked = computer.server else { return }
+    (workspace.server as? RemoteServer)?.reach(computer.id, through: server)
+    computer.tasks = [
+      Task { [weak self, weak computer] in
+        for await state in server.connection() {
+          guard let self, let computer, !Task.isCancelled else { return }
+          connection(state, of: computer, marked)
+        }
+      },
+      Task { [weak self, weak computer] in
+        do {
+          for try await state in server.shell() {
+            guard let self, let computer, !Task.isCancelled else { return }
+            receive(state, from: computer)
+          }
+        } catch {}
+      },
+      Task { [weak self, weak computer] in
+        do {
+          for try await terminals in marked.terminals() {
+            guard let self, let computer, !Task.isCancelled else { return }
+            computer.terminals = terminals
+            mergeTerminals()
+          }
+        } catch {}
+      },
+    ]
+  }
+
+  private func stopComputer(_ computer: Computer) {
+    computer.detach()
+    pairedServers[computer.id] = nil
+    pairedPermissions[computer.id] = nil
+    (workspace.server as? RemoteServer)?.leave(computer.id)
+    for app in [self] + children { app.workspace.dropConversations(of: computer.id) }
+  }
+
+  func receive(_ state: ShellState, from computer: Computer) {
+    workspace.pairedProjectShells[computer.id] = (computer.destination, state)
+    computer.shell = state.marked(computer.id)
+    if !state.stale {
+      computer.receivedShell = true
+      computer.lastSeen = .now
+      cacheShellsSoon()
+    }
+    scheduleMerge()
+    if let settings = (preferences as? SettingsWindow)?.settings {
+      if settings.page == .projects { settings.redrawProjectSettings() }
+      if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
+    }
+  }
+
+  func connection(_ state: ConnectionState, of computer: Computer, _ marked: RemoteServer) {
+    let wasConnected = computer.facts.connected
+    computer.state = state
+    if case .ready(let info) = state {
+      computer.facts.connected = true
+      computer.facts.permissions = info.permissions
+      computer.facts.serverInfo = info
+      computer.facts.name = record(for: computer.id)?.customName ?? info.name
+      pairedPermissions[computer.id] = info.permissions
+      changeRecord(computer.id) { $0.name = info.name }
+      refreshFacts(of: computer, marked)
+    } else {
+      computer.facts.connected = false
+      computer.facts.permissions = []
+      computer.facts.canStoreComposerSecret = false
+      pairedPermissions[computer.id] = nil
+      computer.shell?.markStale()
+      computer.terminals = []
+      #if !FOX_STORE
+        computer.forwards.stopAll()
+      #endif
+      mergeTerminals()
+    }
+    refreshComputerMarks()
+    if wasConnected != computer.facts.connected { scheduleMerge() }
+    computersChanged()
+    refreshSettingsComputers()
+  }
+
+  private func refreshFacts(of computer: Computer, _ marked: RemoteServer) {
+    let session = computer.facts.serverInfo?.sessionID
+    func update(_ change: @escaping @MainActor (Computer) async -> Void) {
+      Task { [weak self, weak computer] in
+        guard let computer else { return }
+        await change(computer)
+        guard computer.facts.serverInfo?.sessionID == session else { return }
+        self?.computersChanged()
+      }
+    }
+    update { computer in
+      guard let config = try? await marked.workspaceProviderConfiguration() else { return }
+      computer.facts.providers = config.providers
+      computer.facts.launchSettings = config.settings
+    }
+    update { $0.facts.workspaceCapabilities = try? await marked.workspaceCapabilities() }
+    update { $0.facts.scratchRoot = (try? await marked.scratchWorkspaceRoot()) ?? $0.facts.scratchRoot }
+    update { computer in
+      guard computer.facts.permissions.contains("orchestration:operate") else { return }
+      computer.facts.canStoreComposerSecret = (try? await marked.composerSecretAvailability()) == true
+    }
+    update { computer in
+      if let value = try? await marked.projectSettingsRequest("server.getSettings", [:]) {
+        computer.facts.projectDefaults = value.fields
+      }
+    }
+    update { computer in
+      if let value = try? await marked.appearanceTerminalSettings() { computer.facts.terminalAppearance = value }
+    }
+  }
+
+  private func refreshSettingsComputers() {
+    guard let settings = (preferences as? SettingsWindow)?.settings else { return }
+    switch settings.page {
+    case .appearance: settings.refreshAppearanceTerminalHosts()
+    case .projects: settings.loadProjectSettings()
+    case .sourceControl: settings.refreshSourceControlEnvironments()
+    case .keyboard:
+      settings.loadSharedKeybindings()
+      settings.filterShortcuts()
+    case .computers: settings.render()
+    default: break
+    }
+  }
+
+  func refreshComputerMarks() {
+    guard !computers.isEmpty else { computerMarks = [:]; return }
+    let names = [homeName] + computers.map(\.name)
+    let letters = SidebarComputerMark.letters(names)
+    var marks = ["": SidebarComputerMark(name: homeName, letters: letters[0], label: workspace.connectionLabel,
+      connected: workspace.connected)]
+    for (computer, letter) in zip(computers, letters.dropFirst()) {
+      marks[computer.id] = SidebarComputerMark(name: computer.name, letters: letter, label: computer.label,
+        connected: computer.facts.connected)
+    }
+    computerMarks = marks
+  }
+
+  func computersChanged() {
+    for app in [self] + children where app.workspace.hasShell {
+      app.workspace.displayTab()
+      app.workspace.needsLayout = true
+    }
+    attention.refresh()
+  }
+
+  /// Joins updates that arrive close together, so that many computers cost no more than one.
+  func scheduleMerge() {
+    guard mergeTask == nil else { return }
+    let wait = lastMerge.duration(to: .now)
+    if wait >= .milliseconds(120) { mergeComputers(); return }
+    mergeTask = Task { [weak self] in
+      try? await Task.sleep(for: .milliseconds(120) - wait)
+      guard let self, !Task.isCancelled else { return }
+      mergeTask = nil
+      mergeComputers()
+    }
+  }
+
+  func mergeComputers() {
+    lastMerge = .now
+    guard homeShell != nil || computers.contains(where: { $0.shell != nil }) else { return }
+    var merged = homeShell ?? ShellState()
+    for computer in computers {
+      guard let shell = computer.shell else { continue }
+      merged.append(shell)
+    }
+    if waitsForHome, homeShell?.stale != false, !computers.contains(where: \.current) { merged.markStale() }
+    workspace.update(merged)
+    children.forEach(sync)
+    if homeShell?.stale == false || computers.contains(where: \.current) { restoreWorkspaceWindows() }
+    attention.refresh()
+  }
+
+  func mergeTerminals() {
+    let all = homeTerminals + computers.flatMap(\.terminals)
+    for app in [self] + children { app.workspace.terminals = all }
+  }
+}
+
+extension Application {
+  private func cacheKey(_ id: String) -> String { "computer.chats." + id }
+
+  func cachedShell(for id: String) -> ShellState? {
+    guard let workspaceKey, let data = workspaceDefaults.data(forKey: cacheKey(id)),
+      let bytes = try? AES.GCM.open(.init(combined: data), using: workspaceKey),
+      var shell = try? JSONDecoder().decode(ShellState.self, from: bytes) else { return nil }
+    shell.markStale()
+    return shell.marked(id)
+  }
+
+  func cacheShellsSoon() {
+    guard workspaceKey != nil, cacheTask == nil else { return }
+    cacheTask = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(20))
+      guard let self, !Task.isCancelled else { return }
+      cacheTask = nil
+      cacheShells()
+    }
+  }
+
+  func cacheShells() {
+    guard let workspaceKey else { return }
+    let shells = workspace.pairedProjectShells.filter { id, _ in computers.contains { $0.id == id } }
+      .map { (cacheKey($0.key), $0.value.1) }
+    let defaults = workspaceDefaults
+    for (key, shell) in shells {
+      var kept = shell
+      kept.olderSettled = nil
+      kept.chats = Array(shell.chats.sorted { $0.updatedAt > $1.updatedAt }.prefix(100))
+      guard let bytes = try? JSONEncoder().encode(kept),
+        let sealed = try? AES.GCM.seal(bytes, using: workspaceKey).combined else { continue }
+      defaults.set(sealed, forKey: key)
+    }
+  }
+
+  /// Brings in what an older version of the app saved for this computer.
+  private func importDrafts(of computer: Computer) {
+    guard record(for: computer.id)?.importedDrafts != true, let store = pairedSessionStore,
+      let data = workspaceDefaults.data(forKey: computer.destination.key) else { return }
+    let destination = computer.destination
+    Task { [weak self] in
+      guard let key = try? await store.workspaceKey(destination),
+        let saved = try? SavedWorkspace.open(data, using: key) else { return }
+      self?.merge(saved, from: destination.environmentID)
+    }
+  }
+
+  func merge(_ saved: SavedWorkspace, from computer: String) {
+    let marked = saved.renaming { ComputerID.computer($0) == nil ? ComputerID.join(computer, $0) : $0 }
+    for state in [marked] + (marked.windows ?? []) {
+      for (id, draft) in state.drafts where workspace.drafts[id] == nil {
+        workspace.drafts[id] = draft.restoreProjectDraft(workspace.p)
+      }
+      for id in state.tabs.ids where workspace.p.restore || state.tabs.layouts[id]?.leaves.contains(where: { pane in
+        pane.chatID.flatMap { state.drafts[$0]?.newChat } != nil
+      }) == true {
+        guard let layout = state.tabs.layouts[id],
+          !layout.leaves.contains(where: { workspace.tabs.containing($0) != nil }) else { continue }
+        let active = workspace.tabs.active
+        workspace.tabs.insert(layout, focused: state.tabs.focused(in: id))
+        if let active { workspace.tabs.active = active }
+      }
+    }
+    workspace.sidebar.pins.formUnion(marked.pins ?? [])
+    changeRecord(computer) { $0.importedDrafts = true }
+    if workspace.hasShell { workspace.displayTab() }
+    scheduleSave()
+  }
+}
+
+extension Application {
+  func pairComputer(_ link: URL) async throws {
+    guard let store = pairedSessionStore else { throw FoxClientError.rejected("Pairing is unavailable.") }
+    let base = try Destination.origin(link)
+    let server = try RemoteServer(pairingLink: link, model: FoxModel(instanceId: "codex", model: "default"),
+      store: store)
+    let info = try await Self.waitUntilReady(server)
+    let peer = Destination(base: base, environmentID: info.environmentID, local: false)
+    guard peer.environmentID != homeID else {
+      throw FoxClientError.rejected("This is the computer that the window already uses.")
+    }
+    join(peer, server, name: info.name)
+  }
+
+  func join(_ peer: Destination, _ server: RemoteServer, name: String) {
+    pairedEnvironments.removeAll { $0.environmentID == peer.environmentID }
+    pairedEnvironments.append(peer)
+    changeRecord(peer.environmentID) {
+      $0.name = name
+      $0.paused = nil
+    }
+    computersPaired?(pairedEnvironments)
+    addComputer(peer, paused: false) { server }
+  }
+
+  nonisolated static func waitUntilReady(_ server: RemoteServer) async throws -> ServerInfo {
+    try await withThrowingTaskGroup(of: ServerInfo.self) { group in
+      group.addTask {
+        for await state in server.connection() {
+          switch state {
+          case .ready(let info): return info
+          case .connecting: continue
+          case .needsPairing: throw FoxClientError.needsPairing
+          case .waiting: throw FoxClientError.disconnected
+          case .failed(let error): throw FoxClientError.rejected(error)
+          }
+        }
+        throw FoxClientError.disconnected
+      }
+      group.addTask {
+        try await Task.sleep(for: .seconds(20))
+        throw FoxClientError.disconnected
+      }
+      defer { group.cancelAll() }
+      guard let info = try await group.next() else { throw FoxClientError.disconnected }
+      return info
+    }
+  }
+
+  func renameComputer(_ id: String, _ name: String) {
+    let clean = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
+    guard !clean.isEmpty else { return }
+    changeRecord(id) { $0.customName = clean }
+    computers.first { $0.id == id }?.facts.name = clean
+    if id == homeID { workspace.status.stringValue = clean }
+    refreshSettingsComputers()
+    refreshComputerMarks()
+    mergeComputers()
+    computersChanged()
+  }
+
+  func pauseComputer(_ id: String) {
+    guard let computer = computers.first(where: { $0.id == id }) else {
+      if id == homeID { leaveHome(forgetting: false) }
+      return
+    }
+    save()
+    cacheShells()
+    changeRecord(id) { $0.paused = true }
+    computer.paused = true
+    stopComputer(computer)
+    refreshSettingsComputers()
+    refreshComputerMarks()
+    mergeTerminals()
+    mergeComputers()
+    computersChanged()
+  }
+
+  func resumeComputer(_ id: String) {
+    guard let computer = computers.first(where: { $0.id == id }), let store = pairedSessionStore else { return }
+    changeRecord(id) { $0.paused = nil }
+    let peer = computer.destination
+    addComputer(peer, paused: false) { try connectComputer(peer, store) }
+  }
+
+  /// Drops the pairing on this Mac. Unsent drafts stay and return after pairing again.
+  func forgetComputer(_ id: String) {
+    guard let computer = computers.first(where: { $0.id == id }) else {
+      if id == homeID { leaveHome(forgetting: true) }
+      return
+    }
+    for app in [self] + children {
+      let w = app.workspace
+      for tab in w.tabs.ids {
+        var tree = w.tabs.layouts[tab]
+        for pane in tree?.leaves ?? [] where ComputerID.computer(pane.chatID) == id { tree = tree?.removing(pane) }
+        if let tree { w.tabs.replace(tab, with: tree) } else { w.tabs.close(tab) }
+      }
+    }
+    let raw = computer.raw
+    stopComputer(computer)
+    computers.removeAll { $0 === computer }
+    pairedEnvironments.removeAll { $0.environmentID == id }
+    workspace.pairedProjectShells[id] = nil
+    workspaceDefaults.removeObject(forKey: cacheKey(id))
+    savedRecords.removeAll { $0.environmentID == id }
+    if destination != nil { computerRecords = savedRecords }
+    computersPaired?(pairedEnvironments)
+    let store = pairedSessionStore, peer = computer.destination
+    Task {
+      try? await raw?.signOut()
+      try? await store?.save(nil, base: peer.savedBase, environmentID: peer.environmentID)
+    }
+    refreshSettingsComputers()
+    refreshComputerMarks()
+    mergeTerminals()
+    mergeComputers()
+    save()
+  }
+
+  /// The window opens with one computer. When that one leaves, the next one takes its place.
+  private func leaveHome(forgetting: Bool) {
+    guard let destination, !destination.local,
+      let next = computers.first(where: { $0.facts.connected }) ?? computers.first else { return }
+    var saved = snapshot()
+    saved = saved.opening(on: next.id, instead: homeID, keepingPrevious: !forgetting)
+    changeRecord(homeID) { $0.paused = forgetting ? nil : true }
+    if forgetting { pairedEnvironments.removeAll { $0.environmentID == homeID } }
+    computersPaired?(pairedEnvironments)
+    let store = pairedSessionStore, server = workspace.server as? RemoteServer
+    Task { [weak self] in
+      guard let self, let store, let key = try? await store.workspaceKey(next.destination),
+        let data = try? saved.sealed(using: key) else { return }
+      workspaceDefaults.set(data, forKey: next.destination.key)
+      if forgetting { try? await server?.signOut() }
+      changeRecord(next.id) { $0.importedDrafts = true }
+      openHome?(next.destination)
+    }
+  }
+}
+
+extension Workspace {
+  func showComputersMenu() {
+    let anchor = toggle
+    computersMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: anchor)
+  }
+
+  func addComputer(over other: NSWindow? = nil) {
+    guard let app = owner?.root, app.pairedSessionStore != nil, let window = other ?? window, window.attachedSheet == nil else {
+      report("Connect to a computer before adding another one.")
+      return
+    }
+    let alert = NSAlert()
+    alert.messageText = "Add a computer"
+    alert.informativeText = """
+      Paste a fresh pairing link from the other computer.
+
+      Only add a computer you trust. It receives your messages, selected file contents and terminal input, and commands run on it.
+      """
+    let field = LiteralTextField(string: "")
+    field.frame = NSRect(x: 0, y: 0, width: 350, height: 26)
+    field.placeholderString = "https://…/pair#token=…"
+    field.setAccessibilityLabel("Pairing link")
+    alert.accessoryView = field
+    alert.addButton(withTitle: "Add Computer")
+    alert.addButton(withTitle: "Cancel")
+    alert.window.initialFirstResponder = field
+    alert.beginSheetModal(for: window) { [weak self, weak app] response in
+      guard response == .alertFirstButtonReturn, let self, let app else { return }
+      let value = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let url = URL(string: value), value.utf8.count < 16_384, (try? Destination.origin(url)) != nil else {
+        report("That is not a pairing link. Copy it again from the other computer.")
+        return
+      }
+      report("Connecting…")
+      Task {
+        do {
+          try await app.pairComputer(url)
+          self.report("")
+        } catch { self.report(error.localizedDescription) }
+      }
+    }
+  }
+
+  func computerMenu(_ id: String) -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    menu.autoenablesItems = false
+    guard let app = owner?.root else { return menu }
+    let peer = app.computers.first { $0.id == id }
+    let name = peer?.name ?? app.homeName
+    if let peer {
+      menu.chatAction(peer.label, enabled: false) {}
+      menu.addItem(.separator())
+    }
+    menu.chatAction("New chat on " + name, enabled: mayOperate(peer.map { ComputerID.join($0.id, "chat") })) {
+      [weak self] in self?.newChat(on: peer?.id)
+    }
+    menu.chatAction("Rename…") { [weak self, weak app] in
+      self?.prompt("Rename computer", "The name is only used on this Mac.", name) { app?.renameComputer(id, $0) }
+    }
+    if let peer, peer.paused || peer.state == .needsPairing {
+      menu.chatAction(peer.paused ? "Connect" : "Pair again…") { [weak self, weak app] in
+        if peer.paused { app?.resumeComputer(id) } else { self?.addComputer() }
+      }
+    }
+    let mayLeave = peer != nil || app.destination?.local == false && !app.computers.isEmpty
+    if mayLeave, peer?.paused != true {
+      menu.chatAction("Disconnect") { [weak app] in app?.pauseComputer(id) }
+    }
+    if mayLeave {
+      menu.chatAction("Forget…") { [weak self] in self?.confirmForget(id, name: name) }
+    }
+    return menu
+  }
+
+  func confirmForget(_ id: String, name: String, over other: NSWindow? = nil) {
+    guard let window = other ?? window else { return }
+    GeneralDialog.confirmation(s, title: "Forget \(name)?",
+      message: "Its chats leave this window and stay on \(name). Unsent drafts return when you pair again.",
+      action: "Forget", destructive: true) { [weak self] in self?.owner?.root.forgetComputer(id) }
+      .present(on: window)
+  }
+
+  func computersMenu() -> NSMenu {
+    let menu = NSMenu()
+    menu.appearance = appearance
+    guard let app = owner?.root else { return menu }
+    let rows = [(app.homeID, app.homeName, connected)]
+      + app.computers.map { ($0.id, $0.name, $0.facts.connected) }
+    for (id, name, connected) in rows {
+      let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+      item.image = app.computerMarks[id == app.homeID ? "" : id]?.image(connected ? s.text : s.muted)
+        ?? s.symbol("desktopcomputer")
+      item.submenu = computerMenu(id)
+      menu.addItem(item)
+    }
+    menu.addItem(.separator())
+    menu.chatAction("Add computer…") { [weak self] in self?.addComputer() }
+    return menu
+  }
+}
+
+extension Settings {
+  func windowComputers(_ rows: SettingsRows) {
+    guard let app = workspace.owner?.root, app.pairedSessionStore != nil else { return }
+    rows.section("Computers in this window")
+    let home = (id: app.homeID, name: app.homeName, state: workspace.connectionLabel, peer: Computer?.none)
+    for (id, name, state, peer) in [home] + app.computers.map({ ($0.id, $0.name, $0.label, Optional($0)) }) {
+      var controls: [NSView] = [rows.action("Rename", for: name) { [weak self, weak app] in
+        guard let window = self?.window else { return }
+        let form = SettingsForm(title: "Rename computer", verb: "Save")
+        let field = form.field("Name", value: name)
+        form.present(on: window) {
+          app?.renameComputer(id, field.stringValue)
+          return nil
+        }
+      }]
+      if peer?.paused == true {
+        controls.append(rows.action("Connect", for: name) { [weak app] in app?.resumeComputer(id) })
+      } else if peer != nil || app.destination?.local == false && !app.computers.isEmpty {
+        controls.append(rows.action("Disconnect", for: name) { [weak app] in app?.pauseComputer(id) })
+      }
+      if peer != nil || app.destination?.local == false && !app.computers.isEmpty {
+        controls.append(rows.action("Forget", for: name, destructive: true) { [weak self] in
+          self?.workspace.confirmForget(id, name: name, over: self?.window)
+        })
+      }
+      rows.item(name, state, icon: "desktopcomputer", controls: controls)
+    }
+    rows.item("Add a computer", "Its chats join this window.", icon: "plus", controls: [
+      rows.action("Add…", for: "computer") { [weak self] in self?.workspace.addComputer(over: self?.window) },
+    ])
+  }
+}

@@ -42,12 +42,12 @@ extension Workspace {
     if leaves.count > 1, let zoom = menuAction("Zoom pane", matching: "Zoom Pane", icon: "arrow.up.left.and.arrow.down.right") {
       items.append(zoom)
     }
-    if selected != nil, leaves.count > 1 || permissions.contains("terminal:operate") {
+    if selected != nil, leaves.count > 1 || here.permissions.contains("terminal:operate") {
       items.append(Command(group, "Split down", icon: "rectangle.split.1x2") { [weak self] in
         self?.splitPaletteWorkspaceDown()
       })
     }
-    if connected, let active {
+    if here.connected, let active {
       items.append(Command(
         group, "New chat in " + active.name, "n", [.shift, .command],
         icon: "square.and.pencil", searchTerms: "new thread create draft"
@@ -73,7 +73,7 @@ extension Workspace {
           }, empty: "No matching projects.")
         }))
     }
-    if connected, let remote = server as? RemoteServer {
+    if here.connected, let remote = hereServer as? RemoteServer {
       items.append(Command(group, "New chat without a project", "n", [.option, .command],
         icon: "square.dashed") { [weak self] in
         self?.openCreatedPaletteProject(remote) { try await remote.ensureScratchProject() }
@@ -88,14 +88,14 @@ extension Workspace {
         items.append(Command(group, "Share with guest", icon: "person.badge.plus") { [weak self] in
           self?.sharePaletteChat(chat, via: remote)
         })
-        if permissions.contains("orchestration:operate") {
+        if here.permissions.contains("orchestration:operate") {
           items.append(Command(group, "Restart agent session", icon: "arrow.counterclockwise",
             searchTerms: "restart reset reload agent session skills plugins mcp") { [weak self] in
             self?.restartPaletteAgent(chat, server: remote, project: active)
           })
         }
       }
-      if let active, permissions.contains("orchestration:operate") {
+      if let active, here.permissions.contains("orchestration:operate") {
         let pinned = active.pinnedAt != nil
         items.append(Command(group, pinned ? "Unpin project" : "Pin project",
           icon: pinned ? "pin.slash" : "pin", subtitle: active.name) { [weak self] in
@@ -128,7 +128,7 @@ extension Workspace {
         return Palette.Level(prompt: "Search terminals…", commands: items)
       }))
     }
-    if connected, contextChat != nil, server is RemoteServer {
+    if here.connected, contextChat != nil, hereServer is RemoteServer {
       items += [
         Command(group, "Go to file", "p", icon: "doc.text.magnifyingglass",
           searchTerms: "open file file picker find file quick open") { [weak self] in
@@ -140,17 +140,17 @@ extension Workspace {
         },
       ]
     }
-    if connected, let add = menuAction("Add project", matching: "Add Project…", icon: "folder.badge.plus") {
+    if here.connected, let add = menuAction("Add project", matching: "Add Project…", icon: "folder.badge.plus") {
       items.append(add)
     }
     #if !FOX_STORE
-      if connected, let remote = server as? RemoteServer, permissions.contains("terminal:operate"),
-        let app = owner?.root, let host = app.destination?.base.host,
+      if here.connected, let remote = hereServer as? RemoteServer, here.permissions.contains("terminal:operate"),
+        let app = owner?.root, let host = here.destination?.base.host,
         !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
       {
         items.append(Command(group, "Forwarded ports", icon: "point.2.connected.trianglepath.dotted",
           searchTerms: "port forwarding tunnel localhost", next: { [weak self, weak app] in
-            app?.paletteForwards.level {
+            self?.hereForwards?.level {
               self?.prompt("Forward a port", "Enter a loopback port on the connected environment.",
                 submit: "Forward") { [weak self, weak app] input in
                 guard let port = UInt16(input), port > 0 else {
@@ -158,17 +158,17 @@ extension Workspace {
                   return
                 }
                 Task { [weak self, weak app] in
-                  guard let self, connected, (try? await remote.previewTunnelAllowed()) == true else {
+                  guard let self, here.connected, (try? await remote.previewTunnelAllowed()) == true else {
                     self?.report("The preview tunnel is unavailable on this environment.")
                     return
                   }
-                  app?.paletteForwards.start(port, server: remote) { [weak self] message in self?.report(message) }
+                  self.hereForwards?.start(port, server: remote) { [weak self] message in self?.report(message) }
                 }
               }
             } ?? Palette.Level(prompt: "Forwarded ports", commands: [])
           }))
       }
-      if connected, server is RemoteServer {
+      if here.connected, hereServer is RemoteServer {
         items.append(Command(group, "Import", icon: "square.and.arrow.down",
           subtitle: "Projects and chats from Codex, Claude…") { [weak self] in
           self?.openWorkLibrary(.importing)
@@ -215,7 +215,7 @@ extension Workspace {
       searchTerms: "preferences configuration keybindings") { [weak self] in
       self?.owner?.root.showSettings()
     })
-    if connected, owner?.root.destination != nil {
+    if here.connected, owner?.root.destination != nil {
       items.append(Command(group, "Use Fox in another app (MCP)", icon: "link",
         searchTerms: "copy mcp server address connect") { [weak self] in
         self?.owner?.root.openSettings(.access, target: "MCP URL")
@@ -227,7 +227,7 @@ extension Workspace {
           app?.openSettings(.projects, project: active.id)
         })
       }
-      if contextChat != nil, permissions.contains("filesystem:read"), server is RemoteServer {
+      if contextChat != nil, here.permissions.contains("filesystem:read"), hereServer is RemoteServer {
         items.append(Command(group, "Open Fox", icon: "point.3.connected.trianglepath.dotted",
           searchTerms: "foxdb ready callers tests code graph memory panel") { [weak self] in
           self?.inspectDatabase()
@@ -250,7 +250,7 @@ extension Workspace {
       max($0.updatedAt, visits[$0.id] ?? .distantPast) > max($1.updatedAt, visits[$1.id] ?? .distantPast)
     }
     items += recent.prefix(8).map { chat in
-      Command("Recent chats", chat.title, icon: "clock", chatID: chat.id) { [weak self] in
+      Command("Recent chats", chat.title, icon: "clock", subtitle: markStyle(for: chat.id)?.summary ?? "", chatID: chat.id) { [weak self] in
         self?.openPaletteChat(chat.id)
       }
     }
@@ -264,7 +264,7 @@ extension Workspace {
       }
     }
     let chats = shell.chats.filter { !leaves.contains(.chat($0.id)) }.map { chat in
-      Command("Chats", chat.title, icon: "bubble.left") { [weak self] in
+      Command("Chats", chat.title, icon: "bubble.left", subtitle: markStyle(for: chat.id)?.summary ?? "") { [weak self] in
         self?.showPanel(.chat(chat.id))
       }
     }
@@ -375,7 +375,7 @@ extension Workspace {
       }
     }
     let titleResults = chats.map { chat in
-      Command("Chats", chat.title, icon: "bubble.left", chatID: chat.id) { [weak self] in
+      Command("Chats", chat.title, icon: "bubble.left", subtitle: markStyle(for: chat.id)?.summary ?? "", chatID: chat.id) { [weak self] in
         self?.openPaletteChat(chat.id)
       }
     }
@@ -384,31 +384,34 @@ extension Workspace {
           [weak self] in self?.owner?.root.openSettings(item.page, target: item.row)
         }
       }
-    let projects = connected ? orderedSettingsProjects.filter { project in
-      guard project.archivedAt == nil else { return false }
+    let projects = orderedSettingsProjects.filter { project in
+      guard project.archivedAt == nil, facts(for: project.id).connected else { return false }
       return phrase.split(whereSeparator: \.isWhitespace).allSatisfy {
         project.name.localizedStandardContains(String($0))
       }
     }.map { project in
-      Command("Projects", "New chat in " + project.name, icon: "folder") { [weak self] in
+      Command("Projects", "New chat in " + project.name, icon: "folder", subtitle: markStyle(for: project.id)?.summary ?? "") { [weak self] in
         self?.newChat(project.id)
       }
-    } : []
+    }
     let results = local + titleResults + projects + settings
-    guard connected, let remote = server as? RemoteServer, phrase.count >= 2 else {
+    guard phrase.count >= 2, let search = historySearch(older: false) else {
       view.showResults(results, empty: "No matching results.")
       return
     }
     view.showResults(results, empty: "Searching chat messages…")
     let knownTitles = Dictionary(shell.chats.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
     let titleIDs = Set(chats.map(\.id))
+    let remotes = places.filter(\.facts.connected).compactMap {
+      server(for: ComputerID.any($0.id)) as? RemoteServer
+    }
     view.searchTask = Task { [weak self, weak view] in
       do {
         try await Task.sleep(for: .milliseconds(150))
-        async let history = remote.searchChatHistory(String(phrase.prefix(200)))
-        async let archive = try? remote.archivedChats()
+        async let history = search(String(phrase.prefix(200)))
+        async let archive = Self.archivedChats(on: remotes)
         let matches = try await history
-        let archived = await archive ?? []
+        let archived = await archive
         try Task.checkCancellation()
         let archivedTitles = Dictionary(archived.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         let archivedResults = archived.filter { chat in
@@ -437,6 +440,13 @@ extension Workspace {
         guard !Task.isCancelled else { return }
         view?.showResults(results, empty: "Couldn't search chat messages.")
       }
+    }
+  }
+
+  private nonisolated static func archivedChats(on remotes: [RemoteServer]) async -> [SavedChat] {
+    await withTaskGroup(of: [SavedChat].self) { group in
+      for remote in remotes { group.addTask { (try? await remote.archivedChats()) ?? [] } }
+      return await group.reduce(into: []) { $0 += $1 }
     }
   }
 
@@ -477,7 +487,7 @@ extension Workspace {
       [weak self] url in
       Task { [weak self] in
         let preferences = try? await remote.hostPreferences()
-        guard let self, (server as? RemoteServer) === remote else { return }
+        guard let self, (hereServer as? RemoteServer) === remote else { return }
         let start = Self.suggestedClonePath(
           url, base: preferences?.addProjectBaseDirectory, grouped: preferences?.ghqCloneLayout == true)
         prompt("Clone destination", "Enter a folder path on the connected environment.", start, submit: "Clone") {

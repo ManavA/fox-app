@@ -69,7 +69,7 @@
         }
         if local.isEmpty { rows.text("No chats need attention here.") }
       }
-      guard workspace.connected, let remote = workspace.server as? RemoteServer else {
+      guard workspace.here.connected, let remote = workspace.hereServer as? RemoteServer else {
         rows.text("Connect to an environment to see server results.")
         return
       }
@@ -226,7 +226,7 @@
     }
 
     private func peerChatAction(_ thread: String, environment: String, title: String) -> [NSView] {
-      guard let workspace, let destination = workspace.owner?.root.destination else { return [] }
+      guard let workspace, let destination = workspace.here.destination else { return [] }
       let url = destination.base.appending(component: "linked")
         .appending(component: destination.environmentID).appending(component: environment)
         .appending(component: thread)
@@ -283,7 +283,7 @@
         }
         let lead = workspace?.shell.chats.first { $0.id == group.leadThreadId }
         let instance = lead?.model?.instanceId ?? ""
-        let provider = workspace?.providers.first { $0.instanceId == instance }
+        let provider = workspace?.here.providers.first { $0.instanceId == instance }
         rows.item(
           group.title, group.stoppedAt == nil ? "Lead chat" : "Lead chat (Stopped)",
           image: provider?.icon(s) ?? s.providerIcon(driver: instance, name: group.title),
@@ -294,7 +294,7 @@
             ?? (worker.environmentId == group.environmentId ? "This computer" : "Paired computer")
           let state = [machine, worker.state.capitalized, worker.duration].compactMap { $0 }
             .joined(separator: ", ")
-          let provider = workspace?.providers.first { $0.instanceId == worker.provider }
+          let provider = workspace?.here.providers.first { $0.instanceId == worker.provider }
           var actions: [NSView] = []
           if let id = worker.threadId, worker.environmentId == group.environmentId {
             actions.append(openAction(id, title: worker.title))

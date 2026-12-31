@@ -683,17 +683,17 @@ private final class DraftProjectDialogShadow: Surface {
 extension Conversation {
   func openDraftProjectDialog() {
     guard let workspace else { return }
-    let home = workspace.owner?.composerHome ?? workspace.owner?.root
-    let peers = ([home].compactMap { $0 } + (home?.composerPeers.values.map { $0 } ?? []))
-      .map(\.workspace).filter { $0 !== workspace }
-      .sorted { ($0.serverInfo?.name ?? "") < ($1.serverInfo?.name ?? "") }
-    let machines = ([workspace] + peers).compactMap { target -> DraftProjectDialog.Machine? in
-      guard target.connected, target.permissions.contains("orchestration:operate"),
-        let remote = target.server as? RemoteServer else { return nil }
-      return .init(label: target.serverInfo?.name ?? "This machine", actions: draftProjectActions(target, remote: remote))
+    let own = ComputerID.computer(id)
+    let places = workspace.places.filter { $0.id == own } + workspace.places.filter { $0.id != own }
+      .sorted { $0.name < $1.name }
+    let machines = places.compactMap { place -> DraftProjectDialog.Machine? in
+      let target = ComputerID.any(place.id)
+      guard place.facts.connected, place.facts.permissions.contains("orchestration:operate"),
+        let remote = workspace.server(for: target) as? RemoteServer else { return nil }
+      return .init(label: place.name, actions: draftProjectActions(place, remote: remote))
     }
     guard let first = machines.first else {
-      showDraftFailure(.notice(workspace.connected ? "This connection cannot add projects." : "The computer is disconnected."))
+      showDraftFailure(.notice(self.place.connected ? "This connection cannot add projects." : "The computer is disconnected."))
       return
     }
     let dialog = DraftProjectDialog(style: s, actions: first.actions, machines: machines)
@@ -706,7 +706,9 @@ extension Conversation {
     window?.makeFirstResponder(dialog.field)
   }
 
-  private func draftProjectActions(_ workspace: Workspace, remote: RemoteServer) -> DraftProjectDialogActions {
+  private func draftProjectActions(_ place: Workspace.Place, remote: RemoteServer) -> DraftProjectDialogActions {
+    let workspace = self.workspace
+    let own = place.id == ComputerID.computer(id)
     let findProject: (String) async throws -> Project = { [weak workspace] id in
       if let project = workspace?.shell.projects.first(where: { $0.id == id }) { return project }
       return try await withThrowingTaskGroup(of: Project.self) { group in
@@ -730,7 +732,7 @@ extension Conversation {
     #else
       let importWork: (() -> Void)? = { [weak workspace] in workspace?.openWorkLibrary(.importing) }
     #endif
-    let canWriteSourceControl = workspace.permissions.contains("source-control:write")
+    let canWriteSourceControl = place.facts.permissions.contains("source-control:write")
     let loadForges: (() async throws -> ([DraftForge], Bool))? = canWriteSourceControl ? {
       let result = try await remote.draftForges()
       return (result.forges, result.ghq)
@@ -770,15 +772,16 @@ extension Conversation {
           state.projects.append(project)
           workspace.update(state)
         }
-        if self.workspace === workspace { setDraftFolder(project.path) }
-        else { moveComposer(to: workspace, matching: project, exact: true) }
+        if own { setDraftFolder(project.path) }
+        else { moveComposer(to: place.id, matching: project, exact: true) }
         if let commitError { workspace.focused?.showDraftFailure(.notice(commitError)) }
       }, folder: { [weak self, weak workspace] in
-        guard let self else { return }
-        workspace?.chooseDraftFolder(self)
+        guard let self, let workspace else { return }
+        if !own { moveComposer(to: place.id, matching: nil) }
+        if let chat = own ? self : workspace.focused { workspace.chooseDraftFolder(chat) }
       }, importWork: importWork, loadForges: loadForges, lookup: lookup, publish: publish, browse: browse,
       canClone: canWriteSourceControl,
-      activeProjectPath: self.workspace === workspace ? draftProject?.path ?? draft.newChat?.folder : nil,
+      activeProjectPath: own ? draftProject?.path ?? draft.newChat?.folder : nil,
       reportCloneFailure: { [weak self] error in self?.report?("Clone failed. " + error) })
   }
 

@@ -8,7 +8,7 @@ extension Inspector {
       let root = cwd
       run { [weak self, weak window] in
         let hosts = try await server.offeredSourceHosts()
-        guard let self, let window, cwd == root, workspace?.connected == true, window.attachedSheet == nil else { return }
+        guard let self, let window, cwd == root, workspace?.facts(for: chat).connected == true, window.attachedSheet == nil else { return }
         let sheet = ProjectSettingsSheet("Publish repository", "Choose a source control provider.", style: s)
         if hosts.isEmpty { sheet.note("Turn on a provider in Source control & issues to publish.") }
         for (kind, label) in hosts {
@@ -42,7 +42,7 @@ extension Inspector {
       } else {
         expectedHost = nil
       }
-      guard let self, let window, cwd == root, workspace?.connected == true, window.attachedSheet == nil else { return }
+      guard let self, let window, cwd == root, workspace?.facts(for: chat).connected == true, window.attachedSheet == nil else { return }
       guard source["status"] == .string("available"), auth["status"] == .string("authenticated") else {
         status.stringValue = "\(label) is not available for publishing on this checkout."
         return
@@ -57,7 +57,7 @@ extension Inspector {
       let remoteName = sheet.field("Remote name", "origin")
       let transport = sheet.choice("Protocol", ["Automatic", "HTTPS", "SSH"], "SSH")
       sheet.present(on: window, submit: "Publish") { [weak self] in
-        guard let self, cwd == root, workspace?.connected == true else { return "Reconnect to the checkout first." }
+        guard let self, cwd == root, workspace?.facts(for: chat).connected == true else { return "Reconnect to the checkout first." }
         let name = repository.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         let parts = name.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count > 1, parts.allSatisfy({ !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else {
@@ -96,9 +96,9 @@ extension Inspector {
     Task { [weak self, weak workspace, weak anchor] in
       guard let config = try? await server.projectSettingsRequest("server.getSettings", [:]),
         let self, let workspace, let anchor, controls.arrangedSubviews.contains(anchor),
-        workspace.connected else { return }
+        workspace.facts(for: chat).connected else { return }
       let settings = config.fields
-      if workspace.permissions.contains("source-control:write") {
+      if workspace.facts(for: chat).permissions.contains("source-control:write") {
         let merge = s.button("Merge…") { [weak self] in
           self?.prepareSourceMerge(server, ref: ref, url: pull.url, configured: SourceControlSettingsValues.value(
             "pullRequestMergeMethod", project: projectID, in: settings)?.string)
@@ -211,7 +211,7 @@ extension Inspector {
         }
         form.block(content, height: 320)
       }
-      if running || workspace.permissions.contains("orchestration:operate") {
+      if running || workspace.facts(for: chat).permissions.contains("orchestration:operate") {
         let title = running ? "Refresh" : stops.isEmpty ? "Generate guide" : "Rewrite guide"
         let button = s.button(title) { [weak self] in
           if let sheet = window.attachedSheet { window.endSheet(sheet, returnCode: .cancel) }

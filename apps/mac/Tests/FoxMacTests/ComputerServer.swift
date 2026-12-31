@@ -2,7 +2,7 @@ import Foundation
 import FoxKit
 import Testing
 
-final class ComputerServer {
+final class ComputerServer: @unchecked Sendable {
   static var node: String? { ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] }
   let base: URL
   private let child = Process()

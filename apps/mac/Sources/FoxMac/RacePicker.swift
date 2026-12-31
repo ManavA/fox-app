@@ -79,8 +79,8 @@ import SwiftUI
 
 extension Conversation {
   var canConfigureDraftRace: Bool {
-    draft.newChat != nil && online && workspace?.permissions.isSuperset(
-      of: ["orchestration:operate", "source-control:write"]) == true
+    draft.newChat != nil && online && place.permissions.isSuperset(
+      of: ["orchestration:operate", "source-control:write"])
   }
 
   func showDraftRace() {
@@ -96,7 +96,7 @@ extension Conversation {
     let width = min(460, workspace.bounds.width - 12)
     let height = min(620, workspace.bounds.height - 12)
     let picker = DraftRacePicker(style: s, options: options,
-      unavailable: workspace.providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") },
+      unavailable: workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") },
       width: width, height: height, selected: initial,
       openSettings: { [weak self] in
         self?.closeDraftFloatingMenu()

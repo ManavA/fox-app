@@ -245,6 +245,8 @@ struct Preferences: Codable {
   var agent = "codex"
   var model = ""
   var lastDraftPermission: String?
+  var lastComputer: String?
+  var lastProjects: [String: String]?
   var favoriteModels: [String]?
   var rememberedModelOptions: [String: [ModelSetting]]?
   var draftWorktreeRepositories: [String: [String]]?

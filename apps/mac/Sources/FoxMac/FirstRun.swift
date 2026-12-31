@@ -1044,7 +1044,7 @@ import FoxKit
           guard !chosen.isEmpty else { importNote = "Choose projects to import."; return }
           var count = 0
           for candidate in chosen {
-            let existing = candidate.projectId ?? app.workspace.shell.projects.first { $0.path == candidate.path }?.id
+            let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
             let id = existing ?? UUID().uuidString
             if existing == nil {
               try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path))

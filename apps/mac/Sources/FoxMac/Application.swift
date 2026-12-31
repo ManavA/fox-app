@@ -10,8 +10,18 @@ import FoxKit
 
 @MainActor final class Application: NSObject {
   weak var parent: Application?
-  weak var composerHome: Application?
-  var composerPeers = [String: Application]()
+  var computers = [Computer]()
+  var savedRecords = [ComputerRecord]()
+  var computerMarks = [String: SidebarComputerMark]()
+  var homeShell: ShellState?
+  var homeTerminals = [TerminalInfo]()
+  var mergeTask: Task<Void, Never>?
+  var cacheTask: Task<Void, Never>?
+  var lastMerge = ContinuousClock.now - .seconds(1)
+  /// The window can open before its first computer answers.
+  var waitsForHome = false
+  var computersPaired: (([Destination]) -> Void)?
+  var openHome: ((Destination) -> Void)?
   var children = [Application]()
   var restoredWindows = [SavedWorkspace]()
   var connectJoinNotices = ConnectJoinNotices()
@@ -98,7 +108,8 @@ import FoxKit
   private var ownHostTelemetry: GeneralHostConfiguration.Telemetry?
   private var deviceTelemetryID: String?
   deinit {
-    pairedShellTasks.forEach { $0.cancel() }
+    mergeTask?.cancel()
+    cacheTask?.cancel()
     terminalTask?.cancel()
     shellTask?.cancel()
     keybindingsTask?.cancel()
@@ -113,10 +124,8 @@ import FoxKit
 
   var pairedEnvironments: [Destination] = []
   var pairedSessionStore: NativeKeychain?
-  var openPairedProject: ((Destination, String) -> Void)?
   var pairedServers: [String: RemoteServer] = [:]
   var pairedPermissions: [String: Set<String>] = [:]
-  private var pairedShellTasks: [Task<Void, Never>] = []
   var disconnect: (() -> Void)?
   #if !FOX_STORE
     let paletteForwards = PalettePortForwards()
@@ -127,9 +136,9 @@ import FoxKit
     var persistImportedDrafts: (() -> Void)?
     var updateStarted: (() -> Void)?
     var canRestartForUpdate: Bool {
-      workspace.connected && workspace.hasShell && !workspace.shell.stale && hasTerminalList
-        && !workspace.shell.chats.contains { $0.status == .working || $0.activeRunID != nil }
-        && workspace.terminals.allSatisfy { $0.hasRunningSubprocess == false }
+      workspace.connected && workspace.hasShell && !workspace.ownShell.stale && hasTerminalList
+        && !workspace.ownShell.chats.contains { $0.status == .working || $0.activeRunID != nil }
+        && homeTerminals.allSatisfy { $0.hasRunningSubprocess == false }
         && workspace.pendingChats.isEmpty
         && workspace.drafts.values.allSatisfy { !$0.sending && $0.loadingFiles == 0 }
     }
@@ -203,6 +212,7 @@ import FoxKit
         defer: false
       )
     super.init()
+    if destination != nil { savedRecords = computerRecords }
     workspace.owner = self
     main.delegate = self
     main.isReleasedWhenClosed = false
@@ -324,55 +334,11 @@ import FoxKit
     }
   }
 
-  private func monitorPairedProjects() {
-    guard let store = pairedSessionStore else { return }
-    for peer in pairedEnvironments where peer.environmentID != destination?.environmentID {
-      guard let server = try? RemoteServer(base: peer.base, credential: .stored,
-        model: FoxModel(instanceId: "codex", model: "default"), expectedEnvironmentID: peer.environmentID, store: store)
-      else { continue }
-      pairedServers[peer.environmentID] = server
-      pairedShellTasks.append(Task { [weak self] in
-        for await state in server.connection() {
-          guard let self, !Task.isCancelled else { return }
-          if case .ready(let info) = state { pairedPermissions[peer.environmentID] = info.permissions }
-          else { pairedPermissions[peer.environmentID] = nil }
-          if let app = composerPeers[peer.environmentID], (app.workspace.server as? RemoteServer) === server {
-            app.connection(state)
-          }
-          if let settings = (preferences as? SettingsWindow)?.settings {
-            if settings.page == .appearance { settings.refreshAppearanceTerminalHosts() }
-            if settings.page == .projects { settings.loadProjectSettings() }
-            if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
-            if settings.page == .keyboard {
-              settings.loadSharedKeybindings()
-              settings.filterShortcuts()
-            }
-          }
-        }
-      })
-      pairedShellTasks.append(Task { [weak self] in
-        do {
-          for try await state in server.shell() {
-            guard let self, !Task.isCancelled else { return }
-            workspace.pairedProjectShells[peer.environmentID] = (peer, state)
-            if let app = composerPeers[peer.environmentID], (app.workspace.server as? RemoteServer) === server {
-              app.applyPairedShell(state)
-            }
-            if let settings = (preferences as? SettingsWindow)?.settings {
-              if settings.page == .projects { settings.redrawProjectSettings() }
-              if settings.page == .sourceControl { settings.refreshSourceControlEnvironments() }
-            }
-          }
-        } catch {}
-      })
-    }
-  }
-
   func start(hidden: Bool = false) {
     if parent == nil && workspace.live {
       _ = quickTerminal.set(workspace.p.quickTerminalShortcut, owner: self)
       connectJoinNotices.attach(self)
-      monitorPairedProjects()
+      startComputers()
       updateDeviceTelemetry()
       if let server = workspace.server as? RemoteServer {
         observeDeviceTelemetryPolicy(server)
@@ -451,7 +417,15 @@ import FoxKit
       do {
         for try await shell in server.shell() {
           guard !Task.isCancelled else { return }
-          workspace?.update(shell)
+          if let self, !computers.isEmpty {
+            homeShell = shell
+            if !shell.stale { waitsForHome = false }
+            scheduleMerge()
+          } else {
+            self?.homeShell = shell
+            if !shell.stale { self?.waitsForHome = false }
+            workspace?.update(shell)
+          }
           if let self {
             if let pendingFirstRun, !shell.stale { openFirstRunIfFresh(pendingFirstRun, shell: shell) }
             #if !FOX_STORE
@@ -461,8 +435,10 @@ import FoxKit
                 updateStarted = nil
               }
             #endif
-            children.forEach(sync)
-            if !shell.stale { restoreWorkspaceWindows() }
+            if computers.isEmpty {
+              children.forEach(sync)
+              if !shell.stale { restoreWorkspaceWindows() }
+            }
           }
           attention?.refresh()
         }
@@ -472,8 +448,8 @@ import FoxKit
       guard let server = workspace?.server else { return }
       do {
         for try await info in server.terminals() {
-          workspace?.terminals = info
-          self?.children.forEach { $0.workspace.terminals = info }
+          self?.homeTerminals = info
+          self?.mergeTerminals()
           #if !FOX_STORE
             self?.hasTerminalList = true
           #endif
@@ -482,17 +458,21 @@ import FoxKit
         #if !FOX_STORE
           self?.hasTerminalList = false
         #endif
-        workspace?.terminals = []
-        self?.children.forEach { $0.workspace.terminals = [] }
+        self?.homeTerminals = []
+        self?.mergeTerminals()
       }
     }
   }
   @objc private func sleeping() {
     save()
-    if let server = workspace.server as? RemoteServer { Task { await server.notify(.sleep) } }
+    notifyServers(.sleep)
   }
   @objc private func awake() {
-    if let server = workspace.server as? RemoteServer { Task { await server.notify(.wake) } }
+    notifyServers(.wake)
+  }
+  private func notifyServers(_ signal: ServerSignal) {
+    let servers = [workspace.server as? RemoteServer].compactMap { $0 } + computers.compactMap(\.raw)
+    Task { for server in servers { await server.notify(signal) } }
   }
   @objc private func accessibilityChanged() {
     for app in [self] + children { app.workspace.apply(app.workspace.p) }
@@ -565,7 +545,8 @@ import FoxKit
           ["localhost", "127.0.0.1", "::1"].contains(destination?.base.host ?? "")
           ? (Host.current().localizedName ?? info.name) : info.name
       #endif
-      w.status.stringValue = machine
+      changeRecord(info.environmentID) { $0.name = machine }
+      w.status.stringValue = homeName
       w.connectionLabel = "Connected"
       w.needsLayout = true
       w.report("")
@@ -579,11 +560,12 @@ import FoxKit
       w.permissions.removeAll()
       w.workspaceCapabilities = nil
       w.launchSettings = nil
-      w.status.stringValue = machine
+      w.status.stringValue = homeName
       w.connectionLabel = state == .connecting ? "Connecting…" : "Offline"
       w.needsLayout = true
       switch state {
-      case .connecting: if w.warning.isEmpty { w.report("Connecting…") }
+      case .connecting: if w.warning.isEmpty, computers.isEmpty { w.report("Connecting…") }
+      case .waiting where !computers.isEmpty: w.report("")
       case .waiting: w.report("Connection lost. Retrying… Your drafts are saved.")
       case .needsPairing: w.report("Pair again from File → Connect to Server…")
       case .failed(let message): w.report(message)
@@ -612,17 +594,19 @@ import FoxKit
         settings.filterShortcuts()
       }
     }
+    if !computers.isEmpty { refreshComputerMarks() }
     attention.refresh()
     children.forEach(sync)
-    for host in w.panes.values { (host.content as? Conversation)?.online = w.connected }
-  }
-  func applyPairedShell(_ shell: ShellState) {
-    workspace.update(shell)
-    children.forEach(sync)
-    if !shell.stale { restoreWorkspaceWindows() }
+    for app in [self] + children {
+      for host in app.workspace.panes.values {
+        guard let chat = host.content as? Conversation, ComputerID.computer(chat.id) == nil else { continue }
+        chat.online = w.connected
+      }
+      if !computers.isEmpty { app.workspace.updateSidebar() }
+    }
   }
 
-  private func restoreWorkspaceWindows() {
+  func restoreWorkspaceWindows() {
     let windows = restoredWindows
     restoredWindows = []
     for saved in windows { spawn(saved, nil) }
@@ -646,15 +630,11 @@ import FoxKit
   }
 
   func saveOpenWorkspaces() {
-    for peer in composerPeers.values { peer.save() }
     save()
+    cacheShells()
   }
 
-  func save() {
-    guard let destination else { return }
-    let defaults = workspaceDefaults
-    saveDevicePreferences()
-    guard workspace.hasShell || composerHome != nil else { return }
+  func snapshot() -> SavedWorkspace {
     var saved = SavedWorkspace(workspace)
     for child in children {
       saved.drafts.merge(SavedWorkspace(child.workspace).drafts) { original, _ in original }
@@ -667,6 +647,15 @@ import FoxKit
       return result
     }
     saved.windows = windows.isEmpty ? nil : windows
+    return saved
+  }
+
+  func save() {
+    guard let destination else { return }
+    let defaults = workspaceDefaults
+    saveDevicePreferences()
+    guard workspace.hasShell else { return }
+    let saved = snapshot()
     if let workspaceKey, let data = try? saved.sealed(using: workspaceKey) {
       defaults.set(data, forKey: destination.key)
       #if !FOX_STORE
@@ -830,10 +819,9 @@ import FoxKit
       add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
     #endif
     add("Window", "Reopen tabs and panes at launch") { a, w in
-      let root = a.root.composerHome ?? a.root
+      let root = a.root
       let restore = !root.workspace.p.restore
-      let peers = root.composerPeers.values
-      for app in [root] + root.children + peers.flatMap({ [$0] + $0.children }) {
+      for app in [root] + root.children {
         var preferences = app.workspace.p
         preferences.restore = restore
         app.workspace.apply(preferences)
@@ -842,6 +830,8 @@ import FoxKit
       w.report(restore ? "Reopen tabs and panes is on" : "Reopen tabs and panes is off")
     }
     add("File", "Connect to Server…") { a, _ in a.disconnect?() }
+    add("File", "Add Computer…") { _, w in w.addComputer() }
+    add("File", "Computers…") { _, w in w.showComputersMenu() }
     if ConnectJoinNotices.configuration() != nil {
       add("File", "Fox Connect…") { app, _ in app.root.connectJoinNotices.showAccount() }
     }
@@ -874,7 +864,7 @@ import FoxKit
     add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
     add("Chat", "Start triage") { _, w in w.startTriageDraft() }
     add("File", "New Chat…", "n") { _, w in
-      w.newChat()
+      if w.hasSeveralComputers { w.askWhereToRun() } else { w.newChat() }
     }
     #if !FOX_STORE
       if !root.workspace.recoveredDrafts.isEmpty {

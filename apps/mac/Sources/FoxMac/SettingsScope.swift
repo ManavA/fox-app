@@ -5,13 +5,13 @@ extension Settings {
   #if !FOX_STORE
     var scopedProject: Project? {
       guard [.threads, .worktrees, .tools].contains(page) else { return nil }
-      return workspace.shell.projects.first { $0.id == scopeProjectID }
+      return workspace.ownShell.projects.first { $0.id == scopeProjectID }
     }
 
     private var scopeCheckouts: [Project] {
       guard let project = scopedProject else { return [] }
       guard let key = project.repositoryKey else { return [project] }
-      return workspace.orderedSettingsProjects.filter { $0.repositoryKey == key }
+      return workspace.orderedSettingsProjects.filter { ComputerID.computer($0.id) == nil }.filter { $0.repositoryKey == key }
     }
 
     var scopedProjectIDs: [String] {
@@ -62,7 +62,7 @@ extension Settings {
 
   #if !FOX_STORE
     private func configureProjectSettingsScope(_ device: String) {
-      let projects = workspace.orderedSettingsProjects
+      let projects = workspace.orderedSettingsProjects.filter { ComputerID.computer($0.id) == nil }
       let names = ["All projects"] + distinctDisplayNames(projects.map(\.name))
       let selected = projects.firstIndex { $0.id == scopeProjectID }.map { $0 + 1 } ?? 0
       let project = Choice("Project", names, names[selected]) { [weak self] value in

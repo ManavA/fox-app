@@ -121,8 +121,8 @@ extension Workspace {
 extension Conversation {
   func prepareTriage(_ prepare: @escaping () async throws -> (String, String)) {
     guard let workspace, draft.newChat != nil else { return }
-    draft.newChat?.triage = TriageDraft(machine: workspace.serverInfo?.name ?? "This machine",
-      version: workspace.serverInfo?.version)
+    draft.newChat?.triage = TriageDraft(machine: workspace.here.name ?? "This machine",
+      version: workspace.here.serverInfo?.version)
     showDraftFailure(.notice("Starting triage…"))
     Task {
       do {
