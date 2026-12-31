@@ -1502,6 +1502,39 @@ export const layerTaughtTasksWsRpc = (currentSession: EnvironmentAuth.Authentica
     }),
   );
 
+const SKILL_TEXT_WS_RPC_TAGS = [WS_METHODS.savedSkillsList, WS_METHODS.skillLearningView] as const;
+const SkillTextWsRpcGroup = pickServerWsRpcGroup(SKILL_TEXT_WS_RPC_TAGS);
+/** The requests that show the text of saved skills to devices that may only watch. */
+export const layerSkillTextWsRpc = (scopes: ReadonlyArray<AuthEnvironmentScope>) =>
+  SkillTextWsRpcGroup.toLayer(
+    Effect.gen(function* () {
+      const savedSkills = yield* SavedSkills.SavedSkills;
+      const skillLearning = yield* SkillLearning.SkillLearning;
+      const taughtTasks = yield* TaughtTasks.TaughtTasks;
+      const seesTyped = scopes.includes(AuthOrchestrationOperateScope);
+      return SkillTextWsRpcGroup.of({
+        [WS_METHODS.savedSkillsList]: () =>
+          seesTyped
+            ? savedSkills.list
+            : savedSkills.list.pipe(Effect.flatMap(Effect.forEach(taughtTasks.skillWithoutTyped))),
+        [WS_METHODS.skillLearningView]: () =>
+          seesTyped
+            ? skillLearning.view
+            : Effect.gen(function* () {
+                const view = yield* skillLearning.view;
+                const entries = yield* Effect.forEach(view.entries, (entry) =>
+                  Effect.map(taughtTasks.isTaught(entry), (isTaught) => {
+                    if (!isTaught) return entry;
+                    const { added: _added, removed: _removed, summary: _summary, ...rest } = entry;
+                    return rest;
+                  }),
+                );
+                return { ...view, entries };
+              }),
+      });
+    }),
+  );
+
 const GOAL_WS_RPC_TAGS = [
   WS_METHODS.goalPropose,
   WS_METHODS.goalStart,
@@ -1541,6 +1574,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...DECISION_WS_RPC_TAGS,
   ...GOAL_WS_RPC_TAGS,
   ...TAUGHT_TASKS_WS_RPC_TAGS,
+  ...SKILL_TEXT_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
   | (typeof RunStepsRpc.RUN_STEPS_WS_RPC_TAGS)[number]
@@ -1555,7 +1589,8 @@ type ExtractedWsRpcTag =
   | (typeof TERMINAL_WS_RPC_TAGS)[number]
   | (typeof DECISION_WS_RPC_TAGS)[number]
   | (typeof GOAL_WS_RPC_TAGS)[number]
-  | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number];
+  | (typeof TAUGHT_TASKS_WS_RPC_TAGS)[number]
+  | (typeof SKILL_TEXT_WS_RPC_TAGS)[number];
 type RemainingWsRpc = Exclude<ServerWsRpc, { readonly _tag: ExtractedWsRpcTag }>;
 
 // RpcGroup.toLayer derives each handler's requirements by scanning every RPC in
@@ -3929,6 +3964,7 @@ const layerWsRpc = (
     layerDecisionWsRpc(currentSession),
     layerGoalWsRpc,
     layerTaughtTasksWsRpc(currentSession),
+    layerSkillTextWsRpc(currentSession.scopes),
     RunStepsWsRpcGroup.toLayer(
       RunStepsRpc.runStepsHandlers(environmentId, currentSession.sessionId),
     ),
@@ -5857,11 +5893,9 @@ const layerWsRpc = (
           [WS_METHODS.phoneAlertsSetOptions]: (options) =>
             Effect.andThen(phoneAlerts.setOptions(options), phoneAlerts.status(phoneAlertCaller)),
           [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(phoneAlertCaller, id),
-          [WS_METHODS.savedSkillsList]: () => savedSkills.list,
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),
           [WS_METHODS.savedSkillsRemove]: (input) => savedSkills.remove(input),
-          [WS_METHODS.skillLearningView]: () => skillLearning.view,
           [WS_METHODS.skillLearningSetMode]: ({ mode }) => skillLearning.setMode(mode),
           [WS_METHODS.skillLearningAct]: skillLearning.act,
           [WS_METHODS.skillLearningSuggestion]: ({ projectId }) =>
