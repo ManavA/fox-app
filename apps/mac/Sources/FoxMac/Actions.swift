@@ -141,10 +141,7 @@ extension Workspace {
                 register(target.path)
                 return
               }
-              let id = UUID().uuidString
-              dispatch(.newProject(id: id, title: target.name, path: target.path, createRoot: target.creates)) {
-                [weak self] in self?.openAddedProject(id)
-              }
+              openFolder(target.path, named: target.name, on: ComputerID.computer(hereID), createRoot: target.creates)
             })
           }
           if insideDirectory {

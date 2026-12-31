@@ -113,3 +113,98 @@ private func chat(_ id: String, _ project: String) -> Chat {
   w.sidebar.entries[row + 1].quickAction?()
   #expect(made == ["fresh"])
 }
+
+@MainActor private func wait(_ done: () -> Bool) async throws {
+  for _ in 0..<120 where !done() { try await Task.sleep(for: .milliseconds(25)) }
+  #expect(done())
+}
+
+@Test @MainActor func aRemovedSidebarProjectLeavesWithItsChatsAndUndoBringsBothBack() async throws {
+  let w = stage([project("invoice-demo"), project("other")], [chat("one", "invoice-demo"), chat("two", "other")])
+  w.open("two")
+  var sent = [JSONValue?]()
+  w.sidebarProjectChange = { sent.append($0["archived"]) }
+  w.removeFromList(w.shell.projects[0])
+  try await wait { w.sidebarUndo != nil }
+  w.layoutSubtreeIfNeeded()
+  #expect(w.sidebarUndoLabel == "invoice-demo removed from the list. The files stay.")
+  #expect(!w.sidebarUndoLine.isHidden && w.sidebarUndoLine.superview === w.rail)
+  let label = w.sidebarUndoLine.label
+  let before = NativeStrings.choice
+  defer { NativeStrings.choice = before }
+  for language in NativeStrings.languages {
+    NativeStrings.choice = language
+    w.needsLayout = true
+    w.layoutSubtreeIfNeeded()
+    label.maximumNumberOfLines = 0
+    #expect(label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: label.frame.width, height: 400)).height <= label.frame.height, "\(language)")
+  }
+  NativeStrings.choice = before
+  #expect(w.sidebar.entries.compactMap(\.chat).map(\.id) == ["two"])
+  await w.undoSidebarAction()
+  #expect(sent == [.bool(true), .bool(false)] && w.sidebarUndo == nil)
+  #expect(Set(w.sidebar.entries.compactMap(\.chat).map(\.id)) == ["one", "two"])
+}
+
+@Test @MainActor func aRemovedSidebarProjectKeepsAChatThatNeedsAnAnswer() {
+  var asking = chat("asks", "hidden")
+  asking.status = .needsYou
+  let w = stage([project("hidden", archived: true), project("other")], [asking, chat("quiet", "hidden")])
+  #expect(w.sidebar.entries.compactMap(\.chat).map(\.id) == ["asks"])
+  w.sidebar.setSearch("quiet")
+  #expect(w.sidebar.entries.compactMap(\.chat).map(\.id) == ["quiet"])
+}
+
+@Test @MainActor func anEmptySidebarOffersTheRemovedProjects() async throws {
+  let w = stage([project("invoice-demo", archived: true)], [chat("one", "invoice-demo")])
+  w.newChat()
+  w.update(w.shell)
+  w.sidebarProjectChange = { _ in }
+  #expect(w.sidebar.entries.map(\.name) == ["No projects in the list", "Show removed projects"])
+  #expect(w.sidebar.entries[0].isEmptyNotice)
+  w.sidebar.entries[1].quickAction?()
+  #expect(w.sidebar.entries.map(\.name) == ["Removed projects", "invoice-demo"])
+  w.sidebar.entries[1].quickAction?()
+  try await wait { w.sidebar.entries.contains { $0.chat?.id == "one" } }
+  #expect(w.shell.projects[0].archivedAt == nil)
+}
+
+@Test @MainActor func addingTheFolderOfARemovedProjectBringsItBackWithItsChats() async throws {
+  let w = stage([project("invoice-demo", archived: true)], [chat("one", "invoice-demo")])
+  w.newChat()
+  w.update(w.shell)
+  var sent = [[String: JSONValue]]()
+  w.sidebarProjectChange = { sent.append($0) }
+  w.addFolder(URL(filePath: "/sample/invoice-demo", directoryHint: .isDirectory))
+  try await wait { w.sidebar.entries.contains { $0.chat?.id == "one" } }
+  #expect(sent.count == 1 && sent[0]["projectId"] == .string("invoice-demo") && sent[0]["archived"] == .bool(false))
+  #expect(w.shell.projects.count == 1)
+  let again = try await w.registerFolder("/sample/invoice-demo/", on: nil, server: w.server)
+  #expect(again.id == "invoice-demo" && sent.count == 1)
+  let id = try await w.addProject(at: "/sample/fresh", named: "fresh", server: w.server)
+  #expect(id != "invoice-demo")
+}
+
+@Test @MainActor func aRemovedProjectOfAnotherComputerDoesNotAnswerForThisOne() {
+  let peer = ShellState(projects: [project("away", archived: true)], chats: []).marked("laptop")
+  let w = stage(peer.projects, [])
+  #expect(w.project(at: "/sample/away", on: nil) == nil && w.project(at: "/sample/away", on: "laptop") != nil)
+}
+
+@Test @MainActor func titlesThinkingAndFailuresAreTranslated() {
+  let keys = ["Archive “%1$@”?", "Archive %1$@ chats?", "Delete “%1$@”?", "Delete %1$@ chats?", "Could not reach the server",
+    "Could not reach this address.", "Low", "Medium", "High", "Extra high", "Minimal", "Max", "Ultra", "Context Window",
+    "%1$@ removed from the list. The files stay.", "No projects in the list", "Show removed projects"]
+  let same: Set = ["Max", "Ultra", "Minimal"]
+  for language in NativeStrings.languages where language != "en" {
+    for key in keys where !same.contains(key) {
+      #expect(NativeStrings.text(key, language: language) != key, "\(key) \(language)")
+    }
+  }
+  let before = NativeStrings.choice
+  NativeStrings.choice = "de"
+  defer { NativeStrings.choice = before }
+  let high = ModelPickerValue(value: .choice("high"), label: "High", detail: "Greater reasoning depth")
+  #expect(high.title == "Hoch" && high.thinkingDetail == NativeStrings.text("Takes more time and uses more of your limit."))
+  #expect(high.thinkingDetail != "Greater reasoning depth" && said("Delete %1$@ chats?", "3") == "3 Chats löschen?")
+}

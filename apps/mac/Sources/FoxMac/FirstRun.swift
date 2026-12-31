@@ -996,6 +996,7 @@ enum FirstRunMeasures {
               try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path))
             }
             count += try await server.importAgentChats(project: id, root: candidate.path).importedCount
+            try await app.workspace.bringBack(id)
             importedProject = importedProject ?? id
             progress.project = importedProject
             importSelection.remove(candidate.path)

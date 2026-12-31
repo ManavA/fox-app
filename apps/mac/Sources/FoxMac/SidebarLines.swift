@@ -14,6 +14,7 @@ final class SidebarFade: NSView {
 /// Says what happened to a chat, with Undo as a button. It moves to the window when the side list is closed.
 final class SidebarUndoLine: Surface {
   static let height: CGFloat = 30
+  static let lines = 3
   let label: NSTextField
   private(set) var undo: SoftButton
   private let action: () -> Void
@@ -38,6 +39,9 @@ final class SidebarUndoLine: Surface {
     label.font = s.font(-2)
     label.textColor = floating ? s.text : s.sidebarText
     label.toolTip = text
+    label.maximumNumberOfLines = floating ? 1 : Self.lines
+    label.cell?.wraps = !floating
+    label.cell?.truncatesLastVisibleLine = true
     setAccessibilityLabel(text)
     paint(floating ? s.panel : s.softFill, floating ? s.corner(Self.height / 2) : s.corner(8))
     layer?.masksToBounds = !floating
@@ -49,10 +53,30 @@ final class SidebarUndoLine: Surface {
     needsLayout = true
   }
 
+  private func textHeight(_ width: CGFloat) -> CGFloat {
+    ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 400)).height ?? 0)
+  }
+
+  /// Shows the text in the side list and answers how high it is. A text over three lines gives way to the short one.
+  func fit(_ text: String, short: String?, _ s: Style, width: CGFloat) -> CGFloat {
+    show(text, s, floating: false)
+    let wide = max(0, width - undo.intrinsicContentSize.width - 20)
+    if let short {
+      label.maximumNumberOfLines = 0
+      let lines = (textHeight(wide) / ceil(NSLayoutManager().defaultLineHeight(for: label.font ?? .systemFont(ofSize: 11)))).rounded(.down)
+      if Int(lines) > Self.lines { show(short, s, floating: false) }
+      label.maximumNumberOfLines = Self.lines
+      return max(Self.height, textHeight(wide) + 14)
+    }
+    label.maximumNumberOfLines = 1
+    return Self.height
+  }
+
   override func layout() {
     super.layout()
-    let button = undo.intrinsicContentSize.width, high = ceil(label.fittingSize.height)
-    put(label, 12, floor((bounds.height - high) / 2), max(0, bounds.width - button - 20), high)
+    let button = undo.intrinsicContentSize.width, wide = max(0, bounds.width - button - 20)
+    let high = min(bounds.height, textHeight(wide))
+    put(label, 12, floor((bounds.height - high) / 2), wide, high)
     put(undo, bounds.width - button - 4, floor((bounds.height - 24) / 2), button, 24)
   }
 }

@@ -186,18 +186,8 @@ extension Workspace {
       for folder in folders {
         guard let self else { return }
         let path = folder.standardizedFileURL.path(percentEncoded: false).droppingLastSlash
-        let known = shell.projects.first {
-          ComputerID.computer($0.id) == place.id && $0.archivedAt == nil
-            && ($0.path as NSString).expandingTildeInPath == path
-        }
-        if let known {
-          last = known.id
-          continue
-        }
-        let id = ComputerID.join(place.id, UUID().uuidString)
         do {
-          try await server.send(.newProject(id: id, title: folder.lastPathComponent, path: path))
-          last = id
+          last = try await addProject(at: path, named: folder.lastPathComponent, on: place.id, server: server)
         } catch {
           report("Could not add “\(folder.lastPathComponent)”. " + error.localizedDescription, in: chat)
         }

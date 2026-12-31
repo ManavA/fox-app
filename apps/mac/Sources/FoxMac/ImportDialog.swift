@@ -401,7 +401,9 @@
           let known = candidate.projectId ?? self?.ownShell.projects.first { $0.path == candidate.path }?.id
           let id = known ?? UUID().uuidString
           if known == nil { try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path)) }
-          return try await server.importAgentChats(project: id, root: candidate.path).importedCount
+          let count = try await server.importAgentChats(project: id, root: candidate.path).importedCount
+          try await self?.bringBack(id)
+          return count
         },
         readExport: { url in try await Task.detached { try ProjectWebImport.chats(ProjectWebImport.read(url)) }.value },
         known: { chats in try await ProjectWebImport.known(chats, on: server) },
