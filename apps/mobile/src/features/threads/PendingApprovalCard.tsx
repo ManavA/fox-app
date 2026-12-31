@@ -20,6 +20,7 @@ import {
   PROJECT_APPROVAL_LABEL,
   PUSH_HOOKS_APPROVAL_QUESTION,
   pushHooksApprovalRows,
+  approvalHeading,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { T, useGT, useMessages, plural, part as gtPart } from "gt-react-native";
 import { type ComponentRef, useRef, useState } from "react";
@@ -87,9 +88,7 @@ export function PendingApprovalCard(props: PendingApprovalCardProps) {
         {gt`Approval needed`.toUpperCase()}
       </Text>
       <Text className="font-t3-bold text-lg text-foreground">
-        {pushHooks
-          ? m(PUSH_HOOKS_APPROVAL_QUESTION)
-          : (props.approval.appName ?? props.approval.requestKind)}
+        {m(pushHooks ? PUSH_HOOKS_APPROVAL_QUESTION : approvalHeading(props.approval))}
       </Text>
       {pushHooks ? (
         <View className="gap-1.5">

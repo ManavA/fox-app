@@ -1,3 +1,5 @@
+import type { EnvironmentUnavailableState } from "./useSystemComposerBanners";
+import { unsentMessageReason } from "./unsentMessageReason";
 import type { RaceStart } from "@t3tools/contracts/swarm";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { goalMessageText } from "@t3tools/client-runtime/state/goals";
@@ -283,6 +285,7 @@ interface ComposerSendInput {
   readonly isRevertingCheckpoint: boolean;
   readonly threadDetailLoading: boolean;
   readonly activeEnvironmentUnavailable: boolean;
+  readonly activeEnvironmentUnavailableState: EnvironmentUnavailableState | null;
   readonly isSendBusy: boolean;
   readonly sendQueuesBehindSetup: boolean;
   readonly isDraftHeroState: boolean;
@@ -387,6 +390,7 @@ export function useComposerSend(input: ComposerSendInput) {
     isRevertingCheckpoint,
     threadDetailLoading,
     activeEnvironmentUnavailable,
+    activeEnvironmentUnavailableState,
     isSendBusy,
     sendQueuesBehindSetup,
     isDraftHeroState,
@@ -654,8 +658,8 @@ export function useComposerSend(input: ComposerSendInput) {
       toastManager.add({
         ...stackedThreadToast({
           type: "warning",
-          title: m(msg("Not connected: message not sent")),
-          description: m(msg("Reconnecting to the computer. Try again once it is connected.")),
+          title: m(msg("Message not sent")),
+          description: unsentMessageReason(activeEnvironmentUnavailableState, m),
         }),
         id: `chat-send-environment-unavailable:${toastSlot}`,
       });

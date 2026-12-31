@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useParams, useRouter } from "@tanstack/react-router";
-import { part, plural, useGT } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 
 import { openAttentionItem } from "../../lib/openAttention";
+import { describeAttention } from "../../state/agentList";
 import { attentionItemsAtom, type AttentionItem } from "../../state/attention";
 import { useSidebarMobile } from "../ui/sidebar";
 
@@ -37,6 +38,7 @@ export function AttentionBar({
   readonly onOpen: (item: AttentionItem) => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const first = items[0];
   if (first === undefined) return null;
   return (
@@ -48,18 +50,31 @@ export function AttentionBar({
         onClick={() => onOpen(first)}
       >
         <CircleAlertIcon aria-hidden className="size-4 shrink-0 text-warning-foreground" />
-        <span className="shrink-0 font-medium">
-          {gt`${plural(
-            { count: items.length },
-            {
-              one: part`${{ count: items.length }} needs you`,
-              other: part`${{ count: items.length }} need you`,
-            },
-          )}`}
-        </span>
-        <span className="min-w-0 truncate text-muted-foreground" dir="auto">
-          {first.name}
-        </span>
+        {items.length === 1 ? (
+          <>
+            <span className="max-w-[40%] shrink-0 truncate font-medium" dir="auto">
+              {first.name}
+            </span>
+            <span className="min-w-0 truncate text-muted-foreground" dir="auto">
+              {describeAttention(first, m)}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="shrink-0 font-medium">
+              {gt`${plural(
+                { count: items.length },
+                {
+                  one: part`${{ count: items.length }} needs you`,
+                  other: part`${{ count: items.length }} need you`,
+                },
+              )}`}
+            </span>
+            <span className="min-w-0 truncate text-muted-foreground" dir="auto">
+              {first.name}
+            </span>
+          </>
+        )}
       </button>
     </div>
   );

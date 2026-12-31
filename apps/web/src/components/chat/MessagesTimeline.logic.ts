@@ -1,4 +1,5 @@
 import { visibleWorkBlockSteps } from "@t3tools/client-runtime/work-log/work-blocks";
+import type { SubagentRequestNote } from "./timelineRowContext";
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -2054,7 +2055,7 @@ export function deriveMessagesTimelineRows(
     cutOffRun?: CutOffRun | undefined;
     runningRunId?: RunId | null;
     expandedRunIds?: ReadonlySet<RunId>;
-    subagentRequests?: ReadonlyMap<ThreadId, "approval" | "user_input"> | undefined;
+    subagentRequests?: ReadonlyMap<ThreadId, SubagentRequestNote> | undefined;
     expandedAttemptIds?: ReadonlySet<RunAttemptId>;
     revealedAttemptId?: RunAttemptId | undefined;
     expandedWorkGroupIds?: ReadonlySet<string>;

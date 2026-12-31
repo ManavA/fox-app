@@ -4,6 +4,7 @@ import type {
   RelayAgentActivityAggregateState,
   RelayAgentAwarenessPreferences,
 } from "@t3tools/contracts/relay";
+import { alertBody } from "./agentActivityPayloads.ts";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 
@@ -151,7 +152,7 @@ export function alertForActivityRows(
   if (rows.length === 1) {
     return {
       title: first.threadTitle,
-      body: `${first.status}: ${first.projectTitle}`,
+      body: alertBody(first),
       ...audio,
     };
   }

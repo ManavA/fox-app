@@ -1,3 +1,4 @@
+import type { SubagentRequest } from "@t3tools/client-runtime/state/models";
 import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
 import type { AnyRouter } from "@tanstack/react-router";
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -152,7 +153,7 @@ const identitiesAtom = Atom.make([
   { environmentId: "one", label: "Work computer" },
   { environmentId: "two", label: "Home computer" },
 ]);
-const noRequestsAtom = Atom.make<ReadonlyMap<string, "approval" | "user_input">>(new Map());
+const noRequestsAtom = Atom.make<ReadonlyMap<string, SubagentRequest>>(new Map());
 const noDelegatedAtom = Atom.make<ReadonlySet<string>>(new Set<string>());
 const projectsAtom = Atom.make(
   ["project", "other"].map((id) => ({
@@ -336,7 +337,7 @@ it("notifies for a request added while a cursor-only snapshot keeps the thread l
     ...initial,
     snapshot: Option.map(initial.snapshot, (value) => ({ ...value, snapshotSequence: 1 })),
   });
-  registry.set(noRequestsAtom, new Map([["thread", "approval"]]));
+  registry.set(noRequestsAtom, new Map([["thread", { request: "approval", ask: null }]]));
   await flushAlerts();
   expect(TestNotification.sent).toHaveLength(1);
   expect(TestNotification.sent[0]?.title).toBe("Test thread asks for permission");
@@ -982,8 +983,19 @@ it("keeps a nested side chat approval and its worker's own input distinct", asyn
   app.start();
   const worker = { id: "worker", parentThreadId: "thread", pendingRequestId: "input" };
   state.shells.set("one", shell({}, worker));
-  registry.set(noRequestsAtom, new Map([["worker", "approval"]]));
+  registry.set(
+    noRequestsAtom,
+    new Map([
+      [
+        "worker",
+        { request: "approval", ask: { title: "Tests", kind: "command", summary: "cat ~/notes" } },
+      ],
+    ]),
+  );
   await flushAlerts();
+  // It can show on a lock screen: the kind, never the command.
+  expect(TestNotification.sent[0]?.options?.body).toContain("Tests · Wants to run a command");
+  expect(TestNotification.sent[0]?.options?.body).not.toContain("notes");
   expect(TestNotification.sent.map(({ title }) => title)).toEqual([
     "Test thread asks for permission",
   ]);

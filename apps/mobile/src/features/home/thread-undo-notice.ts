@@ -9,6 +9,8 @@ export interface ThreadUndoClaim {
 type UndoNotice = {
   readonly action: "Settled" | "Snoozed" | "Unpinned";
   readonly count?: number;
+  /** The title of the one chat. */
+  readonly name?: string;
   readonly sequence?: number;
   readonly claim: ThreadUndoClaim;
   readonly undo: () => Promise<void>;

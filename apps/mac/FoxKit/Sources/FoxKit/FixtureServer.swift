@@ -269,6 +269,7 @@ public actor FixtureServer: FoxServer {
         if let i = state.chats.firstIndex(where: { $0.id == id }) {
           state.chats[i].status = .done
           state.chats[i].pendingSummary = nil
+          state.chats[i].pendingKind = nil
         }
       } else {
         append(id, decision.rawValue)

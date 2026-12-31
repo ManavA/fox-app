@@ -174,8 +174,8 @@
             case .needsPairing:
               welcome.note.stringValue = "Create a fresh pairing link on this server and try again."
               return
-            case .failed:
-              welcome.note.stringValue = "Couldn’t connect. Check the address and pairing code."
+            case .failed(let reason):
+              welcome.note.stringValue = reason
               return
             case .waiting: welcome.note.stringValue = "Server unavailable. Retrying…"
             case .connecting, .ready: break

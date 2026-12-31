@@ -6,7 +6,9 @@ import {
 
 export interface NewQuestion {
   readonly question: WorkflowQuestion;
+  /** What is asked; empty when only the run is known. */
   readonly text: string;
+  readonly runTitle: string | null;
   /** It tells of a watched page, so it is news more than a question. */
   readonly watched: boolean;
 }
@@ -28,7 +30,8 @@ export function newQuestions(
       const run = snapshot.runs.find((listed) => listed.runId === question.runId);
       return {
         question,
-        text: typeof title === "string" ? title : (run?.title ?? ""),
+        text: typeof title === "string" ? title : "",
+        runTitle: run?.title || null,
         watched: run?.workflow === "watch-page" && question.kind === "found",
       };
     });

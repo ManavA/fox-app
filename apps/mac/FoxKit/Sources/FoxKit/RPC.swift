@@ -9,11 +9,41 @@ private struct Request<Input: Encodable>: Encodable {
 }
 
 struct Chunk<Value: Decodable>: Decodable { let values: [Value] }
-private struct Frame: Decodable {
-  struct Exit: Decodable { let _tag: String }
+struct Frame: Decodable {
+  struct Exit: Decodable {
+    let _tag: String
+    let reason: String?
+    private struct Cause: Decodable {
+      struct Detail: Decodable { let detail, message: String? }
+      let _tag: String
+      let error: Detail?
+      enum CodingKeys: CodingKey { case _tag, error }
+      init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        _tag = try values.decode(String.self, forKey: ._tag)
+        error = try? values.decode(Detail.self, forKey: .error)
+      }
+    }
+    enum CodingKeys: CodingKey { case _tag, cause }
+    init(from decoder: any Decoder) throws {
+      let values = try decoder.container(keyedBy: CodingKeys.self)
+      _tag = try values.decode(String.self, forKey: ._tag)
+      // Only an expected failure is written for people; a crash of the server is not.
+      let failure = (try? values.decode([Cause].self, forKey: .cause))?.first { $0._tag == "Fail" }
+      reason = readable(failure?.error?.detail) ?? readable(failure?.error?.message)
+    }
+  }
   let _tag: String
   let requestId: String?
   let exit: Exit?
+}
+
+/// The first three lines with text, cut for a notice.
+private func readable(_ text: String?) -> String? {
+  let lines = (text ?? "").split(whereSeparator: \.isNewline)
+    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(3)
+  let short = lines.joined(separator: "\n")
+  return short.isEmpty ? nil : short.count > 300 ? String(short.prefix(300)) + "…" : short
 }
 
 private func request<T: Encodable>(_ id: String, _ tag: String, _ payload: T) throws -> String {
@@ -424,7 +454,9 @@ actor Link {
       if frame._tag == "Defect" { throw FoxClientError.disconnected }
       guard let id = frame.requestId else { continue }
       if frame._tag == "Exit" {
-        let error: FoxClientError? = frame.exit?._tag == "Success" ? nil : .rejected("RPC")
+        let error: FoxClientError? =
+          frame.exit?._tag == "Success"
+          ? nil : frame.exit?.reason.map(FoxClientError.refused) ?? .rejected("RPC")
         if let c = pending.removeValue(forKey: id) {
           let result = lastChunk.removeValue(forKey: id) ?? data
           if let error { c.resume(throwing: error) } else { c.resume(returning: result) }

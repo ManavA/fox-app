@@ -1,3 +1,5 @@
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
+import { mSource } from "gt-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -6,6 +8,7 @@ import {
   releaseThreadUndoShortcut,
   showThreadUndoNotice,
   threadUndoClaimsShortcut,
+  threadUndoNoticeSummary,
   useThreadUndoNotice,
 } from "./showThreadUndoNotice";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
@@ -45,6 +48,31 @@ describe("thread undo notice", () => {
     expect(undo).not.toHaveBeenCalled();
     await notice().undo();
     expect(undo).toHaveBeenCalledOnce();
+  });
+
+  it("names the one chat and until when it is away, and counts several", () => {
+    const { options, claim } = setup();
+    const summary = () => threadUndoNoticeSummary(notice(), mSource);
+    showThreadUndoNotice({ ...options, name: "Fix login" });
+    expect(summary()).toBe("Unpinned Fix login");
+    showThreadUndoNotice({
+      ...options,
+      action: "Snoozed",
+      name: "Fix login",
+      snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+      claim,
+    });
+    expect(summary()).toBe("Snoozed Fix login");
+    const until = "2099-01-02T10:00:00.000Z";
+    expect(
+      threadUndoNoticeSummary(
+        { action: "Snoozed", count: 1, name: "A", snoozedUntil: until },
+        mSource,
+      ),
+    ).toMatch(/^Snoozed A until .*\d/u);
+    expect(threadUndoNoticeSummary({ action: "Settled", count: 2, name: "A" }, mSource)).toBe(
+      "2 chats are done",
+    );
   });
 
   it("claims mod+z from text fields until the user types, then again for a new notice", () => {

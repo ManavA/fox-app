@@ -1,4 +1,8 @@
 import {
+  approvalRequestLabel,
+  questionRequestLabel,
+} from "@t3tools/client-runtime/work-log/request-label";
+import {
   foldCommandApprovals,
   type CommandApprovalRow,
   type CommandApprovalOutcome,
@@ -525,13 +529,17 @@ function projectedWorkEntry(
           : resolve(msg`Tasks ${{ done }}/${{ total: item.steps.length }}`),
       };
     }
-    case "approval_request":
+    case "approval_request": {
+      const label = title ?? approvalRequestLabel(item, resolve);
+      const prompt = item.prompt?.trim();
       return {
         ...common,
-        label: title ?? resolve(msg("Approval requested")),
-        detail: item.prompt ?? item.requestKind,
+        label,
+        // A row shows the detail in place of the label, so the outcome goes in front of the prompt.
+        ...(prompt ? { detail: `${label} · ${prompt}` } : {}),
         toolData: item,
       };
+    }
     case "user_input_request":
       return {
         ...common,
@@ -539,7 +547,7 @@ function projectedWorkEntry(
           title ??
           (item.questionAnswer
             ? resolve(msg("Answered questions"))
-            : resolve(msg("Input requested"))),
+            : questionRequestLabel(item, resolve)),
         ...(item.questionAnswer ? { questionAnswer: item.questionAnswer } : {}),
         toolData: item,
       };

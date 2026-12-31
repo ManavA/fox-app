@@ -134,7 +134,53 @@ describe("describeAgentRequest", () => {
     expect(
       waits({ asksThere: { environmentId: "mini", threadId: "worker", label: "Mac mini" } }),
     ).toBe("Needs your approval on Mac mini");
+    expect(waits({ kind: "monitor", description: "Poll for the GitHub sign-in\nevery 5 s" })).toBe(
+      "Waits for you · Poll for the GitHub sign-in",
+    );
+    expect(waits({ kind: "command", description: "curl -H token localhost" })).toBe(
+      "Waits for something only you can do",
+    );
     expect(says({ runtime: runtime("running") })).toBeNull();
+  });
+
+  it("names the subagent and what it asks", () => {
+    const child = (kind: string, summary: string, title = "Fix login") =>
+      ({ pendingSubagentAsk: { title, kind, summary } }) as Partial<Thread>;
+    const approval = { pendingSubagentRequest: "approval" } as const;
+    expect(says({ ...approval, ...child("command", "pnpm test") })).toBe(
+      "Fix login wants to run pnpm test",
+    );
+    expect(says({ ...approval, ...child("file-change", "src/a.ts\nsrc/b.ts") })).toBe(
+      "Fix login needs approval: src/a.ts",
+    );
+    expect(
+      says({ pendingSubagentRequest: "user_input", ...child("user_input", "Which database?") }),
+    ).toBe("Fix login asks: Which database?");
+    expect(says({ ...approval, ...child("command", "pnpm test", "T".repeat(90)) })).toBe(
+      `${"T".repeat(40)}… wants to run pnpm test`,
+    );
+  });
+
+  it("says why it stopped and until when a limit lasts", () => {
+    const failed = (extra: object) => ({
+      runtime: runtime("failed", extra),
+      latestRun: run("failed", "2026-01-01T10:00:00Z"),
+      ...seenBefore,
+    });
+    expect(says(failed({ lastError: "\n Codex exited with code 1\nstack" }))).toBe(
+      "Stopped: Codex exited with code 1",
+    );
+    expect(says(failed({ lastError: " " }))).toBe("Stopped with an error");
+    const limited = thread(failed({ lastErrorClass: "usage_limit" }));
+    const resumes = {
+      ...limited,
+      limitRecovery: { autoResume: true, runId: "run-1" } as Thread["limitRecovery"],
+    } as Thread;
+    const text = (input: Thread, until: string | null) =>
+      mSource(describeAgentRequest(input, until)!);
+    expect(text(limited, "14:30")).toBe("Usage limit reached until 14:30");
+    expect(text(limited, null)).toBe("Usage limit reached");
+    expect(text(resumes, "14:30")).toBe("Usage limit reached. Continues by itself after 14:30");
   });
 
   it("shows braces in a command as they are", () => {

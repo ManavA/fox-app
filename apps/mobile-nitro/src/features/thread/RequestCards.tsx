@@ -16,6 +16,7 @@ import {
   pushHooksApprovalRows,
   type ThreadPendingApproval,
   type ThreadPendingUserInput,
+  approvalHeading,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { buildPendingUserInputAnswers } from "@t3tools/client-runtime/state/pending-user-input";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -274,7 +275,7 @@ export function PendingApprovalCard(props: {
     <Card>
       <Eyebrow>{m(msg("Approval needed"))}</Eyebrow>
       <Text fontSize={18} fontWeight="bold" color={theme.foreground}>
-        {pushHooks ? m(PUSH_HOOKS_APPROVAL_QUESTION) : (approval.appName ?? approval.requestKind)}
+        {m(pushHooks ? PUSH_HOOKS_APPROVAL_QUESTION : approvalHeading(approval))}
       </Text>
       {pushHooks ? (
         <View layout={{ gap: 6 }}>
