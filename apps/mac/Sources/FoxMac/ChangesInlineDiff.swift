@@ -57,6 +57,8 @@ final class ChangesInlineDiff: Surface {
   var patchErrors = [String: String]()
   var rawPatch = ""
   var showTests: (() -> Void)?
+  var discard: ((String) -> Void)?
+  var canDiscard: (() -> Bool)?
 
   var context = [String: [Int: String]]()
   var contextErrors = [String: String]()
@@ -73,9 +75,16 @@ final class ChangesInlineDiff: Surface {
   var deleteComment: ((Attachment) -> Void)?
   var openFile: ((String) -> Void)?
   var clipboardPath: ((String) -> String)?
-  private var annotation: NSPopover?
-  private var commentInput: DiffCommentInput?
-  private var lastLineSelection: (path: String, oldSide: Bool, line: Int)?
+  var sentComments: (() -> [Attachment])?
+  var removeSent: ((Attachment) -> Void)?
+  var writing: Writing?
+  var grip: Grip?
+  var lastLine: (path: String, oldSide: Bool, line: Int)?
+  var unsaved = [String: String]()
+  var query = ""
+  var matches = [Match]()
+  var match: Int?
+  var matchChanged: ((Int?, Int) -> Void)?
 
   var load: ((String) -> Void)?
   var options = ChangesDiffOptions() { didSet { if oldValue != options { needsLayout = true } } }
@@ -184,14 +193,16 @@ final class ChangesInlineDiff: Surface {
     case header(File)
     case code(DiffFileRows, Int)
     case gap(DiffFileRows, start: Int, count: Int, open: Bool)
-    case comment(Attachment)
+    case comment(Attachment, inset: CGFloat)
+    case sent(Attachment, inset: CGFloat, changed: Bool)
+    case editor(inset: CGFloat)
     case note(any Fitted)
     case message(String, retry: String?)
     case raw(String, CGFloat)
   }
 
   private enum Slot: Hashable {
-    case header(String), code(ObjectIdentifier, Int, Bool), other(Int)
+    case header(String), code(ObjectIdentifier, Int, Bool), other(Int), editor
   }
 
   /// The row at the top of the view, named by what it shows, so it can be found again after the diff changed.
@@ -288,6 +299,8 @@ final class ChangesInlineDiff: Surface {
       let height: CGFloat = switch item {
       case .code(let text, let row): text.height(row, fitting: fits(lane, text))
       case .note(let view): view.height(for: min(contentWidth - 28, 760)) + 12
+      case .comment(let note, let inset): DiffCommentCard.height(note.terminalContext?.text ?? "", width: cardWidth(inset), style: style)
+      case .editor(let inset): writing?.view.height(for: cardWidth(inset)) ?? 0
       case .raw(let patch, _): rawHeight(patch, contentWidth)
       default: tops[index + 1] - tops[index]
       }
@@ -295,6 +308,10 @@ final class ChangesInlineDiff: Surface {
     }
     for (index, height) in heightsBuffer.enumerated() { tops[index + 1] = tops[index] + height }
     heightsBuffer.removeAll(keepingCapacity: true)
+  }
+
+  private func cardWidth(_ inset: CGFloat) -> CGFloat {
+    max(80, min(scroll.contentView.bounds.width - inset - 14, 640))
   }
 
   private func fits(_ lane: CGFloat, _ text: DiffFileRows) -> Int {
@@ -323,11 +340,17 @@ final class ChangesInlineDiff: Surface {
       items.append(item)
       tops.append(tops[tops.count - 1] + height)
     }
+    let sent = Dictionary(grouping: (sentComments?() ?? []).filter { $0.terminalContext?.sectionId == section }) {
+      $0.terminalContext?.filePath ?? ""
+    }
+    func addEditor(_ inset: CGFloat) { add(.editor(inset: inset), writing?.view.height(for: cardWidth(inset)) ?? 0) }
+    if let writing, !paths.contains(writing.path) { addEditor(14) }
     if !rawPatch.isEmpty { add(.raw(rawPatch, width), rawHeight(rawPatch, width)) }
     for file in shown {
       let path = file.path
       targets[path] = items.count
-      add(.header(file), 32)
+      add(.header(file), items.isEmpty ? 32 : 40)
+      if writing?.path == path, collapsed.contains(path) || texts[path] == nil { addEditor(14) }
       guard !collapsed.contains(path) else { continue }
       guard let patch = patches[path] else {
         add(.message(patchErrors[path] ?? NativeStrings.text("Loading changes…"), retry: patchErrors[path] == nil ? nil : path), 24)
@@ -342,6 +365,21 @@ final class ChangesInlineDiff: Surface {
       let cards = Dictionary(grouping: comments[path] ?? []) {
         $0.terminalContext?.rangeLabel?.components(separatedBy: " to ").last ?? ""
       }
+      let inset = text.gutter + 8
+      var gone = Dictionary(grouping: sent[path] ?? []) {
+        $0.terminalContext?.rangeLabel?.components(separatedBy: " to ").last ?? ""
+      }
+      let present = gone.isEmpty ? [] : Set(text.excerpt.map { String($0.kind) + $0.text })
+      func addSent(_ notes: [Attachment]) {
+        for note in notes {
+          let lines = note.terminalContext?.diff?.components(separatedBy: "\n") ?? []
+          add(.sent(note, inset: inset, changed: lines.contains { !present.contains($0) }), 24)
+        }
+      }
+      var known = Set<String>()
+      if writing?.path == path || !gone.isEmpty { known = Set(text.rows.flatMap(Self.anchors)) }
+      if let writing, writing.path == path, !known.contains(writing.anchor) { addEditor(inset) }
+      for (anchor, notes) in gone where !known.contains(anchor) { addSent(notes); gone[anchor] = nil }
       let marginal = Dictionary(grouping: notes?(path) ?? [], by: \.anchor)
       for part in text.parts {
         switch part {
@@ -349,12 +387,13 @@ final class ChangesInlineDiff: Surface {
           add(.gap(text, start: start, count: count, open: open), 20)
         case .row(let row):
           add(.code(text, row), text.height(row, fitting: fitting))
-          guard !cards.isEmpty || !marginal.isEmpty else { continue }
+          guard !cards.isEmpty || !marginal.isEmpty || !gone.isEmpty || writing?.path == path else { continue }
           for anchor in Self.anchors(text.rows[row]) {
-            for card in cards[anchor] ?? [] {
-              let lines = card.terminalContext?.text.split(separator: "\n").count ?? 1
-              add(.comment(card), max(26, CGFloat(lines) * 18 + 8))
+            addSent(gone[anchor] ?? [])
+            for card in cards[anchor] ?? [] where card != writing?.editing {
+              add(.comment(card, inset: inset), DiffCommentCard.height(card.terminalContext?.text ?? "", width: cardWidth(inset), style: style))
             }
+            if writing?.path == path, writing?.anchor == anchor { addEditor(inset) }
             for note in marginal[anchor] ?? [] {
               add(.note(note.view), note.view.height(for: min(contentWidth - 28, 760)) + 12)
             }
@@ -365,6 +404,7 @@ final class ChangesInlineDiff: Surface {
         add(.message(NativeStrings.text("This preview exceeds the size limit. Changes shown are incomplete."), retry: nil), 24)
       }
     }
+    if !query.isEmpty { refreshMatches() }
     if shown.isEmpty, options.hideTests, !files.isEmpty { addHiddenTests(width) } else { hiddenTests?.isHidden = true }
   }
 
@@ -372,7 +412,7 @@ final class ChangesInlineDiff: Surface {
     [row.old?.old.map { "-\($0)" }, row.new?.new.map { "+\($0)" }].compactMap { $0 }
   }
 
-  @discardableResult private func rows(_ path: String, _ patch: String) -> DiffFileRows {
+  @discardableResult func rows(_ path: String, _ patch: String) -> DiffFileRows {
     let created = patch.contains("new file mode") || patch.contains("deleted file mode") || patch.contains("--- /dev/null")
     let key = DiffFileRows.Key(patch: patch, hidesWhitespace: options.hideWhitespace == true, split: split,
       gaps: loadContext != nil && !created, opened: contextOpened[path] ?? [], source: context[path]?.count ?? -1)
@@ -420,10 +460,12 @@ final class ChangesInlineDiff: Surface {
       case .code(let text, let row):
         wanted.insert(.code(ObjectIdentifier(text), row, false))
         if split { wanted.insert(.code(ObjectIdentifier(text), row, true)) }
+      case .editor: wanted.insert(.editor)
       default: wanted.insert(.other(index))
       }
     }
     for (slot, view) in live where !wanted.contains(slot) {
+      if slot == .editor, writing?.view === view { continue }
       live[slot] = nil
       if let cell = view as? DiffCell { cell.isHidden = true; spare.append(cell) } else { view.removeFromSuperview() }
     }
@@ -456,7 +498,7 @@ final class ChangesInlineDiff: Surface {
         if live[.header(file.path)] != nil { return }
         left -= 2
       } else {
-        if live[.other(index)] != nil { return }
+        if isLive(index) { return }
         left -= 1
       }
       place(index)
@@ -507,24 +549,98 @@ final class ChangesInlineDiff: Surface {
     if cell.superview !== doc { doc.addSubview(cell) }
     let line = text.line(row, old: old)
     let side = split ? old : text.rows[row].oldSide
-    cell.show(line, oldSide: side, text: text.text(row, old: old, style: style, wraps: wraps), gutter: text.gutter,
+    cell.show(line, oldSide: side, text: found(text, row, old: old), gutter: text.gutter,
       wraps: wraps, style: style)
     if let number = side ? line?.old : line?.new, addComment != nil || lineComment != nil {
       let path = text.path
       cell.comments(style: style, id: "diff-comment:\(path):\(side ? "-" : "+")\(number)",
         title: "Add comment on line \(number)")
-      { [weak self, weak cell, weak text] in
-        guard let self, let cell, let text else { return }
-        let previous = lastLineSelection
-        lastLineSelection = (path, side, number)
-        let start = NSEvent.modifierFlags.contains(.shift) && previous?.path == path && previous?.oldSide == side
-          ? previous?.line ?? number : number
-        let range = min(start, number)...max(start, number)
-        comment(path: path, oldSide: side, range: range,
-          lines: text.excerpt.filter { (side ? $0.old : $0.new).map(range.contains) ?? false }, at: cell.frame)
+      { [weak self] in
+        guard let self else { return }
+        beginRange(path, oldSide: side, line: number, extends: NSEvent.modifierFlags.contains(.shift))
+        endRange()
       }
+      cell.grab = { [weak self] in self?.beginRange(path, oldSide: side, line: number, extends: $0) }
+      cell.owner = self
     }
+    mark(cell, text, row, old: old)
     return cell
+  }
+
+  private func mark(_ cell: DiffCell, _ text: DiffFileRows, _ row: Int, old: Bool) {
+    let side = split ? old : text.rows[row].oldSide, line = text.line(row, old: old)
+    cell.marked = isMarked(text.path, oldSide: side, side ? line?.old : line?.new) ? style.accent.withAlphaComponent(0.16) : nil
+  }
+
+  func markCells() {
+    for (slot, view) in live {
+      guard case .code(let id, let row, let old) = slot, let cell = view as? DiffCell,
+        let text = texts.values.first(where: { ObjectIdentifier($0) == id }) else { continue }
+      mark(cell, text, row, old: old)
+    }
+  }
+
+  func excerpt(_ path: String) -> [Line]? { texts[path]?.excerpt }
+  func rowIndex(at y: CGFloat) -> Int { row(at: y) }
+
+  /// Brings the open comment field into view.
+  func showWriting() {
+    guard let index = items.firstIndex(where: { if case .editor = $0 { true } else { false } }) else { return }
+    let view = scroll.contentView.bounds
+    if tops[index + 1] > view.maxY { scrollTo(tops[index + 1] - view.height + 8) } else if tops[index] < view.minY { scrollTo(tops[index] - 40) }
+  }
+
+  private func found(_ text: DiffFileRows, _ row: Int, old: Bool) -> NSAttributedString {
+    let value = text.text(row, old: old, style: style, wraps: wraps)
+    guard !query.isEmpty, value.length > 0 else { return value }
+    let ranges = ChatFind.ranges(in: value.string, query: query)
+    guard !ranges.isEmpty else { return value }
+    let current = match.map { matches[$0] }
+    let marked = NSMutableAttributedString(attributedString: value)
+    for range in ranges {
+      let active = current == Match(path: text.path, row: row, old: split && old && text.rows[row].new?.kind != " ", range: range)
+      let color = active ? style.accent : style.amber
+      marked.addAttributes([.backgroundColor: color,
+        .foregroundColor: active ? style.onAccent : NSColor(rgb: 0).readable(on: [color])], range: range)
+    }
+    return marked
+  }
+
+  func repaintCells() {
+    for (slot, view) in live {
+      guard case .code = slot, let cell = view as? DiffCell else { continue }
+      live[slot] = nil
+      cell.isHidden = true
+      spare.append(cell)
+    }
+    tile()
+  }
+
+  func isBelowTop(_ match: Match) -> Bool {
+    guard let start = targets[match.path], tops.count > start else { return false }
+    let place = items.firstIndex { if case .code(let text, let row) = $0 { text.path == match.path && row == match.row } else { false } } ?? start
+    return tops[place] >= scroll.contentView.bounds.minY
+  }
+
+  private func refreshMatches() {
+    let before = match.map { matches[$0] }
+    collectMatches()
+    match = matches.isEmpty ? nil : before.flatMap { old in
+      matches.firstIndex(of: old) ?? matches.firstIndex { $0.path == old.path && $0.row >= old.row }
+    } ?? 0
+    matchChanged?(match, matches.count)
+  }
+
+  func showMatch() {
+    guard let match, matches.indices.contains(match) else { return }
+    let wanted = matches[match]
+    if collapsed.remove(wanted.path) != nil { needsLayout = true }
+    layoutSubtreeIfNeeded()
+    guard let index = items.firstIndex(where: {
+      if case .code(let text, let row) = $0 { text.path == wanted.path && row == wanted.row } else { false }
+    }) else { return }
+    let view = scroll.contentView.bounds
+    if tops[index] < view.minY + 40 || tops[index + 1] > view.maxY - 20 { scrollTo(tops[index] - floor(view.height / 3)) }
   }
 
   private func place(_ index: Int) {
@@ -539,7 +655,12 @@ final class ChangesInlineDiff: Surface {
       let view = header(file)
       if view.superview !== doc { doc.addSubview(view) }
       live[.header(file.path)] = view
-      view.place(y, width)
+      view.place(y + height - 32, width)
+    case .editor(let inset):
+      guard let view = writing?.view else { return }
+      if view.superview !== doc { doc.addSubview(view) }
+      live[.editor] = view
+      doc.put(view, inset, y + 4, cardWidth(inset), height - 8)
     default:
       let slot = Slot.other(index)
       let view = live[slot] ?? other(items[index], index)
@@ -547,6 +668,8 @@ final class ChangesInlineDiff: Surface {
       switch items[index] {
       case .note: doc.put(view, 14, y + 6, min(contentWidth - 28, 760), height - 12)
       case .gap: doc.put(view, 0, y, max(width, contentWidth), height)
+      case .comment(_, let inset): doc.put(view, inset, y + 4, cardWidth(inset), height - 8)
+      case .sent(_, let inset, _): doc.put(view, inset, y, cardWidth(inset), height)
       default: doc.put(view, 0, y, width, height)
       }
     }
@@ -556,6 +679,7 @@ final class ChangesInlineDiff: Surface {
     switch items[index] {
     case .header(let file): live[.header(file.path)] != nil
     case .code(let text, let row): live[.code(ObjectIdentifier(text), row, false)] != nil
+    case .editor: live[.editor] != nil
     default: live[.other(index)] != nil
     }
   }
@@ -567,7 +691,7 @@ final class ChangesInlineDiff: Surface {
       ? "plus.square" : head.contains("deleted file mode") ? "minus.square"
       : head.contains("rename from ") ? "arrow.right.square" : "dot.square"
     let look = DiffFileHeader.Look(open: !collapsed.contains(file.path), picking: picking && pickable.contains(file.path),
-      taken: !excluded.contains(file.path), added: file.added, removed: file.removed, marker: marker)
+      taken: !excluded.contains(file.path), discards: canDiscard?() ?? false, added: file.added, removed: file.removed, marker: marker)
     let known = headers[file.path]
     let view = known?.look == look ? known! : DiffFileHeader(file, look, style: style, owner: self)
     if view !== known { known?.removeFromSuperview() }
@@ -594,15 +718,26 @@ final class ChangesInlineDiff: Surface {
       button.contentTintColor = style.muted
       button.isEnabled = !contextLoading.contains(path)
       row.put(button, 8, 0, max(0, width - 16), 20)
-    case .comment(let attachment):
-      let card = style.label(attachment.terminalContext?.text ?? "", -1, style.text)
-      card.maximumNumberOfLines = 0
-      row.paint(style.canvas.mixed(toward: style.text, amount: 0.045))
-      row.put(card, 14, 4, max(0, width - 54), tops[index + 1] - tops[index] - 8)
-      row.put(style.button("Delete comment", "trash") { [weak self] in
-        self?.deleteComment?(attachment)
+    case .comment(let note, _):
+      return DiffCommentCard(note.terminalContext?.text ?? "", style: style, edit: { [weak self] in self?.edit(note) }) { [weak self] in
+        self?.deleteComment?(note)
         self?.needsLayout = true
-      }, width - 32, 0, 26, 26)
+      }
+    case .sent(let note, let inset, let changed):
+      let words = NativeStrings.text(changed ? "Changed" : "Sent") + " · "
+        + (note.terminalContext?.text ?? "").replacingOccurrences(of: "\n", with: " ")
+      let line = style.button(words, changed ? "checkmark" : "paperplane") { [weak self] in
+        self?.removeSent?(note)
+        self?.needsLayout = true
+      }
+      line.toolTip = NativeStrings.text("Remove from here")
+      line.setAccessibilityHelp(NativeStrings.text("Remove from here"))
+      line.imagePosition = .imageLeading
+      line.alignment = .left
+      line.lineBreakMode = .byTruncatingTail
+      line.font = style.font(-2)
+      line.contentTintColor = changed ? style.green : style.muted
+      row.put(line, 0, 0, cardWidth(inset), 24)
     case .message(let words, let retry):
       row.put(style.label(words, -2, style.muted), 12, 0, max(0, width - (retry == nil ? 24 : 76)), 24)
       if let retry {
@@ -611,7 +746,7 @@ final class ChangesInlineDiff: Surface {
     case .raw(let patch, let wide):
       let label = rawLabel(patch)
       row.put(label, 12, 4, wide - 24, tops[index + 1] - tops[index] - 8)
-    case .header, .code: break
+    case .header, .code, .editor: break
     }
     return row
   }
@@ -823,67 +958,6 @@ final class ChangesInlineDiff: Surface {
 }
 
 extension ChangesInlineDiff {
-  private func comment(path: String, oldSide: Bool, range: ClosedRange<Int>, lines: [Line], at place: NSRect) {
-    let popover = NSPopover()
-    popover.animates = Motion.enabled
-    popover.behavior = .transient
-    popover.appearance = appearance
-    let controller = NSViewController()
-    let form = Surface(frame: NSRect(x: 0, y: 0, width: 352, height: 130))
-    form.paint(style.panel)
-    controller.view = form
-    popover.contentViewController = controller
-    let label = range.lowerBound == range.upperBound
-      ? "L\(range.lowerBound)" : "L\(range.lowerBound) to L\(range.upperBound)"
-    let input = NSTextField()
-    input.placeholderString = "Add a comment…"
-    input.setAccessibilityLabel("Comment on lines \(label)")
-    input.font = style.font(-1)
-    input.textColor = style.text
-    input.backgroundColor = style.canvas
-    input.focusRingType = .none
-    input.maximumNumberOfLines = 3
-    let hint = style.label("⌘ + Enter to add to draft", -3, style.muted)
-    let cancel = style.button("Cancel") { [weak popover] in popover?.close() }
-    let submit = style.button("Comment") { [weak self, weak popover, weak input] in
-      guard let self, let input else { return }
-      if let lineComment {
-        guard lineComment(path, oldSide, lines, input.stringValue) else { return }
-        popover?.close()
-        needsLayout = true
-        return
-      }
-      guard let attachment = Self.commentAttachment(path: path, oldSide: oldSide, range: range,
-          text: input.stringValue, lines: lines, section: commentSection?() ?? ("branch", "Branch")), addComment?(attachment) == true
-      else { return }
-      popover?.close()
-      needsLayout = true
-    }
-    if lineComment != nil { submit.title = "Add to review" }
-    let agent = agentComment.map { act in
-      style.button("Add to agent") { [weak popover, weak input] in
-        if let input, act(path, oldSide, lines, input.stringValue) { popover?.close() }
-      }
-    }
-    submit.paint(style.raised, style.corner(6), style.line)
-    submit.isEnabled = false
-    let delegate = DiffCommentInput { [weak input, weak submit] in
-      submit?.isEnabled = input?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-    }
-    commentInput = delegate
-    input.delegate = delegate
-    submit.keyEquivalent = "\r"
-    submit.keyEquivalentModifierMask = [.command]
-    form.put(input, 12, 12, 328, 72)
-    if let agent { form.put(agent, 12, 92, 96, 28) } else { form.put(hint, 12, 93, 165, 24) }
-    let submitWidth: CGFloat = lineComment == nil ? 86 : 104
-    form.put(cancel, 335 - submitWidth - 68, 92, 68, 28)
-    form.put(submit, 340 - submitWidth, 92, submitWidth, 28)
-    annotation = popover
-    popover.show(relativeTo: place, of: doc, preferredEdge: .maxY)
-    form.window?.makeFirstResponder(input)
-  }
-
   static func commentAttachment(path: String, oldSide: Bool, range: ClosedRange<Int>,
     text: String, lines: [Line], section: (id: String, title: String) = ("branch", "Branch")) -> Attachment?
   {
@@ -902,12 +976,4 @@ extension ChangesInlineDiff {
       path: path, indices: start...end, rangeLabel: rangeLabel, label: label, text: comment, diff: excerpt)
     return Attachment(name: record.label, terminalContext: record)
   }
-}
-
-private final class DiffCommentInput: NSObject, NSTextFieldDelegate {
-  let changed: () -> Void
-
-  init(changed: @escaping () -> Void) { self.changed = changed }
-
-  func controlTextDidChange(_ notification: Notification) { changed() }
 }

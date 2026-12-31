@@ -98,9 +98,16 @@ import FoxKit
       }
       let start = index
       while index < lines.count, lines[index].kind != " " { index += 1 }
-      for pair in ChangesInlineDiff.splitRows(Array(lines[start..<index])) {
-        if let old = pair.old { add(Row(old: old, new: nil, oldSide: true, partner: pair.new)) }
-        if let new = pair.new { add(Row(old: nil, new: new, oldSide: false, partner: pair.old)) }
+      let block = lines[start..<index]
+      var partners = [Int: Line]()
+      for pair in ChangesInlineDiff.splitRows(Array(block)) {
+        guard let old = pair.old, let new = pair.new else { continue }
+        partners[old.position] = new
+        partners[new.position] = old
+      }
+      for line in block {
+        let removed = line.kind == "-"
+        add(Row(old: removed ? line : nil, new: removed ? nil : line, oldSide: removed, partner: partners[line.position]))
       }
     }
   }
@@ -202,14 +209,23 @@ final class DiffCell: Surface {
   private var gutter: CGFloat = 0
   private var mark: NSColor?
   private var removed = false
-  private let number = TranscriptLabel(labelWithString: "")
+  private(set) var number: NSAttributedString?
+  private static let numbers = {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.minimumLineHeight = 20
+    paragraph.maximumLineHeight = 20
+    paragraph.alignment = .right
+    return paragraph
+  }()
   private let text = NSTextField(labelWithString: "")
   private(set) var plus: DiffCommentButton?
+  weak var owner: ChangesInlineDiff?
+  var grab: ((Bool) -> Void)?
+  var marked: NSColor? { didSet { if marked != oldValue { needsDisplay = true } } }
 
   init() {
     super.init(frame: .zero)
     text.isSelectable = true
-    addSubview(number)
     addSubview(text)
   }
 
@@ -220,11 +236,13 @@ final class DiffCell: Surface {
   {
     self.gutter = line == nil ? 0 : gutter
     if text.currentEditor() != nil { window?.makeFirstResponder(nil) }
-    number.isHidden = line == nil
     text.isHidden = line == nil
     plus?.isHidden = true
+    grab = nil
+    marked = nil
     needsDisplay = true
     guard let line else {
+      number = nil
       fill = style.raised.withAlphaComponent(0.28)
       mark = nil
       return
@@ -235,12 +253,10 @@ final class DiffCell: Surface {
     gutterColor = style.canvas.withAlphaComponent(0.38)
     mark = changed ? tint : nil
     removed = line.kind == "-"
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = 20
-    paragraph.maximumLineHeight = 20
-    paragraph.alignment = .right
-    number.attributedStringValue = NSAttributedString(string: (oldSide ? line.old : line.new).map(String.init) ?? "",
-      attributes: [.font: style.font(-2, mono: true), .foregroundColor: tint, .paragraphStyle: paragraph])
+    let place = (oldSide ? line.old : line.new).map(String.init) ?? ""
+    number = NSAttributedString(string: place,
+      attributes: [.font: style.font(-2, mono: true), .foregroundColor: tint, .paragraphStyle: Self.numbers])
+    text.setAccessibilityLabel(place)
     text.maximumNumberOfLines = wraps ? 0 : 1
     text.lineBreakMode = wraps ? .byWordWrapping : .byClipping
     text.attributedStringValue = value
@@ -257,6 +273,24 @@ final class DiffCell: Surface {
     if button.superview == nil { addSubview(button) }
   }
 
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    return hit != nil && grab != nil && convert(point, from: superview).x < gutter + 10 ? self : hit
+  }
+  override func mouseDown(with event: NSEvent) {
+    guard let grab, convert(event.locationInWindow, from: nil).x < gutter + 10 else { return super.mouseDown(with: event) }
+    grab(event.modifierFlags.contains(.shift))
+  }
+  override func mouseDragged(with event: NSEvent) {
+    guard let owner, owner.grip != nil else { return super.mouseDragged(with: event) }
+    owner.doc.autoscroll(with: event)
+    owner.dragRange(to: owner.doc.convert(event.locationInWindow, from: nil).y)
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard let owner, owner.grip != nil else { return super.mouseUp(with: event) }
+    owner.endRange()
+  }
+
   func measured(_ width: CGFloat) -> CGFloat {
     guard !text.isHidden else { return 20 }
     return max(20, ceil(text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: max(1, width - gutter - 12),
@@ -266,7 +300,6 @@ final class DiffCell: Surface {
   func place(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) {
     let rect = NSRect(x: x, y: y, width: width, height: height)
     if frame != rect { frame = rect }
-    put(number, 4, 0, gutter - 13, 20)
     put(text, gutter + 8, 0, max(1, width - gutter - 12), height)
     if let plus { put(plus, gutter - 10, 0, 20, 20) }
   }
@@ -274,6 +307,8 @@ final class DiffCell: Surface {
   override func draw(_ dirtyRect: NSRect) {
     fill.setFill()
     dirtyRect.intersection(bounds).fill(using: .sourceOver)
+    if let marked { marked.setFill(); dirtyRect.intersection(bounds).fill(using: .sourceOver) }
+    number?.draw(in: NSRect(x: 4, y: 0, width: gutter - 13, height: 20))
     guard let mark else { return }
     gutterColor.setFill()
     NSRect(x: gutter - 2, y: 0, width: 2, height: bounds.height).fill()
@@ -314,7 +349,7 @@ final class DiffCommentButton: ActionButton {
 /// The line with the name of a file, its counts and, while a commit is written, the box that takes it in.
 final class DiffFileHeader: Surface {
   struct Look: Equatable {
-    let open, picking, taken: Bool
+    let open, picking, taken, discards: Bool
     let added, removed: Int
     let marker: String
   }
@@ -323,6 +358,7 @@ final class DiffFileHeader: Surface {
   private let expand, name, copy: ActionButton
   private let sign: NSView
   private let added, removed: NSTextField
+  private let gone: NSTextField?
   var accessory: PageFlow? {
     didSet {
       guard oldValue !== accessory else { return }
@@ -364,8 +400,9 @@ final class DiffFileHeader: Surface {
         : look.marker == "minus.square" ? style.codeRemoved : style.blue
       sign = icon
     }
+    gone = look.marker == "minus.square" ? style.label(NativeStrings.text("Deleted"), -2, style.muted) : nil
     super.init(frame: .zero)
-    subviews = [expand, sign, name, copy, added, removed]
+    subviews = [expand, sign, name, copy, added, removed] + (gone.map { [$0] } ?? [])
     copy.run = { [weak owner, weak copy] in
       guard let owner, let copy else { return }
       NSPasteboard.general.clearContents()
@@ -383,8 +420,15 @@ final class DiffFileHeader: Surface {
         copy?.contentTintColor = style.muted
       }
     }
-    name.menu = NSMenu()
-    name.menu?.chatAction("Copy file path") { [weak copy] in copy?.run?() }
+    let actions = NSMenu()
+    actions.chatAction("Copy file path") { [weak copy] in copy?.run?() }
+    if look.discards {
+      actions.addItem(.separator())
+      actions.chatAction(NativeStrings.text("Discard changes to %@")
+        .replacingOccurrences(of: "%@", with: (path as NSString).lastPathComponent)) { [weak owner] in owner?.discard?(path) }
+    }
+    menu = actions
+    name.menu = actions
   }
 
   required init?(coder: NSCoder) { fatalError() }
@@ -393,11 +437,13 @@ final class DiffFileHeader: Surface {
     let rect = NSRect(x: 0, y: y, width: width, height: 32)
     if frame != rect { frame = rect }
     let extra = accessory.map { $0.items.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 6 } } ?? 0
-    let edge = max(80, min(width - 112 - extra, 61 + ceil(name.intrinsicContentSize.width)))
+    let word = gone.map { ceil($0.intrinsicContentSize.width) + 8 } ?? 0
+    let edge = max(80, min(width - 112 - extra - word, 61 + ceil(name.intrinsicContentSize.width)))
     put(expand, 3, 0, 27, 32)
     put(sign, 34, 8, 16, 16)
     put(name, 56, 4, max(0, edge - 56), 24)
-    put(copy, edge, 4, 24, 24)
+    if let gone { put(gone, edge, floor((32 - ceil(gone.intrinsicContentSize.height)) / 2), word, ceil(gone.intrinsicContentSize.height)) }
+    put(copy, edge + word, 4, 24, 24)
     if let accessory { put(accessory, width - 87 - extra, 2, extra, 28) }
     put(added, width - 87, 7, 35, 18)
     put(removed, width - 47, 7, 35, 18)

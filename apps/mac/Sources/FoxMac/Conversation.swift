@@ -1311,7 +1311,7 @@ final class Conversation: Surface, NSTextViewDelegate {
         put(draftRepositoryBaseLabel, left, labelY, fits ? width : min(width, rowWidth), height)
       }
       let totals = shownChangeLines
-      let showsChanges = !isHero && (totals?.0 ?? 0) + (totals?.1 ?? 0) > 0
+      let showsChanges = !isHero && workspace?.countsInMessageRow == true && (totals?.0 ?? 0) + (totals?.1 ?? 0) > 0
       changeInsertions.isHidden = !showsChanges
       changeDeletions.isHidden = !showsChanges
       changeInsertions.stringValue = totals.map { "+\($0.0)" } ?? ""

@@ -63,6 +63,17 @@ extension Workspace {
     settings.change { $0.diffLayout = layout }
   }
 
+  /// Opens the changes of the turn that made them, with the file at the top.
+  func inspectChanges(run: String, path: String) {
+    guard let panel = inspector("Changes") else { return }
+    panel.showingChanges = true
+    panel.wantedRun = run
+    panel.selectedTurn = nil
+    panel.turnRepository = nil
+    panel.setScope(.turn)
+    panel.selectedPath = path
+  }
+
   func inspectChanges(repository: String? = nil) {
     guard let panel = inspector("Changes") else { return }
     panel.showingChanges = true
@@ -118,29 +129,14 @@ final class Inspector: Surface {
   lazy var bar = ChangesBar(s)
   let landingState = ChangesLanding()
   var branchLabel = ""
+  private lazy var filesCaption = s.label("", -2, s.muted)
   var branchStats = (added: 0, removed: 0)
   lazy var branchCaption = s.label("", -2, s.muted)
   lazy var addedCaption = s.label("", -3, s.green)
   lazy var removedCaption = s.label("", -3, s.red)
-  lazy var chatDetails: ActionButton = s.button("Chat details", "info.circle") { [weak self] in
-    guard let self else { return }
-    showsChatDetails.toggle()
-    if !showsChatDetails { changesChatDetails.close() }
-    needsLayout = true
-  }
-  var showsChatDetails = false
-  let changesChatDetails = TerminalChatDetails()
   private var refPicker: NSPopover?
-  lazy var automatic: ActionButton = s.button("Automatic", "chevron.down") { [weak self] in
-    self?.pickBaseRef()
-  }
   lazy var scopeButton: ActionButton = s.button("Branch", "chevron.down") { [weak self] in self?.showScope() }
-  lazy var stacked = s.button("Stacked diff view", "rectangle.split.1x2") { [weak self] in
-    self?.setSideBySide(false)
-  }
-  lazy var columns = s.button("Split diff view", "rectangle.split.2x1") { [weak self] in
-    self?.setSideBySide(true)
-  }
+  var findBar: DiffFindBar?
   lazy var more: ActionButton = s.button("More diff options", "ellipsis") { [weak self] in self?.showDiffOptions() }
   var revision = 0
   var patchRevision = 0
@@ -171,6 +167,8 @@ final class Inspector: Surface {
   var selectedCommit: String?
   var selectedCommitTitle: String?
   var selectedTurn: Int?
+  /// The turn to show once the server has named it.
+  var wantedRun: String?
   var turnRepository: String?
   var reviewRepository: String?
   var reviewTurns = [ReviewCheckpoint]()
@@ -184,13 +182,7 @@ final class Inspector: Surface {
   var contextTasks = [String: Task<Void, Never>]()
   lazy var diffNotice = s.label("", -2, s.muted)
   lazy var diffHeader = Surface()
-  lazy var diffRule = Surface()
   lazy var headerRule = Surface()
-  lazy var layoutTrack = Surface()
-  lazy var panelFocus = Surface()
-  lazy var repositories = s.button("All repositories", "chevron.down") { [weak self] in
-    self?.showRepositories()
-  }
   var forceLoadScope: Task<Void, Never>?
   var patchText = ""
   private var syncingDiff = false
@@ -306,7 +298,6 @@ final class Inspector: Surface {
     }
   }
   func dismiss() {
-    changesChatDetails.close()
     landingState.moved?.cancel()
     landingState.fade?.cancel()
     patchRevision += 1
@@ -557,10 +548,32 @@ final class Inspector: Surface {
       try await remote.patch(cwd, path: path)
     }
   }
+  private var holdsFocus: Bool {
+    (window?.firstResponder as? NSView)?.isDescendant(of: self) == true || dockPane != nil && workspace?.selected == dockPane
+  }
+
+  func showFind() {
+    let bar = findBar ?? DiffFindBar(inlineDiff, style: s) { [weak self] in self?.hideFind() }
+    if findBar == nil { addSubview(bar) }
+    findBar = bar
+    needsLayout = true
+    layoutSubtreeIfNeeded()
+    window?.makeFirstResponder(bar.field)
+    bar.field.selectText(nil)
+  }
+
+  func hideFind() {
+    findBar?.removeFromSuperview()
+    findBar = nil
+    inlineDiff.find("")
+    window?.makeFirstResponder(inlineDiff)
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     let keys = event.modifierFlags.intersection([.command, .shift, .option, .control])
+    if showingChanges, keys == .command, event.charactersIgnoringModifiers == "f", holdsFocus { showFind(); return true }
     if showingChanges, event.keyCode == 36 || event.keyCode == 76, keys == [.command, .shift], !reviewComments.isEmpty,
-      (window?.firstResponder as? NSView)?.isDescendant(of: self) == true || workspace?.selected == dockPane
+      holdsFocus
     {
       sendComments()
       return true
@@ -578,8 +591,7 @@ final class Inspector: Surface {
       layoutChanges(width: w, height: h)
       return
     }
-    for view in [inlineDiff, automatic, branchCaption, addedCaption, removedCaption, chatDetails,
-      scopeButton, stacked, columns, more, bar] { view.isHidden = true }
+    for view in [inlineDiff, filesCaption, branchCaption, addedCaption, removedCaption, scopeButton, more, bar] { view.isHidden = true }
     for view in [list, detail, controls, status, refresh] { view.isHidden = false }
     put(titleLabel, 16, 9, w - 133, 26)
     put(close, w - 40, 8, 28, 28)
@@ -671,103 +683,76 @@ final class Inspector: Surface {
 
   private func layoutChanges(width: CGFloat, height: CGFloat) {
     for view in [list, detail, oldDetail, controls] { view.isHidden = true }
-    for view in [inlineDiff, automatic, branchCaption, addedCaption, removedCaption, chatDetails,
-      scopeButton, stacked, columns, more] { view.isHidden = false }
+    for view in [inlineDiff, branchCaption, addedCaption, removedCaption, scopeButton, more] { view.isHidden = false }
     refresh.isHidden = true
+    maximize.isHidden = true
     paint(s.canvas)
     titleLabel.font = s.font(-2, .medium)
     titleLabel.textColor = s.text
     status.textColor = s.muted
     branchCaption.textColor = s.muted
+    branchCaption.font = s.font(-2)
     addedCaption.textColor = s.codeAdded
     removedCaption.textColor = s.codeRemoved
-    addedCaption.font = s.font(-4, mono: true)
-    removedCaption.font = s.font(-4, mono: true)
-    for button in [automatic, chatDetails, maximize, close, columns, more] {
-      button.contentTintColor = s.muted
-    }
+    addedCaption.font = s.font(-3, mono: true)
+    removedCaption.font = s.font(-3, mono: true)
+    for button in [close, more] { button.contentTintColor = s.muted }
+    if filesCaption.superview == nil { addSubview(filesCaption) }
+    let count = inlineDiff.files.count
+    filesCaption.isHidden = count == 0
+    filesCaption.stringValue = count == 0 ? "" : count.formatted()
+    filesCaption.setAccessibilityLabel(count == 1 ? NativeStrings.text("1 file")
+      : NativeStrings.text("%@ files").replacingOccurrences(of: "%@", with: count.formatted()))
+    filesCaption.toolTip = filesCaption.accessibilityLabel()
+    filesCaption.textColor = s.muted
+    filesCaption.font = s.font(-2)
     branchCaption.stringValue = branchLabel
+    branchCaption.toolTip = branchLabel
+    branchCaption.lineBreakMode = .byTruncatingMiddle
     addedCaption.stringValue = branchStats.added == 0 ? "" : "+\(branchStats.added)"
     removedCaption.stringValue = branchStats.removed == 0 ? "" : "-\(branchStats.removed)"
-    for label in [branchCaption, addedCaption, removedCaption] {
-      label.lineBreakMode = .byTruncatingTail
-    }
-    let branchWidth = branchLabel.isEmpty ? 0 : min(90, ceil(branchCaption.intrinsicContentSize.width) + 4)
-    let addedWidth = ceil(addedCaption.intrinsicContentSize.width) + 4
-    let removedWidth = ceil(removedCaption.intrinsicContentSize.width) + 4
-    let titleWidth = ceil(titleLabel.intrinsicContentSize.width) + 4
-    let branchX = 16 + titleWidth
     diffHeader.paint(s.panel)
     headerRule.paint(s.line)
-    diffRule.paint(s.line)
-    layoutTrack.paint(s.canvas.mixed(toward: s.text, amount: 0.20), s.corner(8))
-    panelFocus.paint(dockPane != nil && workspace?.selected == dockPane ? s.blue : s.line)
-    put(diffHeader, 0, 0, width, 32)
-    put(panelFocus, 0, 0, width, 2)
-    put(headerRule, 0, 31.5, width, 0.5)
-    put(diffRule, 0, 71.5, width, 0.5)
-    put(titleLabel, 12, 6, titleWidth, 20)
-    put(branchCaption, branchX, 6, branchWidth, 20)
-    put(addedCaption, branchX + branchWidth, 7, addedWidth, 18)
-    put(removedCaption, branchX + branchWidth + addedWidth, 7, removedWidth, 18)
-    automatic.title = reviewSource?.baseRef ?? baseRef ?? "Automatic"
-    automatic.imagePosition = .imageTrailing
-    automatic.font = s.font(-2)
-    automatic.isHidden = changesScope != .branch
-    automatic.isEnabled = !cwd.isEmpty && checkoutStatus?.isRepo == true
-    let detailsWidth: CGFloat = width < 365 ? 28 : 94
-    let baseX = branchX + branchWidth + addedWidth + removedWidth + 6
-    put(automatic, baseX, 2, max(0, min(100, width - baseX - detailsWidth - 74)), 28)
-    if automatic.frame.width < 60 { automatic.isHidden = true }
-    chatDetails.title = "Chat details"
-    chatDetails.imagePosition = width < 365 ? .imageOnly : .imageLeading
-    chatDetails.font = s.font(-2)
-    put(chatDetails, width - 68 - detailsWidth, 2, detailsWidth, 28)
-    put(maximize, width - 66, 2, 28, 28)
-    put(close, width - 36, 2, 28, 28)
-    scopeButton.title = switch changesScope {
-    case .branch: "Branch"
-    case .chat: "Chat"
-    case .turn: selectedTurn.map { "Turn \($0)" } ?? "Latest turn"
-    case .commit: selectedCommitTitle ?? "Commit"
-    default: changesScope.rawValue
-    }
+    put(diffHeader, 0, 0, width, 36)
+    put(headerRule, 0, 35.5, width, 0.5)
+    scopeButton.title = scopeTitle
     scopeButton.imagePosition = .imageTrailing
     scopeButton.font = s.font(-2)
     scopeButton.contentTintColor = s.text
+    scopeButton.lineBreakMode = .byTruncatingMiddle
     scopeButton.paint(s.canvas.mixed(toward: s.text, amount: 0.045), s.corner(8))
-    let scopeWidth = min(width / 3, max(72, scopeButton.intrinsicContentSize.width + 15))
-    put(scopeButton, 8, 40, scopeWidth, 24)
-    let available = turnPatch?.repositories ?? []
-    let turnScope = changesScope == .turn || changesScope == .chat
-    repositories.isHidden = turnScope ? available.isEmpty : gitRepositories.isEmpty
-    repositories.title = turnScope
-      ? available.first { $0.repositoryPath == turnRepository }?.name ?? (turnRepository == "" ? "Thread folder" : "All repositories")
-      : gitRepositories.first { $0.path == reviewRepository }?.name ?? "Thread folder"
-    repositories.imagePosition = .imageTrailing
-    repositories.paint(s.raised, s.corner(8))
-    put(repositories, 14 + scopeWidth, 40, min(145, max(0, width - scopeWidth - 134)), 24)
-    put(layoutTrack, width - 110, 38, 70, 28)
-    put(stacked, width - 108, 40, 32, 24)
-    put(columns, width - 74, 40, 32, 24)
-    put(more, width - 36, 38, 28, 28)
-    stacked.contentTintColor = sideBySide ? s.muted : s.text
-    columns.contentTintColor = sideBySide ? s.text : s.muted
-    let selectedFill = s.dark ? s.canvas.mixed(toward: s.text, amount: 0.35) : s.panel
-    stacked.paint(sideBySide ? .clear : selectedFill, s.corner(6))
-    columns.paint(sideBySide ? selectedFill : .clear, s.corner(6))
-    var y: CGFloat = 72
+    func words(_ label: NSTextField) -> CGFloat { label.stringValue.isEmpty ? 0 : ceil(label.intrinsicContentSize.width) + 6 }
+    func middle(_ label: NSTextField) -> CGFloat { floor((36 - ceil(label.intrinsicContentSize.height)) / 2) }
+    put(close, width - 34, 4, 28, 28)
+    put(more, width - 62, 4, 28, 28)
+    var right = width - 68
+    let counts = words(addedCaption) + words(removedCaption)
+    let title = words(titleLabel)
+    var x: CGFloat = 12
+    put(titleLabel, x, middle(titleLabel), title, ceil(titleLabel.intrinsicContentSize.height))
+    x += title
+    put(filesCaption, x, middle(filesCaption), words(filesCaption), ceil(filesCaption.intrinsicContentSize.height))
+    x += words(filesCaption) + 2
+    let scopeWants = max(64, ceil(scopeButton.intrinsicContentSize.width) + 14)
+    let showsCounts = right - x - counts > 100
+    for label in [addedCaption, removedCaption] { label.isHidden = !showsCounts }
+    if showsCounts {
+      put(removedCaption, right - words(removedCaption), middle(removedCaption), words(removedCaption), ceil(removedCaption.intrinsicContentSize.height))
+      put(addedCaption, right - counts, middle(addedCaption), words(addedCaption), ceil(addedCaption.intrinsicContentSize.height))
+      right -= counts + 6
+    }
+    let branchRoom = min(words(branchCaption), right - x - scopeWants - 6)
+    branchCaption.isHidden = branchRoom < 48
+    if !branchCaption.isHidden {
+      put(branchCaption, x, middle(branchCaption), branchRoom, ceil(branchCaption.intrinsicContentSize.height))
+      x += branchRoom + 6
+    }
+    put(scopeButton, x, 6, max(0, min(scopeWants, right - x)), 24)
+    var y: CGFloat = 36
     diffNotice.isHidden = diffNotice.stringValue.isEmpty
     if !diffNotice.isHidden {
       put(diffNotice, 12, y, width - 24, 26)
       y += 26
-    }
-    changesChatDetails.isHidden = !showsChatDetails
-    if showsChatDetails, let workspace, let selected = workspace.shell.chats.first(where: { $0.id == chat }) {
-      let available = changesChatDetails.show(selected, in: workspace, width: width - 8)
-      let detailsHeight = min(available, (workspace.bounds.height * 0.4).rounded(.down))
-      put(changesChatDetails, 4, y, width - 8, detailsHeight)
-      y += detailsHeight
     }
     status.isHidden = !inlineDiff.files.isEmpty || !inlineDiff.rawPatch.isEmpty
     if !status.isHidden {
@@ -782,6 +767,24 @@ final class Inspector: Surface {
     let barHeight = bar.isHidden ? 0 : min(bar.height(width, room: height * 0.4), max(0, height - y))
     put(inlineDiff, 0, y, width, max(0, height - y - barHeight))
     if !bar.isHidden { put(bar, 0, height - barHeight, width, barHeight) }
+    if let findBar {
+      let size = Surface.findSize(in: width)
+      put(findBar, width - size.width - Measures.findInset, y + Measures.findInset, size.width, size.height)
+      if subviews.last !== findBar { addSubview(findBar, positioned: .above, relativeTo: nil) }
+    }
+  }
+
+  var scopeTitle: String {
+    switch changesScope {
+    case .branch: (reviewSource?.baseRef ?? baseRef).map {
+      NativeStrings.text("Branch vs %@").replacingOccurrences(of: "%@", with: $0)
+    } ?? NativeStrings.text("Branch")
+    case .chat: NativeStrings.text("Whole chat")
+    case .turn: selectedTurn.map { NativeStrings.text("Turn %@").replacingOccurrences(of: "%@", with: "\($0)") }
+      ?? NativeStrings.text("Latest turn")
+    case .commit: selectedCommitTitle ?? NativeStrings.text("Commit")
+    default: NativeStrings.text(changesScope.rawValue)
+    }
   }
 
   func pickBaseRef() {
@@ -803,7 +806,7 @@ final class Inspector: Surface {
     popover.contentSize = NSSize(width: 284, height: 290)
     popover.contentViewController = controller
     refPicker = popover
-    popover.show(relativeTo: automatic.bounds, of: automatic, preferredEdge: .maxY)
+    popover.show(relativeTo: scopeButton.bounds, of: scopeButton, preferredEdge: .maxY)
     picker.window?.makeFirstResponder(picker.search)
     let directory = cwd
     let current = branchLabel
@@ -829,12 +832,16 @@ final class Inspector: Surface {
   private func showScope() {
     guard let workspace else { return }
     let menu = NSMenu()
+    addRepositories(to: menu)
     for scope in [ChangesScope.branch, .uncommitted, .turn] {
       menu.chatAction(scope.rawValue) { [weak self] in
         self?.selectedTurn = nil
         self?.setScope(scope)
       }
       menu.items.last?.state = scope == changesScope && selectedTurn == nil ? .on : .off
+    }
+    if remote is RemoteServer, !cwd.isEmpty, checkoutStatus?.isRepo == true {
+      menu.chatAction(NativeStrings.text("Compare with…")) { [weak self] in self?.pickBaseRef() }
     }
     let turns = NSMenu()
     let commits = NSMenu()
@@ -900,6 +907,11 @@ final class Inspector: Surface {
   private func showDiffOptions() {
     guard let workspace else { return }
     let menu = NSMenu()
+    menu.chatAction(NativeStrings.text("Find in changes")) { [weak self] in self?.showFind() }
+    menu.chatAction(NativeStrings.text("Side by side")) { [weak self] in if let self { setSideBySide(!sideBySide) } }
+    menu.items.last?.state = sideBySide ? .on : .off
+    menu.chatAction(NativeStrings.text(maximized ? "Restore panel size" : "Maximize panel")) { [weak self] in self?.toggleMaximized() }
+    menu.addItem(.separator())
     func option(_ title: String, _ key: WritableKeyPath<ChangesDiffOptions, Bool>) {
       menu.chatAction(title) { [weak self, weak workspace] in
         workspace?.tabs.changesDiffOptions[keyPath: key].toggle()

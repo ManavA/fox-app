@@ -110,6 +110,97 @@ import Testing
     #expect(boxes().isEmpty && view.excluded.count == 1)
   }
 
+  private static let swap = """
+    @@ -1,3 +1,4 @@
+     first
+    -return map.name;
+    +const shown = 1;
+    +return map.title;
+     last
+    """
+
+  @Test func aRemovedLineStandsBeforeTheLineThatReplacesIt() {
+    let rows = DiffFileRows(path: "map.ts", key: .init(patch: Self.swap, hidesWhitespace: false, split: false, gaps: false,
+      opened: [], source: -1), source: nil)
+    #expect(rows.rows.indices.map { rows.line($0, old: false)?.text } == ["first", "return map.name;", "const shown = 1;", "return map.title;", "last"])
+    #expect(rows.rows[1].partner?.text == "return map.title;" && rows.rows[3].partner?.text == "return map.name;")
+    #expect(rows.rows[2].partner == nil)
+  }
+
+  @Test func aDragTakesLinesAndTheFieldSavesAndEdits() throws {
+    let (_, view) = view()
+    var notes = [FoxMac.Attachment]()
+    view.draftAttachments = { notes }
+    view.addComment = { notes.append($0); return true }
+    view.deleteComment = { note in notes.removeAll { $0 == note } }
+    fill(view, ["map.ts": Self.swap])
+    view.beginRange("map.ts", oldSide: false, line: 2, extends: false)
+    view.dragRange(to: view.doc.frame.height - 1)
+    #expect(view.grip?.range == 2...4)
+    view.dragRange(to: view.doc.frame.height - 25)
+    #expect(view.grip?.range == 2...3)
+    view.endRange()
+    let field = try #require(view.writing?.view)
+    #expect(field.superview === view.doc && field.frame.minY > 60)
+    let one = field.height(for: 400)
+    field.value = String(repeating: "line\n", count: 20)
+    #expect(field.height(for: 400) > one * 2 && field.height(for: 400) < 160)
+    field.save?("Say why.")
+    #expect(view.writing == nil && notes.map(\.terminalContext?.rangeLabel) == ["+2 to +3"])
+    view.layoutSubtreeIfNeeded()
+    let card = try #require(shown(view).compactMap { $0 as? DiffCommentCard }.first)
+    #expect(card.frame.minX > 30)
+    #expect(card.accessibilityPerformPress())
+    #expect(view.writing?.view.value == "Say why.")
+    view.writing?.view.save?("Say it shorter.")
+    #expect(notes.map(\.terminalContext?.text) == ["Say it shorter."] && notes[0].terminalContext?.rangeLabel == "+2 to +3")
+  }
+
+  @Test func filesStandApartAndADeletedOneSaysSo() throws {
+    let (_, view) = view()
+    fill(view, ["a.ts": patch(3), "b.ts": "diff --git a/b.ts b/b.ts\ndeleted file mode 100644\n--- a/b.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-one\n"])
+    let heads = shown(view).compactMap { $0 as? DiffFileHeader }.sorted { $0.frame.minY < $1.frame.minY }
+    #expect(heads.count == 2)
+    let last = try #require(shown(view).filter { $0 is DiffCell && $0.frame.maxY < heads[1].frame.midY }.map(\.frame.maxY).max())
+    #expect(heads[0].frame.minY == 0 && heads[1].frame.minY == last + 8)
+    func words(_ head: DiffFileHeader) -> [String] { head.subviews.compactMap { ($0 as? NSTextField)?.stringValue } }
+    #expect(words(heads[1]).contains("Deleted") && !words(heads[0]).contains("Deleted"))
+  }
+
+  @Test func aClosedFieldKeepsItsWordsForTheLine() throws {
+    let (_, view) = view()
+    fill(view, ["map.ts": Self.swap])
+    view.write("map.ts", oldSide: false, range: 2...2)
+    view.writing?.view.value = "half"
+    view.writing?.view.cancel?()
+    #expect(view.writing == nil)
+    view.write("map.ts", oldSide: false, range: 2...2)
+    #expect(view.writing?.view.value == "half")
+  }
+
+  @Test func findOpensFoldedFilesAndMovesInBothDirections() throws {
+    let (_, view) = view()
+    fill(view, ["a.ts": patch(400), "map.ts": Self.swap])
+    view.setCollapsed(true)
+    view.layoutSubtreeIfNeeded()
+    var said = [Int]()
+    view.matchChanged = { said = [$0 ?? -1, $1] }
+    view.find("RETURN MAP")
+    #expect(said == [0, 2] && !view.collapsed.contains("map.ts") && view.collapsed.contains("a.ts"))
+    view.stepMatch(1)
+    #expect(said == [1, 2])
+    view.stepMatch(1)
+    #expect(said == [0, 2])
+    view.stepMatch(-1)
+    #expect(said == [1, 2])
+    view.find("nowhere")
+    #expect(said == [-1, 0])
+    view.find("point399")
+    #expect(said == [0, 1])
+    let bounds = view.scroll.contentView.bounds
+    #expect(!view.collapsed.contains("a.ts") && view.doc.frame.height > bounds.height && bounds.minY > 0)
+  }
+
   @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SPEED"] != nil)) func measureALongDiff() throws {
     let (window, view) = view(900, 1000)
     let clock = ContinuousClock()

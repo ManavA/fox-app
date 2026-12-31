@@ -32,6 +32,8 @@ struct ReviewDraftComment: Equatable {
   var verdict = "comment"
   var bots = true, resolved = false, newest = true, shown = 10
   var checksOpen: Bool?
+  /// Opened logs by the name of the check. Nil while one loads.
+  var logs = [String: String?]()
   var editing: String?
   var method: String?
   var reviewHead: String?
@@ -53,7 +55,8 @@ final class PullRequestView: PageDetail {
   private(set) var state = PullRequestState()
   private var entry: PullRequestEntry?
   private var s: Style { page.s }
-  let head = PageColumn()
+  lazy var head = PullRequestHead(page.s)
+  let reviewCard = PageColumn()
   let body = PageScroll()
   let codeBar = PageFlow()
   private(set) var diff: ChangesInlineDiff?
@@ -68,11 +71,16 @@ final class PullRequestView: PageDetail {
     self.host = host
     super.init(frame: .zero)
     paint(page.s.canvas)
-    head.inset = 20
-    head.padding = 10
     body.maximum = 860
     body.column.padding = 14
-    [head, body, codeBar].forEach(addSubview)
+    reviewCard.padding = 12
+    reviewCard.inset = 12
+    reviewCard.isHidden = true
+    [body, codeBar, head, reviewCard].forEach(addSubview)
+    clipsToBounds = true
+    body.contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.addObserver(self, selector: #selector(placeHead), name: NSView.boundsDidChangeNotification,
+      object: body.contentView)
     if let saved: PullRequestDetail = page.cache?.load(cacheName) { state.detail = saved }
     if let saved: PullRequestActivity = page.cache?.load(cacheName + "-talk") { state.activity = saved }
     rebuild()
@@ -220,6 +228,8 @@ final class PullRequestView: PageDetail {
     let focus = (window?.firstResponder as? NSTextView).flatMap { $0.isDescendant(of: self) && !$0.isFieldEditor ? $0 : nil }
     let place = body.contentView.bounds.origin
     head.clear()
+    reviewCard.clear()
+    reviewCard.isHidden = !state.reviewing
     body.column.clear()
     buildHead()
     codeBar.isHidden = state.tab != "Code"
@@ -246,7 +256,7 @@ final class PullRequestView: PageDetail {
   func choose(_ tab: String) {
     state.tab = tab
     rebuild()
-    body.contentView.scroll(to: .zero)
+    body.contentView.scroll(to: NSPoint(x: 0, y: -body.contentInsets.top))
     switch tab {
     case "Code": loadDiff()
     case "Guide" where state.guide == nil: loadGuide()
@@ -263,47 +273,48 @@ final class PullRequestView: PageDetail {
     let detail = state.detail
     let number: Int = detail?.number ?? { if case .number(let value)? = ref["number"] { Int(value) } else { 0 } }()
     let repository = detail?.repository ?? entry?.repository ?? ""
-    head.add(text("\(repository) #\(number)", -2, s.muted))
+    head.title.stringValue = detail?.title ?? entry?.title ?? NativeStrings.text("Pull request")
+    head.title.toolTip = head.title.stringValue
+    head.facts.stringValue = "\(repository) #\(number)"
     if state.editing == "title", let detail {
-      let field = editor("title", "Title", value: detail.title, action: "Save", lines: 2, cancel: true) { [weak self] value in
+      head.extra.add(editor("title", "Title", value: detail.title, action: "Save", lines: 2, cancel: true) { [weak self] value in
         guard let self else { return }
         try await host.write("pullRequests.update", ref.merging(["title": .string(PageText.field(value))]) { $1 })
         state.detail?.title = PageText.field(value)
         page.updated(key) { $0.title = PageText.field(value) }
         finished("title")
-      }
-      head.add(field, gap: 4)
-    } else {
-      head.add(text(detail?.title ?? entry?.title ?? "Pull request", 3, nil, .semibold, selectable: true), gap: 2)
+      })
     }
     guard let detail else {
       if let problem = state.problem {
-        head.add(text(problem, -1, s.red), gap: 10)
-        head.add(PageFlow([PageControl(s, "Retry", symbol: "arrow.clockwise") { [weak self] in self?.load() }]), gap: 8)
-      } else { head.add(text("Loading pull request…", -1, s.muted), gap: 10) }
+        head.extra.add(text(problem, -1, s.red))
+        head.extra.add(PageFlow([PageControl(s, "Retry", symbol: "arrow.clockwise") { [weak self] in self?.load() }]), gap: 8)
+      } else { head.facts.stringValue = NativeStrings.text("Loading pull request…") }
       return
     }
     let glyph = s.pullRequestGlyph(detail.state, draft: detail.isDraft)
-    let word = detail.state == "open" && detail.isDraft ? "Draft" : detail.state.capitalized
-    var facts: [NSView] = [PageChip(s, word, dot: glyph.color),
-      s.label("\(detail.author?.login ?? "ghost") updated \(PageText.ago(detail.updatedAt))", -2, s.muted)]
-    let branches = PageControl(s, "\(detail.baseBranch) ← \(detail.headBranch)", look: .quiet) { SourceList.copy(detail.headBranch) }
-    branches.toolTip = "Copy branch name"
-    facts.append(branches)
-    if let command = detail.checkoutCommand {
-      let copy = PageControl(s, command, symbol: "doc.on.doc", look: .quiet) { SourceList.copy(command) }
-      copy.toolTip = "Copy checkout command"
-      facts.append(copy)
+    let line = NSMutableAttributedString()
+    func fact(_ words: String, _ color: NSColor? = nil) {
+      line.append(NSAttributedString(string: words, attributes: [.font: s.font(-2), .foregroundColor: color ?? s.muted]))
     }
-    facts.append(s.label("\(detail.changedFiles) \(detail.changedFiles == 1 ? "file" : "files")", -2, s.muted))
-    facts.append(s.label("+\(detail.additions.formatted())", -2, s.green))
-    facts.append(s.label("−\(detail.deletions.formatted())", -2, s.red))
-    head.add(PageFlow(facts, gap: 8), gap: 6)
-    head.add(PageFlow(actions(detail)), gap: 8)
-    if let note = state.note { head.add(text(note, -2, s.red, selectable: true), gap: 6) }
-    if let problem = state.problem { head.add(text(problem + " Showing the last answer.", -2, s.amber), gap: 6) }
+    fact("● ", glyph.color)
+    fact(NativeStrings.text(detail.state == "open" && detail.isDraft ? "Draft" : detail.state.capitalized), s.text)
+    fact("  #\(detail.number)  \(detail.baseBranch) ← \(detail.headBranch)  ")
+    fact(detail.changedFiles == 1 ? NativeStrings.text("1 file")
+      : NativeStrings.text("%@ files").replacingOccurrences(of: "%@", with: detail.changedFiles.formatted()))
+    fact("  +\(detail.additions.formatted())", s.green)
+    fact(" −\(detail.deletions.formatted())", s.red)
+    fact("  \(detail.author?.login ?? "ghost") · \(PageText.ago(detail.updatedAt))")
+    let cut = NSMutableParagraphStyle()
+    cut.lineBreakMode = .byTruncatingTail
+    line.addAttribute(.paragraphStyle, value: cut, range: NSRange(location: 0, length: line.length))
+    head.facts.attributedStringValue = line
+    head.facts.toolTip = "\(repository) #\(number), \(line.string)"
+    head.tools.items = actions(detail)
+    if let note = state.note { head.extra.add(text(note, -2, s.red, selectable: true), gap: 6) }
+    if let problem = state.problem { head.extra.add(text(problem + " Showing the last answer.", -2, s.amber), gap: 6) }
     if let old = state.reviewHead {
-      head.add(PageFlow([s.label("New commits were pushed. A merge or review still applies to \(old.prefix(7)).", -2, s.amber),
+      head.extra.add(PageFlow([s.label("New commits were pushed. A merge or review still applies to \(old.prefix(7)).", -2, s.amber),
         PageControl(s, "Load new commits") { [weak self] in
           guard let self else { return }
           state.reviewHead = nil
@@ -312,16 +323,35 @@ final class PullRequestView: PageDetail {
           if state.tab == "Code" { loadDiff() }
         }]), gap: 6)
     }
-    if state.reviewing { buildReview(detail) }
     var tabs = ["Summary", "Guide", "Timeline", "Code"]
     if !detail.capabilities.diff { tabs.removeAll { $0 == "Code" } }
     if detail.capabilities.artifacts == true { tabs.append("Artifacts") }
-    head.add(PageFlow(tabs.map { name in
+    head.tabs.items = tabs.map { name in
       let tab = PageControl(s, name == "Code" && !state.pending.isEmpty ? "Code (\(state.pending.count))" : name, look: .quiet) { [weak self] in self?.choose(name) }
       tab.on = state.tab == name
       return tab
-    }, gap: 2), gap: 8)
+    }
+    if state.tab == "Code", canReview(detail) {
+      let caption = state.pending.isEmpty ? NativeStrings.text("Review")
+        : NativeStrings.text("Submit review (%@)").replacingOccurrences(of: "%@", with: String(state.pending.count))
+      let review = PageControl(s, caption) { [weak self] in self?.toggleReview() }
+      review.on = state.reviewing
+      head.review.items = [review]
+    }
+    if state.reviewing { buildReview(detail) }
   }
+
+  private func canReview(_ detail: PullRequestDetail) -> Bool {
+    detail.state == "open" && !detail.capabilities.review.verdicts.isEmpty && !detail.viewerPermissions.verdicts.isEmpty
+  }
+
+  func toggleReview() {
+    state.reviewing.toggle()
+    rebuild()
+    if state.reviewing, let text = state.editors["review"]?.text { window?.makeFirstResponder(text) }
+  }
+
+  override func cancelOperation(_ sender: Any?) { if state.reviewing { toggleReview() } }
 
   private func actions(_ detail: PullRequestDetail) -> [PageControl] {
     var row = [PageControl]()
@@ -330,13 +360,24 @@ final class PullRequestView: PageDetail {
       button.run = { [weak button] in button?.ask(question, then: run) }
       return button
     }
-    switch detail.primary {
-    case .badge, .none: break
+    switch main(detail) {
+    case .none: break
+    case .review:
+      row.append(PageControl(s, NativeStrings.text("Submit review (%@)").replacingOccurrences(of: "%@", with: String(state.pending.count)),
+        look: .primary) { [weak self] in
+          guard let self else { return }
+          if state.tab != "Code" { choose("Code") }
+          if !state.reviewing { toggleReview() }
+        })
     case .conflicts:
-      row.append(PageControl(s, "Resolve conflicts", symbol: "exclamationmark.triangle", look: .primary) { [weak self] in
+      row.append(PageControl(s, NativeStrings.text("Resolve conflicts"), symbol: "exclamationmark.triangle", look: .primary) { [weak self] in
         self?.work(PullRequestHandoff.conflicts(detail), worktree: true)
       })
-    case .ready: row.append(PageControl(s, "Ready for review", look: .primary) { [weak self] in self?.act("ready") })
+    case .checks:
+      row.append(PageControl(s, NativeStrings.text("Fix checks"), look: .primary) { [weak self] in
+        self?.work(PullRequestHandoff.fix(detail, checks: detail.checks.filter(\.failed)), worktree: true)
+      })
+    case .ready: row.append(PageControl(s, NativeStrings.text("Ready for review"), look: .primary) { [weak self] in self?.act("ready") })
     case .autoMerge: row.append(asking("Enable auto-merge", "Confirm auto-merge?") { [weak self] in self?.merge(auto: true) })
     case .merge(let blocked):
       let button = asking(PullRequestDetail.methodName(method ?? "merge"), "Confirm merge?") { [weak self] in self?.merge() }
@@ -344,25 +385,26 @@ final class PullRequestView: PageDetail {
       button.toolTip = blocked
       row.append(button)
     }
-    if case .badge(let word) = detail.primary, word.hasPrefix("Auto") {
-      row.append(PageControl(s, "Disable auto-merge") { [weak self] in self?.act("disable-auto-merge") })
-    }
-    if detail.state == "open", !detail.capabilities.review.verdicts.isEmpty, !detail.viewerPermissions.verdicts.isEmpty {
-      let review = PageControl(s, "Finish review") { [weak self] in self?.state.reviewing.toggle(); self?.rebuild() }
-      review.badge = state.pending.count
-      review.on = state.reviewing
-      row.append(review)
-    }
-    let out = PageControl(s, "Check out", symbol: "arrow.down.to.line") {}
-    out.disclosure = true
-    out.run = { [weak self, weak out] in if let self, let out { out.drop(checkoutMenu(detail)) } }
-    row.append(out)
-    row.append(PageControl(s, "Start a chat", symbol: "bubble.left") { [weak self] in self?.chat(PullRequestHandoff.ask(detail)) })
     let more = PageControl.icon(s, "More actions", "ellipsis") {}
     more.run = { [weak self, weak more] in if let self, let more { more.drop(moreMenu(detail)) } }
     row.append(more)
     row.forEach { $0.isEnabled = $0.isEnabled && !busy }
     return row
+  }
+
+  enum Main: Equatable { case review, conflicts, checks, ready, autoMerge, merge(blocked: String?), none }
+
+  /// The one step the state of the request asks for. The others stay in the menu.
+  func main(_ detail: PullRequestDetail) -> Main {
+    if !state.pending.isEmpty, canReview(detail) { return .review }
+    switch detail.primary {
+    case .conflicts: return .conflicts
+    case .ready: return .ready
+    case .badge where detail.state == "open": return detail.checksState == "failing" ? .checks : .none
+    case .autoMerge: return detail.checksState == "failing" ? .checks : .autoMerge
+    case .merge(let blocked): return detail.checksState == "failing" ? .checks : .merge(blocked: blocked)
+    case .badge, .none: return .none
+    }
   }
 
   func checkoutMenu(_ detail: PullRequestDetail) -> NSMenu {
@@ -398,6 +440,15 @@ final class PullRequestView: PageDetail {
         view.load()
       }
     }
+    let out = NSMenuItem(title: NativeStrings.text("Check out"), action: nil, keyEquivalent: "")
+    out.submenu = checkoutMenu(detail)
+    menu.addItem(out)
+    if let command = detail.checkoutCommand {
+      menu.chatAction(NativeStrings.text("Copy checkout command")) { SourceList.copy(command) }
+      menu.items.last?.toolTip = command
+    }
+    menu.chatAction(NativeStrings.text("Copy branch name")) { SourceList.copy(detail.headBranch) }
+    menu.addItem(.separator())
     menu.chatAction("Ask a question") { [weak self] in self?.chat(PullRequestHandoff.ask(detail)) }
     menu.chatAction("Explain this PR") { [weak self] in self?.chat(PullRequestHandoff.explain(detail)) }
     if let activity = state.activity {
@@ -417,6 +468,25 @@ final class PullRequestView: PageDetail {
     if detail.state == "open" {
       if detail.isDraft, detail.allows("ready") { menu.chatAction("Ready for review") { [weak self] in self?.act("ready") } }
       if !detail.isDraft, detail.allows("draft") { menu.chatAction("Convert to draft") { [weak self] in self?.act("draft") } }
+      if case .badge(let word) = detail.primary, word.hasPrefix("Auto") {
+        menu.chatAction(NativeStrings.text("Disable auto-merge")) { [weak self] in self?.act("disable-auto-merge") }
+      }
+      if case .autoMerge = detail.primary, main(detail) != .autoMerge {
+        menu.chatAction(NativeStrings.text("Enable auto-merge")) { [weak self] in
+          guard let self, let window else { return }
+          GeneralDialog.confirmation(s, title: "Enable auto-merge?", message: "The pull request merges by itself when all checks pass.",
+            action: "Enable auto-merge") { [weak self] in self?.merge(auto: true) }.present(on: window)
+        }
+      }
+      if case .merge(nil) = detail.primary, main(detail) == .checks || main(detail) == .review {
+        menu.chatAction("Merge now") { [weak self] in
+          guard let self, let window else { return }
+          GeneralDialog.confirmation(s, title: "Merge now?",
+            message: detail.checksState == "failing" ? "Checks have not all passed." : "Your review is not sent yet.", action: "Merge now") { [weak self] in
+            self?.merge()
+          }.present(on: window)
+        }
+      }
       if case .autoMerge = detail.primary, detail.allows("merge") {
         menu.chatAction("Merge now") { [weak self] in
           guard let self, let window else { return }
@@ -472,20 +542,23 @@ final class PullRequestView: PageDetail {
   }
 
   private func buildReview(_ detail: PullRequestDetail) {
+    var rows = [PageControl]()
     let names = [("comment", "Comment"), ("approve", "Approve"), ("request-changes", "Request changes")]
       .filter { detail.capabilities.review.verdicts.contains($0.0) && detail.viewerPermissions.verdicts.contains($0.0) }
     if !names.contains(where: { $0.0 == state.verdict }) { state.verdict = names.first?.0 ?? "comment" }
-    head.add(PageFlow(names.map { value, title in
-      let choice = PageControl(s, title, symbol: value == "approve" ? "checkmark" : value == "comment" ? "bubble.left" : "exclamationmark.bubble") { [weak self] in
+    reviewCard.paint(s.panel, s.corner(Measures.cardRadius), s.line)
+    for (value, title) in names {
+      let choice = PageControl(s, NativeStrings.text(title), symbol: state.verdict == value ? "largecircle.fill.circle" : "circle", look: .quiet) { [weak self] in
         guard let self else { return }
         drafts["review"] = state.editors["review"]?.text.string
         state.editors["review"] = nil
         state.verdict = value
         rebuild()
       }
+      choice.setAccessibilityRole(.radioButton)
       choice.on = state.verdict == value
-      return choice
-    } + (state.pending.isEmpty ? [] : [s.label("\(state.pending.count) line \(state.pending.count == 1 ? "comment" : "comments") in this review", -2, s.muted)])), gap: 8)
+      rows.append(choice)
+    }
     let needs = state.verdict == "request-changes", bare = state.verdict == "comment" && state.pending.isEmpty
     let prompt = needs ? "Summarize your review (required to request changes)"
       : bare ? "Summarize your review or add line comments" : "Summarize your review (optional)"
@@ -498,7 +571,13 @@ final class PullRequestView: PageDetail {
     }
     editor.question = state.verdict == "approve" ? "Confirm approve?" : nil
     editor.changed = { [weak self] in self?.drafts["review"] = $0 }
-    head.add(editor, gap: 6)
+    editor.removeFromSuperview()
+    reviewCard.add(editor)
+    for (index, row) in rows.enumerated() { reviewCard.add(PageFlow([row]), gap: index == 0 ? 8 : 0) }
+    if !state.pending.isEmpty {
+      reviewCard.add(text(state.pending.count == 1 ? NativeStrings.text("1 line comment goes with it")
+        : NativeStrings.text("%@ line comments go with it").replacingOccurrences(of: "%@", with: String(state.pending.count)), -2, s.muted), gap: 6)
+    }
   }
 
   func submitReview(_ words: String) async throws {
@@ -569,13 +648,43 @@ final class PullRequestView: PageDetail {
         let tint = check.failed ? s.red : check.status == "success" ? s.green : ["pending", "action-required"].contains(check.status) ? s.amber : s.muted
         let mark = NSImageView(image: s.symbol(check.failed ? "xmark.circle.fill" : check.status == "success" ? "checkmark.circle.fill" : "circle.dashed", size: 12) ?? NSImage())
         mark.contentTintColor = tint
-        var row: [NSView] = [mark, s.label(check.name, -1, s.text), s.label(check.description ?? check.word, -2, s.muted)]
+        var row: [NSView] = [mark, check.failed
+          ? PageControl(s, check.name, look: .quiet) { [weak self] in self?.toggleLog(check) } : s.label(check.name, -1, s.text),
+          s.label(check.description ?? check.word, -2, s.muted)]
         if let url = check.url { row.append(PageControl.icon(s, "Open \(check.name)", "arrow.up.right") { openWeb(url) }) }
         if check.failed { row.append(PageControl(s, "Fix", look: .quiet) { [weak self] in self?.work(PullRequestHandoff.fix(detail, check: check), worktree: true) }) }
         column.add(PageFlow(row, gap: 8), gap: 4)
+        if let log = state.logs[check.name] {
+          if let log {
+            let card = PageColumn()
+            card.inset = 12
+            card.padding = 8
+            card.paint(s.panel, s.corner(Measures.controlRadius))
+            card.add(PageNote.make(log, s.font(-3, mono: true), s.text, selectable: true))
+            column.add(card, gap: 4)
+          } else { column.add(text("Loading log…", -2, s.muted), gap: 4) }
+        }
       }
     }
     buildComments(detail)
+  }
+
+  func toggleLog(_ check: PullRequestCheck) {
+    let name = check.name
+    if state.logs.removeValue(forKey: name) != nil { return rebuild() }
+    state.logs.updateValue(nil, forKey: name)
+    rebuild()
+    Task { [weak self, host, ref] in
+      let words: String
+      do {
+        let answer: PullRequestCheckLog = try await host.page("pullRequests.checkLog", ref.merging(["check": .string(name)]) { $1 })
+        let lines = (answer.log ?? "").trimmingCharacters(in: .newlines).components(separatedBy: "\n").suffix(40).joined(separator: "\n")
+        words = lines.isEmpty ? answer.detail ?? NativeStrings.text("This check has no log.") : lines
+      } catch { words = error.localizedDescription }
+      guard let self, state.logs.keys.contains(name) else { return }
+      state.logs.updateValue(words, forKey: name)
+      rebuild()
+    }
   }
 
   private func buildComments(_ detail: PullRequestDetail) {
@@ -953,7 +1062,7 @@ final class PullRequestView: PageDetail {
     guard !state.patches.isEmpty else { return }
     let view = diff ?? ChangesInlineDiff(s)
     if diff == nil {
-      addSubview(view)
+      addSubview(view, positioned: .below, relativeTo: codeBar)
       diff = view
     }
     view.setPatch(state.patches.joined(separator: "\n"))
@@ -1129,16 +1238,31 @@ final class PullRequestView: PageDetail {
 
   override func layout() {
     super.layout()
-    let tall = min(head.height(for: bounds.width), bounds.height * 0.72)
-    put(head, 0, 0, bounds.width, tall)
+    let tall = head.height(for: bounds.width)
+    if body.contentInsets.top != tall {
+      let atTop = body.contentView.bounds.minY <= -body.contentInsets.top + 0.5
+      body.contentInsets.top = tall
+      if atTop { body.contentView.scroll(to: NSPoint(x: 0, y: -tall)) }
+    }
+    placeHead()
     var top = tall
     if !codeBar.isHidden, !codeBar.items.isEmpty {
       let bar = codeBar.height(for: bounds.width - 32)
-      put(codeBar, 16, top, bounds.width - 32, bar)
-      top += bar + 6
+      put(codeBar, 16, top + 6, bounds.width - 32, bar)
+      top += bar + 12
+    }
+    if !reviewCard.isHidden {
+      let wide = min(320, bounds.width - 24)
+      put(reviewCard, bounds.width - wide - 20, tall + 2, wide, min(reviewCard.height(for: wide), bounds.height - tall - 12))
     }
     if let diff { put(diff, 0, top, bounds.width, bounds.height - top) }
-    put(body, 0, tall, bounds.width, bounds.height - tall)
+    put(body, 0, 0, bounds.width, bounds.height)
+  }
+
+  /// The title leaves with the page, the tabs stay.
+  @objc private func placeHead() {
+    let gone = body.isHidden ? 0 : min(max(0, body.contentView.bounds.minY + body.contentInsets.top), head.lead(bounds.width))
+    put(head, 0, -gone, bounds.width, head.height(for: bounds.width))
   }
 }
 
