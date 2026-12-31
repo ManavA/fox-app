@@ -710,3 +710,58 @@ extension FixtureServer: FolderCopyHost {
   app.closeFirstRun(project: nil)
   #expect(app.main.contentView === w && w.selected == .chat("a") && w.tabs.ids.count == 1)
 }
+
+@Test @MainActor func aSplitTabKeepsTheNameOfItsFirstChat() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let shell = Pane.terminal("a", "term-1")
+  w.tabs.replace(stage.home, with: .split(UUID(), false, 0.5, .pane(shell), .split(UUID(), false, 0.5,
+    .pane(stage.right), .pane(stage.left))))
+  w.displayTab()
+  for pane in [shell, stage.left, stage.right] {
+    w.focus(pane)
+    w.layoutSubtreeIfNeeded()
+    #expect(w.tabCells[stage.home]?.title.stringValue == "Chat b")
+  }
+}
+
+@Test @MainActor func tabsKeepTheirWidthUnderThePointer() throws {
+  let stage = Stage()
+  let place = Pointer.place
+  defer { Pointer.place = place; stage.window.close() }
+  let w = stage.w
+  let plain = w.tabs.ids.map(w.tabExtent)
+  w.selectTab(stage.other)
+  w.layoutSubtreeIfNeeded()
+  #expect(w.tabs.ids.map(w.tabExtent) == plain)
+  Pointer.place = { [weak w] _ in w?.convert(NSPoint(x: 500, y: 12), to: nil) ?? .zero }
+  let before = w.newTab.frame
+  w.update(.init(projects: w.shell.projects, chats: ["a", "b", "c", "d"].map {
+    Chat(id: $0, projectID: "trail", title: "A much longer name for chat " + $0, status: .idle, updatedAt: .now)
+  }))
+  w.rebuildStrip()
+  w.layoutSubtreeIfNeeded()
+  #expect(w.newTab.frame == before)
+  Pointer.place = { _ in NSPoint(x: 500, y: 100) }
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  #expect(w.newTab.frame.minX > before.minX)
+}
+
+@Test @MainActor func aWindowForATerminalIsLowAndHasNoSideListButton() throws {
+  let app = Application(server: FixtureServer(sample: true), live: false)
+  let w = app.workspace
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")],
+    chats: [Chat(id: "a", projectID: "trail", title: "Chat a", status: .idle, updatedAt: .now)]))
+  w.tabs = Tabs()
+  let shell = Pane.terminal("a", "term-1")
+  let home = w.tabs.insert(.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(shell)))
+  w.displayTab()
+  app.detach(home, shell)
+  let child = try #require(app.children.first)
+  defer { child.main.close(); app.main.close() }
+  child.workspace.layoutSubtreeIfNeeded()
+  #expect(child.main.contentView?.frame.size == NSSize(width: 720, height: 480))
+  #expect(child.workspace.toggle.isHidden && !w.toggle.isHidden)
+}

@@ -57,7 +57,7 @@ private struct PictureShell: TerminalSession {
         for case let terminal as TerminalView in views(w) where !terminal.isHiddenOrHasHiddenAncestor {
           if let image = terminal.offscreenBitmap() { draw(NSImage(cgImage: image, size: terminal.bounds.size), terminal) }
         }
-        for cover in [w.dropHighlight, w.dragPreview, w.moveNotice, w.workspaceMenu, w.recentRun?.view].compactMap({ $0 }) where cover.superview != nil && !cover.isHidden && cover.bounds.width > 0 {
+        for cover in [w.dropHighlight, w.dragPreview, w.moveNotice, w.terminalCloseBanner, w.workspaceMenu, w.recentRun?.view].compactMap({ $0 }) where cover.superview != nil && !cover.isHidden && cover.bounds.width > 0 {
           let picture = NSImage(size: cover.bounds.size)
           picture.addRepresentation(try bitmap(cover))
           draw(picture, cover)
@@ -165,6 +165,12 @@ private struct PictureShell: TerminalSession {
       w.layoutSubtreeIfNeeded()
       try await connect()
       try shot("eight")
+      w.offerTerminalClose([TerminalRef(chatID: "look-0", terminalID: "p0")]) { true }
+      try shot("closed")
+      w.finishTerminalClose(undo: true)
+      resize(520)
+      w.showLaunching({ $0.compactTabMenu() }) { w.showWorkspaceMenu($0, at: w.compactTabs, trailing: false, width: 230) }
+      try shot("compact-menu")
     }
   }
 }

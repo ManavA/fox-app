@@ -209,6 +209,8 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   private var paneMarks = [NSImageView]()
   let mark = NSImageView(), muteMark = NSImageView(), computerMark = NSImageView()
   private var asked: Bool?
+  /// A tab is as wide as its active name needs, so that it keeps its width when it becomes active.
+  private var widestFont: NSFont?
 
   /// One small jump when an agent begins to need the person.
   private func hop() {
@@ -290,6 +292,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     title.stringValue = name
     title.textColor = active ? s.text : s.muted
     title.font = s.font(-3, active ? .medium : .regular)
+    widestFont = s.font(-3, .medium)
     let asks = symbol == TabAttention.needsYou.symbol
     if asks, asked == false { hop() }
     asked = asks
@@ -403,7 +406,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
 
   var preferredWidth: CGFloat {
     let symbol: CGFloat = (mark.isHidden ? 0 : 20) + (computerMark.isHidden ? 0 : 22)
-    let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
+    let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: widestFont ?? NSFont.systemFont(ofSize: 12)]).width
     let badge = (count.isHidden ? 0 : 32) + CGFloat(paneMarks.count) * 15
     let decorated = symbol + badge > 0 || !muteMark.isHidden
     return max(decorated ? 96 : Measures.tabMinimumWidth, min(title.font?.isFixedPitch == true ? Measures.tabMaximumMonoWidth : Measures.tabMaximumWidth,
@@ -507,8 +510,8 @@ extension NSMenuItem {
       return
     }
     stateWords = NativeStrings.text(state.label)
-    image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(paletteColors: [state.tint(s)]))
+    stateTint = state.tint(s)
+    image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil)
   }
 }
 
@@ -537,10 +540,10 @@ extension Workspace {
     return tabs.terminalOwner(in: id) ?? leaves.first(where: { $0.terminalRef != nil }) ?? focused
   }
 
-  /// The pane whose name the tab shows.
+  /// The pane whose name the tab shows: the first chat, else the first terminal. A click on another pane does not change it.
   func tabFace(_ id: String) -> Pane? {
-    guard let focused = tabs.focused(in: id), focused.dockSurface == nil else { return tabSubject(id) }
-    return focused
+    let leaves = tabs.layouts[id]?.leaves ?? []
+    return leaves.first(where: \.isConversation) ?? leaves.first { $0.terminalRef != nil } ?? tabSubject(id)
   }
 
   func renamedPane(_ id: String) -> Pane? {
@@ -690,7 +693,10 @@ extension Workspace {
     }
     tabWidth = heldTabWidth ?? dragSession?.width ?? (whole > budget || count == 0 ? fit : floor(whole / CGFloat(count)))
     if dragSession == nil && heldTabWidth == nil {
-      tabSizes = Dictionary(uniqueKeysWithValues: zip(tabs.ids, ideals.map { min(fit, $0) }))
+      let next = Dictionary(uniqueKeysWithValues: zip(tabs.ids, ideals.map { min(fit, $0) }))
+      let steady = next.merging(tabSizes) { $1 }.filter { next[$0.key] != nil }
+      let holds = titleWatch.pointerInside && steady.values.reduce(0, +) <= budget
+      tabSizes = holds ? steady : next
     }
     let total = tabBoundary(count, order: tabs.ids)
     let viewport = min(budget, total)
@@ -1309,4 +1315,31 @@ extension Pane {
     case .dock(let surface, _): surface.symbol
     }
   }
+}
+
+/// Tabs keep their widths while the pointer is in the title bar, so that nothing moves away under a click.
+@MainActor final class TitleWatch: NSResponder {
+  private weak var workspace: Workspace?
+  private var area: NSTrackingArea?
+
+  init(_ workspace: Workspace) {
+    self.workspace = workspace
+    super.init()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  var pointerInside: Bool {
+    guard let workspace, let window = workspace.window, let area else { return false }
+    return area.rect.contains(workspace.convert(Pointer.place(window), from: nil))
+  }
+
+  func place(_ rect: NSRect) {
+    guard let workspace, rect != area?.rect else { return }
+    if let area { workspace.removeTrackingArea(area) }
+    let next = NSTrackingArea(rect: rect, options: [.activeInKeyWindow, .mouseEnteredAndExited], owner: self)
+    workspace.addTrackingArea(next)
+    area = next
+  }
+
+  override func mouseExited(with event: NSEvent) { workspace?.needsLayout = true }
 }

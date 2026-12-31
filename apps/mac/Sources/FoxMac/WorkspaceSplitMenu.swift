@@ -23,6 +23,11 @@ extension RemoteServer: FolderCopyHost {}
 extension NSMenuItem {
   @MainActor private static var dragKey: UInt8 = 0
   @MainActor private static var stateKey: UInt8 = 0
+  @MainActor private static var tintKey: UInt8 = 0
+  @MainActor var stateTint: NSColor? {
+    get { objc_getAssociatedObject(self, &Self.tintKey) as? NSColor }
+    set { objc_setAssociatedObject(self, &Self.tintKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
   @MainActor var stateWords: String? {
     get { objc_getAssociatedObject(self, &Self.stateKey) as? String }
     set { objc_setAssociatedObject(self, &Self.stateKey, newValue, .OBJC_ASSOCIATION_COPY_NONATOMIC) }
@@ -877,7 +882,7 @@ final class WorkspaceMenuView: Surface {
       row.put(label, leading, 5, width - leading - trailing - 8, 18)
       if let image = item.image, rowActions == nil {
         let icon = NSImageView(image: image)
-        icon.contentTintColor = style.text
+        icon.contentTintColor = item.stateTint ?? style.text
         icon.alphaValue = item.badge == nil ? 1 : 0.5
         row.put(icon, 8, 6, 16, 16)
       }

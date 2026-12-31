@@ -987,7 +987,7 @@ func workspaceKey(_ code: UInt16, modifiers: NSEvent.ModifierFlags = [], window:
     _ = w.route(event)
     #expect(w.selected == pane)
     let subject = pane == second ? second : chat
-    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(pane))
+    #expect(w.tabCells[id]?.title.stringValue == w.paneTitle(chat))
     #expect(w.sidebar.active == subject.chatID)
     #expect(w.sidebar.visibleChats == Set([chat.chatID!, second.chatID!]))
   }
