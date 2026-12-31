@@ -137,28 +137,37 @@ export function placeAgentList<T>(input: {
   readonly previous: AgentListPlacement;
   readonly hold: boolean;
   readonly openKey: string | null;
+  /** Replaces the order by time in every section but Needs you. */
+  readonly compare?: ((left: T, right: T) => number) | undefined;
 }): ReadonlyArray<AgentListEntry<T>> {
   const previous = new Map(input.previous.map((row, index) => [row.key, { ...row, index }]));
-  const placed = input.entries.map((entry) => {
-    const before = previous.get(entry.key);
-    if (before === undefined) return entry;
-    if (input.hold) return { ...entry, state: before.state };
-    const keepsPlace =
-      entry.key === input.openKey &&
-      entry.state === "idle" &&
-      (before.state === "done" || before.state === "needs-you");
-    return keepsPlace ? { ...entry, state: before.state } : entry;
-  });
-  const byTime = (a: AgentListEntry<T>, b: AgentListEntry<T>) =>
-    (a.state === "needs-you" ? a.since - b.since : b.since - a.since) || a.key.localeCompare(b.key);
+  // Rows start where they were drawn, so the sort below meets a list that is nearly in order.
+  const known = new Map(input.entries.map((entry) => [entry.key, entry]));
+  const drawn = input.previous.flatMap(({ key }) => known.get(key) ?? []);
+  const placed = [...drawn, ...input.entries.filter(({ key }) => !previous.has(key))].map(
+    (entry) => {
+      const before = previous.get(entry.key);
+      if (before === undefined) return entry;
+      if (input.hold) return { ...entry, state: before.state };
+      const keepsPlace =
+        entry.key === input.openKey &&
+        entry.state === "idle" &&
+        (before.state === "done" || before.state === "needs-you");
+      return keepsPlace ? { ...entry, state: before.state } : entry;
+    },
+  );
+  const inOrder = (a: AgentListEntry<T>, b: AgentListEntry<T>) =>
+    (a.state === "needs-you" ? 0 : (input.compare?.(a.item, b.item) ?? 0)) ||
+    (a.state === "needs-you" ? a.since - b.since : b.since - a.since) ||
+    a.key.localeCompare(b.key);
   return AGENT_LIST_STATES.flatMap((state) =>
     placed
       .filter((entry) => entry.state === state)
       .sort((a, b) => {
-        if (!input.hold) return byTime(a, b);
+        if (!input.hold) return inOrder(a, b);
         const left = previous.get(a.key)?.index ?? Number.POSITIVE_INFINITY;
         const right = previous.get(b.key)?.index ?? Number.POSITIVE_INFINITY;
-        return left === right ? byTime(a, b) : left - right;
+        return left === right ? inOrder(a, b) : left - right;
       }),
   );
 }

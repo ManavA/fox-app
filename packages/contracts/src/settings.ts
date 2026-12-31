@@ -722,6 +722,17 @@ export const ClientSettingsFields = Schema.Struct({
   boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Groups sidebar threads by what their agent is doing instead of by project. */
   sidebarAgentsByState: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Groups sidebar threads by the day of their last activity. Agents by state goes first. */
+  sidebarByDate: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Set once a view was picked. Until then a window with tabs lists agents by state. */
+  sidebarViewPicked: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** The picked sort per way to organize the sidebar. A missing one keeps the order it starts with. */
+  sidebarSortBy: Schema.Record(Schema.String, Schema.String).pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
+  ),
+  sidebarShowFinished: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarShowHelpers: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarShowEmptyProjects: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
