@@ -14,7 +14,7 @@ Press `Cmd+K` on macOS or `Ctrl+K` elsewhere, or tap the search button on a phon
 
 Each row names its source: a setting, chat, file, code, note, terminal, page, skill, task or action. The list has at most eight rows. **Show all results** opens the longer lists.
 
-- **Settings** change in their row. Click the switch or choice, or press `Enter`.
+- **Settings** change in their row, and the row says what `Enter` will do, such as **Turn off**. When the match is uncertain, `Enter` opens the setting and changes nothing.
 - **Tasks** only fill the message field. You send them.
 - **Stop, delete and restart** always ask first and name the chat.
 - What you pick for some words comes first the next time you use those words. This stays on your computer. Choose **Forget search picks** to clear it.

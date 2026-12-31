@@ -2014,6 +2014,7 @@
   "f1e1dc74eb233c16": "Plan",
   "e1d7e7bf29765238": "Picked before",
   "f83da405de118bed": ["Restart the agent of \"", ["title"], "\"?"],
+  "5ab856042cab0cdc": ["Set to ", ["value"]],
   "ac6079a3437adbf6": "Best matches",
   "590beab4a792d02f": "Show all results",
   "5df0fa1ad760eb28": "No agent is running.",

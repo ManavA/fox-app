@@ -62,6 +62,8 @@ type Item = CommandPaletteActionItem | CommandPaletteSubmenuItem;
 const ASK_GROUP = "ask";
 const MESSAGE_HITS = 24;
 const READ_AHEAD = 50;
+/** Below this, Enter opens a setting instead of changing it. */
+const SURE = 0.6;
 /** The word of the message that answers the request, so the chat opens with it in view. */
 function wordInMessage(snippet: string, query: string): string {
   const asked = new Set(
@@ -381,6 +383,7 @@ export function useCommandPaletteAsk(input: {
     task: projectRef === null ? null : askTask(query),
   });
   const why = new Map(ranked.map((row) => [row.id, row.why]));
+  const sure = new Set(ranked.filter(({ score }) => score >= SURE).map(({ id }) => id));
   const holds = input.interacted && shown.query === query;
   const values = holds
     ? shown.values.filter((value) => items.has(value))
@@ -395,7 +398,8 @@ export function useCommandPaletteAsk(input: {
 
   const rowOf = (value: string): Item => {
     const { item: found, kind } = items.get(value)!;
-    const item = kind === "setting" ? settingItem(found, query) : withSecondStep(found);
+    const change = kind === "setting" && sure.has(value) ? settingChange(found, query) : null;
+    const item = change?.item ?? withSecondStep(found);
     const reason = why.get(value);
     const pickedBefore = picked.includes(value);
     const isField = kind === "setting" && ASK_SETTING_CONTROLS[value.slice(8)] !== undefined;
@@ -405,13 +409,15 @@ export function useCommandPaletteAsk(input: {
       ...item,
       ...(item.threadContentMatch
         ? {}
-        : pickedBefore
-          ? { description: note(gt`Picked before`) }
-          : reason && (kind === "action" || kind === "setting")
-            ? { description: note(reason) }
-            : typeof item.description === "string" && isWide
-              ? { description: note(item.description) }
-              : {}),
+        : change?.effect
+          ? { description: change.effect }
+          : pickedBefore
+            ? { description: note(gt`Picked before`) }
+            : reason && (kind === "action" || kind === "setting")
+              ? { description: note(reason) }
+              : typeof item.description === "string" && isWide
+                ? { description: note(item.description) }
+                : {}),
       titleTrailingContent: (
         <AskRowEnd kind={kind}>
           {item.titleTrailingContent}
@@ -452,15 +458,19 @@ export function useCommandPaletteAsk(input: {
     };
   }
 
-  function settingItem(item: Item, asked: string): Item {
+  /** The row that changes a setting, with what Enter will do to it. */
+  function settingChange(
+    item: Item,
+    asked: string,
+  ): { readonly item: Item; readonly effect: string | null } | null {
     const id = item.value.slice("setting:".length);
     const control = ASK_SETTING_CONTROLS[id];
-    if (!control || item.kind !== "action") return item;
+    if (!control || item.kind !== "action") return null;
     const change = (value: boolean | number | string) =>
       updateClientSettings(askSettingPatch(control, value));
     const state = readAskSetting(id, control, getClientSettings(), asked);
     if (state.kind === "choice" && control.kind === "choice" && state.named === null) {
-      return {
+      const choices: CommandPaletteSubmenuItem = {
         ...item,
         kind: "submenu",
         addonIcon: item.icon,
@@ -480,8 +490,23 @@ export function useCommandPaletteAsk(input: {
           },
         ],
       };
+      return { item: choices, effect: null };
     }
-    return {
+    const named =
+      state.kind === "choice" && control.kind === "choice"
+        ? control.choices.find(({ value }) => value === state.named)
+        : undefined;
+    const effect =
+      state.kind === "switch"
+        ? state.next
+          ? gt`Turn on`
+          : gt`Turn off`
+        : state.kind === "size"
+          ? gt`Set to ${{ value: `${state.next} px` }}`
+          : named
+            ? gt`Set to ${{ value: messages(named.label) }}`
+            : null;
+    const row: CommandPaletteActionItem = {
       ...item,
       keepOpen: true,
       run: async () => {
@@ -491,6 +516,7 @@ export function useCommandPaletteAsk(input: {
         } else await change(now.next);
       },
     };
+    return { item: row, effect };
   }
 
   const showsAll = allFor === query;

@@ -79,9 +79,21 @@ it("changes a setting in its row and stays open", async () => {
   await using _app = await open();
   await ask("sound off");
   await expect.element(first()).toMatchTextContent("Setting");
+  await expect.element(first()).toMatchTextContent("Set to Quiet");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(getClientSettings().needsYouAlert).toBe("quiet"));
   await expect.element(page.getByRole("combobox")).toBeVisible();
+});
+
+it("opens a setting it is not sure about instead of changing it", async () => {
+  using _environment = environment();
+  await using app = await open();
+  await ask("camera zoom flash thing");
+  await expect.element(first()).toMatchTextContent("Capture flash");
+  const before = getClientSettings();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("/settings"));
+  expect(getClientSettings()).toEqual(before);
 });
 
 it("makes text larger with Enter and smaller with its button", async () => {
