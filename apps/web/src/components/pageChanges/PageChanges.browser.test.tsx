@@ -80,7 +80,7 @@ it("opens from the answer, and a mark becomes a comment with the picture and the
 
   await page.getByRole("button", { name: "1 page changed" }).click();
   await expect.element(page.getByRole("dialog", { name: "Page changes" })).toBeVisible();
-  await expect.element(page.getByRole("img", { name: "/ Before" })).toBeVisible();
+  await expect.element(page.getByRole("img", { name: "Trail shop Before" })).toBeVisible();
   await page.getByRole("button", { name: "Comment on change 1" }).last().click();
   await page.getByRole("textbox", { name: "Comment for the agent" }).fill("Keep it blue");
   await page.getByRole("button", { name: "Add to message" }).click();
@@ -104,6 +104,11 @@ it("moves between pages and layouts with the keyboard", async () => {
   await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
   openPageChanges(scopeThreadRef(ENVIRONMENT_ID, thread.id));
 
+  await expect.element(page.getByText("1 of 3")).toBeVisible();
+  await userEvent.keyboard("{ArrowRight}");
+  await expect.element(page.getByText("2 of 3")).toBeVisible();
+  await userEvent.keyboard("{ArrowLeft}");
+
   await page.getByRole("button", { name: "Slider" }).click();
   const slider = page.getByRole("slider", { name: "Before and after" });
   await expect.element(slider).toHaveValue("50");
@@ -112,7 +117,36 @@ it("moves between pages and layouts with the keyboard", async () => {
   await expect.element(slider).toHaveValue("49");
 
   (page.getByRole("region", { name: "Pictures" }).element() as HTMLElement).focus();
+  await expect.element(page.getByText("1 of 3")).toBeVisible();
   await userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}");
+  await expect.element(page.getByText("3 of 3")).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Dark" }))
+    .toHaveAttribute("aria-pressed", "true");
+  await userEvent.keyboard("{ArrowLeft}");
+  await expect.element(page.getByText("2 of 3")).toBeVisible();
+});
+
+it("offers one menu of pages and a switch for width and colors, also where nothing changed", async () => {
+  await page.viewport(1280, 900);
+  const thread = editingThread("pages-choices");
+  const run = runOf(thread);
+  const same = { state: "same", before: null, after: null, areas: [] } as const;
+  const views = run.views.map((view) =>
+    view.path === "/" && view.scheme === "dark" ? { ...view, ...same } : view,
+  );
+  using _pages = answer({ runs: [{ ...run, views }] });
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  openPageChanges(scopeThreadRef(ENVIRONMENT_ID, thread.id));
+
+  const menu = page.getByRole("combobox", { name: "Page" });
+  await expect.element(menu).toHaveTextContent("Trail shop · 2 changes");
+  await page.getByRole("button", { name: "Dark · No change" }).click();
+  await expect.element(page.getByRole("status").getByText("No change")).toBeVisible();
+  await expect.element(page.getByRole("button", { name: "Desktop" })).toBeDisabled();
+  await menu.click();
+  await page.getByRole("option", { name: "Guides · Could not compare" }).click();
   await expect
     .element(page.getByText("Could not compare: The start command stopped with code 1"))
     .toBeVisible();

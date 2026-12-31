@@ -46,6 +46,7 @@ export const samplePageChanges = (threadId: ThreadId, runId: RunId): PageChanges
     view(1280, "dark", {
       id: "/news-1280-dark",
       path: "/news",
+      title: "Guides",
       state: "notCompared",
       before: null,
       areas: [],

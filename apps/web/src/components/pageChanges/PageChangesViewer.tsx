@@ -7,7 +7,6 @@ import type {
   PageViewChange,
 } from "@t3tools/contracts/pageChanges";
 import { useGT } from "gt-react";
-import { MonitorIcon, MoonIcon, SmartphoneIcon } from "lucide-react";
 import { type KeyboardEvent, type PointerEvent, useState } from "react";
 
 import { useAssetUrlState } from "../../assets/assetUrls";
@@ -19,10 +18,15 @@ import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group";
 import { cutPicture, pageComment } from "./pageComment";
+import { PageChoices, usePageName } from "./PageChoices";
+import { changedViewFrom, isChangedView, pagesOf } from "./pageViews";
 import { usePageChanges } from "./usePageChanges";
 
 type Mode = "sides" | "slider";
 type Side = "before" | "after";
+
+// The arrow keys work from the moment the dialog opens.
+const focusPictures = (region: HTMLDivElement | null) => region?.focus();
 
 const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
 
@@ -108,6 +112,7 @@ function Marks({
 }
 
 function Comparison({
+  page,
   view,
   mode,
   marks,
@@ -116,6 +121,7 @@ function Comparison({
   selected,
   onSelect,
 }: {
+  readonly page: string;
   readonly view: PageViewChange;
   readonly mode: Mode;
   readonly marks: boolean;
@@ -126,7 +132,6 @@ function Comparison({
 }) {
   const gt = useGT();
   const [split, setSplit] = useState(50);
-  const page = view.path;
   const drag = (event: PointerEvent<HTMLDivElement>) => {
     if (event.type === "pointerdown") event.currentTarget.setPointerCapture(event.pointerId);
     else if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
@@ -318,12 +323,18 @@ export default function PageChangesViewer({
   const [selected, setSelected] = useState<PageChangeArea | null>(null);
   const [outcome, setOutcome] = useState<"added" | "withoutPicture" | null>(null);
   const run = snapshot?.runs.find((entry) => runId === null || entry.runId === runId);
-  const views = run?.views.filter((entry) => entry.state !== "same") ?? [];
-  const view = views.find((entry) => entry.id === viewId) ?? views[0];
+  const pages = pagesOf(run?.views ?? []);
+  const views = pages.flatMap((entry) => entry.views);
+  const view =
+    views.find((entry) => entry.id === viewId) ??
+    views.find(isChangedView) ??
+    views.find((entry) => entry.state !== "same");
+  const page = pages.find((entry) => entry.path === view?.path);
+  const nameOf = usePageName();
   const before = usePicture(threadRef, view?.before ?? null);
   const after = usePicture(threadRef, view?.after ?? null);
 
-  if (view === undefined) {
+  if (view === undefined || page === undefined) {
     return (
       <div
         className="grid flex-1 place-items-center p-6 text-sm text-muted-foreground"
@@ -344,22 +355,28 @@ export default function PageChangesViewer({
       </div>
     );
   }
-  const show = (id: string) => {
-    setViewId(id);
+  const show = (next: PageViewChange) => {
+    setViewId(next.id);
     setSelected(null);
     setOutcome(null);
   };
   const step = (event: KeyboardEvent<HTMLDivElement>) => {
-    const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
-    if (by === 0 || event.defaultPrevented || event.target !== event.currentTarget) return;
-    const next = views[views.indexOf(view) + by];
+    const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : null;
+    const target = event.target as HTMLElement;
+    if (by === null || event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey)
+      return;
+    // Keys of the open page menu arrive here too, through its portal.
+    if (!event.currentTarget.contains(target) || target.closest("input, textarea") !== null) return;
+    const next = changedViewFrom(views, view, by);
     if (next === undefined) return;
     event.preventDefault();
-    show(next.id);
+    show(next);
   };
+  const changed = views.filter(isChangedView);
+  const position = changed.indexOf(view) + 1;
   const state = {
     changed: null,
-    same: null,
+    same: gt`No change`,
     added: gt`New page`,
     removed: gt`Page is gone`,
     unsteady: gt`Looks different on every load`,
@@ -367,31 +384,14 @@ export default function PageChangesViewer({
   }[view.state];
   const both = view.before !== null && view.after !== null;
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col" onKeyDown={step}>
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pb-3">
-        <ToggleGroup
-          variant="ghost"
-          size="segmented"
-          aria-label={gt({ context: "web pages" })`Pages`}
-          className="max-w-full overflow-x-auto"
-          value={[view.id]}
-          onValueChange={([next]) => {
-            if (typeof next === "string") show(next);
-          }}
-        >
-          {views.map((entry) => (
-            <ToggleGroupItem
-              key={entry.id}
-              value={entry.id}
-              title={entry.title}
-              aria-label={`${entry.path}, ${entry.width < 600 ? gt({ context: "screen width" })`phone` : gt({ context: "screen width" })`desktop`}, ${entry.scheme === "dark" ? gt({ context: "color scheme" })`dark` : gt({ context: "color scheme" })`light`}`}
-            >
-              {entry.width < 600 ? <SmartphoneIcon aria-hidden /> : <MonitorIcon aria-hidden />}
-              {entry.scheme === "dark" ? <MoonIcon aria-hidden /> : null}
-              <span className="max-w-40 truncate">{entry.path}</span>
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <PageChoices pages={pages} page={page} view={view} onShow={show} />
+        {position > 0 ? (
+          <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+            {gt`${{ position }} of ${{ count: changed.length }}`}
+          </span>
+        ) : null}
         <div className="ms-auto flex flex-wrap items-center gap-2">
           {both ? (
             <ToggleGroup
@@ -423,19 +423,26 @@ export default function PageChangesViewer({
         </div>
       </div>
       {state === null ? null : (
-        <p role="status" className="shrink-0 px-4 pb-3 text-sm text-warning-foreground">
+        <p
+          role="status"
+          className={cn(
+            "shrink-0 px-4 pb-3 text-sm",
+            view.state === "same" ? "text-muted-foreground" : "text-warning-foreground",
+          )}
+        >
           {state}
         </p>
       )}
       <div
         role="region"
         aria-label={gt`Pictures`}
+        ref={focusPictures}
         tabIndex={0}
         className="min-h-0 flex-1 overflow-auto px-4 pb-4 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        onKeyDown={step}
       >
         <Comparison
           key={view.id}
+          page={nameOf(page)}
           view={view}
           mode={mode}
           marks={marks}
@@ -465,6 +472,6 @@ export default function PageChangesViewer({
           {outcome === "added" ? gt`Added to your message` : gt`Added without the picture`}
         </p>
       ) : null}
-    </>
+    </div>
   );
 }
