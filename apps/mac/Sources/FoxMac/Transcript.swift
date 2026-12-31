@@ -140,6 +140,12 @@ final class Transcript: OverlayScroll {
     setDetail(detail, terminal: terminalView)
   }
 
+  func applyColumn(_ style: Style) {
+    self.style = style
+    changed.formUnion(visible.keys)
+    needsLayout = true
+  }
+
   func applyDiffColors(_ style: Style) {
     self.style = style
     changed.formUnion(visible.keys)

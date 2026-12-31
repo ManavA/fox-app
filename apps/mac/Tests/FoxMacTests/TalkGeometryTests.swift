@@ -310,16 +310,32 @@ extension TalkGeometryTests {
     #expect(chosen.hint.font?.isFixedPitch == true)
   }
 
-  @Test func aPersonWhoNeverChoseAWidthGetsTheNormalOne() {
-    func box(_ width: ChatWidth?) -> NSRect {
+  @Test func aPersonWhoNeverChoseAWidthGetsTheWideOneUnlessTheWindowIsSmall() throws {
+    _ = NSApplication.shared
+    func workspace(_ change: (inout Preferences) -> Void = { _ in }) throws -> (Workspace, Conversation) {
       var preferences = Preferences()
-      preferences.chatWidth = width
-      let view = Conversation("fixture", Draft(preferences), preferences, FixtureServer(), live: false)
-      view.frame = NSRect(x: 0, y: 0, width: 1400, height: 763)
-      view.layout()
-      return view.composer.frame
+      change(&preferences)
+      let workspace = Workspace(FixtureServer(), preferences, Tabs(), live: false)
+      workspace.update(.init(projects: [Project(id: "sample", name: "Sample", path: "/sample")],
+        chats: [Chat(id: "chat", projectID: "sample", title: "Sample", status: .idle, updatedAt: .now)]))
+      workspace.open("chat")
+      let chat = try #require(workspace.focused)
+      chat.acceptChatUpdate(.snapshot(talkFixture(1)))
+      return (workspace, chat)
     }
-    #expect(box(nil) == box(.comfortable) && box(nil).width == 736 && box(.wide).width > 1200)
+    func column(_ made: (Workspace, Conversation), _ width: CGFloat) -> CGFloat {
+      made.0.frame.size = NSSize(width: width, height: 807)
+      made.0.layoutSubtreeIfNeeded()
+      #expect(made.1.transcript.style.column == made.1.s.column)
+      return made.1.composer.frame.width
+    }
+    let unchosen = try workspace()
+    #expect(column(unchosen, 1800) == 1400)
+    #expect(column(unchosen, 1280) == 736)
+    #expect(column(unchosen, 1440) > 1000)
+    #expect(column(try workspace { $0.chatWidth = .wide }, 1280) > 900)
+    #expect(column(try workspace { $0.chatWidth = .comfortable }, 1800) == 736)
+    #expect(column(try workspace { $0.wide = false }, 1800) == 736)
   }
 
   @Test(arguments: [500, 778, 1203, 1800])

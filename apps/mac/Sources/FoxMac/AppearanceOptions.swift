@@ -18,12 +18,15 @@ extension Settings {
       \.glassOpacity, default: 80, values: 40...100, step: 5, unit: "%")
     appearanceToggle(rows, "Same side panel width in every chat", "When off, each chat keeps its own width.",
       \.sharedPanelWidth, default: false)
-    let width = p.chatWidth ?? (p.wide == true ? .wide : .comfortable)
+    let width = p.effectiveChatWidth
     rows.item("Chat width", "How wide messages can grow on large screens.", controls: [
       Choice("Chat width", ChatWidth.allCases.map(\.title), width.title) { [weak self] title in
         self?.change { $0.chatWidth = ChatWidth.allCases.first { $0.title == title } }
       },
-    ], reset: appearanceReset("Chat width", width != .comfortable) { $0.chatWidth = .comfortable })
+    ], reset: appearanceReset("Chat width", p.chatWidth != nil || p.wide != nil) {
+      $0.chatWidth = nil
+      $0.wide = nil
+    })
     let density = p.density ?? .comfortable
     rows.item("Side list spacing", "Compact shows more rows.", controls: [
       Choice("Side list spacing", Density.allCases.map(\.title), density.title) { [weak self] title in

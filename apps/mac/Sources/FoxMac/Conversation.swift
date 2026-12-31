@@ -449,7 +449,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   var pickerFavoriteTask: Task<Void, Never>?
   var modelPopover: ModelPickerOverlay?
   var activeRunID: String? { didSet { if oldValue != activeRunID { refresh() } } }
-  let s: Style
+  private(set) var s: Style
   let server: any FoxServer
   private var stream: Task<Void, Never>?
   var raceTask: Task<Void, Never>?
@@ -1160,6 +1160,10 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
     super.layout()
+    if let workspace, s.fitColumn(inWindow: workspace.bounds.width) {
+      transcript.applyColumn(s)
+      awayNotice.applyColumn(s)
+    }
     let column = isHero ? Measures.column : s.column
     let lane = Measures.chatColumn(in: bounds.width, maximum: column)
     let w = lane.width

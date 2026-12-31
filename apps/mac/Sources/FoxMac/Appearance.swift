@@ -405,7 +405,8 @@ extension NSColor {
   let promptSize: CGFloat
   let fontSmoothing: Bool
   let htmlPreviewWidth: String
-  let column: CGFloat
+  private(set) var column: CGFloat
+  let choseColumn: Bool
   let compactList: Bool
   let size: CGFloat
   let interfaceFont, monospaceFont: String?
@@ -420,6 +421,13 @@ extension NSColor {
   let browserCustomSearchUrl: String?
   var appearance: NSAppearance? { NSAppearance(named: dark ? .darkAqua : .aqua) }
 
+  mutating func fitColumn(inWindow width: CGFloat) -> Bool {
+    let fitted = (width > Measures.smallWindow ? ChatWidth.wide : .comfortable).column
+    guard !choseColumn, column != fitted else { return false }
+    column = fitted
+    return true
+  }
+
   static var systemDark: Bool {
     let settings = UserDefaults.standard.persistentDomain(forName: UserDefaults.globalDomain)
     return settings?["AppleInterfaceStyle"] as? String == "Dark"
@@ -427,7 +435,8 @@ extension NSColor {
 
   init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil, sidebarState: Bool? = nil) {
     htmlPreviewWidth = p.htmlPreviewWidth ?? "chat"
-    column = (p.chatWidth ?? (p.wide == true ? .wide : .comfortable)).column
+    column = p.effectiveChatWidth.column
+    choseColumn = p.chatWidth != nil || p.wide != nil
     size = CGFloat(p.fontSizeInterface ?? p.size)
     interfaceFont = p.fontFamilySans ?? p.interfaceFont
     monospaceFont = p.fontFamilyCode ?? p.terminalFont

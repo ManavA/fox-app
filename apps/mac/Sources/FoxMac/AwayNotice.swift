@@ -5,7 +5,7 @@ import FoxKit
 final class AwayNotice: Surface {
   let label: NSTextField
   let action: ActionButton
-  private let style: Style
+  private var style: Style
 
   init(_ style: Style, connect: @escaping () -> Void) {
     self.style = style
@@ -27,6 +27,11 @@ final class AwayNotice: Surface {
     label.stringValue = text
     label.toolTip = text
     action.title = title
+    needsLayout = true
+  }
+
+  func applyColumn(_ style: Style) {
+    self.style = style
     needsLayout = true
   }
 

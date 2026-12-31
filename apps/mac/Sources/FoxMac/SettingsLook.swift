@@ -20,6 +20,10 @@ enum ChatWidth: String, Codable, CaseIterable {
   }
 }
 
+extension Preferences {
+  var effectiveChatWidth: ChatWidth { chatWidth ?? (wide == false ? .comfortable : .wide) }
+}
+
 enum AccentColor: String, Codable, CaseIterable {
   case blue, violet, pink, red, orange, green, gray
 
