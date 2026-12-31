@@ -35,6 +35,7 @@ export function FolderChooser({
   initialPath = HOME,
   recent,
   disabled,
+  anyFolder = false,
   onChange,
   onOpen,
   onPickNative,
@@ -44,6 +45,8 @@ export function FolderChooser({
   readonly initialPath?: string;
   readonly recent: ReadonlyArray<ChosenFolder>;
   readonly disabled: boolean;
+  /** Also gives the home folder, "/", and a path whose folder is not read yet. */
+  readonly anyFolder?: boolean;
   readonly onChange: (folder: ChosenFolder | null) => void;
   readonly onOpen: (folder: ChosenFolder) => void;
   /** The computer's own folder window, where Fox can open one. */
@@ -66,13 +69,18 @@ export function FolderChooser({
 
   const go = (next: string) => {
     setPath(next);
-    const inside = hasTrailingPathSeparator(next) && next !== HOME && next !== "/";
+    const inside = hasTrailingPathSeparator(next) && (anyFolder || (next !== HOME && next !== "/"));
     onChange(inside ? { path: next, name: inferProjectTitleFromPath(next) } : null);
   };
   const type = (text: string) => {
     const next = resolvePastedPath(path, text);
     go(next);
-    if (hasTrailingPathSeparator(next) || getBrowseDirectoryPath(next) !== directory) return;
+    if (hasTrailingPathSeparator(next)) return;
+    if (getBrowseDirectoryPath(next) !== directory || query.data === null) {
+      if (anyFolder && next.trim() !== "")
+        onChange({ path: next, name: inferProjectTitleFromPath(next) });
+      return;
+    }
     const match = filterFilesystemBrowseEntries(entries, getBrowseLeafPathSegment(next)).exactEntry;
     if (match) onChange({ path: match.fullPath, name: match.name });
   };

@@ -34,6 +34,7 @@ vi.mock(
 
 const editor = page.getByTestId("composer-editor");
 const note = page.getByRole("textbox", { name: "Note" });
+const rest = "The sheet is narrow. The sheet is narrow. The end.";
 const longNote = `Round before printing. ${"The sheet is narrow. ".repeat(MEMORY_NOTE_MAX_CHARS / 20)}The end.`;
 
 it.each(["typed", "menu"] as const)(
@@ -72,6 +73,16 @@ it.each(["typed", "menu"] as const)(
     await expect.element(note).toBeVisible();
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect.element(note).not.toBeInTheDocument();
-    await expect.element(editor).not.toHaveTextContent("Round");
+    // The note holds the start of the message, so only that leaves the box.
+    await expect.element(editor).toHaveTextContent(rest);
+
+    await editor.click();
+    await userEvent.keyboard("{Control>}{Home}{/Control}");
+    await cdp().send("Input.insertText", { text: "/remember " });
+    await userEvent.keyboard("{Enter}");
+    await note.fill("Something else");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect.element(note).not.toBeInTheDocument();
+    await expect.element(editor).toHaveTextContent(rest);
   },
 );

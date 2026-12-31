@@ -15,6 +15,7 @@ import {
   badNameProblem,
   canMakeProjects,
   chosenPlace,
+  missingFolderProblem,
   newProjectProblem,
   placeLabel,
   useNewProjectPlaces,
@@ -35,6 +36,7 @@ export function NewProjectForm({
   const m = useMessages();
   const [name, setName] = useState(() => useNewProjectRequest.getState().request?.name ?? "");
   const [problem, setProblem] = useState<string | null>(null);
+  const [folderMissing, setFolderMissing] = useState(false);
   const [creating, setCreating] = useState(false);
   const [placeOpen, setPlaceOpen] = useState(false);
   const [pickedEnvironmentId, setPickedEnvironmentId] = useState<EnvironmentId | null>(null);
@@ -57,7 +59,7 @@ export function NewProjectForm({
   };
   const create = async () => {
     const trimmed = name.trim();
-    if (creating || computer === undefined || trimmed === "") return;
+    if (creating || folderMissing || computer === undefined || trimmed === "") return;
     const bad = badNameProblem(trimmed);
     if (bad !== null) {
       setProblem(m(bad));
@@ -65,7 +67,12 @@ export function NewProjectForm({
     }
     setProblem(null);
     setCreating(true);
-    await createNewProject(
+    const { request } = useNewProjectRequest.getState();
+    // Another chat can ask for a name meanwhile; its form stays.
+    const finish = () => {
+      if (useNewProjectRequest.getState().request === request) finishNewProject();
+    };
+    const made = await createNewProject(
       {
         environmentId: computer.environmentId,
         name: trimmed,
@@ -74,11 +81,12 @@ export function NewProjectForm({
         ...(parentPath === null ? {} : { parentPath }),
       },
       async (ref, project) => {
-        finishNewProject();
+        finish();
         await onCreated(ref, project);
       },
       (error) => setProblem(m(newProjectProblem(error))),
     );
+    if (made) finish();
     setCreating(false);
   };
 
@@ -114,13 +122,16 @@ export function NewProjectForm({
             setProblem(null);
           }}
         />
-        <Button type="submit" disabled={creating || computer === undefined || name.trim() === ""}>
+        <Button
+          type="submit"
+          disabled={creating || folderMissing || computer === undefined || name.trim() === ""}
+        >
           {creating ? <T>Creating…</T> : <T>Create</T>}
         </Button>
       </div>
-      {problem === null ? null : (
+      {problem === null && !folderMissing ? null : (
         <p role="alert" className="text-destructive-foreground text-sm">
-          {problem}
+          {folderMissing ? m(missingFolderProblem) : problem}
         </p>
       )}
       <div className="flex min-w-0 items-center gap-2 text-muted-foreground text-sm">
@@ -132,7 +143,14 @@ export function NewProjectForm({
               : gt`in ${{ folder: place }}`}
         </span>
         {computer !== undefined && (exact || computers.length > 1) ? (
-          <Popover open={placeOpen} onOpenChange={setPlaceOpen}>
+          <Popover
+            open={placeOpen}
+            onOpenChange={(open) => {
+              setPlaceOpen(open);
+              // The field starts again at the folder in use.
+              if (open) setFolderMissing(false);
+            }}
+          >
             <PopoverTrigger
               disabled={creating}
               render={<InlineButton tone="default" className="shrink-0" />}
@@ -149,6 +167,7 @@ export function NewProjectForm({
                     onValueChange={([value]) => {
                       const next = computers.find(({ environmentId }) => environmentId === value);
                       if (next) setPickedEnvironmentId(next.environmentId);
+                      setFolderMissing(false);
                       setProblem(null);
                     }}
                   >
@@ -166,8 +185,10 @@ export function NewProjectForm({
                     initialPath={`${place.replace(/[\\/]+$/, "")}/`}
                     recent={[]}
                     disabled={false}
+                    anyFolder
                     onChange={(folder) => {
                       if (folder) choosePlace(computer.environmentId, folder.path);
+                      setFolderMissing(folder === null);
                       setProblem(null);
                     }}
                     onOpen={() => undefined}
