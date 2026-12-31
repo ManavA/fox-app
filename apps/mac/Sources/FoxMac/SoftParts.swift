@@ -365,7 +365,7 @@ enum SoftHue: CaseIterable {
 
   private static func foxImage(_ side: CGFloat, style: Style) -> NSImage {
     let source = ProviderLogo.image("fox-app", name: "Fox", ink: style.text, dark: style.dark)
-    guard style.terminal else { return source }
+    guard style.terminal else { return source.copy() as? NSImage ?? source }
     let ink = style.accent
     return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
       source.draw(in: rect)

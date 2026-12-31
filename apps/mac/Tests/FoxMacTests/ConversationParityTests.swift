@@ -397,7 +397,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
   workspace.rememberSidebarSearch()
   let recent = workspace.sidebarHistoryMenu()
   #expect(recent.item(withTitle: "content only") != nil)
-  try #require(recent.item(withTitle: "Clear history") as? ChatMenuItem).invokeChatAction()
+  try #require(recent.item(withTitle: "Clear search history") as? ChatMenuItem).invokeChatAction()
   #expect(workspace.p.sidebarRecentQueries == [])
 
   for level in ChatDetail.allCases {

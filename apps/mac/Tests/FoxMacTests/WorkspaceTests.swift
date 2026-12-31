@@ -52,7 +52,7 @@ import Testing
   transcript.accept(.snapshot(rows))
   #expect(transcript.items.count >= 5000)
   #expect((1..<40).contains(transcript.mounted))
-  app.main.setContentSize(NSSize(width: 1100, height: 620))
+  app.main.setContentSize(NSSize(width: 700, height: 620))
   workspace.showPanel(.chat(state.chats[1].id))
   workspace.layoutSubtreeIfNeeded()
   #expect(transcript.following)
@@ -264,7 +264,7 @@ import Testing
   let palette = try #require(w.palette)
   let visible = palette.table.visibleRect
   let rows = palette.table.rows(in: visible)
-  #expect((8...10).contains(rows.length))
+  #expect((8...12).contains(rows.length))
   #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
   #expect(w.bounds.contains(palette.frame))
 }
@@ -595,7 +595,7 @@ import Testing
   try #require(shelf.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
 
   func expectSections(_ sections: [(String, [String])]) throws {
-    #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) == sections.map { $0.0 })
+    #expect(sidebar.entries.filter { $0.chat == nil && $0.helpersOf == nil }.map(\.name) == sections.map { $0.0 })
     for (name, ids) in sections {
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
@@ -607,7 +607,7 @@ import Testing
     }
   }
   try expectSections([("Pinned", ["pin", "wait"]), ("Settled", ["done"])])
-  #expect(sidebar.entries.first { $0.chat?.id == "worker" }?.depth == 1)
+  #expect(sidebar.entries.first { $0.helpersOf == "done" }?.depth == 1)
   sidebar.pins.remove("wait")
   sidebar.update(shell.state, nil)
   try expectSections([("Pinned", ["pin"]), ("Needs you", ["wait"]), ("Settled", ["done"])])

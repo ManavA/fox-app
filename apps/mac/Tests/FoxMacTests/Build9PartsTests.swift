@@ -365,7 +365,7 @@ extension ProjectSettingsTestHost: AppearanceTerminalHost {
   func updateAppearanceTerminalSettings(_ patch: AppearanceTerminalSettings) async throws -> AppearanceTerminalSettings { patch }
 }
 
-@Test @MainActor func aChatThatStopsWorkingRefreshesItsChanges() {
+@Test @MainActor func aChatThatStopsWorkingOrMovesRefreshesItsChanges() {
   func chat(_ id: String, _ status: ChatStatus) -> Chat {
     Chat(id: id, projectID: "p", title: id, status: status, updatedAt: .now)
   }
@@ -373,7 +373,10 @@ extension ProjectSettingsTestHost: AppearanceTerminalHost {
   let project = Project(id: "p", name: "invoices", path: "/sample/invoices")
   workspace.update(ShellState(projects: [project], chats: [chat("a", .working), chat("b", .working), chat("c", .idle)]))
   let next = ShellState(projects: [project], chats: [chat("a", .idle), chat("b", .working), chat("c", .idle)])
-  #expect(workspace.endedTurns(in: next) == ["a"])
+  #expect(workspace.movedWork(in: next) == ["a"])
   workspace.update(next)
-  #expect(workspace.endedTurns(in: next) == [])
+  #expect(workspace.movedWork(in: next) == [])
+  var elsewhere = next
+  elsewhere.chats[2].worktreePath = "/sample/copies/invoices"
+  #expect(workspace.movedWork(in: elsewhere) == ["c"])
 }

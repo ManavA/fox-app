@@ -61,7 +61,7 @@ extension Workspace {
   func folderCopyQuestion(_ chat: Chat) -> (dialog: GeneralDialog, answer: Task<Void, Never>) {
     let dialog = GeneralDialog(s)
     dialog.note(NativeStrings.text("Delete “{name}”?").replacing("{name}", with: chat.title), heading: true)
-    dialog.note("This permanently removes the selected chats.")
+    dialog.note(Self.deleteWords(1))
     let line = dialog.note("Looking at its folder copy…\n ")
     line.setAccessibilityIdentifier("folder-copy")
     dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }.keyEquivalent = "\u{1b}"

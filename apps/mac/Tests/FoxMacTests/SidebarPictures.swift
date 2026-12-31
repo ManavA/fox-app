@@ -18,7 +18,7 @@ import WebKit
   }
   let usual = try height()
   preferences.density = .compact
-  #expect(try height() <= usual - 5)
+  #expect(try height() == 24 && usual == 28)
 }
 
 @Test @MainActor func theSideListIsLighterThanThePanesInDarkLooks() {
@@ -121,7 +121,6 @@ import WebKit
         #if !FOX_STORE
           w.readyUpdate = true
           w.layoutSubtreeIfNeeded()
-          w.updateRow.words.invoke()
         #endif
         try await shot("notices", w)
         try await shot("choose", try #require(w.interruptedChooser().panel.contentView))
@@ -214,6 +213,7 @@ import WebKit
           Self.chat("dates", "invoices", "Add due dates to the PDF", .working, 3),
           Self.chat("texts", "website", "Write the page about prices", .idle, 180),
         ] + workers)
+        app.homeShell?.groups = [.init(id: "dates", title: "Add due dates to the PDF", workerIDs: workers.map(\.id))]
         let peer = Computer(Destination(base: URL(string: "https://laptop.example")!, environmentID: "laptop", local: false), name: "Laptop")
         peer.facts.connected = false
         peer.receivedShell = true
@@ -230,7 +230,7 @@ import WebKit
           try await Task.sleep(for: .milliseconds(400))
           w.layoutSubtreeIfNeeded()
           let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(width * 2),
-            pixelsHigh: 1520, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            pixelsHigh: Int(w.bounds.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
           rep.size = w.bounds.size
           w.cacheDisplay(in: w.bounds, to: rep)
@@ -238,10 +238,20 @@ import WebKit
             .write(to: root.appending(path: "\(dark ? "dark" : "light")-\(part)-\(Int(width)).png"))
         }
         try await shot("computers")
-        w.presentSidebarUndo("Done", operations: [{}])
+        w.presentSidebarUndo(.done, operations: [{}])
         try await shot("undo-open")
         w.toggleSidebar()
         try await shot("undo-closed")
+        w.toggleSidebar()
+        w.sidebarUndo = nil
+        app.homeShell?.chats += (1...9).map { Self.chat("more\($0)", "website", "Check page \($0) of the site", .idle, Double(200 + $0)) }
+        app.mergeComputers()
+        #if !FOX_STORE
+          app.crashNote = CrashNote(since: .now)
+        #endif
+        w.needsLayout = true
+        window.setContentSize(NSSize(width: width, height: 520))
+        try await shot("crowded")
         window.close()
       }
     }
