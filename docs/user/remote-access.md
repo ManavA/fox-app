@@ -8,7 +8,7 @@ Drive Fox from your phone, browser (`app.t3.codes`), or another desktop app whil
 
 On the host, choose **Open on another device** in the chat header or terminal toolbar. Choose **Watch only**, **Allow replies**, or **Allow terminal control** as offered. The dialog describes what the device can do across the host. Scan the QR code to open the selected chat or terminal in the other browser. That browser needs to reach the address shown under the code. Select **New code** to replace the code.
 
-Only give the control code to a device you trust. Chat access applies to chats on that host. Terminal access includes chat viewing and applies to terminals on that host. The code works once. When the same browser reconnects, its existing sign-in still applies. In **Settings → Sharing & access**, select the device to see when it last connected or revoke its access.
+Share a control code with a device you trust. **Allow replies** also lets the device manage chats and projects on the host. Terminal control lets the device run commands on the host. The code works once. In **Settings → Sharing & access**, select a device to see when it last connected or revoke its access.
 
 ## T3 Connect (recommended)
 

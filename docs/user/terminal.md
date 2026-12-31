@@ -113,7 +113,7 @@ The palette also offers **Swap with next pane**, **Move pane to new tab**, and *
 
 ## One terminal on several devices
 
-Use **Open on another device** in the terminal toolbar to open that terminal in another browser. **Watch only** lets the device read chats and see terminal screens and scrollback on the host. Choose **Allow terminal control** for a device you trust to open, type in, and close those terminals. If the terminal has closed, open the chat to find its other terminals.
+Use **Open on another device** in the terminal toolbar to open that terminal in another browser. **Watch only** lets the device read chats and see terminal screens and scrollback on the host. Choose **Allow terminal control** for a device you trust to run commands on the host. If the terminal has closed, open the chat to find its other terminals.
 
 On a shared terminal you can operate, Fox shows which device last typed and when the terminal follows another device’s size.
 

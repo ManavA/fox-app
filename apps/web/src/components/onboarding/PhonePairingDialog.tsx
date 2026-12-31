@@ -675,9 +675,12 @@ function ScanStep(props: ScanStepProps) {
                 </Button>
                 <p className="text-sm text-muted-foreground">
                   {terminal ? (
-                    <T>Read chats and open, type in, or close terminals on this computer.</T>
+                    <T>Read chats and run commands in terminals on this computer.</T>
                   ) : (
-                    <T>Read chats, send messages, and answer approval requests on this computer.</T>
+                    <T>
+                      Manage chats and projects, send messages, and approve requests on this
+                      computer.
+                    </T>
                   )}
                 </p>
               </div>
