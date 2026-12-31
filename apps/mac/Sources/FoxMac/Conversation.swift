@@ -29,6 +29,7 @@ import UniformTypeIdentifiers
   var queueEdit: QueuedPromptEdit?
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
+  var reading = [Transcript.ReadingMark]()
   init(_ p: Preferences) {
 
   }
@@ -543,7 +544,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     showSkillsInSlashMenu = p.showSkillsInSlashMenu != false
     screenReaderAnnouncements = p.screenReaderAnnouncements ?? .status
     transcript.openAtLastUserMessage = p.openChatAtLastMessage == true
-    transcript.setChatDetail(p.chatDetail ?? .normal)
+    transcript.setChatDetail(p.detail(of: id))
     transcript.compactToolSteps = p.terminalLook != false
     transcript.setToolCallVisibility(p.toolCallVisibility ?? .showAll)
     editor.setAccessibilityLabel("Message \(clientName)")
@@ -558,6 +559,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
     editor.steer = { [weak self] in self?.steerDraft() ?? false }
+    transcript.edit = { [weak self] in self?.edit($0) }
     transcript.rewind = { [weak self] message in self?.rewind(message) }
     attach.run = { [weak self] in self?.showAttachmentMenu() }
     attach.setChromeFocus(s.accent)

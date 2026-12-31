@@ -93,18 +93,23 @@ import Testing
     defer { window.close() }
     load(chat, LookFixture.short())
     chat.transcript.scrollToEnd()
+    chat.transcript.scrollToMessage("e1")
     #expect(words(chat).contains { $0.contains("2 steps") && $0.contains("Ran 1 command and declined 1 command") })
   }
 
-  @Test func answerHeadingOnlySeparatesStepsFromTheResult() throws {
+  @Test func onlyOpenStepsPutALineAboveTheAnswer() throws {
     let (window, _, chat) = try make(1280, 2400)
     defer { window.close() }
-    load(chat, LookFixture.short())
-    #expect(words(chat).filter { $0 == "Answer" }.count == 1)
-    load(chat, LookFixture.full())
-    #expect(words(chat).filter { $0 == "Answer" }.count == 1)
-    chat.transcript.setChatDetail(.brief)
-    #expect(!words(chat).contains("Answer"))
+    func rules() -> Int {
+      lookViews(chat.transcript).filter { !$0.isHiddenOrHasHiddenAncestor && $0.identifier?.rawValue == "answer-rule" }.count
+    }
+    for detail in ChatDetail.allCases {
+      chat.transcript.setChatDetail(detail)
+      load(chat, LookFixture.full())
+      chat.transcript.scrollToMessage("c1")
+      #expect(!words(chat).contains("Answer"), "\(detail)")
+      #expect(rules() == (detail == .brief ? 0 : 1), "\(detail)")
+    }
   }
 
   @Test func userMessagesHaveEqualSpaceAndStayWhole() throws {
@@ -358,11 +363,11 @@ import Testing
 
   @Test(arguments: ["TS", "$", "JSON"]) func languageMarkHoldsItsText(_ text: String) {
     let style = Style(Preferences())
-    let size = Measures.codeHeaderBadge
-    #expect(size == 16)
+    let size = Measures.codeBadgeSize
+    #expect(size == 12)
     let image = style.badge(text, tint: style.blue, on: style.codeBackground, size: size)
     let face = NSFont.systemFont(ofSize: Measures.codeBadgeType * size / Measures.codeBadgeSize, weight: .medium)
-    #expect(image.size.height == 16)
+    #expect(image.size.height == 12)
     #expect(image.size.width >= (text as NSString).size(withAttributes: [.font: face]).width + 3)
   }
 
@@ -453,7 +458,7 @@ import Testing
     #expect(card.next.layer?.backgroundColor == chat.s.accent.cgColor)
   }
 
-  @Test func codeBlockHasEqualSpaceBelow() throws {
+  @Test func codeStartsAtTheEdgeAndItsToolsRest() throws {
     let (window, _, chat) = try make()
     defer { window.close() }
     load(chat, LookFixture.full())
@@ -461,12 +466,16 @@ import Testing
     let copies = lookViews(chat.transcript).compactMap { $0 as? NSButton }.filter { $0.accessibilityLabel() == "Copy code" }
     #expect(!copies.isEmpty)
     for copy in copies {
-      let card = try #require(copy.superview)
+      let tools = try #require(copy.superview)
+      let card = try #require(tools.superview)
+      #expect(tools.alphaValue == (Quiet.rests ? 0 : 1))
+      #expect(card.bounds.contains(tools.frame))
       let text = try #require(lookViews(card).compactMap { $0 as? NSTextView }.first)
       let manager = try #require(text.layoutManager)
       let used = manager.usedRect(for: try #require(text.textContainer))
-      let end = text.convert(NSPoint(x: 0, y: used.maxY + text.textContainerOrigin.y), to: card).y
-      #expect(abs(card.bounds.maxY - end - Measures.codePadding) <= 1)
+      func edge(_ y: CGFloat) -> CGFloat { text.convert(NSPoint(x: 0, y: y + text.textContainerOrigin.y), to: card).y }
+      #expect(abs(edge(used.minY) - 10) <= 1)
+      #expect(abs(card.bounds.maxY - edge(used.maxY) - 10) <= 1)
     }
   }
 
@@ -492,15 +501,14 @@ import Testing
     #expect(round() == [])
   }
 
-  @Test func proofHasTheOutlineOfTheOtherBoxes() throws {
+  @Test func theEndOfATurnIsOneSoftLine() throws {
     let (window, _, chat) = try make()
     defer { window.close() }
     load(chat, LookFixture.full())
     chat.transcript.scrollToEnd()
     let proof = try #require(lookViews(chat.transcript).compactMap { $0 as? NSButton }
-      .first { $0.accessibilityLabel()?.hasPrefix("Proof, ") == true }?.superview)
-    #expect(proof.layer?.borderWidth == Measures.hairline(in: window))
-    #expect(proof.layer?.borderColor == chat.s.windowLine.cgColor)
+      .first { $0.accessibilityLabel()?.hasPrefix("Tests failed, 1 file") == true }?.superview)
+    #expect(proof.layer?.borderWidth == 0)
   }
 
   @Test func exitCodeIsNamedOnce() throws {
@@ -508,8 +516,7 @@ import Testing
     defer { window.close() }
     load(chat, LookFixture.full())
     chat.transcript.scrollToMessage("c3")
-    if !words(chat.transcript).contains("Show command") { chat.transcript.toggle("c3") }
-    #expect(words(chat.transcript).contains("Show command"))
+    #expect(lookViews(chat.transcript).contains { ($0 as? NSTextView)?.string.contains("AssertionError") == true })
     #expect(words(chat.transcript).filter { $0.hasPrefix("exit 1") }.count == 1)
   }
 

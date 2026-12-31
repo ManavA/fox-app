@@ -247,6 +247,17 @@ extension Workspace {
       })
     items += conversationLookActions
     if let chat = contextChat {
+      for level in ChatDetail.allCases where level != p.detail(of: chat.id) {
+        items.append(Command(group, "Show: " + level.title, icon: "text.alignleft",
+          searchTerms: "chat detail amount output steps thinking brief normal everything") { [weak self] in self?.setChatDetail(level) })
+      }
+      let look = p.appLook ?? .standard
+      for style in AppLook.allCases where style != look {
+        items.append(Command(group, "Style: " + style.title, icon: "textformat",
+          searchTerms: "look terminal monospace standard font") { [weak self] in
+            self?.changePaletteAppearance { $0.appLook = style }
+          })
+      }
       let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
         self?.toggleTabMute(.chat(chat.id))
@@ -283,7 +294,7 @@ extension Workspace {
         })
       }
       if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
-        items.append(Command(group, "Show subagents", icon: "person.2", searchTerms: "workers agents group") { [weak self] in
+        items.append(Command(group, "Show helpers", icon: "person.2", searchTerms: "subagents workers agents group") { [weak self] in
           self?.showSubagents(of: chat.id)
         })
       }

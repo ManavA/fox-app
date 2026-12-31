@@ -237,21 +237,18 @@ final class Workspace: Surface {
   func chatDetailMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    let selected = p.chatDetail ?? .normal
-    if !s.terminal {
-      menu.chatAction("Applies to the whole chat, also earlier messages.", enabled: false) {}
-    }
+    let selected = contextChat.map { p.detail(of: $0.id) }
     for level in ChatDetail.allCases {
-      menu.chatAction(level.title) { [weak self] in self?.setChatDetail(level) }
+      menu.chatAction(NativeStrings.text(level.title)) { [weak self] in self?.setChatDetail(level) }
       menu.items.last?.state = level == selected ? .on : .off
-      menu.items.last?.toolTip = s.terminal ? nil : level.explanation
+      menu.items.last?.toolTip = NativeStrings.text(level.explanation)
     }
     if !s.terminal, let transcript = focused?.transcript, let chat = focused?.id {
       menu.addItem(.separator())
       menu.chatAction("Terminal view") { [weak self, weak transcript] in
         guard let self else { return }
         terminalTranscriptChats.formSymmetricDifference([chat])
-        transcript?.setDetail(p.chatDetail ?? .normal, terminal: terminalTranscriptChats.contains(chat))
+        transcript?.setDetail(p.detail(of: chat), terminal: terminalTranscriptChats.contains(chat))
       }
       menu.items.last?.toolTip = "This chat as a full terminal transcript"
       menu.items.last?.state = terminalTranscriptChats.contains(chat) ? .on : .off
@@ -259,25 +256,26 @@ final class Workspace: Surface {
     return menu
   }
 
-  private func setChatDetail(_ level: ChatDetail) {
-    p.chatDetail = level
-    for host in Array(panes.values) + Array(parked.values) {
-      if let chat = host.content as? Conversation {
-        chat.transcript.setDetail(level, terminal: terminalTranscriptChats.contains(chat.id))
-      }
+  func setChatDetail(_ level: ChatDetail) {
+    guard let chat = contextChat?.id else { return }
+    let app = owner?.root
+    var spaces = [self]
+    for space in [app?.workspace].compactMap({ $0 }) + (app?.children.map(\.workspace) ?? []) where !spaces.contains(where: { $0 === space }) {
+      spaces.append(space)
     }
-    if let root = owner?.root, root.workspace !== self { root.workspace.setChatDetail(level) }
-    for child in owner?.children ?? [] where child.workspace !== self {
-      child.workspace.p.chatDetail = level
-      for host in Array(child.workspace.panes.values) + Array(child.workspace.parked.values) {
-        if let chat = host.content as? Conversation {
-          chat.transcript.setDetail(level, terminal: child.workspace.terminalTranscriptChats.contains(chat.id))
-        }
-      }
-      child.workspace.needsLayout = true
+    for space in spaces {
+      space.p.setDetail(level, of: chat)
+      space.showChatDetails()
+      space.needsLayout = true
     }
     changed?()
-    needsLayout = true
+  }
+
+  func showChatDetails() {
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation else { continue }
+      chat.transcript.setDetail(p.detail(of: chat.id), terminal: terminalTranscriptChats.contains(chat.id))
+    }
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
@@ -632,6 +630,7 @@ final class Workspace: Surface {
       return row
     }()
     var workLibrary: NSWindow?
+    var pairedChats = [NSWindow]()
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
@@ -876,7 +875,7 @@ final class Workspace: Surface {
   var foxPanelOpen: Bool {
     if isWorkspaceSplitOpen(.ready) { return true }
     guard let title = inspector?.titleLabel.stringValue else { return false }
-    return title == "FoxDB" || title.hasPrefix("FoxDB for ")
+    return title == NativeStrings.text("Memory")
   }
 
   func toggleFoxPanel() {
@@ -1203,12 +1202,14 @@ final class Workspace: Surface {
     #if !FOX_STORE
       if let panel = workLibrary, let old = panel.contentView as? WorkLibrary {
         let view = WorkLibrary(self, old.page)
-        view.search.stringValue = old.search.stringValue
-        view.render()
         panel.contentView = view
       }
     #endif
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }
+      chat.draft.reading = chat.transcript.readingMarks()
+    }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
       panes[key] = nil
@@ -1236,6 +1237,7 @@ final class Workspace: Surface {
     var appearance = value
     appearance.showTabs = previous.showTabs
     appearance.chatDetail = previous.chatDetail
+    appearance.chatDetails = previous.chatDetails
     appearance.diffColors = previous.diffColors
     if previous.settingsStyleDiffers(from: appearance)
       || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
@@ -1268,9 +1270,6 @@ final class Workspace: Surface {
         }
         conversation.screenReaderAnnouncements = value.screenReaderAnnouncements ?? .status
         conversation.transcript.openAtLastUserMessage = value.openChatAtLastMessage == true
-        if previous.chatDetail != value.chatDetail {
-          conversation.transcript.setChatDetail(value.chatDetail ?? .normal)
-        }
         if previous.toolCallVisibility != value.toolCallVisibility {
           conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
         }
@@ -1287,6 +1286,7 @@ final class Workspace: Surface {
         }
       #endif
     }
+    showChatDetails()
     if layoutChanged { displayTab() }
     else { changed?() }
     if previous.proactivePanelsEnabled != value.proactivePanelsEnabled { offerChatPanel() }
@@ -1568,6 +1568,8 @@ final class Workspace: Surface {
   func conversation(_ id: String) -> Conversation {
     let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server(for: id), live: live)
+    view.transcript.carriedMarks = draft.reading
+    draft.reading = []
     bindConversation(view)
     if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
     else { recallChat(view) }
@@ -1583,7 +1585,7 @@ final class Workspace: Surface {
         panel.reload()
       }
     }
-    view.transcript.setDetail(p.chatDetail ?? .normal, terminal: terminalTranscriptChats.contains(id))
+    view.transcript.setDetail(p.detail(of: id), terminal: terminalTranscriptChats.contains(id))
     view.transcript.activity = { [weak self, weak view] command in
       view?.runningCommand = command
       guard let self else { return }
@@ -1792,7 +1794,7 @@ final class Workspace: Surface {
       }
     }
     if contextChat != nil, canReadWorkspaceFiles {
-      choice("Ready check", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
+      choice("Memory", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
@@ -2175,7 +2177,7 @@ final class Workspace: Surface {
       foxMenu.paint(s.chromeFill(selected: foxPanelOpen, hovering: hover, pressing: pressing), s.corner(Measures.rowRadius))
     }
     foxMenu.refreshInteraction()
-    let detailLabel = "Chat detail: " + (p.chatDetail ?? .normal).title
+    let detailLabel = "Chat detail: " + NativeStrings.text(p.detail(of: contextChat?.id ?? "").title)
     details.setAccessibilityLabel(detailLabel)
     details.toolTip = detailLabel
     let hasSplitMenu = usesWorkspaceTabs && (!splitSurfaces(offered: true).isEmpty || leaves.count > 1)
