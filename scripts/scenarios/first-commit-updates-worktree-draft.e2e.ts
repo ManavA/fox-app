@@ -82,7 +82,7 @@ test(
     // only read after the commit.
     await workspace.tap();
     await screen.getByRole("option", "New folder copy", { exact: true }).tap();
-    const repositories = screen.getByRole("button", /^Repositories in the new worktree/);
+    const repositories = screen.getByRole("button", /^Repositories in the new folder copy/);
     await app.screenshot("repository-after-first-commit");
     await expect(repositories).toBeVisible();
     await repositories.tap();

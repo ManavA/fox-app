@@ -6,7 +6,9 @@ test(
   "Composer control shortcut closes open popups before opening",
   WEB,
   async ({ t3, app, browser }) => {
-    await t3.project("demo");
+    await t3.project("demo", {
+      "t3.json": JSON.stringify({ defaultThreadEnvMode: "worktree" }),
+    });
     await t3.open("/");
 
     const branchTrigger = browser

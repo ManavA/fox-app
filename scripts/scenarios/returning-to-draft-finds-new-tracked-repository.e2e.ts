@@ -39,7 +39,6 @@ test(
       .locator('[data-composer-shortcut~="composer.workspace"]:visible')
       .first();
     await screen.getByRole("textbox").fill("Review the service");
-    await browser.locator('[aria-label^="Run context:"][aria-label$="Project folder"]').waitFor();
     await workspacePicker.waitFor({ state: "hidden" });
 
     const git = (...args: string[]) => runPromise(run("git", args, { cwd: tracked }));

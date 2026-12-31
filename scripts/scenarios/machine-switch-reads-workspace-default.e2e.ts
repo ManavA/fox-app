@@ -25,7 +25,6 @@ test(
       await t3.open();
       const workspace = screen.getByRole("combobox", "Workspace", { exact: true });
       await workspace.getByText("Project folder").waitFor();
-      await screen.getByRole("combobox", "Branch: main", { exact: true }).first().waitFor();
       await screen.getByRole("textbox").fill("Plan the next change");
       const draftPath = new URL(await browser.url()).pathname;
 

@@ -61,6 +61,10 @@ test(
     await write(`${worktree}/result.txt`, "made in the copy\n");
 
     await t3.open(decodeThread(started.stdout));
+    await screen
+      .getByRole("button", /^Changes/)
+      .first()
+      .tap({ timeout: 60_000 });
     await screen.getByRole("button", "Add to project", { exact: true }).tap({ timeout: 60_000 });
     const remove = screen.getByRole("button", "Remove the copy", { exact: true });
     await remove.waitFor();
