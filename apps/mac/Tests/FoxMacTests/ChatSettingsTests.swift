@@ -91,7 +91,7 @@ extension ChatSettingsTests {
     }
     try set("Tabs", false)
     try set("Open chats at your last message", true)
-    try choose("Chat detail", "Brief")
+    try choose("Chat detail", "Full output")
     try choose("Tool calls in chat", "Zen")
     try choose("Diff layout", DiffLayoutPreference.split.title)
     try set("Hide whitespace changes by default", false)
@@ -113,7 +113,7 @@ extension ChatSettingsTests {
     #expect(saved.fileLinkOpenTarget == .panel)
     #expect(saved.showTabs == false && saved.pinnedWorkspacePane == .plan)
     #expect(saved.openChatAtLastMessage == true)
-    #expect(saved.chatDetail == .brief)
+    #expect(saved.chatDetail == .everything)
     #expect(saved.toolCallVisibility == .zen)
     #expect(saved.diffLayout == .split && saved.diffIgnoreWhitespace == false)
     #expect(saved.diffFilesCollapsed == false && saved.diffColors == .blueOrange)
@@ -187,7 +187,7 @@ extension ChatSettingsTests {
 
     workspace.p.proactivePanelsEnabled = true
     workspace.offerChatPanel()
-    #expect(workspace.inspector?.status.stringValue == "Subagents")
+    #expect(workspace.inspector?.titleLabel.stringValue == "Helpers")
     workspace.inspector?.dismiss()
     workspace.offerChatPanel()
     #expect(workspace.inspector == nil)
@@ -723,7 +723,7 @@ extension ChatSettingsTests {
     #expect(failures == 1)
   }
 
-  @Test func chatNormalFoldsOnlyLongCompletedGroupsByDefault() throws {
+  @Test func answerFirstShowsShortGroupsAndFoldsLongOnes() throws {
     let transcript = Transcript(Style(Preferences()))
     transcript.frame.size = NSSize(width: 900, height: 820)
     let commands = (0..<8).map {
@@ -732,23 +732,19 @@ extension ChatSettingsTests {
     }
     let answer = ChatMessage(id: "answer", role: .assistant, text: "The trail is 6.4 km.",
       createdAt: .now, runID: "trail-map")
+    transcript.accept(.snapshot(Array(commands.prefix(5))))
+    #expect(transcript.groupIsOpen(0))
     transcript.accept(.snapshot(commands))
-    #expect(transcript.groupIsOpen(0))
-    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == commands.count)
-    transcript.accept(.snapshot(Array(commands.prefix(5)) + [answer]))
-    #expect(transcript.groupIsOpen(0))
-    transcript.accept(.snapshot(commands + [answer]))
     #expect(!transcript.groupIsOpen(0))
-    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == 4)
+    transcript.accept(.snapshot(commands + [answer]))
+    #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == 1)
+    transcript.toggleRun("trail-map")
+    #expect(!transcript.groupIsOpen(0))
     transcript.toggleGroup(commands[0].id)
     #expect(transcript.groupIsOpen(0))
     #expect(transcript.sheet.subviews.compactMap { $0 as? MessageRow }.count == commands.count + 1)
-    #if !FOX_STORE
-      transcript.setToolDetails(false)
-      #expect(!transcript.groupIsOpen(0))
-      transcript.setToolDetails(true)
-      #expect(transcript.groupIsOpen(0))
-    #endif
+    transcript.setChatDetail(.normal)
+    #expect(commands.allSatisfy { transcript.detailIsOpen($0) })
   }
 
   @Test func chatAdvancedPreservesTheScrollPositionAndMultilineChoiceFitsIntermediateWidths() throws {
@@ -860,7 +856,7 @@ extension ChatSettingsTests {
     #expect(workspace.inspector === panel)
     #expect(panel.doc.subviews.compactMap { ($0 as? ActionButton)?.title } == [child.title, next.title])
     workspace.update(.init(projects: [project], chats: [parent]))
-    #expect(panel.status.stringValue == "No subagents yet")
+    #expect(panel.status.stringValue == "No helpers yet")
     #expect(panel.doc.subviews.isEmpty)
     workspace.update(.init(projects: [project], chats: [parent, child]))
     let row = try #require(panel.doc.subviews.compactMap { $0 as? ActionButton }.first)

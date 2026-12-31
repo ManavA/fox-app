@@ -25,6 +25,12 @@ import UniformTypeIdentifiers
   var queueEdit: QueuedPromptEdit?
   var pendingQueueEdit: QueuedPromptEdit?
   weak var visible: Conversation?
+  private var chatRace: [DraftRaceAgent]?
+  /// The models that run the next message side by side.
+  var raceAgents: [DraftRaceAgent]? {
+    get { newChat == nil ? chatRace : newChat?.raceAgents }
+    set { if newChat == nil { chatRace = newValue } else { newChat?.raceAgents = newValue } }
+  }
   init(_ p: Preferences) {
 
   }
@@ -237,7 +243,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var draftRaceSummary = s.label("", -3, s.muted)
   lazy var clearDraftRace = s.button("Clear race") { [weak self] in
     guard let self, !draft.sending, !draft.pendingLaunch else { return }
-    draft.newChat?.raceAgents = nil
+    draft.raceAgents = nil
     workspace?.changed?()
     refresh()
   }
@@ -492,7 +498,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     showSkillsInSlashMenu = p.showSkillsInSlashMenu != false
     screenReaderAnnouncements = p.screenReaderAnnouncements ?? .status
     transcript.openAtLastUserMessage = p.openChatAtLastMessage == true
-    transcript.setChatDetail(p.chatDetail ?? .normal)
+    transcript.setChatDetail(p.detail(of: id))
     transcript.compactToolSteps = p.terminalLook != false
     transcript.setToolCallVisibility(p.toolCallVisibility ?? .showAll)
     editor.setAccessibilityLabel("Message \(clientName)")
@@ -507,6 +513,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     }
     editor.handleKey = { [weak self] in self?.handleEditorKey($0) ?? false }
     editor.steer = { [weak self] in self?.steerDraft() ?? false }
+    transcript.edit = { [weak self] in self?.edit($0) }
     transcript.rewind = { [weak self] message in self?.rewind(message) }
     attach.run = { [weak self] in self?.showAttachmentMenu() }
     attach.setChromeFocus(s.accent)
@@ -930,6 +937,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       && uploads.allSatisfy { draft.uploadedFiles[$0] != nil }
       && (context == nil || pending?.text == message)
     let choices = draft.newChat
+    let race = choices == nil ? draft.raceAgents : nil
+    if race != nil, working { report?("Wait for this run to finish before you start a race."); return }
     dismissSuggestions()
     let mode = delivery ?? (queue ? .queue : working
       ? followUpBehavior.delivery(runID: activeRunID) : .immediate)
@@ -960,6 +969,10 @@ final class Conversation: Surface, NSTextViewDelegate {
         }
         if let choices {
           try await sendFirstMessage(choices, text: message, attachments: refs, context: context)
+        } else if let race, let start = startRace {
+          let task = context?.quoted(in: message) ?? message
+          try await start(task.isEmpty ? "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]" : task, race, refs)
+          draft.raceAgents = nil
         } else {
           try await server.send(
             .deliver(id, text: message, attachments: refs, mode: mode, freshContext: clear ? true : nil, context: context))
@@ -1039,7 +1052,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     attachmentPersistence.isHidden = !warnsImage
     let warningHeight: CGFloat = warnsImage ? Measures.composerWarningHeight : 0
     let attachmentHeight: CGFloat = draft.files.isEmpty || canInlineFile ? 0 : Measures.composerAttachmentHeight
-    let raceHeight: CGFloat = draft.newChat?.raceAgents == nil ? 0 : 24
+    let raceHeight: CGFloat = draft.raceAgents == nil ? 0 : 24
     let h: CGFloat = raceHeight + warningHeight + sessionHeight + attachmentHeight + (bounds.height < Measures.composerCompactThreshold ? Measures.compactComposerHeight : Measures.composerHeight)
     let statusHeight: CGFloat = isHero ? 0 : Measures.composerStatusHeight
     let awayHeight = isHero && bounds.height >= 470 ? awayRows.height : 0
@@ -1220,7 +1233,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     if warnsImage { composer.put(attachmentPersistence, 13, 61 + sessionHeight, w - 26, 17) }
     draftRaceSummary.isHidden = raceHeight == 0
     clearDraftRace.isHidden = raceHeight == 0
-    if let agents = draft.newChat?.raceAgents {
+    if let agents = draft.raceAgents {
       let names = agents.map { racer in
         catalog.first { $0.instanceId == racer.instanceId }?.models.first { $0.slug == racer.model }?.name ?? racer.model
       }

@@ -54,7 +54,7 @@ private func visible(_ view: NSView) -> Bool {
       #expect(!descendants(chat.transcript).contains { $0 is TranscriptNavigation && visible($0) }, "Navigation gutter at \(width)")
     }
   }
-  #expect(descendants(chat.transcript).contains { $0.accessibilityLabel() == "You stopped after 24s" })
+  #expect(descendants(chat.transcript).contains { $0.accessibilityLabel()?.hasPrefix("You stopped after 24s") == true })
   #expect(!chat.editor.isAutomaticDashSubstitutionEnabled)
   #expect(!chat.editor.isAutomaticQuoteSubstitutionEnabled)
   #expect(!chat.editor.isAutomaticTextReplacementEnabled)

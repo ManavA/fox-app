@@ -54,6 +54,8 @@ import AppKit
   enum Name: String, CaseIterable {
     case chevronRight = "<path d='m9 18 6-6-6-6'/>"
     case chevronDown = "<path d='m6 9 6 6 6-6'/>"
+    case check = "<path d='M20 6 9 17l-5-5'/>"
+    case close = "<path d='M18 6 6 18'/><path d='m6 6 12 12'/>"
     case hammer = "<path d='m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9'/><path d='m18 15 4-4'/><path d='m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5'/>"
     case squarePen = "<path d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/><path d='M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z'/>"
     case terminal = "<path d='M12 19h8'/><path d='m4 17 6-6-6-6'/>"

@@ -710,7 +710,7 @@ import Testing
     #expect(item.activityMetadata.duration == "2s")
     item.duration = 65
     #expect(item.activityMetadata.duration == "1m 5s")
-    #expect(item.activityMetadata.exit == "exit 0")
+    #expect(item.activityMetadata.exit == nil)
     item.isCommand = true
     item.state = .failed
     #expect(item.activityTitle.verb == "Command failed")

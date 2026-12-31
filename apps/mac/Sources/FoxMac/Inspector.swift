@@ -16,6 +16,7 @@ extension Workspace {
       if let name = shell.chats.first(where: { $0.id == chat })?.title, !name.isEmpty {
         panel.titleLabel.stringValue = title + " for " + name
       }
+      if title == "Subagents" { panel.titleLabel.stringValue = NativeStrings.text("Helpers") }
       motion.begin()
       defer { motion.end() }
       overlayInspector = panel
@@ -61,6 +62,15 @@ extension Workspace {
     guard (rootWorkspace.p.diffLayout ?? .stacked) != layout else { return }
     let settings = root?.preferences?.contentView as? Settings ?? Settings(rootWorkspace)
     settings.change { $0.diffLayout = layout }
+  }
+
+  func inspectChanges(turn run: String?, path: String) {
+    guard let panel = inspector("Changes") else { return }
+    panel.showingChanges = true
+    panel.changesScope = run == nil ? .branch : .turn
+    panel.selectedRun = run
+    panel.reload()
+    panel.selectedPath = path
   }
 
   func inspectChanges() {
@@ -164,6 +174,7 @@ final class Inspector: Surface {
   var previewLanguage = "diff"
   var showingChanges = false
   var changesScope = ChangesScope.uncommitted
+  var selectedRun: String?
   var proactiveTurnPatch: String?
   var baseRef: String?
   var selectedCommit: String?
@@ -248,7 +259,7 @@ final class Inspector: Surface {
     if title == "Changes" { connectChanges() }
     close.run = { [weak self] in self?.dismiss() }
     refresh.run = { [weak self] in self?.reload() }
-    paint(s.panel, 0, s.line)
+    paint(s.panel, 0, s.softLine)
     list.documentView = doc
     list.drawsBackground = false
     list.hasVerticalScroller = true
@@ -277,7 +288,7 @@ final class Inspector: Surface {
     if wrapChanged {
       for scroll in [detail, oldDetail] { scroll.setWordWrap(style.wordWrap) }
     }
-    paint(s.panel, 0, s.line)
+    paint(s.panel, 0, s.softLine)
     titleLabel.textColor = s.text
     titleLabel.font = s.font(-2, .medium)
     inlineDiff.style = s

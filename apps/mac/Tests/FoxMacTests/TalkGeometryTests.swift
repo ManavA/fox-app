@@ -100,6 +100,7 @@ struct TalkGeometryTests {
           view.frame = NSRect(x: 0, y: 0, width: CGFloat(width) - shipped.rail, height: 763)
           view.layout()
           view.transcript.accept(.snapshot(talkFixture(chat)))
+          for run in Set(view.transcript.items.compactMap(\.runID)) { view.transcript.toggleRun(run) }
           let context = "\(look.label) \(mode) at \(width) pt, fixture \(chat)"
           #expect(abs(view.composer.frame.minX + shipped.rail - shipped.x) <= 1, "\(context)")
           #expect(abs(view.composer.frame.width - shipped.width) <= 1, "\(context)")
@@ -123,8 +124,7 @@ struct TalkGeometryTests {
           #expect(header != nil, "\(context)")
           #expect(commentary != nil, "\(context)")
           #expect(steps != nil, "\(context)")
-          let answerLabel = elements.compactMap { $0 as? NSTextField }.first { $0.stringValue == "Answer" }
-          #expect(answerLabel?.font?.pointSize == (chat == 2 ? nil : 12), "\(context)")
+          #expect(!elements.contains { ($0 as? NSTextField)?.stringValue == "Answer" }, "\(context)")
           let contextLabel = elements.compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("tokens") }
           #expect(contextLabel == nil, "\(context)")
           if let header, let commentary, let steps {
@@ -216,7 +216,7 @@ extension TalkGeometryTests {
     }
   }
 
-  @Test func finishedRunStartsOpenAndFoldsToTheAnswer() throws {
+  @Test func finishedRunStartsWithTheAnswerAndOpens() throws {
     let view = Conversation("fold", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
     view.frame = NSRect(x: 0, y: 0, width: 947, height: 763)
     view.layout()
@@ -227,10 +227,7 @@ extension TalkGeometryTests {
       }
     }
     let commentary = "I’ll use"
-    #expect(texts().contains { $0.hasPrefix(commentary) })
-    view.transcript.toggleRun("fixture-0")
     #expect(!texts().contains { $0.hasPrefix(commentary) })
-    #expect(!texts().contains { $0.contains(" step") })
     #expect(texts().contains { $0.hasPrefix("Worked for") })
     #expect(texts().contains { $0.hasPrefix("Added ") })
     view.transcript.toggleRun("fixture-0")
@@ -242,6 +239,7 @@ extension TalkGeometryTests {
     view.frame = NSRect(x: 0, y: 0, width: 947, height: 763)
     view.layout()
     view.transcript.accept(.snapshot(talkFixture(0)))
+    for run in Set(view.transcript.items.compactMap(\.runID)) { view.transcript.toggleRun(run) }
     let text = try #require(talkViews(view.transcript).compactMap { $0 as? TranscriptText }
       .first { $0.string.hasPrefix("I’ll") })
     let manager = try #require(text.layoutManager)

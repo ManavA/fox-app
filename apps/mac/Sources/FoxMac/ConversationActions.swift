@@ -32,18 +32,11 @@ extension NSMenu {
       let menu = NSMenu()
       menu.chatAction("Mark as Unread", enabled: online) { [weak self] in self?.markUnread?() }
       menu.chatAction("Export chat…") { [weak self] in self?.exportChat() }
-      menu.chatAction(
-        transcript.showToolDetails ? "Show less tool output" : "Show more tool output"
-      ) {
-        [weak self] in
-        guard let self else { return }
-        transcript.setToolDetails(!transcript.showToolDetails)
+      if let workspace {
+        menu.addItem(withTitle: NativeStrings.text("Chat detail"), action: nil, keyEquivalent: "").submenu = workspace.chatDetailMenu()
       }
       menu.chatAction("Insert file, command or skill…") { [weak self] in self?.chooseContext() }
       if let server = server as? RemoteServer {
-        menu.chatAction("Race this task…", enabled: online && !working && !draft.text.isEmpty) {
-          [weak self] in self?.raceDraft(server)
-        }
         let permissions = NSMenu()
         for (title, value) in Settings.permissionModes + [("Full access", "full-access")] {
           permissions.chatAction(title, enabled: online) { [weak self] in
@@ -232,6 +225,16 @@ struct UndoWords: Equatable {
   let choices: [Choice]
   enum Choice: String { case both = "Undo chat and files", chat = "Undo chat only", only = "Undo chat" }
 
+  static func files(from message: ChatMessage, in items: [ChatMessage]) -> [String] {
+    var names = [String]()
+    for item in items[(items.firstIndex { $0.id == message.id } ?? items.count)...] {
+      guard case .diff(let path, _) = item.detail, item.state == .completed || item.state == .failed else { continue }
+      let name = (path as NSString).lastPathComponent
+      if !names.contains(name) { names.append(name) }
+    }
+    return names
+  }
+
   @MainActor init(_ message: ChatMessage, in items: [ChatMessage], plan: ChatRewind) {
     let start = items.firstIndex { $0.id == message.id } ?? items.count
     let later = items[start...]
@@ -239,12 +242,7 @@ struct UndoWords: Equatable {
     title = turns < 1 ? NativeStrings.text("Undo this turn?")
       : turns == 1 ? NativeStrings.text("Undo this turn and the one after it?")
       : NativeStrings.text("Undo this turn and the %@ after it?", String(turns))
-    var names = [String]()
-    for item in later {
-      guard case .diff(let path, _) = item.detail, item.state == .completed || item.state == .failed else { continue }
-      let name = (path as NSString).lastPathComponent
-      if !names.contains(name) { names.append(name) }
-    }
+    let names = Self.files(from: message, in: items)
     let restores = plan.restore != nil
     var lines = [String]()
     if !names.isEmpty {
@@ -271,7 +269,7 @@ struct UndoWords: Equatable {
     }
     lines.append(NativeStrings.text("Your message goes back to the composer."))
     detail = lines.joined(separator: "\n")
-    choices = restores && plan.programs.count <= 12 ? [.both, .chat] : restores ? [.chat] : [.only]
+    choices = restores && plan.programs.count <= 12 ? [.chat, .both] : restores ? [.chat] : [.only]
   }
 }
 
@@ -292,7 +290,7 @@ extension Conversation {
     }
   }
 
-  private var canRewind: Bool { online && !working && !draft.sending && draft.loadingFiles == 0 }
+  var canRewind: Bool { online && !working && !draft.sending && draft.loadingFiles == 0 }
 
   private func rewind(_ message: ChatMessage, to plan: ChatRewind, files: Bool, remote: RemoteServer) {
     guard canRewind else { return }

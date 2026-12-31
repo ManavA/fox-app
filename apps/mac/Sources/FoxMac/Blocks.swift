@@ -151,12 +151,7 @@ extension MessageRow {
       case .code(let language, let source):
         let card = Surface()
         card.paintChrome(s.codeBackground, radius: s.corner(Measures.controlRadius), edge: s.codeLine)
-        let bar = Surface()
-        bar.paint(s.codeHeader, s.corner(Measures.controlRadius))
-        bar.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         card.layer?.masksToBounds = true
-        let edge = Measures.hairline(in: window)
-        card.put(bar, edge, edge, width - 2 * edge, Measures.codeHeaderHeight - edge)
         let copy = s.button("Copy code", "square.on.square") {}
         copy.image = s.symbol("square.on.square", size: Measures.disclosureSymbol)
         let writeClipboardItem = clipboardWriter
@@ -187,26 +182,30 @@ extension MessageRow {
         }
         let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
         let height = min(380, ceil(CGFloat(lines) * lineHeight + 2 * text.textContainerInset.height))
-        let languages = ["typescript": "TS", "ts": "TS", "javascript": "JS", "js": "JS",
-          "swift": "SW", "bash": "$", "sh": "$", "zsh": "$", "shell": "$", "python": "PY"]
-        let tag = languages[language.lowercased()]
-        let name: NSView
-        if let tag {
-          name = NSImageView(image: s.badge(tag, tint: tag == "$" ? s.green : s.blue, on: s.codeBackground,
-            size: Measures.codeHeaderBadge))
-        } else {
-          name = s.label(language.isEmpty ? "Code" : language, -3, s.codeMuted)
+        let tools = Surface()
+        tools.paint(s.codeBackground, s.corner(Measures.rowRadius))
+        let name = s.label(language, -3, s.codeMuted)
+        var controls = [wrap, copy]
+        if let command = Block.shellCommand(language, source: source), !item.streaming, let runCode {
+          let run = s.button("Run in terminal", "play") { runCode(command) }
+          run.contentTintColor = s.codeMuted
+          controls.insert(run, at: 0)
         }
-        name.setAccessibilityLabel(language.isEmpty ? "Code" : language)
-        let nameHeight = tag == nil ? ceil(name.fittingSize.height) : Measures.codeHeaderBadge
-        card.put(name, Measures.codePadding - (tag == nil ? 2 : 0), floor((Measures.codeHeaderHeight - nameHeight) / 2),
-          tag == nil ? width - 82 : name.fittingSize.width, nameHeight)
-        let control = Measures.codeHeaderControl
-        let controlY = (Measures.codeHeaderHeight - control) / 2
-        card.put(copy, width - control - Measures.codeHeaderTrailingInset, controlY, control, control)
-        card.put(wrap, copy.frame.minX - control - Measures.codeHeaderGap, controlY, control, control)
+        let control = Measures.codeControl
+        var toolsWidth: CGFloat = 6
+        if !language.isEmpty {
+          let size = name.fittingSize
+          tools.put(name, toolsWidth, floor((control - size.height) / 2), size.width, size.height)
+          toolsWidth += size.width + 6
+        }
+        for button in controls {
+          tools.put(button, toolsWidth, 0, control, control)
+          toolsWidth += control + Measures.codeControlGap
+        }
+        toolsWidth -= Measures.codeControlGap
         let contentInset = Measures.codePadding - (text.textContainer?.lineFragmentPadding ?? 0)
-        card.put(scroll, contentInset, Measures.codeHeaderHeight, width - 2 * contentInset, height)
+        card.put(scroll, contentInset, Measures.codeEdge - text.textContainerInset.height, width - 2 * contentInset, height)
+        card.put(tools, width - toolsWidth - 8, 8, toolsWidth, control)
         func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
         {
           guard let container = text.textContainer, let manager = text.layoutManager else { return }
@@ -253,14 +252,8 @@ extension MessageRow {
           wrapState?.overrides[wrapKey] = wrapped
           update(wrapped, text: text, scroll: scroll, button: wrap)
         }
-        if let command = Block.shellCommand(language, source: source), !item.streaming, let runCode {
-          let run = s.button("Run in terminal", "play") { runCode(command) }
-          run.contentTintColor = s.codeMuted
-          card.put(run, width - 89, 4, 24, 24)
-        }
-        let tools = card.subviews.compactMap { $0 as? ActionButton }
-        Quiet.attach(card) { tools }
-        var h = height + Measures.codeHeaderHeight + Measures.codeBottomPadding
+        Quiet.attach(card) { [tools] }
+        var h = height + 2 * (Measures.codeEdge - text.textContainerInset.height)
         if language.lowercased() == "mermaid" {
           let web = s.button("Open in web view", nil, { [openWeb] in openWeb?() })
           web.contentTintColor = s.accent

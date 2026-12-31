@@ -10,12 +10,14 @@ struct TranscriptRun {
   let ended: Date
   var stopped = false
   var waiting = false
+  var steps = 0
 
   var title: String {
     if waiting && !finished { return "Waiting for you" }
     let seconds = Int(finished ? elapsed : max(elapsed, Date().timeIntervalSince(started)))
     let time = seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m \(seconds % 60)s"
     return (stopped ? "You stopped after " : finished ? "Worked for " : "Working for ") + time
+      + (steps > 0 ? ", \(steps) step\(steps == 1 ? "" : "s")" : "")
   }
 }
 
@@ -105,141 +107,6 @@ extension ChatMessage {
   }
 }
 
-@MainActor
-final class TranscriptOutputState {
-  var raw = false
-  var showCommand = false
-  var allLines = false
-  var height: CGFloat?
-}
-
-@MainActor
-final class TranscriptOutputGrip: NSView {
-  var move: ((CGFloat) -> Void)?
-  var finish: (() -> Void)?
-  private var start: CGFloat = 0
-  override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
-  override func mouseDown(with event: NSEvent) { start = event.locationInWindow.y }
-  override func mouseDragged(with event: NSEvent) {
-    let end = event.locationInWindow.y
-    move?(start - end)
-    start = end
-  }
-  override func mouseUp(with event: NSEvent) { finish?() }
-}
-
-extension MessageRow {
-  func outputCard(
-    command: String?, output: String, style s: Style,
-    width: CGFloat, state: TranscriptOutputState, resize: @escaping () -> Void,
-    status: String? = nil
-  ) -> Surface {
-    let card = Surface()
-    let surface = s.canvas.mixed(toward: s.text, amount: s.dark ? 0.055 : 0.045)
-    card.paintChrome(surface, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
-    let copy = s.button("Copy") {
-      NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(output, forType: .string)
-    }
-    let raw = s.button(state.raw ? "Formatted" : "Raw") {
-      state.raw.toggle()
-      resize()
-    }
-    let toggle = s.button(state.showCommand ? "Hide command" : "Show command") {
-      state.showCommand.toggle()
-      resize()
-    }
-    toggle.isHidden = command == nil
-    card.put(toggle, 8, 4, 128, 24)
-    card.put(raw, width - 109, 4, 60, 24)
-    card.put(copy, width - 48, 4, 42, 24)
-    var y: CGFloat = 32
-    if state.showCommand, let command {
-      let label = NSTextField(wrappingLabelWithString: "")
-      label.attributedStringValue = s.highlight(command, language: "shell", inlineShell: true)
-      label.isSelectable = true
-      let height = ceil(
-        label.cell!.cellSize(
-          forBounds: NSRect(
-            x: 0, y: 0,
-            width: max(1, width - 24), height: 1_000_000)
-        ).height)
-      card.put(label, 12, y, width - 24, height)
-      y += height + 8
-    }
-    let lines = output.components(separatedBy: "\n")
-    let clipped = !state.raw && !state.allLines && lines.count > 22
-    let shown = clipped
-      ? (lines.prefix(10) + ["\u{2026} \(lines.count - 20) more lines"] + lines.suffix(10)).joined(separator: "\n") : output
-    let scroll = OverlayScroll.forText()
-    let text = scroll.documentView as! NSTextView
-    text.isEditable = false
-    text.backgroundColor = surface
-    text.textContainerInset = NSSize(width: 7, height: 4)
-    text.textContainer?.widthTracksTextView = true
-    let attributes: [NSAttributedString.Key: Any] = [
-      .font: s.font(-2, mono: true), .foregroundColor: s.text,
-    ]
-    text.textStorage?.setAttributedString(
-      decorate(
-        state.raw
-          ? NSAttributedString(string: shown.monospacedTextPresentation, attributes: attributes)
-          : s.highlight(shown, language: "text"), in: text, style: s))
-    if clipped, let storage = text.textStorage,
-      let gap = storage.string.components(separatedBy: "\n").dropFirst(10).first
-    {
-      let start = storage.string.components(separatedBy: "\n").prefix(10).reduce(0) { $0 + $1.utf16.count + 1 }
-      storage.addAttributes([.foregroundColor: s.muted, .font: s.font(-2, mono: false)],
-        range: NSRange(location: start, length: gap.utf16.count))
-    }
-    let face = s.font(-2, mono: true)
-    let lineHeight = ceil(face.ascender - face.descender + face.leading)
-    if let container = text.textContainer { text.layoutManager?.ensureLayout(for: container) }
-    let renderedHeight = text.textContainer.map { text.layoutManager?.usedRect(for: $0).height ?? 0 } ?? 0
-    let defaultHeight = min(380, max(40,
-      max(renderedHeight, CGFloat(clipped ? 21 : lines.count) * lineHeight)
-        + 2 * text.textContainerInset.height))
-    let height = state.height ?? defaultHeight
-    card.put(scroll, 6, y, width - 12, height)
-    scroll.contentView.drawsBackground = false
-    scroll.drawsBackground = false
-    y += height
-    if clipped {
-      let more = s.button("Show \(lines.count - 20) more lines", "chevron.down") {
-        state.allLines = true
-        resize()
-      }
-      more.imagePosition = .imageLeading
-      card.put(more, 8, y, 160, 24)
-      y += 24
-    }
-    if let status {
-      let label = s.label(status, -2, s.muted)
-      card.put(label, 10, y + 2, width - 20, 18)
-      y += 22
-    }
-    y += Measures.outputBottomPadding
-    let grip = TranscriptOutputGrip()
-    grip.setAccessibilityLabel("Resize command output")
-    let mark = Surface()
-    mark.paint(s.muted.withAlphaComponent(0.5), s.corner(1))
-    grip.put(mark, 7, 5, 28, 2)
-    grip.move = { [weak scroll, weak grip, weak card] delta in
-      guard let scroll, let grip, let card else { return }
-      let old = scroll.frame.height
-      let new = min(680, max(54, old + delta))
-      state.height = new
-      scroll.frame.size.height = new
-      grip.frame.origin.y += new - old
-      card.frame.size.height += new - old
-    }
-    grip.finish = resize
-    card.put(grip, (width - 42) / 2, y, 42, 12)
-    card.frame.size = NSSize(width: width, height: y + 13)
-    return card
-  }
-}
-
 struct TranscriptTestCounts {
   let passed: Int
   let failed: Int
@@ -298,110 +165,4 @@ extension Transcript {
       } catch { chat.report?(error.localizedDescription) }
     }
   }
-}
-
-struct TranscriptProof {
-  var files = Set<String>()
-  var fileCounts = [String: (Int, Int)]()
-  var checks = [String: Int]()
-  var checkOrder = [String]()
-
-  mutating func record(_ item: ChatMessage) {
-    if case .diff(let path, _) = item.detail, item.state == .completed {
-      files.insert(path)
-      if let added = item.additions, let removed = item.deletions { fileCounts[path] = (added, removed) }
-    }
-    guard item.isCommand == true, case .tool(let input, _, let exit?) = item.detail else { return }
-    let command = ChatMessage.shellCommand(input ?? item.text)
-    guard command.firstMatch(
-      of: /(?:^|\s)(?:--test|test|tests|pytest|vitest|jest|lint|typecheck)(?=[\s;|&]|$)|git\s+diff\s+--check/)
-      != nil else { return }
-    if checks[command] == nil { checkOrder.append(command) }
-    checks[command] = exit
-  }
-
-  @MainActor
-  func view(style s: Style, width: CGFloat, expanded: Bool, toggle: @escaping () -> Void) -> Surface
-  {
-    let card = Surface()
-    card.paintChrome(s.canvas, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
-    let header = ProofSummary(frame: .zero)
-    header.isBordered = false
-    header.target = header
-    header.action = #selector(ActionButton.invoke)
-    header.run = toggle
-    header.title = ""
-    header.setAccessibilityRole(.disclosureTriangle)
-    header.setAccessibilityExpanded(expanded)
-    let passed = checks.values.filter { $0 == 0 }.count
-    let failed = checks.count - passed
-    let state = checks.isEmpty ? "Result not known" : failed == 0 ? "Tests passed" : "Tests failed"
-    let count = "\(files.count) file\(files.count == 1 ? "" : "s")"
-    let totals = fileCounts.count == files.count && !files.isEmpty
-      ? " · +\(fileCounts.values.reduce(0) { $0 + $1.0 }) −\(fileCounts.values.reduce(0) { $0 + $1.1 })" : ""
-    header.setAccessibilityLabel("Proof, " + state + ", " + count + totals)
-    header.setInteraction(hover: s.hover, pressed: s.pressed)
-    header.setChromeFocus(s.accent)
-    let headerHeight = Measures.proofHeaderHeight
-    card.put(header, 0, 0, width, headerHeight)
-    let chevron = NSImageView(image: ChromeGlyph.shared(expanded ? .chevronDown : .chevronRight,
-      size: Measures.disclosureSymbol))
-    chevron.contentTintColor = s.text
-    let label = s.label("Checks and files", -3, s.text, .bold)
-    let summary = s.label(state, -3, checks.isEmpty || failed > 0 ? s.amber : s.muted)
-    let changed = s.label(count + totals, -3, s.muted)
-    changed.alignment = .right
-    for view in [chevron, label, summary, changed] { view.setAccessibilityElement(false) }
-    let inset = Measures.proofInset
-    let icon = Measures.disclosureSymbol
-    let gap = Measures.proofIconGap
-    let labelHeight = Measures.proofLabelHeight
-    let labelY = (headerHeight - labelHeight) / 2
-    let labelX = inset + icon + gap - 2
-    let labelWidth = ceil(label.fittingSize.width)
-    let summaryX = labelX + labelWidth + gap - 4
-    let countWidth = min(ceil(changed.fittingSize.width), max(0, (width - summaryX) / 2))
-    let countX = width - inset - countWidth
-    header.put(chevron, inset, (headerHeight - icon) / 2, icon, icon)
-    header.put(label, labelX, labelY, labelWidth, labelHeight)
-    header.put(summary, summaryX, labelY, countX - summaryX - gap, labelHeight)
-    header.put(changed, countX, labelY, countWidth, labelHeight)
-    var height = headerHeight
-    if expanded {
-      let edge = Measures.hairline(in: card.window)
-      let line = Surface()
-      line.paint(s.proofLine)
-      let evidenceWidth = max(1, width - 2 * inset)
-      card.put(line, inset, height, evidenceWidth, edge)
-      height += inset
-      func appendEvidence(_ text: String) {
-        let entry = NSTextField(wrappingLabelWithString: text)
-        entry.font = s.font(-2)
-        entry.textColor = s.muted
-        entry.isSelectable = true
-        entry.lineBreakMode = .byCharWrapping
-        let available = NSRect(x: 0, y: 0, width: evidenceWidth, height: .greatestFiniteMagnitude)
-        let rowHeight = ceil(entry.cell?.cellSize(forBounds: available).height ?? labelHeight)
-        card.put(entry, inset, height, evidenceWidth, rowHeight)
-        height += rowHeight + Measures.proofEvidenceGap
-      }
-      for command in checkOrder {
-        guard let exit = checks[command] else { continue }
-        appendEvidence("Exit code \(exit)  " + command)
-      }
-      for path in files.sorted() {
-        let changes = fileCounts[path].map { "  +\($0.0) −\($0.1)" } ?? ""
-        appendEvidence(path + changes)
-      }
-      height += inset
-    }
-    card.frame.size = NSSize(width: width, height: height)
-    return card
-  }
-}
-
-
-private final class ProofSummary: ActionButton {
-  override var isFlipped: Bool { true }
-  override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
 }

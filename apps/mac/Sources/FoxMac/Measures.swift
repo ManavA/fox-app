@@ -54,8 +54,6 @@ import AppKit
   static let toolbarLabelX: CGFloat = 22
   static let composerActionBaseline: CGFloat = 38
   static let composerActionHeight = chromeControl
-  static let codeHeaderTrailingInset: CGFloat = 8
-  static let codeHeaderGap: CGFloat = 4
   static let jumpSize = chromeControl
   static let jumpMargin: CGFloat = 12
   static let sidebarAttentionRoom: CGFloat = 32
@@ -95,9 +93,7 @@ import AppKit
   static let stepTail: CGFloat = 2
   static let stepParagraphGap: CGFloat = 17
   static let answerRuleGap: CGFloat = 16
-  static let answerInset: CGFloat = 8
-  static let answerHeadingHeight: CGFloat = 16
-  static let answerBodyOffset: CGFloat = 33
+  static let answerBodyOffset: CGFloat = 17
   static let listIndent: CGFloat = 20
   static let listMarkerType: CGFloat = 19
   static let listSpacing: CGFloat = 4
@@ -169,13 +165,12 @@ import AppKit
   static let inlineCodeVerticalPadding: CGFloat = 0.1
   static let inlineCodeHorizontalPadding: CGFloat = 0.35
   static let codePadding: CGFloat = 14
-  static let codeHeaderHeight: CGFloat = 32
-  static let codeHeaderControl: CGFloat = 24
   static let codeBadgeSize: CGFloat = 12
   static let codeBadgeType: CGFloat = 7
-  static let codeHeaderBadge: CGFloat = 16
+  static let codeEdge: CGFloat = 10
+  static let codeControl: CGFloat = 24
+  static let codeControlGap: CGFloat = 4
   static let codeBaselineStep: CGFloat = 20
-  static let codeBottomPadding: CGFloat = 10
   static let blockGap: CGFloat = 16
   static let proofTopGap: CGFloat = 16
   static let detailsTopGap: CGFloat = 8

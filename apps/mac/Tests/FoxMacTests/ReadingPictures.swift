@@ -18,6 +18,7 @@ import Testing
         preferences.mode = style.hasSuffix("light") || style == "paper" ? .light : .dark
         if style == "paper" { preferences.look = try #require(Look.allCases.first { $0.label == "Paper" }) }
         if style.hasPrefix("terminal") { preferences.appLook = .terminal }
+        if style.hasPrefix("mono") { preferences.appLook = .monospace }
         let window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: width, height: 800),
           styleMask: [.titled, .fullSizeContentView, .closable, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -25,6 +26,9 @@ import Testing
         let workspace = try LookFixture.workspace(window, preferences)
         window.setContentSize(NSSize(width: width, height: 800))
         let chat = try #require(workspace.focused)
+        var rested = workspace.shell
+        for index in rested.chats.indices where rested.chats[index].id == workspace.current?.id { rested.chats[index].status = .done }
+        workspace.update(rested)
         func shot(_ name: String, _ view: NSView? = nil) throws {
           let view = view ?? workspace
           view.layoutSubtreeIfNeeded()
@@ -37,6 +41,27 @@ import Testing
             .write(to: root.appending(path: "\(style)-\(name)-\(Int(width)).png"))
         }
         func wants(_ name: String) -> Bool { only?.contains(name) ?? true }
+        if wants("detail") {
+          var rows = LookFixture.full().map { row in
+            var row = row
+            row.attachments = []
+            return row
+          }
+          rows.insert(ChatMessage(id: "thought", role: .tool, text: "The result is negative when the second value is larger.",
+            createdAt: LookFixture.start.addingTimeInterval(2), runID: "distance-run", detail: .thinking), at: 2)
+          let checks = (1...30).map { "\u{1B}[32m✓\u{1B}[0m case \($0) \u{1B}[2m(\($0) ms)\u{1B}[0m" }.joined(separator: "\n")
+          rows.insert(LookFixture.command("c5", "/bin/zsh -lc 'pnpm test distance'", at: 18, run: "distance-run",
+            output: checks + "\n\nTests  \u{1B}[32m30 passed\u{1B}[0m"), at: rows.count - 2)
+          for level in ChatDetail.allCases {
+            chat.acceptChatUpdate(.snapshot(rows))
+            chat.transcript.setChatDetail(level)
+            chat.transcript.scrollToStart()
+            try shot("detail-" + level.rawValue)
+            chat.transcript.scrollToEnd()
+            try shot("detail-" + level.rawValue + "-end")
+          }
+          chat.transcript.setChatDetail(.brief)
+        }
         if wants("race") {
           for stage in ["running", "finished", "kept", "undone", "failed"] {
             chat.acceptChatUpdate(.snapshot([
