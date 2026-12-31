@@ -211,6 +211,8 @@ import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as FoxWorkspace from "./project/FoxWorkspace.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as RunStepRecorder from "./runSteps/RunStepRecorder.ts";
+import * as RunStepsRpc from "./runSteps/wsRpc.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovals from "./workspace/LayoutCommandApprovals.ts";
@@ -1263,17 +1265,25 @@ const layerMakeRoutes = Layer.mergeAll(
         PullRequestReviewGuideService.layer.pipe(Layer.provide(PullRequestReviewGuides.layer)),
         Goals.layer.pipe(Layer.provide(ProcessRunner.layer)),
       ),
-      Swarms.layer.pipe(
-        Layer.provide(DecisionEngine.layer),
-        Layer.provide(FoxWorkspace.layer),
-        Layer.provide(ProcessRunner.layer),
-        Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+      RunStepsRpc.layerServices.pipe(
+        Layer.provideMerge(RunStepRecorder.layer),
         Layer.provide(ProjectionStoreV2.layer),
+        Layer.provide(RuntimeLayer.layerCheckpointServiceProvided),
+        Layer.provide(ProcessRunner.layer),
         Layer.provideMerge(
-          CollisionGuard.layer.pipe(
-            Layer.provide(ProjectionStoreV2.layer),
+          Swarms.layer.pipe(
+            Layer.provide(DecisionEngine.layer),
             Layer.provide(FoxWorkspace.layer),
             Layer.provide(ProcessRunner.layer),
+            Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
+            Layer.provide(ProjectionStoreV2.layer),
+            Layer.provideMerge(
+              CollisionGuard.layer.pipe(
+                Layer.provide(ProjectionStoreV2.layer),
+                Layer.provide(FoxWorkspace.layer),
+                Layer.provide(ProcessRunner.layer),
+              ),
+            ),
           ),
         ),
       ),

@@ -2,6 +2,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 
+import { showStep } from "./steps/stepsStore";
 import { revealThreadTimeline } from "./threadFindStore";
 import type { ThreadFindMatch } from "./threadFind";
 
@@ -29,6 +30,8 @@ export function showThreadMoment(
 ): void {
   const threadKey = scopedThreadKey(threadRef);
   clear();
+  // The step bar would hold the chat at its own step.
+  showStep(null);
   count += 1;
   // Below any id of find, which counts up from zero.
   useThreadMomentStore.setState({ moment: { ...step, threadKey, navigationId: -count } });

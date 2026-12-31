@@ -163,6 +163,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
 import * as Goals from "./goals/Goals.ts";
+import * as RunStepsRpc from "./runSteps/wsRpc.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -1481,8 +1482,10 @@ const layerGoalWsRpc = GoalWsRpcGroup.toLayer(
     });
   }),
 );
+export const RunStepsWsRpcGroup = pickServerWsRpcGroup(RunStepsRpc.RUN_STEPS_WS_RPC_TAGS);
 
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
+  ...RunStepsRpc.RUN_STEPS_WS_RPC_TAGS,
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
   ...AUTH_ACCESS_WS_RPC_TAGS,
@@ -1495,6 +1498,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...GOAL_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
+  | (typeof RunStepsRpc.RUN_STEPS_WS_RPC_TAGS)[number]
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
   | (typeof SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS)[number]
   | (typeof AUTH_ACCESS_WS_RPC_TAGS)[number]
@@ -3860,6 +3864,9 @@ const layerWsRpc = (
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerDecisionWsRpc(currentSession),
     layerGoalWsRpc,
+    RunStepsWsRpcGroup.toLayer(
+      RunStepsRpc.runStepsHandlers(environmentId, currentSession.sessionId),
+    ),
     layerSwarmWsRpc(
       environmentId,
       currentSession.sessionId,
@@ -6009,6 +6016,7 @@ export const layer = Layer.unwrap(
     const goals = yield* Goals.Goals;
     const linkedWork = yield* LinkedWork;
     const collisionGuard = yield* CollisionGuard.CollisionGuardService;
+    const runSteps = yield* Effect.context<RunStepsRpc.RunStepsServices>();
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
     const serverSelfUpdate = yield* ServerSelfUpdate.ServerSelfUpdate;
     const refusedUpdates = yield* ServerSelfUpdate.RefusedUpdates;
@@ -6065,6 +6073,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(Goals.Goals, goals),
                   Layer.succeed(LinkedWork, linkedWork),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
+                  Layer.succeedContext(runSteps),
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
                   Layer.succeed(IdleSwitch.IdleSwitch, idleSwitch),
                 ),

@@ -1978,8 +1978,11 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
       readonly cwd: string;
       readonly privateObjects: string;
       readonly checkpointRef: string;
+      readonly maxBytes?: number | undefined;
+      readonly onMeasured?: ((bytes: number) => void) | undefined;
     }) {
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
+      const limit = Math.min(input.maxBytes ?? Infinity, checkpointNewObjectsMaxBytes);
       const totalBytes = yield* Effect.gen(function* () {
         const directories = (yield* fileSystem.readDirectory(input.privateObjects)).filter(
           (directory) => directory === "pack" || /^[0-9a-f]{2}$/.test(directory),
@@ -1993,7 +1996,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             { concurrency: 16 },
           );
           for (const stat of stats) if (stat.type === "File") bytes += Number(stat.size);
-          if (bytes > checkpointNewObjectsMaxBytes) break;
+          if (bytes > limit) break;
         }
         return bytes;
       }).pipe(
@@ -2003,14 +2006,15 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             new VcsCheckpointStorageError({ operation, cwd: input.cwd, stage: "publish", cause }),
         ),
       );
-      if (totalBytes <= checkpointNewObjectsMaxBytes) return;
+      input.onMeasured?.(totalBytes);
+      if (totalBytes <= limit) return;
       // A scope's first checkpoint records the workspace as it is, so a large but stable file
       // costs one copy instead of disabling checkpoints; later captures are budgeted.
       if ((yield* findSavedRef(input.cwd, input.checkpointRef)) === null) return;
       return yield* new VcsCheckpointSizeLimitError({
         operation,
         cwd: input.cwd,
-        limit: checkpointNewObjectsMaxBytes,
+        limit,
         observed: totalBytes,
       });
     },
@@ -2888,6 +2892,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             cwd: input.cwd,
             privateObjects,
             checkpointRef: input.checkpointRef,
+            maxBytes: input.newObjectsMaxBytes,
+            onMeasured: input.onNewObjects,
           });
         }
 

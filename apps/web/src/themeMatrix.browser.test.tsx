@@ -20,11 +20,12 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/components/ChatView";
 import "@fontsource-variable/inter";
 import "~/index.css";
+import { closeSteps } from "~/components/chat/steps/stepsStore";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
@@ -47,6 +48,7 @@ import {
   type FakeDriver,
   type FakeThread,
 } from "../test/fakeEnvironment";
+import { answerRunSteps, fakeStepList } from "../test/fakeRunSteps";
 import { layoutIssues } from "../test/layoutIssues";
 import { answerTaughtTasks, setTaughtTasks } from "../test/fakeTaughtTasks";
 import { openApp } from "../test/openApp";
@@ -359,6 +361,17 @@ const pane = async (name: string) => {
   );
 };
 const TASK = { front: '[role="dialog"]', path: chatPath };
+const openStepBar = async () => {
+  closeSteps();
+  const open = button("Go through the steps");
+  await expect.element(open).toHaveAttribute("aria-pressed", "false");
+  (open.element() as HTMLElement).click();
+  const slider = page.getByRole("slider", { name: "Step" });
+  await expect.element(slider).toBeVisible();
+  (slider.element() as HTMLElement).focus();
+  await userEvent.keyboard("{Home}".concat("{ArrowRight}".repeat(16)));
+  await expect.element(page.getByText("Step 17 of 24")).toBeVisible();
+};
 const SCENES: Record<string, Scene> = {
   chat: {
     path: chatPath,
@@ -452,6 +465,52 @@ const SCENES: Record<string, Scene> = {
     tasks: findState,
     open: async () => page.getByRole("radio", { name: /^Send now/u }).click(),
   },
+  steps: {
+    front: "[data-step-bar]",
+    widths: [390, 1280, 1920],
+    path: chatPath,
+    ready: "Build complete",
+    open: async (width) => {
+      await openStepBar();
+      if (width > 700) await button("Changes at this step").click();
+      await vi.waitFor(() => {
+        const box = document.querySelector("[data-step-shown]")!.getBoundingClientRect();
+        expect(box.top).toBeGreaterThan(0);
+        expect(box.bottom).toBeLessThan(700);
+      });
+    },
+  },
+  "steps-changes": {
+    path: chatPath,
+    front: "[data-step-changes]",
+    ready: "Build complete",
+    widths: [390, 778],
+    open: async () => {
+      await openStepBar();
+      await button("Changes at this step").click();
+      await expect.element(button("Since the turn began")).toBeVisible();
+    },
+  },
+  "steps-search": {
+    front: '[role="dialog"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      await openStepBar();
+      await button("Find the step that broke it").click();
+      await expect.element(page.getByText(/^First fails at/)).toBeVisible();
+    },
+  },
+  "steps-again": {
+    front: '[role="dialog"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      await openStepBar();
+      await button("Start again from here").click();
+      await expect.element(page.getByText(/^Start again from step/)).toBeVisible();
+    },
+  },
   notification: {
     front: "[data-chat-composer-main-surface]",
     path: chatPath,
@@ -533,11 +592,27 @@ it.each(Object.entries(SCENES))(
     );
     using _tasks = answerTaughtTasks();
     setTaughtTasks(scene.tasks ?? quietState);
+    using _steps = answerRunSteps(
+      fakeStepList(chat.id, runId, (number) =>
+        number === 17 ? "build-command" : `build-step-${number}`,
+      ),
+      {
+        badStep: 17,
+        goodStep: 16,
+        checks: [
+          { step: 24, result: "failed", exitCode: 1, durationMs: 400, output: "1 marker moved" },
+          { step: 0, result: "passed", exitCode: 0, durationMs: 380, output: "" },
+          { step: 12, result: "passed", exitCode: 0, durationMs: 390, output: "" },
+          { step: 17, result: "failed", exitCode: 1, durationMs: 410, output: "1 marker moved" },
+        ],
+      },
+    );
     using _environment = installFakeEnvironment(THREADS, {
       providers: PROVIDERS,
       acceptCommands: true,
       goals: true,
       taughtTasks: scene.tasks !== undefined,
+      runSteps: true,
       settings: { favorites: [{ provider: "codex", model: "gpt-5.5" }] },
     });
     const failures = new Map<string, string[]>();

@@ -151,6 +151,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+f", command: "chat.find", when: "!terminalFocus && !previewFocus" },
   { key: "ctrl+o", command: "chat.cycleDetail", when: "!terminalFocus && isMac" },
   { key: "ctrl+alt+o", command: "chat.cycleDetail", when: "!terminalFocus && !isMac" },
+  { key: "mod+alt+s", command: "chat.steps", when: "!terminalFocus" },
   { key: "mod+shift+m", command: "modelPicker.toggle", when: "!terminalFocus" },
   { key: "mod+shift+h", command: "composer.host", when: "!terminalFocus" },
   { key: "mod+shift+e", command: "composer.effort", when: "!terminalFocus" },

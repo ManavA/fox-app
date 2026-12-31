@@ -154,6 +154,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.find",
   "chat.checkAndSearch",
   "chat.cycleDetail",
+  "chat.steps",
   "chat.citeSelection",
   "editor.openFavorite",
   "usage.cost",

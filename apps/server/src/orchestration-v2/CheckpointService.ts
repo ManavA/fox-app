@@ -20,7 +20,9 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Hex from "effect/encoding/Hex";
@@ -193,6 +195,23 @@ export const nestedScopePaths = Effect.fn("CheckpointService.nestedScopePaths")(
   return nested as NestedScopePaths;
 });
 
+/** Something that could not wait took the folder, so this step has no snapshot. */
+export class StepCaptureYielded extends Schema.TaggedError<StepCaptureYielded>()(
+  "StepCaptureYielded",
+  {},
+) {}
+
+export interface StepCapture {
+  /** The run's start, found by its first capture; null when the run began without a snapshot. */
+  readonly startRef: CheckpointRef | null;
+  /** Null when no file changed since the snapshot before. */
+  readonly saved: {
+    readonly ref: CheckpointRef;
+    readonly newBytes: number;
+    readonly files: ReadonlyArray<{ readonly additions: number; readonly deletions: number }>;
+  } | null;
+}
+
 export interface CheckpointServiceV2Shape {
   readonly prepareRootRunScope: (input: {
     readonly threadId: ThreadId;
@@ -256,6 +275,21 @@ export interface CheckpointServiceV2Shape {
     /** `capturesSoFar` from before an earlier wait on the folder's lock, when there was one. */
     readonly capturesBeforeLock?: number;
   }) => Effect.Effect<OrchestrationV2Checkpoint, CheckpointServiceV2Error>;
+  /**
+   * Saves the folder as one step of a run left it. `start` first names the run's own beginning,
+   * so later rewinds and cleanups of the turn's checkpoints leave the steps complete.
+   */
+  readonly captureStep: (input: {
+    readonly scope: OrchestrationV2CheckpointScope;
+    readonly runOrdinal: number;
+    readonly name: string;
+    /** The snapshot before it, or none when the run's start has yet to be named. */
+    readonly previousRef: CheckpointRef | null;
+    readonly startName: string;
+    readonly excludePaths?: ReadonlyArray<string>;
+    readonly newObjectsMaxBytes: number;
+    readonly budget: Duration.Input;
+  }) => Effect.Effect<StepCapture, CheckpointStoreError | Cause.TimeoutError | StepCaptureYielded>;
   /** How many captures have finished in a folder, for a caller that waits on it before `capture`. */
   readonly capturesSoFar: (cwd: string) => Effect.Effect<number>;
   /** Whether the size limit left this checkpoint, the last captured in its scope, or its start unsaved. */
@@ -360,6 +394,10 @@ function checkpointIdForScopeOrdinal(
   });
 }
 
+/** Beside the turn's checkpoints, so both share one scratch index and one cleanup. */
+export const stepRefName = (runOrdinal: number, name: string) =>
+  `ordinal/${runOrdinal}-step-${name}`;
+
 const makeRootRunScope = Effect.fn("CheckpointService.makeRootRunScope")(function* (input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadId: ThreadId;
@@ -444,8 +482,16 @@ export const layer: Layer.Layer<
       refusedStartRef(scopeId, turnOrdinal).pipe(Effect.provideService(Digest.Digest, crypto));
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
     const workspaceLocks = yield* KeyedLock.make<string>();
+    // A step's snapshot gives the folder up at once: a prompt or a turn's own checkpoint wants it.
+    const stepCaptures = new Map<string, Deferred.Deferred<void>>();
     const withWorkspaceLock = <A, E, R>(cwd: string, effect: Effect.Effect<A, E, R>) =>
-      workspaceLocks.withLock(cwd, effect);
+      Effect.suspend(() => {
+        const step = stepCaptures.get(cwd);
+        const locked = workspaceLocks.withLock(cwd, effect);
+        return step === undefined
+          ? locked
+          : Deferred.succeed(step, undefined).pipe(Effect.andThen(locked));
+      });
 
     const captureTimeouts = yield* Cache.make<string, number>({
       capacity: 128,
@@ -1109,6 +1155,85 @@ export const layer: Layer.Layer<
         ),
       );
 
+    const captureStep: CheckpointServiceV2Shape["captureStep"] = Effect.fn(
+      "CheckpointService.captureStep",
+    )(function* (input) {
+      const { cwd } = input.scope;
+      const named = (name: string) =>
+        scopeRef(input.scope.id, stepRefName(input.runOrdinal, name)).pipe(
+          Effect.provideService(Digest.Digest, crypto),
+        );
+      const ref = yield* named(input.name);
+      const wanted = yield* Deferred.make<void>();
+      stepCaptures.set(cwd, wanted);
+      return yield* workspaceLocks
+        .withLock(
+          cwd,
+          Effect.gen(function* () {
+            let previousRef = input.previousRef;
+            let startRef: CheckpointRef | null = null;
+            if (previousRef === null) {
+              const key = {
+                scopeId: input.scope.id,
+                ordinalWithinScope: Math.max(0, input.runOrdinal - 1),
+              };
+              const began = yield* checkpointStore.findCheckpointRef(cwd, [
+                yield* comparisonBaselineRef(key),
+                yield* checkpointRefFor(key),
+              ]);
+              if (began !== undefined) {
+                const ownRef = yield* named(input.startName);
+                // Refused where submodules have refs of their own; the turn's checkpoint serves then.
+                const copied = yield* checkpointStore.copyCheckpointRef({
+                  cwd,
+                  fromCheckpointRef: began,
+                  toCheckpointRef: ownRef,
+                });
+                startRef = copied ? ownRef : began;
+                previousRef = startRef;
+              }
+            }
+            const excluded =
+              input.excludePaths === undefined ? {} : { excludePaths: input.excludePaths };
+            let newBytes = 0;
+            // Without a previous checkpoint: that one would leave a branch switch out of the step.
+            yield* checkpointStore.captureCheckpoint({
+              cwd,
+              checkpointRef: ref,
+              newObjectsMaxBytes: input.newObjectsMaxBytes,
+              onNewObjects: (bytes) => {
+                newBytes = bytes;
+              },
+              ...excluded,
+            });
+            if (previousRef === null) return { startRef, saved: { ref, newBytes, files: [] } };
+            const files = yield* checkpointStore
+              .diffCheckpoints({
+                cwd,
+                fromCheckpointRef: previousRef,
+                toCheckpointRef: ref,
+                ignoreWhitespace: false,
+                format: "numstat",
+                ...excluded,
+              })
+              .pipe(Effect.map(parseTurnDiffFilesFromNumstat));
+            if (files.length > 0) return { startRef, saved: { ref, newBytes, files } };
+            yield* checkpointStore.deleteCheckpointRefs({ cwd, checkpointRefs: [ref] });
+            return { startRef, saved: null };
+          }).pipe(
+            Effect.timeout(input.budget),
+            Effect.raceFirst(Deferred.await(wanted).pipe(Effect.andThen(new StepCaptureYielded()))),
+          ),
+        )
+        .pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (stepCaptures.get(cwd) === wanted) stepCaptures.delete(cwd);
+            }),
+          ),
+        );
+    });
+
     const capture = (input: Parameters<typeof captureSummarized>[0]) =>
       captureSummarized(input).pipe(Effect.map((captured) => captured.checkpoint));
 
@@ -1708,6 +1833,7 @@ export const layer: Layer.Layer<
       captureBaseline,
       materializeBaselineCheckpoint,
       capture,
+      captureStep,
       capturesSoFar: (cwd: string) => Effect.sync(() => capturesSoFar(cwd)),
       hitSizeLimit: ({ id, scopeId }) => Effect.sync(() => sizeLimitHits.get(scopeId) === id),
       missesSubmodule: ({ id, scopeId }) => Effect.sync(() => withoutSubmodule.get(scopeId) === id),

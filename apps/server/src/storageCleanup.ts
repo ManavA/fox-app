@@ -3264,7 +3264,9 @@ const make = Effect.gen(function* () {
             prefixes.has(ref.slice(0, ordinalStart)) &&
             (/^(0|[1-9]\d*)$/.test(ref.slice(ordinalStart)) ||
               (scopeIdByPrefix.has(ref.slice(0, ordinalStart)) &&
-                /^[1-9]\d*-(?:refused-)?start$/.test(ref.slice(ordinalStart))))
+                /^[1-9]\d*-(?:(?:refused-)?start|step-[0-9a-f]+-\d+)$/.test(
+                  ref.slice(ordinalStart),
+                )))
           );
         });
         if (refs.length > 0) {
@@ -3323,6 +3325,13 @@ const make = Effect.gen(function* () {
             DELETE FROM orchestration_v2_projection_checkpoint_scopes
             WHERE ${sql.in("scope_id", batch)}
               AND ${stillDeleted("orchestration_v2_projection_checkpoint_scopes")}
+          `;
+          yield* sql`
+            DELETE FROM run_step_snapshots
+            WHERE NOT EXISTS (
+              SELECT 1 FROM orchestration_v2_projection_checkpoint_scopes s
+              WHERE s.thread_id = run_step_snapshots.thread_id
+            ) AND ${stillDeleted("run_step_snapshots")}
           `;
         }),
       );

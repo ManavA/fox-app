@@ -84,6 +84,7 @@
     "./review": "./src/review.ts",
     "./reviewOrder": "./src/reviewOrder.ts",
     "./rpc": "./src/rpc.ts",
+    "./runSteps": "./src/runSteps.ts",
     "./scheduledTask": "./src/scheduledTask.ts",
     "./secretReference": "./src/secretReference.ts",
     "./secretRequest": "./src/secretRequest.ts",

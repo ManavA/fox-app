@@ -733,6 +733,8 @@ export function installFakeEnvironment(
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
     readonly homeDirectory?: string;
+    /** Lets a chat go through the steps of a turn. */
+    readonly runSteps?: boolean;
     readonly cloudVoiceTranscription?: boolean;
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
@@ -761,6 +763,7 @@ export function installFakeEnvironment(
         ...(options?.goals === true ? { goals: true } : {}),
         reviewOrder: options?.reviewOrder === true,
         ...(options?.taughtTasks === true ? { taughtTasks: true } : {}),
+        ...(options?.runSteps === undefined ? {} : { runSteps: options.runSteps }),
         ...(options?.terminalHost === undefined ? {} : { terminalHost: options.terminalHost }),
         ...(options?.nativeTerminalAgents === undefined
           ? {}
