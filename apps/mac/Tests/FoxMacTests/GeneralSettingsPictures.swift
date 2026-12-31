@@ -77,7 +77,7 @@ struct GeneralSettingsPictures {
       let end = max(0, (rows.documentView?.frame.height ?? 0) - rows.contentSize.height)
       let directory = folder.appending(path: name)
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      let middle = min(end, max(0, (rows.scrollOffset(for: "Project grouping") ?? 637) - 32))
+      let middle = min(end, max(0, (rows.scrollOffset(for: "Combine the same project from all computers") ?? 637) - 32))
       for (index, offset) in [0, middle, end].enumerated() {
         rows.contentView.scroll(to: NSPoint(x: 0, y: offset))
         rows.reflectScrolledClipView(rows.contentView)

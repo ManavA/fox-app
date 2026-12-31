@@ -292,6 +292,7 @@ struct NativeThemeTests {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
     settings.page = .appearance
+    settings.appearanceGalleryOpen = true
     settings.render()
     func controls(_ view: NSView) -> [NSView] {
       [view] + view.subviews.flatMap(controls)
@@ -301,18 +302,21 @@ struct NativeThemeTests {
         $0.accessibilityLabel() == name
       })
     }
+    func mode(_ name: String) throws -> FirstRunChoice {
+      try #require(controls(settings).compactMap { $0 as? FirstRunChoice }.first { $0.accessibilityLabel() == name })
+    }
     #expect(try card(Look.fox.label).state == .on)
     let paper = try card(Look.paper.label)
     #expect(paper.isEnabled)
     paper.performClick(nil)
     #expect(workspace.p.look == .paper)
     #expect(try card(Look.paper.label).state == .on)
-    #expect(try card("System").state == .on)
-    #expect(try card("Dark").isEnabled)
-    try card("Dark").performClick(nil)
+    #expect(try mode("System").accessibilityValue() as? Int == 1)
+    #expect(try mode("Dark").isEnabled)
+    try mode("Dark").performClick(nil)
     #expect(workspace.p.mode == .dark)
     #expect(!workspace.s.dark)
-    #expect(try card("Dark").state == .on)
+    #expect(try mode("Dark").accessibilityValue() as? Int == 1)
   }
 
 }
@@ -601,9 +605,9 @@ extension NativeThemeTests {
         proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {}, failure: nil,
         toggle: {}, respond: { _ in })
       let bubble = row.subviews[0].frame
-      #expect(bubble.minX == Measures.chatInset(for: width))
-      let cap = width - 2 * Measures.chatInset(for: width)
-      #expect(short ? bubble.width < 140 : bubble.width == cap)
+      let column = width - 2 * Measures.chatInset(for: width)
+      #expect(bubble.maxX == Measures.chatInset(for: width) + column)
+      #expect(short ? bubble.width < 140 : bubble.width == floor(column * 0.8))
     }
   }
 }

@@ -338,18 +338,34 @@ extension Settings {
     let preferences = workspace.p
     let style = workspace.s
     rows.section("")
-    rows.block(AppearanceFront(style,
-      looks: SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
-        [weak self] look in self?.change { $0.appLook = look }
-      },
-      modes: AppearanceModeCards(preferences) { [weak self] mode in self?.change { $0.mode = mode } }),
-      target: "Look", also: ["Color scheme"])
+    rows.block(AppearanceFront(preferences, style: style) { [weak self] edit in self?.change(edit) },
+      target: "Light or dark", also: ["Color scheme", "Look", "Style"])
 
-    rows.section("Themes")
+    let open = appearanceGalleryOpen
+    let all = SoftButton(NativeStrings.text(open ? "Fewer themes" : "All themes"), .plain, style: style, height: 24) { [weak self] in
+      guard let self else { return }
+      appearanceGalleryOpen.toggle()
+      themeGallerySlot = .system
+      themeQuery = ""
+      redrawAppearance()
+    }
+    all.setAccessibilityValue(open ? "Expanded" : "Collapsed")
+    rows.section("Theme", headerAction: all)
+    guard open else {
+      var shown = preferences
+      shown.look = preferences.theme(for: style.dark ? .dark : .light)
+      let strip = FirstRunThemeStrip(shown, style: style, offset: appearanceStrip?.offset) { [weak self] look in
+        self?.useGalleryTheme(look)
+      }
+      appearanceStrip = strip
+      rows.block(strip, height: FirstRunLookArt.theme.height + FirstRunChoice.ring * 2 + 20, target: "Theme", also: ["Themes"])
+      showAppearanceLibrary(in: rows, preferences: preferences)
+      return
+    }
     let titles = ["Both", "Light", "Dark"]
     let slots = Mode.allCases
     let current = slots.firstIndex(of: themeGallerySlot) ?? 0
-    let slot = SettingsThemeSlot(style: style, labels: titles, selected: current) { [weak self] index in
+    let slot = SettingsThemeSlot(style: style, labels: titles.map(NativeStrings.text), selected: current) { [weak self] index in
       guard let self, slots.indices.contains(index) else { return }
       themeGallerySlot = slots[index]
       redrawAppearance()
@@ -359,8 +375,8 @@ extension Settings {
     }
     let add = rows.action("Add theme", for: "Appearance") { [weak self] in self?.importNativeTheme()
     }
-    themeSearch.placeholderString = "Search themes"
-    themeSearch.setAccessibilityLabel("Search themes")
+    themeSearch.placeholderString = NativeStrings.text("Search themes")
+    themeSearch.setAccessibilityLabel(NativeStrings.text("Search themes"))
     themeSearch.stringValue = themeQuery
     themeSearch.delegate = self
     themeSearch.controlSize = .regular
@@ -393,7 +409,7 @@ extension Settings {
         },
       ])
     }
-    rows.block(cards, target: "Themes")
+    rows.block(cards, target: "Theme", also: ["Themes"])
     showAppearanceLibrary(in: rows, preferences: preferences)
     filterAppearanceThemes(in: rows, gallery: cards)
   }
@@ -1006,7 +1022,7 @@ final class AppearanceThemeToolbar: Surface, Fitted {
   func height(for width: CGFloat) -> CGFloat { CGFloat(rows(for: width)) * 36 - 10 }
 
   init(style: Style, search: NSSearchField, segment: SettingsThemeSlot, actions: [ActionButton]) {
-    useFor = style.label("Use for", -3, style.muted)
+    useFor = style.label(NativeStrings.text("Use for"), -3, style.muted)
     self.search = search
     self.segment = segment
     self.actions = actions

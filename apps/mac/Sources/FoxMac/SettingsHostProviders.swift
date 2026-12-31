@@ -52,8 +52,8 @@ extension Settings {
     let arguments = LaunchField(key: "launchArgs", title: "Launch arguments",
       detail: provider.driver == "codex" ? "Extra arguments for codex app-server." : "Extra arguments for the command.")
     let folder = LaunchField(key: "homePath", title: "Config folder",
-      detail: "Where \(provider.name) keeps its settings, sign-in and sessions."
-        + (provider.driver == "codex" ? " Sets CODEX_HOME." : ""))
+      detail: NativeStrings.format("Where %@ keeps its settings, sign-in and sessions.", provider.name)
+        + (provider.driver == "codex" ? " (CODEX_HOME)" : ""))
     switch provider.driver {
     case "codex": return [command, folder,
       LaunchField(key: "shadowHomePath", title: "Account folder", detail: "Separate sign-in for a second account."), arguments]
@@ -105,7 +105,7 @@ extension Settings {
         self?.addProvider(host, drivers: providers)
       },
     ])
-    rows.section("Providers", subtitle: checked.map { "Checked " + $0 }, headerAction: bar)
+    rows.section("Providers", subtitle: checked.map { NativeStrings.format("Checked %@", $0) }, headerAction: bar)
     if providers.isEmpty {
       rows.item(host.waiting ? "Reading providers…" : "No providers reported")
     } else {
@@ -122,16 +122,16 @@ extension Settings {
     serviceRows(host, Self.textGenerators, editable: editable)
     let scope = host.scope
     rows.section("")
-    host.fold("Advanced", targets: ["Automatically update provider CLIs", "Compact idle chats", "Health check interval"]) {
+    host.fold("Advanced", targets: ["Update agent programs by themselves", "Shorten long idle chats", "Check agents every"]) {
       let updates = host.settings["autoUpdateProviders"]?.bool == true
-      host.toggle("Automatically update provider CLIs",
+      host.toggle("Update agent programs by themselves",
         "Install newer provider CLIs when no agent is working. Pinned or manually installed CLIs are left alone.",
         on: updates, enabled: editable) { host.patch(["autoUpdateProviders": .bool($0)]) }
       let activity = host.settings["backgroundActivity"]?.fields ?? [:]
       let override = activity["overrides"]?["providerHealthRefreshInterval"]?.number
       let profile = activity["profile"]?.string == "custom" ? activity["baseProfile"]?.string : activity["profile"]?.string
       let usual: Double = switch profile { case "performance": 60_000; case "battery-saver": 900_000; default: 300_000 }
-      rows.item("Health check interval",
+      rows.item("Check agents every",
         "Refresh provider status, versions, and models in the background, in seconds. Set to 0 to disable.",
         controls: [host.number("Health check interval in seconds", value: Int((override ?? usual) / 1000), range: 0...86_400,
           enabled: scope.reason("backgroundActivity") == nil) { seconds in
@@ -140,7 +140,7 @@ extension Settings {
           host.patch(["backgroundActivity": .object(["schemaVersion": .number(1), "profile": .string("custom"),
             "baseProfile": .string(profile ?? "balanced"), "overrides": .object(overrides)])])
         }])
-      scope.choice("idleCompaction", "Compact idle chats",
+      scope.choice("idleCompaction", "Shorten long idle chats",
         "When to compact an idle Claude chat over 200,000 tokens.",
         choices: [("When you return", .string("onReturn")),
           ("Before the cache expires (beta)", .string("beforeCacheExpires")), ("Never", .string("off"))],
@@ -155,7 +155,7 @@ extension Settings {
     let config = instance["config"]?.fields ?? [:]
     let (id, driver) = (provider.id, provider.driver)
     rows.section(provider.name)
-    rows.item(provider.headline, [provider.version, provider.detail].compactMap { $0 }.joined(separator: " · "),
+    rows.item(NativeStrings.parts(provider.headline), [provider.version, provider.detail.map(NativeStrings.text)].compactMap { $0 }.joined(separator: " · "),
       image: workspace.s.providerIcon(driver: driver, name: provider.name),
       controls: [SettingsSwitch("Enable " + provider.name, on: provider.enabled, enabled: editable) { [weak self] on in
         self?.change(host, id, driver: driver) { $0["enabled"] = .bool(on) }
@@ -464,7 +464,7 @@ extension Settings {
       let id = agent["instanceId"]?.string ?? ""
       let name = providers.first { $0.id == id }?.name ?? ProviderSummary.names[id] ?? id
       let state = agent["skills"]?.string ?? ""
-      let text = [foxdb[agent["foxdb"]?.string ?? ""], skills[state]].compactMap { $0 }.joined(separator: " · ")
+      let text = [foxdb[agent["foxdb"]?.string ?? ""], skills[state]].compactMap { $0.map(NativeStrings.text) }.joined(separator: " · ")
       var controls: [NSView] = []
       if let pack = agent["skillPack"]?.string, ["fox", "off", "other-pack"].contains(state) {
         controls.append(host.choice("Fox skills for \(name)",
@@ -587,16 +587,16 @@ final class ProviderTabs: Surface {
       button.action = #selector(ActionButton.invoke)
       button.title = ""
       button.isBordered = false
-      button.paint(on ? style.sidebarSelected : .clear, style.corner(8), on ? style.line : nil)
+      button.paint(on ? style.sidebarSelected : .clear, style.corner(10))
       button.setAccessibilityRole(.radioButton)
       button.setAccessibilityLabel([provider.name, provider.version, provider.headline].compactMap { $0 }.joined(separator: ", "))
       button.setAccessibilityValue(on ? 1 : 0)
       button.setAccessibilitySelected(on)
       let logo = NSImageView(image: style.providerIcon(driver: provider.driver, name: provider.name))
-      logo.imageScaling = .scaleProportionallyDown
-      button.put(logo, 10, 14, 18, 18)
+      logo.imageScaling = .scaleProportionallyUpOrDown
+      button.put(logo, 10, 11, 28, 28)
       button.name = style.label(provider.name, -1, style.text, .medium)
-      button.status = style.label(provider.headline, -2.5, provider.ready || !provider.enabled ? style.muted : style.text.withAlphaComponent(0.85))
+      button.status = style.label(NativeStrings.parts(provider.headline), -2.5, provider.ready || !provider.enabled ? style.muted : style.text.withAlphaComponent(0.85))
       for label in [button.name, button.status].compactMap({ $0 }) {
         label.lineBreakMode = .byTruncatingTail
         button.addSubview(label)
@@ -606,15 +606,15 @@ final class ProviderTabs: Surface {
     }
     setAccessibilityElement(true)
     setAccessibilityRole(.radioGroup)
-    setAccessibilityLabel("Providers")
+    setAccessibilityLabel(NativeStrings.text("Providers"))
   }
 
   required init?(coder: NSCoder) { fatalError() }
 
-  private func columns(_ width: CGFloat) -> Int { max(1, min(4, Int((width - 12) / 150))) }
+  private func columns(_ width: CGFloat) -> Int { max(1, min(4, Int((width - 12) / 164))) }
 
   func height(for width: CGFloat) -> CGFloat {
-    CGFloat((buttons.count + columns(width) - 1) / columns(width)) * 50 + 12
+    CGFloat((buttons.count + columns(width) - 1) / columns(width)) * 54 + 12
   }
 
   override func layout() {
@@ -622,7 +622,7 @@ final class ProviderTabs: Surface {
     let count = columns(bounds.width)
     let width = floor((bounds.width - 12) / CGFloat(count))
     for (index, button) in buttons.enumerated() {
-      put(button, 6 + CGFloat(index % count) * width, 6 + CGFloat(index / count) * 50, width - 4, 46)
+      put(button, 6 + CGFloat(index % count) * width, 6 + CGFloat(index / count) * 54, width - 4, 50)
     }
   }
 }
@@ -633,8 +633,8 @@ private final class SettingsTabButton: ActionButton {
 
   override func layout() {
     super.layout()
-    if let name { put(name, 36, 5, bounds.width - 42, 19) }
-    if let status { put(status, 36, 23, bounds.width - 42, 17) }
+    if let name { put(name, 46, 7, bounds.width - 52, 19) }
+    if let status { put(status, 46, 25, bounds.width - 52, 17) }
   }
 
   override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }

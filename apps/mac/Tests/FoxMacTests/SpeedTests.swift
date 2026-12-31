@@ -7,6 +7,29 @@ import Testing
 
 /// Prints how long the sidebar and the composer take. Run it with FOX_SPEED set to a number of computers.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["FOX_SPEED"] != nil)) struct SpeedTests {
+  @MainActor @Test func openSettingsPages() throws {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1080, height: 760), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    window.contentView = settings
+    settings.frame.size = NSSize(width: 1080, height: 760)
+    let bitmap = try #require(settings.bitmapImageRepForCachingDisplay(in: settings.bounds))
+    for page in [Settings.Page.general, .appearance, .keyboard, .chat] {
+      let samples = (0..<9).map { _ in
+        settings.select(.about)
+        settings.layoutSubtreeIfNeeded()
+        let start = ContinuousClock.now
+        settings.select(page)
+        settings.layoutSubtreeIfNeeded()
+        let open = (ContinuousClock.now - start) / .milliseconds(1)
+        settings.cacheDisplay(in: settings.bounds, to: bitmap)
+        return (open: open, picture: (ContinuousClock.now - start) / .milliseconds(1))
+      }
+      print("speed settings \(page.rawValue) open \(samples.map(\.open).sorted()[4]) with picture \(samples.map(\.picture).sorted()[4])")
+    }
+  }
+
   @MainActor @Test func measure() throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let count = Int(ProcessInfo.processInfo.environment["FOX_SPEED"] ?? "") ?? 1

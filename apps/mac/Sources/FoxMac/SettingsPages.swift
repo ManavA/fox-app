@@ -184,12 +184,12 @@ import FoxKit
 
     /// These names say enough. Their description shows as help on the name.
     static let quietRows: Set<String> = [
-      "Navigation entries", "Project order", "Unpin confirmation", "Delete confirmation", "Quit shortcut",
-      "Language", "Time format", "Show usage consumed",
-      "Contrast", "Glass opacity", "Chat width", "Sidebar chat rows", "Effort display", "Animations",
-      "Interface font", "Monospace font", "Code font", "Prompt font", "Terminal font", "Code colors", "Word wrap",
+      "Links in the side list", "Project order", "Ask before unpinning", "Ask before deleting", "Quit with ⌘Q",
+      "Language", "Time format", "Usage bars show what is used",
+      "Contrast", "Glass opacity", "Chat width", "Chat rows in the side list", "Show thinking as", "Animations",
+      "Interface font", "Code and terminal font", "Code font", "Message font", "Terminal font", "Code colors", "Word wrap",
       "Font smoothing", "Terminal colors", "Terminal cursor", "Cursor trail", "Smooth scrolling",
-      "Light over copied text", "Terminal history", "Terminal close confirmation",
+      "Flash copied text", "Lines kept in a terminal", "Ask before closing a running terminal",
     ]
 
     func clear() {
@@ -206,10 +206,10 @@ import FoxKit
         style.settingsCard(card)
         card.layer?.masksToBounds = true
       }
-      let label = style.label(general || chatPage ? NativeStrings.text(title) : title, 0, style.text, .semibold)
+      let label = style.label(NativeStrings.text(title), 0, style.text, .semibold)
       if !title.isEmpty { body.addSubview(label) }
       body.addSubview(card)
-      let caption = subtitle.map { style.label($0, -3, style.muted) }
+      let caption = subtitle.map { style.label(NativeStrings.text($0), -3, style.muted) }
       if let caption { body.addSubview(caption) }
       if let headerAction { body.addSubview(headerAction) }
       sections.append(Section(title: label, card: card, gapAfter: gapAfter, subtitle: caption, headerAction: headerAction))
@@ -243,6 +243,7 @@ import FoxKit
       _ verb: String, for object: String, destructive: Bool = false,
       _ run: @escaping () -> Void
     ) -> ActionButton {
+      let verb = NativeStrings.text(verb), object = NativeStrings.text(object)
       let button = SoftButton(verb, destructive ? .plain : .second, style: style, height: 24, action: run)
       button.font = style.font(-3, .medium)
       if destructive { button.contentTintColor = style.red }
@@ -262,7 +263,7 @@ import FoxKit
       change: @escaping (Bool) -> Void
     ) {
       let control = SettingsSwitch()
-      control.setAccessibilityLabel(title)
+      control.setAccessibilityLabel(NativeStrings.text(title))
       control.state = on ? .on : .off
       control.isEnabled = enabled
       control.change = { [weak control] in
@@ -334,7 +335,7 @@ import FoxKit
       }
       self.badge = badge.map {
         let color = $0 == "Coming Soon" ? style.amber : $0 == "Credential rejected" ? style.red : style.text
-        let label = style.label($0, -3, color, .medium)
+        let label = style.label(NativeStrings.text($0), -3, color, .medium)
         label.paint(($0 == "Not authenticated" ? style.muted : color).withAlphaComponent(0.10), style.corner(4))
         label.alignment = .center
         return label
@@ -343,20 +344,20 @@ import FoxKit
       self.reset = reset
       self.below = below
       self.status = liveStatus ?? status.map {
-        let field = NSTextField(wrappingLabelWithString: general ? NativeStrings.text($0) : $0)
+        let field = TranscriptLabel(wrappingLabelWithString: NativeStrings.text($0))
         field.font = style.font(-3)
         field.textColor = style.muted
         return field
       }
-      let displayName = general || chatPage ? NativeStrings.text(name) : name
-      title = multilineTitle || chatPage ? TranscriptLabel(wrappingLabelWithString: displayName) : style.label(displayName, -2)
+      let displayName = NativeStrings.text(name)
+      title = multilineTitle || chatPage || general ? TranscriptLabel(wrappingLabelWithString: displayName) : style.label(displayName, -2)
       title.font = style.settingsRowFont
       title.textColor = style.text
-      title.toolTip = name
-      state = TranscriptLabel(wrappingLabelWithString: general || chatPage ? NativeStrings.text(subtitle) : subtitle)
+      title.toolTip = displayName
+      state = TranscriptLabel(wrappingLabelWithString: NativeStrings.text(subtitle))
       state.font = style.font(-3)
       state.textColor = stateColor ?? style.muted
-      state.toolTip = subtitle.isEmpty ? nil : subtitle
+      state.toolTip = subtitle.isEmpty ? nil : NativeStrings.text(subtitle)
       if general || chatPage, !controls.isEmpty, link == nil {
         state.isHidden = subtitle == name
       }
@@ -379,16 +380,17 @@ import FoxKit
         state.stringValue = prefix
       }
       self.details = details.map { value in
-        let field = NSTextField(wrappingLabelWithString: value)
-        field.font = style.font(-2)
+        let field = TranscriptLabel(wrappingLabelWithString: NativeStrings.text(value))
+        field.font = style.font(-3)
         field.textColor = style.muted
         field.isSelectable = true
         return field
       }
       self.controls = controls
       for control in controls {
+        if control.accessibilityLabel() == name { control.setAccessibilityLabel(displayName) }
         (control as? SettingsSwitch)?.useTheme(style)
-        (control as? Choice)?.useSettingsStyle(style, general: general)
+        (control as? Choice)?.useSettingsStyle(style)
         if general, control is ShortcutButton, let button = control as? NSButton {
           button.isBordered = false
           button.font = style.font(-3, .medium)
@@ -421,7 +423,7 @@ import FoxKit
       if let block {
         title.isHidden = true
         state.isHidden = true
-        if block.view is SettingsFold || chatPage && name == "Advanced" {
+        if block.view is SettingsFold {
           separator.isHidden = !separated
           put(separator, SettingsMeasures.inset, 0, width - SettingsMeasures.inset * 2, 1)
           let height = block.height ?? 40
@@ -445,7 +447,7 @@ import FoxKit
         put(block.view, inset, pad, contentWidth, height)
         return height + pad * 2
       }
-      let left: CGFloat = icon.image == nil ? 14 : projectsPage ? 38 : sourcePage ? 46 : 42
+      let left: CGFloat = icon.image == nil ? 14 : projectsPage ? 38 : sourcePage ? 46 : general ? 52 : 42
       let hasState = !quiet && !state.stringValue.isEmpty
       let titleHeight = ceil(title.intrinsicContentSize.height)
       let stateHeight = ceil(state.font.map { $0.ascender - $0.descender + $0.leading } ?? 14) + 1
@@ -455,6 +457,7 @@ import FoxKit
       var right = width - 14
       separator.isHidden = !separated
       put(separator, left, 0, width - left - 14, 1)
+      let naturalTitle = ceil((title.stringValue as NSString).size(withAttributes: [.font: title.font ?? .systemFont(ofSize: 14)]).width)
       var positions: [(NSView, CGFloat, CGFloat, CGFloat, CGFloat)] = []
       for control in controls.reversed() {
         let intrinsic = control.intrinsicContentSize.width
@@ -467,7 +470,7 @@ import FoxKit
         else if sourcePage, control is SettingsSwitch { preferredWidth = 32 }
         else if control is SoftButton { preferredWidth = intrinsic }
         else if control is ShortcutButton { preferredWidth = intrinsic + 16 }
-        else if let label = control as? NSTextField, label.stringValue == "Blink" { preferredWidth = ceil(label.cell?.cellSize.width ?? intrinsic) + 1 }
+        else if let label = control as? NSTextField, !label.isEditable, label.stringValue == NativeStrings.text("Blink") { preferredWidth = ceil(label.cell?.cellSize.width ?? intrinsic) + 1 }
         else if sourcePage, control is NSTextField { preferredWidth = 224 }
         else if control is NSTextField { preferredWidth = projectsPage ? 256 : general ? 64 : 220 }
         else if general, control is GeneralClock { preferredWidth = max(70, intrinsic + 6) }
@@ -475,8 +478,7 @@ import FoxKit
         else if (control as? ActionButton)?.settingsImageInsets == true { preferredWidth = intrinsic }
         else { preferredWidth = intrinsic + (projectsPage ? 14 : 6) }
         let idealWidth = max(sourcePage ? (control is SettingsSwitch ? 32 : 24) : control is ProjectSettingsMark ? 24 : 30, preferredWidth)
-        let controlLimit = chatPage && name == NativeStrings.text("Send shortcut")
-          ? width - left - 14 : floor(width * 0.44)
+        let controlLimit = max(floor(width * 0.44), controls.count > 1 ? 0 : width - left - naturalTitle - 40)
         let controlWidth = min(idealWidth, max(36, controlLimit))
         right -= controlWidth
         let height = control is ProjectSettingsMark ? 24 : control is SettingsSwitch ? control.intrinsicContentSize.height : control is SoftButton ? 24 : SettingsMeasures.control
@@ -487,8 +489,8 @@ import FoxKit
       }
       let wrapControls = !positions.isEmpty
         && (projectsPage && right - left < 170 || sourcePage && right - left < 120)
-      let stacked = wrapControls || !controls.isEmpty && (general && width < 450
-        || fontPickers && width < 585 || chatPage && width < 544 && controls.contains { $0 is Choice })
+      let stacked = wrapControls || !controls.isEmpty && ((general || chatPage) && width < 450
+        || fontPickers && width < 585)
       let labelWidth = max(1, (stacked ? width - 14 : right) - left)
       let titleWidth = reset == nil ? labelWidth : max(1, labelWidth - 24)
       let lines = title.cell?.cellSize(
@@ -517,7 +519,7 @@ import FoxKit
       if let status, !status.stringValue.isEmpty {
         let bounds = NSRect(x: 0, y: 0, width: labelWidth, height: 2000)
         let height = max(stateHeight, ceil(status.cell?.cellSize(forBounds: bounds).height ?? stateHeight))
-        y += 3
+        y += 4
         put(status, left, y, labelWidth, height)
         y += height
       }
@@ -565,7 +567,7 @@ import FoxKit
           let measured = (badge.stringValue as NSString).size(withAttributes: [.font: badge.font ?? NSFont.systemFont(ofSize: 10.5)]).width
           put(badge, x, titleY + 3, min(ceil(measured) + 8, max(0, headingEnd - x)), 16)
         }
-      } else if general && icon.image != nil { put(icon, 14, titleY + 1, 14, 14) }
+      } else if general && icon.image != nil { put(icon, 12, floor((rowHeight - extra - 28) / 2), 28, 28) }
       else { put(icon, 14, (rowHeight - 19) / 2, 19, 19) }
       for (control, x, offset, controlWidth, height) in wrappedControls {
         put(control, x, y + 10 + offset, controlWidth, height)

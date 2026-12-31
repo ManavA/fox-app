@@ -210,11 +210,11 @@ extension Settings {
       extras.addArrangedSubview(workspace.s.label(host.name + " · " + host.description, -2.5, workspace.s.muted))
     }
     if choose.isEnabled && hosts.contains(where: { $0.canChange(to: tier) }) {
-      let apply = rows.action("Apply everywhere", for: "Telemetry") { [weak self] in self?.chooseTelemetry(tier) }
+      let apply = rows.action("Apply everywhere", for: "Send usage data") { [weak self] in self?.chooseTelemetry(tier) }
       extras.addArrangedSubview(apply)
       apply.heightAnchor.constraint(equalToConstant: 26).isActive = true
     }
-    rows.item("Telemetry", (lock?.note ?? tier.description) + " Usage data guide",
+    rows.item("Send usage data", (lock?.note ?? tier.description) + " Usage data guide",
       controls: [choose], link: ("Usage data guide", telemetryGuide),
       below: extras.arrangedSubviews.isEmpty ? nil : extras)
   }

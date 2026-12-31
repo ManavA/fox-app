@@ -93,7 +93,7 @@ struct ChatSettingsPictures {
       let directory = folder
       try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
       let second = try #require(rows.scrollOffset(for: "Open file links in")) - 101
-      let third = try #require(rows.scrollOffset(for: "Diff layout")) - 182
+      let third = try #require(rows.scrollOffset(for: "Show changes")) - 182
       for (index, offset) in [0, second, third, end].enumerated() {
         rows.contentView.scroll(to: NSPoint(x: 0, y: offset))
         rows.reflectScrolledClipView(rows.contentView)

@@ -14,7 +14,7 @@ struct DailyPartTwoTests {
       (view as? NSControl).map { [$0] } ?? view.subviews.flatMap(controls(in:))
     }
     #expect(!controls(in: settings).contains { $0.accessibilityLabel() == "Background alerts" })
-    for name in AttentionKind.allCases.map(\.title) {
+    for name in AttentionKind.allCases.map(\.settingTitle) {
       let control = try #require(controls(in: settings).first {
         $0.accessibilityLabel() == name
       } as? Choice)
@@ -22,7 +22,7 @@ struct DailyPartTwoTests {
       #expect(control.titleOfSelectedItem == "Off")
     }
     let needsYou = try #require(controls(in: settings).first {
-      $0.accessibilityLabel() == "Needs you"
+      $0.accessibilityLabel() == "When an agent needs you"
     } as? Choice)
     needsYou.selectItem(withTitle: "Quiet")
     needsYou.change()
@@ -53,7 +53,7 @@ struct DailyPartTwoTests {
     func choices(_ view: NSView) -> [Choice] {
       (view as? Choice).map { [$0] } ?? view.subviews.flatMap(choices(_:))
     }
-    let picker = try #require(choices(settings).first { $0.accessibilityLabel() == "Send shortcut" })
+    let picker = try #require(choices(settings).first { $0.accessibilityLabel() == "Send with" })
     #expect(picker.itemTitles == ["Enter", "⌘ + Enter for multiline prompts", "⌘ + Enter always"])
     picker.selectItem(withTitle: "⌘ + Enter for multiline prompts")
     picker.change()

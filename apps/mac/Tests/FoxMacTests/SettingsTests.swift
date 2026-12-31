@@ -42,6 +42,7 @@ struct NativeSettingsTests {
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     #expect(rows.contentView.bounds.minY == 0)
     #expect(settings.navigation.frame.minY >= settings.search.frame.maxY)
+    settings.appearanceGalleryOpen = true
     settings.select(.appearance)
     settings.layoutSubtreeIfNeeded()
     let toolbar = try #require(settings.themeSearch.superview)

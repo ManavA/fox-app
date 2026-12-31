@@ -266,7 +266,7 @@ extension Settings {
         if let value { sourceProjectAccounts(context, target: target, discovery: value) }
       }
     }
-    context.toggle("defaultAutoPull", "Automatically pull", project == nil
+    context.toggle("defaultAutoPull", "Keep projects up to date", project == nil
       ? "Keeps the default branch current when the folder has no local changes or commits. Projects can override it."
       : "Keeps this project's default branch current when the folder has no local changes or commits.")
     context.toggle("removeAgentCreditsOnMerge", "Remove agent credits when merging",

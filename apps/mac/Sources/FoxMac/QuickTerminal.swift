@@ -255,7 +255,7 @@ final class QuickTerminal: Surface {
 extension Settings {
   func showQuickTerminalSetting(_ rows: SettingsRows) {
     let shortcut = workspace.p.quickTerminalShortcut
-    let title = shortcut?.title ?? "Set shortcut"
+    let title = shortcut?.title ?? NativeStrings.text("Set shortcut")
     let button = ShortcutButton(title: title, target: nil, action: nil)
     button.toolTip = title
     button.backspaceClears = false

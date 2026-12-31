@@ -338,7 +338,7 @@ final class AppearanceThemeSearch: Surface, NSSearchFieldDelegate {
       sort = value
       searchNow()
     }
-    choice.useSettingsStyle(style, general: true)
+    choice.useSettingsStyle(style)
     put(choice, 230, 106, 160, 26)
     choice.isHidden = true
     sortChoice = choice

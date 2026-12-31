@@ -123,8 +123,8 @@ extension Settings {
       redrawAppearance()
     }
     var controls: [NSView] = [
-      style.label("Applying settings for", -2, style.muted), project,
-      style.label(selected == nil ? "across" : "on", -2, style.muted), environment,
+      style.label(NativeStrings.text("Applying settings for"), -2, style.muted), project,
+      style.label(NativeStrings.text(selected == nil ? "across" : "on"), -2, style.muted), environment,
     ]
     if let key = appearanceTerminalProject {
       let matchingGroups = projectLists.enumerated().filter { index, projects in
@@ -142,7 +142,7 @@ extension Settings {
           appearanceTerminalCheckout = index > 0 ? checkouts[index - 1].id : nil
           redrawAppearance()
         }
-        controls += [style.label("in", -2, style.muted), checkout]
+        controls += [style.label(NativeStrings.text("in"), -2, style.muted), checkout]
       }
     }
     rows.block(AppearanceTerminalScopeBar(controls, style: style), target: "Terminal settings scope")
@@ -179,25 +179,22 @@ extension Settings {
     let historyPolicy = managed("terminalHistoryLines")
     func reset(_ label: String, _ show: Bool, _ patch: AppearanceTerminalSettings) -> ActionButton? {
       guard enabled, show else { return nil }
-      let button = workspace.s.button("", "arrow.counterclockwise") { [weak self] in
+      return workspace.s.resetButton(label) { [weak self] in
         self?.saveAppearanceTerminal(patch, targets: available)
       }
-      button.setAccessibilityLabel(label)
-      button.toolTip = label
-      return button
     }
     let marks = Set(available.map { appearanceTerminalHosts[$0.id]?.terminalCommandMarks ?? true })
-    let markSwitch = SettingsSwitch("Command marks", on: marks != [false], enabled: enabled && marksPolicy == nil) {
+    let markSwitch = SettingsSwitch("Mark passed and failed commands", on: marks != [false], enabled: enabled && marksPolicy == nil) {
       [weak self] value in self?.saveAppearanceTerminal(.init(terminalCommandMarks: value), targets: available)
     }
-    rows.item("Command marks",
-      "Mark each command as passed or failed, jump between commands, and copy one command's output. Works in zsh, bash and fish. Your shell files stay as they are. New terminals follow a change.",
+    rows.item("Mark passed and failed commands",
+      "Also lets you jump between commands and copy what one printed. For zsh, bash and fish, in new terminals.",
       controls: [markSwitch], status: marksPolicy ?? status ?? (marks.count > 1 ? "Mixed" : nil),
-      reset: reset("Reset command marks to default", marksPolicy == nil && marks.contains(false), .init(terminalCommandMarks: true)))
+      reset: reset("Mark passed and failed commands", marksPolicy == nil && marks.contains(false), .init(terminalCommandMarks: true)))
 
     let highlighting = Set(available.map { appearanceTerminalHosts[$0.id]?.terminalInputHighlighting ?? true })
-    rows.item("Highlight terminal input", controls: [
-      SettingsSwitch("Highlight terminal input", on: highlighting != [false], enabled: enabled && highlightPolicy == nil) {
+    rows.item("Color what you type", controls: [
+      SettingsSwitch("Color what you type", on: highlighting != [false], enabled: enabled && highlightPolicy == nil) {
         [weak self] value in self?.saveAppearanceTerminal(.init(terminalInputHighlighting: value), targets: available)
       },
     ], status: highlightPolicy ?? status ?? (highlighting.count > 1 ? "Mixed" : nil))
@@ -206,14 +203,14 @@ extension Settings {
     let options = Set([5_000, 10_000, 25_000, 50_000]).union(lines).sorted()
     let labels = options.map { $0.formatted(.number.locale(Locale(identifier: "en_US"))) + " lines" }
     let selected = lines.count > 1 ? "Mixed" : labels[options.firstIndex(of: lines.first ?? 5_000) ?? 0]
-    let history = Choice("Terminal history", (lines.count > 1 ? ["Mixed"] : []) + labels, selected) {
+    let history = Choice("Lines kept in a terminal", (lines.count > 1 ? ["Mixed"] : []) + labels, selected) {
       [weak self] value in
       guard let index = labels.firstIndex(of: value) else { return }
       self?.saveAppearanceTerminal(.init(terminalHistoryLines: options[index]), targets: available)
     }
     history.isEnabled = enabled && historyPolicy == nil
-    rows.item("Terminal history", "How far back you can scroll. More lines use more memory in each terminal. New terminals follow a change.",
-      controls: [history], status: historyPolicy ?? status, reset: reset("Reset terminal history to default", historyPolicy == nil && !lines.isEmpty && lines != [5_000],
+    rows.item("Lines kept in a terminal", "How far back you can scroll. More lines use more memory in each terminal. New terminals follow a change.",
+      controls: [history], status: historyPolicy ?? status, reset: reset("Lines kept in a terminal", historyPolicy == nil && !lines.isEmpty && lines != [5_000],
         .init(terminalHistoryLines: 5_000)))
   }
 
@@ -247,7 +244,7 @@ final class AppearanceTerminalScopeBar: Surface, Fitted {
     super.init(frame: .zero)
     for control in controls {
       if let choice = control as? Choice {
-        choice.useSettingsStyle(style, general: true)
+        choice.useSettingsStyle(style)
       }
       addSubview(control)
     }
