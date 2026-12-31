@@ -273,11 +273,9 @@ import SwiftUI
     }
     try await shot("new-chat", app, app.workspace)
     if let chat = app.workspace.primary {
-      let preview = NSHostingView(rootView: chat.modelPicker())
-      let anchor = chat.modelControl.convert(chat.modelControl.bounds, to: app.workspace)
-      app.workspace.put(preview, max(0, anchor.maxX - 550), max(0, anchor.minY - 400), 550, 390)
+      chat.showModelMenu()
       try await shot("new-chat-agent-model-menu", app, app.workspace)
-      preview.removeFromSuperview()
+      chat.modelPopover?.close()
     }
     if let chat = app.workspace.primary {
       chat.draft.files = [.init(name: "field-notes.txt", text: "Viewport results")]

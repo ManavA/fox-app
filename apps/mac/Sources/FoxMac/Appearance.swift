@@ -220,13 +220,15 @@ struct Preferences: Codable {
     var terminalPrefixSpace: Bool?
     var terminalLayouts: [String: Layout]?
     var agentModels: [String: String]?
-    var agentOptions: [String: [String: [ModelSetting]]]?
     var threadPermissions: String?
 
-    func settingOptions(agent: String, model: String) -> [ModelSetting]? {
-      agentOptions?[agent]?[model]
-    }
   #endif
+  var agentOptions: [String: [String: [ModelSetting]]]?
+  var recentModels: [String]?
+
+  func settingOptions(agent: String, model: String) -> [ModelSetting]? {
+    agentOptions?[agent]?[model]
+  }
   var terminalFont: String?
   var terminalFontSize: Int?
   var terminalPrefix: Bool?

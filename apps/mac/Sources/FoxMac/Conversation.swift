@@ -272,7 +272,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var attachmentPersistence = s.label("Draft images may not persist.", -2, s.muted)
   lazy var modelControl: ActionButton = {
     let button = s.button("Choose a model") { [weak self] in self?.showModelMenu() }
-    button.setAccessibilityLabel("Model and effort")
+    button.setAccessibilityLabel("Model, thinking and speed")
     button.imagePosition = .imageLeading
     button.setInteraction(hover: s.hover, pressed: s.pressed)
     return button
@@ -291,10 +291,21 @@ final class Conversation: Surface, NSTextViewDelegate {
     var chatActionPending = false
     var completionTask: Task<Void, Never>?
   #endif
-  var online = true { didSet { if online != oldValue { refresh() } } }
+  var online = true {
+    didSet {
+      if online != oldValue {
+        modelPopover?.close()
+        refresh()
+      }
+    }
+  }
   var catalog = [Provider]()
   var changingModel = false
-  var modelPopover: NSPopover?
+  var pendingPickerModel: FoxModel?
+  var requestedPickerModel: FoxModel?
+  var pickerWorkspaceProviders: [String: Provider] = [:]
+  var pickerFavoriteTask: Task<Void, Never>?
+  var modelPopover: ModelPickerOverlay?
   var activeRunID: String? { didSet { if oldValue != activeRunID { refresh() } } }
   let s: Style
   let server: any FoxServer
@@ -604,6 +615,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   func refresh() {
     edited?()
     refreshDraftControls()
+    if permission.isEnabled { permission.isHidden = false }
     composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
     composerRequest.enabled = online && !draft.sending
     composerRequest.canDismiss = pendingComposerRequests.first?.requestID != nil
@@ -614,25 +626,8 @@ final class Conversation: Surface, NSTextViewDelegate {
         .foregroundColor: s.muted.readable(on: [s.composerSurface], minimum: 4.55)])
     chooseAgent.isHidden = !catalog.isEmpty
     modelControl.isHidden = catalog.isEmpty
-    modelControl.isEnabled = online && !changingModel && !draft.sending
-      && draft.pendingFirstMessage == nil
-    let effort = draft.selection.flatMap { currentModel?.effort($0) }
-    let effortText = workspace?.p.effortDisplay == "bars" ? effort.map(Style.effortBars) : effort
-    modelControl.title = if let provider, let currentModel, draft.selection != nil {
-      [currentModel.triggerName(driver: provider.driver), effortText]
-        .compactMap { $0 }.joined(separator: " ")
-    } else { "Choose a model" }
-    if let effort = effortText {
-      let title = NSMutableAttributedString(string: modelControl.title,
-        attributes: [.font: s.font(-1), .foregroundColor: s.text])
-      title.addAttributes([.font: s.font(-1), .foregroundColor: s.muted],
-        range: NSRange(location: title.length - effort.utf16.count, length: effort.utf16.count))
-      modelControl.attributedTitle = title
-    }
-    modelControl.image = provider?.icon(s, model: draft.selection?.model).withSymbolConfiguration(
-      .init(pointSize: 13, weight: .medium)) ?? provider?.icon(s, model: draft.selection?.model)
-    modelControl.toolTip = [currentModel?.name, effort].compactMap { $0 }.joined(separator: " ")
-    modelControl.setAccessibilityValue(modelControl.toolTip)
+    modelControl.isEnabled = !draft.sending && draft.pendingFirstMessage == nil
+    updateModelButton()
     #if !FOX_STORE
       microphone.image = NSImage(systemSymbolName: speech.active ? "stop.circle" : "mic",
         accessibilityDescription: nil)
@@ -1008,9 +1003,12 @@ final class Conversation: Surface, NSTextViewDelegate {
     composer.put(contextLabel, 43, y + 5, 120, 19)
     if !sendingStatus.isHidden { contextLabel.isHidden = true }
     let choice = catalog.isEmpty ? chooseAgent : modelControl
-    let choiceWidth = max(0, min(trailing - Measures.composerModelLeadingClearance, choice.intrinsicContentSize.width + Measures.composerModelPadding))
+    let modelSpace = max(0, trailing - Measures.composerModelLeadingClearance)
+    if choice === modelControl { updateModelButton(available: modelSpace, compact: w < 480) }
+    let choiceWidth = max(0, min(modelSpace, choice.intrinsicContentSize.width + Measures.composerModelPadding))
     composer.put(chooseAgent, trailing - choiceWidth, y, choiceWidth, actionHeight)
     composer.put(modelControl, trailing - choiceWidth, y, choiceWidth, actionHeight)
+    if modelPopover?.isShown == true { modelPopover?.needsLayout = true }
     composer.put(stop, w - (activeSend ? 72 + extra : 39), y, 28, actionHeight)
     composer.put(send, w - Measures.sendSize - Measures.composerActionInset - (activeSend ? extra : 0),
       y - 2, Measures.sendSize, Measures.sendSize)

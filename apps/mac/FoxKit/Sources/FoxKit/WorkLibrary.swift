@@ -78,6 +78,16 @@ package enum RaceDecision: Decodable, Sendable {
   }
 }
 
+package struct RaceModelEffort: Encodable, Sendable, Equatable {
+  package let id, value, label: String
+
+  package init(id: String, value: String, label: String) {
+    self.id = id
+    self.value = value
+    self.label = label
+  }
+}
+
 extension RemoteServer {
   package func archivedChats() async throws -> [SavedChat] {
     struct Result: Decodable, Sendable { let threads: [SavedChat] }
@@ -130,9 +140,13 @@ extension RemoteServer {
   }
 
   package func raceChat(
-    _ thread: String, task: String, agents: [FoxModel], attachments: [Attachment]
+    _ thread: String, task: String, agents: [FoxModel], attachments: [Attachment],
+    efforts: [RaceModelEffort?] = []
   ) async throws {
-    struct Racer: Encodable { let instanceId, model: String }
+    struct Racer: Encodable {
+      let instanceId, model: String
+      let effort: RaceModelEffort?
+    }
     struct Race: Encodable {
       let leadThreadId, task: String
       let agents: [Racer]
@@ -143,7 +157,10 @@ extension RemoteServer {
       "race.start",
       Race(
         leadThreadId: thread, task: task,
-        agents: agents.map { Racer(instanceId: $0.instanceId, model: $0.model) },
+        agents: agents.enumerated().map { index, agent in
+          Racer(instanceId: agent.instanceId, model: agent.model,
+            effort: efforts.indices.contains(index) ? efforts[index] : nil)
+        },
         attachments: attachments))
   }
 

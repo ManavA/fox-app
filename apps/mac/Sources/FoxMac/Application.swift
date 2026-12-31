@@ -978,6 +978,16 @@ import FoxKit
     add("Chat", "Choose Model", "m", [.shift, .command]) { _, w in
       w.focused?.showModelMenu()
     }
+    add("Chat", "Choose Thinking", "e", [.shift, .command]) { _, w in
+      w.focused?.showModelMenu(focusThinking: true)
+    }
+    for shortcut in ModelPickerShortcut.allCases {
+      add("Chat", shortcut.title, shortcut.rawValue, shortcut.flags) { _, workspace in
+        guard let chat = workspace.focused, let responder = chat.window?.firstResponder as? NSView,
+          responder.isDescendant(of: chat) else { return }
+        chat.applyModelShortcut(shortcut)
+      }
+    }
     add("Chat", "Send", "\r") { _, w in w.focused?.submit() }
     add("Chat", "Queue Message") { _, w in w.focused?.submit(queue: true) }
     add("Chat", "Edit Queued Message…", String(UnicodeScalar(NSUpArrowFunctionKey)!), [.option]) {

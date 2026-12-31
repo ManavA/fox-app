@@ -774,13 +774,10 @@ struct ThemePictures {
         settings.render()
 
         let conversation = try #require(workspace.primary)
-        let picker = conversation.modelControl
-        #expect(picker.title == "6.2 Sol Low")
-        let preview = NSHostingView(rootView: conversation.modelPicker())
-        let anchor = picker.convert(picker.bounds, to: workspace)
-        workspace.put(preview, max(0, anchor.maxX - 536), max(0, anchor.minY - 368), 536, 364)
+        #expect(conversation.modelControl.title == "6.2 Sol  Low")
+        conversation.showModelMenu()
         try await shot("models")
-        preview.removeFromSuperview()
+        conversation.modelPopover?.close()
 
         let panel = try #require(workspace.inspector("Changes"))
         panel.render(await fixture.checkout("/sample/trail-atlas"))

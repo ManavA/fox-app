@@ -100,6 +100,10 @@ extension Workspace {
     }
 
   func route(_ event: NSEvent) -> NSEvent? {
+    if let picker = subviews.compactMap({ $0 as? ModelPickerOverlay }).last {
+      if picker.route(event) { return nil }
+      if picker.isShown { return event }
+    }
     if event.type == .keyDown {
       if event.keyCode == 53, dragSession != nil {
         cancelDrag()

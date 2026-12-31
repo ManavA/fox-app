@@ -348,13 +348,9 @@ final class Workspace: Surface {
     guard let agent = list.first(where: { $0.instanceId == p.agent }) ?? list.first,
       let model = agent.models.first(where: { $0.slug == p.model }) ?? agent.models.first
     else { return nil }
-    #if FOX_STORE
-      return .init(instanceId: agent.instanceId, model: model.slug)
-    #else
-      return .init(
-        instanceId: agent.instanceId, model: model.slug,
-        options: p.settingOptions(agent: agent.instanceId, model: model.slug))
-    #endif
+    return .init(
+      instanceId: agent.instanceId, model: model.slug,
+      options: p.settingOptions(agent: agent.instanceId, model: model.slug))
   }
   lazy var add = SidebarAction("Add project", nil, s) { [weak self] in
     self?.addProject()
