@@ -49,6 +49,34 @@ describe("PreviewPanelShell focus", () => {
   });
 });
 
+it("moves the notifications to the left while the panel is open", async () => {
+  const styles = document.createElement("style");
+  styles.textContent = stylesheet;
+  document.head.append(styles);
+  using _styles = { [Symbol.dispose]: () => styles.remove() };
+  const view = (open: boolean) => (
+    <>
+      <PreviewPanelShell mode="inline" workspaceArea open={open}>
+        <p>Panel</p>
+      </PreviewPanelShell>
+      <div
+        data-slot="toast-viewport"
+        data-position="top-right"
+        className="fixed [--toast-inset:1rem]"
+      >
+        Notice
+      </div>
+    </>
+  );
+  await using screen = await render(view(false));
+  const notice = () => getComputedStyle(screen.getByText("Notice").element());
+  expect(notice().maxWidth).toBe("none");
+  await screen.rerender(view(true));
+  expect(notice().maxWidth).not.toBe("none");
+  await screen.rerender(view(false));
+  expect(notice().maxWidth).toBe("none");
+});
+
 describe("PreviewPanelShell resize", () => {
   it("resizes the clipped content without changing the width property on its descendants", async () => {
     const storageKey = "test:preview-panel-live-width";
