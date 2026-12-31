@@ -300,7 +300,8 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.phoneAlertsAddress]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneAlertsTailscaleSignIn]: AuthAccessWriteScope,
   [WS_METHODS.phoneAlertsTurnOn]: AuthOrchestrationReadScope,
-  [WS_METHODS.phoneAlertsRemove]: AuthOrchestrationOperateScope,
+  // Its own alerts only; the service keeps other phones to those who manage devices.
+  [WS_METHODS.phoneAlertsRemove]: AuthOrchestrationReadScope,
   [WS_METHODS.phoneAlertsSetOptions]: AuthSettingsWriteScope,
   [WS_METHODS.phoneAlertsTest]: AuthOrchestrationReadScope,
   [WS_METHODS.savedSkillsList]: AuthOrchestrationReadScope,

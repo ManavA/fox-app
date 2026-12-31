@@ -18,6 +18,7 @@ import {
 import {
   authScopeResponse,
   AuthAccessStreamError,
+  AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthTerminalOperateScope,
   AuthProvidersManageScope,
@@ -3908,6 +3909,10 @@ const layerWsRpc = (
         const deviceService = yield* DeviceService.DeviceService;
         const computerControl = yield* ComputerControl.ComputerControl;
         const phoneAlerts = yield* PhoneAlerts.PhoneAlerts;
+        const phoneAlertCaller: PhoneAlerts.PhoneAlertCaller = {
+          sessionId: currentSession.sessionId,
+          managesDevices: currentSession.scopes.includes(AuthAccessWriteScope),
+        };
         const savedSkills = yield* SavedSkills.SavedSkills;
         const skillLearning = yield* SkillLearning.SkillLearning;
         const superAgent = yield* SuperAgentMode.SuperAgentMode;
@@ -5700,19 +5705,19 @@ const layerWsRpc = (
           [WS_METHODS.subscribePreviewEvents]: (_input) => previewManager.events,
           [WS_METHODS.subscribeHtmlPreviewTheme]: ({ threadId, theme }) =>
             threadViewers.watchPreviewTheme(threadId, theme),
-          [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(currentSession.sessionId),
+          [WS_METHODS.phoneAlertsStatus]: () => phoneAlerts.status(phoneAlertCaller),
           [WS_METHODS.phoneAlertsAddress]: () => phoneAlerts.address,
           [WS_METHODS.phoneAlertsTailscaleSignIn]: () => phoneAlerts.signInToTailscale,
           [WS_METHODS.phoneAlertsTurnOn]: (input) =>
             phoneAlerts.turnOn(currentSession.sessionId, input),
           [WS_METHODS.phoneAlertsRemove]: ({ id }) =>
-            Effect.andThen(phoneAlerts.remove(id), phoneAlerts.status(currentSession.sessionId)),
-          [WS_METHODS.phoneAlertsSetOptions]: (options) =>
             Effect.andThen(
-              phoneAlerts.setOptions(options),
-              phoneAlerts.status(currentSession.sessionId),
+              phoneAlerts.remove(phoneAlertCaller, id),
+              phoneAlerts.status(phoneAlertCaller),
             ),
-          [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(id),
+          [WS_METHODS.phoneAlertsSetOptions]: (options) =>
+            Effect.andThen(phoneAlerts.setOptions(options), phoneAlerts.status(phoneAlertCaller)),
+          [WS_METHODS.phoneAlertsTest]: ({ id }) => phoneAlerts.test(phoneAlertCaller, id),
           [WS_METHODS.savedSkillsList]: () => savedSkills.list,
           [WS_METHODS.savedSkillsDraft]: ({ threadId }) => savedSkills.draft(threadId),
           [WS_METHODS.savedSkillsSave]: (input) => savedSkills.save(input),

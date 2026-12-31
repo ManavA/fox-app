@@ -74,6 +74,20 @@ const PushPayload = Schema.Struct({
 type PushPayload = typeof PushPayload.Type;
 const encodePayload = Schema.encodeSync(Schema.fromJsonString(PushPayload));
 
+/** Who asks. Only a device that may remove other devices may touch another phone's alerts. */
+export interface PhoneAlertCaller {
+  readonly sessionId: AuthSessionId;
+  readonly managesDevices: boolean;
+}
+const mayTouch = (caller: PhoneAlertCaller, phone: StoredPhone) =>
+  caller.managesDevices || phone.sessionId === caller.sessionId;
+
+/** The browser keeps `auth` to itself, so whoever sends it is that phone. */
+const isSameSubscription = (one: PhonePushSubscription, other: PhonePushSubscription) =>
+  one.endpoint === other.endpoint &&
+  one.keys.auth === other.keys.auth &&
+  one.keys.p256dh === other.keys.p256dh;
+
 interface Alert {
   readonly text: Exclude<keyof PhoneAlertTexts, "test">;
   readonly title: string;
@@ -108,16 +122,20 @@ function excerpt(text: string | undefined, length: number): string {
 export class PhoneAlerts extends Context.Service<
   PhoneAlerts,
   {
-    readonly status: (sessionId: AuthSessionId) => Effect.Effect<PhoneAlertStatus, PhoneAlertError>;
+    readonly status: (caller: PhoneAlertCaller) => Effect.Effect<PhoneAlertStatus, PhoneAlertError>;
     readonly address: Effect.Effect<PhoneAlertAddress>;
     readonly signInToTailscale: Stream.Stream<TailscaleSignIn>;
     readonly turnOn: (
       sessionId: AuthSessionId,
       input: PhoneAlertTurnOnInput,
     ) => Effect.Effect<{ readonly id: string | null }, PhoneAlertError>;
-    readonly remove: (id: string) => Effect.Effect<void, PhoneAlertError>;
+    readonly remove: (caller: PhoneAlertCaller, id: string) => Effect.Effect<void, PhoneAlertError>;
     readonly setOptions: (options: PhoneAlertOptions) => Effect.Effect<void, PhoneAlertError>;
-    readonly test: (id: string) => Effect.Effect<PhoneAlertSendResult, PhoneAlertError>;
+    /** `gone` also for a phone that the caller may not touch. */
+    readonly test: (
+      caller: PhoneAlertCaller,
+      id: string,
+    ) => Effect.Effect<PhoneAlertSendResult, PhoneAlertError>;
     /** A phone reports the test message it got. False for a receipt nobody waits for. */
     readonly received: (receipt: string) => Effect.Effect<boolean, PhoneAlertError>;
     /** The browser replaced a subscription; knowing the old endpoint proves whose it is. */
@@ -220,22 +238,23 @@ const make = Effect.gen(function* () {
       payload: encodePayload(payload),
       tag: payload.tag,
     }).pipe(Effect.provideService(HttpClient.HttpClient, http));
-    if (result === "gone") yield* remove(phone.id);
+    if (result === "gone") yield* forget((stored) => stored.id === phone.id);
     return result;
   });
 
   const status: PhoneAlerts["Service"]["status"] = Effect.fn("PhoneAlerts.status")(
-    function* (sessionId) {
+    function* (caller) {
       const stored = yield* current;
+      const shown = stored.phones.filter((phone) => mayTouch(caller, phone));
       return {
         publicKey: stored.vapid.publicKey,
         options: stored.options,
-        phones: (yield* signedIn(stored.phones)).map(({ phone, session }) => ({
+        phones: (yield* signedIn(shown)).map(({ phone, session }) => ({
           id: phone.id,
           label:
             session.client.label ??
             ([session.client.browser, session.client.os].filter(Boolean).join(", ") || null),
-          current: phone.sessionId === sessionId,
+          current: phone.sessionId === caller.sessionId,
           addedAt: phone.addedAt,
           confirmedAt: phone.confirmedAt,
         })),
@@ -254,9 +273,19 @@ const make = Effect.gen(function* () {
       return yield* new PhoneAlertError({ reason: "unsupported-endpoint" });
     }
     const fresh = { id: yield* uuid, addedAt: yield* now, confirmedAt: null };
-    return yield* update<{ readonly id: string | null }>((stored) => {
-      const known = stored.phones.find((phone) => phone.id === id);
-      if (id !== undefined && known === undefined) return [{ id: null }, stored];
+    const added = yield* update<{ readonly id: string | null } | "taken">((stored) => {
+      const isOwn = (phone: StoredPhone) =>
+        phone.sessionId === sessionId || isSameSubscription(phone.subscription, subscription);
+      const named = stored.phones.find((phone) => phone.id === id);
+      if (id !== undefined && named === undefined) return [{ id: null }, stored];
+      if (
+        stored.phones.some(
+          (phone) => phone.subscription.endpoint === subscription.endpoint && !isOwn(phone),
+        )
+      ) {
+        return ["taken", stored];
+      }
+      const known = named !== undefined && isOwn(named) ? named : undefined;
       const phone: StoredPhone = { ...(known ?? fresh), sessionId, subscription, texts };
       const others = stored.phones.filter(
         (other) =>
@@ -266,34 +295,40 @@ const make = Effect.gen(function* () {
       );
       return [{ id: phone.id }, { ...stored, phones: [...others, phone] }];
     });
+    if (added === "taken") return yield* new PhoneAlertError({ reason: "unsupported-endpoint" });
+    return added;
   });
 
-  const remove: PhoneAlerts["Service"]["remove"] = Effect.fn("PhoneAlerts.remove")((id) =>
+  const forget = (which: (phone: StoredPhone) => boolean) =>
     update((stored) => [
       undefined,
-      { ...stored, phones: stored.phones.filter((phone) => phone.id !== id) },
-    ]),
+      { ...stored, phones: stored.phones.filter((phone) => !which(phone)) },
+    ]);
+  const remove: PhoneAlerts["Service"]["remove"] = Effect.fn("PhoneAlerts.remove")((caller, id) =>
+    forget((phone) => phone.id === id && mayTouch(caller, phone)),
   );
 
   const setOptions: PhoneAlerts["Service"]["setOptions"] = Effect.fn("PhoneAlerts.setOptions")(
     (options) => update((stored) => [undefined, { ...stored, options }]),
   );
 
-  const test: PhoneAlerts["Service"]["test"] = Effect.fn("PhoneAlerts.test")(function* (id) {
-    const stored = yield* current;
-    const phone = stored.phones.find((candidate) => candidate.id === id);
-    if (phone === undefined) return { result: "gone" };
-    const receipt = yield* uuid;
-    receipts.set(receipt, id);
-    const result = yield* push(phone, stored.vapid, {
-      title: "Fox",
-      body: phone.texts.test,
-      url: "/settings/general",
-      tag: "test",
-      receipt,
-    });
-    return { result };
-  });
+  const test: PhoneAlerts["Service"]["test"] = Effect.fn("PhoneAlerts.test")(
+    function* (caller, id) {
+      const stored = yield* current;
+      const phone = stored.phones.find((candidate) => candidate.id === id);
+      if (phone === undefined || !mayTouch(caller, phone)) return { result: "gone" };
+      const receipt = yield* uuid;
+      receipts.set(receipt, id);
+      const result = yield* push(phone, stored.vapid, {
+        title: "Fox",
+        body: phone.texts.test,
+        url: "/settings/general",
+        tag: "test",
+        receipt,
+      });
+      return { result };
+    },
+  );
 
   const received: PhoneAlerts["Service"]["received"] = Effect.fn("PhoneAlerts.received")(
     function* (receipt) {
