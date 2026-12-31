@@ -703,6 +703,7 @@ extension Application: NSWindowDelegate {
   func windowDidResize(_ notification: Notification) { parent?.scheduleSave() }
   func windowDidBecomeKey(_ notification: Notification) {
     installMenus()
+    workspace.returnKeys()
     workspace.readFrontChat()
     root.attention.refresh()
   }
@@ -759,6 +760,7 @@ extension Application: NSWindowDelegate {
     root.workspace.drafts.merge(w.drafts) { original, _ in original }
     w.displayTab()
     root.spawn(saved, point, transferring: transferred)
+    w.showDraftWithoutTabs()
   }
   func spawn(_ saved: SavedWorkspace, _ point: NSPoint?, transferring: [Pane: PaneView] = [:]) {
     let child = Application(server: workspace.server, live: workspace.live)

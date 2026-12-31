@@ -686,7 +686,7 @@ final class Welcome: Surface {
         answer(choice)
       }
     }
-    guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
+    guard let host = Application.questionWindow([main] + (app?.children.map(\.main) ?? []), front: sender.keyWindow) else {
       NSApp.activate()
       var choice = QuitChoice.cancel
       dialog { choice = $0 }.runAlone()
@@ -709,7 +709,7 @@ final class Welcome: Surface {
       case .stop: stopForQuit(sender)
       case .cancel: sender.reply(toApplicationShouldTerminate: false)
       }
-    }.present(on: main)
+    }.present(on: host)
     return .terminateLater
   }
 
@@ -727,7 +727,7 @@ final class Welcome: Surface {
         try await engine.stop()
         sender.reply(toApplicationShouldTerminate: true)
       } catch {
-        app?.workspace.report(error.localizedDescription)
+        app?.front.workspace.report(error.localizedDescription)
         if app == nil { showEngineError(error.localizedDescription) }
         sender.reply(toApplicationShouldTerminate: false)
       }
