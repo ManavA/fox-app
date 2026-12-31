@@ -31,6 +31,37 @@ final class TabScroll: OverlayScroll {
     contentView.scroll(to: NSPoint(x: min(limit, max(0, x)), y: 0))
     reflectScrolledClipView(contentView)
   }
+
+  /// Which ends are cut off. They fade over ten points.
+  private(set) var cut = (left: false, right: false)
+  private let fade = CAGradientLayer()
+
+  override func reflectScrolledClipView(_ view: NSClipView) {
+    super.reflectScrolledClipView(view)
+    updateFade()
+  }
+
+  override func layout() {
+    super.layout()
+    updateFade()
+  }
+
+  func updateFade() {
+    let room = contentView.bounds, whole = documentView?.frame.width ?? 0
+    cut = (room.minX > 0.5, whole - room.maxX > 0.5)
+    guard cut.left || cut.right, bounds.width > 20 else { layer?.mask = nil; return }
+    wantsLayer = true
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    fade.frame = bounds
+    fade.startPoint = CGPoint(x: 0, y: 0.5)
+    fade.endPoint = CGPoint(x: 1, y: 0.5)
+    let edge = 10 / bounds.width
+    fade.locations = [0, NSNumber(value: edge), NSNumber(value: 1 - edge), 1]
+    fade.colors = [cut.left ? 0 : 1, 1, 1, cut.right ? 0 : 1].map { NSColor(white: 0, alpha: $0).cgColor }
+    layer?.mask = fade
+    CATransaction.commit()
+  }
 }
 
 final class TabStrip: Surface {
@@ -158,10 +189,10 @@ enum TabAction: Int, CaseIterable {
     switch self {
     case .close: "Close"
     case .closeOthers: "Close others"
-    case .closeRight: "Close to the Right"
-    case .moveLeft: "Move Tab Left"
-    case .moveRight: "Move Tab Right"
-    case .detach: "Move to New Window"
+    case .closeRight: "Close to the right"
+    case .moveLeft: "Move tab left"
+    case .moveRight: "Move tab right"
+    case .detach: "Move to new window"
     case .rename: "Rename"
     case .unread: "Mark as unread"
     case .mute: "Mute"
@@ -616,20 +647,6 @@ extension Workspace {
     compactTabs.title = ""
     compactTabs.contentTintColor = s.muted
     compactTabs.imagePosition = .imageOnly
-    let collapsed = hasTabs && count > 1 && dragSession?.moving != true && budget < CGFloat(count) * 72
-    if collapsed, let active = tabs.active {
-      compactTabs.isHidden = false
-      let width = max(0, budget - Measures.chromeControl - 8)
-      tabSizes = [active: width]
-      for (id, cell) in tabCells { cell.isHidden = id != active }
-      tabCells[active]?.frame = NSRect(x: 0, y: 0, width: width, height: Measures.tabHeight)
-      strip.frame = NSRect(x: 0, y: 0, width: width, height: Measures.tabHeight)
-      put(bar, left, Measures.tabInset, width, Measures.tabHeight)
-      bar.contentView.scroll(to: .zero)
-      put(compactTabs, bar.frame.maxX + 8, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
-      put(newTab, compactTabs.frame.maxX + 8, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
-      return
-    }
     tabCells.values.forEach { $0.isHidden = false }
     let ideals = tabs.ids.map { (tabCells[$0]?.preferredWidth ?? Measures.tabMinimumWidth) + Measures.tabGap }
     var fit = ideals.max() ?? Measures.tabMinimumWidth
@@ -656,6 +673,7 @@ extension Workspace {
     put(newTab, left + viewport, Measures.tabInset, Measures.chromeControl, Measures.tabHeight)
     strip.frame = NSRect(x: 0, y: 0, width: max(0, total - Measures.tabGap), height: Measures.tabHeight)
     placeTabs()
+    bar.updateFade()
     if scrollActiveTab, dragSession?.moving != true {
       scrollActiveTab = false
       if let id = tabs.active, let cell = tabCells[id] { cell.scrollToVisible(cell.bounds) }
@@ -1175,14 +1193,11 @@ extension Workspace {
   func showTabActions(_ id: String, at point: NSPoint? = nil) {
     layoutSubtreeIfNeeded()
     guard let cell = tabCells[id] else { return }
-    showWorkspaceMenu(tabMenu(id), at: cell, trailing: false, width: 132, pointer: point)
+    showWorkspaceMenu(tabMenu(id), at: cell, trailing: false, width: 172, pointer: point)
   }
 
   func showCompactTabMenu() {
-    withWorkspaceProjectRef { [weak self] in
-      guard let self else { return }
-      showWorkspaceMenu(compactTabMenu(), at: compactTabs, trailing: false, width: 230)
-    }
+    showLaunching(compactTabMenu()) { showWorkspaceMenu($0, at: compactTabs, trailing: false, width: 230) }
   }
 
   func compactTabMenu() -> NSMenu {
@@ -1217,8 +1232,16 @@ extension Workspace {
     let menu = NSMenu()
     menu.appearance = appearance
     let pane = tabSubject(id)
-    for action: TabAction in [.rename, .unread, .mute, .close, .closeOthers, .closeUnused] {
+    for action: TabAction in [.rename, .unread, .mute, .detach, .close, .closeOthers, .closeUnused] {
       if action == .closeUnused && !canPerform(action, on: id) { continue }
+      if action == .detach {
+        guard let owner else { continue }
+        menu.chatAction(owner.parent == nil ? action.title : "Move to main window") { [weak owner] in
+          guard let owner else { return }
+          if owner.parent == nil { owner.detach(id, nil) } else { owner.moveToMainWindow(id) }
+        }
+        continue
+      }
       if action == .close { menu.addItem(.separator()) }
       let isExplicitlyMuted = pane.map(isTabMuted) ?? false
       let title = action == .mute && isExplicitlyMuted ? "Unmute" : action.title

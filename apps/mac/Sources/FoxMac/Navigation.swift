@@ -348,6 +348,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     var shelfSpacer = false
     var agentSection = false
     var terminalTab: String?
+    var terminalShown = false
     var scopedEmpty = false
     var quickAction: (() -> Void)?
     var recentSearch = false
@@ -518,7 +519,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var olderSettledExhausted = false
   private var previousOlderShelf: OlderSettledShelf?
   private var visibleSettledLimit = 6
-  var workspaceTerminalTabs: (() -> [(id: String, title: String)])?
+  var workspaceTerminalTabs: (() -> [ListedTerminal])?
   var activeTerminalTab: (() -> String?)?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
@@ -932,7 +933,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
     if query.isEmpty && filter == .all {
       for tab in workspaceTerminalTabs?() ?? [] {
-        entries.append(Entry(name: tab.title, terminalTab: tab.id))
+        entries.append(Entry(name: tab.title, terminalTab: tab.id, terminalShown: tab.shown))
       }
     }
     if s.sidebarGroupChatsByProject {
@@ -1091,12 +1092,18 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       return cell
     }
     if let terminal = e.terminalTab {
+      let selectedGround = s.sidebarSelected
       let button = SidebarAction(e.name, "terminal", s) { [weak self] in self?.chooseTerminalTab?(terminal) }
       if terminal == activeTerminalTab?() {
         let selected = s.sidebarSelected
         button.paint(selected, Measures.controlRadius)
         button.interaction = { [weak button] _, _ in button?.paint(selected, Measures.controlRadius) }
         button.setAccessibilityValue("Selected")
+      } else if e.terminalShown {
+        let shown = s.sidebarSelected.withAlphaComponent(s.sidebarSelected.alphaComponent * 0.45)
+        button.paint(shown, Measures.controlRadius)
+        button.interaction = { [weak button] hovering, _ in button?.paint(hovering ? selectedGround : shown, Measures.controlRadius) }
+        button.setAccessibilityValue(NativeStrings.text("Open"))
       }
       cell.put(button, 0, 0, w, h)
       return cell
@@ -1523,6 +1530,12 @@ final class DragHandle: Surface {
   }
   override func mouseEntered(with event: NSEvent) { hovered = true; needsDisplay = true }
   override func mouseExited(with event: NSEvent) { hovered = false; needsDisplay = true }
+  func lookForPointer() {
+    guard !dragging else { return }
+    hovered = !Pointer.carries && Pointer.isOver(self)
+    needsDisplay = true
+  }
+  var highlighted: Bool { hovered || dragging || window?.firstResponder === self }
   override func becomeFirstResponder() -> Bool { needsDisplay = true; return true }
   override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
   override func mouseDown(with event: NSEvent) {
@@ -1545,10 +1558,12 @@ final class DragHandle: Surface {
   override func mouseUp(with event: NSEvent) {
     guard dragging else { return }
     dragging = false
+    hovered = bounds.contains(convert(event.locationInWindow, from: nil))
     needsDisplay = true
     let closes = closing
     closing = false
     if let previousResponder { window?.makeFirstResponder(previousResponder) }
+    if window?.firstResponder === self { window?.makeFirstResponder(nil) }
     previousResponder = nil
     if closes { finish?() }
   }
@@ -1560,7 +1575,6 @@ final class DragHandle: Surface {
     }
   }
   override func draw(_ dirtyRect: NSRect) {
-    let highlighted = hovered || dragging || window?.firstResponder === self
     ((closing ? warning : highlighted ? accent : rule) ?? .separatorColor).setFill()
     let line = highlighted ? 2 : Measures.hairline(in: window)
     (vertical

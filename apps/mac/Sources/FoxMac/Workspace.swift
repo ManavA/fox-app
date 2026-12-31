@@ -896,16 +896,10 @@ final class Workspace: Surface {
     sidebar.nextAttention = { [weak self] in self?.openNextAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
       guard let self else { return [] }
-      return tabs.ids.compactMap { id in
-        guard let pane = tabActionTarget(id), case .terminal = pane else { return nil }
-        return (id, paneTitle(pane))
-      }
+      return listedTerminals()
     }
-    sidebar.activeTerminalTab = { [weak self] in
-      guard let self, let id = tabs.active, case .terminal = tabActionTarget(id) else { return nil }
-      return id
-    }
-    sidebar.chooseTerminalTab = { [weak self] in self?.selectTab($0) }
+    sidebar.activeTerminalTab = { [weak self] in self?.listedTerminal }
+    sidebar.chooseTerminalTab = { [weak self] in self?.openListedTerminal($0) }
     restoreSidebarFrame()
     sidebar.loadOlderSettled = { [weak self] in
       guard let self, sidebarOlderTask == nil else { return }
@@ -1420,6 +1414,7 @@ final class Workspace: Surface {
     revealActiveTab()
     commitTabVisit(from: former, in: previous)
     focus(selected)
+    if case .chat(let chat) = selected { rememberRecentPaletteChat(chat) }
   }
   func close(_ id: String) {
     guard tabs.ids.contains(id) else { return }
@@ -1613,6 +1608,12 @@ final class Workspace: Surface {
     sidebarFilter.alphaValue = 1
     return [sidebarListSwitch]
   }
+  func settlePointer() {
+    headerQuiet.look()
+    sidebarQuiet.look()
+    panes.values.forEach { $0.lookForPointer() }
+    handles.values.forEach { $0.lookForPointer() }
+  }
   private var restingHeaderActions: [NSView] {
     let shown = [pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu, details, undoClose, split]
     let visible = shown.filter { !$0.isHidden && $0.superview === self }
@@ -1626,6 +1627,8 @@ final class Workspace: Surface {
   var dragSession: WorkspaceDrag?
   var paneMoves = [PaneMove]()
   var moveUndoArmed = false
+  var pointerSettles = false
+  var recentRun: RecentChatsRun?
   var recordingMove = false
   var moveNoticeTimer: Timer?
   let moveNotice = Surface()
