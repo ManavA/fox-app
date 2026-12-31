@@ -30,6 +30,7 @@ extension Style {
   var settingsPane: NSColor { canvas }
   var settingsRowFont: NSFont { font(-2) }
   var settingsControlFill: NSColor { text.withAlphaComponent(dark ? 0.09 : 0.07) }
+  var meterTrack: NSColor { text.withAlphaComponent(0.11) }
   var settingsContrastEdge: NSColor? { sidebarSelectionEdge }
 
   func settingsCard(_ view: NSView) {
