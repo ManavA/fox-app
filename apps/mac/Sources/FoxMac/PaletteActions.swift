@@ -195,6 +195,11 @@ extension Workspace {
       icon: "folder", searchTerms: "sidebar group project folders") { [weak self] in
         self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
       })
+    items.append(Command(group,
+      p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
+      icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
+        self?.changePaletteAppearance { $0.paneHeadersOnHover = $0.paneHeadersOnHover != true }
+      })
     if let chat = contextChat {
       items.append(Command(group, "Change chat detail", icon: "text.alignleft",
         searchTerms: "brief normal everything activity") { [weak self] in self?.cycleChatDetail() })
@@ -530,27 +535,8 @@ extension Workspace {
   }
 
   private func dropPaletteChat(_ id: String, at screenPoint: NSPoint) -> Bool {
-    guard usesWorkspaceTabs, let window, let tree = tabs.layout, let tab = tabs.active else { return false }
-    let point = window.convertPoint(fromScreen: screenPoint)
-    let moved = Pane.chat(id)
-    let source = tabs.containing(moved)
-    guard tree.leaves.count < 4 || source == tab,
-      let target = leaves.first(where: { pane in
-        guard let view = panes[pane], !view.isHidden else { return false }
-        return view.bounds.contains(view.convert(point, from: nil))
-      }), target != moved, let view = panes[target], shell.chats.contains(where: { $0.id == id }) else { return false }
-    let side = PaneDrop(at: view.convert(point, from: nil), in: view.bounds)
-    if side == .swap { return false }
+    guard usesWorkspaceTabs, let window, let source = dragSource(chat: id) else { return false }
     hidePalette()
-    if let source {
-      merge(source, moved, .pane(moved), tab, target, side)
-      return true
-    }
-    tabs.replace(tab, with: tree.replacing(target, with: side.placing(.pane(moved), at: target)))
-    tabs.remember(moved, in: tab)
-    zoomed = nil
-    displayTab()
-    focus(moved)
-    return true
+    return drop(source, at: window.convertPoint(fromScreen: screenPoint))
   }
 }

@@ -1,0 +1,393 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+@testable import FoxTerm
+
+@MainActor private final class Stage {
+  let w: Workspace
+  let window: NSWindow
+  let left = Pane.chat("a"), right = Pane.chat("b"), third = Pane.chat("c")
+  let home: String, other: String
+
+  init() {
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    w = Workspace(FixtureServer(sample: true), Preferences(), Tabs(), live: false)
+    window = LookFixture.Window(contentRect: NSRect(x: 0, y: 0, width: 1300, height: 800),
+      styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.titlebarAppearsTransparent = true
+    window.titleVisibility = .hidden
+    window.contentView = w
+    let project = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+    w.update(.init(projects: [project], chats: ["a", "b", "c", "d"].map {
+      Chat(id: $0, projectID: "trail", title: "Chat " + $0, status: .idle, updatedAt: .now)
+    }))
+    w.tabs = Tabs()
+    other = w.tabs.insert(.pane(.chat("c")))
+    home = w.tabs.insert(.split(UUID(), false, 0.5, .pane(.chat("a")), .pane(.chat("b"))), at: 0)
+    w.displayTab()
+    w.layoutSubtreeIfNeeded()
+  }
+
+  func send(_ type: NSEvent.EventType, _ point: NSPoint, flags: NSEvent.ModifierFlags = [], clicks: Int = 1) throws {
+    let event = try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags,
+      timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+      eventNumber: 0, clickCount: clicks, pressure: 1))
+    try #require(event.window === window)
+    guard type == .leftMouseDown else { NSApp.sendEvent(event); return }
+    // A window that is not on the screen takes no first click, so the view under the pointer gets it here.
+    guard w.route(event) != nil, let frame = window.contentView?.superview else { return }
+    frame.hitTest(frame.convert(point, from: nil))?.mouseDown(with: event)
+  }
+
+  func point(_ side: PaneDrop, of pane: Pane) throws -> NSPoint {
+    let host = try #require(w.panes[pane])
+    let size = host.bounds.size
+    let point: NSPoint = switch side {
+    case .left: .init(x: 20, y: size.height / 2)
+    case .right: .init(x: size.width - 20, y: size.height / 2)
+    case .top: .init(x: size.width / 2, y: 40)
+    case .bottom: .init(x: size.width / 2, y: size.height - 20)
+    case .swap: .init(x: size.width / 2, y: size.height / 2)
+    }
+    return host.convert(point, to: nil)
+  }
+
+  func header(_ pane: Pane) throws -> NSPoint {
+    let header = try #require(w.panes[pane]?.header)
+    #expect(!header.isHidden)
+    return header.convert(NSPoint(x: 60, y: 14), to: nil)
+  }
+
+  func tab(_ id: String) throws -> NSPoint {
+    let button = try #require(w.tabCells[id]?.button)
+    return button.convert(NSPoint(x: 30, y: 13), to: nil)
+  }
+
+  func drag(_ start: NSPoint, _ end: NSPoint, flags: NSEvent.ModifierFlags = []) throws {
+    try send(.leftMouseDown, start, flags: flags)
+    try send(.leftMouseDragged, NSPoint(x: start.x + 6, y: start.y - 6), flags: flags)
+    try send(.leftMouseDragged, end, flags: flags)
+    try send(.leftMouseUp, end, flags: flags)
+    w.layoutSubtreeIfNeeded()
+  }
+
+  func neighbors(_ moved: Pane, _ target: Pane) -> PaneDrop? {
+    guard let a = w.panes[moved]?.frame, let b = w.panes[target]?.frame else { return nil }
+    func touch(_ first: CGFloat, _ second: CGFloat) -> Bool { abs(second - first - PaneView.gap) < 0.6 }
+    if touch(a.maxX, b.minX) { return .left }
+    if touch(b.maxX, a.minX) { return .right }
+    if touch(a.maxY, b.minY) { return .top }
+    if touch(b.maxY, a.minY) { return .bottom }
+    return nil
+  }
+}
+
+private let sides = [PaneDrop.left, .right, .top, .bottom]
+
+@MainActor private final class Carried: NSObject, @MainActor NSDraggingInfo {
+  let draggingPasteboard: NSPasteboard
+  var draggingLocation: NSPoint
+  var draggingDestinationWindow: NSWindow? { nil }
+  var draggingSourceOperationMask: NSDragOperation { [.move, .copy] }
+  var draggedImageLocation: NSPoint { draggingLocation }
+  var draggedImage: NSImage? { nil }
+  var draggingSource: Any? { nil }
+  var draggingSequenceNumber: Int { 1 }
+  var draggingFormation: NSDraggingFormation = .none
+  var animatesToDestination = false
+  var numberOfValidItemsForDrop = 1
+  var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+  init(_ type: NSPasteboard.PasteboardType, _ value: String, at point: NSPoint) {
+    draggingLocation = point
+    let board = NSPasteboard.withUniqueName()
+    board.setString(value, forType: type)
+    draggingPasteboard = board
+    super.init()
+  }
+  func slideDraggedImage(to screenPoint: NSPoint) {}
+  func enumerateDraggingItems(options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?,
+    classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+  func resetSpringLoading() {}
+}
+
+@Test(arguments: sides) @MainActor func aHeaderMovesItsPaneToEachSide(_ side: PaneDrop) throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  w.tabs.replace(stage.home, with: .split(UUID(), false, 0.4, .pane(stage.left),
+    .split(UUID(), true, 0.5, .pane(stage.right), .pane(.chat("d")))))
+  w.displayTab()
+  w.layoutSubtreeIfNeeded()
+  let views = [stage.left, stage.right, .chat("d")].map { w.panes[$0] }
+  let before = w.tabs.arrangement
+  try stage.drag(try stage.header(stage.left), try stage.point(side, of: .chat("d")))
+  #expect(stage.neighbors(stage.left, .chat("d")) == side)
+  #expect(w.selected == stage.left && w.tabs.active == stage.home)
+  for (pane, view) in zip([stage.left, stage.right, .chat("d")], views) { #expect(w.panes[pane] === view) }
+  #expect(w.canUndoMove)
+  w.undoMove()
+  #expect(w.tabs.arrangement.sameOrder(as: before) && !w.canUndoMove)
+}
+
+@Test @MainActor func theMiddleChangesPlaces() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  try stage.send(.leftMouseDown, try stage.header(stage.left))
+  try stage.send(.leftMouseDragged, try stage.point(.swap, of: stage.right))
+  #expect((w.dropHighlight.subviews.first as? NSTextField)?.stringValue == "Change places")
+  try stage.send(.leftMouseUp, try stage.point(.swap, of: stage.right))
+  #expect(w.tabs.layout?.leaves == [stage.right, stage.left])
+}
+
+@Test(arguments: sides + [.swap]) @MainActor func aTabMovesIntoThePanesBesideIt(_ side: PaneDrop) throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  try stage.drag(try stage.tab(stage.other), try stage.point(side, of: stage.right))
+  #expect(w.tabs.active == stage.home && w.tabs.layout?.leaves.contains(stage.third) == true)
+  if side == .swap {
+    #expect(w.tabs.layouts[stage.other]?.leaves == [stage.right])
+  } else {
+    #expect(stage.neighbors(stage.third, stage.right) == side)
+    #expect(w.tabs.ids == [stage.home])
+  }
+}
+
+@Test @MainActor func theOpenTabCanBeDroppedIntoItsNeighbor() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  w.selectTab(stage.other)
+  w.layoutSubtreeIfNeeded()
+  let start = try stage.tab(stage.other)
+  try stage.send(.leftMouseDown, start)
+  try stage.send(.leftMouseDragged, NSPoint(x: start.x, y: start.y - 300))
+  #expect(w.tabs.active == stage.home)
+  try stage.send(.leftMouseUp, try stage.point(.right, of: stage.right))
+  w.layoutSubtreeIfNeeded()
+  #expect(stage.neighbors(stage.third, stage.right) == .right)
+}
+
+@Test @MainActor func theTabStripGivesAPaneItsOwnTab() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let end = try stage.tab(stage.other)
+  try stage.drag(try stage.header(stage.right), NSPoint(x: end.x - 20, y: end.y))
+  #expect(w.tabs.ids.count == 3 && w.tabs.ids[1] == w.tabs.active)
+  #expect(w.tabs.layout?.leaves == [stage.right])
+}
+
+@Test @MainActor func commandDragMovesAPaneFromAnywhereInIt() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let host = try #require(w.panes[stage.left])
+  let inside = host.convert(NSPoint(x: host.bounds.midX, y: host.bounds.midY), to: nil)
+  try stage.drag(inside, try stage.point(.bottom, of: stage.right), flags: .command)
+  #expect(stage.neighbors(stage.left, stage.right) == .bottom)
+}
+
+@Test(arguments: ["d", "b"], sides + [.swap])
+@MainActor func aChatRowOpensWhereItIsDropped(_ chat: String, _ side: PaneDrop) throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let moved = Pane.chat(chat)
+  let known = w.tabs.containing(moved) != nil
+  let before = w.tabs.arrangement
+  let info = Carried(PaletteBackdrop.chatType, chat, at: try stage.point(side, of: stage.left))
+  #expect(w.draggingEntered(info) == .copy || (known && side == .right))
+  #expect(w.dragPreview.isHidden)
+  #expect(w.performDragOperation(info))
+  w.layoutSubtreeIfNeeded()
+  #expect(w.tabs.active == stage.home)
+  if side == .swap {
+    #expect(known ? w.tabs.layout?.leaves == [stage.right, stage.left] : w.tabs.layout?.leaves == [moved, stage.right])
+    #expect(w.tabs.containing(stage.left) != nil)
+  } else {
+    #expect(stage.neighbors(moved, stage.left) == side)
+  }
+  if !(known && side == .right) {
+    w.undoMove()
+    #expect(w.tabs.arrangement.sameOrder(as: before))
+  }
+}
+
+@Test @MainActor func aProjectRowOpensANewChatWhereItIsDropped() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let info = Carried(SourceList.projectType, "trail", at: try stage.point(.top, of: stage.left))
+  #expect(w.draggingEntered(info) == .copy)
+  #expect(w.performDragOperation(info))
+  w.layoutSubtreeIfNeeded()
+  let draft = try #require(w.selected)
+  #expect(w.tabs.active == stage.home && w.tabs.ids.count == 2)
+  #expect(w.drafts[draft.chatID ?? ""]?.newChat?.projectID == "trail")
+  #expect(stage.neighbors(draft, stage.left) == .top)
+}
+
+@Test @MainActor func aChatRowOnTheTabStripGetsItsOwnTab() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let end = try stage.tab(stage.other)
+  let info = Carried(PaletteBackdrop.chatType, "d", at: NSPoint(x: end.x - 20, y: end.y))
+  #expect(w.draggingEntered(info) == .copy)
+  #expect(w.performDragOperation(info))
+  #expect(w.tabs.ids.count == 3 && w.tabs.layouts[w.tabs.ids[1]]?.leaves == [.chat("d")])
+}
+
+@Test @MainActor func restingOnATabOpensItAndEscapeGoesBack() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  try stage.send(.leftMouseDown, try stage.header(stage.left))
+  let over = try stage.tab(stage.other)
+  try stage.send(.leftMouseDragged, over)
+  let since = try #require(w.dragSession?.dwell?.since)
+  w.trackDrag(at: over, now: since + 0.6)
+  #expect(w.tabs.active == stage.other && w.dragSession != nil)
+  let escape = try workspaceKey(53, window: stage.window)
+  #expect(w.route(escape) == nil)
+  #expect(w.dragSession == nil && w.tabs.active == stage.home && !w.canUndoMove)
+  #expect(w.tabs.layout?.leaves == [stage.left, stage.right])
+}
+
+@Test @MainActor func thePlaceOfOriginAndRefusedPlacesChangeNothing() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let before = w.tabs.arrangement
+  let header = try stage.header(stage.left)
+  try stage.drag(header, try stage.point(.swap, of: stage.left))
+  try stage.drag(header, try stage.point(.left, of: stage.right))
+  try stage.drag(header, w.rail.convert(NSPoint(x: 40, y: 300), to: nil))
+  #expect(w.tabs.arrangement.sameOrder(as: before) && !w.canUndoMove)
+  try stage.send(.leftMouseDown, header)
+  try stage.send(.leftMouseDragged, w.rail.convert(NSPoint(x: 40, y: 300), to: nil))
+  #expect(w.dragSession?.drop == .refused("Not here"))
+  w.cancelDrag()
+}
+
+@Test @MainActor func aDoubleClickOnTheHeaderZoomsAndGoesBack() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  for zoomed in [true, false] {
+    let point = try stage.header(stage.left)
+    try stage.send(.leftMouseDown, point)
+    try stage.send(.leftMouseUp, point)
+    try stage.send(.leftMouseDown, point, clicks: 2)
+    try stage.send(.leftMouseUp, point, clicks: 2)
+    w.layoutSubtreeIfNeeded()
+    #expect(w.panes[stage.right]?.isHidden == zoomed)
+    #expect(w.panes[stage.left]?.header.isHidden == false)
+  }
+}
+
+@Test @MainActor func commandZTakesTheMoveBackUntilTextIsTyped() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  func key(_ text: String, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+    try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+      windowNumber: stage.window.windowNumber, context: nil, characters: text, charactersIgnoringModifiers: text,
+      isARepeat: false, keyCode: 6))
+  }
+  try stage.drag(try stage.header(stage.left), try stage.point(.swap, of: stage.right))
+  w.focus(stage.left)
+  #expect(w.moveNotice.superview === w.canvas)
+  #expect(w.route(try key("z", .command)) == nil)
+  #expect(w.tabs.layout?.leaves == [stage.left, stage.right])
+  try stage.drag(try stage.header(stage.left), try stage.point(.swap, of: stage.right))
+  w.focus(stage.left)
+  _ = w.route(try key("x"))
+  #expect(w.route(try key("z", .command)) != nil)
+  #expect(w.tabs.layout?.leaves == [stage.right, stage.left])
+}
+
+@Test @MainActor func eightPanesStayVisibleAndSurviveSaving() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let panes = (0..<8).map { Pane.terminal("a", "term-\($0)") }
+  func column(_ slice: ArraySlice<Pane>) -> Layout {
+    .split(UUID(), true, 0.5, .pane(slice.first!), .pane(slice.last!))
+  }
+  let columns = [panes[0..<2], panes[2..<4], panes[4..<6], panes[6..<8]].map(column)
+  let tree = Layout.split(UUID(), false, 0.5, .split(UUID(), false, 0.5, columns[0], columns[1]),
+    .split(UUID(), false, 0.5, columns[2], columns[3]))
+  w.tabs.replace(stage.home, with: tree)
+  w.displayTab()
+  w.layoutSubtreeIfNeeded()
+  #expect(panes.allSatisfy { w.panes[$0]?.isHidden == false && w.panes[$0]?.header.isHidden == false })
+  try stage.drag(try stage.header(panes[0]), try stage.point(.top, of: panes[7]))
+  #expect(stage.neighbors(panes[0], panes[7]) == .top)
+  let saved = try JSONDecoder().decode(Tabs.self, from: JSONEncoder().encode(w.tabs))
+  #expect(saved.layouts[stage.home] == w.tabs.layouts[stage.home])
+}
+
+@Test @MainActor func filesGoToTheChatUnderThePointer() async throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let host = try #require(stage.w.panes[stage.right])
+  let file = FileManager.default.temporaryDirectory.appending(path: "pane-\(UUID().uuidString).txt")
+  try "trail".write(to: file, atomically: true, encoding: .utf8)
+  defer { try? FileManager.default.removeItem(at: file) }
+  let info = Carried(.fileURL, file.absoluteString, at: try stage.point(.top, of: stage.right))
+  #expect(host.registeredDraggedTypes.contains(.fileURL) && host.draggingEntered(info) == .copy)
+  #expect(host.performDragOperation(info))
+  let chat = try #require(host.content as? Conversation)
+  for _ in 0..<100 where chat.draft.loadingFiles > 0 { try await Task.sleep(for: .milliseconds(20)) }
+  #expect(chat.draft.files.count == 1 && stage.w.selected == stage.right)
+}
+
+@Test @MainActor func headersOnHoverLeaveTheRoomToThePaneAndStillDrag() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  let w = stage.w
+  let host = try #require(w.panes[stage.left])
+  let usual = host.content.frame.height
+  w.p.paneHeadersOnHover = true
+  w.needsLayout = true
+  w.layoutSubtreeIfNeeded()
+  host.layoutSubtreeIfNeeded()
+  #expect(host.header.isHidden && host.content.frame.height == usual + PaneView.headerHeight)
+  host.updateTrackingAreas()
+  #expect(host.trackingAreas.contains { $0.owner === host && $0.rect.height == PaneView.headerHeight })
+  host.touchHeader(true)
+  host.layoutSubtreeIfNeeded()
+  #expect(!host.header.isHidden && host.content.frame.height == usual + PaneView.headerHeight)
+  try stage.drag(try stage.header(stage.left), try stage.point(.bottom, of: stage.right))
+  #expect(stage.neighbors(stage.left, stage.right) == .bottom)
+}
+
+@Test @MainActor func onePaneAloneHasNoHeader() throws {
+  let stage = Stage()
+  defer { stage.window.close() }
+  stage.w.selectTab(stage.other)
+  stage.w.layoutSubtreeIfNeeded()
+  #expect(stage.w.panes[stage.third]?.header.isHidden == true)
+}
+
+@Test @MainActor func terminalPaneKeepsItsFrameWhenSettingsChange() throws {
+  var preferences = Preferences()
+  preferences.appLook = .terminal
+  let style = Style(preferences)
+  let host = PaneView(TerminalView(), "Shell", style)
+  host.pane = .terminal("chat", "one")
+  host.framed = true
+  host.configure(style, preferences)
+  #expect(host.layer?.borderWidth == 1)
+  let plain = Style(Preferences())
+  host.configure(plain, Preferences())
+  #expect(host.layer?.cornerRadius == plain.corner(10))
+  #expect(host.layer?.borderWidth == 0)
+}

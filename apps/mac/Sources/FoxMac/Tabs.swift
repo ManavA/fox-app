@@ -26,6 +26,8 @@ indirect enum Layout: Codable, Equatable {
   case pane(Pane)
   case split(UUID, Bool, CGFloat, Layout, Layout)
 
+  static let limit = 12
+
   var leaves: [Pane] {
     switch self {
     case .pane(let p): [p]
@@ -55,7 +57,7 @@ indirect enum Layout: Codable, Equatable {
       panes.contains(where: {
         guard let frame = frame(of: $0, in: rect) else { return false }
         if $0.terminalRef != nil { return false }
-        return frame.width < 300 || frame.height < 190
+        return frame.width < 200 || frame.height < 120
       }),
       let first = panes.first
     else { return self }
@@ -72,7 +74,7 @@ indirect enum Layout: Codable, Equatable {
   }
 
   func adding(_ pane: Pane, beside target: Pane, down: Bool) -> Self {
-    guard leaves.count < 4, !leaves.contains(pane), leaves.contains(target) else { return self }
+    guard leaves.count < Self.limit, !leaves.contains(pane), leaves.contains(target) else { return self }
     switch self {
     case .pane: return .split(UUID(), down, 0.5, self, .pane(pane))
     case .split(let key, let axis, let ratio, let a, let b):
@@ -123,6 +125,40 @@ indirect enum Layout: Codable, Equatable {
       key, axis, key == id ? min(0.85, max(0.15, f)) : ratio, a.resized(id, f), b.resized(id, f))
   }
 }
+struct PaneArrangement {
+  let ids: [String]
+  let active: String?
+  let layouts: [String: Layout]
+  let focus: [String: Pane]
+  let owners: [String: Pane]
+  let groups: [Layout]
+  let hidden: [String: Layout]
+  let surfaces: [Pane]
+
+  var panes: Set<Pane> {
+    Set((Array(layouts.values) + groups + Array(hidden.values)).flatMap(\.leaves))
+  }
+
+  func sameOrder(as other: Self) -> Bool {
+    ids == other.ids && groups == other.groups && surfaces == other.surfaces
+      && layouts.mapValues(\.shape) == other.layouts.mapValues(\.shape)
+  }
+}
+
+extension Layout {
+  indirect enum Shape: Equatable {
+    case pane(Pane)
+    case split(Bool, Shape, Shape)
+  }
+
+  var shape: Shape {
+    switch self {
+    case .pane(let pane): .pane(pane)
+    case .split(_, let down, _, let first, let second): .split(down, first.shape, second.shape)
+    }
+  }
+}
+
 struct Tabs: Codable {
   private static let classicSelectionID = "classic-chat"
   private(set) var ids = [String]()
@@ -139,13 +175,13 @@ struct Tabs: Codable {
   var outputItems = [Pane: String]()
   var terminalListPinned = false
   private var terminalGroupFocus = [Pane: Pane]()
-  var maximizedTerminalGroups = Set<UUID>()
   var inactiveTerminalGroups = [Layout]()
   var terminalSurfaceOrder = [Pane]()
   var terminalRepositoryPins = [String: [TerminalTrackedFolder]]()
   var rememberedTerminalModels = [String: FoxModel]()
   var pinnedWorkspaceSurface: WorkspaceSplitSurface?
   var dockWidths = [String: CGFloat]()
+  var seenResults = Set<Pane>()
   var changesDiffOptions = ChangesDiffOptions()
   var comparisonRefs = [String: String]()
   var terminalLaunchFailures = [Pane: TerminalLaunchFailure]()
@@ -179,7 +215,6 @@ struct Tabs: Codable {
     case expandedSidebarShelves, sidebarProjectScope, sidebarIncludesNoProject, unreadTabs, mutedPanes
     case draftTitles, markedUnread, unreadTabSubjects, mutedTerminals, lastLaunch, hiddenTerminalLayouts, hiddenTerminalFocus, hiddenStandaloneTerminals, outputItems
     case emptyTerminalDocks, emptyTerminalDirectories
-    case maximizedTerminalGroups
     case terminalListPinned, terminalGroupFocus, dockWidths, changesDiffOptions, comparisonRefs, terminalLaunchFailures
     case confirmTerminalClose, confirmTerminalPaste, inactiveTerminalGroups, terminalSurfaceOrder, terminalRepositoryPins
     case rememberedTerminalModels, pinnedWorkspaceSurface, tabTerminalOwners
@@ -203,7 +238,6 @@ struct Tabs: Codable {
     outputItems = try values.decodeIfPresent([Pane: String].self, forKey: .outputItems) ?? [:]
     hiddenTerminalFocus = try values.decodeIfPresent([String: Pane].self, forKey: .hiddenTerminalFocus) ?? [:]
     terminalListPinned = try values.decodeIfPresent(Bool.self, forKey: .terminalListPinned) ?? false
-    maximizedTerminalGroups = try values.decodeIfPresent(Set<UUID>.self, forKey: .maximizedTerminalGroups) ?? []
     terminalGroupFocus = try values.decodeIfPresent([Pane: Pane].self, forKey: .terminalGroupFocus) ?? [:]
     terminalRepositoryPins = try values.decodeIfPresent([String: [TerminalTrackedFolder]].self, forKey: .terminalRepositoryPins) ?? [:]
     terminalSurfaceOrder = try values.decodeIfPresent([Pane].self, forKey: .terminalSurfaceOrder) ?? []
@@ -242,6 +276,23 @@ struct Tabs: Codable {
     mutedTerminals.formUnion(mutedPanes.filter { $0.terminalRef != nil })
     active = active ?? ids.first
     recentlyClosed = try values.decodeIfPresent([Closed].self, forKey: .recentlyClosed) ?? []
+  }
+
+  var arrangement: PaneArrangement {
+    get {
+      .init(ids: ids, active: active, layouts: layouts, focus: focus, owners: tabTerminalOwners,
+        groups: inactiveTerminalGroups, hidden: hiddenTerminalLayouts, surfaces: terminalSurfaceOrder)
+    }
+    set {
+      ids = newValue.ids
+      active = newValue.active
+      layouts = newValue.layouts
+      focus = newValue.focus
+      tabTerminalOwners = newValue.owners
+      inactiveTerminalGroups = newValue.groups
+      hiddenTerminalLayouts = newValue.hidden
+      terminalSurfaceOrder = newValue.surfaces
+    }
   }
 
   func containing(_ pane: Pane) -> String? {
@@ -368,16 +419,10 @@ struct Tabs: Codable {
     recentlyClosed = Array(recentlyClosed.suffix(30))
   }
 
-  mutating func transferTerminalMaximize(from group: Layout, to replacement: Layout?) {
-    guard let id = group.splitID, maximizedTerminalGroups.remove(id) != nil else { return }
-    if let next = replacement?.splitID { maximizedTerminalGroups.insert(next) }
-  }
-
   mutating func forgetTerminalGroupMember(_ pane: Pane) {
     let group = layouts.values.lazy.compactMap { $0.terminalGroup(containing: pane) }.first
       ?? inactiveTerminalGroups.first { $0.leaves.contains(pane) }
       ?? hiddenTerminalLayouts.values.lazy.compactMap { $0.terminalGroup(containing: pane) }.first
-    if let group { transferTerminalMaximize(from: group, to: group.removing(pane)) }
     if let slot = terminalSurfaceOrder.firstIndex(of: pane) {
       if let next = group?.leaves.first(where: { $0 != pane }) {
         terminalSurfaceOrder[slot] = next

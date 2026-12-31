@@ -1500,6 +1500,10 @@ final class DragHandle: Surface {
   var accent: NSColor?
   var drag: ((CGFloat) -> Void)?
   var resize: ((CGFloat) -> Void)?
+  var finish: (() -> Void)?
+  var warning: NSColor?
+  var closing = false { didSet { if closing != oldValue { needsDisplay = true } } }
+  private weak var previousResponder: NSResponder?
   var ratio: CGFloat = 0.5
   var axisOrigin: CGFloat = 0
   var axisLength: CGFloat = 1
@@ -1526,8 +1530,10 @@ final class DragHandle: Surface {
   override func resignFirstResponder() -> Bool { needsDisplay = true; return true }
   override func mouseDown(with event: NSEvent) {
     guard let resize else { return }
-    window?.makeFirstResponder(self)
+    closing = false
     if event.clickCount == 2 { resize(0.5); return }
+    if window?.firstResponder !== self { previousResponder = window?.firstResponder }
+    window?.makeFirstResponder(self)
     guard let p = superview?.convert(event.locationInWindow, from: nil) else { return }
     grabOffset = (vertical ? p.x : p.y) - axisOrigin - floor(axisLength * ratio)
     dragging = true
@@ -1539,7 +1545,16 @@ final class DragHandle: Surface {
     if dragging { resize?((position - axisOrigin - grabOffset) / max(1, axisLength)) }
     drag?(position)
   }
-  override func mouseUp(with event: NSEvent) { dragging = false; needsDisplay = true }
+  override func mouseUp(with event: NSEvent) {
+    guard dragging else { return }
+    dragging = false
+    needsDisplay = true
+    let closes = closing
+    closing = false
+    if let previousResponder { window?.makeFirstResponder(previousResponder) }
+    previousResponder = nil
+    if closes { finish?() }
+  }
   override func keyDown(with event: NSEvent) {
     switch event.keyCode {
     case 123 where vertical, 126 where !vertical: resize?(ratio - 0.05)
@@ -1549,8 +1564,8 @@ final class DragHandle: Surface {
   }
   override func draw(_ dirtyRect: NSRect) {
     let highlighted = hovered || dragging || window?.firstResponder === self
-    ((highlighted ? accent : rule) ?? .separatorColor).setFill()
-    let line = Measures.hairline(in: window)
+    ((closing ? warning : highlighted ? accent : rule) ?? .separatorColor).setFill()
+    let line = highlighted ? 2 : Measures.hairline(in: window)
     (vertical
       ? NSRect(x: floor(bounds.midX), y: 0, width: line, height: bounds.height)
       : NSRect(x: 0, y: floor(bounds.midY), width: bounds.width, height: line)).fill()

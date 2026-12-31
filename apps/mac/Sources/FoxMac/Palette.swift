@@ -404,12 +404,22 @@ final class PaletteBackdrop: Surface {
   var dismiss: (() -> Void)?
   var drop: ((String, NSPoint) -> Bool)?
   override func mouseDown(with event: NSEvent) { dismiss?() }
-  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-    sender.draggingSource is NSTableView ? .copy : []
+  private var workspace: Workspace? {
+    sequence(first: self as NSView, next: \.superview).lazy.compactMap { $0 as? Workspace }.first
   }
+  override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard sender.draggingSource is NSTableView else { return [] }
+    return workspace?.draggingEntered(sender) ?? .copy
+  }
+  override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+    guard sender.draggingSource is NSTableView else { return [] }
+    return workspace?.draggingUpdated(sender) ?? .copy
+  }
+  override func draggingExited(_ sender: NSDraggingInfo?) { workspace?.draggingExited(sender) }
   override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
     guard sender.draggingSource is NSTableView, let window,
       let chat = sender.draggingPasteboard.string(forType: Self.chatType) else { return false }
+    if let workspace, workspace.dragSession != nil { return workspace.performDragOperation(sender) }
     return drop?(chat, window.convertPoint(toScreen: sender.draggingLocation)) == true
   }
 }
