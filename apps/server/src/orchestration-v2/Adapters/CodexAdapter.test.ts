@@ -343,6 +343,7 @@ describe("CodexAdapter runtime policy", () => {
         runtimeMode: "approval-required" | "auto" | "full-access",
         stateAccess: CodexAdapter.CodexStateAccess,
         sandboxPolicy?: unknown,
+        changes: { interactionMode?: "plan"; approvalPolicy?: unknown } = {},
       ) =>
         CodexAdapter.buildCodexTurnStartParams({
           nativeThreadId: "native",
@@ -353,6 +354,7 @@ describe("CodexAdapter runtime policy", () => {
             cwd: "/work/app",
             workspace: { folders: [], extraRoots: ["/work/api"] },
             ...(sandboxPolicy === undefined ? {} : { sandboxPolicy }),
+            ...changes,
           },
           modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
           stateAccess,
@@ -363,10 +365,20 @@ describe("CodexAdapter runtime policy", () => {
           })),
         );
       const roots = { runtimeWorkspaceRoots: ["/work/app", "/work/api"] };
-      const guarded = { hasProfiles: true, canWrite: true };
+      const guarded = { hasProfiles: true, mayWriteSupervised: true, canWrite: true };
       const readOnly = { permissions: "fox-read-only", ...roots };
-      assert.deepEqual(yield* build("auto", guarded), { permissions: "fox-workspace", ...roots });
-      assert.deepEqual(yield* build("approval-required", guarded), readOnly);
+      const workspace = { permissions: "fox-workspace", ...roots };
+      assert.deepEqual(yield* build("auto", guarded), workspace);
+      // Codex asks before each command, and does not repeat an approved one outside the sandbox.
+      assert.deepEqual(yield* build("approval-required", guarded), workspace);
+      for (const [access, changes] of [
+        [{ ...guarded, canWrite: false }, {}],
+        [guarded, { interactionMode: "plan" }],
+        // Without the question before each command, nothing else would stop a write.
+        [guarded, { approvalPolicy: "never" }],
+      ] as const) {
+        assert.deepEqual(yield* build("approval-required", access, undefined, changes), readOnly);
+      }
       assert.deepEqual(yield* build("auto", { ...guarded, canWrite: false }), readOnly);
       const full = { sandboxPolicy: { type: "dangerFullAccess" as const } };
       assert.deepEqual(yield* build("full-access", { ...guarded, canWrite: false }), full);
@@ -374,14 +386,104 @@ describe("CodexAdapter runtime policy", () => {
       const own = { type: "readOnly" as const, networkAccess: true };
       assert.deepEqual(yield* build("auto", guarded, own), { sandboxPolicy: own });
 
-      const older = { hasProfiles: false, canWrite: true };
+      const older = { hasProfiles: false, mayWriteSupervised: true, canWrite: true };
       assert.deepEqual(yield* build("auto", older), {
         sandboxPolicy: { type: "workspaceWrite", writableRoots: ["/work/api"] },
       });
       assert.deepEqual(yield* build("auto", { ...older, canWrite: false }), {
         sandboxPolicy: { type: "readOnly" },
       });
+      assert.deepEqual(yield* build("approval-required", older), {
+        sandboxPolicy: { type: "workspaceWrite", writableRoots: ["/work/api"] },
+      });
+      for (const [access, changes] of [
+        [{ ...older, canWrite: false }, {}],
+        [{ ...older, mayWriteSupervised: false }, {}],
+        [older, { interactionMode: "plan" }],
+        [older, { approvalPolicy: "never" }],
+      ] as const) {
+        assert.deepEqual(yield* build("approval-required", access, undefined, changes), {
+          sandboxPolicy: { type: "readOnly" },
+        });
+      }
     }),
+  );
+
+  it.effect("tells a supervised agent how to ask for more than the project folder", () =>
+    Effect.gen(function* () {
+      const context = (
+        runtimeMode: "approval-required" | "auto",
+        interactionMode: "default" | "plan" = "default",
+        hasProfiles = true,
+      ) =>
+        CodexAdapter.buildCodexTurnStartParams({
+          nativeThreadId: "native",
+          codexInput: [{ type: "text", text: "test" }],
+          runtimePolicy: { runtimeMode, interactionMode, cwd: "/work/app" },
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+          stateAccess: { hasProfiles, mayWriteSupervised: true, canWrite: true },
+        }).pipe(Effect.map((params) => params.additionalContext));
+      const supervised = (yield* context("approval-required"))?.["t3_code_supervised"];
+      assert.equal(supervised?.kind, "application");
+      assert.include(supervised?.value, "require_escalated");
+      assert.include(supervised?.value, "tell the user to choose Full access");
+      // Only a profile keeps the network off after an approval.
+      const older = (yield* context("approval-required", "default", false))?.["t3_code_supervised"];
+      assert.include(older?.value, "require_escalated");
+      assert.notInclude(older?.value, "Full access");
+      assert.isUndefined(yield* context("approval-required", "plan"));
+      assert.isUndefined(yield* context("auto"));
+    }),
+  );
+
+  it.effect.each([
+    { mode: "approval-required", cwd: "/work/app", explains: true },
+    { mode: "approval-required", cwd: "/", explains: false },
+    { mode: "auto", cwd: "/work/app", explains: false },
+  ] as const)(
+    "says what to do when the sandbox stops an approved command: $mode in $cwd",
+    ({ mode, cwd, explains }) =>
+      Effect.gen(function* () {
+        const { harness, thread } = yield* openCodexHarness({
+          scenario: "supervised-sandbox-denial",
+          runtimePolicy: { runtimeMode: mode, cwd },
+          client: {
+            userAgent: "T3 Code/0.180.0 (Linux 6.8.0; x86_64) test (T3 Code; 0.1.0)",
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "configRequirements/read"
+                ? Effect.succeed({ requirements: null })
+                : fallback(),
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                yield* controller.emitNotification("item/completed", {
+                  threadId,
+                  turnId,
+                  completedAtMs: 0,
+                  item: {
+                    type: "commandExecution",
+                    id: "denied",
+                    command: "touch /elsewhere/a",
+                    commandActions: [],
+                    cwd,
+                    status: "failed",
+                    exitCode: 1,
+                    aggregatedOutput: "Command denied by sandbox",
+                  },
+                });
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        yield* thread.turn("work");
+        const outputs = harness
+          .turnItems()
+          .flatMap((item) => (item.type === "command_execution" ? [item.output ?? ""] : []));
+        assert.isNotEmpty(outputs);
+        for (const output of outputs) {
+          assert.include(output, "Command denied by sandbox");
+          assert.equal(output.includes("choose Full access"), explains);
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("grants a multi-folder thread's other folders only to a writable sandbox", () =>
@@ -3565,11 +3667,57 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
     { codex: "0.155.0", cwd: "/work/app", sandbox: "workspaceWrite", notices: 0 },
     // An administrator's list of modes knows nothing of Fox's profiles.
     { codex: "0.180.0", cwd: "/work/app", managed: true, sandbox: "workspaceWrite", notices: 0 },
-  ])("keeps Fox's files from a limited agent: Codex $codex in $cwd", (scenario) =>
+    {
+      mode: "approval-required",
+      codex: "0.180.0",
+      cwd: "/",
+      permissions: "fox-read-only",
+      notices: 1,
+    },
+    {
+      mode: "approval-required",
+      codex: "0.180.0",
+      cwd: "/work/app",
+      permissions: "fox-workspace",
+      notices: 0,
+    },
+    {
+      mode: "approval-required",
+      codex: "0.155.0",
+      cwd: "/work/app",
+      sandbox: "workspaceWrite",
+      notices: 0,
+    },
+    {
+      mode: "approval-required",
+      codex: "0.180.0",
+      cwd: "/work/app",
+      managed: true,
+      sandbox: "workspaceWrite",
+      notices: 0,
+    },
+    {
+      mode: "approval-required",
+      codex: "0.180.0",
+      cwd: "/work/app",
+      managed: "read-only",
+      sandbox: "readOnly",
+      notices: 0,
+    },
+    { mode: "approval-required", codex: "0.155.0", cwd: "/", sandbox: "readOnly", notices: 0 },
+  ] as ReadonlyArray<{
+    readonly mode?: "approval-required";
+    readonly codex: string;
+    readonly cwd: string;
+    readonly managed?: true | "read-only";
+    readonly permissions?: string;
+    readonly sandbox?: string;
+    readonly notices: number;
+  }>)("keeps Fox's files from a limited agent: Codex $codex in $cwd", (scenario) =>
     Effect.gen(function* () {
       const { harness, thread, controller } = yield* openCodexHarness({
         scenario: "codex-state-folder",
-        runtimePolicy: { runtimeMode: "auto", cwd: scenario.cwd },
+        runtimePolicy: { runtimeMode: scenario.mode ?? "auto", cwd: scenario.cwd },
         client: {
           userAgent: `T3 Code/${scenario.codex} (Linux 6.8.0; x86_64) test (T3 Code; 0.1.0)`,
           onTurnStart: ({ threadId, turnId, controller }) =>
@@ -3578,7 +3726,11 @@ describe("CodexAdapter compaction, hooks, audio, effort & thread resume", () => 
             method === "configRequirements/read"
               ? Effect.succeed({
                   requirements: scenario.managed
-                    ? { allowedSandboxModes: ["workspace-write"] }
+                    ? {
+                        allowedSandboxModes: [
+                          scenario.managed === "read-only" ? "read-only" : "workspace-write",
+                        ],
+                      }
                     : null,
                 })
               : fallback(),
