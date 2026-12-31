@@ -189,8 +189,7 @@ struct ThemePictures {
       preferences.sidebarAgentsByState = true
       workspace.apply(preferences)
       if !workspace.sidebar.s.sidebarAgentsByState {
-        workspace.rail.subviews.compactMap { $0 as? ActionButton }
-          .first { $0.accessibilityLabel() == "List agents by state" }?.invoke()
+        workspace.flipProjects()
       }
       _ = workspace.tabs.reopen { _ in false }
       workspace.layoutSubtreeIfNeeded()
@@ -2061,7 +2060,7 @@ extension ThemePictures {
 
       workspace.update(.init())
       try await shot("main-empty")
-      workspace.sidebarListSwitch.invoke()
+      workspace.flipProjects()
       workspace.update(.init(projects: [notes, trail], chats: [chat]))
       workspace.open(chat.id)
       if mode == .light {
@@ -2095,7 +2094,7 @@ extension ThemePictures {
       workspace.chromeChangesCount = 2
       workspace.focused?.acceptChatUpdate(.snapshot(messages))
       workspace.focused?.transcript.scrollToEnd()
-      workspace.sidebarListSwitch.invoke()
+      workspace.flipProjects()
       var rows = [chat]
       func row(_ title: String, _ status: ChatStatus, summary: String? = nil,
         settled: Bool = false, snoozed: Bool = false, pinned: Bool = false, request: String? = nil) {

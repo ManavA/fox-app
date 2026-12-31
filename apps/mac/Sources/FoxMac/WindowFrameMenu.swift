@@ -10,6 +10,8 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
   private let scroll = OverlayScroll()
   var selection: (() -> Void)?
   var cancelMenu: (() -> Void)?
+  /// Several choices in a row: the menu stays and shows the new state.
+  var staysOpen = false
   override var acceptsFirstResponder: Bool { cancelMenu != nil }
 
   func focusMenu(at index: Int) {
@@ -96,6 +98,13 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
 
   private func invoke(_ item: NSMenuItem) {
     guard item.isEnabled, let action = item.action else { return }
+    if staysOpen {
+      let place = highlightedRows.firstIndex { $0.accessibilityLabel() == NativeStrings.text(item.title) || $0.accessibilityLabel() == item.title }
+      NSApp.sendAction(action, to: item.target, from: item)
+      refreshActions()
+      highlightRow(min(place ?? 0, highlightedRows.count - 1))
+      return
+    }
     let toggling = reloadActions != nil && item.title != "Add project" && item.title != "All projects"
       && NSApp?.currentEvent?.type == .leftMouseUp && NSApp?.currentEvent?.modifierFlags.contains(.shift) == true
     if !toggling { selection?() }
@@ -127,7 +136,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       }
       row.setAccessibilityLabel(item.title)
       row.isEnabled = item.isEnabled && item.submenu == nil
-      row.leadingLabelX = item.image == nil && item.state != .on ? 8 : 29
+      row.leadingLabelX = item.image == nil && item.state != .on && item.indentationLevel == 0 ? 8 : 29
       row.trailingInset = item.submenu == nil && item.state != .on ? 8 : 24
       row.icon.image = item.image ?? (item.state == .on ? style.symbol("checkmark") : nil)
       row.apply(style)
@@ -184,7 +193,7 @@ final class WindowFrameMenu: Surface, NSSearchFieldDelegate {
       } else {
         list.put(row, 4, y, rowWidth, height)
       }
-      let selected = item.state == .on, danger = ["Delete…", "Delete"].contains(item.title) ? style.red : nil
+      let selected = item.state == .on && item.indentationLevel == 0, danger = ["Delete…", "Delete"].contains(item.title) ? style.red : nil
       row.interaction = { [weak self, weak row, style] hover, pressed in
         guard let self, let row else { return }
         let lit = highlight.map { self.highlightedRows.indices.contains($0) && self.highlightedRows[$0] === row } ?? false

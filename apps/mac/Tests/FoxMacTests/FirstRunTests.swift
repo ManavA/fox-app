@@ -695,7 +695,9 @@ actor DraftServerProbe: FoxServer {
 }
 
 @Test @MainActor func sidebarSearchKeepsMatchingProjectAndSeparatesWorkingAndSettled() throws {
-  let sidebar = SourceList(Style(Preferences()))
+  var preferences = Preferences()
+  preferences.sidebarWorkingShelfEnabled = true
+  let sidebar = SourceList(Style(preferences))
   let shell = ShellState(
     projects: [Project(id: "scope", name: "Map", path: "/map")],
     chats: [

@@ -616,7 +616,9 @@ import Testing
   preferences.boringSidebarEnabled = true
   sidebar.s = Style(preferences)
   sidebar.update(shell.state, nil)
-  try expectSections([("Project", ["pin", "wait"]), ("Empty", []), ("Settled", ["done"])], beforeSettled: ["New chat"])
+  sidebar.expandedShelves.insert(sidebar.foldKey("Settled"))
+  sidebar.update(shell.state, nil)
+  try expectSections([("Needs you", ["wait"]), ("Project", ["pin"]), ("Empty", []), ("Settled", ["done"])], beforeSettled: ["New chat"])
   let removed = Data(
     #"""
     {"kind":"thread.removed","sequence":2,"location":"active","threadId":"pin"}
@@ -625,7 +627,7 @@ import Testing
   #expect(archived)
   sidebar.update(shell.state, nil)
   #expect(!sidebar.entries.contains { $0.name == "Pinned" || $0.chat?.id == "pin" })
-  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 1)
+  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 0)
 
   let removedParent = Data(
     #"""
@@ -634,7 +636,7 @@ import Testing
   let parentArchived = shell.apply(try decoder.decode(WireShell.self, from: removedParent))
   #expect(parentArchived)
   sidebar.update(shell.state, nil)
-  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 2)
+  #expect(sidebar.entries.first { $0.name == "Project" }?.count == 1)
   #expect(sidebar.entries.filter { $0.chat?.id == "worker" }.count == 1)
 
   preferences.boringSidebarEnabled = false
