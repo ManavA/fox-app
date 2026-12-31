@@ -230,16 +230,7 @@ extension Workspace {
       items.append(Command(group, NativeStrings.text("Choose where a new chat runs…"), icon: "desktopcomputer",
         searchTerms: "new chat computer host remote") { [weak self] in self?.askWhereToRun() })
     }
-    items.append(Command(group,
-      p.sidebarAgentsByState == true ? "Stop listing agents by state" : "List agents by state",
-      icon: "list.bullet", searchTerms: "agents by state needs you sidebar") { [weak self] in
-        self?.changePaletteAppearance { $0.sidebarAgentsByState = $0.sidebarAgentsByState != true }
-      })
-    items.append(Command(group,
-      p.boringSidebarEnabled == true ? "Stop grouping chats by project" : "Group chats by project",
-      icon: "folder", searchTerms: "sidebar group project folders") { [weak self] in
-        self?.changePaletteAppearance { $0.boringSidebarEnabled = $0.boringSidebarEnabled != true }
-      })
+    items += sidebarViewCommands(group)
     items.append(Command(group,
       p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
       icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in

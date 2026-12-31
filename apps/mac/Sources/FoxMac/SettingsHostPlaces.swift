@@ -835,10 +835,6 @@ extension Settings {
     rows.item("These are experimental features.", "Things here can break, change and disappear at any point.")
     rows.section("Beta")
     if scope.group == nil {
-      host.toggle("Agents by state", "List chats by what their agent is doing: Needs you, Done, Working, then Idle.",
-        on: workspace.p.sidebarAgentsByState == true) { [weak self] on in self?.change { $0.sidebarAgentsByState = on } }
-      host.toggle("Group chats by project", "Group sidebar chats into project folders. Pinned chats stay on top.",
-        on: workspace.p.boringSidebarEnabled == true) { [weak self] on in self?.change { $0.boringSidebarEnabled = on } }
       scope.toggle("threadGroupsEnabled", "Chat groups",
         "In the sidebar, choose Add to group… or Move to group… Forks and agent-started chats join automatically.")
       scope.toggle("guestSharingEnabled", "Guest links",

@@ -513,8 +513,25 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var groupMoved: (([Chat], NamedChatGroup) -> Void)?
   var sidebarAction: ((String, [Chat], NamedChatGroup?) -> Void)?
   static let dragType = NSPasteboard.PasteboardType("com.foxapp.sidebar")
-  private var foldedGroups = Set<String>()
-  private var noProjectFolded = false
+  private var order = SidebarOrder(), settledOrder = SidebarOrder()
+  var fullSorts: Int { order.fullSorts + settledOrder.fullSorts }
+  var now: () -> Date = { .now }
+  var calendar = Calendar.autoupdatingCurrent
+  var showFinished: (() -> Void)?
+  /// Folding is remembered for each way to organize the list.
+  func foldKey(_ name: String) -> String {
+    let organize = s.sidebarView.organize
+    return organize == .status ? name : organize.rawValue + ":" + name
+  }
+  private func toggleFold(_ key: String) {
+    expandedShelves.formSymmetricDifference([key])
+    shelfChanged?(expandedShelves)
+  }
+  private static func closedKey(_ project: String) -> String { "closed:" + project }
+  func revealActive() {
+    guard let active, let row = entries.firstIndex(where: { $0.chat?.id == active }) else { return }
+    table.scrollRowToVisible(row)
+  }
   var expandedShelves = Set<String>()
   var shelfChanged: ((Set<String>) -> Void)?
   var dockShelves = false
@@ -532,7 +549,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var scrolled: (() -> Void)?
   var showsAttention: Bool {
     let visible = contentView.bounds
-    guard usesFolderList || entries.contains(where: { $0.name == "Needs you" && $0.agentSection && $0.disclosure == true }) else { return false }
+    guard entries.contains(where: { $0.name == "Needs you" && $0.agentSection && $0.disclosure == true }) else { return false }
     return entries.indices.contains {
       (entries[$0].chat?.needsYou == true || entries[$0].name == "Needs you" && entries[$0].agentSection)
         && table.rect(ofRow: $0).midY > visible.minY && table.rect(ofRow: $0).midY < visible.maxY
@@ -625,19 +642,23 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
   /// Projects without a chat, the newest first. A project leaves with its first chat.
   func appendBareProjects(_ projects: [Project]) {
-    let used = Set(shell.chats.lazy.filter { $0.archivedAt == nil }.map(\.projectID))
-      .union(shell.olderSettled?.counts.filter { $0.count > 0 }.map(\.projectId) ?? [])
+    let used = usedProjects
     let made = { (project: Project) in project.createdAt ?? project.updatedAt ?? .distantPast }
     let bare = projects.filter {
       $0.archivedAt == nil && !used.contains($0.id) && (query.isEmpty || $0.name.localizedStandardContains(query))
     }.sorted { made($0) > made($1) }
     guard !bare.isEmpty else { return }
-    let name = "Projects", open = !query.isEmpty || !expandedShelves.contains(name)
+    let name = "Projects", open = !query.isEmpty || !expandedShelves.contains(foldKey(name))
     entries.append(Entry(name: name, disclosure: open, count: bare.count, agentSection: true))
     guard open else { return }
     let all = !query.isEmpty || expanded.contains(name)
     entries += bare.prefix(all ? bare.count : 5).map { Entry(name: $0.name, project: $0, bareProject: true) }
     if bare.count > 5, query.isEmpty { entries.append(Entry(name: all ? "Show less" : "Show all", fold: name)) }
+  }
+
+  private var usedProjects: Set<String> {
+    Set(shell.chats.lazy.filter { $0.archivedAt == nil }.map(\.projectID))
+      .union(shell.olderSettled?.counts.filter { $0.count > 0 }.map(\.projectId) ?? [])
   }
 
   static let countMark = NSUserInterfaceItemIdentifier("count")
@@ -730,7 +751,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   private func scheduleWake() {
     wakeTimer?.invalidate()
     let now = Date()
-    guard window != nil, let next = shell.chats.compactMap(\.snoozedUntil).filter({ $0 > now }).min() else { return }
+    let midnight = s.sidebarView.organize == .date ? SidebarDays.midnight(after: now, calendar: calendar) : nil
+    guard window != nil,
+      let next = (shell.chats.compactMap(\.snoozedUntil) + [midnight].compactMap { $0 }).filter({ $0 > now }).min() else { return }
     wakeTimer = Timer.scheduledTimer(withTimeInterval: next.timeIntervalSince(now), repeats: false) { [weak self] _ in
       MainActor.assumeIsolated { if let self { self.update(self.shell, self.active) } }
     }
@@ -877,16 +900,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       uniquingKeysWith: { first, _ in first })
     let projects = realProjects.filter { matchesScope($0.id, known: ids) }
       .sorted { (positions[$0.id] ?? Int.max) < (positions[$1.id] ?? Int.max) }
-    opened.formUnion(ids.subtracting(knownProjects))
+    opened.formUnion(ids.subtracting(knownProjects).filter { !expandedShelves.contains(Self.closedKey($0)) })
     knownProjects = ids
     let projectsByID = Dictionary(projects.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-    let shown = shell.chats.indices.filter { index in
-      let chat = shell.chats[index]
+    let view = s.sidebarView, sort = view.sort(for: shell.chats)
+    let sorted = order.sorted(shell.chats, sort.rawValue, key: { .of($0, sort) }).filter { chat in
       guard filter.includes(chat), matchesScope(chat.projectID, known: ids) else { return false }
       return query.isEmpty || messageSearchMatches.contains(chat.id) || chat.title.localizedStandardContains(query)
         || projectsByID[chat.projectID]?.name.localizedStandardContains(query) == true
     }
-    let sorted = shown.map { ($0, shell.chats[$0].updatedAt) }.sorted { $0.1 > $1.1 }.map { shell.chats[$0.0] }
 
     let tree = shell.agentTree
     let teamIDs = Set(tree.map { $0.0.id })
@@ -912,19 +934,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     let roots = sorted.filter { !nested.contains($0.id) }
     let snoozed = roots.filter { shelves[$0.id] == .snoozed }
-    let settled = roots.filter { shelves[$0.id] == .settled }.sorted {
-      ($0.settledAt ?? $0.updatedAt) > ($1.settledAt ?? $1.updatedAt)
-    }
+    let settled = settledOrder.sorted(roots.filter { shelves[$0.id] == .settled }, "settled") { .newest($0.settledAt ?? $0.updatedAt) }
     let older = shell.olderSettled
     let cut = older.map { OlderSettledCursor(settledAt: $0.before).date } ?? .distantPast
     let knownOlder = sorted.filter { $0.settledOverride == "settled" && ($0.settledAt ?? .distantFuture) < cut }.count
     let serverOlder = older?.counts.filter { matchesScope($0.projectId, known: ids) }.reduce(0) { $0 + $1.count } ?? 0
     let unloaded = olderSettledExhausted ? 0 : max(0, serverOlder - knownOlder)
     let ordinary = roots.filter { shelves[$0.id] == nil }
-    func activeOrder(_ rows: [Chat]) -> [Chat] {
-      guard rows.contains(where: { $0.activeOrderKey != nil }) else { return rows }
-      return rows.sorted { SidebarDrop.activeKey($0) < SidebarDrop.activeKey($1) }
-    }
+    let everything = query.isEmpty && filter == .all
+    func needs(_ chat: Chat) -> Bool { chat.needsYou || (children[chat.id] ?? []).contains(where: needs) }
     var keptOpen = visibleChats
     if let active { keptOpen.insert(active) }
     for (chat, _) in tree.reversed() where keptOpen.contains(chat.id) {
@@ -944,10 +962,16 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       if chat.needsYou, isReachable?(chat.id) == false {
         summary = NativeStrings.text("%@ is offline").replacing("%@", with: computerMark?(chat.id)?.name ?? NativeStrings.text("Computer"))
       }
+      if view.oneLine, query.isEmpty { summary = nil }
       entries.append(Entry(name: chat.title, chat: chat, summary: summary, depth: depth,
         underProject: underProject))
-      let folding = query.isEmpty && filter == .all
-      let done = folding ? helpers.filter { isFinished($0, children) && !keptOpen.contains($0.id) } : []
+      if view.hidesHelpers, everything {
+        for worker in helpers where keptOpen.contains(worker.id) || needs(worker) {
+          appendChat(worker, underProject: underProject, depth: depth + 1)
+        }
+        return
+      }
+      let done = everything ? helpers.filter { isFinished($0, children) && !keptOpen.contains($0.id) } : []
       let folded = Set(done.map(\.id))
       for worker in helpers where !folded.contains(worker.id) {
         appendChat(worker, underProject: underProject, depth: depth + 1)
@@ -972,7 +996,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let disclosure = project == nil && (folder || shelf || agentSection)
       let filtering = filter != .all || !query.isEmpty
       let open = filtering || (project.map { opened.contains($0.id) }
-        ?? (shelf ? expandedShelves.contains(name) : agentSection ? !expandedShelves.contains(name) : !noProjectFolded))
+        ?? (shelf ? expandedShelves.contains(foldKey(name)) : agentSection ? !expandedShelves.contains(foldKey(name))
+          : !expandedShelves.contains(Self.closedKey(name))))
       let hiddenProjectChats = project.map { _ in open ? 0 : rows.count(where: { !keptOpen.contains($0.id) }) }
       entries.append(Entry(name: name, project: project, disclosure: disclosure ? open : nil,
         count: rows.count(where: { name != "Needs you" || isReachable?($0.id) != false }) + (name == "Settled" && query.isEmpty ? unloaded : 0), hiddenProjectChats: hiddenProjectChats, shelf: shelf, agentSection: agentSection))
@@ -1009,7 +1034,8 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         return
       }
       var shown = rows
-      if rows.count > 6 && !expanded.contains(key) && query.isEmpty {
+      let limited = rows.count > 6 && query.isEmpty && (view.organize == .status || view.organize == .project)
+      if limited && !expanded.contains(key) {
         shown = Array(rows.prefix(6))
         let visible = rows.dropFirst(6).filter { keptOpen.contains($0.id) }
         for chat in visible.reversed() {
@@ -1019,7 +1045,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         }
       }
       for chat in shown { appendChat(chat, underProject: folder) }
-      if rows.count > 6 && query.isEmpty {
+      if limited {
         entries.append(Entry(
           name: shown.count == rows.count ? "Show less" : "Show \(rows.count - shown.count) more",
           fold: key))
@@ -1031,10 +1057,15 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         entries.append(Entry(name: tab.title, terminalTab: tab.id, terminalShown: tab.shown))
       }
     }
-    if s.sidebarGroupChatsByProject {
-      let byProject = Dictionary(grouping: ordinary) { ids.contains($0.projectID) ? $0.projectID : nil }
+    let waiting = ordinary.filter { (view.organize == .project || !isPinned($0)) && needs($0) }
+    let waitingIDs = Set(waiting.map(\.id))
+    let resting = ordinary.filter { !waitingIDs.contains($0.id) }
+    if view.organize == .project {
+      section("Needs you", waitOrder(waiting), agentSection: dockShelves)
+      let used = usedProjects, waitingProjects = Set(waiting.map(\.projectID))
+      let byProject = Dictionary(grouping: resting) { ids.contains($0.projectID) ? $0.projectID : nil }
       func pinnedFirst(_ rows: [Chat]) -> [Chat] {
-        SidebarDrop.pinnedOrder(rows.filter { isPinned($0) }) + activeOrder(rows.filter { !isPinned($0) })
+        SidebarDrop.pinnedOrder(rows.filter { isPinned($0) }) + rows.filter { !isPinned($0) }
       }
       if scope == .all || scopeContains(nil) {
         let scratch = byProject[nil] ?? []
@@ -1044,10 +1075,10 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
       for project in projects {
         let chats = byProject[project.id] ?? []
-        if !chats.isEmpty || filter == .all && project.archivedAt == nil
+        if !chats.isEmpty || filter == .all && project.archivedAt == nil && (!view.hidesEmptyProjects || used.contains(project.id))
           && (query.isEmpty || project.name.localizedStandardContains(query)) {
           section(project.name, pinnedFirst(chats), project: project, folder: true)
-          if chats.isEmpty, query.isEmpty, opened.contains(project.id) {
+          if chats.isEmpty, query.isEmpty, opened.contains(project.id), !waitingProjects.contains(project.id) {
             entries.append(Entry(name: "New chat", quickAction: { [weak self] in self?.create?(project) },
               quickActionSymbol: "square.and.pencil", quickActionEnabled: mayWrite(project.id)))
           }
@@ -1057,9 +1088,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let pinned = SidebarDrop.pinnedOrder(ordinary.filter { isPinned($0) })
       if dockShelves { pinned.forEach { appendChat($0) } }
       else { section("Pinned", pinned) }
-      let unpinned = activeOrder(ordinary.filter { !isPinned($0) })
-      settingsInboxSections(unpinned.filter { $0.namedGroup == nil })
-        .forEach { section($0.title, $0.title == "Needs you" ? waitOrder($0.chats) : $0.chats, agentSection: dockShelves && s.sidebarAgentsByState) }
+      section("Needs you", waitOrder(waiting), agentSection: dockShelves)
+      let unpinned = resting.filter { !isPinned($0) }
+      let single = unpinned.filter { $0.namedGroup == nil }
+      let sections = view.organize == .date ? SidebarDays.groups(single, now: now(), calendar: calendar) : settingsInboxSections(single)
+      sections.forEach { section($0.title, $0.chats, agentSection: dockShelves) }
       let groups = Dictionary(grouping: unpinned.compactMap { chat in
         chat.namedGroup.map { ($0, chat) }
       }, by: { $0.0.id })
@@ -1068,16 +1101,17 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }) {
         let group = members[0].0
         entries.append(Entry(name: group.name, group: group, count: members.count))
-        for (_, chat) in members where !foldedGroups.contains(group.id) || keptOpen.contains(chat.id)
+        for (_, chat) in members where !expandedShelves.contains(foldKey("group:" + group.id)) || keptOpen.contains(chat.id)
           || !query.isEmpty || filter != .all
         {
           appendChat(chat, depth: 1)
         }
       }
     }
-    if !s.sidebarGroupChatsByProject, filter == .all { appendBareProjects(projects) }
+    if view.organize != .project, filter == .all, !view.hidesEmptyProjects { appendBareProjects(projects) }
     section("Snoozed", snoozed, shelf: true)
-    if !settled.isEmpty || unloaded > 0 {
+    let finished = !settled.isEmpty || unloaded > 0
+    if finished, !view.hidesFinished || !everything {
       section("Settled", settled, shelf: true)
     }
     if filter == .all && query.isEmpty && ordinary.isEmpty && snoozed.isEmpty && settled.isEmpty && unloaded == 0 && !realProjects.isEmpty
@@ -1103,6 +1137,9 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       entries += archivedHits.map { chat in
         Entry(name: chat.title, quickAction: { [weak self] in self?.openArchived?(chat) }, quickActionSymbol: "archivebox")
       }
+    }
+    if entries.isEmpty, finished, view.hidesFinished {
+      entries.append(Entry(name: "Show finished chats", quickAction: { [weak self] in self?.showFinished?() }, quickActionSymbol: "checkmark"))
     }
     if entries.isEmpty {
       let empty = realProjects.isEmpty ? "No projects yet" : "No chats yet"
@@ -1182,6 +1219,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
 
   func toggleProject(_ id: String) {
     opened.formSymmetricDifference([id])
+    if opened.contains(id) == expandedShelves.contains(Self.closedKey(id)) { toggleFold(Self.closedKey(id)) }
     update(shell, active)
     if let i = entries.firstIndex(where: { $0.project?.id == id }) { table.scrollRowToVisible(i) }
   }
@@ -1282,7 +1320,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       view.put(count, w - rightInset - width, y, width, height)
       return width + 8
     }
-    if let open = e.group.map({ !foldedGroups.contains($0.id) }) ?? e.disclosure {
+    if let open = e.group.map({ !expandedShelves.contains(foldKey("group:" + $0.id)) }) ?? e.disclosure {
       let folder = e.name == "No project"
       let disclosure = open ? "chevron.down" : "chevron.right"
       let section = e.shelf || e.agentSection
@@ -1290,12 +1328,11 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       let button = SidebarAction(e.title, section ? nil : folder ? "square.dashed" : disclosure, s) { [weak self] in
         guard let self else { return }
         if let group = e.group {
-          foldedGroups.formSymmetricDifference([group.id])
+          toggleFold(foldKey("group:" + group.id))
         } else if section {
-          expandedShelves.formSymmetricDifference([e.name])
-          shelfChanged?(expandedShelves)
+          toggleFold(foldKey(e.name))
         } else {
-          noProjectFolded.toggle()
+          toggleFold(Self.closedKey(e.name))
         }
         update(shell, active)
       }
@@ -2212,6 +2249,13 @@ extension SourceList: NSMenuDelegate {
   }
 
   func dropTarget(for chat: Chat, row: Int, operation: NSTableView.DropOperation) -> SidebarDrop? {
+    let target = placeTarget(for: chat, row: row, operation: operation)
+    if case .active = target, !s.sidebarView.takesOrder, !isPinned(chat), !Filter.settled.includes(chat),
+      !Filter.snoozed.includes(chat) { return nil }
+    return target
+  }
+
+  private func placeTarget(for chat: Chat, row: Int, operation: NSTableView.DropOperation) -> SidebarDrop? {
     guard mayWrite(chat.id), query.isEmpty, (0...entries.count).contains(row), chat.status != .working else { return nil }
     let visible = entries.compactMap(\.chat).filter { $0.id != chat.id
       && !Filter.settled.includes($0) && !Filter.snoozed.includes($0) && $0.status != .working }

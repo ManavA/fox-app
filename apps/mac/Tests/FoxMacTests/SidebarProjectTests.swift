@@ -102,7 +102,7 @@ private func chat(_ id: String, _ project: String) -> Chat {
 
 @Test @MainActor func aSidebarByProjectOffersANewChatUnderAnEmptyProject() throws {
   let w = stage([project("used"), project("fresh"), project("hidden", archived: true)], [chat("one", "used")])
-  w.sidebarListSwitch.invoke()
+  w.flipProjects()
   w.update(w.shell)
   var made = [String]()
   w.sidebar.create = { made.append($0.id) }

@@ -75,8 +75,10 @@ extension Workspace {
       case .settled: break
       case .active(let rows, let index):
         guard (0...rows.count).contains(index) else { return }
-        let before = index > 0 ? SidebarDrop.activeKey(rows[index - 1]) : nil
-        let after = index < rows.count ? SidebarDrop.activeKey(rows[index]) : nil
+        // The rows may stand in another order. The new place is next to the row above it.
+        let keys = rows.map(SidebarDrop.activeKey)
+        let before = index > 0 ? keys[index - 1] : nil
+        let after = keys.filter { before == nil || $0 > before! }.min()
         guard let key = SidebarDrop.keyBetween(before, after) else { return }
         if sidebar.isPinned(chat) {
           try await write("thread.unpin", chat.id, nil)
@@ -85,6 +87,7 @@ extension Workspace {
         if SourceList.Filter.settled.includes(chat) { try await request("thread.unsettle", chat.id, nil) }
         if SourceList.Filter.snoozed.includes(chat) { try await request("thread.unsnooze", chat.id, nil) }
         try await write("thread.active.reorder", chat.id, key)
+        if p.list.sort == nil, p.list.takesOrder { changeList { $0.sort = .hand } }
       case .pinned(let rows, let index):
         guard (0...rows.count).contains(index) else { return }
         var before = index > 0 ? rows[index - 1].pinOrderKey : nil

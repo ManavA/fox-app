@@ -88,7 +88,7 @@ extension Chat {
 extension SourceList {
   func settingsInboxSections(_ chats: [Chat]) -> [(title: String, chats: [Chat])] {
     let working = s.sidebarWorkingShelfEnabled && !s.sidebarGroupChatsByProject && !s.sidebarAgentsByState
-    let ranked = inboxReturns.isEmpty && !chats.contains(where: { $0.activeOrderKey != nil }) ? chats : chats.sorted {
+    let ranked = inboxReturns.isEmpty || (s.sidebarView.sort ?? .activity) != .activity ? chats : chats.sorted {
       let left = inboxReturns[$0.id] ?? $0.updatedAt
       let right = inboxReturns[$1.id] ?? $1.updatedAt
       return left > right
@@ -380,6 +380,23 @@ extension Settings {
       "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
       controls: [navigation], reset: resetNavigation)
 
+    generalChoice(rows, "Organize chats by", "The groups of the side list. View at the top of the list has the same choices.",
+      choices: SidebarOrganization.allCases, selection: p.list.organize, defaultValue: .status,
+      key: \.listOrganize, title: \.title)
+    generalChoice(rows, "Sort chats by", "The order of the chats in each group.",
+      choices: p.list.organize.sorts, selection: workspace.listSort, defaultValue: .activity,
+      key: \.listSort, title: \.title)
+    generalToggle(rows, "Finished chats", "Show chats that are marked as done at the end of the list.",
+      value: !p.list.hidesFinished, key: \.listFinished, defaultValue: true)
+    generalToggle(rows, "Helpers of a chat", "Show helpers under the chat that started them. A helper that needs you always shows.",
+      value: !p.list.hidesHelpers, key: \.listHelpers, defaultValue: true)
+    generalToggle(rows, "Projects without chats", "Show projects that have no chat yet.",
+      value: !p.list.hidesEmptyProjects, key: \.listEmptyProjects, defaultValue: true)
+    if p.sidebarRowLayout == nil {
+      generalToggle(rows, "Two lines per chat", "Show what a chat is doing under its name.",
+        value: !p.list.oneLine, key: \.listTwoLines, defaultValue: true)
+    }
+
     let groupingReset = generalReset((p.sidebarProjectGroupingMode ?? .repository) != .repository,
       "Reset project grouping to default") { [weak self] in
       self?.change {
@@ -399,8 +416,8 @@ extension Settings {
       choices: ProjectSortOrder.allCases, selection: order, defaultValue: .updated,
       key: \.sidebarProjectSortOrder, title: \.title)
     generalToggle(rows, "Working section",
-      "Fold working and monitoring chats into a Working section. They return to the top of the inbox when they need you. The sidebar has no Working section while chats are grouped by project.",
-      value: p.sidebarWorkingShelfEnabled != false, key: \.sidebarWorkingShelfEnabled, defaultValue: true)
+      "Fold working and monitoring chats into a Working section. They return to the top of the inbox when they need you. It shows only in One list.",
+      value: p.sidebarWorkingShelfEnabled == true, key: \.sidebarWorkingShelfEnabled, defaultValue: false)
 
     rows.section("Confirmations")
     generalToggle(rows, "Unpin confirmation", "Ask before unpinning a chat from the pinned section.",

@@ -116,11 +116,21 @@ import WebKit
         let before = w.shell
         w.update(withNew)
         try await shot("projects", w)
-        w.sidebarListSwitch.invoke()
+        w.flipProjects()
         w.update(withNew)
         try await shot("by-project", w)
-        w.sidebarListSwitch.invoke()
+        w.flipProjects()
         w.update(before)
+        let choices = WindowFrameMenu(w.sidebarViewMenu(), style: w.s, width: w.sidebarViewWidth)
+        try await shot("view-menu", choices)
+        for organize in [SidebarOrganization.project, .date, .list] {
+          w.changeList { $0 = SidebarView(); $0.organize = organize }
+          try await shot("view-" + organize.rawValue, w)
+        }
+        w.changeList { $0.organize = .date; $0.sort = .name; $0.oneLine = true; $0.hidesFinished = true }
+        try await shot("view-short", w)
+        try await shot("view-menu-changed", WindowFrameMenu(w.sidebarViewMenu(), style: w.s, width: w.sidebarViewWidth))
+        w.changeList { $0 = SidebarView() }
         let drop = try #require(w.sidebarDrop)
         _ = drop.hold([folder], at: NSPoint(x: 60, y: 300))
         try await shot("folder", w)

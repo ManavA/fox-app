@@ -244,11 +244,11 @@ private struct LookTerminal: TerminalSession {
         var grouped = preferences
         grouped.boringSidebarEnabled = true
         workspace.apply(grouped)
-        workspace.sidebarListSwitch.performClick(nil)
+        workspace.flipProjects()
         workspace.sidebar.contentView.scroll(to: .zero)
         workspace.sidebar.reflectScrolledClipView(workspace.sidebar.contentView)
         try shot("sidebar-projects")
-        workspace.sidebarListSwitch.performClick(nil)
+        workspace.flipProjects()
         workspace.sidebar.expandedShelves.insert("Needs you")
         workspace.update(workspace.shell)
         try shot("sidebar-closed")

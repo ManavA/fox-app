@@ -78,30 +78,6 @@ struct NativeThemeTests {
     #expect(!sidebar.entries.contains { $0.chat?.id == "tests" })
   }
 
-  @Test func sidebarListSwitchChangesTheCurrentWindowWithoutSavingPreferences() throws {
-    let application = Application(server: FixtureServer(), live: false)
-    defer { application.main.close() }
-    let workspace = application.workspace
-    var preferences = Preferences()
-    preferences.boringSidebarEnabled = true
-    workspace.apply(preferences)
-    workspace.update(.init(
-      projects: [.init(id: "trail", name: "trail-map", path: "/sample/trail-map")],
-      chats: [.init(id: "distance", projectID: "trail", title: "Fix the distance function",
-        status: .idle, updatedAt: .distantPast)]))
-    workspace.layoutSubtreeIfNeeded()
-    let button = try #require(workspace.rail.subviews.compactMap { $0 as? ActionButton }
-      .first { $0.accessibilityLabel() == "Show project folders" })
-    #expect(workspace.sidebar.entries.contains { $0.name == "Idle" })
-    button.performClick(nil)
-    #expect(workspace.sidebar.entries.contains { $0.name == "trail-map" })
-    #expect(button.accessibilityLabel() == "List agents by state")
-    #expect(workspace.p.boringSidebarEnabled == true)
-    #expect(workspace.p.sidebarAgentsByState == nil)
-    button.performClick(nil)
-    #expect(workspace.sidebar.entries.contains { $0.name == "Idle" })
-  }
-
   @Test func paperUpdatesTheWindowAndSettingsInDarkMode() throws {
     _ = NSApplication.shared
     let application = Application(server: FixtureServer(), live: false)
@@ -258,7 +234,7 @@ struct NativeThemeTests {
     }
     let actionColumns = try #require(columns.first)
     #expect(Set(columns).count == 1)
-    workspace.sidebarListSwitch.performClick(nil)
+    workspace.flipProjects()
     let sidebar = workspace.sidebar
     for row in [
       try #require(sidebar.entries.firstIndex { $0.project != nil }),

@@ -261,7 +261,7 @@ extension DailyPartTwoTests {
     preferences.boringSidebarEnabled = true
     let workspace = Workspace(fixture, preferences, Tabs(), live: false)
     workspace.update(state)
-    workspace.sidebarListSwitch.performClick(nil)
+    workspace.flipProjects()
     let first = state.projects[0].id, second = state.projects[1].id
     workspace.moveProject(second, before: first)
     #expect(workspace.sidebar.entries.compactMap(\.project).map(\.id) == [second, first])

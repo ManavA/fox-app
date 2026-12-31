@@ -516,7 +516,7 @@ import Testing
   @Test(arguments: [false, true]) func sidebarNamesStartAtOneEdge(_ byProject: Bool) throws {
     let (window, workspace, _) = try make(byProject: byProject)
     defer { window.close() }
-    if byProject { workspace.sidebarListSwitch.performClick(nil) }
+    if byProject { workspace.flipProjects() }
     let names = Dictionary(uniqueKeysWithValues: LookFixture.chats().chats.map { ($0.title, $0) })
     let table = workspace.sidebar.table
     var edges = Set<CGFloat>()
@@ -528,6 +528,7 @@ import Testing
       seen += 1
       let start = place(name, in: cell)
       edges.insert(start.minX)
+      let byProject = byProject && !chat.needsYou
       let marks = lookViews(cell).compactMap { $0 as? NSImageView }.filter { !$0.isHiddenOrHasHiddenAncestor }
       let left = marks.filter { place($0, in: cell).maxX <= start.minX }
       let right = marks.filter { place($0, in: cell).minX >= start.maxX }
@@ -586,10 +587,10 @@ import Testing
   @Test func attentionLineNeverCoversTheFirstRow() throws {
     let (window, workspace, _) = try make(byProject: true)
     defer { window.close() }
-    workspace.sidebarListSwitch.performClick(nil)
+    workspace.flipProjects()
     workspace.layoutSubtreeIfNeeded()
     #expect(workspace.needsAttention.isHidden)
-    workspace.sidebarListSwitch.performClick(nil)
+    workspace.flipProjects()
     workspace.sidebar.expandedShelves.insert("Needs you")
     workspace.update(workspace.shell)
     workspace.layoutSubtreeIfNeeded()
