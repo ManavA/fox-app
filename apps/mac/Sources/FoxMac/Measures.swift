@@ -109,7 +109,7 @@ import AppKit
   static let tableCopySpace: CGFloat = 28
   static let tableNaturalWidth: CGFloat = 320
   static let tableWordWidth: CGFloat = 240
-  static let splitContentMinimum: CGFloat = 760
+  nonisolated static let splitContentMinimum: CGFloat = 760
   static let messageBottomGap: CGFloat = 8
   static let conversationTopGap: CGFloat = 24
   static let composerTranscriptGap: CGFloat = 6
