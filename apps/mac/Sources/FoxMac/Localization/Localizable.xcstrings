@@ -37582,10 +37582,6 @@
       "de": {"stringUnit": {"state": "translated", "value": "Ohne Projekt beginnen"}},
       "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトなしで始める"}}
     } },
-    "Choose a project": { "localizations": {
-      "de": {"stringUnit": {"state": "translated", "value": "Projekt auswählen"}},
-      "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを選択"}}
-    } },
     "Choose a project, or drop a folder here.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Wähle ein Projekt oder zieh einen Ordner hierher."}},
       "ja": {"stringUnit": {"state": "translated", "value": "プロジェクトを選ぶか、フォルダをここにドロップします。"}}
