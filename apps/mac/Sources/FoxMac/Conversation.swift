@@ -263,6 +263,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   lazy var draftFolder = s.button("Folder", "folder") { [weak self] in self?.activateComposerFolder() }
   lazy var changeInsertions = changeCount(s.green)
   lazy var changeDeletions = changeCount(s.red)
+  lazy var changeScope = s.label("", -3, s.muted)
   private func changeCount(_ ink: NSColor) -> NSTextField {
     let label = s.label("", -3, ink)
     label.font = s.font(-3, mono: true)
@@ -679,8 +680,14 @@ final class Conversation: Surface, NSTextViewDelegate {
         checkoutTask = Task { [weak self, id] in
           let context = try? await remote.composerCheckout(id)
           var diff: Checkout?
-          if let cwd = await remote.directory(id) { diff = try? await remote.checkout(cwd) }
+          var lines: BranchChanges?
+          if let cwd = await remote.directory(id) {
+            async let changes = try? remote.branchChanges(cwd)
+            diff = try? await remote.checkout(cwd)
+            lines = await changes
+          }
           guard let self else { return }
+          if let lines { workspace?.keepChangeLines(lines, for: id) }
           existingCheckout = context
           checkoutIsRemembered = false
           checkoutStatus = diff
@@ -1303,12 +1310,8 @@ final class Conversation: Surface, NSTextViewDelegate {
         draftRepositoryBaseLabel.lineBreakMode = .byTruncatingTail
         put(draftRepositoryBaseLabel, left, labelY, fits ? width : min(width, rowWidth), height)
       }
-      let tree = checkoutStatus?.workingTree
-      let totals = tree?.files.reduce(into: (0, 0)) { result, file in
-        result.0 += file.insertions
-        result.1 += file.deletions
-      }
-      let showsChanges = !isHero && tree?.filesOmitted != true && (totals?.0 ?? 0) + (totals?.1 ?? 0) > 0
+      let totals = shownChangeLines
+      let showsChanges = !isHero && (totals?.0 ?? 0) + (totals?.1 ?? 0) > 0
       changeInsertions.isHidden = !showsChanges
       changeDeletions.isHidden = !showsChanges
       changeInsertions.stringValue = totals.map { "+\($0.0)" } ?? ""
@@ -1317,7 +1320,9 @@ final class Conversation: Surface, NSTextViewDelegate {
       let changeX = branch.isHidden ? x + 7 : branch.frame.maxX + 5
       put(changeInsertions, changeX, rowY + 5, plus, 18)
       put(changeDeletions, changeX + plus, rowY + 5, ceil(changeDeletions.intrinsicContentSize.width) + 6, 18)
-      arrangeRequest(x: showsChanges ? changeDeletions.frame.maxX + 6 : changeX, end: right - 4, y: rowY)
+      layoutChangeScope(right: right - (requestWords == nil ? 0 : 180))
+      let counted = changeScope.isHidden ? changeDeletions.frame.maxX : changeScope.frame.maxX
+      arrangeRequest(x: showsChanges ? counted + 6 : changeX, end: right - 4, y: rowY)
     }
     let awayBar: CGFloat = awayNotice.isHidden ? 0 : 36
     if awayBar > 0 { put(awayNotice, 0, 0, bounds.width, awayBar) }

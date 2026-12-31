@@ -47,50 +47,49 @@ struct QuitWork: Equatable {
   }
 }
 
-@MainActor func quitAlert(_ style: Style, work: QuitWork = QuitWork(known: false), stopping: Bool = false) -> NSAlert {
+enum QuitChoice { case keep, stop, cancel }
+
+/// `answer` gets the choice and whether "Do not ask again" is ticked.
+@MainActor func quitDialog(_ style: Style, work: QuitWork = QuitWork(known: false), stopping: Bool = false,
+  answer: @escaping (QuitChoice, Bool) -> Void
+) -> GeneralDialog {
   func text(_ source: String) -> String { NativeStrings.text(source) }
-  let alert = NSAlert()
-  alert.window.appearance = style.appearance
-  let icon = ProviderLogo.image("fox-app", name: "Fox", ink: style.text, dark: style.dark)
-  icon.size = NSSize(width: 64, height: 64)
-  alert.icon = icon
+  let dialog = GeneralDialog(style, width: 460)
   let busy = !work.agents.isEmpty || !work.terminals.isEmpty
-  var lines = busy ? [work.names] : []
+  dialog.icon("power", stopping ? .red : .blue)
+  var ticked = false
   if stopping {
-    alert.messageText = busy ? text("Stop %@ and quit?").replacingOccurrences(of: "%@", with: work.summary)
-      : text("Stop everything and quit?")
-    if !busy { lines.append(text("Agents and terminals on this Mac end, and the local server shuts down.")) }
+    dialog.note(busy ? text("Stop %@ and quit?").replacingOccurrences(of: "%@", with: work.summary)
+      : "Stop everything and quit?", heading: true)
+    dialog.note(busy ? work.names : "Agents and terminals on this Mac end, and the local server shuts down.")
   } else {
-    alert.messageText = busy ? text("Keep %@ working?").replacingOccurrences(of: "%@", with: work.summary) : text("Quit Fox?")
-    if !busy {
-      lines.append(text("Keep agents and terminals running in the background, or end local work and shut down the local server."))
+    dialog.note(busy ? text("Keep %@ working?").replacingOccurrences(of: "%@", with: work.summary) : "Quit Fox?", heading: true)
+    dialog.note(busy ? work.names
+      : "Keep agents and terminals running in the background, or end local work and shut down the local server.")
+    if work.controlsComputer { dialog.note("Agents cannot control this computer while Fox is closed.") }
+    dialog.note("Fox remembers Keep working. You can change it in Settings, General.")
+    _ = dialog.option(text("Do not ask again"), detail: nil, on: false) { ticked = $0 }
+  }
+  let choices: [(String, QuitChoice)] = [("Cancel", .cancel), ("Stop everything", .stop)] + (stopping ? [] : [("Keep working", .keep)])
+  for (title, choice) in choices {
+    dialog.button(title, primary: choice == (stopping ? .stop : .keep), destructive: choice == .stop, footer: true) { [weak dialog] in
+      dialog?.close()
+      answer(choice, ticked)
     }
-    if work.controlsComputer { lines.append(text("Agents cannot control this computer while Fox is closed.")) }
-    lines.append(text("Fox remembers your answer. You can change it in Settings, General."))
   }
-  alert.informativeText = lines.joined(separator: "\n\n")
-  for title in (stopping ? [] : ["Keep working"]) + ["Stop everything", "Cancel"] { alert.addButton(withTitle: text(title)) }
-  let main = alert.buttons[0], cancel = alert.buttons[alert.buttons.count - 1]
-  main.keyEquivalent = "\r"
-  main.isBordered = false
-  main.contentTintColor = stopping ? style.canvas : style.onAccent
-  if !stopping {
-    alert.buttons[1].keyEquivalent = ""
-    alert.buttons[1].hasDestructiveAction = true
-    alert.buttons[1].contentTintColor = style.red
+  dialog.layout()
+  return dialog
+}
+
+extension QuitAction {
+  /// Keeping work is safe to repeat. Stopping it is repeated only when the person ticked the box.
+  func remembered(ticked: Bool) -> QuitAction? {
+    switch self {
+    case .keep: .keep
+    case .stop: ticked ? .stop : nil
+    case .ask: nil
+    }
   }
-  cancel.keyEquivalent = "\u{1b}"
-  cancel.isBordered = false
-  cancel.contentTintColor = style.muted
-  for button in alert.buttons { button.controlSize = .large }
-  alert.layout()
-  let height = max(28, stopping ? 28 : alert.buttons[1].bounds.height)
-  for button in [main, cancel] { button.heightAnchor.constraint(equalToConstant: height).isActive = true }
-  alert.layout()
-  main.wantsLayer = true
-  main.layer?.backgroundColor = (stopping ? style.red.readable(on: [style.canvas]) : style.accent).cgColor
-  main.layer?.cornerRadius = height / 2
-  return alert
 }
 
 enum QuitStep: Equatable {

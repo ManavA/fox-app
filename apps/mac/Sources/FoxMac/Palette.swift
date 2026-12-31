@@ -6,10 +6,11 @@ import AppKit
   let icon, subtitle, searchTerms: String
   let chatID: String?
   let next: (() -> Palette.Level)?
+  var checked = false
   let run: () -> Void
   init(
     _ group: String, _ title: String, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command,
-    icon: String = "", subtitle: String = "", searchTerms: String = "", chatID: String? = nil,
+    icon: String = "", subtitle: String = "", searchTerms: String = "", chatID: String? = nil, checked: Bool = false,
     _ run: @escaping () -> Void = {}
   ) {
     self.group = group
@@ -20,22 +21,23 @@ import AppKit
     self.subtitle = subtitle
     self.searchTerms = searchTerms
     self.chatID = chatID
+    self.checked = checked
     next = nil
     self.run = run
   }
   init(
-    _ group: String, _ title: String, icon: String = "", searchTerms: String = "",
+    _ group: String, _ title: String, icon: String = "", subtitle: String = "", searchTerms: String = "",
     next: @escaping () -> Palette.Level
   ) {
     self.group = group
     self.title = title
     self.icon = icon
+    self.subtitle = subtitle
     self.searchTerms = searchTerms
     self.next = next
     chatID = nil
     key = ""
     flags = []
-    subtitle = ""
     run = {}
   }
   var menuKey: String {
@@ -77,7 +79,9 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   private let root: Level
   private var levels: [(view: Level, query: String, selection: Int)] = []
   private let back = ActionButton()
-  private let footer = Surface()
+  private let footer = OverlayFooter()
+  private let well = Surface()
+  private let glass = NSImageView()
   private var backdrop: PaletteBackdrop?
   private var placed = false
   var centered = false
@@ -87,6 +91,9 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   var choices: [Command]
   var dismiss: (() -> Void)?
   var search: ((String) -> Void)?
+  var used: ((Command) -> Void)?
+  var changeShortcut: ((Command) -> Void)?
+  var canChangeShortcut: ((Command) -> Bool)?
   var dropChat: ((String, NSPoint) -> Bool)?
   var searchTask: Task<Void, Never>?
   init(_ s: Style, _ commands: [Command], _ prompt: String) {
@@ -94,24 +101,25 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     root = Level(prompt: prompt, commands: commands)
     choices = commands
     super.init(frame: .zero)
-    paint(s.menuSurface, s.corner(14), s.line)
-    layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = 0.24
-    layer?.shadowRadius = 20
-    layer?.shadowOffset = CGSize(width: 0, height: -6)
+    Overlay.paint(self, s)
+    let prompt = NativeStrings.text(prompt)
     field.focusRingType = .none
+    field.isBezeled = false
+    field.drawsBackground = false
+    (field.cell as? NSSearchFieldCell)?.searchButtonCell = nil
     field.delegate = self
     field.placeholderString = prompt
     field.setAccessibilityLabel(prompt)
-    field.font = s.font()
-    field.controlSize = .large
+    glass.image = s.symbol("magnifyingglass", size: 13)
+    glass.setAccessibilityElement(false)
+    styleField()
     table.focusRingType = .none
     table.headerView = nil
     table.style = .plain
     table.backgroundColor = .clear
     table.selectionHighlightStyle = .none
     table.intercellSpacing = .zero
-    table.rowHeight = max(31, s.size + 16)
+    table.rowHeight = Overlay.rowHeight(s)
     table.addTableColumn(NSTableColumn(identifier: .init("Results")))
     table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
     table.delegate = self
@@ -126,25 +134,55 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     back.title = ""
     back.imagePosition = .imageOnly
     back.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
-    back.setAccessibilityLabel("Back")
+    back.setAccessibilityLabel(NativeStrings.text("Back"))
     back.isBordered = false
     back.target = back
     back.action = #selector(ActionButton.invoke)
     back.run = { [weak self] in self?.escape() }
-    empty.textColor = s.muted
+    empty.textColor = s.overlayMuted
+    empty.font = s.font(-1)
     empty.alignment = .center
-    subviews = [back, field, scroll, empty, footer]
+    subviews = [well, glass, back, field, scroll, empty, footer]
     filter()
   }
   required init?(coder: NSCoder) { fatalError() }
+  private func styleField() {
+    well.paint(s.text.withAlphaComponent(0.08), s.corner(9))
+    glass.contentTintColor = s.overlayMuted
+    back.contentTintColor = s.overlayMuted
+    field.font = s.font(-1)
+    field.textColor = s.text
+  }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    if event.type == .keyDown, event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+      let number = event.charactersIgnoringModifiers.flatMap(Int.init), (1...9).contains(number) {
+      guard choices.indices.contains(number - 1) else { return true }
+      select(number - 1)
+      performSelection()
+      return true
+    }
+    return super.performKeyEquivalent(with: event)
+  }
+  override func updateTrackingAreas() {
+    super.updateTrackingAreas()
+    trackingAreas.filter { $0.owner === self }.forEach(removeTrackingArea)
+    addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeInKeyWindow, .inVisibleRect, .mouseMoved], owner: self))
+  }
+  override func mouseMoved(with event: NSEvent) {
+    let point = scroll.convert(event.locationInWindow, from: nil)
+    guard scroll.bounds.contains(point) else { return }
+    let row = table.row(at: table.convert(event.locationInWindow, from: nil))
+    if row >= 0, row != table.selectedRow {
+      table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
+    }
+  }
   override func viewDidMoveToSuperview() {
     super.viewDidMoveToSuperview()
     if let backdrop { Motion.leave(backdrop) }
     backdrop = nil
-    guard centered, let parent = superview else { return }
+    guard let parent = superview else { return }
     let shade = PaletteBackdrop(frame: parent.bounds)
     shade.autoresizingMask = [.width, .height]
-    shade.paint(s.canvas.withAlphaComponent(s.dark ? 0.22 : 0.16))
     shade.dismiss = { [weak self] in self?.dismiss?() }
     shade.drop = { [weak self] id, point in self?.dropChat?(id, point) == true }
     shade.registerForDraggedTypes([PaletteBackdrop.chatType])
@@ -152,94 +190,75 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     backdrop = shade
   }
   func place(in workspace: Surface, width: CGFloat, leading: CGFloat) {
-    let height = height(fitting: min(workspace.bounds.height - 64, workspace.bounds.height * Self.share))
-    let x = centered ? (workspace.bounds.width - width) / 2 : leading
-    let most = min(workspace.bounds.height - 64, workspace.bounds.height * Self.share)
-    let y = centered ? max(12, (workspace.bounds.height - most) / 2) : 52
-    workspace.put(self, floor(x), floor(y), width, height)
+    let space = Overlay.listSpace(in: workspace.bounds)
+    var rows: CGFloat = 0
+    for index in choices.indices {
+      guard rows + rowHeight(index) <= space else { break }
+      rows += rowHeight(index)
+    }
+    rows = max(44, rows)
+    let area = Overlay.frame(Overlay.listTop + rows + Overlay.footer, in: workspace.bounds)
+    workspace.put(self, area.minX, area.minY, area.width, area.height)
     guard !placed else { return }
     placed = true
-    Motion.pop(self)
-    if let backdrop { Motion.fadeIn(backdrop) }
+    Overlay.open(self)
   }
 
-  static let share: CGFloat = 0.6
-
-  func height(fitting space: CGFloat) -> CGFloat {
-    let chrome: CGFloat = 94
-    var rows: CGFloat = 0
-    for row in choices.indices {
-      let next = rows + rowHeight(row)
-      if chrome + next > space { break }
-      rows = next
-    }
-    return max(0, min(space, chrome + max(32, rows)))
-  }
   override func layout() {
     super.layout()
-    let left: CGFloat = showsBack ? 40 : 14
+    let edge = Overlay.inset
+    put(well, edge, edge, bounds.width - edge * 2, Overlay.field)
     back.isHidden = !showsBack
-    put(back, 8, 14, 26, 28)
-    put(field, left, 13, bounds.width - left - 14, 32)
-    let room = max(0, bounds.height - 94)
-    put(scroll, 8, 54, bounds.width - 16, listHeight(fitting: room))
+    glass.isHidden = showsBack
+    put(back, edge + 2, edge + 3, 26, 26)
+    put(glass, edge + 9, edge + 8, 16, 16)
+    let height = ceil(field.intrinsicContentSize.height)
+    put(field, edge + 31, edge + floor((Overlay.field - height) / 2), bounds.width - edge * 2 - 38, height)
+    put(scroll, edge, Overlay.listTop, bounds.width - edge * 2,
+      max(0, bounds.height - Overlay.listTop - Overlay.footer))
     scroll.tile()
     if let column = table.tableColumns.first, column.width != scroll.contentSize.width {
       column.width = scroll.contentSize.width
       table.reloadData()
     }
-    put(empty, 10, 59, bounds.width - 20, 24)
-    put(footer, 1, bounds.height - 38, bounds.width - 2, 37)
-    footer.paint(s.sidebar, s.corner(7))
-    footer.subviews = []
-    var x: CGFloat = 13
-    for (keys, label) in [(["↑", "↓"], "Navigate"), (["Enter"], "Select"),
-      (["Esc"], showsBack ? "Back" : "Close")]
-    {
-      x = putKeys(keys, in: footer, from: x, y: 8)
-      let view = s.label(label, -2, s.muted)
-      let width = view.intrinsicContentSize.width
-      footer.put(view, x + 2, 9, width + 4, 20)
-      x += width + 17
-    }
+    put(empty, 10, Overlay.listTop + 10, bounds.width - 20, 20)
+    put(footer, 0, bounds.height - Overlay.footer, bounds.width, Overlay.footer)
+    showHints()
   }
-  private func listHeight(fitting space: CGFloat) -> CGFloat {
-    var height: CGFloat = 0
-    for row in choices.indices {
-      let bottom = table.rect(ofRow: row).maxY
-      if bottom > space { return height > 0 ? height : space }
-      height = bottom
+  private func showHints() {
+    var hints = [OverlayFooter.Hint]()
+    if let item = selectedCommand, canChangeShortcut?(item) == true {
+      hints.append(.init(label: "Change shortcut", keys: "⌘↩") { [weak self] in self?.editShortcut() })
     }
-    return space
+    if !choices.isEmpty {
+      hints.append(.init(label: "Open", keys: "↩") { [weak self] in self?.performSelection() })
+    }
+    footer.show(hints, style: s)
   }
-  @discardableResult
-  private func putKeys(_ keys: [String], in view: Surface, from left: CGFloat, y: CGFloat) -> CGFloat {
-    var x = left
-    for key in keys {
-      let cap = s.label(key, -3, s.text, .medium)
-      cap.alignment = .center
-      let width = max(19, cap.intrinsicContentSize.width + 9)
-      cap.paint(s.sidebarSelected, s.corner(4))
-      view.put(cap, x, y, width, 20)
-      x += width + 4
-    }
-    return x
+  private var selectedCommand: Command? {
+    choices.indices.contains(table.selectedRow) ? choices[table.selectedRow] : nil
+  }
+  private func editShortcut() {
+    guard let item = selectedCommand, canChangeShortcut?(item) == true else { return }
+    dismiss?()
+    changeShortcut?(item)
   }
   private func startsGroup(_ row: Int) -> Bool {
     row == 0 || choices[row - 1].group != choices[row].group
   }
   private func rowHeight(_ row: Int) -> CGFloat {
-    table.rowHeight + (choices[row].subtitle.isEmpty ? 0 : 16) + headerHeight(row)
+    table.rowHeight + headerHeight(row)
   }
-  private func headerHeight(_ row: Int) -> CGFloat { startsGroup(row) ? (row == 0 ? 23 : 33) : 0 }
+  private func headerHeight(_ row: Int) -> CGFloat { startsGroup(row) && !choices[row].group.isEmpty ? Overlay.section : 0 }
   func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { rowHeight(row) }
   func apply(_ style: Style) {
     s = style
-    paint(s.menuSurface, s.corner(14), s.line)
+    Overlay.paint(self, s)
     superview?.needsLayout = true
-    field.font = s.font()
-    empty.textColor = s.muted
-    table.rowHeight = max(31, s.size + 16)
+    styleField()
+    empty.textColor = s.overlayMuted
+    empty.font = s.font(-1)
+    table.rowHeight = Overlay.rowHeight(s)
     needsLayout = true
     let row = table.selectedRow
     table.reloadData()
@@ -251,13 +270,26 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
   func showResults(_ results: [Command], empty message: String = "No matches") {
     choices = results
-    empty.stringValue = message
+    empty.stringValue = NativeStrings.text(message)
     empty.isHidden = !results.isEmpty
     needsLayout = true
     superview?.needsLayout = true
     table.reloadData()
     select(0)
     table.setAccessibilityLabel(results.isEmpty ? message : "Search results")
+  }
+  func append(_ results: [Command], empty message: String) {
+    let row = table.selectedRow, place = scroll.contentView.bounds.origin
+    choices += results
+    empty.stringValue = NativeStrings.text(message)
+    empty.isHidden = !choices.isEmpty
+    needsLayout = true
+    superview?.needsLayout = true
+    table.reloadData()
+    if row >= 0 { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) } else { select(0) }
+    scroll.contentView.scroll(to: place)
+    scroll.reflectScrolledClipView(scroll.contentView)
+    table.setAccessibilityLabel(choices.isEmpty ? message : "Search results")
   }
   func matching(_ query: String) -> [Command] {
     let terms = query.split(whereSeparator: \.isWhitespace)
@@ -283,8 +315,8 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
   private func changeLevel(query: String = "", selected: Int = 0) {
     field.stringValue = query
-    field.placeholderString = level.prompt
-    field.setAccessibilityLabel(level.prompt)
+    field.placeholderString = NativeStrings.text(level.prompt)
+    field.setAccessibilityLabel(NativeStrings.text(level.prompt))
     if levels.isEmpty, let search { search(query) } else { filter() }
     select(selected)
     window?.makeFirstResponder(field)
@@ -303,19 +335,21 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let index = min(max(0, i), choices.count - 1)
     table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
     table.scrollRowToVisible(index)
+    if index == 0 { table.scroll(.zero) }
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
     let rows = table.rows(in: table.visibleRect)
     for i in rows.location..<NSMaxRange(rows) {
-      table.view(atColumn: 0, row: i, makeIfNecessary: false)?.subviews.last?.paint(
-        i == table.selectedRow ? s.sidebarSelected : .clear, s.corner(6))
+      (table.view(atColumn: 0, row: i, makeIfNecessary: false) as? PaletteCell)?.row.chosen = i == table.selectedRow
     }
+    showHints()
   }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
     switch selector {
     case #selector(moveDown(_:)): select(table.selectedRow + 1)
     case #selector(moveUp(_:)): select(table.selectedRow - 1)
-    case #selector(insertNewline(_:)): performSelection()
+    case #selector(insertNewline(_:)):
+      if NSApp.currentEvent?.modifierFlags.contains(.command) == true { editShortcut() } else { performSelection() }
     case #selector(cancelOperation(_:)): escape()
     default: return false
     }
@@ -329,6 +363,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       levels.append((next(), field.stringValue, table.selectedRow))
       changeLevel()
     } else {
+      used?(item)
       dismiss?()
       item.run()
     }
@@ -351,51 +386,38 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     endedAt screenPoint: NSPoint, operation: NSDragOperation
   ) {
     alphaValue = 1
+    (tableView.window?.contentView as? Workspace)?.rowDragEnded(session.draggingPasteboard, at: screenPoint, operation)
   }
 
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
   {
-    let c = choices[row]
-    let width = tableColumn?.width ?? 300
-    let cell = Surface(frame: NSRect(x: 0, y: 0, width: width, height: rowHeight(row)))
-    let header = headerHeight(row)
-    if header > 0 {
-      cell.put(s.label(c.group, -2, s.muted, .medium), 9, header - 21, width - 18, 19)
-    }
-    let content = Surface()
-    let height = cell.bounds.height - header
-    cell.put(content, 0, header, width, height)
-    content.autoresizingMask = [.width]
-    if row == table.selectedRow { content.paint(s.sidebarSelected, s.corner(6)) }
-    let icon = NSImageView()
-    icon.image = NSImage(
-      systemSymbolName: c.icon.isEmpty ? "arrow.turn.down.right" : c.icon,
-      accessibilityDescription: nil)
-    icon.contentTintColor = s.muted
-    content.put(icon, 9, floor((height - 15) / 2), 15, 15)
-    let keys = c.shortcutKeys
-    let reserve = keys.reduce(CGFloat.zero) { sum, key in
-      sum + max(19, s.label(key, -3, s.text, .medium).intrinsicContentSize.width + 9) + 4
-    } + (c.next == nil ? 0 : 18)
-    let label = s.label(c.title, -1)
-    label.lineBreakMode = .byTruncatingTail
-    let left: CGFloat = 33
-    let available = max(0, width - left - reserve - 12)
-    label.toolTip = c.title
-    let titleHeight = ceil(label.fittingSize.height)
-    let subtitle = s.label(c.subtitle, -2, s.muted)
-    let subtitleHeight = c.subtitle.isEmpty ? 0 : ceil(subtitle.fittingSize.height) + 2
-    let top = floor((height - titleHeight - subtitleHeight) / 2)
-    content.put(label, left, top, available, titleHeight)
-    if !c.subtitle.isEmpty {
-      subtitle.lineBreakMode = .byTruncatingTail
-      content.put(subtitle, left, top + titleHeight + 2, available, subtitleHeight - 2)
-    }
-    putKeys(keys, in: content, from: width - reserve - 7, y: (height - 20) / 2)
-    if c.next != nil {
-      content.put(s.label("›", 0, s.muted), width - 18, (table.rowHeight - 20) / 2, 15, 20)
+    let command = choices[row]
+    let line = OverlayRow(NativeStrings.text(command.title), detail: NativeStrings.text(command.subtitle),
+      symbol: command.icon.isEmpty ? "arrow.turn.down.right" : command.icon, keys: command.shortcut,
+      trailing: command.next == nil ? command.checked ? "checkmark" : nil : "chevron.right", style: s)
+    line.chosen = row == table.selectedRow
+    let cell = PaletteCell(line, header: headerHeight(row))
+    if cell.header > 0 {
+      let heading = s.label(NativeStrings.text(command.group), -3, s.overlayMuted, .medium)
+      cell.put(heading, 9, cell.header - 19, (tableColumn?.width ?? 300) - 18, 16)
     }
     return cell
+  }
+}
+
+private final class PaletteCell: Surface {
+  let row: OverlayRow
+  let header: CGFloat
+  init(_ row: OverlayRow, header: CGFloat) {
+    self.row = row
+    self.header = header
+    super.init(frame: .zero)
+    addSubview(row)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func layout() {
+    super.layout()
+    put(row, 0, header, bounds.width, bounds.height - header)
   }
 }
 

@@ -52,12 +52,17 @@ import Testing
   transcript.accept(.snapshot(rows))
   #expect(transcript.items.count >= 5000)
   #expect((1..<40).contains(transcript.mounted))
-  app.main.setContentSize(NSSize(width: 1100, height: 620))
+  app.main.setContentSize(NSSize(width: 700, height: 620))
   workspace.showPanel(.chat(state.chats[1].id))
   workspace.layoutSubtreeIfNeeded()
   #expect(transcript.following)
   let secondary = try #require(workspace.secondary)
   let primary = try #require(workspace.primary)
+  #expect(!secondary.isHiddenOrHasHiddenAncestor && primary.isHiddenOrHasHiddenAncestor)
+  #expect(!workspace.switchPane.isHidden)
+  app.main.setContentSize(NSSize(width: 1300, height: 620))
+  workspace.layoutSubtreeIfNeeded()
+  #expect(!primary.isHiddenOrHasHiddenAncestor && workspace.switchPane.isHidden)
   #expect(
     primary.isHiddenOrHasHiddenAncestor || !secondary.convert(secondary.bounds, to: workspace).intersects(
       primary.convert(primary.bounds, to: workspace)))
@@ -259,7 +264,7 @@ import Testing
   let palette = try #require(w.palette)
   let visible = palette.table.visibleRect
   let rows = palette.table.rows(in: visible)
-  #expect((8...10).contains(rows.length))
+  #expect((8...12).contains(rows.length))
   #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
   #expect(w.bounds.contains(palette.frame))
 }
@@ -590,7 +595,7 @@ import Testing
   try #require(shelf.subviews.compactMap { $0 as? ActionButton }.first).performClick(nil)
 
   func expectSections(_ sections: [(String, [String])]) throws {
-    #expect(sidebar.entries.filter { $0.chat == nil }.map(\.name) == sections.map { $0.0 })
+    #expect(sidebar.entries.filter { $0.chat == nil && $0.helpersOf == nil }.map(\.name) == sections.map { $0.0 })
     for (name, ids) in sections {
       let index = try #require(sidebar.entries.firstIndex { $0.name == name })
       let header = sidebar.entries[index]
@@ -602,7 +607,7 @@ import Testing
     }
   }
   try expectSections([("Pinned", ["pin", "wait"]), ("Settled", ["done"])])
-  #expect(sidebar.entries.first { $0.chat?.id == "worker" }?.depth == 1)
+  #expect(sidebar.entries.first { $0.helpersOf == "done" }?.depth == 1)
   sidebar.pins.remove("wait")
   sidebar.update(shell.state, nil)
   try expectSections([("Pinned", ["pin"]), ("Needs you", ["wait"]), ("Settled", ["done"])])
@@ -1392,7 +1397,7 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let id = try #require(workspace.tabs.active)
   let menu = workspace.tabMenu(id)
   #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-    == ["Rename", "Mark as unread", "Mute", "Close", "Close others"])
+    == ["Rename", "Mark as unread", "Mute", "Move to new window", "Close", "Close others"])
   #expect(menu.items.last?.isEnabled == false)
 }
 
@@ -1606,7 +1611,7 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   w.showPanel(second)
   w.arrangePanes(.split(UUID(), false, 0.25, .pane(target), .pane(second)))
   w.focus(target)
-  app.main.setContentSize(NSSize(width: 760, height: 700))
+  app.main.setContentSize(NSSize(width: 750, height: 700))
   w.layoutSubtreeIfNeeded()
   #expect(!w.switchPane.isHidden)
   let host = try #require(w.panes[target])
@@ -1757,12 +1762,12 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
     #expect(prompt.message == "This stops the running process and clears its history.")
     response = answer
   }
-  terminal.prefixAction?("x")
+  _ = terminal.prefixAction?("x")
   #expect(w.leaves.contains(pane))
   let cancel = try #require(response)
   cancel(false)
   #expect(w.leaves.contains(pane))
-  terminal.prefixAction?("x")
+  _ = terminal.prefixAction?("x")
   let confirm = try #require(response)
   confirm(true)
   response = nil
@@ -2001,13 +2006,13 @@ func pressKey(_ text: String, code: UInt16, flags: NSEvent.ModifierFlags, in win
   let terminalTab = try #require(w.tabs.active)
   let pane = try #require(w.selected)
   let terminal = try #require(w.panes[pane]?.content as? TerminalView)
-  terminal.prefixAction?("c")
+  _ = terminal.prefixAction?("c")
   #expect(w.workspaceMenu != nil)
   w.workspaceMenu?.dismiss()
-  terminal.prefixAction?("n")
+  _ = terminal.prefixAction?("n")
   #expect(w.tabs.active == originalTab)
   w.selectTab(terminalTab)
-  terminal.prefixAction?("p")
+  _ = terminal.prefixAction?("p")
   #expect(w.tabs.active == originalTab)
   w.selectTab(terminalTab)
 

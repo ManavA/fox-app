@@ -36,6 +36,7 @@ import AppKit
   }
 
   required init?(coder: NSCoder) { fatalError() }
+  override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
   override func mouseEntered(with event: NSEvent) {
     super.mouseEntered(with: event)

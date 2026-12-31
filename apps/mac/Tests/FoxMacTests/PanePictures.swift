@@ -57,7 +57,7 @@ private struct PictureShell: TerminalSession {
         for case let terminal as TerminalView in views(w) where !terminal.isHiddenOrHasHiddenAncestor {
           if let image = terminal.offscreenBitmap() { draw(NSImage(cgImage: image, size: terminal.bounds.size), terminal) }
         }
-        for cover in [w.dropHighlight, w.dragPreview, w.moveNotice] where cover.superview != nil && !cover.isHidden && cover.bounds.width > 0 {
+        for cover in [w.dropHighlight, w.dragPreview, w.moveNotice, w.workspaceMenu, w.recentRun?.view].compactMap({ $0 }) where cover.superview != nil && !cover.isHidden && cover.bounds.width > 0 {
           let picture = NSImage(size: cover.bounds.size)
           picture.addRepresentation(try bitmap(cover))
           draw(picture, cover)
@@ -137,6 +137,26 @@ private struct PictureShell: TerminalSession {
       w.layoutSubtreeIfNeeded()
       try await connect()
       try shot("chat-and-terminals")
+      w.toggleZoom(chat)
+      try shot("zoomed")
+      w.toggleZoom(chat)
+      w.connected = true
+      w.providers = [try JSONDecoder().decode(Provider.self, from: Data("""
+        {"instanceId":"codex","driver":"codex","displayName":"Codex","status":"warning","installed":true,
+        "enabled":true,"models":[],"auth":{"status":"unauthenticated"}}
+        """.utf8))]
+      w.showWorkspaceLaunchMenu()
+      try shot("plus-menu")
+      w.workspaceMenu?.dismiss()
+      w.stepRecentChats(1, held: .control)
+      try await Task.sleep(for: .milliseconds(320))
+      try shot("recent-chats")
+      w.finishRecentChats(opening: false)
+      let many = (0..<18).map { w.tabs.insert(.pane(.terminal("free\($0)", "term-1"))) }
+      w.selectTab(many[8])
+      try shot("many-tabs")
+      for id in many { w.tabs.close(id) }
+      w.selectTab(home)
       let shells = (0..<8).map { Pane.terminal("look-0", "p\($0)") }
       func column(_ index: Int) -> Layout { .split(UUID(), true, 0.5, .pane(shells[index]), .pane(shells[index + 1])) }
       w.tabs.replace(home, with: .split(UUID(), false, 0.5, .split(UUID(), false, 0.5, column(0), column(2)),

@@ -97,9 +97,9 @@ import Testing
       try shot("alerts", list)
 
       let work = QuitWork(agents: ["Fix the distance function", "Check the hut list", "Plan the river route"], terminals: ["Server"])
-      for (what, alert) in [("quit", quitAlert(style, work: work)), ("quit-stop", quitAlert(style, work: work, stopping: true))] {
-        alert.layout()
-        try shot(what, try #require(alert.window.contentView))
+      for (what, stopping) in [("quit", false), ("quit-stop", true)] {
+        let dialog = quitDialog(style, work: work, stopping: stopping) { _, _ in }
+        try shot(what, try #require(dialog.panel.contentView))
       }
     }
   }

@@ -46,9 +46,9 @@ final class SettingsSwitch: NSButton {
     track = reportsAvailability ? style.panel.mixed(toward: accent, amount: 0.66) : accent
     let white = NSColor(rgb: 0xffffff)
     thumb = white.contrast(with: track) >= 1.8 ? white : style.canvas
-    offTrack = style.canvas.mixed(toward: style.text, amount: style.dark ? 0.24 : 0.3)
-    offThumb = style.dark ? NSColor.white.withAlphaComponent(0.82) : .white
-    disabledTrack = offTrack.withAlphaComponent(0.5)
+    offTrack = style.panel.mixed(toward: style.text, amount: 0.5)
+    offThumb = .white
+    disabledTrack = style.panel.mixed(toward: style.text, amount: 0.35)
     needsDisplay = true
   }
 

@@ -607,9 +607,9 @@ import Testing
       throw FoxClientError.rejected("A project with that name exists.")
     },
     clone: { url, path, _ in commands.append("clone " + url + " " + path); return project },
-    pick: { project, _ in commands.append("pick " + project.id) }, folder: {}
+    pick: { project, _ in commands.append("pick " + project.id) }
   ), root: "/sample")
-  dialog.field.stringValue = "trail-map"
+  dialog.open(.newProject, input: "trail-map")
   await dialog.runPrimary()?.value
   #expect(dialog.step == .newProject)
   #expect(dialog.field.stringValue == "trail-map")
@@ -787,7 +787,7 @@ private enum StringOrBool: Decodable, Equatable {
   var calls: [String] = []
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
     root: { "/sample" }, create: { _ in (project, nil) }, clone: { _, _, _ in project },
-    pick: { _, _ in }, folder: {},
+    pick: { _, _ in },
     lookup: { provider, repository in
       calls.append("lookup \(provider) \(repository)")
       return .init(provider: provider, nameWithOwner: repository, url: "https://github.com/studio-mac/field-notes",
@@ -835,7 +835,7 @@ private enum StringOrBool: Decodable, Equatable {
   let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
     root: { "/sample" }, create: { _ in (project, nil) }, clone: { _, _, _ in project },
-    pick: { _, _ in }, folder: {}
+    pick: { _, _ in }
   ), root: "/sample")
   let url = "https://github.com/sample/trail-map.git"
   for input in ["git clone " + url, "sample/trail-map", "gh repo clone sample/trail-map"] {
@@ -943,14 +943,14 @@ private enum StringOrBool: Decodable, Equatable {
     }, clone: { _, destination, _ in
       calls.append(host + " clone " + destination)
       return project
-    }, pick: { project, _ in calls.append("pick " + project.id) }, folder: {})
+    }, pick: { project, _ in calls.append("pick " + project.id) })
   }
   let mac = actions("mac")
   let studio = actions("studio")
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: mac, root: "/sample/mac", machines: [
     .init(label: "Mac", actions: mac), .init(label: "Studio", actions: studio),
   ])
-  dialog.field.stringValue = "trail-map"
+  dialog.open(.newProject, input: "trail-map")
   await dialog.selectMachine(1)?.value
   #expect(dialog.field.stringValue == "trail-map")
   await dialog.runPrimary()?.value
@@ -968,7 +968,7 @@ private enum StringOrBool: Decodable, Equatable {
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
     root: { "/sample" }, create: { _ in (project, nil) },
     clone: { _, _, _ in throw FoxClientError.rejected("The repository clone stopped.") },
-    pick: { _, _ in picked = true }, folder: {}
+    pick: { _, _ in picked = true }
   ), root: "/sample")
   dialog.dismiss = { dismissed = true }
   dialog.open(.destination("https://github.com/sample/field-notes.git"), input: project.path)
@@ -1043,15 +1043,15 @@ private enum StringOrBool: Decodable, Equatable {
   let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
     root: { "/sample" }, create: { _ in (project, nil) }, clone: { _, _, _ in project },
-    pick: { _, _ in }, folder: {}), root: "/sample")
+    pick: { _, _ in }), root: "/sample")
   func labels(in view: NSView) -> [String] {
-    let own = (view as? NSTextField)?.stringValue ?? (view as? SidebarAction)?.label.stringValue
+    let own = (view as? NSTextField)?.stringValue ?? (view as? OverlayAction)?.row.title.stringValue
     return [own].compactMap { $0 } + view.subviews.flatMap { labels(in: $0) }
   }
-  dialog.field.stringValue = "Trail Map"
-  dialog.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: dialog.field))
+  dialog.open(.newProject, input: "Trail Map")
   dialog.layout()
-  #expect(labels(in: dialog).contains("Creates /sample/trail-map"))
+  #expect(labels(in: dialog).contains("Create “Trail Map”"))
+  #expect(labels(in: dialog).contains("/sample/trail-map"))
   dialog.open(.repository, input: "sample/field-notes")
   dialog.runPrimary()
   dialog.layout()
@@ -1211,7 +1211,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
       var iterator = resume.stream.makeAsyncIterator()
       _ = await iterator.next()
       return project
-    }, pick: { _, _ in picked = true }, folder: {}, activeProjectPath: "/sample/trail-map"
+    }, pick: { _, _ in picked = true }, activeProjectPath: "/sample/trail-map"
   ), root: "/sample")
   dialog.dismiss = { dismissed = true }
   dialog.open(.destination("https://github.com/sample/field-notes.git"), input: "./examples")
@@ -1419,15 +1419,12 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
 
   let dialog = DraftProjectDialog(style: Style(Preferences()), actions: .init(
     root: { "/sample" }, create: { _ in (project, nil) }, clone: { _, _, _ in project },
-    pick: { _, _ in }, folder: {}), root: "/sample")
+    pick: { _, _ in }), root: "/sample")
   dialog.frame.size = NSSize(width: 500, height: 600)
   dialog.layoutSubtreeIfNeeded()
-  func existingRow(in view: NSView) -> SidebarAction? {
-    if let row = view as? SidebarAction, row.label.stringValue == "Add existing project" { return row }
-    return view.subviews.lazy.compactMap { existingRow(in: $0) }.first
-  }
-  let row = try #require(existingRow(in: dialog))
-  #expect(row.label.frame.width >= row.label.intrinsicContentSize.width)
+  let row = try #require(pageViews(dialog).compactMap { $0 as? OverlayAction }.first)
+  #expect(row.row.title.stringValue == "Open a folder…")
+  #expect(row.row.title.frame.width >= row.row.title.intrinsicContentSize.width)
 }
 
 @Test @MainActor func newChatPickerKeepsEverySelectedModelWhenOneChanges() throws {

@@ -112,26 +112,81 @@ private func work(_ id: String) throws -> InterruptedWork {
     var asked = [Bool]()
     let pill = UpdatePill(w.s) { asked.append($0) }
     pill.show(waitingFor: w.updateBlockers)
-    pill.words.invoke()
-    #expect(asked.isEmpty)
-    #expect(pill.words.label.stringValue == "Waits for 2 chats")
-    #expect(!pill.now.isHidden)
+    #expect(pill.title.stringValue == "Update ready")
+    #expect(pill.detail.stringValue == "After 2 chats are done")
     pill.now.invoke()
-    #expect(asked == [true])
-
-    let idle = UpdatePill(w.s) { asked.append($0) }
-    idle.show(waitingFor: 0)
-    idle.words.invoke()
+    #expect(asked == [true] && pill.state == .trying)
+    pill.settle()
+    pill.show(waitingFor: 0)
+    pill.now.invoke()
     #expect(asked == [true, false])
-    #expect(idle.state == .trying)
-    idle.settle()
-    #expect(idle.words.label.stringValue == "Waits for running work")
-
-    let counting = UpdatePill(w.s) { asked.append($0) }
-    counting.explain("Restarting in 40 s", counting: true)
-    #expect(counting.words.label.stringValue == "Restarting in 40 s")
-    counting.explain("Fox 9 is ready.", counting: false)
-    #expect(counting.words.label.stringValue == "Restart to update")
-    #expect(counting.words.toolTip == "Fox 9 is ready.")
+    pill.settle()
+    pill.plan = "Restarting in 9 s"
+    #expect(pill.detail.stringValue == "Restarting in 9 s")
   }
 #endif
+
+@Test @MainActor func undoMergesEqualActionsAndStaysWithTheListClosed() async throws {
+  let w = stage([chat("a")])
+  var undone = [String]()
+  w.presentSidebarUndo(.archived, operations: [{ undone.append("a") }])
+  w.presentSidebarUndo(.archived, operations: [{ undone.append("b") }])
+  #expect(w.sidebarUndoLabel == "2 chats archived")
+  w.toggleSidebar()
+  w.layoutSubtreeIfNeeded()
+  #expect(w.sidebarUndoLine.superview === w && !w.sidebarUndoLine.isHidden)
+  await w.undoSidebarAction()
+  #expect(undone == ["b", "a"])
+  w.presentSidebarUndo(.archived, operations: [{}])
+  w.presentSidebarUndo(.done, operations: [{}])
+  #expect(w.sidebarUndoLabel == "Chat marked as done")
+}
+
+@Test @MainActor func finishedHelpersFoldAndWaitingOnesStay() throws {
+  var shell = ShellState(chats: [chat("lead"), chat("one"), chat("two"), chat("busy", .working), chat("asks", .needsYou)])
+  for index in 1..<5 { shell.chats[index].parentID = "lead" }
+  shell.groups = [.init(id: "lead", title: "lead", workerIDs: ["one", "two", "busy", "asks"])]
+  let w = stage([])
+  w.update(shell)
+  w.layoutSubtreeIfNeeded()
+  #expect(Set(w.sidebar.entries.compactMap(\.chat?.id)) == ["lead", "busy", "asks"])
+  let row = try #require(w.sidebar.entries.firstIndex { $0.helpersOf == "lead" })
+  #expect(w.sidebar.entries[row].name == "2 helpers done")
+  #expect(w.sidebar.entries.first { $0.chat?.id == "lead" }?.summary == "1 working, 1 needs you")
+  let cell = try #require(w.sidebar.table.view(atColumn: 0, row: row, makeIfNecessary: true))
+  try #require(cell.subviews.compactMap { $0 as? SidebarAction }.first).invoke()
+  #expect(w.sidebar.entries.compactMap(\.chat?.id).count == 5)
+}
+
+@Test @MainActor func needsYouListsTheLongestWaitFirst() throws {
+  var early = chat("early", .needsYou), late = chat("late", .needsYou)
+  early.requestAt = .now.addingTimeInterval(-3600)
+  late.requestAt = .now.addingTimeInterval(-60)
+  var p = Preferences()
+  p.sidebarAgentsByState = true
+  let w = Workspace(FixtureServer(), p, Tabs(), live: false)
+  w.frame = NSRect(x: 0, y: 0, width: 1000, height: 700)
+  w.update(.init(projects: [Project(id: "trail", name: "trail-map", path: "/sample/trail-map")], chats: [late, early]))
+  #expect(w.sidebar.entries.compactMap(\.chat?.id) == ["early", "late"])
+  #expect(w.sidebar.attentionChats.map(\.id) == ["early", "late"])
+}
+
+@Test @MainActor func archivingTheOpenChatMovesOnAndUndoReturns() async throws {
+  let w = stage([chat("chat-1"), chat("chat-2")])
+  w.open("chat-1")
+  w.performSidebarAction("Archive", chats: [w.shell.chats[0]], archiveConfirmed: true)
+  for _ in 0..<100 where w.sidebarUndo == nil { try await Task.sleep(for: .milliseconds(10)) }
+  #expect(w.current?.id == "chat-2")
+  await w.undoSidebarAction()
+  #expect(w.current?.id == "chat-1")
+}
+
+@Test @MainActor func theChatMenuStartsWithFiveActionsAndKeepsDeleteInMore() throws {
+  let w = stage([chat("a", .working)])
+  let row = try #require(w.sidebar.entries.firstIndex { $0.chat?.id == "a" })
+  let menu = w.sidebar.contextMenu(row)
+  #expect(menu.items.filter { !$0.isSeparatorItem }.map(\.title) == ["Pin", "Snooze", "Mark done", "Rename…", "Archive", "More"])
+  #expect(menu.item(withTitle: "Snooze")?.isEnabled == true)
+  #expect(menu.item(withTitle: "Archive")?.isEnabled == false)
+  #expect(menu.item(withTitle: "More")?.submenu?.items.last?.title.hasPrefix("Delete") == true)
+}

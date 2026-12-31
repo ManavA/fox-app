@@ -109,8 +109,23 @@ final class Workspace: Surface {
   var sidebarParking = Set<String>()
   var sidebarUndo: SidebarUndo? { didSet { needsLayout = true } }
   var sidebarUndoExpiry: Task<Void, Never>?
-  lazy var sidebarUndoButton = s.button("Undo", "arrow.uturn.backward") { [weak self] in
+  lazy var sidebarUndoLine = SidebarUndoLine(s) { [weak self] in
     Task { await self?.undoSidebarAction() }
+  }
+  let sidebarFade = SidebarFade()
+  lazy var crashCard = CrashLine(s) { [weak self] in
+    #if !FOX_STORE
+      self?.owner?.showCrashDetails()
+    #endif
+  } close: { [weak self] in
+    #if !FOX_STORE
+      self?.owner?.dismissCrashNote()
+    #endif
+  }
+
+  func placeFade() {
+    let clip = sidebar.contentView.bounds
+    sidebarFade.isHidden = sidebar.isHidden || clip.maxY >= sidebar.table.frame.maxY - 1
   }
   var sidebarRestoreSettle: ((String, Date?) async throws -> Void)?
   var sidebarOrderWrite: ((String, String, String?) async throws -> Void)?
@@ -279,6 +294,14 @@ final class Workspace: Surface {
   var sidebarChangesRead: ((String) async throws -> Int?)?
   private var hostBranchChangesCount: Int?
   var changeCounts = [String: Int]()
+  /// The lines beside the message box, from the same answer as the count on the Changes button.
+  private(set) var changeLines = [String: BranchChanges]()
+
+  func keepChangeLines(_ changes: BranchChanges?, for chat: String) {
+    guard changeLines[chat] != changes else { return }
+    changeLines[chat] = changes
+    for case let view as Conversation in panes.values.map(\.content) where view.id == chat { view.needsLayout = true }
+  }
   var chromeChangesCount: Int? {
     didSet { if chromeChangesCount != oldValue { needsLayout = true } }
   }
@@ -305,7 +328,10 @@ final class Workspace: Surface {
           count = try await read(target)
         } else if let path = await reader.directory(target) {
           if let remote {
-            count = try await remote.branchChangesFileCount(path)
+            let changes = try await remote.branchChanges(path)
+            guard !Task.isCancelled else { return }
+            self?.keepChangeLines(changes, for: target)
+            count = changes?.files
           } else {
             let checkout = try await reader.checkout(path)
             count = checkout.workingTree.filesOmitted == true ? nil : checkout.workingTree.files.count
@@ -630,6 +656,7 @@ final class Workspace: Surface {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
+    registerForDraggedTypes([.fileURL])
     needsLayout = true
     window?.appearance = appearance
     _ = Self.workspaceEvents
@@ -698,21 +725,9 @@ final class Workspace: Surface {
         self?.searchSidebar()
       }
     }
-    menu.addItem(.separator())
-    menu.chatAction("Command palette") { [weak self] in self?.showPalette() }
-    menu.chatAction("Settings…") { [weak self] in self?.performCommand("Settings…") }
-    menu.addItem(.separator())
-    menu.chatAction("Back", enabled: back.isEnabled) { [weak self] in self?.navigateHistory(-1) }
-    menu.chatAction("Forward", enabled: forward.isEnabled) { [weak self] in self?.navigateHistory(1) }
-    menu.chatAction("Split with Terminal") { [weak self] in self?.addTerminal() }
-    if let chat = current {
-      menu.chatAction("Rename chat") { [weak self] in self?.rename(chat) }
-      menu.chatAction("Mark unread") { [weak self] in self?.markUnread(chat.id) }
-      menu.chatAction("Archive chat") { [weak self] in self?.performSidebarAction("Archive", chats: [chat]) }
-    }
     if !previous.isEmpty {
       menu.addItem(.separator())
-      menu.chatAction("Clear history") { [weak self] in
+      menu.chatAction("Clear search history") { [weak self] in
         guard let self else { return }
         p.sidebarRecentQueries = []
         sidebar.setRecentSearches([])
@@ -871,30 +886,25 @@ final class Workspace: Surface {
     sidebarFilterPopover?.close()
     appearance = s.appearance
     window?.appearance = appearance
-    divider.rule = s.windowLine
+    divider.rule = .clear
     paint(s.canvas)
     rail.paint(s.sidebar)
-    rail.t3Chat = p.theme(for: s.dark ? .dark : .light).id == "t3-chat"
+    sidebarFade.ground = s.sidebar
+    crashCard.apply(s)
     header.paint(s.titlebarSurface)
     headerRule.paint(s.titlebarLine)
     sidebar.pinned = { [weak self] in self?.changed?() }
     sidebar.dockShelves = true
-    sidebar.scrolled = { [weak self] in self?.placeAttention() }
+    sidebar.scrolled = { [weak self] in self?.placeAttention(); self?.placeFade() }
     configureFileDrops()
     sidebar.isReachable = { [weak self] id in self?.facts(for: id).connected == true }
     sidebar.nextAttention = { [weak self] in self?.openNextAttention() }
     sidebar.workspaceTerminalTabs = { [weak self] in
       guard let self else { return [] }
-      return tabs.ids.compactMap { id in
-        guard let pane = tabActionTarget(id), case .terminal = pane else { return nil }
-        return (id, paneTitle(pane))
-      }
+      return listedTerminals()
     }
-    sidebar.activeTerminalTab = { [weak self] in
-      guard let self, let id = tabs.active, case .terminal = tabActionTarget(id) else { return nil }
-      return id
-    }
-    sidebar.chooseTerminalTab = { [weak self] in self?.selectTab($0) }
+    sidebar.activeTerminalTab = { [weak self] in self?.listedTerminal }
+    sidebar.chooseTerminalTab = { [weak self] in self?.openListedTerminal($0) }
     restoreSidebarFrame()
     sidebar.loadOlderSettled = { [weak self] in
       guard let self, sidebarOlderTask == nil else { return }
@@ -1003,6 +1013,10 @@ final class Workspace: Surface {
     sidebar.mayWrite = { [weak self] in self?.mayOperate($0) == true }
     sidebar.isScratch = { [weak self] in self?.isScratch($0) == true }
     sidebar.computerMark = { [weak self] in self?.markStyle(for: $0) }
+    sidebar.isHere = { [weak self] id in
+      guard let self else { return true }
+      return facts(for: id).destination?.local ?? (!live && ComputerID.computer(id) == nil)
+    }
     sidebar.create = { [weak self] in self?.newChat($0.id) }
     sidebar.choose = { [weak self] chat in
       guard let self else { return }
@@ -1036,9 +1050,9 @@ final class Workspace: Surface {
     split.label.font = s.chromeFont(-2)
     split.icon.contentTintColor = s.muted
     projectMenu.imagePosition = .imageLeading
-    sidebarQuery.font = s.font(-1)
+    sidebarQuery.font = s.font(-2)
     sidebarQuery.textColor = s.sidebarText
-    sidebarPlaceholder.font = s.font(-1)
+    sidebarPlaceholder.font = s.font(-2)
     sidebarPlaceholder.textColor = s.sidebarMuted
     sidebarPlaceholder.setAccessibilityElement(false)
     sidebarSearchIcon.image = ChromeGlyph.search(s.sidebarMuted)
@@ -1277,7 +1291,9 @@ final class Workspace: Surface {
       resetOlderSidebarPage()
       missingOlderTabs.removeAll()
     }
+    let moved = initial ? [] : movedWork(in: state)
     shell = state
+    moved.forEach { changesMoved(in: $0) }
     askForInterruptedWork()
     defer { peek?.refresh() }
     if let current = contextChat, previous?.id == current.id,
@@ -1407,6 +1423,7 @@ final class Workspace: Surface {
     revealActiveTab()
     commitTabVisit(from: former, in: previous)
     focus(selected)
+    if case .chat(let chat) = selected { rememberRecentPaletteChat(chat) }
   }
   func close(_ id: String) {
     guard tabs.ids.contains(id) else { return }
@@ -1600,6 +1617,12 @@ final class Workspace: Surface {
     sidebarFilter.alphaValue = 1
     return [sidebarListSwitch]
   }
+  func settlePointer() {
+    headerQuiet.look()
+    sidebarQuiet.look()
+    panes.values.forEach { $0.lookForPointer() }
+    handles.values.forEach { $0.lookForPointer() }
+  }
   private var restingHeaderActions: [NSView] {
     let shown = [pinnedChatPane, rightPanel] + Array(workspaceShortcuts.values) + [foxMenu, details, undoClose, split]
     let visible = shown.filter { !$0.isHidden && $0.superview === self }
@@ -1613,6 +1636,8 @@ final class Workspace: Surface {
   var dragSession: WorkspaceDrag?
   var paneMoves = [PaneMove]()
   var moveUndoArmed = false
+  var pointerSettles = false
+  var recentRun: RecentChatsRun?
   var recordingMove = false
   var moveNoticeTimer: Timer?
   let moveNotice = Surface()
@@ -1904,7 +1929,7 @@ final class Workspace: Surface {
     rail.isHidden = shownWidth == 0 && !motion.keepsSidebar
     divider.isHidden = shownWidth == 0
     put(rail, shownWidth > 0 ? 0 : -rw, 0, rw, h)
-    let lights = window?.styleMask.contains(.titled) == true ? Measures.sidebarTitleOffset : Measures.sidebarInset
+    let lights = window?.styleMask.contains(.titled) == true && window?.styleMask.contains(.fullScreen) != true ? Measures.sidebarTitleOffset : Measures.sidebarInset
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     let hasProjects = shell.projects.contains { !isScratch($0) }
     sidebarListSwitch.isHidden = !hasProjects
@@ -1914,18 +1939,23 @@ final class Workspace: Surface {
     let count = sidebar.attentionChats.count
     sidebarFolded = shownWidth == 0
     sidebarCompact = compact
-    needsAttention.label.stringValue = count == 1 ? "1 needs you" : "\(count) need you"
-    needsAttention.setAccessibilityLabel(needsAttention.label.stringValue)
+    let waiting = NativeStrings.counted(count, one: "1 needs you", many: "{count} need you")
+    needsAttention.label.stringValue = sidebarFolded ? String(count) : waiting
+    needsAttention.toolTip = waiting
+    needsAttention.setAccessibilityLabel(waiting)
+    needsAttention.leadingLabelX = sidebarFolded ? 26 : SidebarAction.projectLabelX
+    needsAttention.leadingIconX = sidebarFolded ? 6 : SidebarAction.iconX
+    needsAttention.trailingInset = sidebarFolded ? 4 : 26
     needsAttention.icon.image = s.symbol("exclamationmark.circle", size: Measures.compactSymbol)
     needsAttention.apply(s)
     needsAttention.label.font = s.font(-2)
     needsAttention.icon.contentTintColor = s.amber
-    let countWidth = ceil(needsAttention.label.intrinsicContentSize.width) + SidebarAction.labelX + 14
+    let countWidth = ceil(needsAttention.label.intrinsicContentSize.width) + 38
     let searchControl = hasProjects ? Measures.sidebarFilterWidth : 0
     let filtersX = rw - Measures.sidebarInset - searchControl
     let switchX = filtersX - searchControl - (hasProjects ? 6 : 0)
     let filtersY = Measures.sidebarSearchY - 3
-    let searchX = Measures.sidebarInset + SidebarAction.labelX + 2
+    let searchX = Measures.sidebarInset + SidebarAction.projectLabelX
     let searchY = Measures.sidebarSearchY - 3
     let searchHeight: CGFloat = 24
     let searching = !sidebarQuery.stringValue.isEmpty
@@ -1937,15 +1967,18 @@ final class Workspace: Surface {
       searchWidth, placeholderHeight)
     rail.put(sidebarQuery, searchX, searchY + floor((searchHeight - placeholderHeight) / 2),
       searchWidth, placeholderHeight)
-    rail.put(sidebarSearchIcon, Measures.sidebarInset + Measures.rowInset - 3, searchY - 1, 22, searchHeight)
+    rail.put(sidebarSearchIcon, Measures.sidebarInset + SidebarAction.iconX, searchY, 16, searchHeight)
     rail.put(sidebarClear, switchX - 28, searchY, 22, searchHeight)
     rail.put(sidebarListSwitch, switchX, filtersY, searchControl, Measures.tabHeight)
     rail.put(sidebarFilter, filtersX, filtersY, searchControl, Measures.tabHeight)
     for (index, button) in [newChatAction, add].enumerated() {
+      button.leadingLabelX = SidebarAction.projectLabelX
+      button.textStep = -2
+      button.label.font = s.font(-2)
       rail.put(button, Measures.sidebarInset, Measures.sidebarActionsY + CGFloat(index) * Measures.sidebarActionPitch,
         rw - 2 * Measures.sidebarInset, Measures.tabHeight)
     }
-    let undoHeight: CGFloat = sidebarUndo == nil ? 0 : 30
+    let undoHeight: CGFloat = sidebarUndo == nil || shownWidth == 0 ? 0 : SidebarUndoLine.height + 6
     let listBottom = Measures.sidebarFooterButton + 2 * Measures.sidebarFooterInset + 8
       + undoHeight + (plainComputers.isEmpty ? 0 : 24)
     let folderOffset: CGFloat = sidebar.usesFolderList && hasProjects ? 4 : 0
@@ -1966,7 +1999,18 @@ final class Workspace: Surface {
       rail.put(sidebarScopeChip, 12, listStart, chipWidth, 24)
     }
     interruptedNotice.isHidden = interrupted.isEmpty
-    let noticeTop = listStart + (sidebarScopeChip.isHidden ? 0 : 30)
+    var noticeTop = listStart + (sidebarScopeChip.isHidden ? 0 : 30)
+    #if !FOX_STORE
+      let crash = owner?.crashLine
+    #else
+      let crash: String? = nil
+    #endif
+    crashCard.isHidden = crash == nil
+    if let crash {
+      crashCard.show(crash)
+      rail.put(crashCard, Measures.sidebarInset, noticeTop, rw - 2 * Measures.sidebarInset, CrashLine.height)
+      noticeTop += CrashLine.height + 6
+    }
     if !interrupted.isEmpty {
       interruptedNotice.show(interrupted)
       rail.put(interruptedNotice, Measures.sidebarInset, noticeTop, rw - 2 * Measures.sidebarInset, InterruptedNotice.height)
@@ -1977,15 +2021,20 @@ final class Workspace: Surface {
       updateRow.isHidden = !readyUpdate
       if readyUpdate {
         updateRow.show(waitingFor: updateBlockers)
-        rail.put(updateRow, 10, h - listBottom - 28, rw - 20, 28)
+        rail.put(updateRow, 8, h - listBottom - UpdatePill.height, rw - 16, UpdatePill.height)
       }
       rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
-        h - listTop - listBottom - (readyUpdate ? 34 : 0))
+        h - listTop - listBottom - (readyUpdate ? UpdatePill.height + 6 : 0))
     #else
       rail.put(sidebar, Measures.sidebarInset, listTop, listWidth,
         h - listTop - listBottom)
     #endif
     sidebar.layoutShelves()
+    rail.put(sidebarFade, 0, sidebar.frame.maxY - SidebarFade.height, rw, SidebarFade.height)
+    if rail.subviews.firstIndex(of: sidebarFade) ?? 0 < rail.subviews.firstIndex(of: sidebar) ?? 0 {
+      rail.addSubview(sidebarFade, positioned: .above, relativeTo: sidebar)
+    }
+    placeFade()
     needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), s.corner(Measures.rowRadius))
     if sidebarFolded {
       put(needsAttention, lights + Measures.chromeControl + 8, Measures.tabInset, countWidth, Measures.tabHeight)
@@ -2007,19 +2056,18 @@ final class Workspace: Surface {
     }
     if page != nil { rail.put(pageBack, Measures.sidebarFooterInset, footerY, 88, footerSize) }
     let statusLeft = Measures.sidebarFooterInset + (page != nil ? 94 : CGFloat(footerControls.count) * footerPitch)
-    sidebarUndoButton.isHidden = sidebarUndo == nil
+    sidebarUndoLine.isHidden = sidebarUndo == nil
     if let label = sidebarUndoLabel {
-      let leading = Measures.sidebarFooterInset
-      let width = min(140, max(0, rw - 2 * leading))
-      sidebarUndoButton.setAccessibilityLabel(label)
-      sidebarUndoButton.toolTip = label
-      sidebarUndoButton.title = label
-      sidebarUndoButton.font = s.font(-4)
-      sidebarUndoButton.contentTintColor = s.sidebarMuted
-      sidebarUndoButton.isEnabled = true
-      sidebarUndoButton.imagePosition = .noImage
-      if width < sidebarUndoButton.intrinsicContentSize.width { sidebarUndoButton.imagePosition = .imageOnly }
-      rail.put(sidebarUndoButton, leading, footerY - undoHeight, width, 24)
+      let folded = shownWidth == 0
+      sidebarUndoLine.show(label, s, floating: folded)
+      if folded {
+        let width = min(w - 24, sidebarUndoLine.width)
+        put(sidebarUndoLine, floor((w - width) / 2), h - SidebarUndoLine.height - 8, width, SidebarUndoLine.height)
+        if sidebarUndoLine.superview !== self { addSubview(sidebarUndoLine) }
+      } else {
+        if sidebarUndoLine.superview !== rail { rail.addSubview(sidebarUndoLine) }
+        rail.put(sidebarUndoLine, Measures.sidebarInset, footerY - undoHeight, rw - 2 * Measures.sidebarInset, SidebarUndoLine.height)
+      }
     }
     let connectedToPeer = owner?.destination.map { destination in
       !destination.local && !["localhost", "127.0.0.1", "::1", "[::1]"].contains(destination.base.host ?? "")

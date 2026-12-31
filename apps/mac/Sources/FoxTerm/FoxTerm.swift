@@ -199,7 +199,9 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
     didSet { if !prefixEnabled { prefix = false } }
   }
   package var alternatePrefix = false
-  package var prefixAction: ((String) -> Void)?
+  /// False when the key has no action. The hint then stays.
+  package var prefixAction: ((String) -> Bool)?
+  package var prefixMissed: ((String) -> Void)?
   package var modeChanged: ((Bool, Bool) -> Void)?
   private var prefix = false { didSet { if oldValue != prefix { modeChanged?(prefix, copyMode) } } }
   private var copyMode = false {
@@ -711,8 +713,12 @@ public final class TerminalView: NSView, @MainActor NSTextInputClient, NSDraggin
           enterCopyMode(nil)
         } else if key == "?" {
           prefix = true
-        } else {
-          prefixAction?(key)
+        } else if event.keyCode != 53 {
+          let arrows: [UInt16: String] = [123: "left", 124: "right", 125: "down", 126: "up"]
+          if prefixAction?(arrows[event.keyCode] ?? key) == false {
+            prefix = true
+            prefixMissed?(key)
+          }
         }
         return
       }

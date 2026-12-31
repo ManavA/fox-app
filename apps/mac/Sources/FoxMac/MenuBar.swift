@@ -40,18 +40,17 @@ enum MenuEntry: ExpressibleByStringLiteral, Sendable {
     ]),
     ("Chat", [
       "Stop", "Next Chat Needing Attention", "-",
-      "Choose Model", "Choose Thinking", "Plan mode", "-",
-      "Attach Files…", "Dictate or Stop Dictation", "-",
-      "Rename Chat…", "Mark done", "Not done", "Snooze…", "Wake", "Archive Chat", "Delete…", "-",
+      "Choose Model", "Plan mode", "Attach Files…", "-",
+      "Rename Chat…", "Mark done", "Snooze…", "Archive Chat", "Delete…", "-",
       .sub("Group", ["New Group…", "Add to Group…", "Remove from Group", "-", "Rename Group…", "Dissolve Group", "-",
         "Stop Agent Group…"]),
-      .sub("More", ["Chat Outline", "Change Chat Detail", "Keep full history", "Copy Message", "First Message",
+      .sub("More", ["Choose Thinking", "Dictate or Stop Dictation", "Not done", "Wake", "-", "Chat Outline", "Change Chat Detail", "Keep full history", "Copy Message", "First Message",
         "Latest Message", "-", "Mark as Read", "Mark as Unread", "Restore Last Archived Chat", "-",
         "Allow Computer Control…", "Turn Off Computer Control", "Stop Computer Control"]),
     ]),
     ("Tab", [
-      "Next Tab", "Previous Tab", "-", "Rename", "Mute", "Move Tab Left", "Move Tab Right", "Move Tab to New Window", "-",
-      "Close others", "Close to the Right", "Close unused tabs",
+      "Next Tab", "Previous Tab", "-", "Rename", "Mute", "Move tab left", "Move tab right", "Move Tab to New Window", "-",
+      "Close others", "Close to the right", "Close unused tabs",
     ]),
     ("Pane", [
       "Split…", "Split with Terminal", "Split Down", "Split with Browser", "Close Split", "-",
@@ -260,8 +259,8 @@ extension Application: NSMenuItemValidation {
     default: break
     }
     if title.hasPrefix("Sidebar: ") { return .init(checked: "Sidebar: " + w.sidebar.filter.rawValue == title) }
-    for (name, action) in [("Move Tab Left", TabAction.moveLeft), ("Move Tab Right", .moveRight), ("Close others", .closeOthers),
-      ("Close to the Right", .closeRight), ("Rename", .rename), ("Mute", .mute)] where name == title {
+    for (name, action) in [("Move tab left", TabAction.moveLeft), ("Move tab right", .moveRight), ("Close others", .closeOthers),
+      ("Close to the right", .closeRight), ("Rename", .rename), ("Mute", .mute)] where name == title {
       return .init(enabled: w.tabs.active.map { w.canPerform(action, on: $0) } == true)
     }
     #if !FOX_STORE

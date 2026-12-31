@@ -19,17 +19,33 @@ import Testing
     #expect(next(.ask, busy, everything: true, mayStop: false) == .leave)
   }
 
-  @Test func quitQuestionNamesTheWork() {
+  @Test func quitQuestionNamesTheWork() throws {
     let work = QuitWork(agents: ["Route", "Huts", "Photos"], terminals: ["Server"])
-    let alert = quitAlert(Style(Preferences()), work: work)
-    #expect(alert.messageText == "Keep 3 agents and 1 terminal working?")
-    #expect(alert.informativeText.contains("• Route\n• Huts\n• Photos\nand 1 more"))
-    #expect(!alert.informativeText.contains("control this computer"))
-    #expect(alert.buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
-    #expect(alert.buttons[0].keyEquivalent == "\r" && alert.buttons[1].keyEquivalent.isEmpty)
-    let stop = quitAlert(Style(Preferences()), work: work, stopping: true)
-    #expect(stop.messageText == "Stop 3 agents and 1 terminal and quit?")
-    #expect(stop.buttons.map(\.title) == ["Stop everything", "Cancel"])
+    var answers = [String]()
+    func parts(stopping: Bool) throws -> (words: String, buttons: [ActionButton], box: ActionButton?) {
+      let dialog = quitDialog(Style(Preferences()), work: work, stopping: stopping) { answers.append("\($0) \($1)") }
+      let views = pageViews(try #require(dialog.panel.contentView))
+      let buttons = views.compactMap { $0 as? ActionButton }
+      return (views.compactMap { ($0 as? NSTextField)?.stringValue }.joined(separator: "\n"),
+        buttons.filter { $0.accessibilityRole() != .checkBox }, buttons.first { $0.accessibilityRole() == .checkBox })
+    }
+    let ask = try parts(stopping: false)
+    #expect(ask.words.contains("Keep 3 agents and 1 terminal working?"))
+    #expect(ask.words.contains("• Route\n• Huts\n• Photos\nand 1 more"))
+    #expect(!ask.words.contains("control this computer"))
+    #expect(ask.buttons.map(\.title) == ["Cancel", "Stop everything", "Keep working"])
+    let box = try #require(ask.box)
+    #expect(box.state == .off)
+    ask.buttons[2].invoke()
+    box.state = .on
+    box.invoke()
+    ask.buttons[1].invoke()
+    #expect(answers == ["keep false", "stop true"])
+    #expect(QuitAction.keep.remembered(ticked: false) == .keep)
+    #expect(QuitAction.stop.remembered(ticked: false) == nil && QuitAction.stop.remembered(ticked: true) == .stop)
+    let stop = try parts(stopping: true)
+    #expect(stop.words.contains("Stop 3 agents and 1 terminal and quit?"))
+    #expect(stop.buttons.map(\.title) == ["Cancel", "Stop everything"] && stop.box == nil)
     let chats = [Chat(id: "a", projectID: "p", title: "Busy", status: .working, updatedAt: .now),
       Chat(id: "b", projectID: "p", title: "Idle", status: .done, updatedAt: .now)]
     #expect(QuitWork(chats: chats, terminals: [], known: true, controlsComputer: false).agents == ["Busy"])
@@ -98,7 +114,7 @@ import Testing
     let bar = try #require(NSApp.mainMenu)
     for menu in bar.items.compactMap(\.submenu) {
       let shown = menu.items.filter { !$0.isHidden && !$0.isSeparatorItem }
-      #expect((1...18).contains(shown.count), "\(menu.title) \(shown.count)")
+      #expect((1...14).contains(shown.count), "\(menu.title) \(shown.count)")
       #expect(menu.items.first?.isSeparatorItem == false, "\(menu.title)")
     }
     let items = all(bar)
@@ -137,5 +153,26 @@ import Testing
     #expect(!app.menuState("Wake").enabled && !app.menuState("Dissolve Group").enabled)
     #expect(app.menuState("Sidebar: " + w.sidebar.filter.rawValue).checked == true)
     #expect(app.menuState("New Chat…").enabled)
+  }
+
+  @Test func commandTooltipIsShort() {
+    #expect("make check".commandHint == "make check")
+    #expect("for i in 1 2; do\n  echo $i\ndone".commandHint == "for i in 1 2; do…")
+    #expect(String(repeating: "x", count: 200).commandHint.count == 60)
+  }
+
+  @Test func changeLinesSayWhatTheyCount() throws {
+    let (window, _, chat) = try Answers.window()
+    defer { window.close() }
+    chat.acceptChatUpdate(.snapshot(LookFixture.short()))
+    chat.checkoutStatus = try JSONDecoder().decode(Checkout.self, from: Data(#"""
+      {"isRepo":true,"hasPrimaryRemote":false,"isDefaultRef":true,"refName":"main",
+        "workingTree":{"files":[{"path":"new.txt","insertions":5,"deletions":0},{"path":"a.ts","insertions":0,"deletions":3}]}}
+      """#.utf8))
+    chat.refresh()
+    chat.layoutSubtreeIfNeeded()
+    #expect(chat.changeInsertions.stringValue == "+5" && !chat.changeScope.isHidden)
+    #expect(chat.changeScope.stringValue == "in this folder")
+    #expect(chat.changeScope.frame.minX >= chat.changeDeletions.frame.maxX)
   }
 }

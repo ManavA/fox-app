@@ -72,8 +72,8 @@ import FoxKit
     }
   }
   private func offerPausedSetup() {
-    workspace.reportConnection("Setup is not finished.", actions: [
-      ("Continue setup", { [weak self] in
+    workspace.reportConnection(NativeStrings.text("Setup is not finished."), actions: [
+      (NativeStrings.text("Continue setup"), { [weak self] in
         self?.workspace.reportConnection("")
         self?.showFirstRun()
       }),
@@ -208,8 +208,10 @@ import FoxKit
       if case .ready = update { workspace.readyUpdate = true }
       else { workspace.readyUpdate = false }
       if let updater = workspace.updater {
-        workspace.updateRow.explain(updater.text, counting: updater.countdown != nil)
-        workspace.updateRow.choices = { [weak self, weak updater] in
+        let row = workspace.updateRow
+        row.plan = updater.countdown != nil ? updater.text
+          : updater.wait.later.flatMap { $0 > .now ? NativeStrings.text("After {time}").replacing("{time}", with: $0.formatted(date: .omitted, time: .shortened)) : nil }
+        row.choices = { [weak self, weak updater] in
           guard let self, let updater else { return NSMenu() }
           return updater.menu(workspace.s) { [weak self] in self?.openSettings(.about) }
         }
@@ -884,9 +886,7 @@ import FoxKit
     }
     add("File", "Open Prompt Link…") { _, w in w.askForDraftLink() }
     add("Chat", "Start triage") { _, w in w.startTriageDraft() }
-    add("File", "New Chat…", "n") { _, w in
-      if w.hasSeveralComputers { w.askWhereToRun() } else { w.newChat() }
-    }
+    add("File", "New Chat…", "n") { _, w in w.startNewChat() }
     #if !FOX_STORE
       if !root.workspace.recoveredDrafts.isEmpty {
         add("File", "Recovered Drafts…") { app, _ in app.root.showRecoveredDrafts() }
@@ -917,7 +917,7 @@ import FoxKit
     add("Chat", "Restore Last Archived Chat") { _, w in w.restoreLast() }
     add("Pane", "Codex Terminal") { _, w in w.addTerminal(agent: .codex) }
     add("Pane", "Claude Code Terminal") { _, w in w.addTerminal(agent: .claude) }
-    if workspace.usesWorkspaceTabs { add("File", "New Tab", "t") { _, w in w.newChat() } }
+    if workspace.usesWorkspaceTabs { add("File", "New Tab", "t") { _, w in w.startNewChat() } }
     add("File", workspace.usesWorkspaceTabs ? "Close Tab" : "Close", "w") { a, w in
       if NSApp.currentEvent?.isKeyRepeat == true { return }
       if let key = NSApp.keyWindow, key !== a.main {
@@ -1021,12 +1021,7 @@ import FoxKit
       w.tabs.sideWidth = max(195, w.tabs.sideWidth - 20)
       w.needsLayout = true
     }
-    add("Chat", "Next Chat Needing Attention", ";") { _, w in
-      if let next = w.shell.chats.first(where: { $0.status == .needsYou && $0.id != w.current?.id })
-      {
-        w.open(next.id)
-      }
-    }
+    add("Chat", "Next Chat Needing Attention", ";") { _, w in w.openNextAttention() }
     for n in 1...9 {
       add("Tab", "Select Tab \(n)", String(n)) { _, w in
         w.selectTabNumber(n)

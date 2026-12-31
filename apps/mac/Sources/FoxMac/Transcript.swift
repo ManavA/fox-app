@@ -491,7 +491,7 @@ final class Transcript: OverlayScroll {
         var work = false
         for i in rows {
           if items[i].isTranscriptWork { work = work || !foldedRows.contains(i) && !suppress(items[i]) }
-          else if items[i].isAnswer, work { headedAnswers.insert(i) }
+          else if items[i].isAnswer, work, chatDetail != .brief { headedAnswers.insert(i) }
         }
       }
       for i in rows {

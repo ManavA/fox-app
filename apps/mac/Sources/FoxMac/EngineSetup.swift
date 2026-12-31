@@ -24,7 +24,7 @@
     }()
     let permissions = EnginePermissions()
     var hasComputerChannel = false
-    var allowControlFromPage: (() -> Void)?
+    var allowControlFromPage: ((ControlYes) -> Void)?
     private var terminal: TerminalRef?
     private var terminalView: TerminalView?
     private var terminalWatch: Task<Void, Never>?

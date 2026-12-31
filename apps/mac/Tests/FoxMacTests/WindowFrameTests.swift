@@ -143,10 +143,11 @@ import Testing
   workspace.sidebar.hasRegenerateTitle = true
   let row = try #require(workspace.sidebar.entries.firstIndex { $0.chat?.id == finished.id })
   let menu = workspace.sidebar.contextMenu(row)
-  #expect(menu.item(withTitle: "Continue on another computer…") == nil)
-  #expect(menu.item(withTitle: "Save as skill…")?.isEnabled == true)
-  #expect(menu.item(withTitle: "Move to project…")?.isEnabled == true)
-  #expect(menu.item(withTitle: "Mark unread")?.isEnabled == true)
+  let more = try #require(menu.item(withTitle: "More")?.submenu)
+  #expect(more.item(withTitle: "Continue on another computer…") == nil)
+  #expect(more.item(withTitle: "Save as skill…")?.isEnabled == true)
+  #expect(more.item(withTitle: "Move to project…")?.isEnabled == true)
+  #expect(more.item(withTitle: "Mark unread")?.isEnabled == true)
   #expect(menu.item(withTitle: "Snooze")?.submenu?.items.filter { !$0.isSeparatorItem }.map(\.title)
     == ["In 90 minutes", "Custom…"])
   workspace.connected = false
@@ -196,7 +197,7 @@ import Testing
     doCommandBy: #selector(NSResponder.moveDown(_:))) == true)
   #expect(delegate.control?(workspace.sidebarQuery, textView: editor,
     doCommandBy: #selector(NSResponder.insertNewline(_:))) == true)
-  #expect(workspace.current?.id == beta.id)
+  #expect(workspace.current?.id == alpha.id)
   #expect(workspace.p.sidebarRecentQueries == ["Trail"])
 }
 
@@ -443,7 +444,7 @@ import Testing
   await workspace.saveSidebarShelf("thread.snooze", chats: [chat], until: .now.addingTimeInterval(3600))
   #expect(workspace.sidebarUndoLabel == nil)
   await workspace.saveSidebarShelf("thread.settle", chats: [chat])
-  #expect(workspace.sidebarUndoLabel == "Done, Undo")
+  #expect(workspace.sidebarUndoLabel == "Chat marked as done")
   await workspace.undoSidebarAction()
   #expect(workspace.sidebarUndoLabel == nil)
   #expect(calls == ["thread.snooze:chat", "thread.settle:chat", "thread.unsettle:chat",

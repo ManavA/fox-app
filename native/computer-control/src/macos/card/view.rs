@@ -22,6 +22,8 @@ use std::cell::Cell;
 const WIDTH: f64 = 360.0;
 const INSET: f64 = 16.0;
 const ICON: f64 = 72.0;
+const COMPACT_WIDTH: f64 = 380.0;
+const COMPACT_ICON: f64 = 88.0;
 const SYMBOL: f64 = 22.0;
 const BUTTON: f64 = 88.0;
 const SPACE: f64 = 10.0;
@@ -345,10 +347,18 @@ pub struct View {
     words: Retained<NSTextField>,
     rows: Vec<RowView>,
     restart: Retained<CardButton>,
+    /// The line and its hint in the compact card.
+    compact: Option<(Retained<NSTextField>, Retained<NSTextField>)>,
+    width: f64,
 }
 
 impl View {
     pub fn new(main: MainThreadMarker, handler: &Handler, setup: &Setup, image: &NSImage) -> Self {
+        let (width, side) = if setup.compact {
+            (COMPACT_WIDTH, COMPACT_ICON)
+        } else {
+            (WIDTH, ICON)
+        };
         let panel: Retained<Panel> = {
             let this = Panel::alloc(main).set_ivars(());
             let style = NSWindowStyleMask::Titled
@@ -358,7 +368,7 @@ impl View {
             // SAFETY: the designated initializer of NSPanel.
             unsafe {
                 msg_send![super(this),
-                    initWithContentRect: CGRect::new(CGPoint::ZERO, CGSize::new(WIDTH, 400.0)),
+                    initWithContentRect: CGRect::new(CGPoint::ZERO, CGSize::new(width, 400.0)),
                     styleMask: style, backing: NSBackingStoreType::Buffered, defer: false]
             }
         };
@@ -400,14 +410,16 @@ impl View {
             // SAFETY: the designated initializer of NSImageView.
             unsafe {
                 msg_send![super(this),
-                    initWithFrame: CGRect::new(CGPoint::ZERO, CGSize::new(ICON, ICON))]
+                    initWithFrame: CGRect::new(CGPoint::ZERO, CGSize::new(side, side))]
             }
         };
         icon.setImage(Some(image));
-        icon.setAccessibilityLabel(Some(&NSString::from_str(&setup.text.drag)));
-        wide(&icon, ICON);
+        icon.setAccessibilityLabel(Some(&NSString::from_str(
+            &setup.text.drag.replace('\n', ". "),
+        )));
+        wide(&icon, side);
         icon.heightAnchor()
-            .constraintEqualToConstant(ICON)
+            .constraintEqualToConstant(side)
             .setActive(true);
         let title = label(main, &setup.text.title, 16.0, true);
 
@@ -437,16 +449,31 @@ impl View {
         }
         wide(&line, WIDTH - INSET * 2.0);
 
+        let compact = setup.compact.then(|| {
+            let line = label(main, "", 16.0, true);
+            let hint = label(main, "", 13.0, false);
+            hint.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            for text in [&line, &hint] {
+                text.setAlignment(objc2_app_kit::NSTextAlignment::Center);
+                text.setPreferredMaxLayoutWidth(COMPACT_WIDTH - INSET * 2.0);
+            }
+            (line, hint)
+        });
+        let views: Vec<&NSView> = match &compact {
+            Some((line, hint)) => vec![&icon, line, hint],
+            None => vec![&icon, &title, &line],
+        };
         let content = stack(
             main,
-            &[&icon, &title, &line],
+            &views,
             NSUserInterfaceLayoutOrientation::Vertical,
             NSLayoutAttribute::CenterX,
             14.0,
         );
         content.setCustomSpacing_afterView(8.0, &icon);
         let mut rows = Vec::new();
-        for (index, row) in setup.rows.iter().enumerate() {
+        let listed = if setup.compact { &[][..] } else { &setup.rows };
+        for (index, row) in listed.iter().enumerate() {
             let (row, view) = RowView::new(main, handler, &setup.text, row, index);
             content.addArrangedSubview(&view);
             rows.push(row);
@@ -454,14 +481,16 @@ impl View {
         let restart = button(main, &setup.text.restart, handler, sel!(restart:), 0);
         content.addArrangedSubview(&restart);
         let not_now = button(main, &setup.text.not_now, handler, sel!(close:), 0);
-        content.addArrangedSubview(&not_now);
+        if !setup.compact {
+            content.addArrangedSubview(&not_now);
+        }
         content.setEdgeInsets(NSEdgeInsets {
-            top: 28.0,
+            top: if setup.compact { 20.0 } else { 28.0 },
             left: INSET,
             bottom: 18.0,
             right: INSET,
         });
-        wide(&content, WIDTH);
+        wide(&content, width);
         content.setTranslatesAutoresizingMaskIntoConstraints(false);
         let holder = NSView::new(main);
         holder.addSubview(&content);
@@ -483,6 +512,8 @@ impl View {
             words,
             rows,
             restart,
+            compact,
+            width,
         }
     }
 
@@ -490,14 +521,23 @@ impl View {
     pub fn draw(&self, text: &Text, flow: &Flow, look: Look, side: Side) -> CGSize {
         self.line.setHidden(look.line.is_none());
         if let Some(line) = look.line {
-            self.words.setStringValue(&NSString::from_str(match line {
+            let said = match line {
                 Line::Drag => &text.drag,
                 Line::Plus => &text.plus,
                 Line::Add => &text.add,
                 Line::Confirm => &text.confirm,
                 Line::Answer => &text.answer,
                 Line::Switch => &text.switch,
-            }));
+            };
+            self.words.setStringValue(&NSString::from_str(said));
+            if let Some((line, hint)) = &self.compact {
+                let (first, rest) = said.split_once('\n').unwrap_or((said, ""));
+                line.setStringValue(&NSString::from_str(first));
+                hint.setStringValue(&NSString::from_str(rest));
+                hint.setHidden(rest.is_empty());
+                self.content
+                    .setCustomSpacing_afterView(if rest.is_empty() { 12.0 } else { 3.0 }, line);
+            }
             let arrow = match (line, look.follows || look.dark, side) {
                 (Line::Answer, ..) => "arrow.up",
                 (_, false, _) => "hand.draw",
@@ -522,7 +562,7 @@ impl View {
         self.icon.setAlphaValue(if look.dark { 0.25 } else { 1.0 });
         self.panel
             .setLevel(if look.dark { DRAG_LEVEL } else { LEVEL });
-        CGSize::new(WIDTH, self.content.fittingSize().height.ceil())
+        CGSize::new(self.width, self.content.fittingSize().height.ceil())
     }
 
     /// The middle of the icon on the screen, from the bottom left.

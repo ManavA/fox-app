@@ -25,15 +25,20 @@ import QuartzCore
 
   /// The old group leaves as a picture, so a new change can start before this one ends.
   static func turn(from old: NSView, to new: NSView, by distance: CGFloat) {
-    guard distance != 0, seen(old), let layer = old.layer, let parent = old.superview?.layer, let next = new.layer
-    else { return old.removeFromSuperview() }
+    defer { old.removeFromSuperview() }
+    guard distance != 0, seen(old), let layer = old.layer, let parent = old.superview?.layer, let next = new.layer,
+      let picture = old.bitmapImageRepForCachingDisplay(in: old.bounds)
+    else { return }
+    old.cacheDisplay(in: old.bounds, to: picture)
     let moves = !Motion.reduceMotion()
-    old.removeFromSuperview()
+    let ghost = CALayer()
+    ghost.frame = layer.frame
+    ghost.contents = picture.cgImage
     CATransaction.begin()
-    CATransaction.setCompletionBlock { layer.removeFromSuperlayer() }
-    parent.addSublayer(layer)
-    add("opacity", from: 0, to: -1, on: layer, stays: true)
-    if moves { add("position.x", from: 0, to: -distance, on: layer, stays: true) }
+    CATransaction.setCompletionBlock { ghost.removeFromSuperlayer() }
+    parent.addSublayer(ghost)
+    add("opacity", from: 0, to: -1, on: ghost, stays: true)
+    if moves { add("position.x", from: 0, to: -distance, on: ghost, stays: true) }
     CATransaction.commit()
     add("opacity", from: -1, to: 0, on: next)
     if moves { add("position.x", from: distance, to: 0, on: next) }

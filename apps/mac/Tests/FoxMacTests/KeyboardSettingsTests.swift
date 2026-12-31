@@ -38,7 +38,7 @@ struct KeyboardSettingsTests {
       preferences.keyboardTerminalPrefix = prefix
       host.configure(style, preferences)
       var actions: [String] = []
-      terminal.prefixAction = { actions.append($0) }
+      terminal.prefixAction = { actions.append($0); return true }
       let space = prefix == .controlSpace
       let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.control],
         timestamp: 0, windowNumber: 0, context: nil, characters: space ? " " : "b",
