@@ -132,9 +132,11 @@
       put(instructions, x - 22, y + 142, 396, 58)
       put(method, x, y + 202, 352, 30)
       y += 244
-      put(address, x, y, 352, 34)
+      let fieldHeight = min(34, ceil(secret.intrinsicContentSize.height))
+      let fieldInset = floor((34 - fieldHeight) / 2)
+      put(address, x, y + fieldInset, 352, fieldHeight)
       if !address.isHidden { y += 40 }
-      put(secret, x, y, 352, 34)
+      put(secret, x, y + fieldInset, 352, fieldHeight)
       put(submit, x, y + 46, 352, 40)
       put(note, x - 34, y + 92, 420, 42)
       put(sample, x, y + 142, 352, 40)

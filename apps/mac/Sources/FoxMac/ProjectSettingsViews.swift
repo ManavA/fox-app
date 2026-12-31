@@ -256,6 +256,8 @@ final class ProjectEmptyChoice: Surface {
     super.init(frame: .zero)
     title.alignment = .center
     summary.alignment = .center
+    summary.maximumNumberOfLines = 2
+    summary.lineBreakMode = .byWordWrapping
     mark.paint(style.panel, 6, style.line)
     markLeft.paint(style.panel, 6, style.line)
     markRight.paint(style.panel, 6, style.line)
@@ -275,8 +277,9 @@ final class ProjectEmptyChoice: Surface {
     put(mark, round(bounds.midX - 18), 8, 36, 36)
     mark.put(icon, 9, 9, 18, 18)
     put(title, 0, 72, bounds.width, 22)
-    put(summary, 0, 98, bounds.width, 22)
-    put(add, round(bounds.midX - 59), 146, 118, 28)
+    put(summary, 0, 98, bounds.width, 40)
+    let addWidth = max(118, ceil(add.intrinsicContentSize.width) + 12)
+    put(add, round(bounds.midX - addWidth / 2), 146, addWidth, 28)
   }
 }
 

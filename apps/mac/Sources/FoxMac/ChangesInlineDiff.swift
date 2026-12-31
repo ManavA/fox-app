@@ -496,8 +496,13 @@ extension ChangesInlineDiff {
         mark: changed ? tint : nil, removed: line.kind == "-")
       let number = oldSide ? line.old : line.new
       let label = cellStyle.label(number.map(String.init) ?? "", -1, tint)
-      label.font = cellStyle.font(-2, mono: true)
-      label.alignment = .right
+      let numberLine = NSMutableParagraphStyle()
+      numberLine.minimumLineHeight = 20
+      numberLine.maximumLineHeight = 20
+      numberLine.alignment = .right
+      label.attributedStringValue = NSAttributedString(string: label.stringValue, attributes: [
+        .font: cellStyle.font(-2, mono: true), .foregroundColor: tint, .paragraphStyle: numberLine,
+      ])
       row.put(label, 4, 0, gutter - 13, 20)
 
       let rendered = NSMutableAttributedString(attributedString: cellStyle.highlight(line.text, language: embedded.contains(line.position) ? "css" : language))
@@ -644,7 +649,8 @@ extension ChangesInlineDiff {
       rule.paint(style.canvas)
       fold.put(more, 0, 0, 32, 24)
       fold.put(rule, 32, 0, 2, 24)
-      fold.put(caption, 40, 0, width - 62, 24)
+      let captionHeight = ceil(caption.intrinsicContentSize.height)
+      fold.put(caption, 40, floor((24 - captionHeight) / 2), width - 62, captionHeight)
       doc.put(fold, x + 8, cursor, width - 16, 24)
       cursor += 32
       if expanded, context[path] != nil, omittedCount == 0 {

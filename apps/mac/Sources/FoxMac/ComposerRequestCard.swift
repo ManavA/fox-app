@@ -10,6 +10,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
   private var selected = [String: Set<String>]()
   private var freeAnswers = [String: String]()
   private let header, body, approvalCommand: NSTextField
+  private let approvalBack = Surface()
   private let disclosure, dismiss: ActionButton
   let answerField = LiteralTextField()
   let previous, next: ActionButton
@@ -60,6 +61,7 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     cancelApproval = style.button("Cancel approval", "ellipsis.circle") {}
     implement = style.button("Plan actions", "ellipsis") {}
     super.init(frame: .zero)
+    addSubview(approvalBack)
     paintChrome(style.panel, radius: Measures.composerRadius, edge: style.windowLine)
     disclosure.run = { [weak self] in self?.toggleDisclosure() }
     dismiss.run = { [weak self] in self?.dismissQuestion() }
@@ -193,7 +195,9 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
       header.stringValue = questions.count > 1 ? "Question \(questionIndex + 1) of \(questions.count)" : question.header ?? "Question"
       body.font = style.font()
       body.stringValue = question.text
-      answerField.placeholderString = "Type your own answer, or leave this blank to use the selected option"
+      answerField.placeholderAttributedString = NSAttributedString(
+        string: question.choices.isEmpty ? "Type your answer" : "Type another answer, or choose an option",
+        attributes: [.font: style.font(), .foregroundColor: style.muted.readable(on: [style.composerSurface])])
       answerField.stringValue = freeAnswers[question.id] ?? question.initialAnswer ?? ""
       if expanded {
         choices = question.choices.enumerated().map { index, choice in
@@ -269,8 +273,11 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     put(disclosure, w - 62, 6, 25, 25)
     put(dismiss, w - 36, 6, 25, 25)
     let approval = !approvalCommand.isHidden
-    approvalCommand.paint(style.raised, 6)
-    put(approvalCommand, 22, 38, w - 44, 29)
+    approvalBack.isHidden = !approval
+    approvalBack.paint(style.raised, 6)
+    put(approvalBack, 22, 38, w - 44, 29)
+    let commandHeight = ceil(approvalCommand.intrinsicContentSize.height)
+    put(approvalCommand, 30, 38 + floor((29 - commandHeight) / 2), w - 60, commandHeight)
     put(body, 22, approval ? 76 : 39, w - 44, questionActive ? 27 : approval ? 38 : 93)
     let optionHeight = max(0, min(CGFloat(choices.count * 45), bounds.height - 70))
     optionScroll.isHidden = optionHeight == 0
@@ -278,9 +285,9 @@ final class ComposerRequestCard: Surface, NSTextFieldDelegate {
     optionDocument.frame.size = NSSize(width: w, height: CGFloat(choices.count * 45))
     for (index, row) in choices.enumerated() {
       let y = CGFloat(index * 45)
-      optionDocument.put(row.0, 14, y, w - 70, 24)
+      optionDocument.put(row.0, 14, y, w - 76, 24)
       optionDocument.put(row.1, 45, y + 24, w - 100, 16)
-      optionDocument.put(row.2, w - 48, y + 4, 24, 17)
+      optionDocument.put(row.2, w - 54, y + 4, 32, 17)
     }
     var right = w - 16
     for button in [cancelApproval, approve, decline] where !button.isHidden {

@@ -79,9 +79,9 @@ extension Settings {
   func configureKeyboardSearch() {
     let field = shortcutSearch
     let style = workspace.s
-    field.setCenteredPlaceholder(NSAttributedString(string: "Search keybindings", attributes: [
+    field.placeholderAttributedString = NSAttributedString(string: "Search keybindings", attributes: [
       .font: style.font(-1), .foregroundColor: style.muted,
-    ]))
+    ])
     field.font = style.font(-1)
     field.textColor = style.text
     field.isBezeled = false
@@ -125,16 +125,21 @@ extension Settings {
       choice.shownTitle = title
       choice.useSettingsStyle(s, general: true)
     }
-    let projectWidth = max(113, project.intrinsicContentSize.width + 12)
-    let hostWidth = max(148, host.intrinsicContentSize.width + 12)
-    let joinWidth: CGFloat = hostIndex == 0 ? 42 : 19
-    let stacked = width < 136 + projectWidth + joinWidth + hostWidth + 50
+    func textWidth(_ text: String) -> CGFloat {
+      ceil((text as NSString).size(withAttributes: [.font: s.font(-1)]).width)
+    }
+    let projectWidth = max(113, textWidth(projectTitles[projectIndex]) + 46)
+    let hostWidth = max(148, textWidth(hostTitles[hostIndex]) + 46)
+    let join = hostIndex == 0 ? "across" : "on"
+    let joinWidth = max(hostIndex == 0 ? 42 : 19, textWidth(join) + 2)
+    let introWidth = max(136, textWidth("Applying settings for") + 4)
+    let stacked = width < introWidth + projectWidth + joinWidth + hostWidth + 50
     var x: CGFloat = 16
     var y: CGFloat = 24
     for (index, entry) in ([
-      (s.label("Applying settings for", -1, s.muted), 136),
+      (s.label("Applying settings for", -1, s.muted), introWidth),
       (project, projectWidth),
-      (s.label(hostIndex == 0 ? "across" : "on", -1, s.muted), joinWidth),
+      (s.label(join, -1, s.muted), joinWidth),
       (host, hostWidth),
     ] as [(NSView, CGFloat)]).enumerated() {
       if stacked && index == 2 { x = 16; y += 36 }
@@ -164,11 +169,13 @@ extension Settings {
     page.put(controls, 0, controlsTop, width, 127 + searchOffset)
     controls.put(s.label("Terminal prefix key", -1, s.text, .regular), 15, 13, compact ? width - 32 : width - 220, 21)
     let help = s.label("Press the prefix in a terminal, then press a command key. Pause to see the keys.", -3, s.muted)
-    if compact {
+    let helpWidth = compact ? width - 32 : width - 200
+    let helpWraps = compact || help.intrinsicContentSize.width > helpWidth
+    if helpWraps {
       help.maximumNumberOfLines = 2
       help.lineBreakMode = .byWordWrapping
     }
-    controls.put(help, 15, 37, width - 32, compact ? 34 : 19)
+    controls.put(help, 15, helpWraps && !compact ? 34 : 37, helpWidth, helpWraps ? compact ? 34 : 30 : 19)
     let selected = workspace.p.keyboardTerminalPrefix
     let prefix = Choice("Terminal prefix key", TerminalPrefixChoice.allCases.map(\.title), selected.title) { [weak self] value in
       guard let next = TerminalPrefixChoice.allCases.first(where: { $0.title == value }) else { return }
@@ -190,8 +197,9 @@ extension Settings {
     let addLabel = s.label("Add keybinding", -1, add.isEnabled ? s.text : s.muted)
     addLabel.setAccessibilityElement(false)
     add.put(plus, 10, 9, 14, 14)
-    add.put(addLabel, 28, 6, 119, 21)
-    controls.put(add, width - 208, buttonsY, 151, 32)
+    let addWidth = max(151, ceil(addLabel.intrinsicContentSize.width) + 38)
+    add.put(addLabel, 28, 6, addWidth - 32, 21)
+    controls.put(add, width - 57 - addWidth, buttonsY, addWidth, 32)
     let open = keyboardButton("", "doc.badge.gearshape", bordered: true) { [weak self] in
       self?.openSharedKeybindingsFile()
     }
@@ -206,8 +214,13 @@ extension Settings {
     if let message = keyboardAccessMessage { messages.append(message) }
     messages += ([keybindingsError].compactMap { $0 } + (keyboardConfig?.issues ?? []).map(\.message)).prefix(5)
     for message in messages {
-      page.put(s.label(message, -2, s.muted), 16, y, width - 32, 24)
-      y += 29
+      let label = s.label(message, -2, s.muted)
+      label.maximumNumberOfLines = 0
+      label.lineBreakMode = .byWordWrapping
+      let height = max(24, ceil(label.cell?.cellSize(
+        forBounds: NSRect(x: 0, y: 0, width: width - 32, height: 400)).height ?? 24))
+      page.put(label, 16, y, width - 32, height)
+      y += height + 5
     }
     if let draft = keyboardNewDraft {
       let card = keyboardCard()
@@ -260,7 +273,7 @@ extension Settings {
     document.addSubview(page, positioned: .below, relativeTo: shortcutSearch.superview == nil ? nil : shortcutSearch)
     if shortcutSearch.superview == nil { document.addSubview(shortcutSearch) }
     shortcutSearch.frame = NSRect(x: leading + 16, y: controlsTop + (compact ? 121 : 80),
-      width: width - (compact ? 32 : 233), height: 34)
+      width: width - (compact ? 32 : 82 + addWidth), height: 34)
     document.setFrameSize(NSSize(width: viewport, height: y + 16))
     if let reveal {
       reveal.scrollToVisible(reveal.bounds)

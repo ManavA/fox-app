@@ -18,15 +18,24 @@ private final class LiteralTextCell: NSTextFieldCell {
 
 private final class LiteralSearchCell: NSSearchFieldCell {
   var centersSearchText = false
-  var centeredPlaceholder: NSAttributedString?
 
   override func drawInterior(withFrame cellFrame: NSRect, in controlView: NSView) {
-    super.drawInterior(withFrame: cellFrame, in: controlView)
-    guard stringValue.isEmpty, let centeredPlaceholder,
-      (controlView as? NSControl)?.currentEditor() == nil else { return }
+    guard centersSearchText, !isBezeled else {
+      super.drawInterior(withFrame: cellFrame, in: controlView)
+      return
+    }
+    searchButtonCell?.draw(withFrame: searchButtonRect(forBounds: cellFrame), in: controlView)
+    if !stringValue.isEmpty { cancelButtonCell?.draw(withFrame: cancelButtonRect(forBounds: cellFrame), in: controlView) }
+    guard (controlView as? NSControl)?.currentEditor() == nil else { return }
+    let value = stringValue.isEmpty
+      ? placeholderAttributedString ?? NSAttributedString(string: placeholderString ?? "", attributes: [
+        .font: font ?? .systemFont(ofSize: NSFont.systemFontSize), .foregroundColor: NSColor.secondaryLabelColor,
+      ])
+      : attributedStringValue
     let text = searchTextRect(forBounds: cellFrame)
-    centeredPlaceholder.draw(at: NSPoint(x: text.minX,
-      y: floor(cellFrame.midY - centeredPlaceholder.size().height / 2)))
+    let height = ceil(value.size().height)
+    value.draw(with: NSRect(x: text.minX, y: floor(cellFrame.midY - height / 2), width: text.width, height: height),
+      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
   }
 
   override func searchTextRect(forBounds rect: NSRect) -> NSRect {
@@ -34,7 +43,7 @@ private final class LiteralSearchCell: NSSearchFieldCell {
     guard centersSearchText else { return text }
     let iconEnd = searchButtonCell == nil ? rect.minX : searchButtonRect(forBounds: rect).maxX
     let start = min(text.maxX, max(rect.minX + 10, iconEnd + 6))
-    if centeredPlaceholder != nil, let font {
+    if let font {
       text.size.height = min(text.height, ceil(font.ascender - font.descender + font.leading) + 2)
     }
     return NSRect(x: start, y: floor(rect.midY - text.height / 2), width: text.maxX - start, height: text.height)
@@ -55,10 +64,6 @@ final class LiteralTextField: NSTextField {
 }
 
 final class LiteralSearchField: NSSearchField {
-  func setCenteredPlaceholder(_ placeholder: NSAttributedString) {
-    (cell as? LiteralSearchCell)?.centeredPlaceholder = placeholder
-  }
-
   convenience init(centersSearchText: Bool) {
     self.init(frame: .zero)
     (cell as? LiteralSearchCell)?.centersSearchText = centersSearchText
