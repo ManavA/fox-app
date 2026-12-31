@@ -227,6 +227,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   peerLinks: Schema.optionalKey(Schema.Boolean),
   /** Pairs with other computers by code; the pairing protocol it speaks. */
   pairing: Schema.optionalKey(Schema.Int),
+  /** Serves `home.*` and starts a copy from a project's present files (`includeChanges`). */
+  resultHome: Schema.optionalKey(Schema.Boolean),
   /** Takes workers from other computers; the version of that exchange. */
   swarmWorkers: Schema.optionalKey(Schema.Int),
   /** Thread shells carry `handoffBlocked`. Older servers hide held runs from the shell and never

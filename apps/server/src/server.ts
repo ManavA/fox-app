@@ -202,6 +202,7 @@ import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
 import * as T3ProjectFileLoader from "./project/T3ProjectFileLoader.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as ResultHome from "./home/ResultHome.ts";
 import * as FoxCheck from "./project/FoxCheck.ts";
 import * as FoxCodeGraph from "./project/FoxCodeGraph.ts";
 import * as FoxWorkspace from "./project/FoxWorkspace.ts";
@@ -1258,6 +1259,7 @@ const layerMakeRoutes = Layer.mergeAll(
         Layer.provide(ProcessRunner.layer),
         Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
         Layer.provide(ProjectionStoreV2.layer),
+        Layer.provideMerge(ResultHome.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
         Layer.provideMerge(
           CollisionGuard.layer.pipe(
             Layer.provide(ProjectionStoreV2.layer),

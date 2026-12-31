@@ -172,6 +172,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   canResumeThread,
+  awaitedWorkTitle,
   deriveProviderExtensionStatuses,
   deriveReportedModelSelection,
   formatModelSelectionEffort,
@@ -229,6 +230,7 @@ import {
 } from "react";
 import { BackgroundThreadContext } from "./chat/backgroundThread";
 import { ThreadRaces } from "./chat/ThreadRaces";
+import { useCopyStart } from "./home/useCopyStart";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import {
@@ -2918,13 +2920,22 @@ export default function ChatView(props: ChatViewProps) {
       setPendingServerThreadBranchEntry({ threadId: pendingBranchThreadId, branch });
     }
   };
-  const envMode: DraftThreadEnvMode = canOverrideServerThreadEnvMode
+  const requestedEnvMode: DraftThreadEnvMode = canOverrideServerThreadEnvMode
     ? (pendingServerThreadEnvMode ?? draftThread?.envMode ?? derivedEnvMode)
     : derivedEnvMode;
+  const copyStart = useCopyStart({
+    draft: isLocalDraftThread ? (draftThread ?? null) : null,
+    enabled: isGitRepo && !activeProjectIsScratch && multipleModelSelections === null,
+    currentBranch: gitStatusQuery.data?.refName ?? null,
+    cwd: gitStatusCwd,
+  });
+  const envMode: DraftThreadEnvMode = copyStart.ownCopy ? "worktree" : requestedEnvMode;
   const activeThreadBranch =
     canOverrideServerThreadEnvMode && pendingServerThreadBranchEntryForThread !== null
       ? pendingServerThreadBranchEntryForThread.branch
-      : (activeThread?.branch ?? null);
+      : copyStart.ownCopy
+        ? (gitStatusQuery.data?.refName ?? null)
+        : (activeThread?.branch ?? null);
   const detectedBranchPr = resolveDisplayedThreadPr({
     threadBranch: activeThreadBranch,
     gitStatus: gitStatusQuery.data,
@@ -2937,7 +2948,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const timelineBranchPr = branchPrLinkedElsewhere ? null : detectedBranchPr;
   const startFromOrigin = isLocalDraftThread
-    ? (draftThread?.startFromOrigin ?? false)
+    ? !copyStart.includeChanges && (draftThread?.startFromOrigin ?? false)
     : canOverrideServerThreadEnvMode
       ? (pendingServerThreadStartFromOriginByThreadId[activeThread?.id ?? ""] ??
         activeProjectSettings.settings.newWorktreesStartFromOrigin)
@@ -2958,6 +2969,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const prepareWorktreeOnEdit = useStableCallback(() => {
     if (!isLocalDraftThread || sendEnvMode !== "worktree" || activeWorktreePath) return;
+    if (copyStart.includeChanges) return;
     createWorktreeWhileTyping(
       appAtomRegistry,
       vcsEnvironment,
@@ -3945,6 +3957,7 @@ export default function ChatView(props: ChatViewProps) {
     phase,
     runtimeMode,
     sendEnvMode,
+    includeChanges: copyStart.includeChanges,
     worktreeRepositories,
     startFromOrigin,
     localCheckoutBranchMismatch,
@@ -4285,7 +4298,9 @@ export default function ChatView(props: ChatViewProps) {
               : activePendingApproval !== null || serverThread?.hasPendingApprovals
                 ? gt`Waiting for approval`
                 : (childInputNow?.waitingLabel ??
-                  (serverThread?.blockedOnThreadWait ? gt`Waiting for an agent` : null)),
+                  (serverThread?.blockedOnThreadWait
+                    ? gt`Waiting for an agent`
+                    : awaitedWorkTitle(pendingBackgroundTasks, messages))),
           stopShortcut:
             canInterruptRunningThread && !backgroundThread
               ? shortcutLabelForCommand(keybindings, "thread.stop", {
@@ -4589,6 +4604,7 @@ export default function ChatView(props: ChatViewProps) {
       startFromOrigin={startFromOrigin}
       onStartFromOriginChange={onStartFromOriginChange}
       envMode={envMode}
+      copiedFiles={copyStart.includeChanges ? copyStart.changedFiles : 0}
       {...(canOverrideServerThreadEnvMode
         ? {
             activeThreadBranchOverride: activeThreadBranch,
@@ -4937,6 +4953,15 @@ export default function ChatView(props: ChatViewProps) {
                           key={routeThreadKey}
                           environmentId={activeThreadRef.environmentId}
                           threadId={activeThreadRef.threadId}
+                          onOpen={(worker) => {
+                            if (worker.threadId === null) return;
+                            void navigate({
+                              to: "/$environmentId/$threadId",
+                              params: buildThreadRouteParams(
+                                scopeThreadRef(worker.environmentId, worker.threadId),
+                              ),
+                            });
+                          }}
                           onSeeChanges={(worker) => {
                             if (worker.threadId === null) return;
                             const ref = scopeThreadRef(worker.environmentId, worker.threadId);

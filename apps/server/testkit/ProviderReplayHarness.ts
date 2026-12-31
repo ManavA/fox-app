@@ -191,6 +191,8 @@ export const enabledInstanceSettings = (variant: {
 });
 
 export interface ProviderReplayLayerOptions {
+  /** Where threads without a worktree run, when a test looks at that folder. */
+  readonly projectFolder?: string;
   readonly databaseLayer?: Layer.Layer<
     SqlClient.SqlClient,
     Migrator.MigrationError | PlatformError.PlatformError | SqlError.SqlError
@@ -307,7 +309,7 @@ export function layerWithRegistry<Error>(
           Effect.succeed({
             runtimeMode: input.thread.runtimeMode,
             interactionMode: input.thread.interactionMode,
-            cwd: input.thread.worktreePath ?? workspace,
+            cwd: input.thread.worktreePath ?? options.projectFolder ?? workspace,
           }),
       };
     }),

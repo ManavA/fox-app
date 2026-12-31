@@ -312,7 +312,7 @@ function ModelPickerList({
     <div
       className={cn(
         "relative min-h-0 overflow-hidden pr-px",
-        itemKeys.length > 0 ? "flex-1" : "h-0",
+        itemKeys.length > 0 ? "min-h-10 flex-1" : "h-0",
       )}
     >
       <ComboboxListVirtualized aria-label={gt`Models`} flush={flush}>

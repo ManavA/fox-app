@@ -1,4 +1,5 @@
 import * as WorktreeBranchSync from "./WorktreeBranchSync.ts";
+import * as CopyStart from "../home/copyStart.ts";
 import * as WorkOrigin from "../auth/WorkOrigin.ts";
 import * as GuestShareService from "../guest/GuestShareService.ts";
 import * as UsageLimitRecoveryWorker from "./UsageLimitRecoveryWorker.ts";
@@ -307,6 +308,7 @@ const layerThreadLaunchProvided = ThreadLaunchService.layer.pipe(
       layerCommandReceiptStoreProvided,
       layerEventSink,
       IdAllocator.layer,
+      CopyStart.layer,
     ).pipe(Layer.provideMerge(layerProjectService)),
   ),
 );
@@ -446,7 +448,7 @@ const layerLeaves = Layer.mergeAll(
     Layer.provide(DecisionEngine.layer),
   ),
   // Terminal launch restores through it, so turn start still runs setup.
-  layerThreadWorktreeRestore,
+  layerThreadWorktreeRestore.pipe(Layer.provideMerge(CopyStart.layer)),
 );
 
 export const layer = layerCore.pipe(Layer.provideMerge(layerLeaves));

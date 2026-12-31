@@ -84,6 +84,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { FolderPrograms, FolderProgramsRunningError } from "../orchestration-v2/FolderPrograms.ts";
+import * as ResultHome from "../home/ResultHome.ts";
 import { exited, layerFoxWorkspace } from "../project/FoxWorkspace.testkit.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
@@ -404,6 +405,7 @@ const makeMachine = Effect.fnUntraced(function* (
         }),
       ),
       Layer.provide(FetchHttpClient.layer),
+      Layer.provideMerge(ResultHome.layer),
       Layer.provideMerge(DocumentText.layer),
       Layer.provide(
         Layer.succeed(HostResources.HostResources, {
@@ -2363,6 +2365,39 @@ it.live("a worker that changes files gets its own worktree and branch", () =>
   ),
 );
 
+it.live("makes no chat for a race that cannot start", () =>
+  onMachine((machine) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.remove(`${machine.cwd}/.git`, { recursive: true });
+      const projectId = ProjectId.make("project:swarm");
+      yield* (yield* ProjectService.ProjectService).create({
+        commandId: CommandId.make("create-plain-project"),
+        projectId,
+        title: "Plain",
+        workspaceRoot: machine.cwd,
+      });
+      const failure = yield* (yield* swarms)
+        .raceStart(personScope("full-access"), {
+          leadThreadId: lead,
+          task: "Fix the test",
+          createThread: {
+            projectId,
+            title: "Fix the test",
+            modelSelection: { instanceId: claude.instanceId, model: claude.model },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            workspaceStrategy: { type: "root" },
+          },
+          agents: [codex, codex],
+        })
+        .pipe(Effect.flip);
+      expect(failure.message).toBe("This folder is not a Git repository.");
+      expect(yield* (yield* Orchestrator.OrchestratorV2).getThreadShell(lead)).toBeNull();
+    }),
+  ),
+);
+
 it.live("shows no clash between racers through what a racer started", () =>
   Effect.gen(function* () {
     const detected = yield* SubscriptionRef.make<ReadonlyArray<CollisionClash>>([]);
@@ -2456,6 +2491,8 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             const orchestrator = yield* Orchestrator.OrchestratorV2;
             const service = yield* swarms;
             const scope = personScope("full-access");
+            const dirtyFile = `${machine.cwd}/my-edit.txt`;
+            yield* (yield* FileSystem.FileSystem).writeFileString(dirtyFile, "my edit");
             const raceContext = {
               version: 1,
               records: [
@@ -2609,20 +2646,16 @@ it.live.each(raceAlternativesForKeepAndUndo)(
             expect(yield* service.raceStatuses()).toEqual([{ threadId: lead, status: "working" }]);
             const input = { swarmId: group.swarmId, leadThreadId: lead };
             const keep = { type: "keep", workerId: winner!.workerId, discard: false } as const;
-            const dirtyFile = path.join(machine.cwd, "my-edit.txt");
+            // The folder was not committed, and it moves on while the agents work.
+            expect(yield* fs.readFileString(path.join(selected!, "my-edit.txt"))).toBe("my edit");
             yield* fs.writeFileString(dirtyFile, "keep my edit");
             const confirmed = {
               ...input,
               action: { ...keep, discard: true, discardWorkerIds: [loser!.workerId] },
             };
-            expect((yield* Effect.result(service.raceAction(scope, confirmed)))._tag).toBe(
-              "Failure",
-            );
-            expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
             expect(
               (yield* orchestrator.getThreadShell(loser!.threadId!))?.activeRunId,
             ).not.toBeNull();
-            yield* fs.remove(dirtyFile);
             expect(yield* service.raceAction(scope, { ...input, action: keep })).toEqual({
               discardWorkerIds: [loser!.workerId],
             });
@@ -2816,6 +2849,7 @@ it.live.each(raceAlternativesForKeepAndUndo)(
               "done",
             );
             expect(yield* fs.exists(path.join(machine.cwd, "fix.txt"))).toBe(false);
+            expect(yield* fs.readFileString(dirtyFile)).toBe("keep my edit");
             const undone = yield* groupOf(lead);
             if (alternative === "locked") {
               expect(undone.race?.availableWorkerIds).toEqual([winner!.workerId, loser!.workerId]);

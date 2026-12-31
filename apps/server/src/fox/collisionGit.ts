@@ -181,6 +181,8 @@ export const makeCollisionGit = Effect.gen(function* () {
     if (added) {
       if (current === null) return [];
       if (base !== mainHead) {
+        const started = yield* readBlob(cwd, base, path);
+        if (started?.text === current) return [];
         const integrated = yield* readBlob(cwd, mainHead, path);
         if (!integrated) return undefined;
         if (current === integrated.text) return [];
@@ -262,8 +264,10 @@ export const makeCollisionGit = Effect.gen(function* () {
     cwd: string,
     mergeBase: string,
     mainHead: string,
+    /** What a chat's own copy began with, uncommitted files of the project included. */
+    start?: string | undefined,
   ) {
-    const base = yield* squashBase(cwd, mergeBase, mainHead);
+    const base = start ?? (yield* squashBase(cwd, mergeBase, mainHead));
     const existing = progress.get(cwd);
     const scan: ScanProgress =
       existing?.base === base && existing.head === mainHead

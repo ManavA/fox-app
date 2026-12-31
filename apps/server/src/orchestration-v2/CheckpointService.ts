@@ -347,6 +347,13 @@ export const checkpointRefForScopeOrdinal = Effect.fn("checkpointRefForScopeOrdi
     scopeRef(input.scopeId, `ordinal/${input.ordinalWithinScope}`),
 );
 
+/** Where the folder was when a turn began, newest first: it can differ from the last turn's end. */
+export const turnStartRefs = (scopeId: CheckpointScopeId, turnOrdinal: number) =>
+  Effect.all([
+    scopeRef(scopeId, `native-handoff/${turnOrdinal - 1}`),
+    scopeRef(scopeId, `ordinal/${turnOrdinal - 1}`),
+  ]);
+
 function checkpointIdForScopeOrdinal(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   input: {

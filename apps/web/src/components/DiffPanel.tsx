@@ -88,6 +88,9 @@ import {
 import { useClientSettings, updateClientSettings } from "../hooks/useSettings";
 import { formatShortTimestamp } from "../timestampFormat";
 import { DiffFilePathCopyButton } from "./DiffFilePathCopyButton";
+import { AddToProject } from "./home/AddToProject";
+import { ChatChangesNotes } from "./home/ChatChangesNotes";
+import { useChatChanges } from "./home/useChatChanges";
 import { DiffPanelLoadingState, DiffPanelShell, type DiffPanelMode } from "./DiffPanelShell";
 import { useDiffWorkerPool, useDiffWorkerPoolReady } from "./DiffWorkerPoolProvider";
 import { DiffStatLabel } from "./chat/DiffStatLabel";
@@ -460,6 +463,11 @@ export default function DiffPanel({
   const rememberedBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, panelThreadRef),
   );
+  const supportsChatChanges =
+    useAtomValue(
+      serverEnvironment.configValueAtom(activeThread?.environmentId ?? null),
+      (config) => config?.environment.capabilities.resultHome,
+    ) === true;
   const diffSelection: DiffPanelSelection =
     latestTurn !== undefined &&
     (storedDiffSelection.kind === "latest-turn" ||
@@ -469,7 +477,24 @@ export default function DiffPanel({
       ? { kind: "turn", turnId: latestTurn.runId, filePath: null, revealRequestId: 0 }
       : storedDiffSelection.kind === "latest-turn"
         ? { kind: "branch", baseRef: rememberedBaseRef }
-        : storedDiffSelection;
+        : storedDiffSelection.kind === "chat" && !supportsChatChanges
+          ? { kind: "branch", baseRef: rememberedBaseRef }
+          : storedDiffSelection;
+  const isChatSelection = diffSelection.kind === "chat";
+  const chatChangesQuery = useChatChanges({
+    threadRef,
+    enabled: visible && isChatSelection && canReadFiles,
+    patch: true,
+    ignoreWhitespace: diffIgnoreWhitespace,
+    revision: workspaceMutationId,
+  });
+  const chatChanges = useRetainedScopedValue(
+    isChatSelection && threadRef
+      ? JSON.stringify([threadRef.environmentId, threadRef.threadId, diffIgnoreWhitespace])
+      : null,
+    chatChangesQuery.data,
+    chatChangesQuery.error === null,
+  );
   const toolCallSelection = diffSelection.kind === "tool-call" ? diffSelection : null;
   // Turn and git diffs name files from the repository root; a tool call's diff names them as
   // its provider recorded them, absolute or relative to the workspace.
@@ -563,7 +588,9 @@ export default function DiffPanel({
       ? `turn:${selectedTurn.runId}`
       : selectedCommitSha !== null
         ? `commit:${selectedCommitSha}`
-        : selectedGitScope;
+        : isChatSelection
+          ? "chat"
+          : selectedGitScope;
   const collapseScopeKey = panelThreadRef
     ? `${panelThreadRef.environmentId}:${panelThreadRef.threadId}:${reviewSectionId}`
     : null;
@@ -717,9 +744,11 @@ export default function DiffPanel({
   const selectedGitScopeLabel =
     selectedCommitSha !== null
       ? (selectedCommitSubject ?? gt`Commit ${{ sha: selectedCommitSha.slice(0, 7) }}`)
-      : selectedGitScope === "unstaged"
-        ? gt`Uncommitted`
-        : gt`Branch`;
+      : isChatSelection
+        ? gt`This chat`
+        : selectedGitScope === "unstaged"
+          ? gt`All changes in the folder`
+          : gt`Branch`;
   const selectedTurnLabel = gt`Turn ${{ count: selectedCheckpointTurnCount ?? "?" }}`;
   const selectedScopeLabel = toolCallSelection
     ? gt`Tool call`
@@ -787,9 +816,14 @@ export default function DiffPanel({
       ? shownSections.length > 0
         ? shownSections.map((section) => section.diff).join("\n")
         : checkpointDiffData?.diff
-      : gitDiff;
+      : isChatSelection
+        ? threadRef === null
+          ? ""
+          : chatChanges?.patch
+        : gitDiff;
   const isSelectedPatchTruncated =
     toolCallPreview?.truncated === true ||
+    (isChatSelection && chatChanges?.truncated === true) ||
     (isGitSelection && selectedGitSource?.truncated === true) ||
     (!toolCallSelection &&
       selectedTurn !== undefined &&
@@ -798,12 +832,16 @@ export default function DiffPanel({
     ? toolCallDetail
     : selectedTurn
       ? activeCheckpointDiff
-      : branchDiffPreview;
+      : isChatSelection
+        ? chatChangesQuery
+        : branchDiffPreview;
   const selectedPatchData = toolCallSelection
     ? toolCallItem
     : selectedTurn
       ? checkpointDiffData
-      : preview;
+      : isChatSelection
+        ? chatChanges
+        : preview;
   const isLoadingSelectedPatch =
     selectedPatchQuery.isPending &&
     (selectedPatchData === null ||
@@ -812,7 +850,9 @@ export default function DiffPanel({
     ? toolCallDetail.error
     : selectedTurn
       ? activeCheckpointDiff.error
-      : branchDiffPreview.error;
+      : isChatSelection
+        ? chatChangesQuery.error
+        : branchDiffPreview.error;
   const selectedPatchLoadingLabel = toolCallSelection
     ? gt`Loading tool call diff...`
     : selectedTurn
@@ -1290,7 +1330,7 @@ export default function DiffPanel({
     if (!threadRef) return;
     useDiffPanelStore.getState().selectTurn(threadRef, runId);
   };
-  const selectGitScope = (scope: "branch" | "unstaged") => {
+  const selectGitScope = (scope: "chat" | "branch" | "unstaged") => {
     if (!panelThreadRef) return;
     useDiffPanelStore.getState().selectGitScope(panelThreadRef, scope);
   };
@@ -1313,7 +1353,7 @@ export default function DiffPanel({
   const selectedScopeValue = toolCallSelection
     ? ""
     : selectedRunId === null
-      ? selectedCommitValue || selectedGitScope
+      ? selectedCommitValue || (isChatSelection ? "chat" : selectedGitScope)
       : selectedTurn?.runId === latestTurn?.runId
         ? "latest"
         : selectedTurnValue;
@@ -1324,7 +1364,7 @@ export default function DiffPanel({
       .selectTurnRepository(threadRef, selectedTurn.runId, key === ALL_REPOSITORIES ? null : key);
   };
   const selectScopeValue = (value: string) => {
-    if (value === "unstaged" || value === "branch") {
+    if (value === "chat" || value === "unstaged" || value === "branch") {
       selectGitScope(value);
       useDiffPanelStore.getState().setDefaultScope(value);
     } else if (value === selectedCommitValue) {
@@ -1370,7 +1410,7 @@ export default function DiffPanel({
             <span className="truncate" dir={textDirection(selectedScopeLabel)}>
               {selectedScopeLabel}
             </span>
-            <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />
+            <ChevronDownIcon className="size-3.5 shrink-0" />
           </DropdownMenuTrigger>
           {headerCommitSha !== null ? (
             selectedCommitUrl ? (
@@ -1398,14 +1438,21 @@ export default function DiffPanel({
             <DropdownMenuRadioGroup value={selectedScopeValue} onValueChange={selectScopeValue}>
               {turnDiffsOnly ? null : (
                 <>
+                  {supportsChatChanges ? (
+                    <DropdownMenuRadioItem value="chat" closeOnClick>
+                      <span>
+                        <T>This chat</T>
+                      </span>
+                    </DropdownMenuRadioItem>
+                  ) : null}
+                  <DropdownMenuRadioItem value="unstaged" closeOnClick>
+                    <span>
+                      <T>All changes in the folder</T>
+                    </span>
+                  </DropdownMenuRadioItem>
                   <DropdownMenuRadioItem value="branch" closeOnClick>
                     <span>
                       <T>Branch</T>
-                    </span>
-                  </DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="unstaged" closeOnClick>
-                    <span>
-                      <T>Uncommitted</T>
                     </span>
                   </DropdownMenuRadioItem>
                 </>
@@ -1643,7 +1690,8 @@ export default function DiffPanel({
         <ToggleGroup
           aria-label={gt`Diff layout`}
           className="shrink-0"
-          variant="segmented"
+          variant="ghost"
+          size="xs"
           value={[diffLayout]}
           onValueChange={(value) => {
             const next = value[0];
@@ -1653,10 +1701,10 @@ export default function DiffPanel({
           }}
         >
           <Toggle aria-label={gt`Stacked diff view`} value="stacked">
-            <Rows3Icon className="size-3.5" />
+            <Rows3Icon className="size-3.5 opacity-100" />
           </Toggle>
           <Toggle aria-label={gt`Split diff view`} value="split">
-            <Columns2Icon className="size-3.5" />
+            <Columns2Icon className="size-3.5 opacity-100" />
           </Toggle>
         </ToggleGroup>
         <DropdownMenu>
@@ -1860,7 +1908,7 @@ export default function DiffPanel({
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>No completed turns yet.</T>
         </div>
-      ) : isGitSelection && !canReadFiles ? (
+      ) : (isGitSelection || isChatSelection) && !canReadFiles ? (
         fileAccess.isPending ? (
           <DiffPanelLoadingState label={gt`Checking file access...`} />
         ) : (
@@ -1871,6 +1919,10 @@ export default function DiffPanel({
       ) : (
         <>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+            {threadRef && canReadFiles ? (
+              <AddToProject threadRef={threadRef} revision={workspaceMutationId} />
+            ) : null}
+            {isChatSelection && chatChanges ? <ChatChangesNotes changes={chatChanges} /> : null}
             {preview?.incomplete && (selectedPatchError || !isLoadingSelectedPatch) && (
               <p className="shrink-0 border-b border-border/70 bg-muted/40 px-3 py-1.5 text-2xs text-muted-foreground">
                 {selectedPatchError

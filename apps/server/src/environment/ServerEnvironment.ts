@@ -322,6 +322,7 @@ export const make = Effect.gen(function* () {
       secretSourceCheck: true,
       projectWorktreeCleanup: true,
       settledWorktreeCleanup: true,
+      resultHome: true,
       worktreesDirectory: true,
       fastWorktreeCheckout: true,
       // A Mac clones its cached checkout instead, which is about as fast.

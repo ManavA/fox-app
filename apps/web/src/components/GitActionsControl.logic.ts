@@ -688,24 +688,26 @@ export type ChangesLineTotals = {
 // working tree and the Changes row read +0 while Diff still showed the work.
 // The Diff panel's branch comparison wins when it has file stats, so a remembered base or
 // hidden whitespace reads the same in the row as in the panel.
+type CountedFile = Parameters<typeof summarizeChangedFiles>[0][number];
+
+function totalsOf(files: ReadonlyArray<CountedFile>, baseRef: string | null): ChangesLineTotals {
+  let insertions = 0;
+  let deletions = 0;
+  for (const file of files) {
+    insertions += file.additions;
+    deletions += file.deletions;
+  }
+  return { insertions, deletions, baseRef, breakdown: summarizeChangedFiles(files) };
+}
+
+export const resolveChatTotals = (files: ReadonlyArray<CountedFile>): ChangesLineTotals =>
+  totalsOf(files, null);
+
 export function resolveChangesTotals(
   status: VcsStatusResult | null | undefined,
   branchPreview?: ReviewDiffPreviewSource | null,
 ): ChangesLineTotals | null {
-  if (branchPreview?.files) {
-    let insertions = 0;
-    let deletions = 0;
-    for (const file of branchPreview.files) {
-      insertions += file.additions;
-      deletions += file.deletions;
-    }
-    return {
-      insertions,
-      deletions,
-      baseRef: branchPreview.baseRef,
-      breakdown: summarizeChangedFiles(branchPreview.files),
-    };
-  }
+  if (branchPreview?.files) return totalsOf(branchPreview.files, branchPreview.baseRef);
   if (!status) return null;
   const branch = status.branchChanges;
   const tree = { ...status.workingTree, baseRef: null };

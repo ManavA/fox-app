@@ -520,6 +520,7 @@ const PersistedDraftThreadState = Schema.Struct({
       }),
     ),
   ),
+  startFailed: Schema.optionalKey(Schema.Boolean),
 });
 type PersistedDraftThreadState = typeof PersistedDraftThreadState.Type;
 
@@ -627,6 +628,8 @@ export interface DraftSessionState {
    */
   group?: ThreadGroup;
   promotedTo?: ScopedThreadRef | null;
+  /** Its last send was refused, so a chat the server already made for it is not starting. */
+  startFailed?: boolean;
 }
 
 export type DraftThreadState = DraftSessionState;
@@ -2004,6 +2007,7 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
     worktreeRepositoriesEqual(left.worktreeRepositories, right.worktreeRepositories) &&
     sameThreadGroup(left.group, right.group) &&
+    left.startFailed === right.startFailed &&
     scopedThreadRefsEqual(left.promotedTo, right.promotedTo)
   );
 }
@@ -2199,6 +2203,7 @@ function normalizePersistedDraftThreads(
             }
           : {}),
         ...(isThreadGroup(candidateDraftThread.group) ? { group: candidateDraftThread.group } : {}),
+        ...(candidateDraftThread.startFailed === true ? { startFailed: true } : {}),
         promotedTo,
       };
     }
@@ -3051,6 +3056,7 @@ function toHydratedDraftThreadState(
       ? { worktreeRepositories: persistedDraftThread.worktreeRepositories }
       : {}),
     ...(persistedDraftThread.group ? { group: persistedDraftThread.group } : {}),
+    ...(persistedDraftThread.startFailed ? { startFailed: true } : {}),
     promotedTo: persistedDraftThread.promotedTo
       ? scopeThreadRef(
           persistedDraftThread.promotedTo.environmentId as EnvironmentId,
@@ -3355,6 +3361,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               ...(checkoutPullRequest ? { checkoutPullRequest } : {}),
               ...(worktreeRepositories ? { worktreeRepositories } : {}),
               ...(existing.group ? { group: existing.group } : {}),
+              ...(existing.startFailed ? { startFailed: true } : {}),
               promotedTo: existing.promotedTo ?? null,
             };
             const isUnchanged =
@@ -5295,14 +5302,15 @@ export function useComposerDraftModelState(
 }
 
 /** Threads a sent draft is launching into: from their shell's arrival until the server owns the send. */
-export function usePromotingDraftThreadKeys(): ReadonlyArray<string> {
-  return useComposerDraftStore(
-    useShallow((state) =>
-      Object.values(state.draftThreadsByThreadKey).flatMap((draft) =>
-        draft.promotedTo ? [scopedThreadKey(draft.promotedTo)] : [],
-      ),
-    ),
+export const promotingDraftThreadKeys = (
+  state: Pick<ComposerDraftStoreState, "draftThreadsByThreadKey">,
+): ReadonlyArray<string> =>
+  Object.values(state.draftThreadsByThreadKey).flatMap((draft) =>
+    draft.promotedTo && !draft.startFailed ? [scopedThreadKey(draft.promotedTo)] : [],
   );
+
+export function usePromotingDraftThreadKeys(): ReadonlyArray<string> {
+  return useComposerDraftStore(useShallow(promotingDraftThreadKeys));
 }
 
 export function markPromotedDraftThreadByRef(threadRef: ScopedThreadRef): void {
@@ -5330,6 +5338,7 @@ export function restoreFailedDraftThread(
         threadId,
         ...(threadId !== draftThread.threadId ? { createdAt: new Date().toISOString() } : {}),
         promotedTo: null,
+        startFailed: true,
       },
     },
   }));

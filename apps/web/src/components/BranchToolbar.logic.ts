@@ -99,6 +99,14 @@ export function resolveEnvModeLabel(mode: EnvMode, resolve: MessageResolver = mS
   return mode === "worktree" ? resolve(msg("New worktree")) : resolve(msg("Current checkout"));
 }
 
+/** Names the uncommitted files that the copy starts with. */
+export function newWorktreeLabel(copiedFiles: number, resolve: MessageResolver = mSource): string {
+  if (copiedFiles === 0) return resolveEnvModeLabel("worktree", resolve);
+  return copiedFiles === 1
+    ? resolve(msg("New worktree with your 1 changed file"))
+    : resolve(msg`New worktree with your ${{ count: copiedFiles }} changed files`);
+}
+
 export const WORKTREE_SUBMODULES_LABELS: Record<WorktreeSubmodules, string> = {
   recursive: msg("Recursive"),
   "top-level": msg("Top level only"),

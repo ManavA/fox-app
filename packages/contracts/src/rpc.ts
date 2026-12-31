@@ -654,6 +654,17 @@ import {
   SwarmSendResult,
   SwarmTask,
 } from "./swarm.ts";
+import {
+  HomeAddInput,
+  HomeChatChanges,
+  HomeChatChangesInput,
+  HomeFailure,
+  HomeFolder,
+  HomeFolderInput,
+  HomeStatus,
+  HomeThreadInput,
+  HomeUndoInput,
+} from "./home.ts";
 
 export const WS_METHODS = {
   foxRead: "fox.read",
@@ -671,6 +682,13 @@ export const WS_METHODS = {
   projectsSearchEntries: "projects.searchEntries",
   projectsWriteFile: "projects.writeFile",
   projectsMutate: "projects.mutate",
+  homeStatus: "home.status",
+  homeAdd: "home.add",
+  homeUndo: "home.undo",
+  homeFit: "home.fit",
+  homeRemoveCopy: "home.removeCopy",
+  homeFolder: "home.folder",
+  homeChatChanges: "home.chatChanges",
   swarmSubscribe: "swarm.subscribe",
   swarmStart: "swarm.start",
   raceStart: "race.start",
@@ -3179,6 +3197,43 @@ const WsOrchestrationV2SubscribeActivityLinesRpc = Rpc.make(
   },
 );
 
+const HomeRpcError = Schema.Union([HomeFailure, EnvironmentAuthorizationError]);
+const WsHomeStatusRpc = Rpc.make(WS_METHODS.homeStatus, {
+  payload: HomeThreadInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeAddRpc = Rpc.make(WS_METHODS.homeAdd, {
+  payload: HomeAddInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeUndoRpc = Rpc.make(WS_METHODS.homeUndo, {
+  payload: HomeUndoInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeFitRpc = Rpc.make(WS_METHODS.homeFit, {
+  payload: HomeThreadInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeRemoveCopyRpc = Rpc.make(WS_METHODS.homeRemoveCopy, {
+  payload: HomeThreadInput,
+  success: HomeStatus,
+  error: HomeRpcError,
+});
+const WsHomeFolderRpc = Rpc.make(WS_METHODS.homeFolder, {
+  payload: HomeFolderInput,
+  success: HomeFolder,
+  error: HomeRpcError,
+});
+const WsHomeChatChangesRpc = Rpc.make(WS_METHODS.homeChatChanges, {
+  payload: HomeChatChangesInput,
+  success: HomeChatChanges,
+  error: HomeRpcError,
+});
+
 const SwarmRpcError = Schema.Union([OrchestratorMcpFailure, EnvironmentAuthorizationError]);
 const SwarmTarget = {
   swarmId: Schema.optionalKey(TrimmedNonEmptyString),
@@ -3885,6 +3940,13 @@ export const WsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribeThreadRpc,
   WsOrchestrationV2SubscribeCommandOutputRpc,
   WsOrchestrationV2SubscribeActivityLinesRpc,
+  WsHomeStatusRpc,
+  WsHomeAddRpc,
+  WsHomeUndoRpc,
+  WsHomeFitRpc,
+  WsHomeRemoveCopyRpc,
+  WsHomeFolderRpc,
+  WsHomeChatChangesRpc,
   WsSwarmSubscribeRpc,
   WsSwarmStartRpc,
   WsRaceStartRpc,

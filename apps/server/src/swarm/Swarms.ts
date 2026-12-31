@@ -97,7 +97,8 @@ import { layer as processRunnerLayer } from "../processRunner.ts";
 import { FoxWorkspace } from "../project/FoxWorkspace.ts";
 import { checkRaceResult, recordedRaceChecks } from "./RaceChecks.ts";
 import { FolderPrograms } from "../orchestration-v2/FolderPrograms.ts";
-import { makeRaceGit } from "./RaceGit.ts";
+import { ResultHome } from "../home/ResultHome.ts";
+import { makeRaceGit, raceFailure } from "./RaceGit.ts";
 import { clashWorkers, type RaceMember, visibleClash } from "./raceClashes.ts";
 import { suggestRaceWinner } from "./raceComparison.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
@@ -415,6 +416,7 @@ const make = Effect.gen(function* () {
   const git = yield* GitVcsDriver.GitVcsDriver;
   const fox = Option.getOrUndefined(yield* Effect.serviceOption(FoxWorkspace));
   const raceGit = yield* makeRaceGit;
+  const home = yield* ResultHome;
   const folderPrograms = yield* FolderPrograms;
   const raceLock = yield* Semaphore.make(1);
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -832,6 +834,10 @@ const make = Effect.gen(function* () {
     rows: ReadonlyArray<SwarmStore.WorkerRow>,
   ) {
     const lead = race.kept === null || race.undone ? null : yield* shellOf(leadThreadId);
+    const homeId = race.undone ? undefined : race.kept?.homeId;
+    const added =
+      homeId !== undefined && (yield* home.isAdded(homeId).pipe(Effect.orElseSucceed(() => false)));
+    const undone = race.undone || (homeId !== undefined && !added);
     const availableWorkerIds = yield* Effect.filter(
       rows,
       Effect.fnUntraced(function* (row) {
@@ -858,14 +864,10 @@ const make = Effect.gen(function* () {
         ),
       ),
       suggestion: settled ? suggestRaceWinner(measured.filter(({ files }) => files > 0)) : null,
-      kept: race.undone ? null : (race.kept?.workerId ?? null),
+      kept: undone ? null : (race.kept?.workerId ?? null),
       availableWorkerIds,
-      canUndo:
-        !race.undone &&
-        lead !== null &&
-        lead.activeRunId === null &&
-        race.kept?.lastMessageAt === lastMessageAt(lead),
-      undone: race.undone,
+      canUndo: added && lead !== null && lead.activeRunId === null,
+      undone,
       cleanupPending: (race.kept?.cleanup.length ?? 0) > 0,
     } satisfies RaceView;
   });
@@ -993,6 +995,7 @@ const make = Effect.gen(function* () {
             : {
                 quiet: true as const,
                 worktreeBase: race.base,
+                worktreeSnapshot: race.snapshot === true,
                 raceMessageId: race.messageId,
               }),
           ...input,
@@ -2235,6 +2238,7 @@ const make = Effect.gen(function* () {
                 : {
                     race: {
                       base: input.race.base,
+                      snapshot: true,
                       messageId: input.race.prompt.id,
                       kept: null,
                       undone: false,
@@ -2562,6 +2566,11 @@ const make = Effect.gen(function* () {
       if (input.createThread !== undefined) {
         if (scope.thread !== undefined)
           return yield* invalid("Only a client can start a new race chat.");
+        // Without this check a refused race leaves an empty chat behind.
+        yield* fox.resolve({ projectId: input.createThread.projectId }).pipe(
+          Effect.mapError(() => invalid("Open a Git project to start a race.")),
+          Effect.flatMap(raceGit.rootOf),
+        );
         const commandId = CommandId.make(`race:chat:${input.leadThreadId}`);
         const { group, ...createThread } = input.createThread;
         const workspaceStrategy = yield* launch
@@ -2605,9 +2614,7 @@ const make = Effect.gen(function* () {
       const cwd = yield* fox
         .resolve({ projectId: lead.projectId, threadId: lead.id })
         .pipe(Effect.mapError(() => invalid("Open a Git project to start a race.")));
-      const base = yield* raceGit.cleanBase(cwd);
-      if (existing?.race != null && existing.race.base !== base)
-        return yield* invalid("This branch moved after the race started.");
+      const base = existing?.race?.base ?? (yield* raceGit.start(cwd, lead.id, swarmId));
       const catalog = yield* providers.getProviders;
       return yield* start(scope, {
         leadThreadId: lead.id,
@@ -2784,9 +2791,9 @@ const make = Effect.gen(function* () {
       });
       if (input.action.type === "undo") {
         const kept = race.kept;
-        if (race.undone || kept === null || kept.lastMessageAt !== lastMessageAt(lead)) {
-          return yield* invalid("Undo is available until the next message.");
-        }
+        const homeId = kept?.homeId;
+        if (race.undone || kept === null || homeId === undefined)
+          return yield* invalid("There is no result to take back.");
         return yield* withWorkspaceLease(
           cwd,
           threadDispatch.withDeletionLock(
@@ -2796,7 +2803,7 @@ const make = Effect.gen(function* () {
                 yield* checkLeadCheckout;
                 const running = yield* programsRunning;
                 if (running !== null) return running;
-                yield* raceGit.undo(cwd, race.base, kept.tree);
+                yield* home.takeBack(homeId).pipe(Effect.mapError(raceFailure));
                 yield* stored(
                   store.updateRace(swarm.swarmId, {
                     ...race,
@@ -2812,7 +2819,12 @@ const make = Effect.gen(function* () {
         );
       }
       const { workerId, discard } = input.action;
-      const prior = race.undone ? null : race.kept;
+      const prior =
+        race.undone ||
+        (race.kept?.homeId !== undefined &&
+          !(yield* home.isAdded(race.kept.homeId).pipe(Effect.mapError(raceFailure))))
+          ? null
+          : race.kept;
       if (prior !== null && prior.workerId !== workerId) {
         return yield* invalid("This race already has a result.");
       }
@@ -2831,9 +2843,13 @@ const make = Effect.gen(function* () {
         if (selected?.worktreePath == null || selected.activeRunId !== null) {
           return yield* invalid("The selected checkout changed. Review the worker chat.");
         }
-        if ((yield* raceGit.cleanBase(cwd)) !== race.base) {
+        const fits = yield* home.status(selected.id).pipe(Effect.mapError(raceFailure));
+        if (fits.state === "clash" || fits.state === "fitting") {
           return yield* invalid(
-            "This branch moved after the race started. Review the worker's changes before applying them.",
+            `This result does not fit the folder as it is now: ${fits.clashes
+              .slice(0, 5)
+              .map((clash) => clash.path)
+              .join(", ")}. Open its chat and choose "Let the agent fit it".`,
           );
         }
       }
@@ -2954,12 +2970,25 @@ const make = Effect.gen(function* () {
         if (selectedTree !== undefined) {
           const running = yield* programsRunning;
           if (running !== null) return running;
-          yield* raceGit.keep(cwd, race.base, selectedTree);
+          if (selected?.worktreePath == null)
+            return yield* invalid("The selected checkout changed. Review the worker chat.");
+          const added = yield* home
+            .bring({
+              threadId: selected.id,
+              folder: cwd,
+              copy: selected.worktreePath,
+              base: yield* raceGit.treeOfCommit(selected.worktreePath, race.base),
+              result: selectedTree,
+              kind: "changes",
+              message: swarm.title,
+            })
+            .pipe(Effect.mapError(raceFailure));
           kept = {
             workerId,
             tree: selectedTree,
             lastMessageAt: lastMessageAt(lead),
             discard: false,
+            homeId: added.id,
             cleanup: losing.map((entry) => entry.workerId),
           };
           yield* stored(store.updateRace(swarm.swarmId, { ...race, kept, undone: false }));

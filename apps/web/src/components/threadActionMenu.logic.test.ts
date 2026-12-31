@@ -110,6 +110,19 @@ describe("buildThreadActionMenuItems", () => {
 });
 
 describe("buildSidebarThreadMenuItems", () => {
+  it("offers a copy's result on the first level, once its agent is done", () => {
+    const entry = (isRunning: boolean, canAddToProject: boolean) =>
+      buildSidebarThreadMenuItems({
+        ...baseState,
+        isRunning,
+        canAddToProject,
+        confirmsDelete: true,
+      }).find(({ id }) => id === "add-to-project");
+    expect(entry(false, true)?.disabled).toBe(false);
+    expect(entry(true, true)?.disabled).toBe(true);
+    expect(entry(false, false)).toBeUndefined();
+  });
+
   it("keeps guest sharing, copying and triage open to read-only clients", () => {
     const items = buildSidebarThreadMenuItems({
       ...baseState,

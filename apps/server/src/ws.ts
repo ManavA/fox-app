@@ -160,6 +160,8 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import type { McpInvocationScope } from "./mcp/McpInvocationContext.ts";
 import * as CollisionGuard from "./fox/CollisionGuardService.ts";
+import * as HomeRpc from "./home/wsRpc.ts";
+import * as ResultHome from "./home/ResultHome.ts";
 import * as Swarms from "./swarm/Swarms.ts";
 import * as AgentMcpServers from "./mcp/AgentMcpServers.ts";
 import { listAgentTools } from "./mcp/resolveAgentTools.ts";
@@ -1452,7 +1454,10 @@ export const layerDecisionWsRpc = (session: EnvironmentAuth.AuthenticatedSession
     }),
   );
 
+export const HomeWsRpcGroup = pickServerWsRpcGroup(HomeRpc.HOME_WS_RPC_TAGS);
+
 const EXTRACTED_WS_RPC_TAGS = new Set<string>([
+  ...HomeRpc.HOME_WS_RPC_TAGS,
   ...SERVER_CONFIG_WS_RPC_TAGS,
   ...SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS,
   ...AUTH_ACCESS_WS_RPC_TAGS,
@@ -1464,6 +1469,7 @@ const EXTRACTED_WS_RPC_TAGS = new Set<string>([
   ...DECISION_WS_RPC_TAGS,
 ]);
 type ExtractedWsRpcTag =
+  | (typeof HomeRpc.HOME_WS_RPC_TAGS)[number]
   | (typeof SERVER_CONFIG_WS_RPC_TAGS)[number]
   | (typeof SERVER_LIFECYCLE_TELEMETRY_WS_RPC_TAGS)[number]
   | (typeof AUTH_ACCESS_WS_RPC_TAGS)[number]
@@ -3822,6 +3828,7 @@ const layerWsRpc = (
     layerServerLifecycleAndTelemetryWsRpc(currentSession.sessionId),
     layerAuthAccessWsRpc(currentSession.sessionId),
     layerDecisionWsRpc(currentSession),
+    HomeWsRpcGroup.toLayer(HomeRpc.homeHandlers),
     layerSwarmWsRpc(
       environmentId,
       currentSession.sessionId,
@@ -5933,6 +5940,7 @@ export const layer = Layer.unwrap(
   Effect.gen(function* () {
     const environmentId = yield* (yield* ServerEnvironment.ServerEnvironment).getEnvironmentId;
     const swarms = yield* Swarms.Swarms;
+    const resultHome = yield* ResultHome.ResultHome;
     const linkedWork = yield* LinkedWork;
     const collisionGuard = yield* CollisionGuard.CollisionGuardService;
     const serverBrowser = yield* ServerBrowser.ServerBrowser;
@@ -5987,6 +5995,7 @@ export const layer = Layer.unwrap(
                 Layer.mergeAll(
                   Layer.succeed(SqlClient.SqlClient, sql),
                   Layer.succeed(Swarms.Swarms, swarms),
+                  Layer.succeed(ResultHome.ResultHome, resultHome),
                   Layer.succeed(LinkedWork, linkedWork),
                   Layer.succeed(CollisionGuard.CollisionGuardService, collisionGuard),
                   Layer.succeed(ServerSelfUpdate.RefusedUpdates, refusedUpdates),

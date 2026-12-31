@@ -1019,6 +1019,10 @@ const WorktreeLaunchStrategy = Schema.Struct({
   ),
   /** `repositories` were picked for an agent that could not name them: a discovered one that fails is skipped. */
   discoveredOptional: Schema.optional(Schema.Boolean),
+  /** Starts from the project folder's present files instead of `baseRef`, uncommitted ones included. */
+  includeChanges: Schema.optional(Schema.Boolean),
+  /** The commit Fox made of those files earlier, for copies that must all start alike. */
+  snapshot: Schema.optional(GitRefName),
 });
 
 const ExistingWorkspaceLaunchStrategies = [

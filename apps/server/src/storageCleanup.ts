@@ -49,6 +49,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
+import { HOME_REFS_PREFIX } from "./home/homeGit.ts";
 import * as ServerConfig from "./config.ts";
 import * as GitManager from "./git/GitManager.ts";
 import * as GitWorkflowService from "./git/GitWorkflowService.ts";
@@ -1538,6 +1539,7 @@ const make = Effect.gen(function* () {
             "HEAD",
             // Checkpoint refs hold workspace snapshots, not commits a user could lose.
             "--exclude=refs/t3/*",
+            "--exclude=refs/fox/*",
             "--all",
             "--reflog",
             "--not",
@@ -3171,6 +3173,7 @@ const make = Effect.gen(function* () {
           }
         }
       }
+      prefixes.push(`${HOME_REFS_PREFIX}/${Base64Url.encode(row.threadId)}/`);
       for (const prefix of prefixes) ownerByPrefix.set(prefix, row);
       // A worktree may already be gone; its refs live in the shared repository.
       for (const cwd of [row.cwd, row.worktreePath, row.workspaceRoot]) {
@@ -3230,7 +3233,11 @@ const make = Effect.gen(function* () {
       const patterns =
         prefixes.size <= 64
           ? [...prefixes].map((prefix) => prefix.slice(0, -1))
-          : ["refs/t3/checkpoints/", "refs/t3/orchestration-v2/checkpoints/"];
+          : [
+              "refs/t3/checkpoints/",
+              "refs/t3/orchestration-v2/checkpoints/",
+              `${HOME_REFS_PREFIX}/`,
+            ];
       // Live threads' refs can outgrow any output cap, so keep only owned refs as lines arrive.
       const ownedRefs: string[] = [];
       const result = yield* git

@@ -34,6 +34,7 @@ export type ThreadActionMenuId =
   | "mark-unread"
   | "organize"
   | "hand-off"
+  | "add-to-project"
   | "share-guest"
   | "move-workspace"
   | "continue-elsewhere"
@@ -150,6 +151,8 @@ export interface ThreadActionMenuState {
   /** The thread's agent can continue in its own terminal session on this machine. */
   readonly canContinueInTerminal?: boolean;
   readonly canMoveWorkspace?: boolean;
+  /** The chat works in a copy whose result can go into the project folder. */
+  readonly canAddToProject?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
@@ -482,6 +485,15 @@ export function buildSidebarThreadMenuItems(
   ];
   const groupedItems = joinMenuGroups([
     status,
+    state.canAddToProject
+      ? [
+          {
+            id: "add-to-project" as const,
+            label: resolve(msg("Add to project")),
+            disabled: state.isRunning,
+          },
+        ]
+      : [],
     [
       {
         id: "rename",
@@ -587,6 +599,16 @@ export function buildThreadActionMenuItems(
             id: "new-thread-on-branch" as const,
             label: resolve(msg`New chat on ${{ branch: state.branch }}`),
             icon: "message-square-plus",
+          },
+        ]
+      : []),
+    ...(state.canAddToProject
+      ? [
+          {
+            id: "add-to-project" as const,
+            label: resolve(msg("Add to project")),
+            icon: "folder-input",
+            disabled: state.isRunning,
           },
         ]
       : []),

@@ -433,7 +433,7 @@ import {
 } from "@t3tools/client-runtime/model-traits";
 import { getProviderModelCapabilities } from "../../providerModels";
 import { getProviderInstanceSummary } from "@t3tools/client-runtime/provider-status";
-import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
+import { type RaceAgentOption, pickRaceAgent, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
@@ -1530,7 +1530,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const defaultRaceAgents = [
     raceOptions.find((option) => raceAgentKey(option) === currentRaceKey),
     raceOptions.find((option) => raceAgentKey(option) !== currentRaceKey),
-  ].flatMap((option) => (option ? [{ instanceId: option.instanceId, model: option.model }] : []));
+  ].flatMap((option) =>
+    option
+      ? [
+          pickRaceAgent(
+            option,
+            selectedModelOptionsForDispatch
+              ?.find(({ id }) => id === option.effort?.id)
+              ?.value?.toString(),
+          ),
+        ]
+      : [],
+  );
   const selectedModelForPickerWithCustomFallback = (() => {
     const currentOptions = modelOptionsByInstance.get(selectedInstanceId) ?? [];
     return currentOptions.some((option) => option.slug === selectedModelForPicker)

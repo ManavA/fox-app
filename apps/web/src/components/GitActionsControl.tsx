@@ -60,6 +60,7 @@ import {
   type DefaultBranchConfirmableAction,
   requiresDefaultBranchConfirmation,
   resolveChangesTotals,
+  resolveChatTotals,
   resolveDefaultBranchActionDialogCopy,
   resolveFeatureBranchUnavailableReason,
   resolveGitActionProgressPresentation,
@@ -70,6 +71,7 @@ import {
   resolveQuickAction,
   resolveThreadBranchUpdate,
 } from "./GitActionsControl.logic";
+import { useChatChanges, useSupportsChatChanges } from "./home/useChatChanges";
 import { toBranchActionErrorMessage } from "./BranchToolbar.logic";
 import { WizardPopup, WizardHeader, WizardSteps, WizardPanel, WizardFooter } from "./ui/wizard";
 import { StartTruncatedPath } from "./StartTruncatedPath";
@@ -1104,8 +1106,18 @@ function CheckoutGitActionsControl({
   // Same input and workspace revision as the Diff panel's branch query, so both read one
   // cached result, under the same status detail.
   const changesStatusRevision = branchChangesStatusRevision(gitStatusForActions) ?? null;
+  const supportsChatChanges = useSupportsChatChanges(activeThreadRef);
+  const countsChat = composerStatus && supportsChatChanges;
+  const chatChanges = useChatChanges({
+    threadRef: activeThreadRef,
+    enabled: countsChat && showChanges && isRepo,
+    patch: false,
+    ignoreWhitespace,
+    revision: workspaceMutationId,
+  });
   const changesPreview = useEnvironmentQuery(
     showChanges &&
+      !countsChat &&
       isRepo &&
       canReadFiles &&
       changesStatusRevision !== null &&
@@ -1127,10 +1139,12 @@ function CheckoutGitActionsControl({
         )
       : null,
   );
-  const resolvedChangesTotals = resolveChangesTotals(
-    gitStatusForActions,
-    changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
-  );
+  const resolvedChangesTotals = countsChat
+    ? resolveChatTotals(chatChanges.data?.files ?? [])
+    : resolveChangesTotals(
+        gitStatusForActions,
+        changesPreview.data?.sources.find((source) => source.kind === "branch-range"),
+      );
   const changesTotals = resolvedChangesTotals ?? { insertions: 0, deletions: 0 };
   const changesBreakdown = resolvedChangesTotals?.breakdown ?? null;
   const changesBaseLabel = resolvedChangesTotals

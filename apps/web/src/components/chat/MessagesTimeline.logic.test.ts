@@ -2896,6 +2896,25 @@ describe("linked timeline resources", () => {
   });
   const common = { isWorking: false, turnDiffSummaries: [], supportsConversationRollback: false };
 
+  it("leaves the agents of a race to the race's own card", () => {
+    // Outside a run, so that no fold hides the rows.
+    const racer = event("racer", "subagent", null as never);
+    const rows = deriveMessagesTimelineRows({
+      ...common,
+      timelineEntries: [
+        {
+          ...racer,
+          projectedItem: {
+            item: { ...racer.projectedItem.item, raceWorker: true },
+          } as OrchestrationV2ProjectedTurnItem,
+        },
+        event("helper", "subagent", null as never),
+      ],
+    });
+    expect(JSON.stringify(rows)).toContain("helper");
+    expect(JSON.stringify(rows)).not.toContain("racer");
+  });
+
   it.each([
     { status: "completed", envelope: "direct", role: "general" },
     { status: "completed", envelope: "structured", role: "general" },

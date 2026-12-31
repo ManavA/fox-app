@@ -82,6 +82,7 @@ import { LinkedWork, WorkOrigin } from "../auth/WorkOrigin.ts";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as CopyStart from "../home/copyStart.ts";
 import * as SuperAgentMode from "../superAgent/SuperAgentMode.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
@@ -103,6 +104,8 @@ export type ThreadLaunchWorkspaceStrategy =
       readonly startFromOrigin?: boolean | undefined;
       readonly repositories?: ReadonlyArray<{ readonly path: string }> | undefined;
       readonly discoveredOptional?: boolean | undefined;
+      readonly includeChanges?: boolean | undefined;
+      readonly snapshot?: string | undefined;
     };
 
 export interface ThreadLaunchInitialMessage {
@@ -402,6 +405,7 @@ const make = Effect.gen(function* () {
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const taskFolders = yield* TaskFolders.TaskFolders;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
+  const copyStart = yield* Effect.serviceOption(CopyStart.CopyStart);
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   // A project-folder launch that names no branch records the folder's checkout, as the composer does.
@@ -894,8 +898,30 @@ const make = Effect.gen(function* () {
         const requestedBaseRef = input.workspaceStrategy.baseRef;
         let startRef = requestedBaseRef;
         let baseRefName = requestedBaseRef;
+        let snapshot = projectIsRepository ? input.workspaceStrategy.snapshot : undefined;
+        if (
+          projectIsRepository &&
+          Option.isSome(copyStart) &&
+          (snapshot !== undefined || input.workspaceStrategy.includeChanges === true)
+        ) {
+          snapshot ??= (yield* copyStart.value
+            .present(project.workspaceRoot, threadId)
+            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)))).commit;
+          const head = yield* copyStart.value
+            .headOf(project.workspaceRoot, snapshot)
+            .pipe(Effect.mapError(mapError(input, "provision-worktree", threadId)));
+          startRef = head ?? snapshot;
+          baseRefName =
+            (head === null
+              ? null
+              : yield* git
+                  .currentBranch(project.workspaceRoot)
+                  .pipe(Effect.orElseSucceed(() => null))) ?? startRef;
+        }
         const remote =
-          input.workspaceStrategy.startFromOrigin === true && projectIsRepository
+          snapshot === undefined &&
+          input.workspaceStrategy.startFromOrigin === true &&
+          projectIsRepository
             ? yield* git
                 .resolveWorktreeBaseRemote({
                   cwd: project.workspaceRoot,
@@ -1127,6 +1153,18 @@ const make = Effect.gen(function* () {
         branch = worktree.refName;
         createdWorktreePath = worktreePath;
         createdBranch = branch;
+        if (projectIsRepository && Option.isSome(copyStart)) {
+          yield* copyStart.value.begin({ threadId, copy: worktreePath, snapshot }).pipe(
+            Effect.catch((error) =>
+              snapshot === undefined
+                ? Effect.logWarning("Could not note what a copy started from", {
+                    threadId,
+                    detail: error.detail,
+                  })
+                : Effect.fail(mapError(input, "provision-worktree", threadId)(error)),
+            ),
+          );
+        }
         yield* setupTracker.update(threadId, (snapshot) => ({
           ...snapshot,
           worktreePath,

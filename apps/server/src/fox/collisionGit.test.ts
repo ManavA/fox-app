@@ -9,6 +9,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../config.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import { makeHomeGit } from "../home/homeGit.ts";
 import { makeCollisionGit } from "./collisionGit.ts";
 import { findClashes } from "./collisionGuard.ts";
 
@@ -62,6 +63,11 @@ it.layer(testLayer)("collision guard with worktrees", (it) => {
           paths.join(right, "caller.ts"),
           "import { value } from './main';\nexport function run() { return value(1); }\n",
         );
+        const start = yield* (yield* makeHomeGit).treeOf(right);
+        assert.deepEqual(yield* git.changes(right, base, base, start), {
+          changes: [],
+          partial: false,
+        });
         const leftCode = yield* git.changes(left, base, base);
         const rightCode = yield* git.changes(right, base, base);
         assert.deepEqual(
