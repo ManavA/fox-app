@@ -260,6 +260,10 @@
       return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+      FileEdit.quit(sender, app?.workspace.s ?? Style(Preferences())) { .terminateNow }
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
       app?.saveOpenWorkspaces()
       task?.cancel()

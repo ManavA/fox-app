@@ -50,7 +50,7 @@ extension Workspace {
     }])
   }
 
-  private func undoSidebarSettle(_ chat: Chat) async throws {
+  func undoSidebarSettle(_ chat: Chat) async throws {
     if let restore = sidebarRestoreSettle {
       try await restore(chat.id, chat.unsettledAt)
     } else {

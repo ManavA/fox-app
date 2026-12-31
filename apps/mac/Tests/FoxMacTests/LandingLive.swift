@@ -88,6 +88,66 @@ import Testing
     panel.updateBar()
   }
 
+  @Test(.timeLimit(.minutes(5))) func savesAndCleansUpThroughTheServer() async throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: "fox-landing-" + UUID().uuidString).resolvingSymlinksInPath()
+    let project = home.appending(path: "trail-map")
+    try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: home) }
+    try write(home, ".gitconfig", "[user]\n\tname = Test\n\temail = test@example.com\n")
+    try git(project, "init", "-b", "main")
+    try write(project, "legend.txt", "one\n")
+    try git(project, "add", ".")
+    try git(project, "commit", "-m", "Start")
+    try await serve(home, project) { link in
+      let model = FoxModel(instanceId: "devReplay", model: "multi-turn")
+      let server = try RemoteServer(pairingLink: link, model: model)
+      var shell = server.shell().makeAsyncIterator()
+      var state = try #require(try await shell.next())
+      while state.projects.isEmpty { state = try #require(try await shell.next()) }
+      let owner = try #require(state.projects.first)
+      let copy = URL(filePath: try await server.createWorktree(project.path, "main", newRef: "legend"))
+      try await server.startChat(project: owner.id, id: "copy", model: model, mode: "approval-required", branch: "legend", path: copy.path)
+      while !state.chats.contains(where: { $0.id == "copy" }) { state = try #require(try await shell.next()) }
+
+      let file = try await server.editableFile("legend.txt", chat: "copy")
+      #expect(file == EditableFile(text: "one\n"))
+      #expect(try await server.saveFile("legend.txt", chat: "copy", text: "two \u{e9}\n", over: file.text) == .saved)
+      #expect(try read(copy, "legend.txt") == "two \u{e9}\n")
+      try write(copy, "legend.txt", "theirs\n")
+      #expect(try await server.saveFile("legend.txt", chat: "copy", text: "mine\n", over: "two \u{e9}\n") == .changedOnDisk)
+      #expect(try read(copy, "legend.txt") == "theirs\n")
+      #expect(try await server.editableFile("gone.txt", chat: "copy").exists == false)
+
+      func clean(_ head: String, _ chats: [String], deleting: String? = nil) async throws -> GitCleanUp {
+        try await server.page("git.cleanUp", ["deleteLocalFiles": deleting.map(JSONValue.string) ?? .string(""), "cwd": .string(project.path), "branch": .string("legend"), "baseBranch": .string("main"),
+          "mergedHead": .string(head), "folder": .string(copy.path), "chats": .array(chats.map(JSONValue.string))])
+      }
+      let start = try git(copy, "rev-parse", "HEAD")
+      #expect(try await clean(start, ["copy"]).kept == "uncommitted")
+      try git(copy, "commit", "-am", "Name the legend")
+      let head = try git(copy, "rev-parse", "HEAD")
+      #expect(try await clean(start, ["copy"]).kept == "unmerged")
+      #expect(try await clean(head, []).kept == "shared")
+      try write(project, ".git/info/exclude", "local-notes.txt\n")
+      try write(copy, "local-notes.txt", "only here\n")
+      let local = try await clean(head, ["copy"])
+      #expect(local.kept == "local" && local.localFiles?.files == ["local-notes.txt"])
+      #expect(try read(copy, "local-notes.txt") == "only here\n")
+      let done = try await clean(head, ["copy"], deleting: local.localFiles?.revision)
+      #expect(done.commit == head && done.folder && done.kept == nil)
+      #expect(!FileManager.default.fileExists(atPath: copy.path))
+      #expect(try git(project, "branch", "--list", "legend").isEmpty)
+      try await server.write("git.undoCleanUp", ["cwd": .string(project.path), "branch": .string("legend"), "commit": .string(head), "upstream": .null])
+      #expect(try git(project, "rev-parse", "legend") == head)
+      #expect(!FileManager.default.fileExists(atPath: copy.path))
+      try await server.send(.deliver("copy", text: "Go on"))
+      try await until("the folder copy is back") { (try? read(copy, "legend.txt")) == "theirs\n" }
+      #expect(try git(copy, "branch", "--show-current") == "legend")
+      #expect(try git(copy, "rev-parse", "HEAD") == head)
+      #expect(try git(copy, "status", "--porcelain").isEmpty)
+    }
+  }
+
   @Test(.timeLimit(.minutes(5))) func landsThroughTheServer() async throws {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let home = FileManager.default.temporaryDirectory.appending(path: "fox-landing-" + UUID().uuidString).resolvingSymlinksInPath()
