@@ -40,12 +40,14 @@ import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -380,6 +382,19 @@ export class StorageCleanup extends Context.Service<
   }
 >()("t3/storageCleanup") {}
 
+const FOLDER_ANSWER_TIME = "5 seconds";
+const MAX_WAITING_LOOKUPS = 2;
+
+interface FolderPlace {
+  readonly exists: boolean;
+  readonly realPath: string;
+}
+
+interface Lookup {
+  readonly answer: Deferred.Deferred<FolderPlace | null>;
+  silent: boolean;
+}
+
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const settingsService = yield* Settings.ServerSettingsService;
@@ -435,11 +450,44 @@ const make = Effect.gen(function* () {
     targetKey.startsWith(rootKey) &&
     (rootKey.endsWith(path.sep) || targetKey[rootKey.length] === path.sep);
   const inside = (root: string, target: string) => insideKey(pathKey(root), pathKey(target));
-  // Most stored worktree paths are long gone, and off Windows realPath lstats every ancestor
-  // before it fails, so one lookup settles those first. Untraced: it runs for every thread.
-  const realPathIfPresent = Effect.fnUntraced(function* (target: string) {
-    if (!(yield* fs.exists(target).pipe(Effect.orElseSucceed(() => true)))) return null;
-    return yield* fs.realPath(target).pipe(Effect.orElseSucceed(() => target));
+  const makeLookups = yield* FiberSet.makeRuntime<never>();
+  const lookupSlots = yield* Semaphore.make(MAX_WAITING_LOOKUPS);
+  const lookups = new Map<string, Lookup>();
+  /**
+   * Where a folder is, or null when it gives no answer. macOS holds a call to a removable volume
+   * until the person allows it, so nobody may be there to end it. A silent folder is asked once,
+   * and few at a time, because each such call keeps one of the threads that read files.
+   */
+  const findFolder = Effect.fn("StorageCleanup.findFolder")(function* (folder: string) {
+    let lookup = lookups.get(folder);
+    if (lookup?.silent) return null;
+    if (lookup === undefined) {
+      if ([...lookups.values()].filter(({ silent }) => silent).length >= MAX_WAITING_LOOKUPS)
+        return null;
+      const answer = yield* Deferred.make<FolderPlace | null>();
+      lookup = { answer, silent: false };
+      lookups.set(folder, lookup);
+      makeLookups(
+        fs.realPath(folder).pipe(
+          Effect.map((realPath): FolderPlace => ({ exists: true, realPath })),
+          Effect.catchReason("PlatformError", "NotFound", () =>
+            Effect.succeed<FolderPlace>({ exists: false, realPath: folder }),
+          ),
+          Effect.orElseSucceed(() => null),
+          lookupSlots.withPermits(1),
+          Effect.flatMap((place) => {
+            lookups.delete(folder);
+            return Deferred.succeed(answer, place);
+          }),
+        ),
+      );
+    }
+    const place = yield* Deferred.await(lookup.answer).pipe(
+      Effect.timeoutOption(FOLDER_ANSWER_TIME),
+    );
+    if (Option.isSome(place)) return place.value;
+    lookup.silent = true;
+    return null;
   });
   // pnpm imports packages by clone or reflink when its store shares a device
   // with the worktree. Those files have one link but share blocks with the
@@ -712,11 +760,14 @@ const make = Effect.gen(function* () {
     return { projects, threads: [...snapshot.threads, ...snapshot.archivedThreads] };
   });
 
+  type ProjectFolder = { readonly workspaceRoot: string };
   const containsProjectRoot = Effect.fn("StorageCleanup.containsProjectRoot")(function* (
     worktreePaths: ReadonlyArray<string>,
-    projects: ReadonlyArray<{ readonly workspaceRoot: string }>,
-    cachedRealPaths?: Map<string, string>,
+    own: ProjectFolder,
+    others: ReadonlyArray<ProjectFolder>,
+    options: { readonly askOthers: boolean; readonly cachedRealPaths?: Map<string, string> },
   ) {
+    const { cachedRealPaths } = options;
     const worktreeKeys = worktreePaths.map(pathKey);
     const contains = (projectPath: string) => {
       const projectKey = pathKey(projectPath);
@@ -724,14 +775,22 @@ const make = Effect.gen(function* () {
         (worktreeKey) => projectKey === worktreeKey || insideKey(worktreeKey, projectKey),
       );
     };
-    for (const project of projects) {
-      const projectPath = path.resolve(project.workspaceRoot);
+    const ownPath = path.resolve(own.workspaceRoot);
+    for (const { workspaceRoot } of [own, ...others]) {
+      const projectPath = path.resolve(workspaceRoot);
       if (contains(projectPath)) return true;
       // Touching a WSL share from Windows goes through WSL, and opens its install prompt once WSL is removed.
-      if (isWslSharePath(project.workspaceRoot)) continue;
+      if (isWslSharePath(workspaceRoot)) continue;
+      const isOwn = projectPath === ownPath;
+      if (!isOwn && !options.askOthers) continue;
       let realPath = cachedRealPaths?.get(projectPath);
       if (realPath === undefined) {
-        realPath = yield* fs.realPath(projectPath).pipe(Effect.orElseSucceed(() => projectPath));
+        const place = yield* findFolder(projectPath);
+        if (place === null) {
+          if (isOwn) return true;
+          continue;
+        }
+        realPath = place.realPath;
         cachedRealPaths?.set(projectPath, realPath);
       }
       if (contains(realPath)) return true;
@@ -741,7 +800,7 @@ const make = Effect.gen(function* () {
 
   const reportOrphanWorktrees = Effect.fn("StorageCleanup.reportOrphanWorktrees")(function* (
     roots: ReadonlyArray<string>,
-    projects: ReadonlyArray<{ readonly workspaceRoot: string }>,
+    projects: ReadonlyArray<ProjectFolder & { readonly projectId: string }>,
     entries: StorageCleanupReportEntry[],
     scratchRoot: string | null,
     trigger: StorageCleanupReport["trigger"],
@@ -762,8 +821,8 @@ const make = Effect.gen(function* () {
         const resolved = path.resolve(row.worktreePath);
         referenced.add(pathKey(resolved));
         if (isWslSharePath(row.worktreePath)) return;
-        const realPath = yield* realPathIfPresent(resolved);
-        if (realPath !== null) referenced.add(pathKey(realPath));
+        const place = yield* findFolder(resolved);
+        if (place !== null) referenced.add(pathKey(place.realPath));
       }),
       { concurrency: 8, discard: true },
     );
@@ -775,21 +834,25 @@ const make = Effect.gen(function* () {
         referencedAncestors.add(ancestor);
       }
     }
-    const resolvedProjects = yield* Effect.forEach(
-      yield* Effect.filter(
-        projects.filter((project) => !isWslSharePath(project.workspaceRoot)),
-        (project) =>
-          fs.exists(path.resolve(project.workspaceRoot)).pipe(Effect.orElseSucceed(() => true)),
-      ),
-      (project) => {
+    // An automatic run goes by the stored paths until a folder here names a project.
+    const resolvedProjects: Array<{ readonly resolved: string; readonly realPath: string }> = [];
+    const projectRoots = projects.map((project) => path.resolve(project.workspaceRoot));
+    const silentProjects: string[] = [];
+    const resolveProjects = Effect.fnUntraced(function* (
+      wanted: ReadonlyArray<ProjectFolder & { readonly projectId: string }>,
+    ) {
+      for (const project of wanted) {
+        if (isWslSharePath(project.workspaceRoot)) continue;
         const resolved = path.resolve(project.workspaceRoot);
-        return fs.realPath(resolved).pipe(
-          Effect.orElseSucceed(() => resolved),
-          Effect.map((realPath) => ({ resolved, realPath })),
-        );
-      },
-    );
-    const projectRoots = resolvedProjects.flatMap(({ resolved, realPath }) => [resolved, realPath]);
+        const place = yield* findFolder(resolved);
+        if (place === null) silentProjects.push(project.projectId);
+        else if (place.exists) {
+          resolvedProjects.push({ resolved, realPath: place.realPath });
+          projectRoots.push(place.realPath);
+        }
+      }
+    });
+    if (trigger === "manual") yield* resolveProjects(projects);
     const inProject = (target: string, managedRoot: string) =>
       projectRoots.some(
         (root) =>
@@ -860,6 +923,7 @@ const make = Effect.gen(function* () {
       { readonly target: string } | { readonly folder: string; readonly managedRoot: string }
     > = [];
     const plainFolders: string[] = [];
+    const found = new Set<string>();
     for (const root of roots) {
       // Worktrees can be <root>/<repository>/<branch> or explicitly <root>/<name>.
       for (const projectDirectory of yield* directories(root, root)) {
@@ -867,10 +931,14 @@ const make = Effect.gen(function* () {
           if (referenced.has(pathKey(projectDirectory))) return;
           const gitPath = path.join(projectDirectory, ".git");
           if (yield* fs.exists(gitPath)) {
-            if (yield* isLinkedWorktree(projectDirectory)) steps.push({ target: projectDirectory });
+            if (yield* isLinkedWorktree(projectDirectory)) {
+              steps.push({ target: projectDirectory });
+              found.add(projectDirectory);
+            }
             return;
           }
           for (const folder of yield* directories(projectDirectory, root)) {
+            found.add(projectDirectory);
             if (yield* fs.exists(path.join(folder, ".git"))) {
               steps.push({ target: folder });
               continue;
@@ -880,6 +948,48 @@ const make = Effect.gen(function* () {
           }
         }).pipe(Effect.orElseSucceed(() => undefined));
       }
+    }
+    if (trigger === "automatic" && found.size > 0) {
+      // Folders here carry the name of their project, or a chat of the project used one of them.
+      const uses = yield* sql<{ projectId: string; worktreePath: string }>`
+        SELECT DISTINCT project_id AS "projectId",
+          CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.worktreePath') END
+            AS "worktreePath"
+        FROM orchestration_v2_projection_threads
+        WHERE CASE WHEN json_valid(payload_json)
+          THEN json_extract(payload_json, '$.worktreePath') END IS NOT NULL
+      `.pipe(NodeSqliteClient.readOnly);
+      const owners = (directory: string) =>
+        projects.filter(
+          ({ projectId, workspaceRoot }) =>
+            path.basename(workspaceRoot) === path.basename(directory) ||
+            uses.some(
+              (row) =>
+                row.projectId === projectId &&
+                (pathKey(row.worktreePath) === pathKey(directory) ||
+                  inside(directory, path.resolve(row.worktreePath))),
+            ),
+        );
+      const ownersByFolder = new Map([...found].map((directory) => [directory, owners(directory)]));
+      yield* resolveProjects([...new Set([...ownersByFolder.values()].flat())]);
+      const inUse = (target: string) =>
+        [...ownersByFolder].some(
+          ([directory, projectsHere]) =>
+            (directory === target || inside(directory, target)) &&
+            projectsHere.some(({ projectId }) => silentProjects.includes(projectId)),
+        );
+      const isKept = (target: string) =>
+        inUse(target) || roots.some((root) => inside(root, target) && inProject(target, root));
+      steps.splice(
+        0,
+        steps.length,
+        ...steps.filter((step) => !isKept("target" in step ? step.target : step.folder)),
+      );
+      plainFolders.splice(
+        0,
+        plainFolders.length,
+        ...plainFolders.filter((folder) => !isKept(folder)),
+      );
     }
     // Only registrations inside a plain folder can matter, so Git probes just those.
     let registered: ReadonlyArray<string> = [];
@@ -1699,7 +1809,12 @@ const make = Effect.gen(function* () {
     const remaining: Array<(typeof leftovers)[number]> = [];
     for (const leftover of leftovers) {
       const { adminDir, entry } = leftover;
-      if (!(yield* fs.exists(adminDir).pipe(Effect.orElseSucceed(() => true)))) continue;
+      const place = yield* findFolder(adminDir);
+      if (place === null) {
+        remaining.push(leftover);
+        continue;
+      }
+      if (!place.exists) continue;
       const failure = yield* removeLeftover(adminDir).pipe(
         Effect.map((removed) => {
           if (removed)
@@ -1755,11 +1870,8 @@ const make = Effect.gen(function* () {
           path,
           yield* HostProcess.HomeDirectory,
         )) {
-      const root = yield* fs.exists(directory).pipe(
-        Effect.flatMap((exists) => (exists ? fs.realPath(directory) : Effect.succeed(null))),
-        Effect.orElseSucceed(() => null),
-      );
-      if (root !== null && !isFilesystemRoot(root, path)) roots.push(root);
+      const place = yield* findFolder(directory);
+      if (place?.exists && !isFilesystemRoot(place.realPath, path)) roots.push(place.realPath);
     }
     const scratchRoot = yield* fs
       .realPath(scratchFolderRoot(config.baseDir, path))
@@ -1918,14 +2030,16 @@ const make = Effect.gen(function* () {
     // Keys are only compared, never opened, so they take pathKey's Windows case folding.
     const canonicalPaths = new Map<string, string>();
     const missingPaths = new Set<string>();
+    const silentPaths = new Set<string>();
     const canonical = Effect.fnUntraced(function* (target: string) {
       if (isWslSharePath(target)) return pathKey(target);
       const resolved = path.resolve(target);
       const cached = canonicalPaths.get(resolved);
       if (cached !== undefined) return cached;
-      const realPath = yield* realPathIfPresent(resolved);
-      if (realPath === null) missingPaths.add(resolved);
-      const key = pathKey(realPath ?? resolved);
+      const place = yield* findFolder(resolved);
+      if (place === null) silentPaths.add(resolved);
+      else if (!place.exists) missingPaths.add(resolved);
+      const key = pathKey(place?.realPath ?? resolved);
       canonicalPaths.set(resolved, key);
       return key;
     });
@@ -2113,6 +2227,7 @@ const make = Effect.gen(function* () {
         return reason;
       };
       yield* Effect.gen(function* () {
+        if (silentPaths.has(worktreePath)) return keep("folder does not answer");
         const taskFolder = yield* taskFolders.find(worktreePath);
         // Terminals, sessions and project folders anywhere in a task folder protect all of it.
         const guardedPath = taskFolder?.root ?? worktreePath;
@@ -2148,6 +2263,11 @@ const make = Effect.gen(function* () {
         if (elsewhere > 0 || (members.length > 1 && worktreeOwner(members) === undefined))
           return keep(`shared by ${members.length + elsewhere} threads`);
         if (project === undefined) return keep("project is unavailable");
+        if (
+          !isWslSharePath(project.workspaceRoot) &&
+          (yield* findFolder(path.resolve(project.workspaceRoot))) === null
+        )
+          return keep("project folder does not answer");
         if (!group.every((member) => storageCleanupThreadIdle(member, now, serverSettings)))
           return keep(waitForStop("thread is running or has pending work"));
         if (thread.branch === null && !scratch) return keep("thread has no branch");
@@ -2217,8 +2337,12 @@ const make = Effect.gen(function* () {
           if (
             yield* containsProjectRoot(
               guardedPaths,
-              [project, ...latestProjects],
-              fresh ? undefined : projectRealPaths,
+              project,
+              latestProjects,
+              // A link of another project can lead into this folder, so removal asks them all.
+              fresh
+                ? { askOthers: true }
+                : { askOthers: trigger === "manual", cachedRealPaths: projectRealPaths },
             )
           )
             return "contains a project checkout";
@@ -2580,11 +2704,10 @@ const make = Effect.gen(function* () {
         const pathReason = yield* worktreePathReason(worktreePath);
         if (pathReason !== null) return keep(pathReason);
         if (
-          yield* containsProjectRoot(
-            worktreePaths,
-            [project, ...snapshot.projects],
-            projectRealPaths,
-          )
+          yield* containsProjectRoot(worktreePaths, project, snapshot.projects, {
+            askOthers: trigger === "manual",
+            cachedRealPaths: projectRealPaths,
+          })
         )
           return keep("contains a project checkout");
         // Moving a project breaks its worktrees' Git link, which would read as a changed branch.
@@ -3065,7 +3188,9 @@ const make = Effect.gen(function* () {
   const reportRef = yield* SubscriptionRef.make<StorageCleanupReport | null>(null);
   // Rows leave in short transactions so a large backlog never holds the writer for long.
   const CHECKPOINT_ROW_BATCH_SIZE = 50;
-  const cleanCheckpointRefs = Effect.fn("StorageCleanup.cleanCheckpointRefs")(function* () {
+  const cleanCheckpointRefs = Effect.fn("StorageCleanup.cleanCheckpointRefs")(function* (
+    trigger: StorageCleanupReport["trigger"],
+  ) {
     // Forks display their source history even after its thread is deleted. Keep
     // that ancestry, including deleted intermediate forks and archived children.
     const candidates = sql<{
@@ -3120,7 +3245,10 @@ const make = Effect.gen(function* () {
           WHERE e.thread_id = t.thread_id AND e.status IN ('pending', 'running')
         )
     `.pipe(NodeSqliteClient.readOnly);
-    const rows = yield* candidates;
+    // Without a scope or a worktree nothing is on record that would lead to the project folder.
+    const rows = (yield* candidates).filter(
+      (row) => trigger === "manual" || row.scopeId !== null || row.worktreePath !== null,
+    );
     const deletedAt = new Map(rows.map((row) => [row.threadId, row.deletedAt]));
     const stillEligible = candidates.pipe(
       Effect.map((current) => {
@@ -3190,7 +3318,7 @@ const make = Effect.gen(function* () {
     >();
     for (const [cwd, prefixes] of targets) {
       yield* Effect.gen(function* () {
-        if (!(yield* fs.exists(cwd))) return;
+        if (!(yield* findFolder(cwd))?.exists) return;
         const result = yield* git.execute({
           operation: "StorageCleanup.checkpointRepository",
           cwd,
@@ -3359,7 +3487,7 @@ const make = Effect.gen(function* () {
     const serverSettings = yield* settingsService.getSettings;
     const settings = serverSettings.storageCleanup;
     const entries: StorageCleanupReportEntry[] = [];
-    yield* cleanCheckpointRefs().pipe(
+    yield* cleanCheckpointRefs(trigger).pipe(
       Effect.catch((cause) => Effect.logWarning("checkpoint ref cleanup failed", { cause })),
     );
     yield* retryLeftovers(entries).pipe(

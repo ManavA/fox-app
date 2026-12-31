@@ -463,7 +463,13 @@ const cleanupFixture = (
         subscribeChanges: Effect.succeed(Stream.empty),
       } as unknown as Settings.ServerSettingsService["Service"]),
       Effect.provideService(ProjectStore.ProjectStoreV2, {
-        list: () => Effect.sync(() => projectRoots.map((workspaceRoot) => ({ workspaceRoot }))),
+        list: () =>
+          Effect.sync(() =>
+            projectRoots.map((workspaceRoot, index) => ({
+              projectId: `project-${index + 1}`,
+              workspaceRoot,
+            })),
+          ),
         listShells: () =>
           Effect.sync(() =>
             projectRoots.map((workspaceRoot, index) => ({
@@ -577,9 +583,15 @@ const cleanupFixture = (
                       }))
                     : strings.join("").includes('AS "worktreePath"')
                       ? [
-                          ...threads.flatMap((thread) => thread.worktreePath ?? []),
-                          ...storedWorktreePaths,
-                        ].map((worktreePath) => ({ worktreePath }))
+                          ...threads.map(({ projectId, worktreePath }) => ({
+                            projectId,
+                            worktreePath,
+                          })),
+                          ...storedWorktreePaths.map((worktreePath) => ({
+                            projectId: "project-1",
+                            worktreePath,
+                          })),
+                        ].filter(({ worktreePath }) => worktreePath !== null)
                       : strings.join("").includes("scheduled_tasks")
                         ? scheduledThreadIds.map((threadId) => ({ threadId }))
                         : [],
@@ -3093,6 +3105,163 @@ describe("orphan worktree reports", () => {
         });
         fixture.setPendingSettleScripts([]);
         expect((yield* fixture.service.runNow).entries[0]).toMatchObject({ outcome: "removed" });
+      }),
+    ),
+  );
+});
+
+describe("automatic cleanup and project folders", () => {
+  /** Records every path that cleanup reads or gives to Git. Paths under `silent` never answer. */
+  const watchedFixture = Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const touched: string[] = [];
+    let silent: string | null = null;
+    const other = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "cleanup-other-" }),
+    );
+    const isIn = (root: string, target: string) => target === root || target.startsWith(`${root}/`);
+    const watchedFs = Object.fromEntries(
+      Object.entries(fs).map(([name, member]) => [
+        name,
+        typeof member !== "function"
+          ? member
+          : (...args: ReadonlyArray<unknown>) => {
+              const paths = args.filter((arg) => typeof arg === "string");
+              touched.push(...paths);
+              if (silent !== null && paths.some((target) => isIn(silent!, target)))
+                return Effect.never;
+              return (member as (...args: ReadonlyArray<unknown>) => unknown)(...args);
+            },
+      ]),
+    ) as unknown as FileSystem.FileSystem;
+    const fixture = yield* cleanupFixture().pipe(
+      Effect.provideService(FileSystem.FileSystem, watchedFs),
+      Effect.provideService(GitVcsDriver.GitVcsDriver, {
+        ...git,
+        execute: (input) => {
+          touched.push(input.cwd);
+          return git.execute(input);
+        },
+        listWorktreePaths: (cwd, include) => {
+          touched.push(cwd);
+          return git.listWorktreePaths(cwd, include);
+        },
+      }),
+    );
+    const command = cleanupCommand(git);
+    yield* fs.copy(cleanupRepo, other);
+    fixture.setProjectRoots([fixture.repo, other]);
+    return {
+      ...fixture,
+      fs,
+      other,
+      command,
+      silence: (root: string) => {
+        silent = root;
+      },
+      sweep: Effect.gen(function* () {
+        touched.length = 0;
+        yield* fixture.activate(Stream.empty);
+        const clock = yield* TestClock.adjust("1 second").pipe(
+          Effect.andThen(TestClock.withLive(Effect.sleep("5 millis"))),
+          Effect.forever,
+          Effect.forkChild,
+        );
+        const [report] = yield* fixture.service.reports.pipe(
+          Stream.filter((entry) => entry !== null),
+          Stream.take(1),
+          Stream.runCollect,
+        );
+        yield* Fiber.interrupt(clock);
+        return report!;
+      }),
+      reads: (root: string) => touched.filter((target) => isIn(root, target)),
+    };
+  });
+
+  it.effect("reads no project folder while there is no worktree", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* watchedFixture;
+        yield* fixture.command(fixture.repo, ["worktree", "remove", fixture.worktree]);
+        fixture.setThreads([shell()]);
+        fixture.setStoredWorktreePaths([]);
+        expect(yield* fixture.sweep).toMatchObject({ trigger: "automatic" });
+        expect(fixture.reads(fixture.repo)).toEqual([]);
+        expect(fixture.reads(fixture.other)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("reads only the project of the one worktree", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* watchedFixture;
+        yield* fixture.fs.writeFileString(`${fixture.worktree}/tracked.txt`, "my edit\n");
+        const report = yield* fixture.sweep;
+        expect(report.entries).toMatchObject([{ path: fixture.worktree, outcome: "kept" }]);
+        expect(fixture.reads(fixture.repo)).not.toEqual([]);
+        expect(fixture.reads(fixture.other)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("finds a worktree without a chat and reads only the project it is named after", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* watchedFixture;
+        const name = fixture.repo.slice(fixture.repo.lastIndexOf("/") + 1);
+        const nested = `${fixture.config.worktreesDir}/${name}/plain/deep`;
+        yield* fixture.command(fixture.repo, ["worktree", "add", "-b", "deep", nested]);
+        yield* fixture.command(fixture.repo, ["worktree", "remove", fixture.worktree]);
+        const old = DateTime.toDateUtc(at(-10 * DAY_MS));
+        yield* fixture.fs.utimes(nested, old, old);
+        fixture.setThreads([]);
+        fixture.setStoredWorktreePaths([]);
+        const report = yield* fixture.sweep;
+        expect(report.entries).toMatchObject([
+          { path: nested, outcome: "kept", reason: "No chat uses this worktree" },
+        ]);
+        expect(fixture.reads(fixture.other)).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("goes on past a project that never answers and removes nothing of it", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(NOW_MS);
+        const fixture = yield* watchedFixture;
+        const held = `${fixture.config.worktreesDir}/held`;
+        yield* fixture.command(fixture.other, ["worktree", "add", "-b", "held", held]);
+        fixture.setThreads([
+          shell({
+            id: ThreadId.make("thread-2"),
+            projectId: ProjectId.make("project-2"),
+            branch: "held",
+            worktreePath: held,
+          }),
+          shell({ branch: "feature", worktreePath: fixture.worktree }),
+        ]);
+        fixture.silence(fixture.other);
+        const report = yield* fixture.sweep;
+        expect(report.entries).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              path: held,
+              outcome: "kept",
+              reason: "Project folder does not answer",
+            }),
+            expect.objectContaining({ path: fixture.worktree, outcome: "removed" }),
+          ]),
+        );
+        expect(yield* fixture.fs.exists(held)).toBe(true);
+        expect(yield* fixture.fs.exists(fixture.worktree)).toBe(false);
+        expect(fixture.reads(fixture.other)).toEqual([fixture.other]);
       }),
     ),
   );
