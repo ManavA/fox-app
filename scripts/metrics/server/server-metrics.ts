@@ -576,7 +576,11 @@ interface ServerOptions {
   readonly seed?: string;
   /** A fake GitHub host the project's origin points at. */
   readonly forge?: FakeGitHub;
+  /** Committed files in the project besides its README. */
+  readonly projectFiles?: number;
 }
+
+const projectFile = (index: number) => `src/part${index % 200}/file${index}.ts`;
 
 /** Transcript text: paths there are words in a conversation, which the server never acts on. */
 const TRANSCRIPT_TABLES = new Set([
@@ -789,6 +793,11 @@ const startServer = Effect.fn("serverMetrics.startServer")(function* (
   const project = path.join(directory, "project");
   yield* fs.makeDirectory(project);
   yield* fs.writeFileString(path.join(project, "README.md"), "# bench\n");
+  for (let index = 0; index < (options.projectFiles ?? 0); index++) {
+    const file = path.join(project, projectFile(index));
+    if (index < 200) yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+    yield* fs.writeFileString(file, `export const value${index} = ${index};\n`.repeat(20));
+  }
   for (const args of [
     // Loose refs on purpose: the soak writes them as files, which a reftable store would ignore.
     ["-c", "init.defaultRefFormat=files", "init", "-q", "-b", "main"],
@@ -1117,6 +1126,8 @@ const firstWord = Effect.fn("serverMetrics.firstWord")(function* (
 
 /** How long a person writes before the send: the time an app has to get ready. */
 const WRITING_TIME = Duration.seconds(3);
+/** A project where the folder snapshot before a turn takes the time it does in real work. */
+const SEND_PROJECT_FILES = 20_000;
 
 /**
  * New chats and follow-ups the way the web client sends them. Where the server offers it, the
@@ -1127,6 +1138,8 @@ const sendTimes = Effect.fn("serverMetrics.sendTimes")(function* (
   server: Server,
   runs: number,
 ) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
   const token = yield* server.issueToken;
   const client = yield* attachClient(server, token, []);
   const shell = yield* client.rpc["orchestration.subscribeShell"]({}).pipe(
@@ -1188,6 +1201,11 @@ const sendTimes = Effect.fn("serverMetrics.sendTimes")(function* (
     });
     for (let index = 0; index < runs; index++) {
       const threadId = ThreadId.make(`bench-send-${name}-${index}`);
+      // Uncommitted work, as an agent leaves it.
+      yield* fs.writeFileString(
+        path.join(project.workspaceRoot, projectFile(index)),
+        `export const changed = "${name} ${index}";\n`,
+      );
       yield* Effect.sleep(WRITING_TIME);
       yield* time("newChat", threadId, (id, text) =>
         client.rpc["orchestration.launchThread"]({
@@ -1827,10 +1845,13 @@ const runOnce = Effect.fn("serverMetrics.runOnce")(function* (options: RunOption
     );
   }
   if (wanted("send")) {
-    yield* withServer("send", (server) =>
-      Effect.gen(function* () {
-        measured.send = yield* sendTimes(environment, server, options.runs);
-      }),
+    yield* withServer(
+      "send",
+      (server) =>
+        Effect.gen(function* () {
+          measured.send = yield* sendTimes(environment, server, options.runs);
+        }),
+      { projectFiles: SEND_PROJECT_FILES },
     );
   }
   if (wanted("quiet")) {
@@ -2591,7 +2612,8 @@ const serverMetricsCommand = Command.make("server-metrics").pipe(
 Which scenario answers what:
   working     Many threads editing files at once, one client watching all: steer performance work by its loop delay, turn end and turns per minute.
   send        A web client starting chats and sending follow-ups with Claude and Codex: time until the
-              message is accepted, reaches the model API, and shows its first words.
+              message is accepted, reaches the model API, and shows its first words. The project
+              has 20,000 files and uncommitted changes.
   pipeline    One thread's overhead per turn: send to API request, reply end to run end.
   clients     What an attached client costs, and a user's 3 devices reconnecting. --stress adds the 20-client storm, an upper bound.
   quiet       Idle cost per open thread (the scaling fit); rest is an idle server.

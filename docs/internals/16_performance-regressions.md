@@ -70,7 +70,8 @@ Anthropic API and the real `claude` CLI:
 
 - Use `send` for what a person waits for after Enter: the time from a client's send to the model
   request and to the first words, in a new chat and in one with a turn before it, for Claude and
-  Codex. The fake API answers at once, so all of it is Fox and the agent program.
+  Codex. The project has 20,000 files and uncommitted changes. The fake API answers at once, so all
+  of it is Fox and the agent program.
 - Use `scaling` to separate per-thread cost from fixed server overhead, and `--soak <minutes>` to
   spot rising heap slopes (leaks). A leak only shows in code the soak drives, so give a new
   subsystem with long-lived state a part in its workload.
