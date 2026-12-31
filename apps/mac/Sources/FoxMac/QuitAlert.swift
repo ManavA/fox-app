@@ -7,24 +7,15 @@ import AppKit
   alert.informativeText = "Keep agents and terminals running in the background, or end local work and shut down the local server."
   for title in ["Keep working", "Stop everything", "Cancel"] { alert.addButton(withTitle: title) }
   let keep = alert.buttons[0], stop = alert.buttons[1], cancel = alert.buttons[2]
-  func tint(_ button: NSButton, _ colour: NSColor) {
-    let paragraph = NSMutableParagraphStyle()
-    paragraph.alignment = .center
-    button.contentTintColor = colour
-    button.attributedTitle = NSAttributedString(string: button.title, attributes: [
-      .foregroundColor: colour, .font: button.font ?? .systemFont(ofSize: NSFont.systemFontSize),
-      .paragraphStyle: paragraph,
-    ])
-  }
   keep.keyEquivalent = "\r"
   keep.isBordered = false
-  tint(keep, style.onAccent)
+  keep.contentTintColor = style.onAccent
   stop.keyEquivalent = ""
   stop.hasDestructiveAction = true
-  tint(stop, style.red)
+  stop.contentTintColor = style.red
   cancel.keyEquivalent = "\u{1b}"
   cancel.isBordered = false
-  tint(cancel, style.muted)
+  cancel.contentTintColor = style.muted
   for button in alert.buttons { button.controlSize = .large }
   alert.layout()
   let height = stop.bounds.height

@@ -324,8 +324,7 @@ import Testing
     let buttons = quitAlert(style).buttons
     #expect(buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
     #expect(buttons.map(\.keyEquivalent) == ["\r", "", "\u{1b}"])
-    let inks = buttons.map { $0.attributedTitle.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor }
-    #expect(inks == [style.onAccent, style.red, style.muted])
+    #expect(buttons.map(\.contentTintColor) == [style.onAccent, style.red, style.muted])
     #expect(buttons[0].layer?.backgroundColor == style.accent.cgColor)
     #expect(!buttons[2].isBordered)
   }

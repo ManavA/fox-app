@@ -179,6 +179,35 @@ private struct LookTerminal: TerminalSession {
           try shot("permissions-\(size)", host)
         }
       }
+      if wants("hover") {
+        resize(1280)
+        load(LookFixture.full() + LookFixture.running().prefix(2))
+        let event = try #require(NSEvent.enterExitEvent(with: .mouseEntered, location: .zero, modifierFlags: [],
+          timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil))
+        func hover() {
+          for view in lookViews(chat.transcript) where view is MessageRow || view is PictureTile {
+            view.mouseEntered(with: event)
+          }
+        }
+        chat.transcript.scrollToStart()
+        hover()
+        try shot("hover-top")
+        chat.transcript.scrollToEnd()
+        hover()
+        try shot("hover-end")
+        resize(480)
+        load(LookFixture.full())
+        chat.showFind()
+        chat.findBar.field.stringValue = "distance"
+        chat.findBar.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        try shot("find-narrow")
+        chat.hideFind()
+        let bar = ChatFindBar(chat)
+        bar.field.stringValue = "distance"
+        bar.frame.size = Surface.findSize(in: 180)
+        bar.paint(workspace.s.panel, Measures.cardRadius, workspace.s.line)
+        try shot("find-stacked", bar)
+      }
       if wants("quit") {
         let alert = quitAlert(workspace.s)
         alert.layout()
