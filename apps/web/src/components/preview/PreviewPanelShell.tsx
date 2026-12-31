@@ -6,7 +6,6 @@ import {
   type ReactNode,
   useLayoutEffect,
   useRef,
-  useState,
 } from "react";
 import {
   type PreviewPanelInlineSize,
@@ -15,6 +14,7 @@ import {
 import { RESIZABLE_WIDTH_PROPERTY } from "~/hooks/useResizableWidth";
 import { canReturnFocusTo, workspaceAreaProps } from "../../lib/workspaceFocus";
 import { cn } from "~/lib/utils";
+import { glideProps } from "~/motion";
 
 import { RightPanelResizeHandle } from "./RightPanelResizeHandle";
 
@@ -94,29 +94,7 @@ function PreviewPanelShellFrame(
   const lastBlurred = useRef<EventTarget | null>(null);
   const pressedToggle = useRef<HTMLElement | null>(null);
   const { width, handlers, observeRow } = props.inlineSize;
-  // Width animates only for an open or close. Any other width change disables
-  // the transition in the same commit that changes the width, so the browser
-  // never starts one; the next open or close re-enables it in its own commit,
-  // so nothing waits for a paint.
-  const [widthTransition, setWidthTransition] = useState(() => ({
-    open,
-    width,
-    maximized,
-    enabled: true,
-  }));
-  if (
-    widthTransition.open !== open ||
-    widthTransition.width !== width ||
-    widthTransition.maximized !== maximized
-  ) {
-    setWidthTransition({
-      open,
-      width,
-      maximized,
-      enabled: widthTransition.open !== open,
-    });
-  }
-  const suppressWidthTransition = collapsible && !widthTransition.enabled;
+  const closed = collapsible && !open;
   const attachHost = (host: HTMLDivElement) => {
     hostRef.current = host;
     const stopObservingRow = observeRow(host);
@@ -188,16 +166,14 @@ function PreviewPanelShellFrame(
       onMouseDown={props.onMouseDown}
       onMouseUp={props.onMouseUp}
       className={cn(
-        "relative flex h-full min-h-0 min-w-0 max-w-full flex-col self-stretch bg-background",
+        "relative flex h-full min-h-0 min-w-0 max-w-full flex-col self-stretch",
+        !collapsible && "bg-background",
         isInline
           ? maximized
             ? // Maximizing meets the sidebar border or window edge; omit the duplicate border.
               "flex-1"
-            : "shrink-0 border-l border-border"
+            : cn("shrink-0", !collapsible && "border-l border-border")
           : "w-full",
-        collapsible &&
-          "[[data-panel-animations=true]_&]:transition-[width] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-        collapsible && open && "[[data-panel-animations=true]_&]:starting:w-0!",
         collapsible && !open && "pointer-events-none",
       )}
       style={
@@ -209,7 +185,6 @@ function PreviewPanelShellFrame(
                 : collapsible && !open
                   ? "0px"
                   : `var(${RESIZABLE_WIDTH_PROPERTY})`,
-              transitionDuration: suppressWidthTransition ? "0ms" : undefined,
             } as CSSProperties)
           : undefined
       }
@@ -224,15 +199,16 @@ function PreviewPanelShellFrame(
       data-preview-panel-maximized={maximized ? "true" : "false"}
     >
       {isInline && !maximized ? <RightPanelResizeHandle handlers={handlers} /> : null}
-      {/* Content stays pinned to the right edge, so closing uncovers the chat
-          instead of sliding the tab bar under the title bar controls. The width
-          is passed through explicitly because the property does not inherit. */}
+      {/* A closed panel takes no width and waits past the edge, so it glides out at its full width.
+          The width is passed through explicitly because the property does not inherit. */}
       <div
         className={cn(
-          "h-full min-h-0 w-full",
-          collapsible && "overflow-clip",
-          collapsible && !maximized && "flex justify-end [--resizable-width:inherit]",
+          "h-full min-h-0",
+          closed ? "absolute inset-y-0 left-0" : "w-full",
+          collapsible && "bg-background",
+          collapsible && !maximized && "flex border-l border-border [--resizable-width:inherit]",
         )}
+        {...(collapsible ? glideProps("side-panel", { entry: "edge" }) : {})}
       >
         <div
           className={cn(

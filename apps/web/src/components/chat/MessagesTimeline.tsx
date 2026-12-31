@@ -1,3 +1,5 @@
+import { isMotionReduced } from "../../motion";
+import { useReducedMotion } from "../../hooks/useReducedMotion";
 import type { terminalRunSummaries } from "./terminalSession.logic";
 import { TerminalTurnSummary } from "./TimelineAssistantRows";
 import { clashRowsByAnchor, clashesForThread } from "@t3tools/client-runtime/state/orchestration";
@@ -138,7 +140,6 @@ import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
 import { WorktreeSetupCard } from "./WorktreeSetupCard";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
-import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { cn } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
@@ -630,7 +631,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   );
   const restoringThreadPosition = positionedThreadKey !== listIdentityKey;
   const [alignedThreadKey, setAlignedThreadKey] = useState<string | null>(null);
-  const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)");
+  const prefersReducedMotion = useReducedMotion();
   const [settlingListIdentity, setSettlingListIdentity] = useState<string | null>(listIdentityKey);
   const [playingAudioRows, setPlayingAudioRows] = useState<ReadonlyMap<HTMLAudioElement, string>>(
     () => new Map(),
@@ -941,7 +942,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
         if (index === -1) return false;
         void listRef.current?.scrollToIndex({
           index,
-          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          animated: !isMotionReduced(),
           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
         });
         return true;
@@ -2289,7 +2290,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
                         navigateTimeline();
                         void listRef.current?.scrollToIndex({
                           index: item.rowIndex,
-                          animated: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+                          animated: !isMotionReduced(),
                           viewOffset: TIMELINE_MINIMAP_TARGET_OFFSET,
                         });
                       }}

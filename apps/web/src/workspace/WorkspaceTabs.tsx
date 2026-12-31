@@ -1,3 +1,4 @@
+import { useMotionSortable } from "../hooks/useMotionSortable";
 import { WORKSPACE_TAB_COMMANDS, type WorkspaceTabCommand } from "@t3tools/contracts/keybindings";
 import { TabNameInput } from "../components/TabNameInput";
 import { workspaceTabMenuLabels } from "./workspaceTabCommands";
@@ -16,16 +17,9 @@ import {
   useSensors,
 } from "@dnd-kit/core";
 import { restrictToHorizontalAxis, restrictToParentElement } from "@dnd-kit/modifiers";
-import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
+import { horizontalListSortingStrategy, SortableContext } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import {
-  ArrowLeftIcon,
-  ChevronDownIcon,
-  CircleAlertIcon,
-  CircleDotIcon,
-  Undo2Icon,
-  XIcon,
-} from "lucide-react";
+import { ArrowLeftIcon, ChevronDownIcon, CircleAlertIcon, Undo2Icon, XIcon } from "lucide-react";
 import {
   useId,
   useLayoutEffect,
@@ -60,6 +54,9 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "../components/ui/menu";
+import { cn } from "../lib/utils";
+import { WorkingMark } from "../components/ui/working-mark";
+import { glideProps } from "../motion";
 import { readLocalApi } from "../localApi";
 import type { WorkspaceTab } from "./workspaceLayout";
 
@@ -119,16 +116,19 @@ export function WorkspaceChatPane({
       onFocusCapture={onFocusPane}
       className="workspace-pane flex h-full min-w-0 flex-col overflow-hidden border-s border-border"
     >
-      <header className="@container flex min-h-8 shrink-0 items-center gap-1 border-b border-border bg-card px-3 text-xs font-medium">
+      <header
+        data-calm=""
+        className="@container flex min-h-8 shrink-0 items-center gap-1 border-b border-border bg-card px-3 text-xs font-medium"
+      >
         <span className="min-w-0 truncate" dir={textDirection(title)}>
           {title}
         </span>
-        <div ref={detailsButtonRef} className="ms-auto" />
+        <div ref={detailsButtonRef} className="calm-reveal ms-auto" />
         <button
           type="button"
           aria-label={back ? undefined : gt`Close ${{ title }}`}
           onClick={onClose}
-          className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+          className="calm-reveal grid min-h-7 min-w-7 shrink-0 place-items-center rounded-sm text-muted-foreground hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11 pointer-coarse:min-w-11"
         >
           {back ? (
             <span className="flex items-center gap-1">
@@ -203,7 +203,9 @@ function WorkspaceTabItem({
   const working = status === "working" || status === "preparing";
   const unread =
     !selected && (actions?.unread || (!terminal && shell && hasUnseenCompletion(shell)));
-  const { listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: tab.id });
+  const { listeners, setNodeRef, transform, transition, isDragging } = useMotionSortable({
+    id: tab.id,
+  });
   const hint = reason ?? (!terminal && working ? gt`Working` : undefined);
   const showMenu = async (button: HTMLButtonElement, position?: { x: number; y: number }) => {
     const bounds = button.getBoundingClientRect();
@@ -241,13 +243,22 @@ function WorkspaceTabItem({
       ref={setNodeRef}
       role="presentation"
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={isDragging ? "relative z-10 min-w-0 shrink-0 opacity-90" : "min-w-0 shrink-0"}
+      className={cn("relative min-w-0 shrink-0", isDragging && "z-10 opacity-90")}
+      {...glideProps(`tab:${tab.id}`, { entry: "fade" })}
     >
+      {selected ? (
+        <span
+          aria-hidden
+          data-tab-surface=""
+          className="absolute inset-0 rounded-md bg-sidebar-row-selected"
+          {...glideProps("tab-surface", { resize: true })}
+        />
+      ) : null}
       <div
         role="presentation"
         data-selected={selected || undefined}
         ref={terminal?.observeTitle}
-        className="group/tab flex min-w-0 shrink-0 items-center rounded-md text-xs hover:bg-sidebar-row-hover data-selected:bg-sidebar-row-selected forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2"
+        className="group/tab relative flex min-w-0 shrink-0 items-center rounded-md text-xs not-data-selected:hover:bg-sidebar-row-hover forced-colors:data-selected:outline-2 forced-colors:data-selected:-outline-offset-2"
       >
         <SharedTooltipTrigger
           label={hint}
@@ -290,7 +301,7 @@ function WorkspaceTabItem({
           ) : terminal?.status && terminal.status.state !== "idle" ? (
             <WorkspaceTerminalMark status={terminal.status} />
           ) : !terminal && working ? (
-            <CircleDotIcon className="size-3.5 shrink-0 text-ring" aria-hidden />
+            <WorkingMark />
           ) : unread ? (
             <CircleCheckIcon
               role="img"
@@ -459,10 +470,11 @@ export function WorkspaceTabs({
           <div
             role="tablist"
             data-workspace-tab-strip=""
+            {...glideProps("tabs")}
             data-terminal-tabs={terminal ? tabs.length : undefined}
             aria-label={gt`Workspace tabs`}
             ref={strip}
-            className="workspace-tabs-scroll min-w-0 overflow-x-auto overflow-y-hidden"
+            className="workspace-tabs-scroll relative min-w-0 overflow-x-auto overflow-y-hidden"
           >
             <div ref={content} className="flex w-max items-center gap-1">
               {tabs.map((tab, index) => (

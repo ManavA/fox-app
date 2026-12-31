@@ -44,6 +44,38 @@
 @custom-variant terminal-view (&:is([data-terminal-view], [data-terminal-view] *));
 @custom-variant wco (&:is(.wco, .wco *));
 
+/* Off in Appearance and Reduce Motion of the system are the same state. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:is(:root[data-motion="off"] *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not(:root[data-motion="off"] *) {
+      @slot;
+    }
+  }
+}
+
+/* The values come from motion.ts. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-move: 0ms !important;
+    --motion-fade: 0ms !important;
+  }
+}
+
+@utility motion-move {
+  --tw-duration: var(--motion-move, 0ms);
+  --tw-ease: var(--motion-move-ease, linear);
+  transition-duration: var(--motion-move, 0ms);
+  transition-timing-function: var(--motion-move-ease, linear);
+}
+
 /* Secondary hovering pointers reveal sidebar actions on touch-primary devices. */
 @custom-variant any-hover {
   @media (any-hover: hover) {
@@ -229,15 +261,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   position: relative;
 }
 
-.workspace-pane[data-focused-workspace-pane]::after {
-  position: absolute;
-  z-index: 10;
-  inset: 0 0 auto;
-  border-top: 2px solid var(--ring);
-  pointer-events: none;
-  content: "";
-}
-
 html[data-theme-id="fox-hacker"] body {
   font-family: var(--font-mono);
 }
@@ -283,11 +306,10 @@ html[data-theme-id="fox-hacker"] body {
   --text-4xs--line-height: 1;
   --text-5xs: 0.4375rem;
   --text-5xs--line-height: 1;
-  /* Motion. drawer is the decelerating curve for surfaces that slide or pop in
-     (composer context, pills). */
+  --default-transition-duration: var(--motion-fade, 0ms);
+  --default-transition-timing-function: var(--motion-fade-ease, linear);
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   /* Stepped, not linear: a linear spinner hands the compositor a new frame every vsync for as
      long as an agent works. */
   --animate-setup-switch-on: setup-switch-on 3.2s ease-in-out 4;
@@ -726,6 +748,19 @@ html[data-theme-id="fox-hacker"] body {
   }
 }
 
+/* Menus and pickers appear from 98 % of their size. */
+@utility popup-motion {
+  transition:
+    opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear),
+    scale var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
+  will-change: scale;
+  &[data-starting-style],
+  &[data-ending-style] {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+
 @utility dropdown-glass {
   background-color: var(--popover);
   background-color: oklch(from var(--popover) l c h / 1);
@@ -819,6 +854,29 @@ html[data-theme-id="fox-hacker"] body {
   }
 }
 
+/* A control that waits for the pointer or the focus in its region, marked `data-calm`.
+   Without a mouse it is always there. */
+@utility calm-reveal {
+  @media (hover: hover) and (pointer: fine) {
+    &:not(
+      :where([data-calm]:is(:hover, :has(:focus-visible), :has([data-popup-open]))) *,
+      :has([aria-expanded="true"])
+    ) {
+      opacity: 0;
+    }
+    transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
+  }
+}
+
+/* The one sign of work: drawn by the compositor, paused while it is out of view. */
+@utility working-mark {
+  animation: var(--animate-status-pulse);
+  animation-play-state: var(--visible-animation-state, paused);
+  @variant motion-reduce {
+    animation: none;
+  }
+}
+
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);
@@ -878,7 +936,12 @@ html[data-theme-id="fox-hacker"] body {
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  @media (forced-colors: active) {
+    animation: none;
+    opacity: 0;
+    will-change: auto;
+  }
+  @variant motion-reduce {
     animation: none;
     opacity: 0;
     will-change: auto;
@@ -891,7 +954,11 @@ html[data-theme-id="fox-hacker"] body {
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
 
-  @media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  @media (forced-colors: active) {
+    animation: none;
+    will-change: auto;
+  }
+  @variant motion-reduce {
     animation: none;
     will-change: auto;
   }
@@ -1297,8 +1364,8 @@ html[data-theme-id="fox-hacker"] body {
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
+      transform var(--motion-fade, 0ms) var(--motion-fade-ease, linear),
+      box-shadow var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
   }
 
   .settings-slider::-moz-range-thumb {
@@ -1309,8 +1376,8 @@ html[data-theme-id="fox-hacker"] body {
     background: var(--background);
     box-shadow: 0 1px 2px color-mix(in srgb, var(--contrast-foreground) 12%, transparent);
     transition:
-      transform 120ms ease,
-      box-shadow 120ms ease;
+      transform var(--motion-fade, 0ms) var(--motion-fade-ease, linear),
+      box-shadow var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
   }
 
   .settings-slider:hover::-webkit-slider-thumb {
@@ -2755,7 +2822,7 @@ code {
   .chat-markdown[data-streaming] > *,
   .chat-markdown[data-streaming] .chat-markdown-shiki,
   .chat-markdown[data-streaming] .chat-markdown-mermaid {
-    transition: opacity 600ms ease-out;
+    transition: opacity var(--motion-fade, 0ms) var(--motion-fade-ease, linear);
 
     @starting-style {
       opacity: 0;
@@ -3058,9 +3125,9 @@ code {
 }
 
 /* Let the sortable rows open label clearance before painting the dividers.
-   This runs once per pickup; rows retain dnd-kit's normal 200ms transitions. */
+   This runs once per pickup; rows keep their own transitions. */
 .sidebar-drag-boundary-label {
-  animation: sidebar-drag-label-reveal 200ms step-end;
+  animation: sidebar-drag-label-reveal var(--motion-move, 0ms) step-end;
 }
 
 @keyframes sidebar-drag-label-reveal {

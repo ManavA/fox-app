@@ -25,7 +25,6 @@ type ChatRightPanelProps = Omit<
   readonly maximized: boolean;
   readonly workspaceLayoutElement: HTMLElement | null;
   readonly widthStorageKey: string | undefined;
-  readonly sheetAnimationDurationMs: number;
   readonly onCloseSheet: () => void;
 };
 
@@ -43,7 +42,6 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     sheet,
     workspaceLayoutElement,
     widthStorageKey,
-    sheetAnimationDurationMs,
     onCloseSheet,
     maximized,
     layoutControls,
@@ -89,11 +87,7 @@ export function ChatRightPanel(props: ChatRightPanelProps) {
     );
   }
   return (
-    <RightPanelSheet
-      animationDurationMs={sheetAnimationDurationMs}
-      open={tabs.open === true}
-      onClose={onCloseSheet}
-    >
+    <RightPanelSheet open={tabs.open === true} onClose={onCloseSheet}>
       <RightPanelTabs
         {...tabs}
         attentionThread={threadRef}

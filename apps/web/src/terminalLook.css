@@ -680,16 +680,9 @@ html[data-app-look="terminal"]
   user-select: none;
 }
 
-@keyframes terminal-activity-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  [data-terminal-activity-mark]::before {
-    animation: terminal-activity-pulse 1.6s steps(2, end) infinite;
-  }
+[data-terminal-activity-mark] {
+  animation: var(--animate-status-pulse);
+  animation-play-state: var(--visible-animation-state, paused);
 }
 
 [data-terminal-session-chat] [data-chat-composer-main-surface] {

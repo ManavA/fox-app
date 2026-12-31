@@ -77,7 +77,7 @@ export function ImportProgressBar({ label, value }: { label: string; value: numb
       className="h-1 overflow-hidden rounded-full bg-muted forced-colors:border"
     >
       <div
-        className="h-full bg-primary transition-[width] duration-200 forced-colors:bg-[Highlight]"
+        className="h-full bg-primary forced-colors:bg-[Highlight]"
         style={{ width: `${percent}%` }}
       />
     </div>

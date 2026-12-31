@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../motion";
 import type { LegendListRef } from "@legendapp/list/react";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
@@ -132,7 +133,7 @@ function observeAssistantCitationSource(
   if (activation.dismissed) return;
   const scrollNode = list.getScrollableNode();
   if (!(scrollNode instanceof HTMLElement)) return;
-  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const reducedMotion = isMotionReduced();
   // The window that shows the quote paints it: a thread pop-out has its own highlight registry.
   const view = root.ownerDocument.defaultView;
   const registry = view?.CSS?.highlights;

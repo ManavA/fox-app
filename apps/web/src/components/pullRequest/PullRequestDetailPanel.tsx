@@ -1978,21 +1978,12 @@ export function PullRequestDetailPanel({
           ) : null}
         </div>
 
-        <div
-          className={cn(
-            "col-span-2 grid",
-            condensed
-              ? "grid-rows-[1fr]"
-              : "grid-rows-[0fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-          )}
-        >
+        <div className={cn("col-span-2 grid", condensed ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
           <div
             ref={condensedRowRef}
             className={cn(
-              "min-h-0 overflow-hidden transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none",
-              condensed
-                ? "translate-y-0 opacity-100 delay-50"
-                : "translate-y-1 opacity-0 duration-100",
+              "min-h-0 overflow-hidden transition-[opacity,transform] motion-move motion-reduce:transform-none motion-reduce:transition-none",
+              condensed ? "translate-y-0 opacity-100 delay-50" : "translate-y-1 opacity-0",
             )}
             inert={!condensed}
             data-workspace-scroll-swap
@@ -2069,21 +2060,12 @@ export function PullRequestDetailPanel({
           </div>
         </div>
 
-        <div
-          className={cn(
-            "col-span-2 grid",
-            condensed
-              ? "grid-rows-[0fr]"
-              : "grid-rows-[1fr] transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-          )}
-        >
+        <div className={cn("col-span-2 grid", condensed ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}>
           <div
             ref={foldRef}
             className={cn(
-              "min-h-0 overflow-hidden transition-[opacity,transform] duration-150 ease-out motion-reduce:transform-none motion-reduce:transition-none",
-              condensed
-                ? "-translate-y-1 opacity-0 duration-100"
-                : "translate-y-0 opacity-100 delay-50",
+              "min-h-0 overflow-hidden transition-[opacity,transform] motion-move motion-reduce:transform-none motion-reduce:transition-none",
+              condensed ? "-translate-y-1 opacity-0" : "translate-y-0 opacity-100 delay-50",
             )}
             inert={condensed}
             data-workspace-scroll-swap

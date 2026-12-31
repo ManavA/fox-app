@@ -86,6 +86,9 @@ type TypographySettings = Pick<
   | "fontSizeTerminal"
   | "terminalCursorStyle"
   | "terminalCursorBlink"
+  | "terminalCursorTrail"
+  | "terminalSmoothScrolling"
+  | "terminalCopyLight"
   | "codeTheme"
   | "terminalLook"
   | "look"
@@ -118,6 +121,11 @@ export function getChangedTypographySettingLabels(
     ...(settings.terminalCursorStyle !== DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle ||
     settings.terminalCursorBlink !== DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink
       ? [resolve(msg("Terminal cursor"))]
+      : []),
+    ...(settings.terminalCursorTrail !== DEFAULT_UNIFIED_SETTINGS.terminalCursorTrail ||
+    settings.terminalSmoothScrolling !== DEFAULT_UNIFIED_SETTINGS.terminalSmoothScrolling ||
+    settings.terminalCopyLight !== DEFAULT_UNIFIED_SETTINGS.terminalCopyLight
+      ? [resolve(msg("Terminal movement"))]
       : []),
     ...(settings.terminalLook !== DEFAULT_UNIFIED_SETTINGS.terminalLook
       ? [resolve(msg("Compact tool steps"))]

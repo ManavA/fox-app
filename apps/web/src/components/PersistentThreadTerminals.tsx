@@ -23,6 +23,7 @@ import { useProject, useThreadWorkspace } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
 import { useKnownTerminalSessions, useTerminalDrawerSessions } from "../state/terminalSessions";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
+import { glideProps } from "../motion";
 import { useThreadTerminalActions } from "./terminal/useThreadTerminalActions";
 import { resolveTerminalWorktreePath } from "./ChatView.logic";
 
@@ -207,14 +208,16 @@ export const PersistentThreadTerminalDrawer = memo(function PersistentThreadTerm
       <div
         inert={!visible}
         className={cn(
-          "grid shrink-0 overflow-clip",
-          active ? (visible ? "grid-rows-[1fr]" : "grid-rows-[0fr]") : "hidden",
-          active &&
-            "[[data-panel-animations=true]_&]:transition-[grid-template-rows] [[data-panel-animations=true]_&]:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:ease-out",
-          active && visible && "[[data-panel-animations=true]_&]:starting:grid-rows-[0fr]!",
+          "relative shrink-0",
+          !active && "hidden",
+          // A closed drawer takes no height and waits below the edge, so it glides out at its full height.
+          active && !visible && "h-0",
         )}
       >
-        <div className="min-h-0 overflow-clip">
+        <div
+          className={cn("overflow-clip", !visible && "absolute inset-x-0 top-0")}
+          {...glideProps("drawer", { entry: "edge" })}
+        >
           <ThreadTerminalDrawer
             threadRef={threadRef}
             threadId={threadId}

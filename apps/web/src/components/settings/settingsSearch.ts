@@ -478,9 +478,10 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("latex tex katex equations formulas markdown")],
   },
   {
-    id: "panel-animations",
-    title: msg("Panel animations"),
+    id: "motion",
+    title: msg("Movement"),
     to: "/settings/appearance",
+    searchTerms: [msg("animation motion transition panel speed snappy natural reduce off")],
   },
   {
     id: "environment-identification",
@@ -532,6 +533,12 @@ const SETTINGS_ROWS = [
     title: msg("Terminal cursor"),
     to: "/settings/appearance",
     searchTerms: [msg("caret block bar underline blink")],
+  },
+  {
+    id: "terminal-motion",
+    title: msg("Terminal movement"),
+    to: "/settings/appearance",
+    searchTerms: [msg("cursor trail smooth scrolling light copied text animation")],
   },
   {
     id: "separate-fonts",
@@ -2307,7 +2314,7 @@ const SETTINGS_SUBSECTIONS = {
       "sidebar-row-layout",
       "effort-display",
       "math-rendering",
-      "panel-animations",
+      "motion",
       "environment-identification",
     ],
   },
@@ -2330,6 +2337,7 @@ const SETTINGS_SUBSECTIONS = {
       "terminal-colors",
       "terminal-readable-colors",
       "terminal-cursor",
+      "terminal-motion",
       "terminal-look",
       "terminal-input-highlighting",
       "terminal-command-marks",

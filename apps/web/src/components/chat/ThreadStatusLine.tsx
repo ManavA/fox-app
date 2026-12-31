@@ -1,3 +1,5 @@
+import { observeVisibleAnimation } from "../../lib/visibleAnimation";
+import { WorkingMark } from "../ui/working-mark";
 import { snoozeRemainingLabel } from "@t3tools/client-runtime/state/thread-settled";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
@@ -162,7 +164,7 @@ export function LiveChatActivity(
   if (props.terminal) {
     return (
       <div data-testid="chat-live-activity" data-terminal-activity="">
-        <span data-terminal-activity-mark aria-hidden />
+        <span ref={observeVisibleAnimation} data-terminal-activity-mark aria-hidden />
         <span dir="auto" className="min-w-0 truncate">
           {label.replace(/[.…]+$/u, "")}…
         </span>
@@ -203,7 +205,7 @@ export function LiveChatActivity(
       data-testid="chat-live-activity"
       className="flex min-w-0 items-center gap-1.5 px-1 pb-1.5 text-xs text-muted-foreground tabular-nums"
     >
-      <span aria-hidden="true">*</span>
+      <WorkingMark className="size-3" />
       <span dir="auto" className="min-w-0 truncate">
         {label}
       </span>

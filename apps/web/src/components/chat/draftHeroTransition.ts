@@ -1,7 +1,7 @@
+import { isMotionReduced } from "../../motion";
 import { flushSync } from "react-dom";
 
 export const DRAFT_HERO_TRANSITION_ANIMATION_ID = "t3-draft-hero-transition";
-export const DRAFT_HERO_TRANSITION_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 export const MOBILE_DRAFT_HEADLINE_VIEW_TRANSITION_NAME = "t3-mobile-draft-headline";
 const MOBILE_COMPOSER_TRANSITION_DURATION_PROPERTY = "--mobile-composer-transition-duration";
 
@@ -49,8 +49,7 @@ export function runMobileComposerTransition(
 
   const transitionDocument = document as ComposerViewTransitionDocument;
   const mobileViewport = window.matchMedia?.("(max-width: 639px)").matches ?? false;
-  const prefersReducedMotion =
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+  const prefersReducedMotion = isMotionReduced();
   const startViewTransition = transitionDocument.startViewTransition?.bind(transitionDocument);
   if (!options.active || !mobileViewport || prefersReducedMotion || !startViewTransition) {
     runInlineUpdate(update);

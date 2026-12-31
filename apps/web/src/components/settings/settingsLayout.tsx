@@ -1,3 +1,4 @@
+import { isMotionReduced } from "../../motion";
 import { SETTINGS_ROW_DIVIDERS, SettingsGroup } from "./SettingsGroup";
 import { textDirection } from "../../textDirection";
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
@@ -90,7 +91,7 @@ let pendingTargetScroll: AbortController | undefined;
 
 function scrollAndFocusSettingsTarget(target: HTMLElement, highlight = true): void {
   pendingTargetScroll?.abort();
-  const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const prefersReducedMotion = isMotionReduced();
   const markedScrollTarget =
     typeof target.querySelector === "function"
       ? target.querySelector<HTMLElement>(":scope > [data-settings-scroll-target]")
@@ -551,9 +552,16 @@ export function SettingsRow({
             ) : null}
           </div>
           {description ? (
-            <p className="max-w-2xl wrap-anywhere text-pretty text-xs leading-normal text-muted-foreground">
+            <SharedTooltipTrigger
+              render={
+                <p className="max-w-2xl wrap-anywhere text-pretty text-xs leading-normal text-muted-foreground pointer-fine:line-clamp-1" />
+              }
+              label={description}
+              side="bottom"
+              className="max-w-96"
+            >
               {description}
-            </p>
+            </SharedTooltipTrigger>
           ) : null}
           {renderedStatus ? (
             <div className="pt-0.5 wrap-anywhere text-xs text-muted-foreground">

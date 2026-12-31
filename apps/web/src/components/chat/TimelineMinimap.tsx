@@ -305,8 +305,7 @@ export function TimelineMinimap({
       <div
         className={cn(
           "pointer-events-none absolute bottom-0 left-0 top-[calc(-1*var(--chat-header-height,0px))] z-40 select-none",
-          !hasPersistentGutter &&
-            "hidden transition-opacity duration-150 [@media(pointer:fine)]:block",
+          !hasPersistentGutter && "hidden transition-opacity [@media(pointer:fine)]:block",
           !hasPersistentGutter && hoveredControl === null && focus === null && "opacity-0",
         )}
       >
@@ -345,7 +344,7 @@ export function TimelineMinimap({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform duration-150 after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:duration-150 data-[in-view=true]:after:opacity-100",
+                  "pointer-events-none absolute left-0 h-0.5 w-6 origin-left -translate-y-1/2 rounded-full transition-transform motion-move after:absolute after:inset-0 after:rounded-full after:bg-foreground/55 after:opacity-0 after:transition-opacity after:motion-move data-[in-view=true]:after:opacity-100",
                   activeDistance === 0 ? "bg-muted-foreground/60" : "bg-muted-foreground/25",
                   activeDistance === 0
                     ? "scale-x-100"
@@ -471,7 +470,7 @@ function TimelineMinimapNavigationIcon({
       aria-hidden="true"
       className={cn(
         NAVIGATION_PLACEMENT[direction],
-        "rounded-sm transition-opacity duration-150",
+        "rounded-sm transition-opacity",
         focusVisible && "ring-2 ring-inset ring-ring",
         hovered || focused ? "opacity-100" : "opacity-0",
       )}

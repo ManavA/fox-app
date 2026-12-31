@@ -1,5 +1,5 @@
+import { useMotionSortable } from "../../hooks/useMotionSortable";
 import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
-import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { type ReactNode, useLayoutEffect } from "react";
 import { cn } from "~/lib/utils";
@@ -17,7 +17,7 @@ function SortableSidebarMarker(props: {
   revealOverflow?: boolean;
   "data-testid"?: string;
 }) {
-  const { node, setNodeRef, transform, transition } = useSortable({
+  const { node, setNodeRef, transform, transition } = useMotionSortable({
     id: sidebarMarkerId(props.marker),
     disabled: SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,

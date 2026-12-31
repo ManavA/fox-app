@@ -1,3 +1,5 @@
+import { isMotionReduced } from "../../motion";
+
 const PAGE_SCROLL_ANIMATION_MS = 150;
 const PAGE_SCROLL_ACCELERATION_MS = 400;
 const PAGE_SCROLL_MAX_MULTIPLIER = 2;
@@ -98,7 +100,7 @@ export function getPageScrollEnv(view: Window = window): PageScrollEnv {
     cancelAnimationFrame: (handle) => view.cancelAnimationFrame(handle),
     setTimeout: (callback, delay) => view.setTimeout(callback, delay),
     clearTimeout: (handle) => view.clearTimeout(handle),
-    prefersReducedMotion: () => view.matchMedia("(prefers-reduced-motion: reduce)").matches,
+    prefersReducedMotion: () => isMotionReduced(view),
   };
 }
 

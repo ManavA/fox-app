@@ -330,6 +330,7 @@ import {
 } from "../hooks/useSettings";
 import { useDeadlinePassed, useNowAfter, useNowAfterDeadlines } from "../hooks/useDeadline";
 import { usePanelAnimationSettings, usePanelPresence } from "../panelAnimations";
+import { GlideScope, glideProps } from "../motion";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useWorktreeRepositoryChoices } from "../hooks/useWorktreeRepositoryChoices";
 import { useRememberedWorktreeRepositories } from "../worktreeRepositoryChoiceStore";
@@ -549,6 +550,9 @@ import {
   makeThreadErrorSetter,
 } from "./ChatView.logic";
 
+const CHAT_GLIDES = ["conversation", "composer", "side-panel", "drawer"]
+  .map((key) => `[data-glide="${key}"]`)
+  .join(",");
 const EMPTY_PROVIDERS: ServerProvider[] = [];
 const ACTIVE_RUN_STATUSES: ReadonlySet<string> = new Set([
   "preparing",
@@ -4731,6 +4735,12 @@ export default function ChatView(props: ChatViewProps) {
       ref={setWorkspaceLayoutElement}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
     >
+      <GlideScope
+        root={{ current: workspaceLayoutElement }}
+        select={CHAT_GLIDES}
+        page={activeThreadKey}
+        layout={`${rightPanelPresent && rightPanelOpen}:${rightPanelMaximized}:${terminalUiState.terminalOpen}`}
+      />
       {embedded ? null : (
         <DeviceSetupDialogHost threadKey={activeThreadKey} threadRef={activeThreadRef} />
       )}
@@ -4788,7 +4798,7 @@ export default function ChatView(props: ChatViewProps) {
             <header
               data-chat-header
               className={cn(
-                "chat-composer-lane relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+                "chat-composer-lane relative bg-background",
                 isElectron
                   ? cn(
                       "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center",
@@ -4817,7 +4827,7 @@ export default function ChatView(props: ChatViewProps) {
           )}
         </div>
 
-        <div className="relative flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1 overflow-clip">
           <ThreadFindCanvas
             findOptions={{
               skills: timelineSkills,
@@ -4868,6 +4878,7 @@ export default function ChatView(props: ChatViewProps) {
                 lockSelectionDuringTimelineDrag(composerOverlayElement, view);
               }}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
+              {...glideProps("conversation", { lane: ".chat-content-lane", y: "scroll" })}
             >
               <ThreadWorkspaceMutationIdProvider workspace={threadWorkspace}>
                 <ThreadTimeline
@@ -5085,6 +5096,10 @@ export default function ChatView(props: ChatViewProps) {
               }}
               inert={isRevertingCheckpoint}
               data-chat-composer-overlay="true"
+              {...glideProps("composer", {
+                lane: "[data-chat-composer-stack]",
+                y: isDraftHeroState ? "center" : "end",
+              })}
               className={cn(
                 TIMELINE_SELECTION_DRAG_LOCK_CLASS,
                 isDraftHeroState
@@ -5525,7 +5540,6 @@ export default function ChatView(props: ChatViewProps) {
           widthStorageKey={
             settings.sharedPanelWidth ? undefined : `t3code:preview-panel-width:${activeThreadKey}`
           }
-          sheetAnimationDurationMs={panelAnimationsActive ? panelAnimationDurationMs : 0}
           onCloseSheet={closePreviewPanelStable}
           open={rightPanelOpen}
           keybindings={keybindings}

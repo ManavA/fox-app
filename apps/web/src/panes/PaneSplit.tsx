@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { usePaneReorder, type PaneReorder } from "./usePaneReorder";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { GlideScope, glideProps } from "~/motion";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
@@ -24,6 +25,8 @@ import {
 
 const MIN_PANE_PX = 80;
 const KEY_STEP = 16;
+const PANE_GLIDES =
+  '[data-glide^="pane:"], [data-glide="focus"], [data-glide="conversation"], [data-glide="composer"]';
 
 export interface SplitResizeLimits {
   readonly min: number;
@@ -45,6 +48,7 @@ export function PaneSplit({
   displayRoot: providedDisplayRoot,
   active,
   overlay,
+  showFocus = false,
   renderPane,
   onLayoutChange,
   limitsForDivider,
@@ -56,6 +60,7 @@ export function PaneSplit({
   readonly displayRoot?: PaneNode;
   readonly active: string;
   readonly overlay?: string | undefined;
+  readonly showFocus?: boolean;
   readonly renderPane: (pane: string, isShown: boolean) => ReactNode;
   readonly onLayoutChange?: (layout: PaneLayout) => void;
   readonly limitsForDivider?: (divider: PaneDivider) => SplitResizeLimits | undefined;
@@ -91,6 +96,14 @@ export function PaneSplit({
     ? layoutPanes(setSplitRatio(displayRoot, dragging.path, dragging.ratio, false))
     : display;
   const isZoomed = layout.zoomed && panes.has(active);
+  const focus = showFocus && overlay === undefined ? active : null;
+  const focusRect = isZoomed ? { x: 0, y: 0, width: 1, height: 1 } : panes.get(active);
+  const settledLayout = JSON.stringify([
+    [...display.panes],
+    layout.zoomed ? active : null,
+    overlay ?? null,
+    focus,
+  ]);
   const all = displayRoot === layout.root ? panes : layoutPanes(layout.root).panes;
 
   return (
@@ -111,6 +124,16 @@ export function PaneSplit({
             dropPreview.host,
           )
         : null}
+      <GlideScope root={container} select={PANE_GLIDES} layout={settledLayout} />
+      {focus !== null && focusRect !== undefined ? (
+        <div
+          aria-hidden
+          data-pane-focus=""
+          className="pointer-events-none absolute z-10 h-0 border-t-2 border-ring"
+          style={{ ...rectStyle(focusRect), height: 0 }}
+          {...glideProps("focus", { resize: true })}
+        />
+      ) : null}
       {(retainedPanes ?? [...all.keys()]).map((pane) => {
         const rect = panes.get(pane);
         const savedRect = rect ?? all.get(pane);
@@ -121,7 +144,12 @@ export function PaneSplit({
             key={pane}
             data-pane={pane}
             inert={!isShown}
-            className={cn("absolute", !isShown && "invisible", isOverlay && "z-[51]")}
+            {...glideProps(`pane:${pane}`, { entry: "edge", hidden: !isShown })}
+            className={cn(
+              "absolute transition-[visibility] motion-move",
+              !isShown && "invisible",
+              isOverlay && "z-[51]",
+            )}
             style={
               isOverlay || (isZoomed && isShown)
                 ? { inset: 0 }

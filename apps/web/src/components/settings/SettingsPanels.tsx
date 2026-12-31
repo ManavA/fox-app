@@ -706,9 +706,7 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.mathRenderingEnabled !== DEFAULT_UNIFIED_SETTINGS.mathRenderingEnabled
       ? [gt`Render math`]
       : []),
-    ...(settings.panelAnimationDurationMs !== DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs
-      ? [gt`Panel animations`]
-      : []),
+    ...(settings.motion !== DEFAULT_UNIFIED_SETTINGS.motion ? [gt`Movement`] : []),
     ...(settings.environmentIdentificationMode !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
       ? [gt`Environment identification`]
@@ -940,7 +938,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
-      panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
+      motion: DEFAULT_UNIFIED_SETTINGS.motion,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
       sidebarWorkingShelfEnabled: DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled,
@@ -984,6 +982,9 @@ export function useSettingsRestore(onRestored?: () => void) {
       fontSizeTerminal: DEFAULT_UNIFIED_SETTINGS.fontSizeTerminal,
       terminalCursorStyle: DEFAULT_UNIFIED_SETTINGS.terminalCursorStyle,
       terminalCursorBlink: DEFAULT_UNIFIED_SETTINGS.terminalCursorBlink,
+      terminalCursorTrail: DEFAULT_UNIFIED_SETTINGS.terminalCursorTrail,
+      terminalSmoothScrolling: DEFAULT_UNIFIED_SETTINGS.terminalSmoothScrolling,
+      terminalCopyLight: DEFAULT_UNIFIED_SETTINGS.terminalCopyLight,
       codeTheme: DEFAULT_UNIFIED_SETTINGS.codeTheme,
       terminalLook: DEFAULT_UNIFIED_SETTINGS.terminalLook,
       look: DEFAULT_UNIFIED_SETTINGS.look,

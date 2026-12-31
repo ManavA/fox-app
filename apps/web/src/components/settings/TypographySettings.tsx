@@ -1,3 +1,4 @@
+import { TerminalMotionRow } from "./TerminalMotionRow";
 import { SettingsScopeSentence } from "./SettingsScopeSentence";
 import { TerminalBehaviorSettings } from "./TerminalBehaviorSettings";
 import { CodeTheme } from "@t3tools/contracts/settings";
@@ -577,6 +578,7 @@ export function TypographySection() {
         <TerminalColorsRow />
         <ReadableTerminalColorsRow />
         <TerminalCursorRow />
+        <TerminalMotionRow />
         <TerminalLookRow />
         <TerminalBehaviorSettings />
       </SettingsSection>

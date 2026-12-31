@@ -77,6 +77,7 @@ import {
   type TerminalFindMatch,
 } from "@t3tools/terminal-ghostty/surface";
 import { webGhosttyHost } from "~/terminal/ghostty/host";
+import { terminalEffects } from "~/terminal/terminalEffects";
 import { formatThreadFindCount } from "./chat/threadFind";
 import { FindBar } from "./FindBar";
 import { useOpenInPreferredEditor } from "../editorPreferences";
@@ -839,6 +840,10 @@ function TerminalSessionViewport({
   const cursorBlink = useClientSettings((settings) => settings.terminalCursorBlink);
   const optionAsAlt = useClientSettings((settings) => settings.terminalOptionAsAlt);
   const readOptionAsAlt = useEffectEvent(() => optionAsAlt);
+  const cursorTrail = useClientSettings((settings) => settings.terminalCursorTrail);
+  const smoothScrolling = useClientSettings((settings) => settings.terminalSmoothScrolling);
+  const copyLight = useClientSettings((settings) => settings.terminalCopyLight);
+  const readTerminalEffects = useEffectEvent(() => ({ cursorTrail, smoothScrolling, copyLight }));
   const readCursor = useEffectEvent(() => ({ style: cursorStyle, blink: cursorBlink }));
   const showsCommandMarks = useAtomValue(
     configAtom,
@@ -1238,6 +1243,7 @@ function TerminalSessionViewport({
         onResize: (cols, rows) => void resizeTerminal(cols, rows),
         onSharedSizeChange: setSizedElsewhere,
         onSelectionChange: () => {},
+        ...terminalEffects(mount, readTerminalEffects),
         beforeKey: (event) => handleBeforeKey(event),
         onPasteFiles: pasteTerminalFiles,
         confirmPaste: async (text) => {
@@ -1400,6 +1406,7 @@ function TerminalSessionViewport({
       };
 
       const copySelection = async (text: string, requestId: number) => {
+        terminalRef.current?.showCopied();
         try {
           await writeTextToClipboard(text, {
             target: "terminal selection",

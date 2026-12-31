@@ -1125,7 +1125,7 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
             >
               <ChevronRightIcon
                 className={cn(
-                  "size-3 shrink-0 text-icon-muted transition-transform duration-200",
+                  "size-3 shrink-0 text-icon-muted transition-transform motion-move",
                   expanded && "rotate-90",
                 )}
               />
