@@ -357,6 +357,7 @@ import * as GitWorkflowService from "./git/GitWorkflowService.ts";
 import { assertCheckoutIdle, prepareCheckout } from "./git/sharedCheckoutGuard.ts";
 import { refreshPushedPullRequests } from "./git/refreshPushedPullRequests.ts";
 import { linkCreatedPullRequest } from "./git/linkCreatedPullRequest.ts";
+import * as ReviewOrder from "./review/ReviewOrder.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
@@ -3870,6 +3871,7 @@ const layerWsRpc = (
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
+        const reviewOrder = yield* ReviewOrder.ReviewOrder;
         const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
         const threadWorkspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
         const threadSearch = yield* ThreadSearch.ThreadSearch;
@@ -5670,6 +5672,10 @@ const layerWsRpc = (
               .pipe(Effect.tap(() => refreshStatusForCwd(input.cwd))),
           [WS_METHODS.reviewGetBranchCommits]: (input) => review.getBranchCommits(input),
           [WS_METHODS.reviewGetDiffFileContents]: (input) => review.getDiffFileContents(input),
+          [WS_METHODS.reviewGetOrder]: reviewOrder.get,
+          [WS_METHODS.reviewMarkParts]: reviewOrder.mark,
+          [WS_METHODS.reviewUndoPart]: reviewOrder.undo,
+          [WS_METHODS.reviewRedoPart]: reviewOrder.redo,
           [WS_METHODS.previewOpen]: (input) => previewManager.open(input),
           [WS_METHODS.previewResize]: (input) => previewManager.resize(input),
           [WS_METHODS.previewAdjust]: (input) => previewManager.adjust(input),

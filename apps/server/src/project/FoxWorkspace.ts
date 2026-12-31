@@ -20,6 +20,7 @@ import * as ProjectService from "./ProjectService.ts";
 const REUSE_MS = 10_000;
 const light = { timeout: "20 seconds", maxOutputBytes: 256 * 1024 } as const;
 const wide = { timeout: "20 seconds", maxOutputBytes: 1024 * 1024 } as const;
+const long = { timeout: "20 seconds", maxOutputBytes: 4 * 1024 * 1024 } as const;
 const heavy = { timeout: "120 seconds", maxOutputBytes: 1024 * 1024 } as const;
 
 /** `answers` are the exit codes that come with JSON. */
@@ -29,6 +30,7 @@ const COMMANDS = {
   map: { ...wide, answers: [0] },
   why: { ...wide, answers: [0] },
   check: { ...light, answers: [0, 3] },
+  review: { ...long, answers: [0, 3] },
   code: { ...light, answers: [0] },
   mem: { ...light, answers: [0] },
 } as const satisfies Record<string, { readonly answers: ReadonlyArray<number> }>;

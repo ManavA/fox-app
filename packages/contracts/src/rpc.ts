@@ -243,6 +243,15 @@ import {
   ReviewDiffPreviewInput,
   ReviewDiffPreviewResult,
 } from "./review.ts";
+import {
+  ReviewMarkPartsInput,
+  ReviewOrderError,
+  ReviewOrderInput,
+  ReviewOrderResult,
+  ReviewPartError,
+  ReviewRedoPartInput,
+  ReviewUndoPartInput,
+} from "./reviewOrder.ts";
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
@@ -753,6 +762,10 @@ export const WS_METHODS = {
   reviewGetBranchCommits: "review.getBranchCommits",
   reviewGetDiffPreview: "review.getDiffPreview",
   reviewGetDiffFileContents: "review.getDiffFileContents",
+  reviewGetOrder: "review.getOrder",
+  reviewMarkParts: "review.markParts",
+  reviewUndoPart: "review.undoPart",
+  reviewRedoPart: "review.redoPart",
 
   terminalOpen: "terminal.open",
   terminalInspectTab: "terminal.inspectTab",
@@ -2644,6 +2657,27 @@ const WsReviewGetDiffFileContentsRpc = Rpc.make(WS_METHODS.reviewGetDiffFileCont
   error: Schema.Union([ReviewDiffPreviewError, EnvironmentAuthorizationError]),
 });
 
+const WsReviewGetOrderRpc = Rpc.make(WS_METHODS.reviewGetOrder, {
+  payload: ReviewOrderInput,
+  success: ReviewOrderResult,
+  error: Schema.Union([ReviewOrderError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewMarkPartsRpc = Rpc.make(WS_METHODS.reviewMarkParts, {
+  payload: ReviewMarkPartsInput,
+  error: Schema.Union([ReviewPartError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewUndoPartRpc = Rpc.make(WS_METHODS.reviewUndoPart, {
+  payload: ReviewUndoPartInput,
+  error: Schema.Union([ReviewOrderError, EnvironmentAuthorizationError]),
+});
+
+const WsReviewRedoPartRpc = Rpc.make(WS_METHODS.reviewRedoPart, {
+  payload: ReviewRedoPartInput,
+  error: Schema.Union([ReviewPartError, EnvironmentAuthorizationError]),
+});
+
 const WsTerminalOpenRpc = Rpc.make(WS_METHODS.terminalOpen, {
   payload: TerminalOpenInput,
   success: TerminalSessionSnapshot,
@@ -3797,6 +3831,10 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewGetBranchCommitsRpc,
   WsReviewGetDiffPreviewRpc,
   WsReviewGetDiffFileContentsRpc,
+  WsReviewGetOrderRpc,
+  WsReviewMarkPartsRpc,
+  WsReviewUndoPartRpc,
+  WsReviewRedoPartRpc,
   WsTerminalOpenRpc,
   WsTerminalAttachRpc,
   WsTerminalObserveRpc,
