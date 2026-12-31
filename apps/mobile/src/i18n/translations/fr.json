@@ -897,7 +897,6 @@
   "36ece9a6a959f73c": "Impossible de lancer le clonage.",
   "d374555bd90eaa78": "Démarrage du clonage…",
   "b32c7529737314e1": "Cloner le projet",
-  "f547f83be0bbe900": "Créé sans premier commit",
   "9311d191093f2b50": ["Impossible de créer le dépôt ", ["provider"]],
   "146f0153eea600a0": "Nom du projet",
   "14bbcad4e392e8f7": ["Crée ", ["path"], " sur ", ["environment"]],
@@ -8746,5 +8745,6 @@
   "5610d1ca33ce0313": "Le serveur Fox de cet environnement choisit les versions des outils d’appareil pour lui-même et ses hôtes SSH. Mettez à jour ce serveur pour recevoir des versions plus récentes ; mettre à jour uniquement votre navigateur ou l’app mobile ne met pas à jour un serveur distant.",
   "79251d601d53c582": [["status", "select", { "completed": "Retour Fox rédigé", "declined": "Refus de rédiger un retour Fox", "failed": "Impossible de rédiger un retour Fox", "inProgress": "Rédaction d’un retour Fox", "other": "Rédaction d’un retour Fox", "stopped": "Arrêt de la rédaction d’un retour Fox" }]],
   "805c1c628d3a4479": [["status", "select", { "completed": "Outils Fox recherchés", "declined": "Refus de rechercher des outils Fox", "failed": "Impossible de rechercher des outils Fox", "inProgress": "Recherche d’outils Fox", "other": "Recherche d’outils Fox", "stopped": "Arrêt de la recherche d’outils Fox" }]],
-  "09a0aa7f2856292b": ["Une fois l’enregistrement arrêté, ", ["environment"], " l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. Fox demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité."]
+  "09a0aa7f2856292b": ["Une fois l’enregistrement arrêté, ", ["environment"], " l’envoie à OpenRouter. OpenRouter choisit qui exécute votre modèle. Fox demande une conservation nulle des données ; votre compte OpenRouter peut autoriser une conservation à des fins de sécurité."],
+  "4a6c409cea3fd8b4": "Git a besoin d’un nom et d’une adresse e-mail pour vos commits. Dans un terminal, exécutez git config --global user.name \"Votre nom\" et git config --global user.email \"you@example.com\", puis refaites le commit."
 }

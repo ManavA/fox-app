@@ -897,7 +897,6 @@
   "36ece9a6a959f73c": "无法开始克隆。",
   "d374555bd90eaa78": "正在开始克隆…",
   "b32c7529737314e1": "克隆项目",
-  "f547f83be0bbe900": "已创建，但没有首个提交",
   "9311d191093f2b50": ["无法创建 ", ["provider"], " 仓库"],
   "146f0153eea600a0": "项目名称",
   "14bbcad4e392e8f7": ["将在 ", ["environment"], " 上创建 ", ["path"]],
@@ -7761,5 +7760,6 @@
   "5610d1ca33ce0313": "此环境的 Fox 服务器为自身及其 SSH 主机选择设备工具版本。更新该服务器才能获得更新的工具版本；仅更新浏览器或移动应用不会更新远程服务器。",
   "79251d601d53c582": [["status", "select", { "completed": "已撰写 Fox 反馈", "declined": "已拒绝撰写 Fox 反馈", "failed": "撰写 Fox 反馈失败", "inProgress": "正在撰写 Fox 反馈", "other": "正在撰写 Fox 反馈", "stopped": "已停止撰写 Fox 反馈" }]],
   "805c1c628d3a4479": [["status", "select", { "completed": "已搜索 Fox 工具", "declined": "已拒绝搜索 Fox 工具", "failed": "搜索 Fox 工具失败", "inProgress": "正在搜索 Fox 工具", "other": "正在搜索 Fox 工具", "stopped": "已停止搜索 Fox 工具" }]],
-  "09a0aa7f2856292b": ["停止录音后，", ["environment"], " 会将录音发送至 OpenRouter。OpenRouter 决定由谁运行模型。Fox 会请求不保留数据；你的 OpenRouter 账户可能允许出于安全目的保留数据。"]
+  "09a0aa7f2856292b": ["停止录音后，", ["environment"], " 会将录音发送至 OpenRouter。OpenRouter 决定由谁运行模型。Fox 会请求不保留数据；你的 OpenRouter 账户可能允许出于安全目的保留数据。"],
+  "4a6c409cea3fd8b4": "Git 需要姓名和邮箱才能提交。请在终端中运行 git config --global user.name \"你的名字\" 和 git config --global user.email \"you@example.com\"，然后重新提交。"
 }

@@ -8318,7 +8318,6 @@
   "93fbea9e08d34925": "Automatiskt använder din Macs språk. Ett språk hämtas första gången det används.",
   "94097f426322e936": "Acceptera",
   "940e024e88ad5784": ["Den här klienten kräver en nyare server. Uppdatera Fox på ", ["host"], " för att ansluta."],
-  "9415847bb6dca558": [["error"], " Projektet finns i ", ["path"], "."],
   "9416462ae4b8f01c": "Blockerad",
   "941b1f45b9de79b4": "Granska",
   "942288093ef3e3ec": "Flytande förhandsvisning",
@@ -11782,7 +11781,6 @@
   "e0d262aaa6054cbc": "Fox installerar inga uppdateringar på Linux. Hämta nya versioner från versionssidan.",
   "d13b02f1d40e3334": "Öppna gruppen igen",
   "0a2e8d4a4603cc16": "Avsluta grupp",
-  "d13cfe60eca8e859": ["Skapade ", ["name"], " utan en första commit"],
   "d13f97c11d2f322b": "Återställ alla",
   "d147da2eb1172649": ["Ljusstyrka för ", ["label"]],
   "d147f1131d17866e": "Det gick inte att avarkivera projektet",
@@ -15331,5 +15329,10 @@
   "7ed4a6190df7245c": "Väntar på datorn",
   "fef427ce058b91b6": "Ta bort kopian? Git ignorerar dessa filer, så de finns bara där och försvinner med den:",
   "161f1ccfc0787c5d": "Den här chatten har redan ett mål",
-  "1b27bb895d06a0b6": "Välj Redigera vid målet för att ändra det."
+  "1b27bb895d06a0b6": "Välj Redigera vid målet för att ändra det.",
+  "4a6c409cea3fd8b4": "Git behöver ett namn och en e-postadress för dina commits. Kör git config --global user.name \"Ditt namn\" och git config --global user.email \"you@example.com\" i en terminal och gör sedan om din commit.",
+  "6a0f6f840964ee65": ["Inställningar: ", ["name"]],
+  "f0783478f2650c05": "Sök överallt",
+  "10de62a81746e626": "Sök överallt",
+  "8255fc321086e525": "Åtgärder och inställningar"
 }

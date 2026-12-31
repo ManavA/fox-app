@@ -963,10 +963,7 @@ export function AddProjectNewScreen() {
       setError(failureMessage(result));
       return;
     }
-    const { projectId, workspaceRoot, commitError } = result.value;
-    if (commitError !== undefined) {
-      alert(mNow(msg("Created without a first commit")), commitError);
-    }
+    const { projectId, workspaceRoot } = result.value;
     if (publishes && publishTarget !== null) {
       void runAtomCommand(
         appAtomRegistry,

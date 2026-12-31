@@ -1,3 +1,13 @@
+const CHAT_DETAIL_WORDS = [
+  "how much text",
+  "amount",
+  "amount of text",
+  "less text",
+  "more text",
+  "shorter",
+  "too long",
+];
+
 /** What people type when they do not know the name on the screen, by setting id or palette action. */
 export const EVERYDAY_WORDS: Readonly<Record<string, ReadonlyArray<string>>> = {
   "interface-font": [
@@ -62,6 +72,8 @@ export const EVERYDAY_WORDS: Readonly<Record<string, ReadonlyArray<string>>> = {
     "cron",
     "automation",
   ],
+  "chat-detail": CHAT_DETAIL_WORDS,
+  "change-chat-detail": CHAT_DETAIL_WORDS,
   "send-shortcut": ["enter key", "return key", "enter sends"],
   "keep-awake-while-agents-work": ["sleep", "keep awake", "laptop closes"],
   "read-aloud": ["speak", "read to me", "talk"],

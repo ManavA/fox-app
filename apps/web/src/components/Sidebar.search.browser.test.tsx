@@ -519,3 +519,37 @@ it("shows that switch off with the reason where terminals cannot be kept", async
   await expect.element(control).toHaveAttribute("aria-disabled", "true");
   await expect.element(control).toHaveAttribute("aria-checked", "false");
 });
+
+it("shows matching actions and settings below the chats", async () => {
+  const { app, router, search, results } = await openSearchApp();
+  await using _app = app;
+  const more = page.getByRole("listbox", { name: "Actions and settings" });
+  await expect.element(more).not.toBeInTheDocument();
+  await userEvent.fill(search, "how much text");
+  await expect.element(more.getByRole("option", { name: "Settings: Chat detail" })).toBeVisible();
+  await userEvent.fill(search, "search-first");
+  await expect.element(results.getByRole("option")).toHaveLength(1);
+  expect(
+    results.element().compareDocumentPosition(more.element()) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+
+  await userEvent.fill(search, "text size");
+  const textSize = more.getByRole("option", { name: "Settings: Interface font" });
+  await expect.element(textSize).toBeVisible();
+  while (textSize.element().getAttribute("aria-selected") !== "true") {
+    await userEvent.keyboard("{ArrowDown}");
+  }
+  expect(search.element().getAttribute("aria-activedescendant")).toBe(textSize.element().id);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/appearance"), {
+    timeout: 10_000,
+  });
+});
+
+it("searches everywhere with the typed words", async () => {
+  const { app, search } = await openSearchApp();
+  await using _app = app;
+  await userEvent.fill(search, "race");
+  await page.getByRole("option", { name: "Search everywhere" }).click();
+  await expect.element(page.getByRole("dialog").getByRole("combobox")).toHaveValue("race");
+});

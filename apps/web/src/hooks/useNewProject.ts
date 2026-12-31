@@ -106,24 +106,14 @@ export function useNewProject() {
       return false;
     }
 
-    const { projectId, workspaceRoot, commitError } = result.value;
-    if (onError === undefined || commitError !== undefined)
+    const { projectId, workspaceRoot } = result.value;
+    if (onError === undefined)
       toastManager.add(
-        stackedThreadToast(
-          commitError === undefined
-            ? {
-                type: "success",
-                title: m(msg`Created ${{ name: input.name }}`),
-                description: workspaceRoot,
-              }
-            : {
-                type: "warning",
-                title: m(msg`Created ${{ name: input.name }} without a first commit`),
-                description: m(
-                  msg`${{ error: commitError }} The project is in ${{ path: workspaceRoot }}.`,
-                ),
-              },
-        ),
+        stackedThreadToast({
+          type: "success",
+          title: m(msg`Created ${{ name: input.name }}`),
+          description: workspaceRoot,
+        }),
       );
     if (input.publishTo) {
       void publishNewRepository({

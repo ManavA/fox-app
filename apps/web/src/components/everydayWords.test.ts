@@ -6,6 +6,8 @@ import { withEverydayWords } from "./everydayWords";
 import {
   filterAvailableSettingsSearchItems,
   SETTINGS_NAV_LABELS,
+  searchSettings,
+  settingsForThisPlatform,
   SETTINGS_SECTION_LABELS,
 } from "./settings/settingsSearch";
 
@@ -29,7 +31,7 @@ const ACTIONS = [
   action("action:help", "Help"),
 ];
 
-const SETTINGS = filterAvailableSettingsSearchItems({
+const AVAILABLE = filterAvailableSettingsSearchItems({
   hasCloudPublicConfig: true,
   hasEnvironment: true,
   hasProviderSettingsEnvironment: true,
@@ -39,7 +41,8 @@ const SETTINGS = filterAvailableSettingsSearchItems({
   hasPeerLinkHost: true,
   hasPairingHost: true,
   hasPrimaryEnvironment: true,
-}).map((item): CommandPaletteActionItem => ({
+});
+const SETTINGS = settingsForThisPlatform(AVAILABLE).map((item): CommandPaletteActionItem => ({
   kind: "action",
   value: `setting:${item.id}`,
   title: mSource(item.title),
@@ -55,7 +58,7 @@ const SETTINGS = filterAvailableSettingsSearchItems({
   run: async () => {},
 }));
 
-const firstThree = (query: string) =>
+const found = (query: string) =>
   filterCommandPaletteGroups({
     activeGroups: [{ value: "actions", label: "Actions", items: ACTIONS }],
     query,
@@ -63,59 +66,80 @@ const firstThree = (query: string) =>
     projectSearchItems: [],
     settingsSearchItems: SETTINGS,
     threadSearchItems: [],
-  })
-    .flatMap((group) => group.items.map((item) => item.value))
-    .slice(0, 3);
+  }).flatMap((group) => group.items.map((item) => item.value));
+
+const QUESTIONS: ReadonlyArray<readonly [query: string, expected: string]> = [
+  ["text size", "setting:interface-font"],
+  ["bigger", "setting:interface-font"],
+  ["bigger text", "setting:interface-font"],
+  ["font size", "setting:interface-font"],
+  ["dark", "setting:color-scheme"],
+  ["dark mode", "setting:color-scheme"],
+  ["colors", "setting:theme"],
+  ["sound", "setting:thread-notifications"],
+  ["sound off", "setting:thread-notifications"],
+  ["mute", "setting:thread-notifications"],
+  ["notifications", "setting:thread-notifications"],
+  ["phone", "setting:phone-pairing"],
+  ["iphone", "setting:phone-pairing"],
+  ["second computer", "setting:paired-computers"],
+  ["german", "setting:language"],
+  ["language", "setting:language"],
+  ["stop asking", "setting:default-permissions"],
+  ["stop asking me", "setting:default-permissions"],
+  ["how much did it cost", "action:usage"],
+  ["add my laptop", "setting:paired-computers"],
+  ["how do i undo a change", "action:show-changes"],
+  ["ask before", "setting:default-permissions"],
+  ["change model", "setting:default-model"],
+  ["every morning", "action:scheduled-tasks"],
+  ["every day", "action:scheduled-tasks"],
+  ["schedule", "action:scheduled-tasks"],
+  ["remember", "action:memory"],
+  ["remember this", "action:memory"],
+  ["notes", "action:memory"],
+  ["race", "action:race"],
+  ["compare agents", "action:race"],
+  ["approve", "action:next-agent-needs-you"],
+  ["permission", "action:next-agent-needs-you"],
+  ["undo", "action:show-changes"],
+  ["revert", "action:show-changes"],
+  ["what changed", "action:show-changes"],
+  ["cost", "action:usage"],
+  ["price", "action:usage"],
+  ["how much", "action:usage"],
+  ["help", "action:help"],
+  ["how do i", "action:help"],
+  ["old chats", "setting:archive"],
+  ["update", "setting:app-version"],
+  ["log in", "setting:providers"],
+  ["open folder", "action:add-project"],
+  ["shortcuts", "setting:keybindings"],
+  ["how much text", "setting:chat-detail"],
+  ["amount", "setting:chat-detail"],
+  ["less text", "setting:chat-detail"],
+];
 
 describe("everyday questions", () => {
-  it.each([
-    ["text size", "setting:interface-font"],
-    ["bigger", "setting:interface-font"],
-    ["bigger text", "setting:interface-font"],
-    ["font size", "setting:interface-font"],
-    ["dark", "setting:color-scheme"],
-    ["dark mode", "setting:color-scheme"],
-    ["colors", "setting:theme"],
-    ["sound", "setting:thread-notifications"],
-    ["sound off", "setting:thread-notifications"],
-    ["mute", "setting:thread-notifications"],
-    ["notifications", "setting:thread-notifications"],
-    ["phone", "setting:phone-pairing"],
-    ["iphone", "setting:phone-pairing"],
-    ["second computer", "setting:paired-computers"],
-    ["german", "setting:language"],
-    ["language", "setting:language"],
-    ["stop asking", "setting:default-permissions"],
-    ["stop asking me", "setting:default-permissions"],
-    ["how much did it cost", "action:usage"],
-    ["add my laptop", "setting:paired-computers"],
-    ["how do i undo a change", "action:show-changes"],
-    ["ask before", "setting:default-permissions"],
-    ["change model", "setting:default-model"],
-    ["every morning", "action:scheduled-tasks"],
-    ["every day", "action:scheduled-tasks"],
-    ["schedule", "action:scheduled-tasks"],
-    ["remember", "action:memory"],
-    ["remember this", "action:memory"],
-    ["notes", "action:memory"],
-    ["race", "action:race"],
-    ["compare agents", "action:race"],
-    ["approve", "action:next-agent-needs-you"],
-    ["permission", "action:next-agent-needs-you"],
-    ["undo", "action:show-changes"],
-    ["revert", "action:show-changes"],
-    ["what changed", "action:show-changes"],
-    ["cost", "action:usage"],
-    ["price", "action:usage"],
-    ["how much", "action:usage"],
-    ["help", "action:help"],
-    ["how do i", "action:help"],
-    ["old chats", "setting:archive"],
-    ["update", "setting:app-version"],
-    ["log in", "setting:providers"],
-    ["open folder", "action:add-project"],
-    ["shortcuts", "setting:keybindings"],
-  ])("%s", (query, expected) => {
-    expect(firstThree(query)).toContain(expected);
+  it.each(QUESTIONS)("%s", (query, expected) => {
+    expect(found(query).slice(0, 3)).toContain(expected);
   });
+
+  it.each([...QUESTIONS.map(([query]) => query), "notificatons", "font interface"])(
+    "%s finds the same settings in the search of Settings",
+    (query) => {
+      const inSettings = searchSettings(query, AVAILABLE).map((item) => `setting:${item.id}`);
+      expect(inSettings).toEqual(
+        expect.arrayContaining(found(query).filter((value) => value.startsWith("setting:"))),
+      );
+    },
+  );
+
+  it.each(QUESTIONS.filter(([, expected]) => expected.startsWith("setting:")))(
+    "%s is among the first in the search of Settings",
+    (query, expected) => {
+      const inSettings = searchSettings(query, AVAILABLE).map((item) => `setting:${item.id}`);
+      expect(inSettings.slice(0, 3)).toContain(expected);
+    },
+  );
 });

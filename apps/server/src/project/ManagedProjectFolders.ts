@@ -251,10 +251,10 @@ function describeNamedProjectFailure(
   return new ProjectCreateNewError({ reason: "failed", message: error.message });
 }
 
+const GIT_HAS_NO_NAME =
+  /unable to auto-detect email address|no (?:name|email) was given|empty ident name/i;
+
 function describeCommitFailure(stderr: string): string {
-  if (/identity unknown|tell me who you are|no (name|email) was given/i.test(stderr)) {
-    return "Git has no name or email on this computer. Set user.name and user.email, then commit.";
-  }
   const lines = stderr
     .split("\n")
     .map((line) => line.trim())
@@ -613,20 +613,29 @@ const make = Effect.gen(function* () {
       args: ["-c", "core.safecrlf=false", "add", "--force", "--", "README.md", "assets/icon.svg"],
       timeoutMs: 10_000,
     });
-    return yield* git
-      .execute({
+    const commit = (config: ReadonlyArray<string>) =>
+      git.execute({
         operation: "ManagedProjectFolders.commit",
         cwd,
-        args: ["commit", "--message", "Initial commit"],
+        args: [...config, "commit", "--message", "Initial commit"],
+        env: { LANGUAGE: "C" },
         allowNonZeroExit: true,
         timeoutMs: 30_000,
-      })
-      .pipe(
-        Effect.map((result) =>
-          result.exitCode === 0 ? undefined : describeCommitFailure(result.stderr),
-        ),
-        Effect.catch((error) => Effect.succeed(error.message)),
-      );
+      });
+    const commitError = yield* commit([]).pipe(
+      // Fox wrote these files, so Fox signs them while the person has no name in Git.
+      Effect.filterOrElse(
+        ({ exitCode, stderr }) => exitCode === 0 || !GIT_HAS_NO_NAME.test(stderr),
+        () => commit(["-c", "user.name=Fox", "-c", "user.email=fox@localhost"]),
+      ),
+      Effect.map((result) =>
+        result.exitCode === 0 ? undefined : describeCommitFailure(result.stderr),
+      ),
+      Effect.catch((error) => Effect.succeed(error.message)),
+    );
+    if (commitError !== undefined)
+      yield* Effect.logWarning("A new project has no first commit.", { cwd, commitError });
+    return commitError;
   });
 
   const makeNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(

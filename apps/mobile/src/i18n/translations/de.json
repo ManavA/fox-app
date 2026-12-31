@@ -897,7 +897,6 @@
   "36ece9a6a959f73c": "Das Klonen konnte nicht gestartet werden.",
   "d374555bd90eaa78": "Klonen wird gestartet…",
   "b32c7529737314e1": "Projekt klonen",
-  "f547f83be0bbe900": "Ohne ersten Commit erstellt",
   "9311d191093f2b50": ["Das ", ["provider"], "-Repository konnte nicht erstellt werden"],
   "146f0153eea600a0": "Projektname",
   "14bbcad4e392e8f7": ["Erstellt ", ["path"], " auf ", ["environment"]],
@@ -8840,5 +8839,6 @@
   "805c1c628d3a4479": [
     ["status", "select", { "completed": "Fox-Tools durchsucht", "declined": "Durchsuchen von Fox-Tools abgelehnt", "failed": "Fox-Tools konnten nicht durchsucht werden", "inProgress": "Fox-Tools werden durchsucht", "other": "Fox-Tools werden durchsucht", "stopped": "Durchsuchen von Fox-Tools abgebrochen" }]
   ],
-  "09a0aa7f2856292b": ["Wenn du stoppst, sendet ", ["environment"], " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. Fox fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."]
+  "09a0aa7f2856292b": ["Wenn du stoppst, sendet ", ["environment"], " die Aufnahme an OpenRouter. OpenRouter wählt aus, wer dein Modell ausführt. Fox fordert keine Datenspeicherung an; dein OpenRouter-Konto erlaubt möglicherweise eine Speicherung aus Sicherheitsgründen."],
+  "4a6c409cea3fd8b4": "Git braucht einen Namen und eine E-Mail-Adresse für deine Commits. Führe in einem Terminal git config --global user.name \"Dein Name\" und git config --global user.email \"you@example.com\" aus und committe dann erneut."
 }

@@ -209,6 +209,7 @@ const LOCAL_FAILURE_CODES = {
   "private-unsupported": "PullRequestPrivateUnsupported",
   "body-not-written": "PullRequestBodyNotWritten",
   authentication_failed: "PullRequestGitAuthenticationFailed",
+  author_unknown: "PullRequestGitAuthorUnknown",
   branch_already_exists: "PullRequestGitBranchAlreadyExists",
   branch_checked_out_in_worktree: "PullRequestGitBranchCheckedOutInWorktree",
   config_locked: "PullRequestGitConfigLocked",
