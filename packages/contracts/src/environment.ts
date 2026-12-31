@@ -108,6 +108,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   sessionKeyPairing: Schema.optionalKey(Schema.Boolean),
   /** A person can show a task once, and Fox repeats it. */
   taughtTasks: Schema.optionalKey(Schema.Boolean),
+  /** `vcs.checkWorktreeRemoval` says what deleting a folder copy would lose. */
+  worktreeLoss: Schema.optionalKey(Schema.Boolean),
   attachmentUploads: Schema.optionalKey(Schema.Boolean),
   questionAttachments: Schema.optionalKey(Schema.Boolean),
   fileAttachments: Schema.optionalKey(

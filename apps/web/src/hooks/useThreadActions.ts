@@ -14,6 +14,7 @@ import {
 import { settlePromise, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import type { VcsWorktreeLoss } from "@t3tools/contracts/git";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
@@ -39,6 +40,7 @@ import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
 import { vcsEnvironment } from "../state/vcs";
+import { deleteWorktreeQuestion } from "./deleteWorktreeQuestion";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import {
   readArchivedProject,
@@ -406,6 +408,9 @@ export function useThreadActions() {
   const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, {
     reportFailure: false,
   });
+  const checkWorktreeRemoval = useAtomCommand(vcsEnvironment.checkWorktreeRemoval, {
+    reportFailure: false,
+  });
   const loadSessionState = useAtomQueryRunner(environmentSession.sessionStateAtom, {
     reportFailure: false,
   });
@@ -733,26 +738,62 @@ export function useThreadActions() {
         sessionGrantsScope(sessionResult.value, AuthSourceControlWriteScope);
     }
     let shouldDeleteWorktree = false;
+    let seenLoss: string | null = null;
+    const checksLoss = environmentConfig?.environment.capabilities.worktreeLoss === true;
+    const checkLoss = (path: string, cwd: string) =>
+      checkWorktreeRemoval({ environmentId: threadRef.environmentId, input: { cwd, path } });
+    const askToDeleteWorktree = async (
+      path: string,
+      loss: VcsWorktreeLoss | null,
+      changed = false,
+    ) => {
+      const answer = await settlePromise(() =>
+        readLocalApi()!.dialogs.confirm(
+          deleteWorktreeQuestion({
+            path: formatWorktreePathForDisplay(path),
+            loss,
+            changed,
+            resolve: m,
+          }),
+          {
+            variant: "destructive",
+            confirmLabel: m(msg("Delete the folder")),
+            cancelLabel: m(msg("Keep the folder")),
+          },
+        ),
+      );
+      seenLoss = loss?.seen ?? null;
+      return answer;
+    };
     const environmentSettings = environmentConfig?.settings;
     const automaticWorktreeCleanup = environmentSettings
       ? resolveWorktreeCleanup(environmentSettings, thread.projectId).worktreeOnDelete
       : false;
-    if (canDeleteWorktree && localApi && !automaticWorktreeCleanup) {
-      const confirmationResult = await settlePromise(() =>
-        localApi.dialogs.confirm(
-          [
-            m(msg("This chat is the only one linked to this folder copy:")),
-            displayWorktreePath ?? orphanedWorktreePath,
-            "",
-            m(msg("Delete the folder copy too?")),
-          ].join("\n"),
-          { variant: "destructive" },
-        ),
-      );
-      if (confirmationResult._tag === "Failure") {
-        return confirmationResult;
+    if (canDeleteWorktree && orphanedWorktreePath && threadProject && !automaticWorktreeCleanup) {
+      const checked = checksLoss
+        ? await checkLoss(orphanedWorktreePath, threadProject.workspaceRoot)
+        : null;
+      if (checked?._tag === "Failure") {
+        const error = squashAtomCommandFailure(checked);
+        toastManager.add(
+          stackedThreadToast({
+            type: "warning",
+            title: m(msg("Folder copy kept")),
+            description: m(
+              msg`Fox could not check what would be lost in ${{ path: displayWorktreePath ?? orphanedWorktreePath }}. ${{ message: gitCommandErrorDetail(error, m) ?? thrownErrorMessage(error, m) ?? "" }}`,
+            ),
+          }),
+        );
+      } else {
+        const confirmationResult = await askToDeleteWorktree(
+          orphanedWorktreePath,
+          checked?.value ?? null,
+        );
+        if (confirmationResult._tag === "Failure") {
+          return confirmationResult;
+        }
+        shouldDeleteWorktree = confirmationResult.value;
       }
-      shouldDeleteWorktree = confirmationResult.value;
     }
 
     // Not awaited: a thread's commands run in order, and the delete hides the row at once.
@@ -853,23 +894,35 @@ export function useThreadActions() {
       return deleteResult;
     }
 
-    const removeResult = readEnvironmentScope(threadRef.environmentId, AuthSourceControlWriteScope)
-      ? await removeWorktree({
-          environmentId: threadRef.environmentId,
-          input: {
-            cwd: threadProject.workspaceRoot,
-            path: orphanedWorktreePath,
-            force: true,
-          },
-        })
-      : AsyncResult.failure(
-          Cause.fail(
-            new EnvironmentAuthorizationError({
-              message: m(msg("This connection can no longer remove folder copies.")),
-              requiredScope: AuthSourceControlWriteScope,
-            }),
-          ),
-        );
+    const removeSeenWorktree = () =>
+      removeWorktree({
+        environmentId: threadRef.environmentId,
+        input: {
+          cwd: threadProject.workspaceRoot,
+          path: orphanedWorktreePath,
+          ...(checksLoss ? { seen: seenLoss } : {}),
+        },
+      });
+    const mayRemove = () =>
+      readEnvironmentScope(threadRef.environmentId, AuthSourceControlWriteScope);
+    let removal = mayRemove() ? await removeSeenWorktree() : null;
+    while (checksLoss && removal?._tag === "Failure" && mayRemove()) {
+      const now = await checkLoss(orphanedWorktreePath, threadProject.workspaceRoot);
+      if (now._tag === "Failure" || now.value.seen === null || now.value.seen === seenLoss) break;
+      const again = await askToDeleteWorktree(orphanedWorktreePath, now.value, true);
+      if (again._tag === "Failure" || !again.value) return deleteResult;
+      removal = mayRemove() ? await removeSeenWorktree() : null;
+    }
+    const removeResult =
+      removal ??
+      AsyncResult.failure(
+        Cause.fail(
+          new EnvironmentAuthorizationError({
+            message: m(msg("This connection can no longer remove folder copies.")),
+            requiredScope: AuthSourceControlWriteScope,
+          }),
+        ),
+      );
     const refreshResult =
       removeResult._tag === "Success"
         ? await refreshVcsStatus({

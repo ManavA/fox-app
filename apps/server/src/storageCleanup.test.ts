@@ -1214,7 +1214,7 @@ it.live.each(["repository", "uppercase", "bare"] as const)(
         const report = yield* service.runNow;
         expect(report.entries.find((entry) => entry.path === worktree)).toMatchObject({
           outcome: "kept",
-          reason: "Contains a nested Git repository",
+          reason: "Has ignored files that no tool makes again (dist/)",
         });
         expect(yield* fs.readFileString(`${nested}/uncommitted.txt`)).toBe("irreplaceable work\n");
         expect(
@@ -1283,7 +1283,7 @@ it.live(
         const report = yield* service.runNow;
         expect(report.entries.find((entry) => entry.path === worktree)).toMatchObject({
           outcome: "kept",
-          reason: "Contains a nested Git repository",
+          reason: expect.stringContaining("ignored files that no tool makes again"),
         });
         expect(yield* fs.readFileString(`${local}/refs/heads/private`)).toBe("a".repeat(40) + "\n");
       }),
@@ -1747,7 +1747,8 @@ const mergedTaskFolderWithNestedCheckout = (
       yield* command(folder, ["config", "user.email", "cleanup@example.test"]);
       yield* command(folder, ["config", "user.name", "Cleanup test"]);
       yield* fs.writeFileString(`${folder}/tracked.txt`, "original\n");
-      if (ignoredNestedCheckout) yield* fs.writeFileString(`${folder}/.gitignore`, "/task-cache\n");
+      if (ignoredNestedCheckout)
+        yield* fs.writeFileString(`${folder}/.gitignore`, "/task.tsbuildinfo\n");
       yield* command(folder, ["add", "."]);
       yield* command(folder, ["commit", "-m", "initial"]);
       if (ignoredNestedCheckout) {
@@ -1784,7 +1785,7 @@ if (operation === "create") {
           JSON.stringify({
             worktreeLayout: {
               create: "node layout.cjs create",
-              remove: `node layout.cjs remove ${ignoredNestedCheckout ? "task-cache" : "tracked.txt"}`,
+              remove: `node layout.cjs remove ${ignoredNestedCheckout ? "task.tsbuildinfo" : "tracked.txt"}`,
             },
           }),
         );
@@ -1814,7 +1815,7 @@ if (operation === "create") {
       const projectCheckout = taskFolder.projectPath;
       if (withTeardown) expect(yield* fs.exists(`${repo}/task-cache`)).toBe(true);
       if (ignoredNestedCheckout)
-        yield* fs.writeFileString(`${projectCheckout}/nested/task-cache`, "");
+        yield* fs.writeFileString(`${projectCheckout}/nested/task.tsbuildinfo`, "");
       // Git status cannot see files inside a gitlink directory without its own repository.
       if (unregisteredGitlinkFiles)
         yield* fs.writeFileString(`${projectCheckout}/other/precious.txt`, "local\n");
@@ -1952,7 +1953,8 @@ it.live("removes clean submodules recursively, including deinitialized repositor
         );
       setPolicy("tracked-changes");
       yield* fs.writeFileString(`${worktree}/notes.txt`, "untracked\n");
-      yield* fs.writeFileString(`${worktree}/.env`, "ignored\n");
+      yield* fs.makeDirectory(`${worktree}/node_modules`);
+      yield* fs.writeFileString(`${worktree}/node_modules/a.js`, "ignored\n");
       yield* command(submodule, [
         "-c",
         "protocol.file.allow=always",
@@ -3951,7 +3953,8 @@ describe("storage cleanup reports and local file policies", () => {
   );
   it.live.each([
     ["any-local-files", ".env", "kept"],
-    ["uncommitted-changes", ".env", "removed"],
+    ["uncommitted-changes", ".env", "kept"],
+    ["tracked-changes", ".env", "kept"],
     ["uncommitted-changes", "notes.txt", "kept"],
     ["tracked-changes", "notes.txt", "removed"],
     ["tracked-changes", "tracked.txt", "kept"],
@@ -3984,7 +3987,11 @@ describe("storage cleanup reports and local file policies", () => {
         expect(yield* service.latestReport).toEqual(report);
         if (outcome === "kept")
           expect(report.entries[0]?.reason).toContain(
-            file === ".env" ? "ignored files (.env)" : "uncommitted changes (1 file)",
+            file !== ".env"
+              ? "uncommitted changes (1 file)"
+              : policy === "any-local-files"
+                ? "ignored files (.env)"
+                : "ignored files that no tool makes again (.env)",
           );
       }),
     ),
@@ -4125,14 +4132,15 @@ describe("storage cleanup reports and local file policies", () => {
         setPolicy("tracked-changes");
         editBeforeRemoval();
         yield* fs.writeFileString(`${worktree}/notes.txt`, "untracked\n");
-        yield* fs.writeFileString(`${worktree}/.env`, "ignored\n");
+        yield* fs.makeDirectory(`${worktree}/node_modules`);
+        yield* fs.writeFileString(`${worktree}/node_modules/a.js`, "ignored\n");
         const report = yield* service.runNow;
         expect(report.entries[0]).toMatchObject({ outcome: "failed", bytes: null, files: null });
         expect(report.bytesFreed).toBe(0);
         expect(report.entries[0]?.reason).toContain("contains modified or untracked files");
         expect(yield* fs.readFileString(`${worktree}/tracked.txt`)).toBe("late edit\n");
         expect(yield* fs.readFileString(`${worktree}/notes.txt`)).toBe("untracked\n");
-        expect(yield* fs.readFileString(`${worktree}/.env`)).toBe("ignored\n");
+        expect(yield* fs.readFileString(`${worktree}/node_modules/a.js`)).toBe("ignored\n");
       }),
     ),
   );
@@ -4368,7 +4376,7 @@ describe("storage cleanup reports and local file policies", () => {
           const kept = yield* service.runNow;
           expect(kept.entries[0]).toMatchObject({
             outcome: "kept",
-            reason: "Contains a nested Git repository",
+            reason: "Has ignored files that no tool makes again (dist/)",
           });
           expect(yield* fs.exists(worktree)).toBe(true);
 

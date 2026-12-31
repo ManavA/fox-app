@@ -1,3 +1,4 @@
+import type { GitCommandError, VcsWorktreeLoss } from "@t3tools/contracts/git";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- a clone needs a remote that never answers.
@@ -20,6 +21,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -1997,6 +1999,211 @@ it.live.each([
           Effect.die(`nothing to recreate from ${path.relative(project, repositoryPath)}`),
       });
       assert.deepEqual((yield* taskFolders.find(taskFolder.root))?.repositories, []);
+    }),
+  ),
+);
+
+const lossFixture = Effect.gen(function* () {
+  const base = yield* fixture;
+  const { fileSystem, path, tmp, run, repository } = base;
+  const repo = yield* repository("shop");
+  yield* fileSystem.writeFileString(
+    path.join(repo, ".gitignore"),
+    ".env\nnode_modules/\ncache/\nnotes/\n",
+  );
+  yield* run(repo, "add", ".");
+  yield* run(repo, "commit", "-m", "ignore");
+  const remote = path.join(tmp, "remote.git");
+  yield* run(tmp, "init", "--bare", "-b", "main", remote);
+  yield* run(repo, "remote", "add", "origin", remote);
+  yield* run(repo, "push", "-u", "origin", "main");
+  const copy = path.join(tmp, "copy");
+  yield* run(repo, "worktree", "add", "-b", "feature", copy);
+  const taskFolders = yield* TaskFolders.TaskFolders;
+  const write = (name: string, text: string) =>
+    fileSystem
+      .makeDirectory(path.dirname(path.join(copy, name)), { recursive: true })
+      .pipe(Effect.andThen(fileSystem.writeFileString(path.join(copy, name), text)));
+  return {
+    ...base,
+    repo,
+    copy,
+    write,
+    check: taskFolders.checkWorktreeRemoval({ cwd: repo, path: copy }),
+    remove: (seen: string | null) =>
+      taskFolders.removeWorktree({
+        cwd: repo,
+        path: copy,
+        force: false,
+        seen,
+        projectCommands: "permitted",
+      }),
+  };
+});
+
+const nothingLost = {
+  uncommittedFiles: 0,
+  hiddenEdits: 0,
+  ignoredFiles: 0,
+  ignoredNames: [],
+  lostCommits: 0,
+  submoduleWork: false,
+  branch: "feature",
+  unpushedCommits: 0,
+  seen: null,
+};
+
+it.live("deletes a clean copy, and counts nothing a tool can make again", () =>
+  withState(() =>
+    Effect.gen(function* () {
+      const { fileSystem, copy, write, check, remove } = yield* lossFixture;
+      yield* write("node_modules/left-pad/index.js", "x\n");
+      yield* write("cache/CACHEDIR.TAG", "Signature: 8a477f597d28d172789f06886806bc55\n");
+      assert.deepEqual(yield* check, nothingLost);
+      yield* remove(null);
+      assert.isFalse(yield* fileSystem.exists(copy));
+      assert.deepEqual(yield* check, { ...nothingLost, branch: null });
+    }),
+  ),
+);
+
+type LossFixture = Effect.Success<typeof lossFixture>;
+it.live.each<{
+  readonly name: string;
+  readonly change: (
+    fixture: LossFixture,
+  ) => Effect.Effect<unknown, GitCommandError | PlatformError.PlatformError>;
+  readonly loss: Partial<VcsWorktreeLoss>;
+}>([
+  {
+    name: "a changed file",
+    change: ({ write }) => write("README.md", "edited\n"),
+    loss: { uncommittedFiles: 1 },
+  },
+  {
+    name: "each new file of a new folder",
+    change: ({ write }) => Effect.all([write("new/a.txt", "a\n"), write("new/b.txt", "b\n")]),
+    loss: { uncommittedFiles: 2 },
+  },
+  {
+    name: "an edit hidden from git status",
+    change: ({ run, copy, write }) =>
+      run(copy, "update-index", "--skip-worktree", "README.md").pipe(
+        Effect.andThen(write("README.md", "hidden\n")),
+      ),
+    loss: { hiddenEdits: 1 },
+  },
+  {
+    name: "ignored files no tool makes again",
+    change: ({ write }) => Effect.all([write("notes/plan.md", "a\n"), write(".env", "A=1\n")]),
+    loss: { ignoredFiles: 2, ignoredNames: [".env", "notes/"] },
+  },
+  {
+    name: "commits on no branch",
+    change: ({ run, copy }) =>
+      run(copy, "checkout", "--detach").pipe(
+        Effect.andThen(run(copy, "commit", "--allow-empty", "-m", "loose")),
+      ),
+    loss: { lostCommits: 1, branch: null },
+  },
+])("keeps a copy with $name until that loss was seen", ({ change, loss }) =>
+  withState(() =>
+    Effect.gen(function* () {
+      const context = yield* lossFixture;
+      const { fileSystem, copy, check, remove } = context;
+      yield* change(context).pipe(Effect.orDie);
+      const found = yield* check;
+      assert.isNotNull(found.seen);
+      assert.deepEqual(found, { ...nothingLost, ...loss, seen: found.seen });
+      assert.include((yield* Effect.flip(remove(null))).message, "changed since it was checked");
+      assert.deepEqual(yield* check, found);
+      yield* remove(found.seen);
+      assert.isFalse(yield* fileSystem.exists(copy));
+    }),
+  ),
+);
+
+it.live("names unpushed commits, which stay on the branch", () =>
+  withState(() =>
+    Effect.gen(function* () {
+      const { run, repo, copy, check, remove } = yield* lossFixture;
+      yield* run(copy, "commit", "--allow-empty", "-m", "one");
+      yield* run(copy, "commit", "--allow-empty", "-m", "two");
+      const head = yield* run(copy, "rev-parse", "HEAD");
+      assert.deepEqual(yield* check, { ...nothingLost, unpushedCommits: 2 });
+      yield* remove(null);
+      assert.equal(yield* run(repo, "rev-parse", "feature"), head);
+    }),
+  ),
+);
+
+it.live("refuses when the copy changed after the person saw the loss", () =>
+  withState(() =>
+    Effect.gen(function* () {
+      const { fileSystem, path, copy, write, check, remove } = yield* lossFixture;
+      yield* write("README.md", "first\n");
+      const { seen } = yield* check;
+      yield* write("README.md", "second edit\n");
+      yield* Effect.flip(remove(seen));
+      assert.equal(yield* fileSystem.readFileString(path.join(copy, "README.md")), "second edit\n");
+      yield* write("late.txt", "late\n");
+      const now = yield* check;
+      assert.equal(now.uncommittedFiles, 2);
+      yield* remove(now.seen);
+      assert.isFalse(yield* fileSystem.exists(copy));
+    }),
+  ),
+);
+
+it.live("deletes a copy with a clean submodule, and keeps one with work in it", () =>
+  withState(() =>
+    Effect.gen(function* () {
+      const { fileSystem, run, repository, copy, write, check, remove } = yield* lossFixture;
+      const lib = yield* repository("lib");
+      yield* run(copy, "-c", "protocol.file.allow=always", "submodule", "add", lib, "lib");
+      yield* run(copy, "commit", "-am", "add lib");
+      assert.deepEqual(yield* check, { ...nothingLost, unpushedCommits: 1 });
+      yield* write("lib/README.md", "work\n");
+      const dirty = yield* check;
+      assert.isTrue(dirty.submoduleWork);
+      yield* Effect.flip(remove(null));
+      assert.deepEqual(yield* check, dirty);
+      yield* write("lib/README.md", "lib\n");
+      yield* remove(null);
+      assert.isFalse(yield* fileSystem.exists(copy));
+    }),
+  ),
+);
+
+it.live("counts every checkout of a task folder and the files beside them", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, repository } = yield* fixture;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api, web);
+      const { taskFolder } = yield* create("feature");
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const place = { cwd: api, path: taskFolder.root };
+      assert.isNull((yield* taskFolders.checkWorktreeRemoval(place)).seen);
+      yield* fileSystem.writeFileString(path.join(taskFolder.root, "api", "README.md"), "edit\n");
+      yield* fileSystem.writeFileString(path.join(taskFolder.root, "web", "new.txt"), "new\n");
+      yield* fileSystem.writeFileString(path.join(taskFolder.root, "draft.md"), "mine\n");
+      const loss = yield* taskFolders.checkWorktreeRemoval(place);
+      assert.equal(loss.uncommittedFiles, 3);
+      const remove = (seen: string | null) =>
+        taskFolders.removeWorktree({
+          ...place,
+          force: false,
+          seen,
+          projectCommands: "permitted",
+        });
+      yield* Effect.flip(remove(null));
+      assert.deepEqual(yield* taskFolders.checkWorktreeRemoval(place), loss);
+      yield* remove(loss.seen);
+      assert.isFalse(yield* fileSystem.exists(taskFolder.root));
     }),
   ),
 );

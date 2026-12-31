@@ -2470,6 +2470,7 @@ const raceAlternativesForKeepAndUndo = [
   "late-checkout",
   "program-running",
   "undo-new-run",
+  "local-files",
 ] as const;
 
 it.live.each(raceAlternativesForKeepAndUndo)(
@@ -2717,6 +2718,27 @@ it.live.each(raceAlternativesForKeepAndUndo)(
               return;
             }
             const git = yield* GitVcsDriver.GitVcsDriver;
+            if (alternative === "local-files") {
+              const { stdout } = yield* git.execute({
+                operation: "test.race.exclude",
+                cwd: other!,
+                args: ["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"],
+              });
+              yield* fs.makeDirectory(path.dirname(stdout.trim()), { recursive: true });
+              yield* fs.writeFileString(stdout.trim(), ".env\n");
+              yield* fs.writeFileString(path.join(other!, ".env"), "KEY=1\n");
+              expect(yield* service.raceAction(scope, confirmed)).toBe("done");
+              expect(yield* fs.readFileString(path.join(other!, ".env"))).toBe("KEY=1\n");
+              expect(yield* fs.readFileString(path.join(other!, "draft.txt"))).toBe(
+                "another attempt\n",
+              );
+              expect((yield* groupOf(lead)).race).toMatchObject({
+                kept: winner!.workerId,
+                cleanupPending: false,
+                keptFolders: [{ workerId: loser!.workerId, files: [".env"] }],
+              });
+              return;
+            }
             if (alternative === "lead-changed") {
               pauseResolve = true;
               const keeping = yield* service
