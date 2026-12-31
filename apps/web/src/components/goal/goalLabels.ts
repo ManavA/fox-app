@@ -7,7 +7,7 @@ export function useGoalLabels() {
   const states = {
     working: gt`Working`,
     "needs-you": gt`Needs you`,
-    held: gt`Waiting for power`,
+    held: gt`Waiting for the computer`,
     checking: gt`Checking`,
     reviewing: gt`Another agent is looking`,
     paused: gt`Paused`,
