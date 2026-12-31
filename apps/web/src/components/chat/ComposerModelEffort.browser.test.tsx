@@ -252,9 +252,11 @@ function SpeedPicker(props: {
   descriptors: ReadonlyArray<ProviderOptionDescriptor>;
   saved?: ReadonlyArray<ProviderOptionSelection>;
   listArrived?: boolean;
+  provider?: string;
 }) {
   const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>(props.saved ?? []);
   const traits = traitsInput(options, (next) => setOptions(next ?? []));
+  if (props.provider) traits.provider = ProviderDriverKind.make(props.provider);
   traits.models =
     props.listArrived === false
       ? []
@@ -320,4 +322,20 @@ it("keeps the line for a model with one speed and while the model list is on its
   await expect.element(one.getByText("Speed: Standard", { exact: true })).toBeVisible();
   await one.rerender(<SpeedPicker descriptors={[SPEED]} />);
   await expect.element(one.getByRole("radiogroup", { name: "Speed" })).toBeVisible();
+});
+
+it("says in the reader's words that Fast can cost extra with Claude", async () => {
+  const fast = {
+    id: "fastMode",
+    label: "Fast Mode",
+    type: "boolean" as const,
+    description: "From the server",
+  };
+  await using screen = await render(<SpeedPicker descriptors={[fast]} provider="claudeAgent" />, {
+    router: false,
+  });
+  const cost = screen.getByText("Can cost extra: it draws from your usage credits.");
+  await expect.element(cost).not.toBeInTheDocument();
+  await screen.getByRole("radio", { name: "Fast" }).click();
+  await expect.element(cost).toBeVisible();
 });
