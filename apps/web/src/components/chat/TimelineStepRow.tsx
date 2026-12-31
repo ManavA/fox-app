@@ -576,7 +576,7 @@ export function StepLabel({
   const at = target ? (command ? label.lastIndexOf(target) : label.indexOf(target)) : -1;
   const commandText =
     command && target ? (
-      <span className="font-mono text-secondary-label opacity-90 contrast-more:opacity-100">
+      <span className="font-mono text-secondary-label">
         <InlineShellCommand code={target} />
       </span>
     ) : null;

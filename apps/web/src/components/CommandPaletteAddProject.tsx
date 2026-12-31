@@ -143,7 +143,7 @@ export function NewProjectSummary(props: {
             </span>
           }
           description={
-            <span className="truncate text-muted-foreground/85 text-xs">
+            <span className="truncate text-muted-foreground text-xs">
               {props.name.length > 0
                 ? environment === null
                   ? gt`Creates ${{ path: props.pathPreview }}`
@@ -175,7 +175,7 @@ export function LocalFolderSummary(props: { readonly path: string; readonly crea
           }
           description={
             // Clips the start: the end of the path names the folder.
-            <span className="truncate text-left text-muted-foreground/85 text-xs" dir="rtl">
+            <span className="truncate text-left text-muted-foreground text-xs" dir="rtl">
               <bdi dir="ltr">{props.path}</bdi>
             </span>
           }
@@ -205,7 +205,7 @@ export function RemoteRepositorySummary(props: {
             </span>
           }
           description={
-            <span className="truncate text-muted-foreground/85 text-xs">{props.description}</span>
+            <span className="truncate text-muted-foreground text-xs">{props.description}</span>
           }
         />
       </div>

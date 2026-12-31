@@ -26,6 +26,8 @@ export function WorkLogBlock({
       data-work-log-block=""
       className={cn(
         "ms-4 min-w-0 border-s border-border bg-(--work-log-background) ps-1 font-mono [--work-log-background:color-mix(in_srgb,var(--foreground)_5%,var(--background))] app-terminal-look:ms-0 app-terminal-look:border-s-0 app-terminal-look:[--work-log-background:var(--background)] [&_[data-work-entry-id]_p]:text-xs",
+        // A pending approval is a card of its own, so the steps lend it no second box.
+        "has-data-[approval-card]:ms-0 has-data-[approval-card]:border-s-0 has-data-[approval-card]:bg-transparent has-data-[approval-card]:ps-0",
         !continues && "mb-2 pb-0.5",
         layout === "group-content" && "pb-1",
       )}
