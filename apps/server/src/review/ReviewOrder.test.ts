@@ -134,6 +134,39 @@ describe("ReviewOrder", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("keeps a byte order mark and writes nothing to a file that is not UTF-8", () =>
+    Effect.gen(function* () {
+      const { root, git, write, fs, layer } = yield* scenario({
+        "mark.txt": "\uFEFFone\ntwo\n",
+        "latin.txt": "",
+        "gone.txt": "",
+      });
+      const latin = (text: string) => Uint8Array.from(Buffer.from(text, "latin1"));
+      yield* fs.writeFile(`${root}/latin.txt`, latin("caf\u00e9\none\n"));
+      yield* fs.writeFile(`${root}/gone.txt`, latin("caf\u00e9\n"));
+      git("commit", "-qam", "latin");
+      const now = latin("caf\u00e9\ntwo\n");
+      yield* fs.writeFile(`${root}/latin.txt`, now);
+      yield* fs.remove(`${root}/gone.txt`);
+      yield* write("mark.txt", "\uFEFF1\ntwo\n");
+      yield* Effect.gen(function* () {
+        const order = yield* ReviewOrder.ReviewOrder;
+        const input = { cwd: root, sourceKind: "working-tree" as const };
+        const undo = (path: string) => order.undo({ order: input, file: { path } });
+        const bytes = (name: string) =>
+          fs.readFile(`${root}/${name}`).pipe(Effect.map((all) => Buffer.from(all).toString("hex")));
+        const { undoId } = yield* undo("mark.txt");
+        assert.strictEqual(yield* bytes("mark.txt"), Buffer.from("\uFEFFone\ntwo\n").toString("hex"));
+        yield* order.redo({ cwd: root, undoId });
+        assert.strictEqual(yield* bytes("mark.txt"), Buffer.from("\uFEFF1\ntwo\n").toString("hex"));
+        assert.strictEqual((yield* undo("latin.txt").pipe(Effect.flip))._tag, "ReviewPartError");
+        assert.strictEqual(yield* bytes("latin.txt"), Buffer.from(now).toString("hex"));
+        assert.strictEqual((yield* undo("gone.txt").pipe(Effect.flip))._tag, "ReviewPartError");
+        assert.strictEqual(yield* fs.exists(`${root}/gone.txt`), false);
+      }).pipe(Effect.provide(layer));
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("writes nothing when the text of an undone part changed", () =>
     Effect.gen(function* () {
       const { root, write, read, layer } = yield* scenario(FILES);

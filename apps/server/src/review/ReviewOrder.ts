@@ -610,7 +610,11 @@ export const make = Effect.gen(function* () {
       }
       const real = yield* fs.realPath(target).pipe(Effect.mapError(changed));
       if (real !== target) return yield* failed();
-      const text = yield* fs.readFileString(target).pipe(Effect.mapError(failed));
+      const bytes = yield* fs.readFile(target).pipe(Effect.mapError(failed));
+      const text = yield* Effect.try({
+        try: () => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
+        catch: failed,
+      });
       if (change.kind === "move") {
         const applied = applyRuns(text, change.runs);
         if (applied === null) return yield* changed();
@@ -676,6 +680,9 @@ export const make = Effect.gen(function* () {
     const { root, edit: wanted } = yield* input.file
       ? editOfFile(input.order, input.file)
       : editOfPart(input.order, input.partId ?? "");
+    // Bytes that are not UTF-8 were replaced when Git's old version was read.
+    const asked = yield* encodeEdit(wanted).pipe(Effect.mapError(failed));
+    if (asked.includes("\uFFFD")) return yield* failed();
     const inverse = yield* write(root, wanted);
     const undoId = `undo-${yield* Clock.currentTimeMillis}-${yield* Random.nextIntBetween(0, 1_000_000)}`;
     const undoneAt = DateTime.formatIso(yield* DateTime.now);

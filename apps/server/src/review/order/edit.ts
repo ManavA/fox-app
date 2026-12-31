@@ -38,8 +38,10 @@ export function applyRuns(
   text: string,
   runs: ReadonlyArray<EditRun>,
 ): { readonly text: string; readonly inverse: ReadonlyArray<EditRun> } | null {
-  const returns = text.split("\r\n").length * 2 > text.split("\n").length;
-  const lines = text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
+  const usual = text.split("\r\n").length * 2 > text.split("\n").length ? "\r\n" : "\n";
+  const rows = text.split("\n");
+  const returns = rows.map((line, index) => index < rows.length - 1 && line.endsWith("\r"));
+  const lines = rows.map((line, index) => (returns[index] ? line.slice(0, -1) : line));
   const places: Array<number> = [];
   let after = 0;
   for (const run of runs) {
@@ -61,15 +63,24 @@ export function applyRuns(
     });
     shift += run.put.length - run.find.length;
   });
-  const result: Array<string> = [];
+  const result: Array<readonly [line: string, ending: string]> = [];
   let from = 0;
+  const keepUntil = (end: number) => {
+    for (; from < end; from++) {
+      const ending = from === lines.length - 1 ? usual : returns[from] ? "\r\n" : "\n";
+      result.push([lines[from]!, ending]);
+    }
+  };
   runs.forEach((run, index) => {
-    for (; from < places[index]!; from++) result.push(lines[from]!);
-    for (const line of run.put) result.push(line);
+    keepUntil(places[index]!);
+    for (const line of run.put) result.push([line, usual]);
     from += run.find.length;
   });
-  for (; from < lines.length; from++) result.push(lines[from]!);
-  return { text: result.join(returns ? "\r\n" : "\n"), inverse };
+  keepUntil(lines.length);
+  const all = result.map(([line, ending], index) =>
+    index === result.length - 1 ? line : line + ending,
+  );
+  return { text: all.join(""), inverse };
 }
 
 function locate(lines: ReadonlyArray<string>, run: EditRun, after: number): number | null {
