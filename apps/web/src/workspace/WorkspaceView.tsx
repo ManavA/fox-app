@@ -1705,7 +1705,7 @@ export function WorkspaceView({
         }
       >
         <WorkspaceTabPanel
-          key={active}
+          key={threadId}
           workspaceId={workspaceId}
           tabId={active}
           hideTab={phone}
