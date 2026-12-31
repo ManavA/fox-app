@@ -123,8 +123,12 @@ it("shows a refusal and asks before deleting the named checkout", async () => {
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Checkout has changes.");
   await keep.click();
   const dialog = page.getByRole("alertdialog");
-  await expect.element(dialog).toHaveTextContent("1 file from Sol goes into the project folder.");
-  await expect.element(dialog).toHaveTextContent("The changes and worktrees of Luna are deleted.");
+  await expect
+    .element(dialog.getByText(/1 file from Sol goes into the project folder\./))
+    .toBeVisible();
+  await expect
+    .element(dialog.getByText(/The changes and worktrees of Luna are deleted\./))
+    .toBeVisible();
   await expect.element(dialog.getByRole("button", { name: "Cancel" })).toHaveFocus();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect.element(keep).toBeEnabled();
