@@ -19,6 +19,18 @@ import Testing
   }
 }
 
+@Test @MainActor func modelPickerNamesTheChosenStepWithoutCuttingIt() {
+  let area: CGFloat = 296
+  for width: CGFloat in [20, 64, 150, 290] {
+    for index in 0..<7 {
+      let center = area / 7 * (CGFloat(index) + 0.5)
+      let start = ModelPickerPlacement.nameStart(width: width, center: center, area: area)
+      #expect(start >= 0 && start + width <= area)
+      if center >= width / 2, center <= area - width / 2 { #expect(abs(start + width / 2 - center) < 0.01) }
+    }
+  }
+}
+
 @Test @MainActor func modelPickerDecodesCatalogDetailsAndBuildsTraits() throws {
   let provider = try modelPickerFixture()[0]
   let model = provider.models[0]
@@ -214,7 +226,7 @@ import Testing
   #expect(editor.currentEditor() === window.firstResponder)
 }
 
-private func modelPickerFixture(large: Bool = false) throws -> [Provider] {
+private func modelPickerFixture(large: Bool = false, levels: String = "") throws -> [Provider] {
   let base = #"""
     [
       {"instanceId":"studio","driver":"codex","displayName":"Studio","models":[
@@ -243,7 +255,7 @@ private func modelPickerFixture(large: Bool = false) throws -> [Provider] {
       {"instanceId":"signed-out","driver":"custom","displayName":"Remote agent","auth":{"status":"unauthenticated"},
         "models":[{"slug":"signed-out-model","name":"Remote Large"}]}
     ]
-    """#
+    """#.replacingOccurrences(of: #"{"id":"ultra","label":"Ultra"}"#, with: #"{"id":"ultra","label":"Ultra"}"# + levels)
   if !large { return try JSONDecoder().decode([Provider].self, from: Data(base.utf8)) }
   var payload = try #require(try JSONSerialization.jsonObject(with: Data(base.utf8)) as? [[String: Any]])
   var models = try #require(payload[0]["models"] as? [[String: Any]])
@@ -327,6 +339,12 @@ private func modelPickerFixture(large: Bool = false) throws -> [Provider] {
     try #require(bitmap.representation(using: .png, properties: [:]))
       .write(to: directory.appending(path: name + ".png"))
   }
+  let seven = try modelPickerFixture(levels: #",{"id":"persistent","label":"Beständig und sehr gründlich"}"#)
+  for (level, look, name) in [("low", Look.fox, "fox"), ("xhigh", .fox, "fox"), ("persistent", .fox, "fox"), ("persistent", .oled, "oled"), ("xhigh", .terminal, "terminal")] {
+    try await capture("seven-\(level)-\(name)", mode: .dark, look: look, catalog: seven,
+      model: initial.setting("reasoningEffort", to: .choice(level)))
+  }
+  if ProcessInfo.processInfo.environment["FOX_PICKER_SEVEN"] != nil { return }
   for (mode, label): (Mode, String) in [(.light, "light"), (.dark, "dark")] {
     for width in [500, 778, 1230, 1800] {
       let tuned = width == 1230 ? initial.setting("reasoningEffort", to: .choice("high"))
