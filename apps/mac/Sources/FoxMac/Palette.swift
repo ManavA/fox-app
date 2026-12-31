@@ -79,6 +79,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   private let back = ActionButton()
   private let footer = Surface()
   private var backdrop: PaletteBackdrop?
+  private var placed = false
   var centered = false
   var returnToParent: (() -> Void)?
   private var level: Level { levels.last?.view ?? root }
@@ -138,7 +139,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   required init?(coder: NSCoder) { fatalError() }
   override func viewDidMoveToSuperview() {
     super.viewDidMoveToSuperview()
-    backdrop?.removeFromSuperview()
+    if let backdrop { Motion.leave(backdrop) }
     backdrop = nil
     guard centered, let parent = superview else { return }
     let shade = PaletteBackdrop(frame: parent.bounds)
@@ -155,6 +156,10 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     let x = centered ? (workspace.bounds.width - width) / 2 : leading
     let y = centered ? max(12, (workspace.bounds.height - height) / 2) : 52
     workspace.put(self, floor(x), floor(y), width, height)
+    guard !placed else { return }
+    placed = true
+    Motion.pop(self)
+    if let backdrop { Motion.fadeIn(backdrop) }
   }
 
   func height(fitting space: CGFloat) -> CGFloat {
@@ -374,7 +379,7 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
 }
 
-private final class PaletteBackdrop: Surface {
+final class PaletteBackdrop: Surface {
   static let chatType = NSPasteboard.PasteboardType("com.foxapp.palette-chat")
   var dismiss: (() -> Void)?
   var drop: ((String, NSPoint) -> Bool)?

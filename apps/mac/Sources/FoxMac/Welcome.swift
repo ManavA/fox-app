@@ -99,44 +99,6 @@ final class Welcome: Surface {
 }
 
 #if !FOX_STORE
-@MainActor final class StartingWorkspace: Surface {
-  private let tabs: [NSTextField]
-  private let heading: NSTextField
-  private let status: NSTextField
-  private let divider = Surface()
-  private let selectionFill = Surface()
-  private let selected: Int?
-  init(_ style: Style, titles: [String], selection: String, selected: Int?) {
-    self.selected = selected
-    tabs = titles.map { style.label($0, -2, style.muted) }
-    heading = style.label(selection, 3, nil, .semibold)
-    status = style.label("Connecting…", -2, style.muted)
-    super.init(frame: .zero)
-    paint(style.canvas)
-    divider.paint(style.line)
-    selectionFill.paint(style.message, 6)
-    if let selected, tabs.indices.contains(selected) { tabs[selected].textColor = style.text }
-    for tab in tabs { tab.lineBreakMode = .byTruncatingTail }
-    heading.lineBreakMode = .byTruncatingTail
-    setAccessibilityLabel("Restoring workspace")
-  }
-  required init?(coder: NSCoder) { fatalError() }
-  override func layout() {
-    super.layout()
-    let width = max(0, bounds.width - 48)
-    let tabWidth = min(180, width / CGFloat(max(1, tabs.count)))
-    if let selected {
-      put(selectionFill, 20 + CGFloat(selected) * tabWidth, 10, tabWidth, 28)
-    }
-    for (index, tab) in tabs.enumerated() {
-      put(tab, 28 + CGFloat(index) * tabWidth, 16, max(0, tabWidth - 16), 22)
-    }
-    put(divider, 0, 47, bounds.width, 1)
-    put(heading, 24, 72, width, 30)
-    put(status, 24, 108, width, 24)
-  }
-}
-
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
@@ -157,7 +119,7 @@ final class Welcome: Surface {
   private var permissionRestart = false
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
-  private var restoreTask: Task<Void, Never>?
+  private var waitingApp: Application?
   private var pendingPairedProject: String?
   private var resumePhonePairing = false
   private var paired: [Destination] {
@@ -177,8 +139,11 @@ final class Welcome: Surface {
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 430)
     main.center()
-    main.contentView = welcome
+    if !showLastScreen() { main.contentView = welcome }
     main.makeKeyAndOrderFront(nil)
+    main.displayIfNeeded()
+    CATransaction.flush()
+    StartClock.drewFirstFrame()
     welcome.local.run = { [weak self] in
       guard let self else { return }
       engine.resetRetryLimit()
@@ -201,6 +166,23 @@ final class Welcome: Surface {
     }
     welcome.back.run = { [weak self] in self?.showWelcome() }
     Task { @MainActor [weak self] in self?.startAfterFirstWindow() }
+  }
+  private func showLastScreen() -> Bool {
+    guard let destination = saved, let appearance = UserDefaults.standard.data(forKey: "appearance"),
+      let preferences = try? Preferences.decodeSaved(appearance), preferences.restore,
+      let (key, screen) = LastScreen.load(destination, store: store)
+    else { return false }
+    let controller = Application(server: WaitingServer(), window: main, destination: destination, workspaceKey: key,
+      lastScreen: screen, waiting: true)
+    controller.placeWindow()
+    waitingApp = controller
+    return true
+  }
+  private func leaveLastScreen() {
+    waitingApp?.save()
+    waitingApp?.saveTask?.cancel()
+    waitingApp = nil
+    Motion.starting = false
   }
   private func startAfterFirstWindow() {
     installWelcomeMenu()
@@ -237,39 +219,9 @@ final class Welcome: Surface {
       return
     }
     connect(local: previous.local, previous: previous)
-    restoreTask = Task { [weak self] in
-      guard let self,
-        let appearance = UserDefaults.standard.data(forKey: "appearance"),
-        let preferences = try? Preferences.decodeSaved(appearance),
-        preferences.restore,
-        let data = UserDefaults.standard.data(forKey: previous.key),
-        let key = try? await store.workspaceKey(previous)
-      else { return }
-      let snapshot = await Task.detached(priority: .userInitiated) {
-        guard let state = try? SavedWorkspace.open(data, using: key),
-          let active = state.tabs.active
-        else { return nil as (titles: [String], name: String, selected: Int?)? }
-        let titles = state.tabTitles ?? [:]
-        let first = max(0, (state.tabs.ids.firstIndex(of: active) ?? 0) - 7)
-        let visible = Array(state.tabs.ids.dropFirst(first).prefix(8))
-        func title(_ id: String) -> String {
-          titles[id] ?? state.tabs.focused(in: id)?.chatID.flatMap { titles[$0] } ?? "Chat"
-        }
-        return (visible.map(title), title(active), visible.firstIndex(of: active))
-      }.value
-      guard !Task.isCancelled, app == nil, main.contentView === welcome,
-        let snapshot
-      else { return }
-      main.contentMinSize = NSSize(width: 500, height: 530)
-      main.setContentSize(NSSize(width: 1230, height: 820))
-      if !main.setFrameUsingName("FoxWorkspace") { main.center() }
-      main.contentView = StartingWorkspace(
-        Style(preferences), titles: snapshot.titles, selection: snapshot.name,
-        selected: snapshot.selected)
-    }
   }
   func showWelcome() {
-    restoreTask?.cancel()
+    leaveLastScreen()
     task?.cancel()
     app?.saveOpenWorkspaces()
     for child in app?.children ?? [] { child.main.close() }
@@ -323,7 +275,7 @@ final class Welcome: Surface {
   }
   func askForLink() {
     task?.cancel()
-    restoreTask?.cancel()
+    if waitingApp != nil { showWelcome() }
     main.contentView = welcome
     welcome.pairing = true
     welcome.starting = false
@@ -364,7 +316,6 @@ final class Welcome: Surface {
         for await state in server.connection() {
           try Task.checkCancellation()
           if case .ready(let info) = state, app == nil {
-            restoreTask?.cancel()
             let destination = Destination(
               base: base, environmentID: info.environmentID, local: local)
             let key = try await store.workspaceKey(destination)
@@ -387,8 +338,14 @@ final class Welcome: Surface {
             if storage != nil || clientSettings != nil, defaults.data(forKey: "appearance") == nil {
               defaults.set(try? JSONEncoder().encode(handoff.preferences(Preferences())), forKey: "appearance")
             }
+            let place = waitingApp?.workspace.composerPlace
+            let screen = waitingApp?.workspace.lastScreen
+            waitingApp?.save()
+            waitingApp?.saveTask?.cancel()
             let controller = Application(
-              server: server, window: main, destination: destination, workspaceKey: key)
+              server: server, window: main, destination: destination, workspaceKey: key, lastScreen: screen)
+            controller.placed = waitingApp?.placed == true
+            waitingApp = nil
             if !local { paired = [destination] + paired.filter { $0.environmentID != destination.environmentID } }
             controller.connectJoinNotices = connectJoinNotices
             controller.pairedEnvironments = paired
@@ -445,6 +402,7 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
+            if let place { controller.workspace.composerPlace = place }
             if let project = pendingPairedProject {
               pendingPairedProject = nil
               controller.workspace.newChat(project)
@@ -483,7 +441,9 @@ final class Welcome: Surface {
           case .failed(let text):
             if local { showEngineError(text) } else { showConnectionError(text) }
             return
-          case .waiting: welcome.note.stringValue = "Server unavailable. Retrying…"
+          case .waiting:
+            waitingApp?.connection(state)
+            welcome.note.stringValue = "Server unavailable. Retrying…"
           case .connecting, .ready: break
           }
         }
@@ -527,7 +487,7 @@ final class Welcome: Surface {
     welcome.showLog = true
   }
   private func showConnectionError(_ message: String) {
-    restoreTask?.cancel()
+    if waitingApp != nil { showWelcome() }
     main.contentView = welcome
     welcome.note.stringValue = message
   }
@@ -655,6 +615,7 @@ final class Welcome: Surface {
   func applicationWillTerminate(_ notification: Notification) {
     engine.detach()
     app?.saveOpenWorkspaces()
+    waitingApp?.save()
     task?.cancel()
     if permissionRestart, Bundle.main.bundleURL.pathExtension == "app" {
       let pipe = Pipe()

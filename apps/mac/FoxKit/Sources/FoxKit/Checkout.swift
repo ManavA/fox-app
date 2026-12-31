@@ -1,8 +1,8 @@
 import Foundation
 
-package struct Checkout: Decodable, Sendable {
-  package struct Tree: Decodable, Sendable {
-    package struct File: Decodable, Sendable {
+package struct Checkout: Codable, Sendable {
+  package struct Tree: Codable, Sendable {
+    package struct File: Codable, Sendable {
       package let path: String
       package let insertions, deletions: Int
     }
@@ -10,12 +10,12 @@ package struct Checkout: Decodable, Sendable {
     package let filesOmitted: Bool?
     package let rootPath: String?
   }
-  package struct PR: Decodable, Sendable {
+  package struct PR: Codable, Sendable {
     package let url: String
     package let state: String
     package var number: Int?
   }
-  package struct Provider: Decodable, Sendable { package let name: String }
+  package struct Provider: Codable, Sendable { package let name: String }
   package let sourceControlProvider: Provider?
   package let isRepo, hasPrimaryRemote, isDefaultRef: Bool
   package let refName: String?

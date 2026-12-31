@@ -66,7 +66,13 @@ actor NativeKeychain: SessionStore {
     try save(key.withUnsafeBytes { Data($0) }, base: destination.savedBase, environmentID: account)
     return key
   }
-  private func query(_ base: URL, _ id: String) -> [String: Any] {
+  nonisolated func savedWorkspaceKey(_ destination: Destination) -> SymmetricKey? {
+    guard let data = try? load(base: destination.savedBase, environmentID: "drafts#" + destination.environmentID),
+      data.count == 32
+    else { return nil }
+    return SymmetricKey(data: data)
+  }
+  private nonisolated func query(_ base: URL, _ id: String) -> [String: Any] {
     #if FOX_STORE
     let service = Bundle.main.bundleIdentifier!
     #else
@@ -82,7 +88,7 @@ actor NativeKeychain: SessionStore {
     #endif
     return query
   }
-  func load(base: URL, environmentID: String) throws -> Data? {
+  nonisolated func load(base: URL, environmentID: String) throws -> Data? {
     var q = query(base, environmentID)
     q[kSecReturnData as String] = true
     var result: CFTypeRef?

@@ -39,7 +39,7 @@ struct AppearanceSettingsTests {
       "agent": "", "model": "",
       "appearanceContrast": 145, "glassOpacity": 95, "sharedPanelWidth": true,
       "htmlPreviewWidth": "full", "effortDisplay": "bars", "mathRenderingEnabled": false,
-      "panelAnimationDurationMs": 125, "environmentIdentificationMode": "dev-artwork",
+      "motion": "natural", "terminalCursorTrail": true, "terminalSmoothScroll": true, "terminalCopyFlash": false, "environmentIdentificationMode": "dev-artwork",
       "fontFamilyCode": "Menlo", "fontSizeCode": 17, "fontFamilyComposer": "Avenir",
       "fontSizePrompt": 19, "fontSmoothing": false, "wordWrap": false, "codeTheme": "github",
       "terminalCursorStyle": "bar", "terminalCursorBlink": false, "terminalReadableColors": true,
@@ -119,10 +119,10 @@ extension AppearanceSettingsTests {
     func control(_ name: String) -> NSControl? {
       descendants(settings).compactMap { $0 as? NSControl }.first { $0.accessibilityLabel() == name }
     }
-    #expect(control("Panel animations") == nil)
+    #expect(control("Animations") == nil)
     let interface = try #require(button("Interface Advanced"))
     interface.run?()
-    #expect(control("Panel animations") is NSSlider)
+    #expect(control("Animations") is Choice)
     #expect(control("Environment identification") is Choice)
     try #require(button("Typography Advanced")).run?()
     let separate = try #require(control("Separate fonts") as? SettingsSwitch)
@@ -132,7 +132,7 @@ extension AppearanceSettingsTests {
     #expect(control("Prompt font family") is Choice)
     #expect(control("Terminal font size") is Choice)
     #expect(control("Font smoothing") is SettingsSwitch)
-    settings.select(.appearance, target: "Panel animations")
+    settings.select(.appearance, target: "Animations")
     #expect(settings.appearanceInterfaceAdvanced)
     settings.themeGallery()?.filter("theme-that-does-not-exist")
     #expect(descendants(settings).contains { ($0 as? NSTextField)?.stringValue == "No theme has that name." })
@@ -319,26 +319,6 @@ extension AppearanceSettingsTests {
     #expect(!result.string.contains("\\"))
     #expect(result.string.contains("(") && result.string.contains(")"))
     #expect(result.attribute(.attachment, at: result.length - 1, effectiveRange: nil) is NSTextAttachment)
-  }
-
-  @Test func appearancePanelAnimationStaysClosedWhenDurationChanges() throws {
-    let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
-    settings.select(.appearance, target: "Panel animations")
-    func preview() throws -> AppearancePanelAnimation {
-      try #require(descendants(settings).compactMap { $0 as? AppearancePanelAnimation }.first)
-    }
-    try preview().run?()
-    let slider = try #require(descendants(settings).compactMap { $0 as? AppearanceTrackingSlider }.first {
-      $0.accessibilityLabel() == "Panel animations"
-    })
-    slider.doubleValue = 400
-    slider.sendAction(slider.action, to: slider.target)
-    #expect(try !preview().panelsOpen)
-    let reset = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
-      $0.accessibilityLabel() == "Reset panel animations to default"
-    })
-    reset.run?()
-    #expect(try !preview().panelsOpen)
   }
 
   @Test func appearanceModePreviewsKeepBothAssignedColors() throws {
@@ -762,19 +742,6 @@ extension AppearanceSettingsTests {
       #expect(Set(colors).count == 3)
       #expect(storage.attribute(.backgroundColor, at: buffer.range(of: "READY").location, effectiveRange: nil) is NSColor)
     }
-  }
-
-  @Test func appearancePanelAnimationStartsWithAllThreePanelsOpen() {
-    let preview = AppearancePanelAnimation(style: Style(Preferences(), offscreen: true), duration: 0)
-    preview.frame.size = NSSize(width: 112, height: 40)
-    preview.layoutSubtreeIfNeeded()
-    #expect(preview.panelsOpen)
-    #expect(preview.subviews.prefix(3).allSatisfy { $0.frame.width > 0 && $0.frame.height > 0 })
-    preview.performClick(nil)
-    #expect(!preview.panelsOpen)
-    #expect(preview.subviews.prefix(3).allSatisfy { $0.frame.width == 0 || $0.frame.height == 0 })
-    preview.performClick(nil)
-    #expect(preview.panelsOpen)
   }
 
   @Test func appearanceSidebarSamplesExerciseEveryMetadataChip() throws {

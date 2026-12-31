@@ -103,6 +103,9 @@ final class Conversation: Surface, NSTextViewDelegate {
   weak var workspace: Workspace?
   var hasSnapshot = false
   var existingCheckout: ComposerCheckout?
+  var checkoutIsRemembered = false
+  lazy var awaitsCheckout = live
+  var rememberedModel: LastScreen.Model?
   var checkoutStatus: Checkout? {
     didSet {
       if let workspace, workspace.current?.id == id {
@@ -256,15 +259,7 @@ final class Conversation: Surface, NSTextViewDelegate {
   let hint: NSTextField
   let attach, send, stop: ActionButton
   lazy var draftSendArrow = NSImageView()
-  lazy var draftSendSpinner: NSProgressIndicator = {
-    let spinner = NSProgressIndicator()
-    spinner.style = .spinning
-    spinner.controlSize = .small
-    spinner.isDisplayedWhenStopped = false
-    spinner.setAccessibilityElement(false)
-    return spinner
-  }()
-  private var showingDraftSendSpinner = false
+  lazy var draftSendSpinner = WorkingSign()
   private var draftSendBusy: Bool {
     draft.newChat != nil && (draft.sending || draft.sendHeld || draft.heldAttachmentSend != nil)
   }
@@ -515,6 +510,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     chooseAgent.run = { [weak self] in self?.openAgentSettings?() }
     heroHeading.alignment = .center
     refresh()
+    if draft.newChat == nil { Quiet.attach(self) { [weak self] in self.map { $0.isHero ? [] : [$0.draftFolder] } ?? [] } }
     draft.visible = self
   }
 
@@ -600,7 +596,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     let hero = isHero
     if case .snapshot = change {
       hasSnapshot = true
-      if existingCheckout == nil, checkoutTask == nil, draft.newChat == nil,
+      if workspace?.lastScreen != nil { StartClock.wentLive(); Motion.starting = false }
+      if existingCheckout == nil || checkoutIsRemembered, checkoutTask == nil, draft.newChat == nil,
         let remote = server as? RemoteServer {
         checkoutTask = Task { [weak self, id] in
           let context = try? await remote.composerCheckout(id)
@@ -608,6 +605,7 @@ final class Conversation: Surface, NSTextViewDelegate {
           if let cwd = await remote.directory(id) { diff = try? await remote.checkout(cwd) }
           guard let self else { return }
           existingCheckout = context
+          checkoutIsRemembered = false
           checkoutStatus = diff
           loadContextUsage()
           checkoutTask = nil
@@ -713,8 +711,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     chooseAgent.attributedTitle = NSAttributedString(
       string: chooseAgent.title, attributes: [.font: s.font(-2, .medium),
         .foregroundColor: s.muted.readable(on: [s.composerSurface], minimum: 4.55)])
-    chooseAgent.isHidden = !catalog.isEmpty
-    modelControl.isHidden = catalog.isEmpty
+    chooseAgent.isHidden = !catalog.isEmpty || workspace?.awaitsAgents == true
+    modelControl.isHidden = catalog.isEmpty && rememberedModel == nil
     modelControl.lineBreakMode = .byTruncatingTail
     chooseAgent.lineBreakMode = .byTruncatingTail
     modelControl.isEnabled = !draft.sending && !draft.pendingLaunch
@@ -789,11 +787,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
     let busy = draftSendBusy && !send.isHidden
     draftSendSpinner.isHidden = !busy
-    if busy != showingDraftSendSpinner {
-      showingDraftSendSpinner = busy
-      if busy { draftSendSpinner.startAnimation(nil) }
-      else { draftSendSpinner.stopAnimation(nil) }
-    }
+    draftSendSpinner.tint = s.muted
     draftSendArrow.isHidden = draft.newChat == nil || send.isEnabled || send.isHidden || busy
     if draft.newChat != nil {
       let fill = send.isEnabled ? (hovering && !pressing ? s.messageActionHover : s.messageAction)
@@ -975,7 +969,20 @@ final class Conversation: Surface, NSTextViewDelegate {
     runStatus.toolTip = runStatus.stringValue
   }
 
+  private var settledSize = NSSize.zero
   override func layout() {
+    let inner = settledSize == bounds.size && workspace?.motion.active != true && Motion.runs(in: self)
+    settledSize = bounds.size
+    let blocks = [composer, composerRequest, workerApprovals, suggestions]
+    let flight = inner ? Flight(blocks + composer.subviews) : nil
+    let former = (composer: composer.frame, transcript: transcript.frame)
+    defer {
+      if let flight {
+        flight.land(former.composer == composer.frame ? blocks : blocks + composer.subviews)
+        flight.play()
+        if former.transcript != transcript.frame { transcript.glides = true }
+      }
+    }
     super.layout()
     let column = isHero ? Measures.column : s.column
     let lane = Measures.chatColumn(in: bounds.width, maximum: column)
@@ -1160,6 +1167,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       let inset: CGFloat = question ? 22 : 0
       put(composerRequest, composerX + inset, cardStart, w - 2 * inset, cardHeight + (question ? 10 : 0))
     }
+    if !hasCard { Motion.vanish(composerRequest) }
     composerRequest.isHidden = !hasCard
     if finding { put(findBar, 0, 0, bounds.width, findHeight) }
     put(composer, composerX, base, w, h)
@@ -1214,7 +1222,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let contextWidth = max(0, min(120, trailing - 155))
     composer.put(contextLabel, 43, y + 5, contextWidth, 19)
     if !sendingStatus.isHidden || contextWidth < 65 { contextLabel.isHidden = true }
-    let choice = catalog.isEmpty ? chooseAgent : modelControl
+    let choice = catalog.isEmpty && rememberedModel == nil ? chooseAgent : modelControl
     var modelRight = trailing
     if !isHero {
       permission.font = s.font(-1, .medium)
@@ -1227,7 +1235,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       let canShowTitle = trailing - preferred - Measures.composerModelLeadingClearance >= 120
       permission.imagePosition = canShowTitle ? .imageLeading : .imageOnly
       permission.isHidden = existingCheckout == nil
-      if !permission.isHidden {
+      if !permission.isHidden || awaitsCheckout {
         let slot = canShowTitle ? preferred : actionHeight
         composer.put(permission, modelRight - slot, y, slot, actionHeight)
         modelRight -= slot + 6

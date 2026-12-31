@@ -30,12 +30,12 @@ extension Settings {
       \.effortDisplay, default: "label", options: [("label", "Word (default)"), ("bars", "Bars")])
     appearanceToggle(rows, "Render math", #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#,
       \.mathRenderingEnabled, default: true)
+    appearanceChoice(rows, "Animations", "How panels, tabs, lists and menus move. Reduce Motion in System Settings turns them all off.",
+      \.motion, default: "snappy", options: MotionStyle.allCases.map { ($0.rawValue, $0.title) })
     appearanceFold(rows, title: "Interface Advanced", open: appearanceInterfaceAdvanced) { [weak self] in
       self?.appearanceInterfaceAdvanced.toggle()
     }
     if appearanceInterfaceAdvanced {
-      appearanceSlider(rows, "Panel animations", "Set how fast panels open and close.",
-        \.panelAnimationDurationMs, default: 0, values: 0...400, step: 25, unit: " ms")
       let stage = workspace.appearanceStage
       let isCustom = p.theme(for: workspace.s.dark ? .dark : .light).group == "Custom themes"
       let art = stage.isEmpty ? "None" : stage + " artwork"
@@ -119,6 +119,12 @@ extension Settings {
       $0.terminalCursorStyle = "block"
       $0.terminalCursorBlink = true
     })
+    appearanceToggle(rows, "Cursor trail", "The terminal cursor leaves a short trail when it jumps.",
+      \.terminalCursorTrail, default: false)
+    appearanceToggle(rows, "Smooth scrolling", "Scroll terminal history in small steps with a mouse wheel.",
+      \.terminalSmoothScroll, default: false)
+    appearanceToggle(rows, "Light over copied text", "A band of light passes once over terminal text you copy.",
+      \.terminalCopyFlash, default: true)
     appearanceToggle(rows, "Compact tool steps", "Show the agent's steps in chats like its own terminal, with live output. Finished commands fold into one line.",
       \.terminalLook, default: true, resettable: false)
     showAppearanceTerminalHostRows(rows)
@@ -215,15 +221,7 @@ extension Settings {
       }) { [weak self] value in
       self?.change { $0[keyPath: key] = value }
     }
-    let controls: [NSView]
-    if unit == " ms" {
-      let preview = AppearancePanelAnimation(style: workspace.s, duration: value,
-        panelsOpen: appearancePanelsOpen) { [weak self] open in self?.appearancePanelsOpen = open }
-      controls = [preview, control]
-    } else {
-      controls = [control]
-    }
-    rows.item(title, description, controls: controls,
+    rows.item(title, description, controls: [control],
       reset: appearanceReset(title, value != initial) { $0[keyPath: key] = initial })
   }
 
@@ -413,75 +411,4 @@ private final class AppearanceSliderCell: NSSliderCell {
     ring.lineWidth = 1.75
     ring.stroke()
   }
-}
-
-final class AppearancePanelAnimation: ActionButton {
-  private let left = Surface()
-  private let right = Surface()
-  private let bottom = Surface()
-  private let lines = (0..<3).map { _ in Surface() }
-  private let duration: Double
-  private(set) var panelsOpen: Bool
-  private let changed: (Bool) -> Void
-
-  init(style: Style, duration: Int, panelsOpen: Bool = true, changed: @escaping (Bool) -> Void = { _ in }) {
-    self.duration = Double(duration) / 1000
-    self.panelsOpen = panelsOpen
-    self.changed = changed
-    super.init(frame: .zero)
-    isBordered = false
-    setAccessibilityLabel("Play panel animation")
-    target = self
-    action = #selector(invoke)
-    paint(style.canvas, 8, style.line)
-    left.paint(style.sidebar, 4)
-    right.paint(style.pressed, 4)
-    bottom.paint(style.panel, 3, style.line)
-    for (index, line) in lines.enumerated() {
-      line.paint(style.muted.withAlphaComponent(0.25 - Double(index) * 0.05), 1)
-    }
-    for view in [left, right, bottom] + lines {
-      view.wantsLayer = true
-      view.layer?.masksToBounds = true
-      addSubview(view)
-    }
-    run = { [weak self] in self?.play() }
-  }
-
-  override var intrinsicContentSize: NSSize { NSSize(width: 112, height: 40) }
-
-  override func layout() {
-    super.layout()
-    for (view, frame) in paneFrames() { view.frame = frame }
-  }
-
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    isHidden || !frame.contains(point) ? nil : self
-  }
-
-  private func paneFrames() -> [(NSView, CGRect)] {
-    let leftWidth: CGFloat = panelsOpen ? 16 : 0
-    let rightWidth: CGFloat = panelsOpen ? 20 : 0
-    let bottomHeight: CGFloat = panelsOpen ? 8 : 0
-    let x = 8 + leftWidth
-    let middle = max(0, bounds.width - x - rightWidth - 8)
-    return [
-      (left, CGRect(x: 4, y: 4, width: leftWidth, height: bounds.height - 8)),
-      (right, CGRect(x: bounds.width - 4 - rightWidth, y: 4, width: rightWidth, height: bounds.height - 8)),
-      (bottom, CGRect(x: x, y: bounds.height - 4 - bottomHeight, width: middle, height: bottomHeight)),
-    ] + lines.enumerated().map { index, line in
-      (line, CGRect(x: x, y: 8 + CGFloat(index) * 5, width: middle * (1 - CGFloat(index) * 0.2), height: 2))
-    }
-  }
-
-  private func play() {
-    panelsOpen.toggle()
-    changed(panelsOpen)
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : duration
-      for (view, frame) in paneFrames() { view.animator().frame = frame }
-    }
-  }
-
-  required init?(coder: NSCoder) { fatalError() }
 }

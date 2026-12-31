@@ -785,7 +785,7 @@ func workspaceMouse(
     w.layoutSubtreeIfNeeded()
     #expect(w.compactTabs.isHidden)
     #expect(!w.projectMenu.isHidden)
-    let budget = w.projectMenu.frame.minX - w.bar.frame.minX - 16 - Measures.chromeControl
+    let budget = w.toolbarStart - w.bar.frame.minX - 16 - Measures.chromeControl
     let whole = w.tabCells.values.reduce(CGFloat(0)) { $0 + $1.preferredWidth + 4 }
     #expect(w.strip.subviews.count == count)
     #expect(w.tabCells.values.allSatisfy {

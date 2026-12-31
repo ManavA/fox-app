@@ -515,6 +515,7 @@ extension Workspace {
     let y = min(location?.y ?? target.maxY + 2 + offset.y, bounds.maxY - menuView.frame.height - 4)
     put(menuView, min(bounds.maxX - width - 4, max(4, x)), max(4, y), width, menuView.frame.height)
     workspaceMenu = menuView
+    Motion.pop(menuView)
     window?.makeFirstResponder(menuView)
   }
 
@@ -532,6 +533,8 @@ extension Workspace {
   }
 
   func toggleWorkspaceSplit(_ surface: WorkspaceSplitSurface) {
+    motion.begin()
+    defer { motion.end() }
     if surface == .terminal, let id = tabs.active,
       !leaves.isEmpty, leaves.allSatisfy({ $0.terminalRef != nil })
     {
@@ -800,7 +803,7 @@ final class WorkspaceMenuView: Surface {
   func dismiss(restoreFocus: Bool = true) {
     let window = window
     if restoreFocus && window?.firstResponder === self { window?.makeFirstResponder(previousResponder) }
-    removeFromSuperview()
+    Motion.leave(self, scaling: true)
     workspace?.workspaceMenu = nil
   }
 

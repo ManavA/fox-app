@@ -102,6 +102,7 @@ extension Settings {
     let editor = KeyboardWhenEditor(style: workspace.s, expression: draft.when)
     editor.changed = { expression in draft.when = expression; changed() }
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.appearance = workspace.appearance
     popover.behavior = .transient
     let controller = NSViewController()

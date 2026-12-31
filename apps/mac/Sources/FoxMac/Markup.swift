@@ -537,10 +537,10 @@ final class ActivityRow: ActionButton {
       progress.contentTintColor = style.stepMuted
       put(progress, Measures.stepSymbolInset, (height - size) / 2, size, size)
     } else if running {
-      progress.image = style.symbol("circle.dotted")
-      progress.contentTintColor = style.blue
+      progress.image = nil
       put(progress, width - iconSize, iconY, iconSize, iconSize)
     }
+    progress.showsWorking(running && !summary, tint: style.blue)
     var right = max(0, width - (step ? Measures.stepTrailingInset : summary || running ? 22 : 0))
     for label in metadata.reversed() where !label.isHidden {
       let natural = min(right, ceil(label.intrinsicContentSize.width) + 2)
@@ -674,6 +674,8 @@ final class MessageRow: Surface {
   private var messageActions = [MessageCopyButton]()
   private var timestamp: NSTextField?
   private var hovering = false
+  private weak var restingDetails: NSView?
+  private lazy var quiet = Quiet.attach(self) { [weak self] in [self?.restingDetails].compactMap { $0 } }
   private var clipboard: (() -> Void)?
   var searchQuery = ""
   var selectedOccurrence: Int?
@@ -750,6 +752,7 @@ final class MessageRow: Surface {
     messageActions.removeAll(keepingCapacity: true)
     timestamp?.removeFromSuperview()
     timestamp = nil
+    restingDetails = nil
     for child in box.subviews
     where child !== disclosureButton && child !== groupButton && child !== body {
       child.removeFromSuperview()
@@ -930,6 +933,7 @@ final class MessageRow: Surface {
           ? "circle.dotted" : item.workFailed ? "exclamationmark.circle" : "checkmark",
           accessibilityDescription: state) ?? NSImage())
         status.contentTintColor = item.activityInProgress ? s.muted : item.workFailed ? s.red : s.green
+        status.showsWorking(item.activityInProgress, tint: s.muted)
         box.put(status, w - 12, y - height + 8, 10, 10)
         if case .tool(_, let outcome?, _) = item.detail, !outcome.isEmpty, !open {
           let result = s.label(outcome, -2, s.muted)
@@ -1245,6 +1249,7 @@ final class MessageRow: Surface {
         details.setAccessibilityRole(.disclosureTriangle)
         details.setAccessibilityExpanded(detailsOpened)
         details.setChromeFocus(s.accent)
+        if !detailsOpened { restingDetails = details }
         let detailsWidth = max(Measures.chatDetailsWidth, ceil(details.intrinsicContentSize.width) + 6)
         box.put(details, 0, y, min(w, detailsWidth), Measures.chatDetailsHeight)
         y += Measures.chatDetailsHeight + Measures.detailsBottomGap
@@ -1281,6 +1286,7 @@ final class MessageRow: Surface {
       box.paint(.clear)
       tinted = false
     }
+    if restingDetails != nil { quiet.settle() }
     let bottom: CGFloat = disclosure && (!open || insideGroup) ? 0 : Measures.messageBottomGap
     put(box, x, topGap, w, y)
     if (user || item.role == .assistant), item.proposedPlan != true, !thinking,

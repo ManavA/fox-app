@@ -46,6 +46,8 @@ Turn on **Settings → Appearance → Render math** (per device) to render LaTeX
 
 Sidebars, the right panel, and the terminal drawer open immediately by default. Adjust **Settings → Appearance → Panel animations** (0–400 ms) to enable transitions, unless OS reduced motion is enabled.
 
+In the Mac app, **Settings → Appearance → Animations** has three choices: Snappy, Natural and Off. Reduce Motion in System Settings turns all movement off. The terminal has its own choices for a cursor trail, smooth scrolling and a light over copied text.
+
 ## Custom themes
 
 On web and desktop, choose **Create theme** in **Settings → Appearance** to edit a palette, import a Fox or VS Code theme, or export your theme as JSON. An imported VS Code theme also colors code with its syntax colors.

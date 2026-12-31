@@ -16,9 +16,10 @@ extension Workspace {
       if let name = shell.chats.first(where: { $0.id == chat })?.title, !name.isEmpty {
         panel.titleLabel.stringValue = title + " for " + name
       }
+      motion.begin()
+      defer { motion.end() }
       overlayInspector = panel
       addSubview(panel)
-      animateAppearancePanel(panel, showing: true)
       needsLayout = true
       return panel
     }
@@ -319,8 +320,10 @@ final class Inspector: Surface {
       workspace?.closePane(dockPane)
     } else {
       if let workspace, workspace.overlayInspector === self {
+        workspace.motion.begin()
+        defer { workspace.motion.end() }
         workspace.overlayInspector = nil
-        workspace.animateAppearancePanel(self, showing: false)
+        Motion.depart(self, by: CGPoint(x: frame.width, y: 0))
         workspace.needsLayout = true
       } else {
         removeFromSuperview()
@@ -959,6 +962,7 @@ final class Inspector: Surface {
     let controller = NSViewController()
     controller.view = picker
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.behavior = .transient
     popover.appearance = appearance
     popover.contentSize = NSSize(width: 284, height: 290)

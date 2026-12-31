@@ -169,9 +169,10 @@
               let key = try await store.workspaceKey(destination)
               try Task.checkCancellation()
               recent = [destination] + recent.filter { $0.base != base }.prefix(7)
+              let screen = LastScreen.load(destination, store: store)?.1
               let controller = Application(
                 server: server, window: main,
-                destination: destination, workspaceKey: key)
+                destination: destination, workspaceKey: key, lastScreen: screen)
               controller.connectJoinNotices = connectJoinNotices
               controller.pairedEnvironments = recent
               controller.pairedSessionStore = store
@@ -184,6 +185,7 @@
               controller.disconnect = { [weak self] in self?.showWelcome() }
               controller.signedOut = { [weak self] in
                 self?.recent.removeAll { $0 == destination }
+                LastScreen.forget(destination)
               }
               controller.workspace.pendingDraftLink = pendingPromptLink
               pendingPromptLink = nil

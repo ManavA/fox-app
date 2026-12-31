@@ -24,6 +24,11 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     return browser.page?.title.flatMap { $0.isEmpty ? nil : $0 } ?? browser.page?.url?.host
   }
   var titleChanged: (() -> Void)?
+  var leaving = false
+  private lazy var actions = Quiet.attach(self) { [weak self] in self.map { [$0.close, $0.zoom] } ?? [] }
+  var outline: CGRect? { edge.isHidden ? nil : edge.frame }
+  var outlineLayer: CALayer? { edge.layer }
+  override func hitTest(_ point: NSPoint) -> NSView? { leaving ? nil : super.hitTest(point) }
   var terminalStopped: Bool { stopped }
   var renamingTerminal: Bool { renameField?.superview != nil }
   var focused = false {
@@ -56,8 +61,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     edge.layer?.backgroundColor = palette.paneFocusInk(
       terminalBackground: (content as? TerminalView)?.theme.background).cgColor
     edge.isHidden = chatHeaderHidden || standalone || !focused
-    close.alphaValue = focused || hovered ? 1 : 0.68
-    zoom.alphaValue = close.alphaValue
+    actions.settle()
     tools.alphaValue = finding || focused || hovered ? 1 : 0.68
   }
   private let folderLabel = NSTextField(labelWithString: "")
@@ -69,7 +73,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
   private var terminalEditor: NSView?
   private var interruptedOffer: InterruptedTerminalOffer?
   private let dropLabel = NSTextField(labelWithString: "")
-  private let dropProgress = NSProgressIndicator()
+  private let dropProgress = WorkingSign()
   private var dropAction: ActionButton?
   private var copyDroppedPath: ActionButton?
   private var gridConflict = false
@@ -116,6 +120,10 @@ final class PaneView: Surface, NSSearchFieldDelegate {
     term.grayscaleFonts = s.fontSmoothing
     term.cursorStyle = prefs.terminalCursorStyle ?? "block"
     term.cursorBlink = prefs.terminalCursorBlink != false
+    term.cursorTrail = prefs.terminalCursorTrail == true
+    term.smoothScrolling = prefs.terminalSmoothScroll == true
+    term.copyFlash = prefs.terminalCopyFlash != false
+    term.animates = { [weak term] in term.map { Motion.runs(in: $0) } ?? false }
     term.setTypography(family: s.terminalFont().fontName, size: Int(s.terminalSize))
     term.messageSendOnReturn = prefs.sendReturn
     term.messageColors = (s.panel, s.text, s.line, s.muted)
@@ -192,10 +200,7 @@ final class PaneView: Surface, NSSearchFieldDelegate {
       }
       dropAction = status == "Drop to insert the path" ? nil : action
       copyDroppedPath = copy
-      dropProgress.style = .spinning
-      dropProgress.controlSize = .small
       dropProgress.isHidden = !running
-      if running { dropProgress.startAnimation(nil) } else { dropProgress.stopAnimation(nil) }
       dropBanner.subviews = [dropLabel, dropProgress] + [dropAction, copy].compactMap { $0 }
       needsLayout = true
     }
@@ -592,6 +597,8 @@ extension Workspace {
   func focus(_ pane: Pane?, takingResponder: Bool = true, markRead: Bool = true) {
     guard let id = tabs.active, let pane, let host = panes[pane] else { return }
     let changedSelection = pane != selected
+    if changedSelection { motion.begin() }
+    defer { if changedSelection { motion.end() } }
     tabs.remember(pane, in: id)
     if zoomedTerminalTab == id { needsLayout = true }
     if zoomed != nil {
@@ -641,6 +648,8 @@ extension Workspace {
 
   func toggleZoom(_ key: Pane?) {
     guard leaves.count > 1 else { return }
+    motion.begin()
+    defer { motion.end() }
     if let zoomed {
       self.zoomed = nil
       focus(zoomed)
@@ -780,6 +789,8 @@ extension Workspace {
   }
 
   func showPanel(_ value: Pane?, down: Bool = false, beside anchor: Pane? = nil) {
+    motion.begin()
+    defer { motion.end() }
     if !usesWorkspaceTabs {
       switch value {
       case .chat(let id): openSideThread(id)
@@ -837,6 +848,8 @@ extension Workspace {
     focus(value)
   }
   func closePane(_ value: Pane) {
+    motion.begin()
+    defer { motion.end() }
     guard let id = tabs.containing(value),
       let tree = tabs.layouts[id] else { return }
     guard let next = tree.removing(value) else {
@@ -1102,7 +1115,8 @@ extension Workspace {
     }
     for (key, host) in panes where !wanted.contains(key) {
       if case .chat(let id) = key { sidebar.running[id] = nil }
-      host.removeFromSuperview()
+      motion.retire(host, key)
+      shelve(host)
       if retained.contains(key) { parked[key] = host }
       panes[key] = nil
     }
@@ -1113,6 +1127,7 @@ extension Workspace {
       let returning = parked.removeValue(forKey: key)
       let host = panes[key] ?? returning ?? makePane(key)
       panes[key] = host
+      motion.recall(host)
       if let chat = host.content as? Conversation {
         let info = shell.chats.first { $0.id == chat.id }
         host.name(
@@ -1126,8 +1141,9 @@ extension Workspace {
         let instance = info?.model?.instanceId ?? ""
         let provider = sidebar.providers[instance]
         chat.transcript.setAgent(
-          provider?.title ?? (instance.isEmpty ? "Agent" : instance),
-          driver: provider?.driver ?? instance, vendor: provider?.vendor)
+          provider?.title ?? chat.rememberedModel?.title ?? (instance.isEmpty ? "Agent" : instance),
+          driver: provider?.driver ?? chat.rememberedModel?.driver ?? instance,
+          vendor: provider?.vendor ?? chat.rememberedModel?.vendor)
         chat.transcript.root = shell.projects.first { $0.id == info?.projectID }?.path
         chat.openAgentSettings = { [weak self, weak chat] in
           guard let self, let owner, let chat else { return }
@@ -1341,7 +1357,7 @@ extension Workspace {
       _ = dock.place(in: division.slice, terminals: [])
     } else if let shown { place(shown, room) }
     placeTerminalCloseOffer()
-    for (key, host) in panes { host.isHidden = !visible.contains(key) }
+    for (key, host) in panes { host.isHidden = motion.hides(host, !visible.contains(key)) }
     for (key, dock) in Array(terminalDocks) where !usedDocks.contains(key) {
       dock.remove()
       terminalDocks[key] = nil

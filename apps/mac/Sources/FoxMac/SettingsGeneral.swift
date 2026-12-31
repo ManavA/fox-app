@@ -261,6 +261,7 @@ final class NavigationEntriesChoice: Choice {
     let controller = NSViewController()
     controller.view = menu
     let popover = NSPopover()
+    popover.animates = Motion.enabled
     popover.contentViewController = controller
     popover.contentSize = menu.frame.size
     popover.appearance = settings.appearance

@@ -236,6 +236,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
       .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     mark.isHidden = symbol == nil
     mark.contentTintColor = tint
+    mark.showsWorking(symbol == TabAttention.working.symbol, tint: tint)
     muteMark.image = NSImage(systemSymbolName: "bell.slash", accessibilityDescription: nil)?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
     muteMark.contentTintColor = s.muted
@@ -456,7 +457,7 @@ extension Workspace {
     let wanted = Set(tabs.ids)
     if let dragSession, Set(dragSession.order) != wanted { cancelDrag() }
     for id in tabCells.keys.filter({ !wanted.contains($0) }) {
-      tabCells.removeValue(forKey: id)?.removeFromSuperview()
+      if let cell = tabCells.removeValue(forKey: id) { Motion.leave(cell) }
     }
     for id in tabs.ids {
       guard let pane = tabSubject(id), let layout = tabs.layouts[id] else { continue }
@@ -569,10 +570,9 @@ extension Workspace {
   func placeTabs(animated: Bool = false) {
     let drag = dragSession
     let order = drag?.order ?? tabs.ids
-    NSAnimationContext.runAnimationGroup { context in
-      context.duration =
-        animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.15 : 0
-      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+    let cells = order.compactMap { tabCells[$0] }
+    let flight = animated && Motion.runs(in: self) ? Flight(cells) : nil
+    do {
       for (index, id) in order.enumerated() {
         guard let cell = tabCells[id] else { continue }
         let moving = drag?.moving == true && drag?.pane == nil && drag?.tab == id
@@ -589,13 +589,37 @@ extension Workspace {
         cell.layer?.shadowOffset = CGSize(width: 0, height: -2)
         cell.layer?.shadowOpacity = moving && drag?.inStrip == true ? 0.33 : 0
         cell.alphaValue = moving && drag?.inStrip == false ? 0.45 : 1
-        if context.duration > 0 && !moving {
-          cell.animator().frame = rect
-        } else {
-          cell.frame = rect
-        }
+        cell.frame = rect
       }
     }
+    if let moving = drag.flatMap({ tabCells[$0.tab] }), let layer = moving.layer, drag?.moving == true, drag?.pane == nil,
+      drag?.inStrip == true {
+      Motion.lift(layer, liftedTab(moving), for: 3600)
+    } else {
+      for cell in cells where cell.layer?.animation(forKey: "motion.lift.surface")?.duration == 3600 {
+        cell.layer.map(Motion.lower)
+      }
+    }
+    if let flight {
+      flight.land(cells.filter { $0 !== drag.flatMap { tabCells[$0.tab] } }, rigid: Set(cells.map(ObjectIdentifier.init)))
+      liftTravelingTab(flight)
+      flight.play()
+    }
+  }
+
+  func liftedTab(_ cell: WorkspaceTab) -> NSColor {
+    s.chromeFill(selected: true, hovering: false).laid(over: s.titlebarSurface)
+  }
+
+  // Of tabs that change places, the one that goes the longest way passes over the others.
+  func liftTravelingTab(_ flight: Flight) {
+    let ways = tabCells.values.compactMap { cell in
+      flight.pieces.first { $0.layer === cell.layer }.map { (cell, $0.offset.x) }
+    }
+    guard ways.contains(where: { $0.1 > 1 }), ways.contains(where: { $0.1 < -1 }),
+      let (cell, _) = ways.max(by: { abs($0.1) < abs($1.1) }), let layer = cell.layer
+    else { return }
+    Motion.lift(layer, liftedTab(cell), for: Motion.layoutDuration)
   }
 
   func tabExtent(_ id: String) -> CGFloat { tabSizes[id] ?? tabWidth }

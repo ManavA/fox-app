@@ -462,6 +462,25 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
   var workspaceTerminalTabs: (() -> [(id: String, title: String)])?
   var chooseTerminalTab: ((String) -> Void)?
   var nextAttention: (() -> Void)?
+  var attentionMoved: (() -> Void)?
+  private var showedAttention = false
+  var showsAttention: Bool {
+    guard let row = entries.firstIndex(where: { $0.chat?.needsYou == true }) else { return false }
+    return table.visibleRect.contains(NSPoint(x: 1, y: table.rect(ofRow: row).midY))
+  }
+  @objc private func attentionScrolled() {
+    let shows = showsAttention
+    guard shows != showedAttention else { return }
+    showedAttention = shows
+    attentionMoved?()
+  }
+  func watchAttention(_ moved: @escaping () -> Void) {
+    attentionMoved = moved
+    contentView.postsBoundsChangedNotifications = true
+    NotificationCenter.default.removeObserver(self, name: NSView.boundsDidChangeNotification, object: contentView)
+    NotificationCenter.default.addObserver(self, selector: #selector(attentionScrolled),
+      name: NSView.boundsDidChangeNotification, object: contentView)
+  }
   var attentionChats: [Chat] {
     shell.chats.filter { $0.needsYou && !Filter.snoozed.includes($0) && !Filter.settled.includes($0) }
       .sorted { $0.updatedAt > $1.updatedAt }
@@ -702,6 +721,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     self.active = active
     scheduleWake()
+    let flight = ListFlight(self)
     entries = []
     if previousOlderShelf != shell.olderSettled {
       previousOlderShelf = shell.olderSettled
@@ -787,7 +807,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     func section(_ name: String, _ rows: [Chat], project: Project? = nil, folder: Bool = false,
       shelf: Bool = false, agentSection: Bool = false)
     {
-      if rows.isEmpty && !folder && !(shelf && dockShelves && name == "Settled") { return }
+      if rows.isEmpty && !folder && !(shelf && name == "Settled" && unloaded > 0) { return }
       let key = project.map { "project:" + $0.id } ?? name
       let disclosure = project == nil && (folder || shelf || agentSection)
       let filtering = filter != .all || !query.isEmpty
@@ -891,7 +911,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
       }
     }
     section("Snoozed", snoozed, shelf: true)
-    if !settled.isEmpty || unloaded > 0 || dockShelves && filter == .all && query.isEmpty && !roots.isEmpty {
+    if !settled.isEmpty || unloaded > 0 {
       section("Settled", settled, shelf: true)
     }
     if filter == .all && query.isEmpty && ordinary.isEmpty && snoozed.isEmpty && settled.isEmpty && unloaded == 0 && !realProjects.isEmpty
@@ -921,6 +941,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     }
     selecting = true
     defer { selecting = false }
+    defer { flight?.land(self) }
     layoutShelves(reloading: true)
     table.reloadData()
     if !retainedSelection.isEmpty {
@@ -1160,6 +1181,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
         let icon = NSImageView(
           image: NSImage(systemSymbolName: glyph, accessibilityDescription: chat.status.title)!)
         icon.contentTintColor = chat.failed == true ? s.red : chat.status.tint(s)
+        icon.showsWorking(chat.failed != true && !attention && chat.status == .working, tint: chat.status.tint(s))
         icon.setAccessibilityElement(false)
         let statusOffset: CGFloat = showProjectAndStatus && !attention ? 26 : 0
         cell.put(icon, SidebarAction.iconX + indent + statusOffset, y + 2, 14, 16)

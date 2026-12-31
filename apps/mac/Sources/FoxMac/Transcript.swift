@@ -509,7 +509,7 @@ final class Transcript: OverlayScroll {
   private var destinationMessage: String?
   private var openingAnchor: String?
   var openAtLastUserMessage = false
-  private var receivedInitialSnapshot = false
+  private(set) var receivedInitialSnapshot = false
 
   func reopenAtPreferredPosition() {
     guard receivedInitialSnapshot, openAtLastUserMessage, following, destinationMessage == nil,
@@ -687,7 +687,11 @@ final class Transcript: OverlayScroll {
   private var rendering = false
   private var lastWidth: CGFloat = 0
   private var lastHeight: CGFloat = 0
-  private lazy var turnNavigation = TranscriptNavigation(self)
+  private lazy var turnNavigation: TranscriptNavigation = {
+    let navigation = TranscriptNavigation(self)
+    Quiet.attach(self) { [weak navigation] in navigation.map { [$0.previous, $0.marks, $0.next] } ?? [] }
+    return navigation
+  }()
   private lazy var turnPreview = TranscriptTurnPreview(style: style)
   private var showingTurnPreview = false
   private lazy var jumpToEnd: ActionButton = {
@@ -700,6 +704,10 @@ final class Transcript: OverlayScroll {
   private var turnIndices = [Int]()
   private var pending = [String: ChatMessage]()
   private var flushTask: Task<Void, Never>?
+  private var fresh = Set<String>()
+  private var glideDepth: CGFloat = 0
+  private var glideUntil: CFTimeInterval = 0
+  var glides = false
   var mounted: Int { visible.count }
   var hasWorkingHeader: Bool { runs.values.contains { !$0.finished } }
   init(_ style: Style) {
@@ -730,7 +738,9 @@ final class Transcript: OverlayScroll {
     followResize = nil
     super.layout()
     if lastWidth != contentSize.width || lastHeight != contentSize.height {
-      if lastWidth != contentSize.width { resetRows() }
+      if lastWidth != contentSize.width {
+        if offsets.count == items.count + 1, lastWidth > 0 { changed.formUnion(visible.keys) } else { resetRows() }
+      }
       lastWidth = contentSize.width
       lastHeight = contentSize.height
       refresh(follow: follow)
@@ -781,6 +791,7 @@ final class Transcript: OverlayScroll {
   func accept(_ change: ChatUpdate) {
     switch change {
     case .snapshot(let rows):
+      if receivedInitialSnapshot, pending.isEmpty, rows == items { return }
       let follow = items.isEmpty || following
       if !receivedInitialSnapshot, openAtLastUserMessage, destinationMessage == nil {
         destinationMessage = rows.last { $0.role == .user && $0.state != .queued }?.id
@@ -824,6 +835,7 @@ final class Transcript: OverlayScroll {
         if (row.role == .diff || row.role == .tool) && !row.activityInProgress { workspaceChanged?() }
         let index = items.count
         indices[row.id] = index
+        if following { fresh.insert(row.id) }
         indexGroup(row, at: index)
         dirtyGroups.insert(GroupScope(row, turn: turnByRow[index]))
         items.append(row)
@@ -845,6 +857,7 @@ final class Transcript: OverlayScroll {
     flushTask = nil
     guard !pending.isEmpty else { return }
     let follow = following
+    glides = follow
     var rebuild = false
     for (id, row) in pending {
       guard let i = indices[id] else { continue }
@@ -892,6 +905,7 @@ final class Transcript: OverlayScroll {
     if changedWorkspace { workspaceChanged?() }
     reportActivity()
     if query.isEmpty { refresh(follow: follow) } else { indexMatches() }
+    fresh.removeAll()
     revealDestinationMessage()
     contentChanged?()
   }
@@ -1008,6 +1022,10 @@ final class Transcript: OverlayScroll {
     guard !rendering, w > 100, h > 0 else { return }
     rendering = true
     defer { rendering = false }
+    let gliding = follow && glides && Motion.runs(in: self)
+    glides = false
+    let formerTop = contentView.bounds.minY
+    if CACurrentMediaTime() > glideUntil { glideDepth = 0 }
     let anchor = proposed?.index ?? index(contentView.bounds.minY)
     let distance = proposed?.distance ?? (contentView.bounds.minY - offsets[anchor])
     // Keep the reader's first line stable as estimates give way to measured heights.
@@ -1015,7 +1033,8 @@ final class Transcript: OverlayScroll {
       let desiredEnd = openingAnchor.flatMap { indices[$0] }.map { offsets[$0] - 12 } ?? 0
       let end = max(desiredEnd, (offsets.last ?? 0) - h, 0)
       let top = follow ? end : min(end, max(0, offsets[anchor] + distance))
-      let first = index(top)
+      let shift = gliding && abs(top - formerTop) < h ? top - formerTop : 0
+      let first = index(max(0, top - min(h, glideDepth + max(0, shift))))
       let limit = index(top + h)
       var reuse = [MessageRow]()
       for key in visible.keys where key < first || key > limit {
@@ -1193,6 +1212,7 @@ final class Transcript: OverlayScroll {
           }
         }
         sheet.put(row, 0, y, w, heights[i])
+        if fresh.remove(items[i].id) != nil { Motion.fadeIn(row) }
         y += heights[i]
         i += 1
       }
@@ -1209,6 +1229,11 @@ final class Transcript: OverlayScroll {
       if abs(contentView.bounds.minY - top) > 0.1 {
         contentView.scroll(to: NSPoint(x: 0, y: top))
         reflectScrolledClipView(contentView)
+      }
+      if abs(shift) > 0.5, let layer = sheet.layer {
+        Motion.slide(layer, by: CGPoint(x: 0, y: shift))
+        glideDepth = min(h, glideDepth + max(0, shift))
+        glideUntil = CACurrentMediaTime() + Motion.layoutDuration
       }
       positionNavigation(width: w, height: h)
       break

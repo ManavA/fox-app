@@ -165,7 +165,10 @@ struct Preferences: Codable {
   var htmlPreviewWidth: String?
   var effortDisplay: String?
   var mathRenderingEnabled: Bool?
-  var panelAnimationDurationMs: Int?
+  var motion: String?
+  var terminalCursorTrail: Bool?
+  var terminalSmoothScroll: Bool?
+  var terminalCopyFlash: Bool?
   var environmentIdentificationMode: String?
   var sidebarRowLayout: [String: [String]]?
   var fontFamilySans: String?
@@ -265,7 +268,8 @@ struct Preferences: Codable {
       || appearanceContrast != other.appearanceContrast || glassOpacity != other.glassOpacity
       || htmlPreviewWidth != other.htmlPreviewWidth || sharedPanelWidth != other.sharedPanelWidth
       || effortDisplay != other.effortDisplay || mathRenderingEnabled != other.mathRenderingEnabled
-      || panelAnimationDurationMs != other.panelAnimationDurationMs
+      || terminalCursorTrail != other.terminalCursorTrail || terminalSmoothScroll != other.terminalSmoothScroll
+      || terminalCopyFlash != other.terminalCopyFlash
       || environmentIdentificationMode != other.environmentIdentificationMode
       || sidebarRowLayout != other.sidebarRowLayout || fontSmoothing != other.fontSmoothing
       || fontFamilySans != other.fontFamilySans || fontSizeInterface != other.fontSizeInterface
@@ -303,6 +307,11 @@ extension NSColor {
   }
 }
 extension NSColor {
+  func laid(over base: NSColor) -> NSColor {
+    guard let top = usingColorSpace(.sRGB), let base = base.usingColorSpace(.sRGB) else { return base }
+    return base.mixed(toward: top, amount: top.alphaComponent)
+  }
+
   func mixed(toward other: NSColor, amount: CGFloat) -> NSColor {
     NSColor(
       srgbRed: redComponent + (other.redComponent - redComponent) * amount,

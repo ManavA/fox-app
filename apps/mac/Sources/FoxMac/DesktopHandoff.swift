@@ -199,7 +199,6 @@
         result.htmlPreviewWidth = settings["htmlPreviewWidth"] as? String ?? result.htmlPreviewWidth
         result.effortDisplay = settings["effortDisplay"] as? String ?? result.effortDisplay
         result.mathRenderingEnabled = settings["mathRenderingEnabled"] as? Bool ?? result.mathRenderingEnabled
-        result.panelAnimationDurationMs = settings["panelAnimationDurationMs"] as? Int ?? result.panelAnimationDurationMs
         result.environmentIdentificationMode = settings["environmentIdentificationMode"] as? String ?? result.environmentIdentificationMode
         result.sidebarRowLayout = settings["sidebarRowLayout"] as? [String: [String]] ?? result.sidebarRowLayout
         result.fontFamilySans = settings["fontFamilySans"] as? String ?? result.fontFamilySans

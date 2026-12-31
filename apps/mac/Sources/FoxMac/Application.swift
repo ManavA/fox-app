@@ -16,6 +16,9 @@ import FoxKit
   var restoredWindows = [SavedWorkspace]()
   var connectJoinNotices = ConnectJoinNotices()
   let workspace: Workspace
+  var placed = false
+  let shelf: ChatShelf
+  let waiting: Bool
   lazy var quickTerminal = QuickTerminal()
   let main: NSWindow
   var preferences: NSWindow?
@@ -175,8 +178,12 @@ import FoxKit
   var saveTask: Task<Void, Never>?
   init(
     server: any FoxServer, live: Bool = true, window: NSWindow? = nil,
-    destination: Destination? = nil, workspaceKey: SymmetricKey? = nil, defaults: UserDefaults = .standard
+    destination: Destination? = nil, workspaceKey: SymmetricKey? = nil, defaults: UserDefaults = .standard,
+    lastScreen: LastScreen? = nil, waiting: Bool = false
   ) {
+    self.waiting = waiting
+    shelf = ChatShelf(folder: defaults === UserDefaults.standard && workspaceKey != nil
+      ? destination.flatMap { place in LastScreen.folder.map { LastScreen.chats(place, in: $0) } } : nil, key: workspaceKey)
     workspaceDefaults = defaults
     let p =
       live
@@ -207,6 +214,17 @@ import FoxKit
     main.delegate = self
     main.isReleasedWhenClosed = false
     main.contentMinSize = NSSize(width: 500, height: 530)
+    if let lastScreen {
+      Motion.starting = true
+      workspace.recall(lastScreen)
+      machine = lastScreen.machine
+      if !waiting {
+        Task { @MainActor in
+          try? await Task.sleep(for: .seconds(3))
+          Motion.starting = false
+        }
+      }
+    }
     main.contentView = workspace
     main.collectionBehavior.insert(.fullScreenPrimary)
     if main.styleMask.contains(.titled) {
@@ -230,6 +248,7 @@ import FoxKit
     applyChromeAppearance()
   }
   private var watchingAppearance = false
+  private var shelfFilled = false
   func applyChromeAppearance(refreshSettings: Bool = true) {
     let appearance = workspace.appearance
     main.appearance = appearance
@@ -410,7 +429,7 @@ import FoxKit
       if workspace.live, parent == nil { quitShortcutMonitor.install(for: self) }
       if workspace.p.quick == true { quick.configure(self, enabled: true) }
     }
-    main.setContentSize(NSSize(width: 1230, height: 820))
+    if !placed { placeWindow() }
     installMenus()
     if let server = workspace.server as? RemoteServer, workspace.live {
       keybindingsTask = Task { [weak self] in
@@ -430,10 +449,6 @@ import FoxKit
         }
       }
     }
-    main.center()
-    #if !FOX_STORE
-      if workspace.p.restore { main.setFrameUsingName("FoxWorkspace") }
-    #endif
     main.setFrameAutosaveName("FoxWorkspace")
     let center = NSWorkspace.shared.notificationCenter
     center.addObserver(
@@ -462,6 +477,10 @@ import FoxKit
               }
             #endif
             children.forEach(sync)
+            if !shell.stale, !shelfFilled {
+              shelfFilled = true
+              if self.workspace.p.restore { self.workspace.fillShelf() }
+            }
             if !shell.stale { restoreWorkspaceWindows() }
           }
           attention?.refresh()
@@ -512,12 +531,16 @@ import FoxKit
           guard workspace.connected, workspace.serverInfo?.sessionID == session else { return }
           workspace.providers = config.providers
           workspace.launchSettings = config.settings
+          workspace.awaitsAgents = false
         } else {
           workspace.providers = try await workspace.server.providers()
         }
         if let owner = workspace.owner { owner.children.forEach(owner.sync) }
         if workspace.hasShell { workspace.displayTab() }
-      } catch { workspace.report(error.localizedDescription) }
+      } catch {
+        workspace.awaitsAgents = false
+        workspace.report(error.localizedDescription)
+      }
     }
   }
   var machine = "Server"
@@ -648,6 +671,7 @@ import FoxKit
   func saveOpenWorkspaces() {
     for peer in composerPeers.values { peer.save() }
     save()
+    saveLastScreen()
   }
 
   func save() {
