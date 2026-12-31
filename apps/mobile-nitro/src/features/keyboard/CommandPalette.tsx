@@ -1,5 +1,7 @@
 import { environmentSession, sessionHasScope } from "../../state/server.ts";
 import { AuthTerminalReadScope } from "@t3tools/contracts/auth";
+import type { AskKind } from "@t3tools/client-runtime/ask";
+import { rankPaletteResults } from "@t3tools/client-runtime/ask-palette";
 import {
   createTerminalSearchMetadata,
   searchThreadTerminals,
@@ -186,10 +188,25 @@ type PaletteHandlers = {
 
 const PaletteHandlersContext = createContext<React.RefObject<PaletteHandlers> | null>(null);
 
+const SOURCES: Readonly<Record<AskKind, string>> = {
+  action: msg("Action"),
+  setting: msg("Setting"),
+  chat: msg("Chat"),
+  file: msg("File"),
+  code: msg("Code"),
+  note: msg("Note"),
+  terminal: msg("Terminal"),
+  page: msg("Page"),
+  skill: msg("Skill"),
+  project: msg("Project"),
+  task: msg("Task"),
+};
+
 function PaletteRowView(props: PaletteListRow["item"]) {
   const theme = useTheme();
   const handlers = useContext(PaletteHandlersContext);
   const { item, index, selected, detail } = props;
+  const m = useMessages();
   const fg = theme.foreground;
   const muted = theme.muted;
 
@@ -241,6 +258,11 @@ function PaletteRowView(props: PaletteListRow["item"]) {
             >
               {item.title}
             </Text>
+            {item.source === undefined ? null : (
+              <Text fontSize={14} color={muted} layout={{ paddingLeft: 8 }}>
+                {m(SOURCES[item.source])}
+              </Text>
+            )}
           </View>
           {detail ? (
             <View layout={{ paddingLeft: 40 }}>
@@ -375,11 +397,13 @@ function OpenCommandPaletteContent() {
     [labelByEnvironmentId, presentations.length, searchEnvironmentIds],
   );
 
-  const search = useThreadSearch(
-    searchEnvironmentIds,
-    query.startsWith(">") ? "" : query,
-    environmentLabels ? { environmentLabels } : {},
+  const plainWords = connectedEnvironments.every(
+    (entry) => entry.serverConfig?.environment.capabilities.plainWordSearch === true,
   );
+  const search = useThreadSearch(searchEnvironmentIds, query.startsWith(">") ? "" : query, {
+    ...(environmentLabels ? { environmentLabels } : {}),
+    ...(plainWords ? { plainWords: true } : {}),
+  });
 
   const draftEnvironmentId = activeRoute.name === "NewChat" ? (draft?.environmentId ?? null) : null;
   const triageEnvironmentId = pickTriageEnvironment({
@@ -801,7 +825,12 @@ function OpenCommandPaletteContent() {
       });
     },
   }));
-  const results = terminalResults.length ? [...threadResults, ...terminalResults] : threadResults;
+  const results: ReadonlyArray<CommandPaletteResult> = rankPaletteResults(
+    query,
+    items,
+    terminalResults.length ? [...threadResults, ...terminalResults] : threadResults,
+    contentMatchByKey,
+  );
   const selectedIndex = Math.max(
     0,
     results.findIndex((item) => item.key === selection),
@@ -919,14 +948,24 @@ function OpenCommandPaletteContent() {
       });
     } else {
       results.forEach((item, index) => {
-        if (item.fromMessages && !item.leads && !results[index - 1]?.fromMessages) {
+        const previous = results[index - 1];
+        if (
+          item.source === undefined &&
+          item.fromMessages &&
+          !item.leads &&
+          (!previous?.fromMessages || previous.source)
+        ) {
           rows.push({
             type: "section",
             key: `section:messages:${item.key}`,
             data: { title: m(msg("In messages")) },
           });
         }
-        if (item.kind === "terminal" && results[index - 1]?.kind !== "terminal") {
+        if (
+          item.source === undefined &&
+          item.kind === "terminal" &&
+          (previous?.kind !== "terminal" || previous.source)
+        ) {
           rows.push({
             type: "section",
             key: "section:terminals",
@@ -993,7 +1032,7 @@ function OpenCommandPaletteContent() {
           <TextInput
             ref={inputRef}
             defaultValue={query}
-            placeholder={m(msg("Search commands, projects, and chats…"))}
+            placeholder={m(msg("Find or do anything…"))}
             onTextChanged={(change) => {
               appAtomRegistry.set(queryAtom, change.text);
               appAtomRegistry.set(selectionAtom, null);

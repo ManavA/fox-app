@@ -2245,6 +2245,7 @@ it.live("workers that ask for a reply stay blocked even with work to review", ()
         throw new Error("unexpected inference");
       },
       decide: () => Effect.succeed({ choice: "report", confidence: 0.99, by: "model" }),
+      chooseName: () => Effect.die("unexpected search"),
       status: () => Effect.die("unexpected status request"),
       act: () => Effect.die("unexpected settings request"),
     },
@@ -2302,6 +2303,7 @@ it.live("swarm lists return while the model checks an indirect question", () =>
             Effect.andThen(Deferred.await(response)),
             Effect.as({ choice: "question", confidence: 0.99, by: "model" }),
           ),
+        chooseName: () => Effect.die("unexpected search"),
         status: () => Effect.die("unexpected status request"),
         act: () => Effect.die("unexpected settings request"),
       },

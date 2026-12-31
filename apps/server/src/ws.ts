@@ -196,6 +196,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as Fox from "./fox/Fox.ts";
 import * as FoxAgents from "./fox/FoxAgents.ts";
+import * as FoxFind from "./fox/FoxFind.ts";
 import * as FoxRead from "./fox/FoxRead.ts";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { rpcInitialItems } from "./rpcInitialItems.ts";
@@ -3910,6 +3911,8 @@ const layerWsRpc = (
         const foxdbInstall = yield* FoxdbInstall.FoxdbInstall;
         const fox = yield* Fox.Fox;
         const foxAgents = yield* FoxAgents.FoxAgents;
+        const foxFind = yield* FoxFind.FoxFind;
+        const decisionEngine = yield* DecisionEngine.DecisionEngine;
         const foxRead = yield* FoxRead.FoxRead;
         const codeGraph = yield* FoxCodeGraph.FoxCodeGraph;
         const foxCheck = yield* FoxCheck.FoxCheck;
@@ -4206,6 +4209,8 @@ const layerWsRpc = (
 
           [WS_METHODS.serverResolveRebootWork]: (item) =>
             rebootWork?.resolve(item) ?? Effect.succeed(false),
+          [WS_METHODS.foxFind]: foxFind.find,
+          [WS_METHODS.foxChoose]: decisionEngine.chooseName,
           [WS_METHODS.foxRead]: foxRead.read,
           [WS_METHODS.foxReady]: fox.ready,
           [WS_METHODS.foxRadar]: fox.radar,

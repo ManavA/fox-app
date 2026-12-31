@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -23,6 +24,7 @@ export const layerFoxWorkspace = (
   resolveExecutable: typeof SpawnExecutableResolution.Service = (name) =>
     name === "fox" ? "/usr/bin/fox" : undefined,
   environment: NodeJS.ProcessEnv = { FOXDB_HOME: workspaceRoot },
+  thread: OrchestrationV2ThreadShell | null = null,
 ) => {
   const host = Layer.mergeAll(
     Layer.succeed(SpawnExecutableResolution, resolveExecutable),
@@ -51,7 +53,7 @@ export const layerFoxWorkspace = (
             ),
         }),
         Layer.mock(ThreadManagementService.ThreadManagementService)({
-          getThreadShell: (_threadId: ThreadId) => Effect.succeed(null),
+          getThreadShell: (_threadId: ThreadId) => Effect.succeed(thread),
         }),
       ),
     ),

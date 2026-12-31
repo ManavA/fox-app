@@ -1,6 +1,10 @@
 import { RunningWorkEntry } from "./desktopBootstrap.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import {
+  FoxChooseInput,
+  FoxChooseResult,
+  FoxFindInput,
+  FoxFindResult,
   FoxAgent,
   FoxError,
   FoxMapInput,
@@ -692,6 +696,8 @@ import {
 import { Goal, GoalAction, GoalError, GoalList, GoalProposal, GoalStart } from "./goal.ts";
 
 export const WS_METHODS = {
+  foxFind: "fox.find",
+  foxChoose: "fox.choose",
   foxRead: "fox.read",
   foxReady: "fox.ready",
   foxRadar: "fox.radar",
@@ -3692,6 +3698,18 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsFoxFindRpc = Rpc.make(WS_METHODS.foxFind, {
+  payload: FoxFindInput,
+  success: FoxFindResult,
+  error: Schema.Union([FoxError, EnvironmentAuthorizationError]),
+});
+
+const WsFoxChooseRpc = Rpc.make(WS_METHODS.foxChoose, {
+  payload: FoxChooseInput,
+  success: FoxChooseResult,
+  error: EnvironmentAuthorizationError,
+});
+
 const WsFoxReadRpc = Rpc.make(WS_METHODS.foxRead, {
   payload: FoxReadInput,
   success: FoxReadResult,
@@ -3729,6 +3747,8 @@ const WsFoxAgentsRpc = Rpc.make(WS_METHODS.foxAgents, {
 });
 
 export const WsRpcGroup = RpcGroup.make(
+  WsFoxFindRpc,
+  WsFoxChooseRpc,
   WsFoxReadRpc,
   WsFoxReadyRpc,
   WsFoxRadarRpc,

@@ -26,6 +26,7 @@ import "~/components/ChatView";
 import "@fontsource-variable/inter";
 import "~/index.css";
 import { closeSteps } from "~/components/chat/steps/stepsStore";
+import { openCommandPalette } from "~/commandPaletteBus";
 import { toastManager } from "~/components/ui/toast";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import {
@@ -425,6 +426,15 @@ const SCENES: Record<string, Scene> = {
       await expect
         .element(page.getByRole("textbox", { name: "Command of check 1" }))
         .toHaveValue("trail-map test");
+    },
+  },
+  search: {
+    front: '[data-testid="command-palette"]',
+    path: chatPath,
+    ready: "Build complete",
+    open: async () => {
+      openCommandPalette({ query: "notifications" });
+      await expect.element(page.getByRole("switch").first()).toBeVisible();
     },
   },
   dialog: {

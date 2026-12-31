@@ -108,6 +108,7 @@
     "./keyboardLayout": "./src/keyboardLayout.ts",
     "./keybindingMatching": "./src/keybindingMatching.ts",
     "./threadTranscript": "./src/threadTranscript.ts",
+    "./askWords": "./src/askWords.ts",
     "./paletteSearch": "./src/paletteSearch.ts",
     "./threadPullRequests": "./src/threadPullRequests.ts",
     "./composerTrigger": "./src/composerTrigger.ts",

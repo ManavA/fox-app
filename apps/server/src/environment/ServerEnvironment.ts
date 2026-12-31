@@ -412,6 +412,8 @@ export const make = Effect.gen(function* () {
       wrappedHistory: true,
       htmlPreviewTheme: true,
       agentFeedback: true,
+      plainWordSearch: true,
+      chooseName: true,
       terminalHost: yield* terminalHostSupport(),
       cloudMintKeyManifests: true,
       telemetryTiers: true,

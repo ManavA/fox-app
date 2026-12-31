@@ -435,6 +435,7 @@ import { getProviderModelCapabilities } from "../../providerModels";
 import { getProviderInstanceSummary } from "@t3tools/client-runtime/provider-status";
 import type { GoalSettings } from "../goal/GoalPanel";
 import { useGoalComposer } from "../goal/useGoalComposer";
+import { clearRaceRequest, useRaceRequest } from "../ask/askRequests";
 import { type RaceAgentOption, RacePicker, raceAgentKey } from "./RacePicker";
 import { ComposerControlsBar } from "./ComposerControlsBar";
 import { composerCommandKeyHandler } from "./composerCommandKey";
@@ -1462,7 +1463,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     orchestrationEnvironment.swarm.raceStart.permissionAtom(environmentId),
   );
   const canWriteRace = useEnvironmentScope(environmentId, AuthSourceControlWriteScope);
-  const [racePickerOpen, setRacePickerOpen] = useState(false);
+  const [racePickerShown, setRacePickerOpen] = useState(false);
+  const raceRequest = useRaceRequest(({ request }) =>
+    request !== null && request.threadId === activeThreadId ? request : null,
+  );
+  const racePickerOpen = racePickerShown || (raceRequest !== null && canRace && canWriteRace);
   const [isComposerModelPickerOpen, setIsComposerModelPickerOpen] = useState(false);
   const [raceSelection, setRaceSelection] = useState<{
     threadId: ThreadId;
@@ -1535,6 +1540,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     raceOptions.find((option) => raceAgentKey(option) === currentRaceKey),
     raceOptions.find((option) => raceAgentKey(option) !== currentRaceKey),
   ].flatMap((option) => (option ? [{ instanceId: option.instanceId, model: option.model }] : []));
+  const requestedRaceAgents =
+    raceRequest === null
+      ? []
+      : [
+          ...defaultRaceAgents,
+          ...raceOptions.filter(
+            (option) =>
+              !defaultRaceAgents.some((agent) => raceAgentKey(agent) === raceAgentKey(option)),
+          ),
+        ]
+          .slice(0, raceRequest.agents)
+          .map(({ instanceId, model }) => ({ instanceId, model }));
   const selectedModelForPickerWithCustomFallback = (() => {
     const currentOptions = modelOptionsByInstance.get(selectedInstanceId) ?? [];
     return currentOptions.some((option) => option.slug === selectedModelForPicker)
@@ -3773,18 +3790,29 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {goalComposer.panel}
       {racePickerOpen && activeThreadId !== null ? (
         <RacePicker
-          key={activeThreadId}
+          key={`${activeThreadId}:${raceRequest?.agents ?? 0}`}
           options={raceOptions}
           unavailable={raceUnavailable}
           onOpenProvider={(instanceId) => {
             setRacePickerOpen(false);
+            clearRaceRequest();
             void navigate({ to: "/settings/providers", search: { environmentId, instanceId } });
           }}
-          initial={raceAgents.length > 0 ? raceAgents : defaultRaceAgents}
-          onClose={() => setRacePickerOpen(false)}
+          initial={
+            raceAgents.length > 0
+              ? raceAgents
+              : raceRequest === null
+                ? defaultRaceAgents
+                : requestedRaceAgents
+          }
+          onClose={() => {
+            setRacePickerOpen(false);
+            clearRaceRequest();
+          }}
           onChoose={(agents) => {
             setRaceSelection(agents.length === 0 ? null : { threadId: activeThreadId, agents });
             setRacePickerOpen(false);
+            clearRaceRequest();
           }}
         />
       ) : null}

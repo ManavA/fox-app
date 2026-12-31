@@ -11,6 +11,8 @@ import {
 } from "../workspace/workspaceTabPreferences";
 import { useLocalStorage } from "../hooks/useLocalStorage";
 import { AGENT_TERMINAL_ID } from "@t3tools/contracts/terminal";
+import { useCommandPaletteAsk } from "./ask/useCommandPaletteAsk";
+import { useAskStart } from "./ask/useAskStart";
 import { useCommandPaletteTerminalResults } from "./CommandPaletteTerminalResults";
 import { readFocusedTerminal } from "../lib/terminalFocus";
 import { terminalAttentionKey } from "../state/attention";
@@ -536,11 +538,12 @@ function OpenCommandPaletteDialog(props: {
   const { query, views: viewStack } = searchState;
   const viewGeneration = useRef(0);
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
-  const lazyQuery = useDeferredValue(query);
+  const lazySearch = useDeferredValue(searchState);
   // Enter and numbered shortcuts apply the typed text at once, so they never run a row that older
   // text left on screen.
   const [enteredSearch, setEnteredSearch] = useState<typeof searchState | null>(null);
-  const deferredQuery = enteredSearch === searchState ? query : lazyQuery;
+  const shownSearch = enteredSearch === searchState ? searchState : lazySearch;
+  const deferredQuery = shownSearch.query;
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlight] = useState(createPaletteHighlight);
   const setHighlightedItemValue = (value: string | null) => {
@@ -549,7 +552,7 @@ function OpenCommandPaletteDialog(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a theme preview must not outlive the palette
   useEffect(() => () => previewHighlightedTheme(null), []);
-  const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
+  const [interactedSearch, setInteractedSearch] = useState<typeof searchState | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
   // A pushed view drops the typed highlight until the user moves it again.
   const highlightClearedRef = useRef(viewStack.length > 0);
@@ -635,7 +638,8 @@ function OpenCommandPaletteDialog(props: {
       )
     : undefined;
   // With workflows off everywhere, their page offers to turn them on.
-  const workflowsReachable = useConnectedEnvironmentIds().length > 0;
+  const askEnvironmentIds = useConnectedEnvironmentIds();
+  const workflowsReachable = askEnvironmentIds.length > 0;
   const serverConfigs = useServerConfigs();
   const activeThreadServerConfig = serverConfigs.get(
     activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -690,17 +694,9 @@ function OpenCommandPaletteDialog(props: {
   const firstViewGroup = currentView?.groups[0]?.value;
   const isThemeView = firstViewGroup === "themes" || firstViewGroup?.startsWith("themes:") === true;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
-  const [previousThreadSearchQuery, setPreviousThreadSearchQuery] = useState(threadSearchQuery);
-  if (previousThreadSearchQuery !== threadSearchQuery) {
-    setPreviousThreadSearchQuery(threadSearchQuery);
-    if (interactedSearchQuery !== null) {
-      setInteractedSearchQuery(null);
-    }
-  }
+  const interacted = threadSearchQuery.length > 0 && interactedSearch === shownSearch;
   const markSearchInteracted = () => {
-    if (threadSearchQuery.length > 0 && interactedSearchQuery !== threadSearchQuery) {
-      setInteractedSearchQuery(threadSearchQuery);
-    }
+    if (threadSearchQuery.length > 0 && !interacted) setInteractedSearch(shownSearch);
   };
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
@@ -1234,8 +1230,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
-    hasInteractedWithResults:
-      threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
+    hasInteractedWithResults: interacted,
   });
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
@@ -2745,68 +2740,109 @@ function OpenCommandPaletteDialog(props: {
       ? terminalAttentionKey(focusedTerminal.threadRef, focusedTerminal.terminalId)
       : undefined,
   );
-  const searchedGroups = filterCommandPaletteGroups(
-    {
-      activeGroups,
-      query: deferredQuery,
-      isInSubmenu: currentView !== null,
-      ...(deferredQuery.trim().length > 0
-        ? {
-            allOptions: {
-              rootGroups,
-              nestedItems: buildNestedSearchItems(actionItems, deferredQuery),
-            },
-          }
-        : {}),
-      projectSearchItems: projectSearchItems,
-      settingsSearchItems,
-      threadSearchItems:
-        isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
-          ? buildLinkedThreadActionItems(
-              {
-                ...linkedThreadSearch.linkedThreads,
-                threads: visibleLinkedThreads(
-                  linkedThreadSearch.linkedThreads.threads,
-                  linkedThreadSearch.linkedThreads.environmentId,
-                  linkedThreadRefs,
-                  hiddenKeys,
-                  hidingAnywhere,
-                ),
-                query: linkedThreadSearch.query,
-                icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
-                runThread: async (thread) => {
-                  await navigate({
-                    to: "/$environmentId/$threadId",
-                    params: buildThreadRouteParams(scopeThreadRef(thread.environmentId, thread.id)),
-                  });
+  const asksEverything =
+    currentView === null &&
+    !isActionsOnly &&
+    !isLinkedThreadSearch &&
+    !isBrowsing &&
+    workspaceFolder === null &&
+    newProjectFlow === null &&
+    addProjectCloneFlow === null;
+  const ask = useCommandPaletteAsk({
+    query: asksEverything ? deferredQuery : "",
+    typed: query,
+    actionItems: [
+      ...actionItems,
+      ...workspaceTabItems,
+      ...buildNestedSearchItems(actionItems, deferredQuery),
+    ],
+    settingItems: settingsSearchItems,
+    threadItems: allThreadItems,
+    exactMessageItems: threadMessageItems,
+    terminalItems: terminalResults.items,
+    projectItems: projectSearchItems,
+    environmentIds: askEnvironmentIds,
+    projectRef: contextualProjectRef,
+    projectKey: contextualProjectGroup?.projectKey ?? null,
+    threadRef: shownThreadRef,
+    cwd: activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
+    interacted,
+    newThread: handleNewThread,
+  });
+  const start = useAskStart({
+    active: asksEverything && deferredQuery.trim().length === 0,
+    recentItems: recentThreadItems,
+    firstItems: actionItems,
+  });
+  const showsAsk = start !== null || (ask.group !== null && !ask.showsAll);
+  // The longer lists cost time on every key, so they wait until they are asked for.
+  const searchedGroups = showsAsk
+    ? []
+    : filterCommandPaletteGroups(
+        {
+          activeGroups,
+          query: deferredQuery,
+          isInSubmenu: currentView !== null,
+          ...(deferredQuery.trim().length > 0
+            ? {
+                allOptions: {
+                  rootGroups,
+                  nestedItems: buildNestedSearchItems(actionItems, deferredQuery),
                 },
-              },
-              messages,
-            )
-          : allThreadItems,
-      threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
-      leadingMessageValue,
-      now: searchNow,
-    },
-    messages,
-  );
-  // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
-  const filteredGroups = [...searchedGroups, ...(terminalResults ? [terminalResults] : [])].map(
-    (group) => {
-      if (group.value !== NEW_THREAD_IN_GROUP) return group;
-      const jumpItems = new Map(
-        enumerateCommandPaletteItems(
-          group.items.filter(
-            (item): item is CommandPaletteActionItem =>
-              item.kind === "action" &&
-              item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
-              item.value !== addProjectAction.value,
-          ),
-        ).map((item) => [item.value, item] as const),
+              }
+            : {}),
+          projectSearchItems: projectSearchItems,
+          settingsSearchItems,
+          threadSearchItems:
+            isLinkedThreadSearch && linkedThreadSearch?.linkedThreads
+              ? buildLinkedThreadActionItems(
+                  {
+                    ...linkedThreadSearch.linkedThreads,
+                    threads: visibleLinkedThreads(
+                      linkedThreadSearch.linkedThreads.threads,
+                      linkedThreadSearch.linkedThreads.environmentId,
+                      linkedThreadRefs,
+                      hiddenKeys,
+                      hidingAnywhere,
+                    ),
+                    query: linkedThreadSearch.query,
+                    icon: <MessageSquareIcon className={ITEM_ICON_CLASS} />,
+                    runThread: async (thread) => {
+                      await navigate({
+                        to: "/$environmentId/$threadId",
+                        params: buildThreadRouteParams(
+                          scopeThreadRef(thread.environmentId, thread.id),
+                        ),
+                      });
+                    },
+                  },
+                  messages,
+                )
+              : allThreadItems,
+          threadMessageItems: isLinkedThreadSearch ? [] : threadMessageItems,
+          leadingMessageValue,
+          now: searchNow,
+        },
+        messages,
       );
-      return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
-    },
-  );
+  // Jump shortcuts number the project rows as shown, so a pin cannot move a number to another row.
+  const filteredGroups = [
+    ...searchedGroups,
+    ...(terminalResults.group ? [terminalResults.group] : []),
+  ].map((group) => {
+    if (group.value !== NEW_THREAD_IN_GROUP) return group;
+    const jumpItems = new Map(
+      enumerateCommandPaletteItems(
+        group.items.filter(
+          (item): item is CommandPaletteActionItem =>
+            item.kind === "action" &&
+            item.value !== NEW_THREAD_NO_PROJECT_VALUE &&
+            item.value !== addProjectAction.value,
+        ),
+      ).map((item) => [item.value, item] as const),
+    );
+    return { ...group, items: group.items.map((item) => jumpItems.get(item.value) ?? item) };
+  });
 
   function captureProjectViewCurrent(): () => boolean {
     const palette = useCommandPaletteStore.getState();
@@ -3614,7 +3650,8 @@ function OpenCommandPaletteDialog(props: {
           },
         ];
 
-  let displayedGroups: CommandPaletteView["groups"] = filteredGroups;
+  let displayedGroups: CommandPaletteView["groups"] =
+    start !== null ? [start] : showsAsk && ask.group !== null ? [ask.group] : filteredGroups;
   if (newProjectFlow !== null) {
     displayedGroups = [
       ...(newProjectMachineGroup ? [newProjectMachineGroup] : []),
@@ -3940,9 +3977,12 @@ function OpenCommandPaletteDialog(props: {
     if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) {
       const rowsAreStale = deferredQuery !== query;
       if (rowsAreStale) flushSync(() => setEnteredSearch(searchState));
+      // Until the person moves, Enter means the first row, also when better rows just arrived.
+      const takesFirst = !rowsAreStale && ask.group !== null && !interacted;
       // The new rows move the highlight to whatever took its position, so look up the row chosen before.
       const highlightedItem =
-        findActiveItem(highlightedItemValue) ?? (rowsAreStale ? findActiveItem(null) : null);
+        findActiveItem(takesFirst ? null : highlightedItemValue) ??
+        (rowsAreStale ? findActiveItem(null) : null);
       if (highlightedItem || rowsAreStale) {
         (event as typeof event & { preventBaseUIHandler?: () => void }).preventBaseUIHandler?.();
         event.preventDefault();

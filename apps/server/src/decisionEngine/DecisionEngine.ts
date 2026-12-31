@@ -11,6 +11,7 @@ import {
   type DecisionRequest,
   type DecisionStatus,
 } from "@t3tools/contracts/decisionEngine";
+import type { FoxChooseInput, FoxChooseResult } from "@t3tools/contracts/fox";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -19,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as ServerConfig from "../config.ts";
 import { getLocalModel, localModelCatalog } from "./catalog.ts";
+import { chooseWithin } from "./chooseName.ts";
 import { DecisionEngineCore, shouldEnable } from "./engine.ts";
 import { createLocalModelDownloads } from "./modelDownloads.ts";
 import { assessLocalModelFit, resolveLocalModelExecution } from "./modelFit.ts";
@@ -61,6 +63,8 @@ export class DecisionEngine extends Context.Service<
     readonly revision: Effect.Effect<number>;
     readonly generateText: (input: { prompt: string }, signal: AbortSignal) => Promise<string>;
     readonly decide: (request: DecisionRequest) => Effect.Effect<DecisionAnswer>;
+    /** Which name the words mean; empty unless a decision model is on and running. */
+    readonly chooseName: (input: FoxChooseInput) => Effect.Effect<FoxChooseResult>;
     readonly status: (canManage: boolean) => Effect.Effect<DecisionStatus, DecisionSettingsError>;
     readonly act: (
       action: DecisionAction,
@@ -476,7 +480,16 @@ const make = Effect.gen(function* () {
       );
     }),
   );
+  const chooseName = Effect.fn("DecisionEngine.chooseName")((input: FoxChooseInput) =>
+    Effect.promise(async () => {
+      const { enabled, modelId } = settings;
+      const isFree = !activeTrial && !textActive && !changingSettings && !shutDown;
+      if (!enabled || modelId === null || modelId === textModelId || !isFree) return { likely: [] };
+      return { likely: await chooseWithin((signal) => runner.chooseName(modelId, input, signal)) };
+    }),
+  );
   return DecisionEngine.of({
+    chooseName,
     revision: Effect.sync(() => revision),
     generateText,
     decide,

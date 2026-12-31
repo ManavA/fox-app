@@ -546,6 +546,37 @@ it.layer(layerTest)("ThreadSearch", (it) => {
   );
 });
 
+it.layer(layerTest)("ThreadSearch with a request in a sentence", (it) => {
+  it.effect("finds the chat that holds the words in other forms, at the message that answers", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const search = yield* ThreadSearch.ThreadSearch;
+      const project = ProjectId.make("project:plain-words");
+      const rounding = ThreadId.make("thread:rounding");
+      const other = ThreadId.make("thread:background");
+      yield* createProject(project);
+      yield* Effect.forEach(
+        [
+          thread(rounding, project),
+          thread(other, project),
+          message(rounding, "asked", "user", "The total is one cent too high"),
+          message(rounding, "answered", "assistant", "I fixed how each invoice line is rounded."),
+          message(other, "noise", "assistant", "The background of the invoice page is white."),
+        ],
+        projections.apply,
+        { discard: true },
+      );
+      const query = "which chat fixed the rounding of invoices";
+      assert.lengthOf((yield* search.search({ query })).matches, 0);
+      const { matches } = yield* search.search({ query, plainWords: true });
+      assert.deepEqual(
+        matches.map(({ threadId, messageId }) => `${threadId} ${messageId}`),
+        [`${rounding} answered`],
+      );
+    }),
+  );
+});
+
 it.layer(layerTest)("ThreadSearch filters before it ranks", (it) => {
   it.effect("finds a visible match behind hundreds of hidden or narrower hits", () =>
     Effect.gen(function* () {
