@@ -1,0 +1,156 @@
+import AppKit
+import Testing
+
+@testable import FoxKit
+@testable import FoxMac
+
+private let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projects/bakery")
+
+@MainActor private final class Computer {
+  var asked: [(String, String?)] = []
+  var failure: String?
+  var commitError: String?
+  var canChange = true
+  var port: NewProjectPort {
+    .init(place: { ("/Users/sam/projects", self.canChange) }, create: { name, folder in
+      self.asked.append((name, folder))
+      if let failure = self.failure { throw FoxClientError.rejected(failure) }
+      return (bakery, self.commitError)
+    })
+  }
+}
+
+@MainActor private func stage(_ projects: [Project] = [trail], computer: Computer) throws -> (Workspace, Conversation) {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+  workspace.scratchRoot = "/sample/no-project"
+  workspace.update(.init(projects: projects))
+  workspace.newChat(projects.first?.id)
+  workspace.layoutSubtreeIfNeeded()
+  let chat = try #require(workspace.focused)
+  chat.draftProjectPort = computer.port
+  return (workspace, chat)
+}
+
+@MainActor private func form(_ chat: Conversation) throws -> DraftNewProject {
+  try #require(chat.draftFloatingMenu?.controller as? DraftNewProject)
+}
+
+@MainActor private func settle(_ done: () -> Bool) async throws {
+  for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(5)) }
+  #expect(done())
+}
+
+@Test @MainActor func theProjectMenuEndsWithNewOpenAndWithout() {
+  var made: [String] = []
+  var opened = 0
+  let picker = DraftProjectPicker(Style(Preferences()), rows: [
+    .init(id: "trail", title: "trail-map", path: "/sample/trail-map", computer: "Mac", pinned: false)
+  ], selected: "trail", select: { _ in }, pin: { _ in nil }, create: { made.append($0) }, open: { opened += 1 }, scratch: {})
+  picker.search("")
+  #expect(picker.actionTitles == ["New project…", "Open a folder…", "Start without a project"])
+  picker.action(0)?.invoke()
+  picker.action(1)?.invoke()
+  picker.search("Bakery")
+  #expect(picker.actionTitles == ["New project “Bakery”"])
+  picker.chooseFirst()
+  #expect(made == ["", "Bakery"] && opened == 1)
+  picker.search("trail")
+  #expect(picker.actionTitles.isEmpty)
+  picker.search("a/b")
+  #expect(picker.actionTitles.isEmpty)
+}
+
+@Test @MainActor func aNewProjectKeepsTheMessageAndTheModel() async throws {
+  let computer = Computer()
+  let (workspace, chat) = try stage(computer: computer)
+  defer { withExtendedLifetime(workspace) {} }
+  let model = FoxModel(instanceId: "codex", model: "gpt-5.4", options: [.init("effort", .choice("high"))])
+  chat.replaceComposerPrompt("Plan the opening day")
+  chat.draft.selection = model
+  chat.showNewProject(named: "Bakery")
+  let form = try form(chat)
+  try await settle { form.place.folder != nil }
+  #expect(form.field.stringValue == "Bakery" && form.placeLine.stringValue == "in ~/projects on This computer" && !form.change.isHidden)
+  await form.submit()?.value
+  #expect(computer.asked.map(\.0) == ["Bakery"] && computer.asked.first?.1 == nil)
+  #expect(chat.draft.newChat?.projectID == "bakery" && chat.draftFloatingMenu == nil)
+  #expect(chat.draft.text == "Plan the opening day" && chat.draft.selection == model)
+}
+
+@Test @MainActor func aRefusedNameStaysInTheFieldWithItsReason() async throws {
+  let computer = Computer()
+  computer.failure = "There is already a folder named bakery here."
+  let (workspace, chat) = try stage(computer: computer)
+  chat.showNewProject(named: "Bakery")
+  let form = try form(chat)
+  try await settle { form.place.folder != nil }
+  await form.submit()?.value
+  #expect(form.problem.stringValue == computer.failure && !form.problem.isHidden && form.field.stringValue == "Bakery")
+  #expect(form.problem.frame.minY >= form.field.frame.maxY && form.placeLine.frame.minY >= form.problem.frame.maxY)
+  #expect(chat.draft.newChat?.projectID == "trail" && workspace.shell.projects.map(\.id) == ["trail"])
+  for name in ["a/b", "..", "!!"] {
+    form.field.stringValue = name
+    #expect(form.submit() == nil)
+    #expect(form.problem.stringValue == "A name needs a letter or a number, and no slash.")
+  }
+  #expect(computer.asked.count == 1)
+}
+
+@Test @MainActor func escapeGoesBackToTheMenuAndKeepsTheName() async throws {
+  let (workspace, chat) = try stage(computer: Computer())
+  defer { withExtendedLifetime(workspace) {} }
+  chat.showDraftProjects()
+  let picker = try #require(chat.draftFloatingMenu?.controller as? DraftProjectPicker)
+  picker.search("Bakery")
+  picker.chooseFirst()
+  let form = try form(chat)
+  #expect(form.field.stringValue == "Bakery")
+  let text = NSTextView()
+  #expect(form.control(form.field, textView: text, doCommandBy: #selector(NSResponder.cancelOperation(_:))))
+  #expect(chat.draftFloatingMenu?.controller is DraftProjectPicker)
+  #expect(chat.newProject.name == "Bakery")
+}
+
+@Test @MainActor func anotherFolderIsUsedAndAnOldComputerOffersNone() async throws {
+  let computer = Computer()
+  let (workspace, chat) = try stage(computer: computer)
+  defer { withExtendedLifetime(workspace) {} }
+  chat.newProject.folder = "/Users/sam/work"
+  chat.showNewProject(named: "Bakery")
+  var form = try form(chat)
+  try await settle { form.place.folder != nil }
+  #expect(form.placeLine.stringValue == "in ~/work on This computer")
+  await form.submit()?.value
+  #expect(computer.asked.first?.1 == "/Users/sam/work")
+  computer.canChange = false
+  chat.showNewProject(named: "Second")
+  form = try #require(chat.draftFloatingMenu?.controller as? DraftNewProject)
+  try await settle { form.placeLine.stringValue == "in ~/projects on This computer" }
+  #expect(form.change.isHidden)
+}
+
+@Test @MainActor func thePlaceLineNamesAnotherComputer() {
+  let place = DraftNewProject.Place(folder: "/Users/sam/projects", computer: "Studio")
+  #expect(place.text == "in ~/projects on Studio")
+}
+
+@Test @MainActor func newProjectFromSearchUsesTheOpenNewChatOrStartsOne() throws {
+  let computer = Computer()
+  let (workspace, chat) = try stage(computer: computer)
+  chat.replaceComposerPrompt("Plan the opening day")
+  workspace.startNewProject()
+  #expect(workspace.focused === chat && chat.draftFloatingMenu?.controller is DraftNewProject)
+}
+
+@Test @MainActor func withoutProjectsTheFieldOpensOnThePage() async throws {
+  let (workspace, chat) = try stage([], computer: Computer())
+  chat.draftStart.create.invoke()
+  let form = try form(chat)
+  try await settle { form.place.folder != nil }
+  form.field.stringValue = "Bakery"
+  await form.submit()?.value
+  workspace.layoutSubtreeIfNeeded()
+  #expect(chat.draft.newChat?.projectID == "bakery" && chat.draftStart.isHidden && !chat.composer.isHidden)
+}

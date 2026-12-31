@@ -47,7 +47,7 @@ import FoxKit
       if index < lines.count - 1 { value.append(NSAttributedString(string: "\n", attributes: [.font: face])) }
     }
     value.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: value.length))
-    text.setAccessibilityLabel(NativeStrings.text("Change"))
+    text.setAccessibilityLabel(NativeStrings.text("Changes"))
     let height = text.bind(decorate(value, text), width: max(1, width - 14))
     drawBars(width)
     put(text, 10, 0, width - 14, height)

@@ -329,7 +329,7 @@ extension Conversation {
     draftFloatingMenu = menu
     if anchor === heroProject {
       needsLayout = true
-    } else if anchor is ActionButton {
+    } else if anchor is ActionButton, !(anchor is SoftButton) {
       anchor.paint(s.panel.mixed(toward: s.text, amount: 0.08), s.corner(6))
     }
     workspace.put(menu, 0, 0, workspace.bounds.width, workspace.bounds.height)
@@ -688,7 +688,7 @@ final class DraftFloatingMenu: Surface {
     case project, workspace, leading, trailing
   }
 
-  private let controller: NSViewController
+  let controller: NSViewController
   private(set) weak var anchor: NSView?
   private let placement: Placement
   private let style: Style
@@ -720,7 +720,7 @@ final class DraftFloatingMenu: Surface {
       guard let self, event.window === window else { return event }
       guard (window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return event }
       if event.keyCode == 53 {
-        dismiss?()
+        if let form = controller as? DraftNewProject { form.goBack() } else { dismiss?() }
         return nil
       }
       if (controller as? DraftProjectPicker)?.handleProjectShortcut(event) == true { return nil }

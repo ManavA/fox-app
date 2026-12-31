@@ -8,6 +8,13 @@ const SIDEBAR: f64 = 232.0;
 /// The bar with the page's name.
 const TITLE_BAR: f64 = 52.0;
 const PANE_INSET: f64 = 12.0;
+/// From the left edge of the list and from the bottom edge of the window.
+const PLUS: (f64, f64) = (17.0, 11.5);
+/// The room that the line leaves free around the button.
+pub const PLUS_RADIUS: f64 = 15.0;
+const POINTER_LEAN: f64 = 64.0;
+const POINTER_RISE: f64 = 24.0;
+const CARD_CORNER: f64 = 28.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Display {
@@ -84,6 +91,22 @@ pub fn beside(
     })
 }
 
+/// Beside `settings` with the feet aligned, next to the button under the list.
+pub fn beside_foot(
+    settings: Rect,
+    card: (f64, f64),
+    displays: &[Display],
+    now: Option<Side>,
+) -> Option<Place> {
+    let Display { free, .. } = display_of(settings, displays)?;
+    let mut place = beside(settings, card, displays, now)?;
+    place.at.y = (settings.y + settings.height - card.1)
+        .min(free.y + free.height - card.1)
+        .max(free.y)
+        .round();
+    Some(place)
+}
+
 /// Under `settings`, in the middle of its list. Nothing when the display has no room there.
 pub fn below(settings: Rect, card: (f64, f64), displays: &[Display]) -> Option<Point> {
     let Display { free, .. } = display_of(settings, displays)?;
@@ -109,6 +132,53 @@ pub fn pane(settings: Rect) -> Rect {
         width: settings.width - sidebar - PANE_INSET * 2.0,
         height: settings.height - TITLE_BAR - PANE_INSET,
     }
+}
+
+/// The button under the list that adds an app. It stays at the bottom edge of the window.
+pub fn plus(settings: Rect) -> Point {
+    let list = pane(settings);
+    Point {
+        x: list.x + PLUS.0,
+        y: settings.y + settings.height - PLUS.1,
+    }
+}
+
+/// The line from the card to the “+”: its start at the edge of the card, its bend and its end.
+pub fn pointer(card: Rect, plus: Point) -> [Point; 3] {
+    let start = if card.y > plus.y {
+        Point {
+            x: (plus.x + POINTER_LEAN).clamp(card.x + CARD_CORNER, card.x + card.width / 2.0),
+            y: card.y,
+        }
+    } else {
+        Point {
+            x: if card.x > plus.x {
+                card.x
+            } else {
+                card.x + card.width
+            },
+            y: (plus.y - POINTER_RISE)
+                .clamp(card.y + CARD_CORNER, card.y + card.height - CARD_CORNER),
+        }
+    };
+    let bend = if card.y > plus.y {
+        Point {
+            x: start.x,
+            y: plus.y + (start.y - plus.y) * 0.3,
+        }
+    } else {
+        Point {
+            x: plus.x + (start.x - plus.x).signum() * POINTER_LEAN,
+            y: plus.y - POINTER_RISE - 6.0,
+        }
+    };
+    let (dx, dy) = (bend.x - plus.x, bend.y - plus.y);
+    let far = dx.hypot(dy).max(1.0);
+    let end = Point {
+        x: plus.x + dx / far * PLUS_RADIUS,
+        y: plus.y + dy / far * PLUS_RADIUS,
+    };
+    [start, bend, end]
 }
 
 /// The arc of the icon: its start, the point it bends towards, and its end in the list.
@@ -197,6 +267,16 @@ mod tests {
     }
 
     #[test]
+    fn the_small_card_stands_at_the_foot_of_settings() {
+        let one = [display(0.0, 1_600.0, 1_000.0)];
+        let card = (380.0, 170.0);
+        let place = beside_foot(rect(400.0, 200.0, 720.0, 600.0), card, &one, None).unwrap();
+        assert_eq!((place.at.x, place.at.y), (1_134.0, 630.0));
+        let low = beside_foot(rect(400.0, 500.0, 720.0, 600.0), card, &one, None).unwrap();
+        assert_eq!(low.at.y, 760.0);
+    }
+
+    #[test]
     fn keeps_its_side_while_that_has_room() {
         let one = [display(0.0, 1_600.0, 1_000.0)];
         let middle = rect(400.0, 100.0, 720.0, 600.0);
@@ -249,6 +329,25 @@ mod tests {
             assert!(bend.y < start.y.min(end.y));
             assert!(end.x > list.x && end.x < list.x + list.width);
             assert!(end.y > list.y && end.y < list.y + list.height);
+        }
+    }
+
+    #[test]
+    fn the_line_leaves_the_card_and_stops_before_the_plus() {
+        let settings = rect(694.0, 665.0, 736.0, 622.0);
+        let button = plus(settings);
+        assert!((button.x - 955.5).abs() <= 1.0 && (button.y - 1_276.0).abs() <= 1.0);
+        for card in [
+            rect(1_444.0, 1_117.0, 380.0, 170.0),
+            rect(300.0, 665.0, 380.0, 170.0),
+            rect(1_000.0, 1_301.0, 380.0, 170.0),
+        ] {
+            let [start, bend, end] = pointer(card, button);
+            assert!(start.x >= card.x && start.x <= card.x + card.width);
+            assert!(start.y >= card.y && start.y <= card.y + card.height);
+            let left = (end.x - button.x).hypot(end.y - button.y);
+            assert!((left - PLUS_RADIUS).abs() < 0.01);
+            assert!((bend.x - button.x).hypot(bend.y - button.y) > left);
         }
     }
 

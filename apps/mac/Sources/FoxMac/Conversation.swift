@@ -36,6 +36,7 @@ import UniformTypeIdentifiers
 }
 
 final class Editor: NSTextView {
+  override var acceptsFirstResponder: Bool { super.acceptsFirstResponder && !isHiddenOrHasHiddenAncestor }
   var intake: ((NSPasteboard) -> Bool)?
   var mention: ((String, String) -> Bool)?
   override func paste(_ sender: Any?) {
@@ -161,6 +162,10 @@ final class Conversation: Surface, NSTextViewDelegate {
   var isHero: Bool {
     draft.newChat != nil || (!draft.launched && hasSnapshot && transcript.items.isEmpty)
   }
+  lazy var draftStart: DraftStart = DraftStart(s, create: { [weak self] in self?.showNewProject() },
+    open: { [weak self] in self?.openDraftFolder() },
+    choose: { [weak self] in self?.showDraftProjects(anchor: self?.draftStart.choose) },
+    scratch: { [weak self] in self?.startWithoutProject() })
   lazy var heroHeading = s.label("", 15, s.text, .regular)
   lazy var heroProject: ActionButton = {
     let button = s.button("Choose a project") { [weak self] in
@@ -172,6 +177,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     return button
   }()
   var draftFloatingMenu: DraftFloatingMenu?
+  var draftProjectPort: NewProjectPort?
+  var newProject = NewProjectDraft()
   var draftLinkPort: DraftLinkPort?
   var draftFeedback: DraftFeedback?
   var retryDraft: (() -> Void)?
@@ -799,6 +806,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     refreshDraftControls()
     if permission.isEnabled { permission.isHidden = false }
     if isHero { permission.font = s.font(-3) }
+    refreshDraftStart()
     composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
     composerRequest.enabled = online && !draft.sending
     composerRequest.reason = awayName.map { $0 + " is offline" }
@@ -1250,24 +1258,33 @@ final class Conversation: Surface, NSTextViewDelegate {
       }
     }
     let composerX = lane.minX
+    var startEnd: CGFloat = 0
+    if !draftStart.isHidden {
+      let feedback: CGFloat = draftFeedback == nil ? 0 : 82
+      let room = bounds.height - 24 - feedback - (awayHeight == 0 ? 0 : awayHeight + 24)
+      let height = draftStart.arrange(width: w, room: room)
+      let top = max(12 + (awayHeight == 0 ? 0 : awayHeight + 24), floor((bounds.height - height + awayHeight) / 2))
+      put(draftStart, composerX, top, w, height)
+      startEnd = top + height
+    }
     awayRows.isHidden = awayHeight == 0
-    if awayHeight > 0 { put(awayRows, composerX, base - awayHeight - 94, w, awayHeight) }
+    if awayHeight > 0 { put(awayRows, composerX, draftStart.isHidden ? base - awayHeight - 94 : draftStart.frame.minY - awayHeight - 24, w, awayHeight) }
     if isHero && !draftGroupLabel.isHidden {
       draftGroupLabel.alignment = .center
-      put(draftGroupLabel, composerX, base - 24, w, 20)
+      put(draftGroupLabel, composerX, draftStart.isHidden ? base - 24 : startEnd + 10, w, 20)
     }
     if isHero && !checkoutExplanation.isHidden {
       put(checkoutExplanation, composerX + 8, base + h + 34, w - 16, 22)
     }
     if isHero, draftFeedback != nil {
-      let feedbackY = base + h + 35
+      let feedbackY = draftStart.isHidden ? base + h + 35 : startEnd + (draftGroupLabel.isHidden ? 16 : 36)
       let retryWidth: CGFloat = draftRetry.isHidden ? 0 : min(w * 0.38, max(105, draftRetry.intrinsicContentSize.width + 16))
       put(draftFeedbackHeading, composerX + 12, feedbackY, w - 24 - retryWidth, 20)
       put(draftFeedbackDetail, composerX + 12, feedbackY + 22, w - 24 - retryWidth, 44)
       put(draftRetry, composerX + w - retryWidth - 8, feedbackY, retryWidth, 28)
       put(draftLinkAlternative, composerX + w - 165, feedbackY + 31, 157, 23)
     }
-    draftFolder.isHidden = isScratchChat
+    draftFolder.isHidden = isScratchChat || !draftStart.isHidden
     draftFolder.contentTintColor = s.muted
     draftFolder.image = ChromeGlyph.shared(.folder, size: Measures.compactSymbol)
     draftFolder.isEnabled = online && !draft.sending && !draft.pendingLaunch
@@ -1332,7 +1349,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     let requests = workerApprovals.height
     if noticeSpace > 0 {
       let y = !isHero ? base - noticeSpace
-        : base + h + 34 + (draftFeedback == nil ? 0 : 72) + (checkoutExplanation.isHidden ? 0 : 24)
+        : (draftStart.isHidden ? base + h + 34 : startEnd + 16) + (draftFeedback == nil ? 0 : 72) + (checkoutExplanation.isHidden ? 0 : 24)
       put(notice, composerX, y, w, noticeHeight)
     }
     let hasCard = !isHero && composerRequest.message != nil

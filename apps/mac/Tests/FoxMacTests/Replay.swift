@@ -120,6 +120,53 @@ import Testing
     }
   }
 
+  @Test(
+    .enabled(if: ProcessInfo.processInfo.environment["FOX_NEW_PROJECT_REPLAY"] == "1"),
+    .timeLimit(.minutes(1)))
+  @MainActor func aNewProjectAndItsFirstMessage() async throws {
+    try await withReplayServer(prepareTerminal: false) { pairing, _ in
+      let model = FoxModel(instanceId: "devReplay", model: "default")
+      let server = try RemoteServer(pairingLink: pairing, model: model, store: MemoryStore())
+      var shell = server.shell().makeAsyncIterator()
+      let workspace = Workspace(server, Preferences(), Tabs(), live: false)
+      workspace.frame = NSRect(x: 0, y: 0, width: 900, height: 700)
+      workspace.update(try #require(try await shell.next()))
+      workspace.connected = true
+      workspace.permissions = ["orchestration:operate"]
+      workspace.providers = try await server.providers()
+      workspace.newChat()
+      let chat = try #require(workspace.focused)
+      chat.replaceComposerPrompt("Add a clamp function and run the tests.")
+      chat.draft.selection = model
+      chat.showNewProject(named: "Bakery")
+      let form = try #require(chat.draftFloatingMenu?.controller as? DraftNewProject)
+      for _ in 0..<500 where form.place.folder == nil { try await Task.sleep(for: .milliseconds(10)) }
+      await form.submit()?.value
+      #expect(form.problem.stringValue.isEmpty)
+      let project = try #require(chat.draftProject)
+      #expect(project.name == "Bakery")
+      #expect(FileManager.default.fileExists(atPath: project.path + "/.git/HEAD"))
+      #expect(chat.draft.text == "Add a clamp function and run the tests." && chat.draft.selection == model)
+      try #require(chat.send.isEnabled)
+      chat.send.performClick(nil)
+      var started = false
+      while !started, let state = try await shell.next() {
+        workspace.update(state)
+        started = state.chats.contains { $0.projectID == project.id }
+      }
+      let id = try #require(workspace.shell.chats.first { $0.projectID == project.id }?.id)
+      search: for try await update in server.chat(id) {
+        let rows: [ChatMessage]
+        switch update {
+        case .snapshot(let all): rows = all
+        case .upsert(let row): rows = [row]
+        case .remove: continue
+        }
+        if rows.contains(where: { $0.role == .user && $0.text.contains("clamp function") }) { break search }
+      }
+    }
+  }
+
   @MainActor private func withReplayServer(
     prepareTerminal: Bool = true, _ body: @MainActor (URL, URL) async throws -> Void
   ) async throws {

@@ -16,11 +16,14 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
   private let selected: String?
   private let select: (DraftProjectRow) -> Void
   private let pin: (DraftProjectRow) -> Bool?
-  private let add: () -> Void
+  private let create: (String) -> Void
+  private let open: () -> Void
   private let scratch: (() -> Void)?
   let query = LiteralSearchField()
   private let results = OverlayScroll()
   private let content = Surface()
+  private let foot = Surface()
+  private let footHeight: CGFloat
   private var buttons = [NSView]()
   private var choices = [SidebarAction]()
   private var highlight: Int?
@@ -31,13 +34,14 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
 
   init(_ style: Style, rows: [DraftProjectRow], selected: String?,
     select: @escaping (DraftProjectRow) -> Void, pin: @escaping (DraftProjectRow) -> Bool?,
-    add: @escaping () -> Void, scratch: (() -> Void)?
+    create: @escaping (String) -> Void, open: @escaping () -> Void, scratch: (() -> Void)?
   ) {
     self.style = style
     self.selected = selected
     self.select = select
     self.pin = pin
-    self.add = add
+    self.create = create
+    self.open = open
     self.scratch = scratch
     let grouped = Self.group(rows, selected: selected)
     self.rows = grouped.contains(where: { $0.group != nil }) ? grouped
@@ -48,7 +52,8 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     let headings = grouped.indices.filter { i in
       grouped[i].group != nil && (i == 0 || grouped[i - 1].group != grouped[i].group)
     }.count
-    preferredHeight = min(240, CGFloat(56 + headings * 22 + (max(1, grouped.count) + (scratch == nil ? 1 : 2)) * 30))
+    footHeight = scratch == nil ? 69 : 99
+    preferredHeight = 52 + footHeight + min(180, CGFloat(headings * 22 + grouped.count * 30))
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -93,8 +98,15 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     let line = Surface()
     line.paint(style.accent.withAlphaComponent(0.65))
     surface.put(line, 12, 42, 264, Measures.hairline(in: surface.window))
-    surface.put(results, 4, 48, 280, preferredHeight - 52)
+    surface.addSubview(results)
+    surface.put(foot, 4, preferredHeight - 4 - footHeight, 280, footHeight)
     render("")
+  }
+
+  var actionTitles: [String] { choices.dropFirst(visibleRows.count).map(\.label.stringValue) }
+
+  func action(_ index: Int) -> SidebarAction? {
+    choices.dropFirst(visibleRows.count).dropFirst(index).first
   }
 
   func focusSearch() { view.window?.makeFirstResponder(query) }
@@ -162,7 +174,10 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     let width: CGFloat = 280
     var y: CGFloat = 0
     var previousGroup: String?
-    func addRow(_ button: SidebarAction, selected: Bool = false) {
+    foot.subviews.forEach { $0.removeFromSuperview() }
+    foot.isHidden = !term.isEmpty
+    (view as? Surface)?.put(results, 4, 48, 280, preferredHeight - 52 - (term.isEmpty ? footHeight : 0))
+    func addRow(_ button: SidebarAction, selected: Bool = false, in parent: Surface? = nil) {
       let index = choices.count
       button.leadingIconX = 8
       button.leadingLabelX = 31
@@ -177,7 +192,7 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
         button?.paint(pressed ? style.pressed : active || hover ? style.panel.mixed(toward: style.text, amount: 0.10) : .clear, style.corner(4))
       }
       button.refreshInteraction()
-      content.put(button, 0, y, width, 30)
+      (parent ?? content).put(button, 0, y, width, 30)
       buttons.append(button)
       choices.append(button)
     }
@@ -213,17 +228,29 @@ final class DraftProjectPicker: NSViewController, NSSearchFieldDelegate {
     if !emptyLabel.isHidden {
       content.put(emptyLabel, 8, y + 5, width - 16, 20)
       y += 30
-    }
-    if term.isEmpty {
-      if let scratch {
-        addRow(SidebarAction("Start without a project", "square.dashed", style, scratch))
+      if DraftNewProject.fault(in: term) == nil {
+        addRow(SidebarAction(NativeStrings.text("New project “%@”").replacingOccurrences(of: "%@", with: term), "plus.square", style) {
+          [weak self] in self?.create(term)
+        })
         y += 30
       }
-      let addProject = SidebarAction("Add project", nil, style, add)
-      addProject.icon.image = ChromeGlyph.addFolder
-      addRow(addProject)
-      y += 30
     }
+    let end = y
+    if term.isEmpty {
+      let rule = Surface()
+      rule.paint(style.windowLine)
+      foot.put(rule, 8, 4, width - 16, 1)
+      y = 9
+      let create = SidebarAction(NativeStrings.text("New project…"), "plus.square", style) { [weak self] in self?.create("") }
+      let open = SidebarAction(NativeStrings.text("Open a folder…"), nil, style, open)
+      open.icon.image = ChromeGlyph.addFolder
+      let quiet = scratch.map { SidebarAction(NativeStrings.text("Start without a project"), "square.dashed", style, $0) }
+      for action in [create, open] + (quiet.map { [$0] } ?? []) {
+        addRow(action, in: foot)
+        y += 30
+      }
+    }
+    y = end
     content.frame.size = NSSize(width: width, height: y)
     results.contentView.scroll(to: .zero)
     results.reflectScrolledClipView(results.contentView)

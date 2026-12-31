@@ -124,7 +124,7 @@ extension Workspace {
         self?.openCreatedPaletteProject(remote) { try await remote.ensureScratchProject() }
       })
       items.append(Command(group, "New project", icon: "folder.badge.plus") { [weak self] in
-        self?.showProjectPanel(step: .newProject)
+        self?.startNewProject()
       })
       items.append(Command(group, "Clone repository…", icon: "arrow.down.to.line") { [weak self] in
         self?.showProjectPanel(step: .repository)

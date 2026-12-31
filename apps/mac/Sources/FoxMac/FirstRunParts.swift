@@ -100,7 +100,14 @@ import AppKit
   private let standard: String
   private let trailing: NSView
   private let check = NSImageView()
+  private let sign = WorkingSign()
   private(set) var granted = false
+  var waits = false {
+    didSet {
+      guard waits != oldValue else { return }
+      sign.isHidden = !waits
+    }
+  }
   var hint: String? {
     didSet {
       reason.stringValue = hint ?? standard
@@ -114,7 +121,14 @@ import AppKit
     reason = style.softLabel(text, 11, muted: true)
     super.init(frame: .zero)
     let title = style.softLabel(name, 13, .medium)
-    let words = NSStackView(views: [title, reason])
+    sign.tint = style.accent
+    sign.isHidden = true
+    sign.widthAnchor.constraint(equalToConstant: 12).isActive = true
+    sign.heightAnchor.constraint(equalToConstant: 12).isActive = true
+    let second = NSStackView(views: [sign, reason])
+    second.spacing = 5
+    second.alignment = .centerY
+    let words = NSStackView(views: [title, second])
     words.orientation = .vertical
     words.alignment = .leading
     words.spacing = 1

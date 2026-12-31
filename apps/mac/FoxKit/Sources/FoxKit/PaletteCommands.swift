@@ -16,10 +16,17 @@ extension RemoteServer {
     return result.projectId
   }
 
-  package func createPaletteProject(named name: String) async throws -> (
+  /// With `exact` a taken or bad name fails; without it the computer finds a free name.
+  package func createPaletteProject(named name: String, parent: String? = nil, exact: Bool = false) async throws -> (
     id: String, commitError: String?
   ) {
-    let result: CreatedProject = try await read("projects.createNew", ["name": name])
+    struct Input: Encodable, Sendable {
+      let name: String
+      let parentPath: String?
+      let exactName: Bool?
+    }
+    let input = Input(name: name, parentPath: parent, exactName: exact ? true : nil)
+    let result: CreatedProject = try await read("projects.createNew", input)
     return (result.projectId, result.commitError)
   }
 
