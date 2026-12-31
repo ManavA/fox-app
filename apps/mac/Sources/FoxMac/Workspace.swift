@@ -636,6 +636,7 @@ final class Workspace: Surface {
   var commands = [Command]() { didSet { sidebarShortcuts() } }
   var sharedKeybindings: SettingsKeybindings?
   var pairingForm: PairingForm?
+  var phoneSheet: PhoneSheet?
   var changed: (() -> Void)?
   private(set) var s: Style
   init(_ server: any FoxServer, _ p: Preferences, _ tabs: Tabs, live: Bool = true) {

@@ -362,7 +362,7 @@ struct ComputerRouter: Sendable {
   func refresh() async throws { try await link.refresh() }
   func pairingToken() async throws -> String { try await link.pairingToken() }
   func setDeviceTelemetry(_ choice: DeviceTelemetry) async { await link.setDeviceTelemetry(choice) }
-  func phoneCredential() async throws -> SignIn.PhoneCredential { try await link.phoneCredential() }
+  func phoneCredential(scopes: [String]? = nil) async throws -> SignIn.PhoneCredential { try await link.phoneCredential(scopes: scopes) }
   func revokePhoneCredential(_ id: String) async throws { try await link.revokePhoneCredential(id) }
   func voiceModels(action: VoiceModelAction?, id: String?) async throws -> VoiceModelCatalog {
     try await link.voiceModels(action: action, id: id)

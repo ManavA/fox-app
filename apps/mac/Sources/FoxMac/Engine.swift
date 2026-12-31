@@ -50,6 +50,7 @@
     var child: Process?
     private var bootstrap: String?
     var allowLocalNetwork = false
+    var tailscalePort: Int?
     private(set) var localNetworkPID: Int32?
 
     static func localNetworkAddress() -> String? {
@@ -364,10 +365,10 @@
         "mode": "desktop", "noBrowser": true, "port": port, "host": "127.0.0.1",
         "t3Home": directory.deletingLastPathComponent().path,
         "desktopBootstrapToken": Self.token(secret), "desktopBootstrapSecret": secret,
-        "desktopReadinessSecret": readiness, "tailscaleServeEnabled": false,
+        "desktopReadinessSecret": readiness, "tailscaleServeEnabled": tailscalePort != nil,
         "desktopKeepWorking": true,
         "shellEnvironmentPrepared": environment["FOX_ENGINE_TEST"] == "1",
-        "tailscaleServePort": port,
+        "tailscaleServePort": tailscalePort ?? port,
         "resourceMonitorPath": resources.appending(path: "resource-monitor/t3-resource-monitor")
           .path,
       ]

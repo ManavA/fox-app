@@ -114,10 +114,10 @@ final class GeneralPhoneDialog {
         dialog.note("Tailscale is connected, but HTTPS is off for your network. On its DNS page, turn on MagicDNS and HTTPS Certificates.")
         dialog.button("Open Tailscale’s DNS page") { NSWorkspace.shared.open(URL(string: "https://login.tailscale.com/admin/dns")!) }
       case .some:
-        dialog.note("Tailscale is ready. Now let it share Fox with your own devices: turn on Tailscale HTTPS under Sharing & access.")
-        dialog.button("Open Sharing & access") { [weak self, weak settings] in
+        dialog.note("Tailscale is ready. Now let it share Fox with your own devices.")
+        dialog.button("Share through Tailscale") { [weak self, weak settings, server] in
           self?.dialog.close()
-          settings?.select(.access)
+          settings?.pairPhone(server, route: .anywhere)
         }
       case nil:
         if problem == nil { dialog.note("Loading…") }

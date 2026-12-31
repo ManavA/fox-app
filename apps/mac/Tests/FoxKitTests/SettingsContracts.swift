@@ -78,8 +78,26 @@ import Testing
 @Test func phoneCredentialUsesOnlyDelegatableStandardScopes() throws {
   let input = PhoneCredentialInput(permissions: ["access:write", "orchestration:read", "relay:configure"])
   let body = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(input)) as? [String: Any])
-  #expect(body["label"] as? String == "Phone")
+  #expect(body["label"] == nil)
   #expect(body["scopes"] as? [String] == ["orchestration:read", "access:write"])
+}
+
+@Test func aDeviceThatWatchesGetsNoRightToWrite() throws {
+  let all: Set = ["orchestration:read", "orchestration:operate", "terminal:read", "terminal:operate", "access:write"]
+  func scopes(_ session: PhoneSession) -> [String] { PhoneCredentialInput(permissions: all, only: session.scopes).scopes }
+  var session = PhoneSession(environmentID: "field-notes", threadID: "chat")
+  #expect(scopes(session) == ["orchestration:read"])
+  session.control = true
+  #expect(scopes(session) == ["orchestration:read", "orchestration:operate"])
+  session = PhoneSession(environmentID: "field-notes", threadID: "chat", terminalID: "shell")
+  #expect(scopes(session) == ["orchestration:read", "terminal:read"])
+  session.control = true
+  #expect(scopes(session) == ["orchestration:read", "terminal:read", "terminal:operate"])
+  let link = try session.link(at: try #require(URL(string: "http://192.168.1.20:4010")), code: "word")
+  let parts = try #require(URLComponents(url: link, resolvingAgainstBaseURL: false))
+  #expect(parts.path == "/pair" && parts.fragment == "token=word")
+  let target = try JSONDecoder().decode([String: String].self, from: Data(try #require(parts.queryItems?.first?.value).utf8))
+  #expect(target == ["environmentId": "field-notes", "threadId": "chat", "terminalId": "shell"])
 }
 
 @Test func telemetryOffOmitsDeviceIdentityFromTheNextConnection() {

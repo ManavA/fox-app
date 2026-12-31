@@ -163,7 +163,7 @@ extension Settings {
     if !phones.isEmpty { generalPhoneOptions(rows, status.options) }
   }
 
-  private func showPhoneAlertsSetup() {
+  func showPhoneAlertsSetup() {
     guard let window, window.attachedSheet == nil, workspace.connected,
       let server = generalAPI else { return }
     let dialog = GeneralPhoneDialog(settings: self, server: server)

@@ -43315,6 +43315,468 @@
         "sv": { "stringUnit": { "state": "translated", "value": "Lägg till en dator för att använda båda ihop." } },
         "zh": { "stringUnit": { "state": "translated", "value": "添加一台电脑即可一起使用。" } }
       }
+    },
+    "Use Fox on your phone": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fox auf dem Telefon nutzen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Usa Fox en tu teléfono" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Utiliser Fox sur votre téléphone" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スマートフォンでFoxを使う" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "휴대폰에서 Fox 사용" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Używaj Foxa na telefonie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Use o Fox no celular" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Fox на телефоне" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Använd Fox på telefonen" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在手机上使用 Fox" } }
+      }
+    },
+    "Open on another device": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Auf einem anderen Gerät öffnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abrir en otro dispositivo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrir sur un autre appareil" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "別のデバイスで開く" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 기기에서 열기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Otwórz na innym urządzeniu" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Abrir em outro aparelho" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть на другом устройстве" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Öppna på en annan enhet" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "在其他设备上打开" } }
+      }
+    },
+    "Scan this with the Fox app or the camera.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Scanne das mit der Fox-App oder der Kamera." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escanéalo con la app Fox o la cámara." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Scannez ceci avec l’app Fox ou l’appareil photo." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Foxアプリかカメラで読み取ってください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox 앱이나 카메라로 스캔하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zeskanuj to aplikacją Fox lub aparatem." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escaneie com o app Fox ou a câmera." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отсканируйте приложением Fox или камерой." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Skanna detta med Fox-appen eller kameran." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "用 Fox 应用或相机扫描。" } }
+      }
+    },
+    "Scan this with the camera of the other device.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Scanne das mit der Kamera des anderen Geräts." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Escanéalo con la cámara del otro dispositivo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Scannez ceci avec l’appareil photo de l’autre appareil." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "もう一方のデバイスのカメラで読み取ってください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "다른 기기의 카메라로 스캔하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zeskanuj to aparatem drugiego urządzenia." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Escaneie com a câmera do outro aparelho." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отсканируйте камерой другого устройства." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Skanna detta med den andra enhetens kamera." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "用另一台设备的相机扫描。" } }
+      }
+    },
+    "Same Wi-Fi": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Gleiches WLAN" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Misma Wi-Fi" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Même Wi-Fi" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "同じWi-Fi" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "같은 Wi-Fi" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "To samo Wi-Fi" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Mesmo Wi-Fi" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Тот же Wi-Fi" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Samma wifi" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "同一 Wi-Fi" } }
+      }
+    },
+    "From anywhere": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Von überall" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Desde cualquier lugar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "De partout" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "どこからでも" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "어디서나" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Z dowolnego miejsca" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "De qualquer lugar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Откуда угодно" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Var som helst" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "任何地方" } }
+      }
+    },
+    "Expires in %@": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Läuft ab in %@" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Caduca en %@" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Expire dans %@" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "残り %@" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 후 만료" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Wygasa za %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Expira em %@" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Истекает через %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Går ut om %@" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 后过期" } }
+      }
+    },
+    "%@ is connected": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "%@ ist verbunden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "%@ está conectado" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "%@ est connecté" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "%@が接続されました" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "%@ 연결됨" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Połączono: %@" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "%@ está conectado" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подключено: %@" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "%@ är ansluten" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "%@ 已连接" } }
+      }
+    },
+    "You can remove it at any time in Settings, under Sharing & access.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Du kannst es jederzeit in den Einstellungen unter „Freigabe & Zugriff“ entfernen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Puedes quitarlo cuando quieras en Ajustes, en Compartir y acceso." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Vous pouvez le retirer à tout moment dans Réglages, sous Partage et accès." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "設定の「共有とアクセス」でいつでも削除できます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "설정의 공유 및 접근에서 언제든 제거할 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Możesz je usunąć w każdej chwili w Ustawieniach, w sekcji Udostępnianie i dostęp." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Você pode removê-lo quando quiser em Ajustes, em Compartilhamento e acesso." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Его можно удалить в любой момент в настройках, раздел «Доступ»." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Du kan ta bort den när som helst i Inställningar, under Delning och åtkomst." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "你可以随时在设置的“共享与访问”中移除它。" } }
+      }
+    },
+    "Set up alerts": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Hinweise einrichten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Configurar avisos" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Configurer les alertes" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "通知を設定" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "알림 설정" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Ustaw powiadomienia" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Configurar alertas" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Настроить уведомления" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Ställ in aviseringar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "设置提醒" } }
+      }
+    },
+    "Access": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Zugriff" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Acceso" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Accès" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "アクセス" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "접근" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Dostęp" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Acesso" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Доступ" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Åtkomst" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "访问" } }
+      }
+    },
+    "Watch only": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nur zusehen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Solo ver" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Regarder seulement" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "見るだけ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "보기만" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tylko podgląd" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Só assistir" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Только просмотр" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bara titta" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "仅观看" } }
+      }
+    },
+    "Allow replies": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Antworten erlauben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permitir respuestas" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autoriser les réponses" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "返信を許可" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "답장 허용" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zezwól na odpowiedzi" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Permitir respostas" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Разрешить ответы" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tillåt svar" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "允许回复" } }
+      }
+    },
+    "Allow terminal control": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Terminalsteuerung erlauben" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permitir controlar el terminal" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autoriser le contrôle du terminal" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ターミナル操作を許可" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "터미널 제어 허용" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zezwól na sterowanie terminalem" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Permitir controle do terminal" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Разрешить управление терминалом" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tillåt terminalstyrning" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "允许控制终端" } }
+      }
+    },
+    "It can manage chats and projects, send messages, and approve requests on this computer.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Es kann auf diesem Computer Chats und Projekte verwalten, Nachrichten senden und Anfragen genehmigen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Puede gestionar chats y proyectos, enviar mensajes y aprobar solicitudes en este equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Il peut gérer les discussions et projets, envoyer des messages et approuver des demandes sur cet ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このコンピュータのチャットとプロジェクトの管理、メッセージの送信、リクエストの承認ができます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터의 채팅과 프로젝트를 관리하고, 메시지를 보내고, 요청을 승인할 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Może zarządzać czatami i projektami, wysyłać wiadomości i zatwierdzać prośby na tym komputerze." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ele pode gerenciar conversas e projetos, enviar mensagens e aprovar pedidos neste computador." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Оно может управлять чатами и проектами, отправлять сообщения и одобрять запросы на этом компьютере." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den kan hantera chattar och projekt, skicka meddelanden och godkänna förfrågningar på den här datorn." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "它可以在此电脑上管理聊天和项目、发送消息并批准请求。" } }
+      }
+    },
+    "It can read chats and run commands in terminals on this computer.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Es kann auf diesem Computer Chats lesen und Befehle in Terminals ausführen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Puede leer chats y ejecutar comandos en terminales de este equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Il peut lire les discussions et exécuter des commandes dans les terminaux de cet ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このコンピュータのチャットを読み、ターミナルでコマンドを実行できます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 컴퓨터의 채팅을 읽고 터미널에서 명령을 실행할 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Może czytać czaty i uruchamiać polecenia w terminalach na tym komputerze." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ele pode ler conversas e executar comandos em terminais neste computador." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Оно может читать чаты и выполнять команды в терминалах этого компьютера." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den kan läsa chattar och köra kommandon i terminaler på den här datorn." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "它可以读取聊天，并在此电脑的终端中运行命令。" } }
+      }
+    },
+    "It can read all chats and see the settings of this computer.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Es kann alle Chats lesen und die Einstellungen dieses Computers sehen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Puede leer todos los chats y ver los ajustes de este equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Il peut lire toutes les discussions et voir les réglages de cet ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべてのチャットとこのコンピュータの設定を見られます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모든 채팅과 이 컴퓨터의 설정을 볼 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Może czytać wszystkie czaty i widzieć ustawienia tego komputera." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ele pode ler todas as conversas e ver os ajustes deste computador." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Оно видит все чаты и настройки этого компьютера." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den kan läsa alla chattar och se den här datorns inställningar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "它可以读取所有聊天并查看此电脑的设置。" } }
+      }
+    },
+    "It can read all chats, watch terminals and see the settings of this computer.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Es kann alle Chats lesen, Terminals ansehen und die Einstellungen dieses Computers sehen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Puede leer todos los chats, ver los terminales y los ajustes de este equipo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Il peut lire toutes les discussions, regarder les terminaux et voir les réglages de cet ordinateur." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "すべてのチャット、ターミナル、このコンピュータの設定を見られます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "모든 채팅, 터미널, 이 컴퓨터의 설정을 볼 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Może czytać wszystkie czaty, oglądać terminale i ustawienia tego komputera." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Ele pode ler todas as conversas, ver terminais e os ajustes deste computador." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Оно видит все чаты, терминалы и настройки этого компьютера." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Den kan läsa alla chattar, titta på terminaler och se den här datorns inställningar." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "它可以读取所有聊天、观看终端并查看此电脑的设置。" } }
+      }
+    },
+    "Pairing code for the phone": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Kopplungscode für das Telefon" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Código de vinculación para el teléfono" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Code d’association pour le téléphone" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スマートフォン用のペアリングコード" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "휴대폰용 페어링 코드" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kod parowania dla telefonu" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Código de pareamento para o celular" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Код сопряжения для телефона" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Parkopplingskod för telefonen" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "手机配对码" } }
+      }
+    },
+    "Could not create the pairing code. Try again.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Der Kopplungscode ließ sich nicht erstellen. Versuche es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo crear el código. Inténtalo de nuevo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible de créer le code. Réessayez." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "ペアリングコードを作成できませんでした。もう一度お試しください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "페어링 코드를 만들지 못했습니다. 다시 시도하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nie udało się utworzyć kodu. Spróbuj ponownie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível criar o código. Tente de novo." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось создать код. Повторите." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Det gick inte att skapa koden. Försök igen." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "无法创建配对码。请重试。" } }
+      }
+    },
+    "The phone needs Tailscale too, signed in to the same account.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Das Telefon braucht auch Tailscale, mit demselben Konto angemeldet." } },
+        "es": { "stringUnit": { "state": "translated", "value": "El teléfono también necesita Tailscale, con la misma cuenta." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Le téléphone a aussi besoin de Tailscale, avec le même compte." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "スマートフォンにも同じアカウントのTailscaleが必要です。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "휴대폰에도 같은 계정으로 로그인한 Tailscale이 필요합니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Telefon też potrzebuje Tailscale, z tym samym kontem." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O celular também precisa do Tailscale, na mesma conta." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "На телефоне тоже нужен Tailscale с той же учётной записью." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Telefonen behöver också Tailscale, inloggad på samma konto." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "手机也需要 Tailscale，并登录同一账户。" } }
+      }
+    },
+    "Fox opens on this network only from the computer that runs it. Choose From anywhere, or open this page there.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Nur der Computer, auf dem Fox läuft, kann Fox für dieses Netzwerk öffnen. Wähle „Von überall“ oder öffne diese Seite dort." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Solo el equipo que ejecuta Fox puede abrirlo en esta red. Elige Desde cualquier lugar o abre esta página allí." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Seul l’ordinateur qui exécute Fox peut l’ouvrir sur ce réseau. Choisissez De partout, ou ouvrez cette page là-bas." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このネットワークでFoxを開けるのは、Foxを実行しているコンピュータだけです。「どこからでも」を選ぶか、そちらでこのページを開いてください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox를 실행하는 컴퓨터에서만 이 네트워크에 열 수 있습니다. 어디서나를 선택하거나 그 컴퓨터에서 이 페이지를 여세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tylko komputer, na którym działa Fox, może otworzyć go w tej sieci. Wybierz Z dowolnego miejsca lub otwórz tę stronę tam." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Só o computador que executa o Fox pode abri-lo nesta rede. Escolha De qualquer lugar ou abra esta página lá." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть Fox в этой сети может только компьютер, на котором он работает. Выберите «Откуда угодно» или откройте эту страницу там." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Bara datorn som kör Fox kan öppna det i det här nätverket. Välj Var som helst eller öppna sidan där." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "只有运行 Fox 的电脑才能在此网络上开放它。请选择“任何地方”，或在那台电脑上打开此页。" } }
+      }
+    },
+    "Fox must restart once to open on this network. It restarts only when no agent is working, and only devices you pair get in.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fox muss einmal neu starten, um sich für dieses Netzwerk zu öffnen. Das geht nur, wenn kein Agent arbeitet, und nur gekoppelte Geräte kommen hinein." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Fox debe reiniciarse una vez para abrirse en esta red. Solo se reinicia si ningún agente trabaja, y solo entran los dispositivos que vincules." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fox doit redémarrer une fois pour s’ouvrir sur ce réseau. Il ne redémarre que si aucun agent ne travaille, et seuls les appareils associés y accèdent." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このネットワークで開くには、Foxの再起動が1回必要です。エージェントが作業していないときだけ再起動し、ペアリングしたデバイスだけが接続できます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 네트워크에 열려면 Fox를 한 번 다시 시작해야 합니다. 작업 중인 에이전트가 없을 때만 다시 시작하며, 페어링한 기기만 들어올 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Fox musi raz uruchomić się ponownie, aby otworzyć się w tej sieci. Robi to tylko, gdy żaden agent nie pracuje, a dostęp mają tylko sparowane urządzenia." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O Fox precisa reiniciar uma vez para abrir nesta rede. Só reinicia quando nenhum agente trabalha, e só entram aparelhos pareados." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Чтобы открыться в этой сети, Fox нужно один раз перезапустить. Это возможно, только когда агенты не работают, а войти смогут лишь сопряжённые устройства." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Fox måste starta om en gång för att öppnas i det här nätverket. Det sker bara när ingen agent arbetar, och bara parkopplade enheter kommer in." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "Fox 需要重启一次才能在此网络上开放。只有没有代理在工作时才会重启，且只有已配对的设备能进入。" } }
+      }
+    },
+    "Fox must restart once to share itself through Tailscale. It restarts only when no agent is working, and only devices you pair get in.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fox muss einmal neu starten, um sich über Tailscale zu teilen. Das geht nur, wenn kein Agent arbeitet, und nur gekoppelte Geräte kommen hinein." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Fox debe reiniciarse una vez para compartirse por Tailscale. Solo se reinicia si ningún agente trabaja, y solo entran los dispositivos que vincules." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fox doit redémarrer une fois pour se partager via Tailscale. Il ne redémarre que si aucun agent ne travaille, et seuls les appareils associés y accèdent." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Tailscaleで共有するには、Foxの再起動が1回必要です。エージェントが作業していないときだけ再起動し、ペアリングしたデバイスだけが接続できます。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Tailscale로 공유하려면 Fox를 한 번 다시 시작해야 합니다. 작업 중인 에이전트가 없을 때만 다시 시작하며, 페어링한 기기만 들어올 수 있습니다." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Fox musi raz uruchomić się ponownie, aby udostępnić się przez Tailscale. Robi to tylko, gdy żaden agent nie pracuje, a dostęp mają tylko sparowane urządzenia." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O Fox precisa reiniciar uma vez para se compartilhar pelo Tailscale. Só reinicia quando nenhum agente trabalha, e só entram aparelhos pareados." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Чтобы открыть доступ через Tailscale, Fox нужно один раз перезапустить. Это возможно, только когда агенты не работают, а войти смогут лишь сопряжённые устройства." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Fox måste starta om en gång för att delas via Tailscale. Det sker bara när ingen agent arbetar, och bara parkopplade enheter kommer in." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "Fox 需要重启一次才能通过 Tailscale 共享。只有没有代理在工作时才会重启，且只有已配对的设备能进入。" } }
+      }
+    },
+    "Tailscale, a free app, connects your own devices wherever they are. Install it here and on the phone, and sign in to the same account on both.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Tailscale, eine kostenlose App, verbindet deine Geräte überall. Installiere sie hier und auf dem Telefon und melde dich auf beiden mit demselben Konto an." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tailscale, una app gratuita, conecta tus dispositivos estén donde estén. Instálala aquí y en el teléfono, e inicia sesión con la misma cuenta." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Tailscale, une app gratuite, relie vos appareils où qu’ils soient. Installez-la ici et sur le téléphone, avec le même compte." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "無料アプリのTailscaleは、どこにいても自分のデバイス同士をつなぎます。こことスマートフォンに入れ、同じアカウントでサインインしてください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "무료 앱 Tailscale은 어디서나 내 기기들을 연결합니다. 여기와 휴대폰에 설치하고 같은 계정으로 로그인하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tailscale, darmowa aplikacja, łączy Twoje urządzenia, gdziekolwiek są. Zainstaluj ją tu i na telefonie i zaloguj się na to samo konto." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O Tailscale, um app gratuito, conecta seus aparelhos onde estiverem. Instale aqui e no celular e entre na mesma conta." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Tailscale, бесплатное приложение, связывает ваши устройства, где бы они ни были. Установите его здесь и на телефоне и войдите в одну учётную запись." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tailscale, en gratisapp, kopplar ihop dina enheter var de än är. Installera den här och på telefonen och logga in på samma konto." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "Tailscale 是一款免费应用，可随处连接你自己的设备。在这里和手机上安装，并登录同一账户。" } }
+      }
+    },
+    "Tailscale is ready. Open this page on the computer that runs Fox to share it with your own devices.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Tailscale ist bereit. Öffne diese Seite auf dem Computer, auf dem Fox läuft, um es mit deinen Geräten zu teilen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tailscale está listo. Abre esta página en el equipo que ejecuta Fox para compartirlo con tus dispositivos." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Tailscale est prêt. Ouvrez cette page sur l’ordinateur qui exécute Fox pour le partager avec vos appareils." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Tailscaleの準備ができました。自分のデバイスと共有するには、Foxを実行しているコンピュータでこのページを開いてください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Tailscale이 준비되었습니다. 내 기기와 공유하려면 Fox를 실행하는 컴퓨터에서 이 페이지를 여세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tailscale jest gotowy. Otwórz tę stronę na komputerze z Foxem, aby udostępnić go swoim urządzeniom." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O Tailscale está pronto. Abra esta página no computador que executa o Fox para compartilhá-lo com seus aparelhos." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Tailscale готов. Откройте эту страницу на компьютере, где работает Fox, чтобы открыть доступ своим устройствам." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tailscale är redo. Öppna den här sidan på datorn som kör Fox för att dela det med dina enheter." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "Tailscale 已就绪。在运行 Fox 的电脑上打开此页，即可与你的设备共享。" } }
+      }
+    },
+    "Allow and restart Fox": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Erlauben und Fox neu starten" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Permitir y reiniciar Fox" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Autoriser et redémarrer Fox" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "許可してFoxを再起動" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "허용하고 Fox 다시 시작" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Zezwól i uruchom Foxa ponownie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Permitir e reiniciar o Fox" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Разрешить и перезапустить Fox" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tillåt och starta om Fox" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "允许并重启 Fox" } }
+      }
+    },
+    "Restarting Fox…": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fox startet neu …" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Reiniciando Fox…" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Redémarrage de Fox…" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Foxを再起動しています…" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox 다시 시작하는 중…" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Uruchamiam Foxa ponownie…" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Reiniciando o Fox…" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Перезапуск Fox…" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Startar om Fox…" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "正在重启 Fox…" } }
+      }
+    },
+    "Open Tailscale’s DNS page": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "DNS-Seite von Tailscale öffnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Abrir la página DNS de Tailscale" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Ouvrir la page DNS de Tailscale" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "TailscaleのDNSページを開く" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Tailscale DNS 페이지 열기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Otwórz stronę DNS Tailscale" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Abrir a página DNS do Tailscale" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть страницу DNS Tailscale" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Öppna Tailscales DNS-sida" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "打开 Tailscale 的 DNS 页面" } }
+      }
+    },
+    "Connect this Mac to a private network and try again.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Verbinde diesen Mac mit einem privaten Netzwerk und versuche es erneut." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Conecta este Mac a una red privada e inténtalo de nuevo." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Connectez ce Mac à un réseau privé et réessayez." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "このMacをプライベートネットワークに接続して、もう一度お試しください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "이 Mac을 사설 네트워크에 연결하고 다시 시도하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Połącz tego Maca z siecią prywatną i spróbuj ponownie." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Conecte este Mac a uma rede privada e tente de novo." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Подключите этот Mac к частной сети и повторите." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Anslut den här Mac-datorn till ett privat nätverk och försök igen." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "将此 Mac 连接到专用网络后重试。" } }
+      }
+    },
+    "Fox is busy. Try again after current work finishes.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Fox arbeitet gerade. Versuche es erneut, wenn die Arbeit fertig ist." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Fox está ocupado. Inténtalo cuando termine el trabajo actual." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Fox est occupé. Réessayez une fois le travail terminé." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Foxは作業中です。終わってからもう一度お試しください。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Fox가 작업 중입니다. 끝난 뒤 다시 시도하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Fox jest zajęty. Spróbuj ponownie po zakończeniu pracy." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O Fox está ocupado. Tente de novo quando o trabalho terminar." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Fox занят. Повторите, когда текущая работа закончится." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Fox är upptaget. Försök igen när arbetet är klart." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "Fox 正忙。请在当前工作完成后重试。" } }
+      }
+    },
+    "Tailscale is ready. Now let it share Fox with your own devices.": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Tailscale ist bereit. Lass es jetzt Fox mit deinen Geräten teilen." } },
+        "es": { "stringUnit": { "state": "translated", "value": "Tailscale está listo. Ahora deja que comparta Fox con tus dispositivos." } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Tailscale est prêt. Laissez-le maintenant partager Fox avec vos appareils." } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Tailscaleの準備ができました。次に、自分のデバイスとFoxを共有しましょう。" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Tailscale이 준비되었습니다. 이제 내 기기와 Fox를 공유하세요." } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Tailscale jest gotowy. Teraz pozwól mu udostępnić Foxa Twoim urządzeniom." } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "O Tailscale está pronto. Agora deixe-o compartilhar o Fox com seus aparelhos." } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Tailscale готов. Теперь разрешите ему открыть Fox для ваших устройств." } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Tailscale är redo. Låt det nu dela Fox med dina enheter." } },
+        "zh": { "stringUnit": { "state": "translated", "value": "Tailscale 已就绪。现在让它与你的设备共享 Fox。" } }
+      }
+    },
+    "Share through Tailscale": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Über Tailscale teilen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Compartir por Tailscale" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Partager via Tailscale" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "Tailscaleで共有" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "Tailscale로 공유" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Udostępnij przez Tailscale" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Compartilhar pelo Tailscale" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Открыть через Tailscale" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Dela via Tailscale" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "通过 Tailscale 共享" } }
+      }
     }
   },
   "version": "1.0"

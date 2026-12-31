@@ -65,6 +65,23 @@ struct SettingsPagesPictures {
           theme.finish { nil }
           try shoot(theme.dialog, open ? "theme-open" : "theme")
         }
+        let phoneHost = PhoneSheetHost(#"{"state":"not-shared"}"#)
+        func phone(_ name: String, _ routes: PhoneRoutes, session: PhoneSession? = nil, joined: Bool = false) async throws {
+          let sheet = PhoneSheet(fixture.workspace.s, language: preferences.language, host: phoneHost, routes: routes,
+            permissions: ["access:write", "orchestration:operate"], session: session, alerts: {})
+          sheet.render()
+          await sheet.step(0, now: PhoneSheetTests.start)
+          if joined {
+            await phoneHost.join()
+            await sheet.step(1, now: PhoneSheetTests.start)
+          }
+          try shoot(sheet.dialog, name)
+        }
+        let network = PhoneRoutes(local: { URL(string: "http://192.168.1.20:4010") })
+        try await phone("phone", network)
+        try await phone("phone-chat", network, session: PhoneSession(environmentID: "home", threadID: "chat"))
+        try await phone("phone-restart", PhoneRoutes(openLocal: {}))
+        try await phone("phone-joined", network, joined: true)
         let pairing = PairingForm(fixture.workspace.s, language: preferences.language, link: { _ in }) { _, _ in }
         pairing.render()
         try shoot(pairing.dialog, "pair-start")

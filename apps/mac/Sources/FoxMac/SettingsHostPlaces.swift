@@ -266,11 +266,11 @@ extension Settings {
     host.target?.id == projectTargets.first?.id ? generalAPI : host.target?.server as? any GeneralHostAPI
   }
 
-  private func pairPhone(_ server: any GeneralHostAPI) {
-    guard let window, window.attachedSheet == nil else { return }
-    let dialog = GeneralPhoneDialog(settings: self, server: server)
-    generalPhoneDialog = dialog
-    dialog.present(on: window)
+  func pairPhone(_ server: any GeneralHostAPI, route: PhoneSheet.Route? = nil) {
+    guard let window, window.attachedSheet == nil, let host = server as? any PhonePairingHost else { return }
+    let peer = workspace.computers.first { $0.server as AnyObject === server }
+    workspace.presentPhone(host, permissions: peer?.facts.permissions ?? workspace.permissions,
+      routes: workspace.phoneRoutes(peer), route: route, on: window) { [weak self] in self?.showPhoneAlertsSetup() }
   }
 
   private func createLink(_ host: HostPage) {
