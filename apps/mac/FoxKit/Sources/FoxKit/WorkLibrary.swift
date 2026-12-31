@@ -266,7 +266,7 @@ package struct DraftRaceLaunch: Encodable, Sendable {
   package init(_ message: FirstMessage, agents: [DraftRaceAgent]) {
     leadThreadId = message.threadId
     messageId = message.initialMessage.messageId
-    let prompt = message.initialMessage.text
+    let prompt = message.initialMessage.context?.quoted(in: message.initialMessage.text) ?? message.initialMessage.text
     task = prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]" : prompt
     self.agents = agents
     attachments = message.initialMessage.attachments

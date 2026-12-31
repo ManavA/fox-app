@@ -980,7 +980,7 @@ final class Workspace: Surface {
     split.trailingInset = 0
     split.apply(s)
     split.label.textColor = s.muted
-    split.label.font = s.font(-2)
+    split.label.font = s.chromeFont(-2)
     split.icon.contentTintColor = s.muted
     projectMenu.imagePosition = .imageLeading
     sidebarQuery.font = s.font(-1)
@@ -2044,7 +2044,11 @@ final class Workspace: Surface {
       let projectSlot = min(projectWidth, room / 3)
       if projectSlot > 0 { put(projectMenu, sw + inset, middle, projectSlot, Measures.tabHeight) }
       compactChatTitle.stringValue = (projectSlot > 0 ? "/  " : "") + (selected.map(paneTitle) ?? "")
-      put(compactChatTitle, sw + inset + projectSlot, middle, room - 2 * inset - projectSlot, Measures.tabHeight)
+      compactChatTitle.textColor = s.text
+      compactChatTitle.font = s.font(-1, .medium)
+      let titleHeight = ceil(compactChatTitle.fittingSize.height)
+      put(compactChatTitle, sw + inset + projectSlot, middle + floor((Measures.tabHeight - titleHeight) / 2),
+        room - 2 * inset - projectSlot, titleHeight)
     }
     projectChevron.isHidden = stackedHeader || projectMenu.isHidden || focused?.isHero == true
     let disclosure = Measures.disclosureSymbol

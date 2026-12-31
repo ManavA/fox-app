@@ -374,7 +374,7 @@ extension NSColor {
   let size: CGFloat
   let interfaceFont, monospaceFont: String?
   let monospaceSize: CGFloat
-  let terminal, monospaced, dark: Bool
+  let terminal, monospaced, choseMonospace, dark: Bool
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
@@ -419,7 +419,8 @@ extension NSColor {
     let night = p.mode == .dark || p.mode == .system && (systemDark ?? Self.systemDark)
     let look = p.theme(for: night ? .dark : .light)
     terminal = p.appLook == .terminal
-    monospaced = terminal || p.appLook == .monospace || look.id == "fox-hacker"
+    choseMonospace = terminal || p.appLook == .monospace
+    monospaced = choseMonospace || look.id == "fox-hacker"
     dark = look.light == nil || (look.dark != nil && night)
     guard let colors = dark ? look.dark : look.light else {
       preconditionFailure("A built-in theme must have an appearance")
@@ -573,6 +574,15 @@ extension NSColor {
     }
     return fixed ? .monospacedSystemFont(ofSize: points, weight: weight)
       : .systemFont(ofSize: points, weight: weight)
+  }
+  var composerInk: NSColor {
+    composerSurface.withAlphaComponent(1).mixed(toward: text, amount: 0.77).readable(on: [composerSurface])
+  }
+  func chromeFont(_ delta: CGFloat = 0) -> NSFont {
+    guard !choseMonospace, monospaced else { return font(delta) }
+    let points = max(11, size + delta)
+    return interfaceFont.flatMap { NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: points) }
+      ?? .systemFont(ofSize: points)
   }
   func label(
     _ text: String, _ delta: CGFloat = 0, _ color: NSColor? = nil,

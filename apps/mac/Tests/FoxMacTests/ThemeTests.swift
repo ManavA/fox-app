@@ -689,7 +689,7 @@ extension NativeThemeTests {
     #expect(conversation.modelControl.title == "Choose a model")
     conversation.configureModels(
       catalog, FoxModel(instanceId: provider.instanceId, model: model.slug))
-    #expect(conversation.modelControl.title == "Replay  Low")
+    #expect(conversation.modelControl.title == "Replay Low")
     #expect(conversation.modelPicker().baseCatalog.first?.title == provider.title)
     #expect(conversation.currentModel?.options.contains { $0.role == "reasoning" } == true)
     #expect(!conversation.send.isEnabled)

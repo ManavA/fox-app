@@ -404,15 +404,18 @@ extension Conversation {
     draftMachineButton.title = workspace?.serverInfo?.name ?? "Run on"
     updateDraftRepositoryControls()
     if new {
-      checkout.image = s.symbol(checkout.title == "New worktree" ? "folder.badge.plus" : "folder", size: 12)
+      checkout.image = checkout.title == "New worktree" ? s.symbol("folder.badge.plus", size: 12)
+        : ChromeGlyph.shared(.folder, size: Measures.disclosureSymbol, trailing: 3)
       draftFolder.image = s.symbol("folder", size: 12)
     }
     permission.title = NewChatChoices.permissionNames[draftPermissionIndex]
-    permission.image = s.symbol(NewChatChoices.permissionSymbols[draftPermissionIndex], size: new ? 11 : 12)
+    permission.imageHugsTitle = true
+    permission.image = ChromeGlyph.spaced(
+      s.symbol(NewChatChoices.permissionSymbols[draftPermissionIndex], size: new ? 11 : 12), trailing: 4)
     permission.toolTip = permission.title + " · " + NewChatChoices.permissionDescriptions[draftPermissionIndex]
     permission.setAccessibilityHelp(NewChatChoices.permissionDescriptions[draftPermissionIndex])
     permission.setAccessibilityValue(permission.title)
-    hint.font = new ? s.font(-1, .regular) : s.font()
+    hint.font = s.hintFont()
     hint.stringValue = if new && !canLaunchDraft {
       "Choose a project above to start a chat"
     } else {
@@ -646,9 +649,6 @@ extension Conversation {
       !draft.registeredFolder {
       try await server.send(.newProject(id: project, title: (folder as NSString).lastPathComponent, path: folder, commandID: project))
       draft.registeredFolder = true
-    }
-    if choices.raceAgents != nil, context != nil {
-      throw FoxClientError.rejected("Remove the terminal selection before starting a race.")
     }
     if choices.selectedModels != nil {
       try await sendDraftToMultipleModels(choices, project: project, text: text, attachments: attachments, context: context)

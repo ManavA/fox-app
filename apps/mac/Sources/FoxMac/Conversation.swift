@@ -424,7 +424,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     hint = s.label(
       s.terminal ? "> Ask \(clientName)…" : "Message \(clientName)…", 0,
       s.muted.readable(on: [s.composerSurface], minimum: 4.55))
-    hint.font = s.promptFont()
+    hint.font = s.hintFont()
     attach = s.button("Attach files", "paperclip") {}
 
     send = s.button("Send", "arrow.up") {}
@@ -1196,7 +1196,8 @@ final class Conversation: Surface, NSTextViewDelegate {
     let activeSend = working && !send.isHidden && !sendOptions.isHidden
     let extra: CGFloat = activeSend ? Measures.composerAlternateSendSlot : 0
     composer.put(attach, Measures.composerActionInset, y, actionHeight, actionHeight)
-    let right = w - (question ? Measures.composerQuestionSlot : canResume ? 95
+    let right = w - (question ? Measures.composerQuestionSlot : canResume
+        ? Measures.composerResumeWidth + Measures.composerActionInset + Measures.composerToolGap
       : activeSend ? Measures.composerSendWorkingSlot
       : working && !send.isHidden ? 78 : Measures.composerSendRestingSlot)
     var overflowRight = right
@@ -1205,7 +1206,7 @@ final class Conversation: Surface, NSTextViewDelegate {
       composer.put(voiceStatus, 43, y + 5, 119, 19)
       composer.put(cancelVoiceDownload, 166, y, 113, actionHeight)
       microphone.isHidden = draft.newChat != nil && !speech.active
-      if !microphone.isHidden { overflowRight -= Measures.composerMicrophoneWidth + 6 }
+      if !microphone.isHidden { overflowRight -= Measures.composerMicrophoneWidth + Measures.composerToolGap }
     #endif
     let trailing = overflowRight - Measures.composerOverflowWidth - 6
     composer.put(composerOverflow, trailing + 6, y, Measures.composerOverflowWidth, actionHeight)
@@ -1217,6 +1218,10 @@ final class Conversation: Surface, NSTextViewDelegate {
     var modelRight = trailing
     if !isHero {
       permission.font = s.font(-1, .medium)
+      permission.contentTintColor = s.composerInk
+      let symbol = NewChatChoices.permissionSymbols[draftPermissionIndex]
+      permission.image = symbol == "lock" ? ChromeGlyph.shared(.lock, size: Measures.standardSymbol, trailing: 3)
+        : ChromeGlyph.spaced(s.symbol(symbol, size: Measures.compactSymbol), trailing: 4)
       permission.imagePosition = .imageLeading
       let preferred = ceil(permission.intrinsicContentSize.width) + 10
       let canShowTitle = trailing - preferred - Measures.composerModelLeadingClearance >= 120
@@ -1242,7 +1247,8 @@ final class Conversation: Surface, NSTextViewDelegate {
       composer.put(draftSendSpinner, send.frame.midX - 8, send.frame.midY - 8, 16, 16)
     }
     composer.put(sendOptions, w - 34, y, 25, actionHeight)
-    composer.put(resumeButton, w - 87, y, 78, actionHeight)
+    composer.put(resumeButton, w - Measures.composerResumeWidth - Measures.composerActionInset, y,
+      Measures.composerResumeWidth, actionHeight)
     if question {
       let answerWidth: CGFloat = composerRequest.next.title == "Next" ? 77 : 137
       composer.put(composerRequest.answerField, 14, textY - 3, w - 28, 27)

@@ -106,7 +106,7 @@ import Testing
 @Test @MainActor func modelPickerButtonAdaptsToTheAvailableSpace() {
   let label = ModelPickerButtonLabel(common: "6.2 Sol", traits: ["High", "Fast"])
   let font = NSFont.systemFont(ofSize: 13)
-  #expect(label.display(available: 220, font: font) == "6.2 Sol  High  Fast")
+  #expect(label.display(available: 220, font: font) == "6.2 Sol High Fast")
   #expect(label.display(available: 86, font: font) == "6.2 Sol")
   #expect(label.display(available: 220, font: font, compact: true) == "6.2 Sol")
   #expect(label.display(available: 36, font: font).isEmpty)

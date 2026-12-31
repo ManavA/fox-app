@@ -289,6 +289,10 @@ extension Style {
       ?? (monospaced ? .monospacedSystemFont(ofSize: promptSize, weight: .regular) : .systemFont(ofSize: promptSize))
   }
 
+  func hintFont() -> NSFont {
+    promptFamily == nil && !choseMonospace ? .systemFont(ofSize: promptSize) : promptFont()
+  }
+
   func terminalFont() -> NSFont {
     terminalFamily.flatMap { NSFontManager.shared.font(withFamily: $0, traits: [], weight: 5, size: terminalSize) }
       ?? .monospacedSystemFont(ofSize: terminalSize, weight: .regular)

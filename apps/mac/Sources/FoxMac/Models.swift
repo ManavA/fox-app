@@ -285,7 +285,7 @@ struct ModelPickerButtonLabel {
   let common: String
   let traits: [String]
 
-  var full: String { ([common] + traits).joined(separator: "  ") }
+  var full: String { ([common] + traits).joined(separator: " ") }
 
   func display(available: CGFloat, font: NSFont, compact: Bool = false) -> String {
     (compact ? [common] : [full, common]).first { text in
@@ -382,7 +382,7 @@ extension Conversation {
     let title = label.display(available: available, font: font, compact: compact)
     if modelControl.title != title {
       modelControl.title = title
-      let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: s.text])
+      let attributed = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: s.composerInk])
       if title == label.full && !label.traits.isEmpty {
         attributed.addAttribute(.foregroundColor, value: s.muted,
           range: NSRange(location: label.common.utf16.count, length: title.utf16.count - label.common.utf16.count))

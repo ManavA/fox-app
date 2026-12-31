@@ -1119,7 +1119,7 @@ struct ThemePictures {
         settings.render()
 
         let conversation = try #require(workspace.primary)
-        #expect(conversation.modelControl.title == "6.2 Sol  Low")
+        #expect(conversation.modelControl.title == "6.2 Sol Low")
         conversation.showModelMenu()
         try await shot("models")
         conversation.modelPopover?.close()

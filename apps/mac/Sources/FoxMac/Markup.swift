@@ -521,9 +521,10 @@ final class ActivityRow: ActionButton {
     setAccessibilityChildren([])
 
     let height = runHeader ? Measures.runHeaderHeight : Measures.stepPitch
+    let line = step && command ? subject : verb
     let baseline = runHeader
       ? Measures.runHeaderTextTop + verb.firstBaselineOffsetFromTop
-      : (height - ceil(verb.fittingSize.height)) / 2 + verb.firstBaselineOffsetFromTop
+      : (height - ceil(line.fittingSize.height)) / 2 + line.firstBaselineOffsetFromTop
     func place(_ label: NSTextField, x: CGFloat, width: CGFloat) {
       put(label, x, baseline - label.firstBaselineOffsetFromTop, max(0, width), ceil(label.fittingSize.height))
     }

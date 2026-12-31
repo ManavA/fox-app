@@ -290,6 +290,16 @@ public struct TerminalMessageContext: Codable, Sendable, Equatable {
   package func referencing(in text: String) -> String {
     ([text] + records.map(\.reference)).filter { !$0.isEmpty }.joined(separator: " ")
   }
+
+  package func quoted(in text: String) -> String {
+    let prompt = records.reduce(text) { $0.replacingOccurrences(of: $1.reference, with: "[\($1.label)]") }
+    let quotes = records.map { record in
+      let longest = record.text.matches(of: /`+/).map(\.output.count).max() ?? 0
+      let fence = String(repeating: "`", count: max(3, longest + 1))
+      return "\(record.label):\n\(fence)\(record.fenceLanguage ?? "")\n\(record.diff ?? record.text)\n\(fence)"
+    }
+    return ([prompt] + quotes).filter { !$0.isEmpty }.joined(separator: "\n\n")
+  }
 }
 
 public struct FirstMessage: Codable, Sendable, Equatable {

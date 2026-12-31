@@ -124,12 +124,14 @@ import AppKit
   static let composerAttachmentTextTop: CGFloat = 66
   static let composerEditorInset: CGFloat = 11
   static let composerEditorBottom: CGFloat = 45
-  static let composerSendRestingSlot: CGFloat = 47
+  static let composerSendRestingSlot: CGFloat = 52
   static let composerSendWorkingSlot: CGFloat = 123
   static let composerQuestionSlot: CGFloat = 163
   static let composerAlternateSendSlot: CGFloat = 25
   static let composerOverflowWidth: CGFloat = 26
   static let composerMicrophoneWidth: CGFloat = 24
+  static let composerToolGap: CGFloat = 11
+  static let composerResumeWidth: CGFloat = 78
   static let composerModelPadding: CGFloat = 15
   static let composerModelLeadingClearance: CGFloat = 42
   static let composerContextGap: CGFloat = 4

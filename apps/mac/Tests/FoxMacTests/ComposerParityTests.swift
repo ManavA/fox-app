@@ -1311,6 +1311,35 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(chat.draft.newChat == nil)
 }
 
+@Test @MainActor func newChatRaceCarriesTheTerminalSelection() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.permissions = ["orchestration:operate", "source-control:write"]
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4")
+  chat.draft.newChat?.raceAgents = [
+    .init(instanceId: "codex", model: "gpt-5.4"), .init(instanceId: "claude", model: "opus"),
+  ]
+  let context = try #require(TerminalMessageContext([
+    .init(terminalID: "one", title: "Build", lines: 4...5, text: "error: missing route\n```"),
+  ]))
+  var launch: DraftRaceLaunch?
+  try await chat.sendFirstMessage(try #require(chat.draft.newChat), text: context.referencing(in: "Fix this."),
+    attachments: [], context: context, sendRace: { launch = $0 })
+  #expect(launch?.task == """
+    Fix this. [Build lines 4-5]
+
+    Build lines 4-5:
+    ````
+    error: missing route
+    ```
+    ````
+    """)
+  #expect(chat.draft.launched)
+}
+
 @Test @MainActor func newChatNarrowModelPickerHandlesSearchAndEffortKeys() throws {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")

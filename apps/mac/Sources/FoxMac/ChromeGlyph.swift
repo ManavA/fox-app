@@ -62,6 +62,7 @@ import AppKit
     case columns = "<rect x='3' y='3' width='18' height='18' rx='2'/><path d='M12 3v18'/>"
     case folder = "<path d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/>"
     case copy = "<rect x='8' y='8' width='14' height='14' rx='2'/><path d='M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2'/>"
+    case lock = "<rect x='3' y='11' width='18' height='11' rx='2' ry='2'/><path d='M7 11V7a5 5 0 0 1 10 0v4'/>"
     case eye = "<path d='M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0'/><circle cx='12' cy='12' r='3'/>"
     case search = "<path d='m21 21-4.34-4.34'/><circle cx='11' cy='11' r='8'/>"
     case globe = "<circle cx='12' cy='12' r='10'/><path d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/><path d='M2 12h20'/>"
@@ -79,6 +80,17 @@ import AppKit
     drawings[name] = drawing
     let image = NSImage(size: NSSize(width: leading + size + trailing, height: size), flipped: false) { _ in
       drawing.draw(in: NSRect(x: leading, y: 0, width: size, height: size))
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }
+
+  static func spaced(_ symbol: NSImage?, trailing: CGFloat) -> NSImage? {
+    guard let symbol else { return nil }
+    let size = symbol.size
+    let image = NSImage(size: NSSize(width: size.width + trailing, height: size.height), flipped: false) { _ in
+      symbol.draw(in: NSRect(origin: .zero, size: size))
       return true
     }
     image.isTemplate = true

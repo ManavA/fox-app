@@ -262,6 +262,30 @@ extension TalkGeometryTests {
 }
 
 extension TalkGeometryTests {
+  @Test func commandStepsShareTheBaselineOfTheirNeighbours() throws {
+    let style = Style(Preferences())
+    func baseline(command: Bool) -> CGFloat {
+      let row = ActivityRow()
+      _ = row.bind(width: 600, style: style, title: command ? "$" : "Created", value: "node totals.test.js",
+        command: command, open: false, step: true, toggle: {})
+      return row.subject.frame.minY + row.subject.firstBaselineOffsetFromTop
+    }
+    #expect(abs(baseline(command: true) - baseline(command: false)) <= 0.5)
+  }
+
+  @Test(arguments: [500, 778, 1203])
+  func composerToolsKeepTheirDistance(_ width: Int) {
+    let view = Conversation("fixture", Draft(Preferences()), Preferences(), FixtureServer(), live: false)
+    view.frame = NSRect(x: 0, y: 0, width: width, height: 763)
+    view.layout()
+    let tools = view.composer.subviews.filter {
+      !$0.isHidden && $0 is NSButton && $0.frame.minY >= view.attach.frame.minY - 3 && $0.frame.width > 0
+    }.sorted { $0.frame.minX < $1.frame.minX }
+    for (left, right) in zip(tools, tools.dropFirst()) {
+      #expect(right.frame.minX - left.frame.maxX >= 4, "\(left) \(right)")
+    }
+  }
+
   @Test(arguments: [Look.fox.id, "fox-hacker", "fox-amber"])
   func splitLabelIsWhole(_ id: String) throws {
     _ = NSApplication.shared
@@ -279,6 +303,12 @@ extension TalkGeometryTests {
     label.superview?.layoutSubtreeIfNeeded()
     #expect(!label.isHidden)
     #expect(label.cell?.expansionFrame(withFrame: label.bounds, in: label).isEmpty == true)
+    #expect(label.font?.isFixedPitch == false)
+    let chat = Conversation("fixture", Draft(preferences), preferences, FixtureServer(), live: false)
+    #expect(chat.hint.font?.isFixedPitch == false)
+    preferences.appLook = .monospace
+    let chosen = Conversation("fixture", Draft(preferences), preferences, FixtureServer(), live: false)
+    #expect(chosen.hint.font?.isFixedPitch == true)
   }
 
   @Test(arguments: [500, 778, 1203, 1800])
