@@ -22,6 +22,8 @@ PACKAGE_FILES = (
     "packages/contracts/package.json",
 )
 FEED = Path(__file__).with_name("app-update.yml")
+# Raise it only for a part people asked for, and say which in the commit.
+MAX_APP_BYTES = 610 * 1024 * 1024
 PERMISSIONS = Path(__file__).with_name("check-permissions.py")
 
 
@@ -72,7 +74,23 @@ def check_artifact_paths(root, app, packed_files):
                     tail = data[-4096:]
 
 
+def check_size(app, limit=MAX_APP_BYTES):
+    sizes = {}
+    for folder, _, files in os.walk(app):
+        for name in files:
+            file = Path(folder) / name
+            if not file.is_symlink():
+                sizes[file] = file.stat().st_size
+    total = sum(sizes.values())
+    if total <= limit:
+        return
+    largest = sorted(sizes, key=sizes.get, reverse=True)[:5]
+    named = ", ".join(f"{file.relative_to(app)} {sizes[file] / 2**20:.0f} MB" for file in largest)
+    raise ValueError(f"Fox.app is {total / 2**20:.0f} MB, over its limit of {limit / 2**20:.0f} MB. Largest: {named}")
+
+
 def check_app(root, app):
+    check_size(app)
     # The permission check also reads the archived renderer and its reachable chunks.
     permission_check = runpy.run_path(str(PERMISSIONS))
     resources = app / "Contents/Resources"

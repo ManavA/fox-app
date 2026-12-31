@@ -183,6 +183,11 @@ class ReleaseCheckTest(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"DMG failed {check}", result.stderr)
 
+    def test_rejects_an_app_over_the_size_limit(self):
+        with (self.resources / "extra.bin").open("wb") as extra:
+            extra.truncate(1024 ** 3)
+        self.check("over its limit")
+
     def test_rejects_build_path(self):
         (self.resources / "foxdb/fox").write_bytes(f"panic at {Path.home()}/checkout/src/main.rs\0".encode())
         self.check("foxdb/fox")
