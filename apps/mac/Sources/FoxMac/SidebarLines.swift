@@ -104,12 +104,23 @@ final class CrashLine: Surface {
 }
 
 extension Workspace {
-  /// With the side list closed the line stands in the active pane, below the message box.
+  /// The one place in the active pane for "Undo", above the message box.
+  func undoSpot(width: CGFloat, height: CGFloat) -> NSRect {
+    let pane = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0 }
+    let room = pane?.frame ?? canvas.bounds
+    var floor = room.maxY - 16
+    if let chat = pane?.content as? Conversation, !chat.isHidden {
+      floor = canvas.convert(NSPoint(x: 0, y: chat.noticeFloor(height)), from: chat).y
+    }
+    return NSRect(x: (room.midX - width / 2).rounded(.down), y: (floor - height).rounded(.down), width: width, height: height)
+  }
+
+  /// With the side list closed the line stands in the active pane.
   func placeFloatingUndo() {
     guard sidebarUndoLine.superview === canvas else { return }
     let room = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0.frame } ?? canvas.bounds
-    let width = min(room.width - 24, sidebarUndoLine.width)
-    canvas.put(sidebarUndoLine, floor(room.midX - width / 2), floor(room.maxY - 16 - SidebarUndoLine.height), width, SidebarUndoLine.height)
+    let spot = undoSpot(width: min(room.width - 24, sidebarUndoLine.width), height: SidebarUndoLine.height)
+    canvas.put(sidebarUndoLine, spot.minX, spot.minY, spot.width, spot.height)
     canvas.addSubview(sidebarUndoLine, positioned: .above, relativeTo: nil)
   }
 }

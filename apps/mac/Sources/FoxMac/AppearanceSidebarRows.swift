@@ -92,7 +92,7 @@ final class SidebarAppearanceEditor: Surface {
     self.style = style
     self.model = layout
     super.init(frame: NSRect(x: 0, y: 0, width: 878, height: 493))
-    alert.messageText = "Sidebar chat rows"
+    alert.messageText = "Chat rows in the side list"
     alert.informativeText = "Choose what each chat row shows, and where."
     alert.addButton(withTitle: "Done")
     alert.accessoryView = self
@@ -181,7 +181,7 @@ final class SidebarAppearanceEditor: Surface {
       self?.several = value == "Multiple computers"
       self?.rebuild()
     }
-    mode.useSettingsStyle(style, general: true)
+    mode.useSettingsStyle(style)
     put(mode, 520, 27, 170, 26)
     _ = button("Randomize", 699, 27, 100) { [weak self] in
       guard let self else { return }
@@ -202,7 +202,7 @@ final class SidebarAppearanceEditor: Surface {
       self?.model.values["keep"] = choice == "Same height" ? ["middle", "bottom"] : nil
       self?.save()
     }
-    height.useSettingsStyle(style, general: true)
+    height.useSettingsStyle(style)
     put(style.label("Row height", -2, style.muted), 3, y + 83, 85, 26)
     put(height, 90, y + 83, 155, 27)
     _ = button("Reset", 426, y + 83, 75) { [weak self] in
@@ -226,7 +226,7 @@ final class SidebarAppearanceEditor: Surface {
       index = offset
       save()
     }
-    position.useSettingsStyle(style, general: true)
+    position.useSettingsStyle(style)
     put(position, 3, y + 9, 140, 26)
     for (delta, label, x) in [(-1, "Earlier", 151.0), (1, "Later", 224.0)] {
       let action = button(label, x, y + 9, 65) { [weak self] in
@@ -248,7 +248,7 @@ final class SidebarAppearanceEditor: Surface {
         model.values[lane]?[index] = id + ":" + form
         save()
       }
-      control.useSettingsStyle(style, general: true)
+      control.useSettingsStyle(style)
       put(control, 300, y + 9, 115, 26)
     }
     if id == "spacer" {

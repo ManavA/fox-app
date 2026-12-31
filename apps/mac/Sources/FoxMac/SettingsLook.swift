@@ -9,13 +9,31 @@ enum AppLook: String, Codable, CaseIterable {
 enum ChatWidth: String, Codable, CaseIterable {
   case comfortable, wide, full
 
-  var title: String { rawValue.capitalized }
+  var title: String { self == .comfortable ? "Normal" : rawValue.capitalized }
 
   var column: CGFloat {
     switch self {
     case .comfortable: 736
     case .wide: 1400
     case .full: .greatestFiniteMagnitude
+    }
+  }
+}
+
+enum AccentColor: String, Codable, CaseIterable {
+  case blue, violet, pink, red, orange, green, gray
+
+  var title: String { rawValue.capitalized }
+
+  var rgb: Int {
+    switch self {
+    case .blue: 0x2563eb
+    case .violet: 0x7c3aed
+    case .pink: 0xdb2777
+    case .red: 0xdc2626
+    case .orange: 0xc2570c
+    case .green: 0x15803d
+    case .gray: 0x64748b
     }
   }
 }

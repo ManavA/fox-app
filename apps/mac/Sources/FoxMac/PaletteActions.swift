@@ -23,11 +23,10 @@ extension Workspace {
       Self.recentPaletteCommands.removeAll { $0 == item.title }
       Self.recentPaletteCommands.insert(item.title, at: 0)
     }
-    view.canChangeShortcut = { [weak self] item in self?.shortcutLabel(for: item) != nil }
-    view.changeShortcut = { [weak self] item in
-      guard let self, let label = shortcutLabel(for: item) else { return }
-      owner?.root.openSettings(.keyboard, target: label)
+    view.canChangeShortcut = { [weak self] item in
+      self?.here.permissions.contains("orchestration:operate") == true && self?.shortcutLabel(for: item) != nil
     }
+    view.changeShortcut = { [weak self] item, key in await self?.changePaletteShortcut(item, key: key) ?? (nil, nil) }
     palette = view
     view.showResults(paletteHome(actions))
     addSubview(view)
@@ -42,7 +41,8 @@ extension Workspace {
     let waiting = Array(shell.chats.filter { $0.status == .needsYou && $0.archivedAt == nil && $0.id != current }.prefix(3))
     let shown = Set(waiting.map(\.id))
     let chats = waiting.map { chat in
-      Command("Needs you", chat.title, icon: "exclamationmark.bubble", subtitle: projectName(of: chat), chatID: chat.id) { [weak self] in
+      Command("Needs you", chat.title, icon: "exclamationmark.bubble", subtitle: projectName(of: chat), chatID: chat.id,
+        image: chatMark(chat)) { [weak self] in
         self?.openPaletteChat(chat.id)
       }
     } + actions.filter { $0.group == "Recent chats" && !shown.contains($0.chatID ?? "") }.prefix(6)
@@ -56,6 +56,19 @@ extension Workspace {
     return chats + [newChat].compactMap { $0 } + recent
   }
 
+  private func chatMark(_ chat: Chat) -> NSImage? {
+    projectMark(chat.projectID)
+  }
+
+  private func projectMark(_ id: String) -> NSImage? {
+    shell.projects.first { $0.id == id }.map { ProjectMark.image($0, style: s) }
+  }
+
+  private func chatPlace(_ chat: Chat) -> String {
+    let computer = hasSeveralComputers ? facts(for: chat.id).name ?? "" : ""
+    return [projectName(of: chat), computer].filter { !$0.isEmpty }.joined(separator: " · ")
+  }
+
   private func projectName(of chat: Chat) -> String {
     shell.projects.first { $0.id == chat.projectID }?.name ?? ""
   }
@@ -66,6 +79,23 @@ extension Workspace {
       guard let binding = rule.shortcut.binding else { return false }
       return binding.key == item.key.lowercased() && binding.flags == item.flags.rawValue
     }?.label
+  }
+
+  func changePaletteShortcut(_ item: Command, key: String, on host: (any KeyboardSettingsHost)? = nil) async -> (keys: String?, problem: String?) {
+    func rows() -> [KeyboardShortcutRows.Row] {
+      KeyboardShortcutRows.groups(config: sharedKeybindings, send: p.effectiveSendShortcut, search: "").flatMap(\.rows)
+    }
+    guard let host = host ?? server as? any KeyboardSettingsHost, let label = shortcutLabel(for: item),
+      let row = rows().first(where: { $0.label == label }) else { return (nil, nil) }
+    let taken = KeyboardShortcutRows.conflictLabels(for: key, when: row.when, excluding: row, rows: rows())
+    guard taken.isEmpty else { return (nil, said("Used by %1$@", taken.joined(separator: ", "))) }
+    do {
+      try await host.saveSettingsKeybinding(.init(command: row.command, key: key, when: row.when.isEmpty ? nil : row.when),
+        replacing: row.rule?.target)
+      acceptKeybindings(try await host.settingsKeybindings().fillingMetadata(from: sharedKeybindings))
+      owner?.installMenus()
+      return (rows().first { $0.command == row.command }?.keyMarks.joined(), nil)
+    } catch { return (nil, error.localizedDescription) }
   }
 
   func commandPaletteActions() -> [Command] {
@@ -101,14 +131,14 @@ extension Workspace {
         group, "New chat in...", icon: "square.and.pencil",
         searchTerms: "new thread project pick choose select", next: { [weak self] in
           let groups = self?.projectPickerGroups ?? []
-          return Palette.Level(prompt: "Search projects…", commands: groups.compactMap { group in
+          return Palette.Level(prompt: "Search projects…", commands: groups.compactMap { group -> Command? in
             guard let first = group.first else { return nil }
             if group.count == 1 {
-              return Command("Projects", first.name, icon: "folder") { [weak self] in
+              return Command("Projects", first.name, icon: "folder", image: self?.projectMark(first.id)) { [weak self] in
                 self?.newChat(in: first)
               }
             }
-            return Command("Projects", first.name, icon: "folder", next: { [weak self] in
+            return Command("Projects", first.name, icon: "folder", image: self?.projectMark(first.id), next: { [weak self] in
               Palette.Level(prompt: "Choose a folder…", commands: group.map { project in
                 Command("Folders", project.title, icon: "folder") { [weak self] in
                   self?.newChat(in: project)
@@ -124,7 +154,7 @@ extension Workspace {
         self?.openCreatedPaletteProject(remote) { try await remote.ensureScratchProject() }
       })
       items.append(Command(group, "New project", icon: "folder.badge.plus") { [weak self] in
-        self?.showProjectPanel(step: .newProject)
+        self?.startNewProject()
       })
       items.append(Command(group, "Clone repository…", icon: "arrow.down.to.line") { [weak self] in
         self?.showProjectPanel(step: .repository)
@@ -231,13 +261,24 @@ extension Workspace {
         searchTerms: "new chat computer host remote") { [weak self] in self?.askWhereToRun() })
     }
     items += sidebarViewCommands(group)
+    items += conversationLookActions + [speedAction].compactMap { $0 }
     items.append(Command(group,
       p.paneHeadersOnHover == true ? "Always show pane headers" : "Show pane headers on hover",
       icon: "rectangle.topthird.inset.filled", searchTerms: "pane header title bar hover") { [weak self] in
         self?.changePaletteAppearance { $0.paneHeadersOnHover = $0.paneHeadersOnHover != true }
       })
-    items += conversationLookActions
     if let chat = contextChat {
+      for level in ChatDetail.allCases where level != p.detail(of: chat.id) {
+        items.append(Command(group, "Show: " + level.title, icon: "text.alignleft",
+          searchTerms: "chat detail amount output steps thinking brief normal everything") { [weak self] in self?.setChatDetail(level) })
+      }
+      let look = p.appLook ?? .standard
+      for style in AppLook.allCases where style != look {
+        items.append(Command(group, "Style: " + style.title, icon: "textformat",
+          searchTerms: "look terminal monospace standard font") { [weak self] in
+            self?.changePaletteAppearance { $0.appLook = style }
+          })
+      }
       let muted = isTabMuted(.chat(chat.id))
       items.append(Command(group, muted ? "Unmute" : "Mute", icon: muted ? "bell" : "bell.slash") { [weak self] in
         self?.toggleTabMute(.chat(chat.id))
@@ -274,7 +315,7 @@ extension Workspace {
         })
       }
       if let chat = contextChat, shell.chats.contains(where: { $0.parentID == chat.id }) {
-        items.append(Command(group, "Show subagents", icon: "person.2", searchTerms: "workers agents group") { [weak self] in
+        items.append(Command(group, "Show helpers", icon: "person.2", searchTerms: "subagents workers agents group") { [weak self] in
           self?.showSubagents(of: chat.id)
         })
       }
@@ -285,7 +326,8 @@ extension Workspace {
       max($0.updatedAt, visits[$0.id] ?? .distantPast) > max($1.updatedAt, visits[$1.id] ?? .distantPast)
     }
     items += recent.prefix(9).map { chat in
-      Command("Recent chats", chat.title, icon: "bubble.left", subtitle: projectName(of: chat), chatID: chat.id) { [weak self] in
+      Command("Recent chats", chat.title, icon: "bubble.left", subtitle: projectName(of: chat), chatID: chat.id,
+        image: chatMark(chat)) { [weak self] in
         self?.openPaletteChat(chat.id)
       }
     }
@@ -338,7 +380,7 @@ extension Workspace {
   }
 
   var conversationLookActions: [Command] {
-    let amount = p.chatDetail ?? .normal, style = p.appLook ?? .standard
+    let amount = p.chatDetail ?? .brief, style = p.appLook ?? .standard
     let amounts: [(ChatDetail, String, String)] = [
       (.brief, "Answer first", "Steps folded in one line"), (.normal, "Every step", "Everything in order, open"),
       (.everything, "Full output", "Steps, thinking and terminal output"),
@@ -347,7 +389,7 @@ extension Workspace {
       Command("Actions", NativeStrings.text("Text in the conversation"), icon: "text.alignleft",
         subtitle: amounts.first { $0.0 == amount }.map { NativeStrings.text($0.1) } ?? "",
         searchTerms: "amount detail answer first every step full output brief normal everything activity",
-        next: { [weak self] in
+        valueName: "Text", next: { [weak self] in
           Palette.Level(prompt: "Text in the conversation", commands: amounts.map { value, title, detail in
             Command("Text in the conversation", NativeStrings.text(title), icon: "text.alignleft",
               subtitle: NativeStrings.text(detail), checked: value == amount) { [weak self] in
@@ -357,7 +399,7 @@ extension Workspace {
         }),
       Command("Actions", NativeStrings.text("Style of the conversation"), icon: "textformat",
         subtitle: NativeStrings.text(style.title), searchTerms: "standard monospace terminal look",
-        next: { [weak self] in
+        valueName: "Style", next: { [weak self] in
           Palette.Level(prompt: "Style of the conversation", commands: AppLook.allCases.map { value in
             Command("Style of the conversation", NativeStrings.text(value.title), icon: "textformat",
               checked: value == style) { [weak self] in
@@ -371,7 +413,7 @@ extension Workspace {
   private var paletteAppearanceActions: [Command] {
     let themes = Look.settingsChoices + (p.customThemes ?? []).map(\.look)
     func themeAction(_ title: String, slot: Mode) -> Command {
-      Command("Actions", title, icon: "paintpalette", next: { [weak self] in
+      Command("Actions", title, icon: "paintpalette", valueName: slot == .system ? "Theme" : "", next: { [weak self] in
         let items = themes.filter {
           slot == .system || (slot == .light ? $0.light != nil : $0.dark != nil)
         }.map { look in
@@ -386,7 +428,7 @@ extension Workspace {
       themeAction("Change theme", slot: .system),
       themeAction("Change light theme", slot: .light),
       themeAction("Change dark theme", slot: .dark),
-      Command("Actions", "Change appearance", icon: "circle.lefthalf.filled", next: { [weak self] in
+      Command("Actions", "Change appearance", icon: "circle.lefthalf.filled", valueName: "Appearance", next: { [weak self] in
         Palette.Level(prompt: "Search appearance…", commands: Mode.allCases.map { mode in
           Command("Change appearance", mode.rawValue, icon: "circle.lefthalf.filled") { [weak self] in
             self?.changePaletteAppearance { $0.mode = mode }
@@ -427,6 +469,39 @@ extension Workspace {
     }
   }
 
+  var speedAction: Command? {
+    guard let chat = focused, chat.online, let selection = chat.draft.selection,
+      let model = chat.modelProvider(selection.instanceId)?.pickerModel(selection.model) else { return nil }
+    guard let option = model.speedOption else {
+      return Command("Actions", NativeStrings.text("Speed"), icon: "bolt", subtitle: NativeStrings.text("Standard only"),
+        searchTerms: "speed fast") { [weak chat] in chat?.showModelMenu() }
+    }
+    let current = option.value(in: selection)
+    let commands: [Command] = option.pickerValues.map { value in
+      let detail = value.speedDetail.map { NativeStrings.text($0) } ?? ""
+      return Command("Speed", NativeStrings.text(value.label), icon: "bolt", subtitle: detail, checked: current == value.value) { [weak chat] in
+        guard let chat, let chosen = chat.draft.selection, chosen.pickerKey == selection.pickerKey else { return }
+        chat.changeModel(chosen.setting(option.id, to: value.value))
+      }
+    }
+    return Command("Actions", NativeStrings.text("Speed"), icon: "bolt", subtitle: model.speedWords(selection),
+      searchTerms: "speed fast standard service tier", valueName: "Speed", next: { Palette.Level(prompt: "Speed", commands: commands) })
+  }
+
+  func modelValues(_ phrase: String) -> [Command] {
+    guard let chat = focused, chat.online, phrase.count >= 2 else { return [] }
+    let agent = chat.draft.newChat == nil ? chat.draft.selection?.instanceId : nil
+    return ModelPickerCatalog(providers: chat.catalog).entries.filter { entry in
+      entry.available && entry.model.isLegacy != true && (agent == nil || entry.provider.instanceId == agent)
+        && (PaletteMatch.rank(entry.model.name, phrase) ?? PaletteMatch.last) < 5
+    }.map { entry in
+      Command("Actions", NativeStrings.text("Model") + ": " + entry.model.name, icon: "cpu", subtitle: entry.provider.title,
+        checked: chat.draft.selection.map { $0.instanceId == entry.provider.instanceId && $0.model == entry.model.slug } ?? false) {
+        [weak chat] in chat?.changeModel(FoxModel(instanceId: entry.provider.instanceId, model: entry.model.slug))
+      }
+    }
+  }
+
   private func searchPalette(_ view: Palette, query: String) {
     view.searchTask?.cancel()
     let phrase = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -435,13 +510,12 @@ extension Workspace {
       view.showResults(paletteHome(view.matching("")))
       return
     }
-    let chats = shell.chats.filter { chat in
-      phrase.split(whereSeparator: \.isWhitespace).allSatisfy {
-        chat.title.localizedStandardContains(String($0))
-      }
+    let visits = owner?.root.recentPaletteChats ?? [:]
+    let chats = shell.chats.filter { PaletteMatch.rank($0.title, phrase) != nil }.sorted {
+      max($0.updatedAt, visits[$0.id] ?? .distantPast) > max($1.updatedAt, visits[$1.id] ?? .distantPast)
     }
     let titleResults = chats.map { chat in
-      Command("Chats", chat.title, icon: "bubble.left", subtitle: markStyle(for: chat.id)?.summary ?? "", chatID: chat.id) { [weak self] in
+      Command("Chats", chat.title, icon: "bubble.left", subtitle: chatPlace(chat), chatID: chat.id, image: chatMark(chat)) { [weak self] in
         self?.openPaletteChat(chat.id)
       }
     }
@@ -452,17 +526,17 @@ extension Workspace {
       }
     let projects = orderedSettingsProjects.filter { project in
       guard project.archivedAt == nil, facts(for: project.id).connected else { return false }
-      return phrase.split(whereSeparator: \.isWhitespace).allSatisfy {
-        project.name.localizedStandardContains(String($0))
-      }
+      return PaletteMatch.rank(project.name, phrase) != nil
     }.map { project in
-      Command("Projects", "New chat in " + project.name, icon: "folder", subtitle: markStyle(for: project.id)?.summary ?? "") { [weak self] in
+      Command("Projects", "New chat in " + project.name, icon: "folder", subtitle: markStyle(for: project.id)?.summary ?? "",
+        image: ProjectMark.image(project, style: s)) { [weak self] in
         self?.newChat(project.id)
       }
     }
     let projectTitles = Set(projects.map(\.title))
     let results = Palette.ranked(
-      local.filter { !projectTitles.contains($0.title) } + titleResults + projects + settings, for: phrase)
+      local.filter { !projectTitles.contains($0.title) } + Palette.values(view.values, matching: phrase) + modelValues(phrase)
+        + titleResults + projects + settings, for: phrase)
     guard phrase.count >= 2, let search = historySearch(older: false) else {
       view.showResults(results, empty: "No matching results.")
       return
@@ -473,19 +547,18 @@ extension Workspace {
     let remotes = places.filter(\.facts.connected).compactMap {
       server(for: ComputerID.any($0.id)) as? RemoteServer
     }
+    let archive = view.archive ?? Task { await Self.archivedChats(on: remotes) }
+    view.archive = archive
     view.searchTask = Task { [weak self, weak view] in
       do {
         try await Task.sleep(for: .milliseconds(150))
         async let history = search(String(phrase.prefix(200)))
-        async let archive = Self.archivedChats(on: remotes)
         let matches = try await history
-        let archived = await archive
+        let archived = await archive.value
         try Task.checkCancellation()
         let archivedTitles = Dictionary(archived.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
         let archivedResults = archived.filter { chat in
-          phrase.split(whereSeparator: \.isWhitespace).allSatisfy {
-            chat.title.localizedStandardContains(String($0))
-          }
+          PaletteMatch.rank(chat.title, phrase) != nil
         }.map { chat in
           Command("Archived chats", chat.title, icon: "archivebox") { [weak self] in
             self?.openPaletteChat(chat.id, archivedTitle: chat.title)

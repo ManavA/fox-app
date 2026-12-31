@@ -95,7 +95,8 @@ extension SourceList {
     }
     if s.sidebarAgentsByState {
       return ChatStatus.allCases.map { status in
-        (status == .done ? "Done" : status.title, ranked.filter { $0.status == status })
+        let group = ranked.filter { $0.status == status }
+        return (status == .done ? "Done" : status.title, status == .needsYou ? group.waitingLongestFirst : group)
       }
     }
     let shelf = working ? ranked.filter(\.belongsToWorkingShelf) : []
@@ -307,7 +308,7 @@ extension Settings {
     let p = workspace.p
     rows.section("Alerts")
     for kind in AttentionKind.allCases {
-      let choice = Choice(kind.title, AlertMode.allCases.map(\.title), p.alertMode(kind).title) {
+      let choice = Choice(kind.settingTitle, AlertMode.allCases.map(\.title), p.alertMode(kind).title) {
         [weak self] title in
         guard let self, let mode = AlertMode.allCases.first(where: { $0.title == title }) else { return }
         change {
@@ -316,9 +317,9 @@ extension Settings {
         }
         if mode != .off { requestBackgroundAlerts() }
       }
-      rows.item(kind.title, icon: kind.symbol, controls: [choice])
+      rows.item(kind.settingTitle, icon: kind.symbol, controls: [choice])
     }
-    generalToggle(rows, "Alert panel", "", value: p.attentionPanelEnabled != false, key: \.attentionPanelEnabled)
+    generalToggle(rows, "Alerts in the menu bar", "", value: p.attentionPanelEnabled != false, key: \.attentionPanelEnabled)
     phoneAlertsRow(rows)
     rows.advanced("Alerts Advanced", open: generalAdvanced.contains("alerts")) { [weak self] open in
       if open { self?.generalAdvanced.insert("alerts") } else { self?.generalAdvanced.remove("alerts") }
@@ -328,7 +329,7 @@ extension Settings {
       let record = ShortcutButton()
       record.title = p.attentionPanelShortcut?.title ?? NativeStrings.text("Set shortcut")
       record.toolTip = record.title
-      record.setAccessibilityLabel("Alert panel shortcut")
+      record.setAccessibilityLabel("Shortcut for alerts")
       record.isEnabled = !workspace.live || supported == true
       let hint = NSTextField(wrappingLabelWithString: NativeStrings.text(
         workspace.live && supported == false ? "Global shortcuts are unavailable here" : generalShortcutStatus ?? ""))
@@ -348,21 +349,21 @@ extension Settings {
         change { $0.attentionPanelShortcut = binding }
         return true
       }
-      let reset = generalReset(p.attentionPanelShortcut != nil, "Clear alert panel shortcut") { [weak record] in
+      let reset = generalReset(p.attentionPanelShortcut != nil, "Shortcut for alerts") { [weak record] in
         if record?.recordEvent?(nil) != true { record?.recordStatus?("Could not set shortcut") }
       }
-      rows.item("Alert panel shortcut", controls: [record],
+      rows.item("Shortcut for alerts", controls: [record],
         reset: reset, liveStatus: hint)
     }
-    generalToggle(rows, "Fox Connect join requests",
-      "Show a notification when a computer asks to join. Dismissing or rejecting a request silences new notifications for 24 hours.",
+    generalToggle(rows, "When a computer asks to join",
+      "Shows a notification. After you close or refuse a request, it stays quiet for 24 hours.",
       value: p.hostRequestNotificationsEnabled != false, key: \.hostRequestNotificationsEnabled)
 
-    rows.section("Sidebar")
+    rows.section("Side list")
     let hidden = p.hiddenNavigationEntries ?? []
     let entries = NavigationEntry.allCases
     let current = NavigationEntriesChoice.summary(hidden)
-    let navigation = NavigationEntriesChoice("Navigation entries", [current + " "] + entries.map(\.title), current + " ") {
+    let navigation = NavigationEntriesChoice("Links in the side list", [current + " "] + entries.map(\.title), current + " ") {
       [weak self] title in
       guard let entry = entries.first(where: { $0.title == title }) else { return }
       self?.change {
@@ -373,11 +374,11 @@ extension Settings {
     }
     navigation.settings = self
     navigation.item(at: 0)?.isHidden = true
-    let resetNavigation = generalReset(!hidden.isEmpty, "Show all navigation entries") { [weak self] in
+    let resetNavigation = generalReset(!hidden.isEmpty, "Links in the side list") { [weak self] in
       self?.change { $0.hiddenNavigationEntries = [] }
     }
-    rows.item("Navigation entries",
-      "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
+    rows.item("Links in the side list",
+      "Choose which links show in the side list. Settings always shows. Saved on this device.",
       controls: [navigation], reset: resetNavigation)
 
     generalChoice(rows, "Organize chats by", "The groups of the side list. The button next to the search has the same choices.",
@@ -398,36 +399,36 @@ extension Settings {
     }
 
     let groupingReset = generalReset((p.sidebarProjectGroupingMode ?? .repository) != .repository,
-      "Reset project grouping to default") { [weak self] in
+      "Combine the same project from all computers") { [weak self] in
       self?.change {
         $0.sidebarProjectGroupingMode = .repository
       }
     }
-    rows.item("Project grouping", "Combine matching repositories across computers.", controls: [
-      SettingsSwitch("Project grouping", on: p.sidebarProjectGroupingMode != .separate) {
+    rows.item("Combine the same project from all computers", "Projects with the same Git address show as one.", controls: [
+      SettingsSwitch("Combine the same project from all computers", on: p.sidebarProjectGroupingMode != .separate) {
         [weak self] value in self?.change { $0.setProjectGrouping(value) }
       },
     ], reset: groupingReset)
-    rows.advanced("Sidebar Advanced", open: generalAdvanced.contains("sidebar")) { [weak self] open in
+    rows.advanced("Side list Advanced", open: generalAdvanced.contains("sidebar")) { [weak self] open in
       if open { self?.generalAdvanced.insert("sidebar") } else { self?.generalAdvanced.remove("sidebar") }
     }
     let order = p.sidebarProjectSortOrder ?? .updated
-    generalChoice(rows, "Project order", "Order of projects in the sidebar project picker and command palette.",
+    generalChoice(rows, "Project order", "Order of projects in the project list and in search.",
       choices: ProjectSortOrder.allCases, selection: order, defaultValue: .updated,
       key: \.sidebarProjectSortOrder, title: \.title)
-    generalToggle(rows, "Working section",
-      "Fold working and monitoring chats into a Working section. They return to the top of the inbox when they need you. It shows only in One list.",
+    generalToggle(rows, "Own section for working chats",
+      "Working chats go to their own section and come back to the top when they need you. It shows only in One list.",
       value: p.sidebarWorkingShelfEnabled == true, key: \.sidebarWorkingShelfEnabled, defaultValue: false)
 
     rows.section("Confirmations")
-    generalToggle(rows, "Unpin confirmation", "Ask before unpinning a chat from the pinned section.",
+    generalToggle(rows, "Ask before unpinning", "Ask before unpinning a chat from the pinned section.",
       value: p.confirmThreadUnpin == true, key: \.confirmThreadUnpin, defaultValue: false,
       accessibility: "Confirm chat unpinning")
-    generalToggle(rows, "Archive confirmation",
-      "Require a second click on the inline archive action before a chat is archived.",
+    generalToggle(rows, "Ask before archiving",
+      "The archive button in the list then needs a second click.",
       value: p.confirmThreadArchive == true, key: \.confirmThreadArchive, defaultValue: false,
       accessibility: "Confirm chat archiving")
-    generalToggle(rows, "Delete confirmation", "Ask before deleting a chat and its history.",
+    generalToggle(rows, "Ask before deleting", "Ask before deleting a chat and its history.",
       value: p.confirmThreadDelete != false, key: \.confirmThreadDelete, defaultValue: true,
       accessibility: "Confirm chat deletion")
     #if !FOX_STORE
@@ -444,20 +445,19 @@ extension Settings {
             ? "The background service runs now. Your choice applies when you quit." : nil)
       }
     #endif
-    generalChoice(rows, "Quit shortcut", "Hold mode also quits on two quick presses.",
+    generalChoice(rows, "Quit with ⌘Q", "With Hold, two quick presses also quit.",
       choices: QuitShortcut.allCases, selection: p.confirmQuit ?? .hold, defaultValue: .hold,
       key: \.confirmQuit, title: \.title)
 
     rows.section("Display")
-    generalToggle(rows, "Show usage consumed",
-      "Fill usage limit bars from 0% to 100% used instead of draining the remaining allowance.",
-      value: p.usageLimitsShowUsed == true, key: \.usageLimitsShowUsed, defaultValue: false,
-      resetLabel: "Reset usage limit bar direction to default")
-    generalChoice(rows, "Language", "System default follows your browser or OS language.",
+    generalToggle(rows, "Usage bars show what is used",
+      "Bars fill up as you use your limit. When off, they show what is left.",
+      value: p.usageLimitsShowUsed == true, key: \.usageLimitsShowUsed, defaultValue: false)
+    generalChoice(rows, "Language", "System default follows the language of this Mac.",
       choices: ["system"] + NativeStrings.languages,
       selection: p.language.map { NativeStrings.languages.contains($0) ? $0 : "system" } ?? "en",
       defaultValue: "en", key: \.language) { NativeStrings.languageNames[$0] ?? "System default" }
-    generalChoice(rows, "Time format", "System default follows your browser or OS clock preference.",
+    generalChoice(rows, "Time format", "System default follows the clock of this Mac.",
       choices: TimestampFormat.allCases, selection: p.timestampFormat ?? .locale, defaultValue: .locale,
       key: \.timestampFormat, title: \.title)
     generalPrivacyRows(rows)
@@ -468,19 +468,18 @@ extension Settings {
     _ changed: Bool, _ label: String, _ action: @escaping () -> Void
   ) -> ActionButton? {
     guard changed else { return nil }
-    return workspace.s.button(label, "arrow.counterclockwise", action)
+    return workspace.s.resetButton(label, action)
   }
 
   private func generalToggle(
     _ rows: SettingsRows, _ label: String, _ help: String, value: Bool,
-    key: WritableKeyPath<Preferences, Bool?>, defaultValue: Bool? = nil, accessibility: String? = nil,
-    resetLabel: String? = nil
+    key: WritableKeyPath<Preferences, Bool?>, defaultValue: Bool? = nil, accessibility: String? = nil
   ) {
     let toggle = SettingsSwitch(accessibility ?? label, on: value) { [weak self] on in
       self?.change { $0[keyPath: key] = on }
     }
     let reset = generalReset(defaultValue.map { value != $0 } ?? false,
-      resetLabel ?? ("Reset " + label.lowercased() + " to default")) { [weak self] in
+      label) { [weak self] in
         self?.change { $0[keyPath: key] = defaultValue }
       }
     rows.item(label, help, controls: [toggle], reset: reset)
@@ -495,7 +494,7 @@ extension Settings {
       self?.change { $0[keyPath: key] = choices.first { title($0) == value } }
     }
     let reset = generalReset(current != defaultValue,
-      "Reset " + label.lowercased() + " to default") { [weak self] in
+      label) { [weak self] in
         self?.change { $0[keyPath: key] = defaultValue }
       }
     rows.item(label, help, controls: [choice], reset: reset)
@@ -556,4 +555,10 @@ extension Workspace {
     }
   }
 
+}
+
+extension [Chat] {
+  var waitingLongestFirst: Self {
+    sorted { ($0.requestAt ?? $0.updatedAt, $0.id) < ($1.requestAt ?? $1.updatedAt, $1.id) }
+  }
 }

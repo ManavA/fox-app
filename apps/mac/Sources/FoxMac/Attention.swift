@@ -23,6 +23,14 @@ enum AttentionKind: String, CaseIterable {
     }
   }
 
+  var settingTitle: String {
+    switch self {
+    case .request: "When an agent needs you"
+    case .finished: "When there is a new result"
+    case .failed: "When an agent fails"
+    }
+  }
+
   var symbol: String {
     switch self {
     case .request: "bell"
@@ -148,6 +156,10 @@ extension Preferences {
       identifier: "decline", title: NativeStrings.text("Decline"), options: .authenticationRequired)
     return [
       .init(identifier: "approval", actions: [yes, no, openAction], intentIdentifiers: []),
+      .init(identifier: "limit", actions: [
+        UNNotificationAction(identifier: "wait", title: NativeStrings.text("Wait, then continue"), options: .authenticationRequired),
+        openAction,
+      ], intentIdentifiers: []),
       .init(identifier: "waiting", actions: [openAction], intentIdentifiers: []),
     ]
   }
@@ -316,7 +328,8 @@ extension Preferences {
     Task { [weak self] in
       let rows = body == nil ? await Self.messages(server, chat.id) : []
       guard let self, pending[id] != nil, frontChat != chat.id else { return }
-      let notice = Self.words(chat, kind: kind, rows: rows)
+      let agent = workspace.facts(for: chat.id).providers.first { $0.instanceId == chat.model?.instanceId }?.title
+      let notice = Self.words(chat, kind: kind, rows: rows, agent: agent, clock: workspace.s.timestampFormat)
       let content = UNMutableNotificationContent()
       content.title = chat.title
       if let name = workspace.markStyle(for: chat.id)?.name { content.subtitle = name }
@@ -345,12 +358,20 @@ extension Preferences {
     }
   }
 
-  static func words(_ chat: Chat, kind: AttentionKind, rows: [ChatMessage])
+  static func words(_ chat: Chat, kind: AttentionKind, rows: [ChatMessage], agent: String? = nil,
+    clock: TimestampFormat = .locale)
     -> (body: String, category: String, request: ChatMessage?)
   {
     switch kind {
     case .finished: return (rows.answerPreview ?? NativeStrings.text("The run finished."), "waiting", nil)
-    case .failed: return (rows.failurePreview ?? NativeStrings.text("The run failed."), "waiting", nil)
+    case .failed:
+      if let limit = chat.limit {
+        if limit.waiting, limit.retryAt > .now {
+          return (said("Continues at %1$@", clock.clock(limit.retryAt)), "waiting", nil)
+        }
+        return (limit.words(agent ?? NativeStrings.text("The agent"), clock: clock), limit.waiting ? "waiting" : "limit", nil)
+      }
+      return (rows.failurePreview ?? NativeStrings.text("The run failed."), "waiting", nil)
     case .request:
       let open = rows.filter(\.isOpenRequest)
       guard open.count == 1, let row = open.first else {
@@ -404,6 +425,10 @@ extension Preferences {
     guard let notice = pending.removeValue(forKey: id), let w = app?.workspace else { return }
     let chat = notice.chat.id
     let server = w.server(for: chat)
+    if action == "wait" {
+      await waitForLimit(notice.chat, on: server, in: w)
+      return
+    }
     let open = w.facts(for: chat).connected && notice.request != nil && action != "open"
       ? await Self.messages(server, chat).filter(\.isOpenRequest) : []
     guard open.count == 1, let row = open.first, let request = row.requestID, request == notice.request,
@@ -418,6 +443,21 @@ extension Preferences {
       try await server.send(command)
     } catch {
       self.open(chat)
+      w.report(error.localizedDescription)
+    }
+  }
+
+  private func waitForLimit(_ chat: Chat, on server: any FoxServer, in w: Workspace) async {
+    guard let limit = chat.limit, let source = server as? any ChatNoticeServer, w.facts(for: chat.id).connected,
+      w.shell.chats.first(where: { $0.id == chat.id })?.limit?.runID == limit.runID
+    else {
+      open(chat.id)
+      return
+    }
+    do {
+      try await source.setLimitWait(chat.id, limit: limit, waits: true)
+    } catch {
+      open(chat.id)
       w.report(error.localizedDescription)
     }
   }

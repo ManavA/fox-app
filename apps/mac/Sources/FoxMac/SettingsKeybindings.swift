@@ -66,8 +66,8 @@ extension Workspace {
 
   func runSharedKeybinding(_ event: NSEvent) -> Bool {
     for rule in matchingKeyboardRules(event) where palette == nil || rule.command == "commandPalette.toggle" {
-      if palette != nil, rule.command == "commandPalette.toggle" {
-        hidePalette()
+      if let palette, rule.command == "commandPalette.toggle" {
+        if !palette.returnToStart() { hidePalette() }
         return true
       }
       if runKeyboardCommand(rule.command) { return true }

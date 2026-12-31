@@ -54,7 +54,7 @@ private func visible(_ view: NSView) -> Bool {
       #expect(!descendants(chat.transcript).contains { $0 is TranscriptNavigation && visible($0) }, "Navigation gutter at \(width)")
     }
   }
-  #expect(descendants(chat.transcript).contains { $0.accessibilityLabel() == "You stopped after 24s" })
+  #expect(descendants(chat.transcript).contains { $0.accessibilityLabel()?.hasPrefix("You stopped after 24s") == true })
   #expect(!chat.editor.isAutomaticDashSubstitutionEnabled)
   #expect(!chat.editor.isAutomaticQuoteSubstitutionEnabled)
   #expect(!chat.editor.isAutomaticTextReplacementEnabled)
@@ -434,8 +434,8 @@ private struct LayoutTerminal: TerminalSession {
   workspace.needsLayout = true
   workspace.layoutSubtreeIfNeeded()
   #expect(visible(workspace.add))
-  #expect(chat.heroHeading.stringValue == "Add a project to start")
-  #expect(chat.heroHeading.frame.width >= chat.heroHeading.intrinsicContentSize.width)
+  #expect(visible(chat.draftStart.open) && !visible(chat.composer) && !visible(chat.permission))
+  #expect(chat.draftStart.frame.minY >= 0 && chat.draftStart.frame.maxY <= chat.bounds.height)
   let palette = Palette(workspace.s, [
     Command("Folders", "Add existing folder", icon: "folder", subtitle: "Open a folder on this computer"),
   ], "Add Project")

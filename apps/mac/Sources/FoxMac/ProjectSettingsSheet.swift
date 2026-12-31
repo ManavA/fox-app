@@ -47,7 +47,7 @@ final class ProjectSettingsSheet: NSObject {
     field.textColor = style.text
     field.isBezeled = false
     field.drawsBackground = false
-    field.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.7))
+    field.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     field.heightAnchor.constraint(equalToConstant: 28).isActive = true
     add(label, field)
     return field
@@ -57,7 +57,7 @@ final class ProjectSettingsSheet: NSObject {
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
     scroll.drawsBackground = false
-    scroll.paint(style.panel, style.corner(8), style.line)
+    scroll.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     scroll.heightAnchor.constraint(equalToConstant: 96).isActive = true
     let editor = ProjectCommandEditor(frame: NSRect(x: 0, y: 0, width: 462, height: 96))
     editor.placeholderColor = style.muted
@@ -84,7 +84,7 @@ final class ProjectSettingsSheet: NSObject {
 
   func choice(_ label: String, _ values: [String], _ value: String) -> Choice {
     let control = Choice(label, values, value) { _ in }
-    control.useSettingsStyle(style, general: true)
+    control.useSettingsStyle(style)
     control.heightAnchor.constraint(equalToConstant: 28).isActive = true
     add(label, control)
     return control
@@ -111,7 +111,7 @@ final class ProjectSettingsSheet: NSObject {
     let row = NSStackView(views: [title, NSView(), control])
     row.alignment = .centerY
     row.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
-    row.paint(style.panel, style.corner(8), style.line)
+    row.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     row.heightAnchor.constraint(equalToConstant: 36).isActive = true
     control.widthAnchor.constraint(equalToConstant: 34).isActive = true
     control.heightAnchor.constraint(equalToConstant: 22).isActive = true
@@ -157,7 +157,7 @@ final class ProjectSettingsSheet: NSObject {
 
   private func button(_ title: String, destructive: Bool = false, run: @escaping () -> Void) -> ActionButton {
     let button = style.button(title, nil, run)
-    button.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.7))
+    button.paint(style.settingsControlFill, style.corner(14), style.settingsContrastEdge)
     button.contentTintColor = destructive ? style.red : style.text
     button.widthAnchor.constraint(greaterThanOrEqualToConstant: button.intrinsicContentSize.width + 12).isActive = true
     button.heightAnchor.constraint(equalToConstant: 28).isActive = true

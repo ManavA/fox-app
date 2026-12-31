@@ -12,16 +12,19 @@ extension ChatMessage {
 }
 
 extension ComposerRequestCard {
-  /// Sends what the person chose. `sent` runs at once, `failed` when the server refuses.
+  /// Sends what the person chose. `sent` runs at once, then `accepted` or `failed` with the word of the server.
   func answers(
     _ server: @escaping () -> (any FoxServer, ChatID)?, sent: @escaping (ChatMessage) -> Void,
-    failed: @escaping (ChatMessage, String) -> Void
+    accepted: @escaping (ChatID, ChatMessage) -> Void = { _, _ in }, failed: @escaping (ChatMessage, String) -> Void
   ) {
     func send(_ row: ChatMessage, _ command: @escaping (ChatID, String) -> FoxCommand) {
       guard message == row, enabled, let request = row.requestID, let (server, chat) = server() else { return }
       sent(row)
       Task {
-        do { try await server.send(command(chat, request)) } catch { failed(row, error.localizedDescription) }
+        do {
+          try await server.send(command(chat, request))
+          accepted(chat, row)
+        } catch { failed(row, error.localizedDescription) }
       }
     }
     onApproval = { [weak self] row, decision in

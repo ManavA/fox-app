@@ -3,38 +3,36 @@ import FoxKit
 
 extension Workspace {
   func inspectDatabase() {
-    guard
-      let project = contextChat?.projectID, let panel = inspector("FoxDB")
-    else { return }
+    guard let project = contextChat?.projectID, let panel = inspector("FoxDB") else { return }
     let search = LiteralSearchField()
-    search.placeholderString = "Find decisions"
+    search.placeholderString = NativeStrings.text("Find decisions")
     search.sendsSearchStringImmediately = false
-    search.sendsWholeSearchString = true
+    search.sendsWholeSearchString = false
     search.target = panel
     search.action = #selector(Inspector.searchMemory)
-    let pick = Choice("FoxDB", ["Ready", "Map", "Memory"], "Ready") { [weak panel] _ in
-      panel?.reload()
-    }
+    let pages = ["Decisions", "Index", "Map"]
+    let pick = Choice("Memory", pages, "Decisions") { [weak panel] _ in panel?.reload() }
     panel.reloadAction = { [weak panel] in
       guard let panel else { return }
-      panel.reset()
-      panel.controls.addArrangedSubview(pick)
       let page = pick.titleOfSelectedItem
-      if page == "Memory" { panel.controls.addArrangedSubview(search) }
-      pick.isEnabled = false
+      let typing = panel.controls.arrangedSubviews.contains(search) && page == "Decisions"
+      if typing { panel.doc.subviews = []; panel.show("") }
+      else {
+        panel.reset()
+        panel.controls.addArrangedSubview(pick)
+        if page == "Decisions" { panel.controls.addArrangedSubview(search) }
+      }
       panel.run {
-        defer { pick.isEnabled = true }
         do {
           switch page {
           case "Map": panel.map(try await panel.remote.modules(project, panel.chat))
-          case "Memory": try await panel.memory(project, search.stringValue, nil)
-          default: panel.ready(try await panel.remote.readiness(project, panel.chat))
+          case "Index": panel.ready(try await panel.remote.readiness(project, panel.chat))
+          default: try await panel.memory(project, search.stringValue, nil)
           }
         } catch {
-          panel.status.stringValue = "FoxDB unavailable"
-          panel.show(
-            "Check the connection and server permissions. Ready and Map need the Fox CLI and an indexed folder."
-          )
+          if Task.isCancelled { return }
+          panel.status.stringValue = NativeStrings.text("Memory is not available")
+          panel.show(NativeStrings.text("Check the connection to this computer and what you may do there. The project settings show the state of its index."))
         }
       }
     }
@@ -43,7 +41,17 @@ extension Workspace {
 }
 
 extension Inspector {
-  @objc func searchMemory() { reload() }
+  @objc func searchMemory() {
+    memorySearch?.cancel()
+    memorySearch = Task { [weak self] in
+      await self?.loadTask?.value
+      if !Task.isCancelled { self?.reload() }
+    }
+  }
+  func loadMoreMemory() {
+    guard let moreMemory, list.contentView.bounds.maxY > doc.frame.height - 60 else { return }
+    moreMemory()
+  }
   func line(_ title: String, _ action: @escaping () -> Void) {
     let b = s.button(title, nil, action)
     b.alignment = .left
@@ -78,11 +86,18 @@ extension Inspector {
     }
     (doc.subviews.first as? ActionButton)?.run?()
   }
+  static func memoryTitle(_ entry: Decisions.Entry) -> String {
+    let date = entry.at.flatMap { try? Date($0, strategy: .iso8601) }?.formatted(date: .abbreviated, time: .omitted)
+    return [entry.title, entry.author, date].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
+  }
+
   func memory(_ project: String, _ query: String, _ cursor: Int?) async throws {
     let result = try await remote.decisions(project, query: query, cursor: cursor, reference: nil)
-    status.stringValue = result.entries.isEmpty ? "No decisions found" : "Saved decisions"
+    if cursor == nil || !result.entries.isEmpty {
+      status.stringValue = NativeStrings.text(result.entries.isEmpty ? "No decisions found" : "Saved decisions")
+    }
     for entry in result.entries {
-      line(entry.title) { [weak self] in
+      line(Self.memoryTitle(entry)) { [weak self] in
         guard let self, !busy else { return }
         run { [self] in
           let record = try await remote.decisions(
@@ -94,13 +109,11 @@ extension Inspector {
         }
       }
     }
-    if let next = result.nextCursor {
-      line("Next page…") { [weak self] in
-        guard let self, !busy else { return }
-        doc.subviews = []
-        show("")
-        run { [self] in try await memory(project, query, next) }
-      }
-    }
+    moreMemory = result.nextCursor.map { next in { [weak self] in
+      guard let self, !busy else { return }
+      moreMemory = nil
+      run { [self] in try await memory(project, query, next) }
+    } }
+    needsLayout = true
   }
 }

@@ -408,7 +408,7 @@ final class SettingsField: NSTextField, NSTextFieldDelegate, SettingsSized {
     super.init(frame: .zero)
     cell = ProjectNameCell(textCell: value)
     stringValue = value
-    placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
+    placeholderAttributedString = NSAttributedString(string: NativeStrings.text(placeholder), attributes: [
       .foregroundColor: style.muted, .font: style.settingsRowFont,
     ])
     delegate = self

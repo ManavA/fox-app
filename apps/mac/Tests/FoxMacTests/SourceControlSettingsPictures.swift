@@ -171,8 +171,8 @@ struct SourceSettingsFixture {
       provider("gitcafe", "GitCafe", hint: "Install the GitCafe CLI with `bun install -g @gitcafe/cli`, then run `cafe auth login --host https://git.cafe/api`, save a token in Settings, or set CAFE_TOKEN on the server."),
       provider("tanstack-source", "TanStack Source", hint: "Install the TanStack Source CLI with `curl -fsSL https://source.tanstack.com/install | sh`, then run `src auth login --web --hostname source.tanstack.com`, save a token in Settings, or set SRC_TOKEN on the server."),
       provider("forgejo", "Forgejo / Gitea", hint: "Install `fj` 0.6 or later from https://codeberg.org/forgejo-contrib/forgejo-cli and run `fj --host <server-url> auth add-token`, or install `gt` 2.0 or later from https://gitea.com/gitea/cli and run `gt auth login --host <server-url>` for each Forgejo or Gitea server."),
-      provider("bitbucket", "Bitbucket", hint: "Add a Bitbucket token in Settings → Source control & issues.", available: true),
-      provider("bitbucket-data-center", "Bitbucket Data Center", hint: "Add your Bitbucket server URL and an HTTP access token in Settings → Source control & issues.", available: true),
+      provider("bitbucket", "Bitbucket", hint: "Add a Bitbucket token in Settings → Git and issues.", available: true),
+      provider("bitbucket-data-center", "Bitbucket Data Center", hint: "Add your Bitbucket server URL and an HTTP access token in Settings → Git and issues.", available: true),
       provider("azure-devops", "Azure DevOps", available: true, executable: "az", version: "azure-cli: 2.90.0"),
     ]
     let trackers: [JSONValue] = [

@@ -47,7 +47,7 @@ import FoxKit
   @objc private func resumePermissionStatus() {
     if main.isVisible { workspace.becameActiveForComposer() }
     #if !FOX_STORE
-      firstRun?.checkPermissions()
+      firstRun?.returnedToFox()
     #endif
   }
   func offerFirstRun(upgraded: Bool = false) {
@@ -93,6 +93,7 @@ import FoxKit
     main.makeKeyAndOrderFront(nil)
   }
   func showAgentOnboarding() {
+    agentSetupReturns = workspace.selected != nil
     let progress = FirstRunProgress(.standard)
     progress.project = nil
     progress.move(to: .agents)
@@ -105,17 +106,20 @@ import FoxKit
     #endif
     firstRun = nil
     main.contentView = workspace
-    if project != nil || workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
+    if project != nil || !agentSetupReturns && workspace.focused?.draft.newChat == nil { workspace.newChat(project) }
     else { workspace.focus(workspace.selected) }
+    agentSetupReturns = false
     refreshProviders()
     save()
   }
+  private var agentSetupReturns = false
 
   var recentPaletteChats: [String: Date] = [:]
   var archivedPaletteChats: [String: String] = [:]
   var shellTask: Task<Void, Never>?
   var terminalTask: Task<Void, Never>?
   private var keybindingsTask: Task<Void, Never>?
+  private var providersTask: Task<Void, Never>?
   private var appearanceThemesTask: Task<Void, Never>?
   private var telemetryPolicyTask: Task<Void, Never>?
   private var ownHostTelemetry: GeneralHostConfiguration.Telemetry?
@@ -126,6 +130,7 @@ import FoxKit
     terminalTask?.cancel()
     shellTask?.cancel()
     keybindingsTask?.cancel()
+    providersTask?.cancel()
     telemetryPolicyTask?.cancel()
     appearanceThemesTask?.cancel()
     saveTask?.cancel()
@@ -439,6 +444,7 @@ import FoxKit
     if !placed { placeWindow() }
     installMenus()
     if let server = workspace.server as? RemoteServer, workspace.live {
+      providersTask = followProviders(of: server)
       keybindingsTask = Task { [weak self] in
         do {
           for try await config in server.observeSettingsKeybindings() {
@@ -452,7 +458,7 @@ import FoxKit
             }
           }
         } catch {
-          if !Task.isCancelled { self?.workspace.report("Unable to follow changes to keybindings.") }
+          if !Task.isCancelled { self?.workspace.report("Unable to follow changes to shortcuts.") }
         }
       }
     }
@@ -545,8 +551,8 @@ import FoxKit
     }
   }
   func refreshProviders() {
-    Task { [weak workspace] in
-      guard let workspace else { return }
+    Task { [weak self, weak workspace] in
+      guard let self, let workspace else { return }
       do {
         if let remote = workspace.server as? RemoteServer {
           let session = workspace.serverInfo?.sessionID
@@ -560,6 +566,7 @@ import FoxKit
         }
         if let owner = workspace.owner { owner.children.forEach(owner.sync) }
         if workspace.hasShell { workspace.displayTab() }
+        refillLaunchMenus()
       } catch {
         workspace.awaitsAgents = false
         workspace.report(error.localizedDescription)
@@ -820,7 +827,7 @@ import FoxKit
     }
     add("View", "Issues") { _, w in w.openPage(.issues) }
     #if !FOX_STORE
-      add("View", "Needs you") { _, w in w.openWorkLibrary(.needs) }
+      add("View", "Paired computers") { _, w in w.openWorkLibrary(.paired) }
     #endif
     add("View", "Usage") { _, w in w.openUsage() }
     add("Chat", "Chat Outline") { _, w in w.showChatOutline() }
@@ -839,7 +846,6 @@ import FoxKit
     #if FOX_STORE
       add(clientName, "Access Settings…") { a, _ in a.root.openSettings(.permissions) }
     #else
-      add("Window", "Needs you") { _, w in w.openWorkLibrary(.needs) }
       add(clientName, "Diagnostics…") { a, _ in a.root.openSettings(.diagnostics) }
     #endif
     add("Window", "Reopen tabs and panes at launch") { a, w in

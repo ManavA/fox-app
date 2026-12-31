@@ -171,6 +171,7 @@ struct Preferences: Codable {
   var attentionPanelShortcut: AttentionShortcut?
   var wide: Bool?
   var chatWidth: ChatWidth?
+  var accentColor: AccentColor?
   var appearanceContrast: Int?
   var glassOpacity: Int?
   var sharedPanelWidth: Bool?
@@ -213,6 +214,15 @@ struct Preferences: Codable {
   var effectiveSendShortcut: SendShortcut { sendShortcut ?? (sendReturn ? .enter : .modifier) }
   var followUpBehavior: FollowUpBehavior?
   var chatDetail: ChatDetail?
+  var chatDetails: [String: ChatDetail]?
+
+  func detail(of chat: String) -> ChatDetail { chatDetails?[chat] ?? chatDetail ?? .brief }
+
+  mutating func setDetail(_ detail: ChatDetail, of chat: String) {
+    chatDetails = (chatDetails ?? [:]).filter { $0.key != chat }
+    if detail != chatDetail ?? .brief { chatDetails?[chat] = detail }
+  }
+
   var toolCallVisibility: ToolCallVisibility?
   var openChatAtLastMessage: Bool?
   var resizeImageAttachments: Bool?
@@ -297,6 +307,7 @@ struct Preferences: Codable {
       || terminalCursorStyle != other.terminalCursorStyle || terminalCursorBlink != other.terminalCursorBlink
       || terminalLook != other.terminalLook || terminalOptionAsAlt != other.terminalOptionAsAlt
       || confirmTerminalPaste != other.confirmTerminalPaste
+      || accentColor != other.accentColor
       || chatWidth != other.chatWidth || interfaceFont != other.interfaceFont
       || diffColors != other.diffColors || showTabs != other.showTabs
       || confirmThreadUnpin != other.confirmThreadUnpin
@@ -372,7 +383,7 @@ extension NSColor {
 @MainActor struct Style {
   let canvas, sidebar, panel, raised, line, text, muted, accent, onAccent, message,
     red, amber, green, blue, sidebarText, sidebarMuted, fileInk, hover, pressed,
-    codeBackground, codeHeader, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
+    codeBackground, sidebarSelected, sidebarAdditionalSelection, activeTab, codeMuted, codeAdded, codeRemoved,
     inlineCode, inlineLink, inlineCodeSurface, windowLine, codeLine, composerSurface, composerLine: NSColor
   let tabEdge, sidebarSelectionEdge: NSColor?
   let titlebarSurface, titlebarLine, proofLine: NSColor
@@ -396,6 +407,7 @@ extension NSColor {
   let fontSmoothing: Bool
   let htmlPreviewWidth: String
   let column: CGFloat
+  let compactList: Bool
   let size: CGFloat
   let interfaceFont, monospaceFont: String?
   let monospaceSize: CGFloat
@@ -403,7 +415,6 @@ extension NSColor {
   let confirmThreadUnpin, confirmThreadArchive: Bool
   let timestampFormat: TimestampFormat
   let sidebarAgentsByState, sidebarWorkingShelfEnabled, sidebarGroupChatsByProject: Bool
-  let compactList: Bool
   let sidebarView: SidebarView
   let browserZoom: Double
   let browserAppearance: String?
@@ -418,7 +429,7 @@ extension NSColor {
 
   init(_ p: Preferences, offscreen: Bool = false, systemDark: Bool? = nil, sidebarState: Bool? = nil) {
     htmlPreviewWidth = p.htmlPreviewWidth ?? "chat"
-    column = p.chatWidth?.column ?? (p.wide == false ? Measures.narrowColumn : Measures.column)
+    column = p.chatWidth?.column ?? (p.wide == true ? Measures.column : Measures.narrowColumn)
     size = CGFloat(p.fontSizeInterface ?? p.size)
     interfaceFont = p.fontFamilySans ?? p.interfaceFont
     monospaceFont = p.fontFamilyCode ?? p.terminalFont
@@ -507,18 +518,18 @@ extension NSColor {
     proofLine = contrast ? text : line
     tabEdge = contrast ? text : nil
     sidebarSelectionEdge = contrast ? text : nil
-    composerLine = contrast ? text : dark ? canvas.mixed(toward: line, amount: 0.4) : line
+    composerLine = contrast ? text : dark ? canvas.mixed(toward: line, amount: 0.4) : canvas.mixed(toward: text, amount: 0.12)
     composerHighlight = dark && !contrast
       ? composerBackdrop.mixed(toward: look == .oled ? ink : input, amount: look == .oled ? 0.06 : 0.12)
       : nil
     composerBottom = dark && !contrast
       ? composerBase.mixed(toward: canvas, amount: look == .oled ? 0.18 : 0.08)
         .withAlphaComponent(composerOpacity) : nil
-    settingsControlAccent = NSColor(rgb: colors.accent)
+    settingsControlAccent = NSColor(rgb: p.accentColor?.rgb ?? colors.accent)
     accent = settingsControlAccent.readable(on: backgrounds)
-    onAccent = NSColor(rgb: colors.onAccent).readable(on: [accent])
-    messageAction = NSColor(rgb: colors.accent)
-    messageActionForeground = NSColor(rgb: colors.onAccent)
+    onAccent = (p.accentColor == nil ? NSColor(rgb: colors.onAccent) : NSColor(rgb: 0xffffff)).readable(on: [accent])
+    messageAction = settingsControlAccent
+    messageActionForeground = p.accentColor == nil ? NSColor(rgb: colors.onAccent) : NSColor(rgb: 0xffffff)
     messageActionHover = messageAction.mixed(toward: canvas, amount: 0.12)
       .readable(on: [messageActionForeground])
     red = NSColor(rgb: colors.red).readable(on: backgrounds)
@@ -536,7 +547,6 @@ extension NSColor {
     sidebarChatText = sidebar.mixed(toward: sidebarText, amount: 0.75).readable(on: sidebarSurfaces)
     let header = NSColor(rgb: colors.codeBackground)
     let codeSurface = dark && look == .oled ? header.mixed(toward: ink, amount: 0.11) : header
-    codeHeader = header
     codeBackground = codeSurface
     let codeSurfaces = [codeSurface, canvas, panel]
     let syntax = AppearanceCodeColors.palette(p.codeTheme, dark: dark) ?? colors.code
@@ -827,7 +837,7 @@ class Choice: NSPopUpButton {
   var shownTitle: String?
   var settingsSwatches = [NSColor]()
   var titleWidth: CGFloat {
-    let title = (shownTitle ?? titleOfSelectedItem ?? "") as NSString
+    let title = (shownTitle ?? selectedItem?.attributedTitle?.string ?? titleOfSelectedItem ?? "") as NSString
     return ceil(title.size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14)]).width)
       + CGFloat(settingsSwatches.count) * 12 + 40
   }
@@ -851,18 +861,17 @@ class Choice: NSPopUpButton {
     else { choose?(item.title) }
   }
 
-  func useSettingsStyle(_ style: Style, general: Bool = false) {
+  func useSettingsStyle(_ style: Style) {
     guard chevron == nil else { return }
     isBordered = false
     alignment = .left
     font = style.settingsRowFont
     settingsTextColor = isEnabled ? style.text : style.muted
-    if general {
-      for item in itemArray {
-        item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
-          .font: style.settingsRowFont, .foregroundColor: isEnabled ? style.text : style.muted,
-        ])
-      }
+    shownTitle = shownTitle.map(NativeStrings.text)
+    for item in itemArray where item.attributedTitle == nil {
+      item.attributedTitle = NSAttributedString(string: NativeStrings.text(item.title), attributes: [
+        .font: style.settingsRowFont, .foregroundColor: isEnabled ? style.text : style.muted,
+      ])
     }
     (cell as? NSPopUpButtonCell)?.arrowPosition = .noArrow
     paint(style.settingsControlFill, style.corner(13), style.settingsContrastEdge)
@@ -876,10 +885,11 @@ class Choice: NSPopUpButton {
   }
 
   override func draw(_ dirtyRect: NSRect) {
-    guard let shownTitle, let font else { super.draw(dirtyRect); return }
+    let title = shownTitle ?? (chevron != nil && selectedItem?.image == nil ? selectedItem?.attributedTitle?.string : nil)
+    guard let title, let font else { super.draw(dirtyRect); return }
     let attrs: [NSAttributedString.Key: Any] = [.font: font,
       .foregroundColor: settingsTextColor ?? NSColor.labelColor]
-    let height = (shownTitle as NSString).size(withAttributes: attrs).height
+    let height = (title as NSString).size(withAttributes: attrs).height
     var x: CGFloat = 12
     for color in settingsSwatches {
       color.setFill()
@@ -888,7 +898,7 @@ class Choice: NSPopUpButton {
     }
     NSGraphicsContext.saveGraphicsState()
     NSBezierPath(rect: NSRect(x: x, y: 0, width: max(0, bounds.width - x - 23), height: bounds.height)).addClip()
-    NSAttributedString(string: shownTitle, attributes: attrs).draw(
+    NSAttributedString(string: title, attributes: attrs).draw(
       with: NSRect(x: x, y: (bounds.height - height) / 2, width: max(0, bounds.width - x - 23), height: height),
       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
     NSGraphicsContext.restoreGraphicsState()

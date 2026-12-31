@@ -235,7 +235,8 @@ import AppKit
   var offset: CGFloat { scroll.contentView.bounds.minX }
 
   init(_ preferences: Preferences, style: Style, offset: CGFloat?, choose: @escaping (Look) -> Void) {
-    let looks = [.fox] + Look.settingsChoices.filter { $0 != .fox }
+    let built = [.fox] + Look.settingsChoices.filter { $0 != .fox }
+    let looks = built.contains(preferences.look) ? built : [preferences.look] + built
     chosen = looks.firstIndex(of: preferences.look) ?? 0
     start = offset
     row = FirstRunChoiceRow(looks.map { FirstRunLookArt.choice($0, preferences, style, choose) },

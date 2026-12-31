@@ -5,30 +5,45 @@ extension Settings {
   func appearanceSettings(_ rows: SettingsRows) {
     let p = workspace.p
     rows.section("Interface")
+    let accent = Choice("Accent color", ["From the theme"] + AccentColor.allCases.map(\.title),
+      p.accentColor?.title ?? "From the theme") { [weak self] title in
+      self?.change { $0.accentColor = AccentColor.allCases.first { $0.title == title } }
+    }
+    accent.settingsSwatches = [workspace.s.settingsControlAccent]
+    rows.item("Accent color", "For buttons, switches and links.", controls: [accent],
+      reset: appearanceReset("Accent color", p.accentColor != nil) { $0.accentColor = nil })
     appearanceSlider(rows, "Contrast", "Adjust the contrast of colors and borders across the interface.",
       \.appearanceContrast, default: 100, values: 50...200, step: 5, unit: "%")
     appearanceSlider(rows, "Glass opacity", "Higher values make the message field more solid.",
       \.glassOpacity, default: 80, values: 40...100, step: 5, unit: "%")
-    appearanceToggle(rows, "Shared panel width", "Use one right panel width in every chat. When off, each chat keeps its own width.",
+    appearanceToggle(rows, "Same side panel width in every chat", "When off, each chat keeps its own width.",
       \.sharedPanelWidth, default: false)
-    let width = p.chatWidth ?? (p.wide == false ? .comfortable : .wide)
-    let widthChoice = Choice("Chat width", ["Comfortable", "Wide (default)", "Full"], width == .wide ? "Wide (default)" : width.title) {
-      [weak self] label in
-      self?.change { $0.chatWidth = ChatWidth.allCases.first { $0.title == label } ?? .wide }
-    }
-    if width == .wide { widthChoice.shownTitle = "Wide" }
-    rows.item("Chat width", "Set how wide messages and the composer can grow on large screens.",
-      controls: [widthChoice], reset: appearanceReset("Chat width", width != .wide) {
-        $0.chatWidth = .wide
-      })
-    appearanceChoice(rows, "HTML preview width", "Let HTML previews in a chat grow wider than its messages, which stay centered.",
+    let width = p.chatWidth ?? (p.wide == true ? .wide : .comfortable)
+    rows.item("Chat width", "How wide messages can grow on large screens.", controls: [
+      Choice("Chat width", ChatWidth.allCases.map(\.title), width.title) { [weak self] title in
+        self?.change { $0.chatWidth = ChatWidth.allCases.first { $0.title == title } }
+      },
+    ], reset: appearanceReset("Chat width", width != .comfortable) { $0.chatWidth = .comfortable })
+    let density = p.density ?? .comfortable
+    rows.item("Side list spacing", "Compact shows more rows.", controls: [
+      Choice("Side list spacing", Density.allCases.map(\.title), density.title) { [weak self] title in
+        self?.change { $0.density = Density.allCases.first { $0.title == title } }
+      },
+    ], reset: appearanceReset("Side list spacing", density != .comfortable) { $0.density = nil })
+    let hover = p.paneHeadersOnHover == true
+    rows.item("Pane headers", controls: [
+      Choice("Pane headers", ["Always", "On hover"], hover ? "On hover" : "Always") { [weak self] title in
+        self?.change { $0.paneHeadersOnHover = title == "On hover" }
+      },
+    ], reset: appearanceReset("Pane headers", hover) { $0.paneHeadersOnHover = nil })
+    appearanceChoice(rows, "Width of web previews", "Previews can be wider than the messages.",
       \.htmlPreviewWidth, default: "chat", options: [("chat", "Match chat (default)"), ("wide", "Wide"), ("full", "Full")])
-    rows.item("Sidebar chat rows", "Choose what sidebar chat cards show, and where.",
-      controls: [rows.action("Customize", for: "Sidebar chat rows") { [weak self] in self?.editSidebarAppearance() }],
-      reset: appearanceReset("Sidebar chat rows", p.sidebarRowLayout != nil) { $0.sidebarRowLayout = nil })
-    appearanceChoice(rows, "Effort display", "Show reasoning effort in the composer as its name, such as High, or as bars.",
+    rows.item("Chat rows in the side list", "Choose what each chat shows in the side list.",
+      controls: [rows.action("Customize", for: "Chat rows in the side list") { [weak self] in self?.editSidebarAppearance() }],
+      reset: appearanceReset("Chat rows in the side list", p.sidebarRowLayout != nil) { $0.sidebarRowLayout = nil })
+    appearanceChoice(rows, "Show thinking as", "As a word, such as High, or as bars.",
       \.effortDisplay, default: "label", options: [("label", "Word (default)"), ("bars", "Bars")])
-    appearanceToggle(rows, "Render math", #"Typeset LaTeX math, such as $x^2$ or \[x^2\], in messages and Markdown previews. The composer keeps TeX source editable."#,
+    appearanceToggle(rows, "Show formulas", #"Draws LaTeX formulas in messages and previews."#,
       \.mathRenderingEnabled, default: true)
     appearanceChoice(rows, "Animations", "How panels, tabs, lists and menus move. Reduce Motion in System Settings turns them all off.",
       \.motion, default: "snappy", options: MotionStyle.allCases.map { ($0.rawValue, $0.title) })
@@ -44,24 +59,24 @@ extension Settings {
         + (stage == "Dev" ? [] : [("dev-artwork", "Dev artwork")])
         + (stage.isEmpty ? [] : [("pill", "Version pill"), ("none", "None")])
       let description = isCustom ? "Only built-in themes show artwork."
-        : stage.isEmpty ? "Show Dev or Nightly artwork in the sidebar header."
-        : "Choose how Dev and Nightly computers are identified."
-      appearanceChoice(rows, "Computer identification", description,
+        : stage.isEmpty ? "Shows a picture on test versions of Fox."
+        : "Shows which computers run a test version of Fox."
+      appearanceChoice(rows, "Mark each computer", description,
         \.environmentIdentificationMode, default: "artwork", options: options)
     }
 
-    rows.section("Typography")
+    rows.section("Text")
     let separate = p.separateFonts == true
     appearanceFont(rows, "Interface font", "Everything outside code blocks and the terminal.",
       \.fontFamilySans, \.fontSizeInterface, legacyFamily: p.interfaceFont,
       installedDefault: "SF Pro", defaultSize: p.size == 15 ? 16 : p.size, range: 12...20,
       sample: separate ? nil : appearancePromptPreview())
     if separate {
-      appearanceFont(rows, "Prompt font", "Only the box you write prompts in. Mono works well here.",
+      appearanceFont(rows, "Message font", "Only the box you write prompts in. Mono works well here.",
         \.fontFamilyComposer, \.fontSizePrompt, installedDefault: p.fontFamilySans ?? p.interfaceFont ?? "SF Pro",
         defaultSize: 14, range: 12...20, sample: appearancePromptPreview())
     }
-    appearanceFont(rows, separate ? "Code font" : "Monospace font",
+    appearanceFont(rows, separate ? "Code font" : "Code and terminal font",
       separate ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.",
       \.fontFamilyCode, \.fontSizeCode, legacyFamily: p.terminalFont, installedDefault: "Menlo",
       defaultSize: p.terminalFontSize ?? 13, range: 10...18, fixed: true,
@@ -70,11 +85,11 @@ extension Settings {
       \.codeTheme, default: "fox", options: AppearanceCodeColors.choices)
     appearanceToggle(rows, "Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.",
       \.wordWrap, default: true)
-    appearanceFold(rows, title: "Typography Advanced", open: appearanceTypographyAdvanced) { [weak self] in
+    appearanceFold(rows, title: "Text Advanced", open: appearanceTypographyAdvanced) { [weak self] in
       self?.appearanceTypographyAdvanced.toggle()
     }
     if appearanceTypographyAdvanced {
-      appearanceToggle(rows, "Separate fonts", "Set the prompt, code, and terminal fonts separately instead of one monospace font.",
+      appearanceToggle(rows, "Separate fonts", "One font each for messages, code and the terminal.",
         \.separateFonts, default: false, resettable: false)
       appearanceToggle(rows, "Font smoothing", "Use thinner grayscale text smoothing instead of the macOS default.",
         \.fontSmoothing, default: true)
@@ -106,24 +121,24 @@ extension Settings {
       }
     }
     appearanceTerminalCursor(rows, p)
-    appearanceToggle(rows, "Compact tool steps", "Show the agent's steps in chats like its own terminal, with live output. Finished commands fold into one line.",
+    appearanceToggle(rows, "Short agent steps", "Steps look as in a terminal. Finished commands fold into one line.",
       \.terminalLook, default: true, resettable: false)
     showAppearanceTerminalHostRows(rows)
     showQuickTerminalSetting(rows)
     rows.advanced("Terminal Advanced", open: appearanceTerminalAdvanced) { [weak self] in self?.appearanceTerminalAdvanced = $0 }
-    appearanceToggle(rows, "Readable terminal colors", "Changes the colors of imported themes that are hard to read. Fox's own themes are always readable.",
+    appearanceToggle(rows, "Readable terminal colors", "Corrects colors of imported themes that are hard to read.",
       \.terminalReadableColors, default: false, resettable: false)
     appearanceToggle(rows, "Cursor trail", "The terminal cursor leaves a short trail when it jumps.",
       \.terminalCursorTrail, default: false)
     appearanceToggle(rows, "Smooth scrolling", "Scroll terminal history in small steps with a mouse wheel.",
       \.terminalSmoothScroll, default: false)
-    appearanceToggle(rows, "Light over copied text", "A band of light passes once over terminal text you copy.",
+    appearanceToggle(rows, "Flash copied text", "A band of light passes once over terminal text you copy.",
       \.terminalCopyFlash, default: true)
-    appearanceToggle(rows, "Paste confirmation", "Ask before pasting text with line breaks or control characters, unless the program takes a paste as one block.",
+    appearanceToggle(rows, "Ask before a risky paste", "For text with line breaks or control characters.",
       \.confirmTerminalPaste, default: true)
-    appearanceToggle(rows, "Terminal close confirmation", "Ask before closing a terminal while a program runs in it.",
+    appearanceToggle(rows, "Ask before closing several running terminals", "One terminal closes at once. You can undo it.",
       \.confirmTerminalClose, default: true)
-    appearanceChoice(rows, "Option as Alt", "Use Option for Alt shortcuts in terminal programs. That key then no longer types characters such as å.",
+    appearanceChoice(rows, "Option key as Alt", "For Alt shortcuts in terminal programs. That key then types no characters such as å.",
       \.terminalOptionAsAlt, default: p.optionMeta == true ? "both" : "off",
       options: [("off", "Neither"), ("left", "Left Option"), ("right", "Right Option"), ("both", "Both")])
   }
@@ -132,7 +147,7 @@ extension Settings {
     let shape = p.terminalCursorStyle ?? "block"
     let blink = p.terminalCursorBlink != false
     rows.item("Terminal cursor", "Its shape until a program picks its own.", controls: [
-      workspace.s.label("Blink", -3, workspace.s.muted),
+      workspace.s.label(NativeStrings.text("Blink"), -3, workspace.s.muted),
       SettingsSwitch("Blink", on: blink) { [weak self] value in self?.change { $0.terminalCursorBlink = value } },
       Choice("Terminal cursor shape", ["Block", "Bar", "Underline"], shape.capitalized) {
         [weak self] value in self?.change { $0.terminalCursorStyle = value.lowercased() }
@@ -162,8 +177,7 @@ extension Settings {
     _ reset: @escaping (inout Preferences) -> Void
   ) -> ActionButton? {
     guard changed else { return nil }
-    let label = "Reset " + title.lowercased() + " to default"
-    return workspace.s.button("", "arrow.counterclockwise") { [weak self] in self?.change(reset) }.applyLabel(label)
+    return workspace.s.resetButton(title) { [weak self] in self?.change(reset) }
   }
 
   private func appearanceToggle(
@@ -264,14 +278,6 @@ extension Settings {
         $0[keyPath: family] = ""
         $0[keyPath: size] = defaultSize
       }, below: sample)
-  }
-}
-
-extension ActionButton {
-  fileprivate func applyLabel(_ title: String) -> Self {
-    setAccessibilityLabel(title)
-    toolTip = title
-    return self
   }
 }
 

@@ -53,11 +53,7 @@ extension Conversation {
       hosts.items.last?.image = NSImage(systemSymbolName: "scalemass", accessibilityDescription: nil)
     }
     let addTo = NSMenu()
-    for machine in machines.sorted(by: {
-      let first = workspace.pinnedDraftMachines.contains($0.environmentId)
-      let second = workspace.pinnedDraftMachines.contains($1.environmentId)
-      return first != second ? first : $0.label.localizedStandardCompare($1.label) == .orderedAscending
-    }) {
+    for machine in machines.sorted(by: { $0.label.localizedStandardCompare($1.label) == .orderedAscending }) {
       let current = machine.environmentId == here
       let ready = machine.environmentId == workspace.environment(of: nil)
         || workspace.computers.contains { $0.id == machine.environmentId && $0.facts.connected }
@@ -73,20 +69,10 @@ extension Conversation {
         addTo.chatAction(machine.label) { [weak self] in self?.runDraftOn(machine, addProject: true) }
         addTo.items.last?.image = NSImage(systemSymbolName: "desktopcomputer", accessibilityDescription: nil)
       }
-      let pinned = workspace.pinnedDraftMachines.contains(machine.environmentId)
-      hosts.chatAction((pinned ? "Unpin " : "Pin ") + machine.label) {
-        workspace.pinnedDraftMachines.formSymmetricDifference([machine.environmentId])
-        workspace.changed?()
-      }
-      let pin = hosts.items.last
-      pin?.image = NSImage(systemSymbolName: pinned ? "pin.slash" : "pin", accessibilityDescription: nil)
-      if pin === hosts.items.first(where: { $0.title.hasPrefix("Pin ") || $0.title.hasPrefix("Unpin ") }) {
-        pin?.keyEquivalent = "p"
-        pin?.keyEquivalentModifierMask = [.option]
-      }
     }
     if !addTo.items.isEmpty {
-      hosts.addItem(withTitle: "Add to another computer", action: nil, keyEquivalent: "").submenu = addTo
+      hosts.addItem(.separator())
+      hosts.addItem(withTitle: NativeStrings.text("Add project to another computer…"), action: nil, keyEquivalent: "").submenu = addTo
     }
     return hosts
   }
@@ -191,8 +177,7 @@ extension Conversation {
     }
     draft.newChat = choices
     draft.registeredFolder = false
-    draft.uploadedFiles.removeAll()
-    draft.failedUploads.removeAll()
+    draft.dropUploads()
     workspace.draftMachines = []
     let next = workspace.rekeyDraft(id, to: computer)
     workspace.open(next)

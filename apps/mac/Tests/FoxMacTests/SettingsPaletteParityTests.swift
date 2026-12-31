@@ -11,8 +11,8 @@ struct SettingsPaletteParityTests {
     #expect(Settings.mainPages.map(\.rawValue) == [
       "General", "Appearance", "Chat", "Keyboard shortcuts", "Voice",
       "Providers", "Agent defaults", "Tools", "Learning", "Local models", "Decision engine", "Computer control",
-      "Projects", "Source control & issues", "Computers", "Sharing & access",
-      "Archived chats", "About",
+      "Projects", "Git and issues", "Computers", "Sharing & access",
+      "Archived chats", "About Fox",
     ])
     #expect(Settings.advancedPages.filter { $0.route != "snap-shot" }.map(\.rawValue) == [
       "Browser & devices", "Scheduled tasks", "Folder copies", "Secrets", "Maintenance", "Labs",
@@ -94,7 +94,7 @@ struct SettingsPaletteParityTests {
       let settings = Settings(workspace)
       settings.select(.chat)
       func picker(in view: NSView) -> Choice? {
-        if let control = view as? Choice, control.accessibilityLabel() == "Diff layout" {
+        if let control = view as? Choice, control.accessibilityLabel() == "Show changes" {
           return control
         }
         return view.subviews.lazy.compactMap { picker(in: $0) }.first
@@ -117,7 +117,7 @@ struct SettingsPaletteParityTests {
     @Test func restoreEveryDeviceSetting() throws {
       let fixtures: [String: Any] = [
         "look": "fox-paper", "appLook": "monospace", "mode": "Dark", "language": "fr", "wide": false,
-        "chatWidth": "full", "interfaceFont": "Helvetica",
+        "chatWidth": "full", "density": "compact", "paneHeadersOnHover": true, "accentColor": "violet", "interfaceFont": "Helvetica",
         "sendReturn": false, "sendShortcut": "mod-enter-multiline", "followUpBehavior": "queue",
         "chatDetail": "everything", "openChatAtLastMessage": true, "resizeImageAttachments": false,
         "showTabs": false, "screenReaderAnnouncements": "everything", "screenReaderWindowTitle": true,

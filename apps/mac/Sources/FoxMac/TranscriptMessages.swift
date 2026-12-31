@@ -32,14 +32,8 @@ extension ChatMessage {
   }
 
   @MainActor var promptLink: String? {
-    let prompt = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !prompt.isEmpty, prompt.utf16.count <= 8_000 else { return nil }
-    var url = URLComponents()
-    url.scheme = "https"
-    url.host = "app.t3.codes"
-    url.path = "/new"
-    url.queryItems = [URLQueryItem(name: "prompt", value: prompt)]
-    return url.url?.absoluteString
+    Workspace.palettePromptLink(promptText.trimmingCharacters(in: .whitespacesAndNewlines), repositoryKey: nil, provider: nil, model: nil)?
+      .absoluteString
   }
 }
 
@@ -95,13 +89,17 @@ extension Transcript {
 extension Transcript {
   func forkResponse(_ message: ChatMessage) {
     guard let conversation, let remote = conversation.server as? RemoteServer,
-      let run = message.runID, conversation.online
+      let run = message.runID, conversation.online, !copying
     else { return }
+    copying = true
+    conversation.report?(NativeStrings.text("Copying chat…"))
     let target = UUID().uuidString
     let chat = conversation.id
-    Task { [weak conversation] in
+    Task { [weak self, weak conversation] in
+      defer { self?.copying = false }
       do {
         try await remote.forkResponse(chat: chat, run: run, target: target)
+        conversation?.report?("")
         conversation?.workspace?.open(target)
       } catch { conversation?.report?(error.localizedDescription) }
     }

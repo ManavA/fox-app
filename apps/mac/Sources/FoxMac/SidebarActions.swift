@@ -23,6 +23,7 @@ extension Workspace {
 
   func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
     guard !operations.isEmpty else { return }
+    hideMoveNotice(atOnce: true)
     sidebarUndoExpiry?.cancel()
     let earlier = sidebarUndo.map { $0.kind == kind ? $0.operations : [] } ?? []
     sidebarUndo = SidebarUndo(kind: kind, operations: earlier + operations)

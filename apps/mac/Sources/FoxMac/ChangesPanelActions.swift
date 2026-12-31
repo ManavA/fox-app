@@ -19,6 +19,8 @@ extension Inspector {
     }
     inlineDiff.draftAttachments = { [weak self] in self?.changesDraft?.files ?? [] }
     inlineDiff.addComment = { [weak self] in self?.addChangesComment($0) ?? false }
+    inlineDiff.sentComments = { [weak self] in self?.landingState.sent ?? [] }
+    inlineDiff.removeSent = { [weak self] note in self?.landingState.sent.removeAll { $0 == note } }
     inlineDiff.deleteComment = { [weak self] in self?.deleteChangesComment($0) }
     inlineDiff.clipboardPath = { [weak self] path in
       guard let self else { return path }
@@ -35,6 +37,11 @@ extension Inspector {
         changesScope == .branch || changesScope == .uncommitted
       else { return }
       workspace.inspectFiles(path: path)
+    }
+    inlineDiff.discard = { [weak self] in self?.discard($0) }
+    inlineDiff.canDiscard = { [weak self] in
+      guard let self else { return false }
+      return changesScope == .uncommitted && canLand && remote is any GitLander
     }
     inlineDiff.loadContext = { [weak self] in self?.loadChangesContext($0) }
     inlineDiff.showTests = { [weak self] in
@@ -79,10 +86,19 @@ extension Inspector {
     workspace?.changed?()
   }
 
-  func showRepositories() {
+  /// Folders of this chat, only when there is more than one.
+  func addRepositories(to parent: NSMenu) {
     guard let workspace else { return }
+    let menu = NSMenu()
+    defer {
+      if menu.items.count > 1 {
+        let item = NSMenuItem(title: NativeStrings.text("Repository"), action: nil, keyEquivalent: "")
+        item.submenu = menu
+        parent.addItem(item)
+        parent.addItem(.separator())
+      }
+    }
     if changesScope != .turn && changesScope != .chat {
-      let menu = NSMenu()
       for (name, path) in [("Thread folder", nil as String?)] + gitRepositories.map({ ($0.name, Optional($0.path)) }) {
         menu.chatAction(name) { [weak self] in
           guard let self, reviewRepository != path else { return }
@@ -95,11 +111,9 @@ extension Inspector {
         }
         menu.items.last?.state = path == reviewRepository ? .on : .off
       }
-      workspace.showWorkspaceMenu(menu, at: repositories, trailing: false, width: 180)
       return
     }
     guard let result = turnPatch else { return }
-    let menu = NSMenu()
     func item(_ label: String, path: String?) {
       menu.chatAction(label) { [weak self] in
         self?.turnRepository = path
@@ -111,7 +125,6 @@ extension Inspector {
     item("All repositories", path: nil)
     if !result.diff.isEmpty { item("Thread folder", path: "") }
     for repo in result.repositories ?? [] { item(repo.name, path: repo.repositoryPath) }
-    workspace.showWorkspaceMenu(menu, at: repositories, trailing: false, width: 180)
   }
 
   func changesRepositories(_ directory: String) async -> [(path: String, cwd: String, name: String)] {

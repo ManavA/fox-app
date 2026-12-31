@@ -201,3 +201,14 @@ private func asking(_ id: String, _ title: String, ago: TimeInterval) -> Chat {
   w.layoutSubtreeIfNeeded()
   #expect(w.tabs.ids.isEmpty && !w.recentChats.isHidden && w.recentChats.subviews.count == 2)
 }
+
+@Test @MainActor func onePlaceBuildsAndReadsFoxLinks() async throws {
+  let message = ChatMessage(id: "m", role: .user, text: "Plan a + b", createdAt: .now)
+  let link = try #require(message.promptLink.flatMap(URL.init(string:)))
+  #expect(Workspace.readsLink(link) && link == Workspace.palettePromptLink("Plan a + b", repositoryKey: nil, provider: nil, model: nil))
+  let (w, window) = sideStage([sideChat("a", "First")])
+  defer { window.close() }
+  w.openLink(link)
+  #expect(w.focused?.draft.newChat != nil)
+  try await soon("prompt placed") { w.focused?.draft.text == "Plan a + b" }
+}

@@ -7,6 +7,7 @@
     private let style: Style
     private let card: SoftCard
     private var lines = [String: FirstRunRow]()
+    private var buttons = [String: SoftButton]()
     private let control = SettingsSwitch()
     private let controlLine: FirstRunRow
     private let note: NSTextField
@@ -42,10 +43,11 @@
         default: ("mic.fill", .orange)
         }
         let button = SoftButton(NativeStrings.text("Allow"), style: style, height: 24) { allow(row.id) }
-        button.setAccessibilityLabel(NativeStrings.text("Allow") + ": " + NativeStrings.text(row.name))
+        button.handlesFirstClick = true
         let line = FirstRunRow(style, symbol: look.0, hue: look.1, name: NativeStrings.text(row.name),
           reason: NativeStrings.text(Self.reason(row.id)), trailing: button)
         lines[row.id] = line
+        buttons[row.id] = button
         card.add(line, height: FirstRunMeasures.permissionRow)
       }
       let space = Surface()
@@ -74,13 +76,21 @@
     }
 
     func show(states: [String: String], control on: Bool, controlReady: Bool, controlHint: String?,
-      testing: Bool, result: String?, popping: Bool
+      waiting: String?, testing: Bool, result: String?, popping: Bool
     ) {
       control.state = on ? .on : .off
       control.isEnabled = controlReady
       control.needsDisplay = true
       controlLine.hint = controlHint
-      for (id, line) in lines { line.grant(states[id] == "Granted", popping: popping) }
+      for row in rows {
+        let granted = states[row.id] == "Granted", waits = waiting == row.id && !granted
+        lines[row.id]?.grant(granted, popping: popping)
+        lines[row.id]?.hint = waits ? NativeStrings.text("Waiting for you in System Settings") : nil
+        lines[row.id]?.waits = waits
+        let title = NativeStrings.text(waits ? "Show again" : "Allow")
+        if buttons[row.id]?.title != title { buttons[row.id]?.title = title }
+        buttons[row.id]?.setAccessibilityLabel(title + ": " + NativeStrings.text(row.name))
+      }
       let complete = on && rows.allSatisfy { states[$0.id] == "Granted" }
       all.isHidden = complete
       test.isHidden = !complete

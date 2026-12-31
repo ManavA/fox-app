@@ -30,7 +30,7 @@
     workspace.inspectDatabase()
     guard let database = workspace.inspector else { throw CheckFailure("FoxDB did not open") }
     await database.loadTask?.value
-    guard database.status.stringValue.contains("Ready") else { throw CheckFailure("FoxDB: " + database.status.stringValue) }
+    guard database.status.stringValue == NativeStrings.text("Saved decisions") else { throw CheckFailure("FoxDB: " + database.status.stringValue) }
     database.dismiss()
     try await workspace.server.send(.approve("chat-0", requestID: "verify", decision: .accept))
     workspace.showPanel(.terminal("chat-0", "sample"))

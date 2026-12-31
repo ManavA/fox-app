@@ -212,6 +212,20 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
   let count: NSTextField
   private var paneMarks = [NSImageView]()
   let mark = NSImageView(), muteMark = NSImageView(), computerMark = NSImageView()
+  private var asked: Bool?
+  /// A tab is as wide as its active name needs, so that it keeps its width when it becomes active.
+  private var widestFont: NSFont?
+
+  /// One small jump when an agent begins to need the person.
+  private func hop() {
+    guard Motion.runs(in: self) else { return }
+    mark.wantsLayer = true
+    let jump = CAKeyframeAnimation(keyPath: "transform.translation.y")
+    jump.values = [0, mark.superview?.isFlipped == true ? -2 : 2, 0]
+    jump.duration = 0.18 * Motion.pace
+    jump.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 2)
+    mark.layer?.add(jump, forKey: "needsYou")
+  }
   private var nameField: NSTextField?
   var isEditingName: Bool { nameField?.currentEditor() != nil }
   private var finishName: ((String) -> Void)?
@@ -282,6 +296,10 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
     title.stringValue = name
     title.textColor = active ? s.text : s.muted
     title.font = s.font(-3, active ? .medium : .regular)
+    widestFont = s.font(-3, .medium)
+    let asks = symbol == TabAttention.needsYou.symbol
+    if asks, asked == false { hop() }
+    asked = asks
     mark.image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }?
       .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
     mark.isHidden = symbol == nil
@@ -395,7 +413,7 @@ final class WorkspaceTab: Surface, NSTextFieldDelegate {
 
   var preferredWidth: CGFloat {
     let symbol: CGFloat = (mark.isHidden ? 0 : 20) + (computerMark.isHidden ? 0 : 22)
-    let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: title.font ?? NSFont.systemFont(ofSize: 12)]).width
+    let labelWidth = (title.stringValue as NSString).size(withAttributes: [.font: widestFont ?? NSFont.systemFont(ofSize: 12)]).width
     let badge = (count.isHidden ? 0 : 32) + CGFloat(paneMarks.count) * 15
     let decorated = symbol + badge > 0 || !muteMark.isHidden
     return max(decorated ? 96 : Measures.tabMinimumWidth, min(title.font?.isFixedPitch == true ? Measures.tabMaximumMonoWidth : Measures.tabMaximumWidth,
@@ -491,6 +509,19 @@ enum TabAttention: Int, Comparable {
   }
 }
 
+extension NSMenuItem {
+  /// The state of a tab or pane in front of its name, also for VoiceOver.
+  @MainActor func mark(_ state: TabAttention?, or symbol: String?, _ s: Style) {
+    guard let state else {
+      image = symbol.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
+      return
+    }
+    stateWords = NativeStrings.text(state.label)
+    stateTint = state.tint(s)
+    image = NSImage(systemSymbolName: state.symbol, accessibilityDescription: nil)
+  }
+}
+
 extension Workspace {
   func paneTitle(_ pane: Pane) -> String {
     switch pane {
@@ -516,10 +547,10 @@ extension Workspace {
     return tabs.terminalOwner(in: id) ?? leaves.first(where: { $0.terminalRef != nil }) ?? focused
   }
 
-  /// The pane whose name the tab shows.
+  /// The pane whose name the tab shows: the first chat, else the first terminal. A click on another pane does not change it.
   func tabFace(_ id: String) -> Pane? {
-    guard let focused = tabs.focused(in: id), focused.dockSurface == nil else { return tabSubject(id) }
-    return focused
+    let leaves = tabs.layouts[id]?.leaves ?? []
+    return leaves.first(where: \.isConversation) ?? leaves.first { $0.terminalRef != nil } ?? tabSubject(id)
   }
 
   func renamedPane(_ id: String) -> Pane? {
@@ -669,7 +700,10 @@ extension Workspace {
     }
     tabWidth = heldTabWidth ?? dragSession?.width ?? (whole > budget || count == 0 ? fit : floor(whole / CGFloat(count)))
     if dragSession == nil && heldTabWidth == nil {
-      tabSizes = Dictionary(uniqueKeysWithValues: zip(tabs.ids, ideals.map { min(fit, $0) }))
+      let next = Dictionary(uniqueKeysWithValues: zip(tabs.ids, ideals.map { min(fit, $0) }))
+      let steady = next.merging(tabSizes) { $1 }.filter { next[$0.key] != nil }
+      let holds = titleWatch.pointerInside && steady.values.reduce(0, +) <= budget
+      tabSizes = holds ? steady : next
     }
     let total = tabBoundary(count, order: tabs.ids)
     let viewport = min(budget, total)
@@ -1053,7 +1087,7 @@ extension Workspace {
         }
       }
     }
-    if let remote = server as? RemoteServer, confirmsTerminalClose, !confirmed.isEmpty {
+    if let remote = server as? RemoteServer, confirmsTerminalClose, confirmed.count > 1 {
       Task {
         let sessions = await withTaskGroup(of: (Int, TerminalInfo).self) { tasks in
           for (index, session) in confirmed.enumerated() {
@@ -1077,8 +1111,9 @@ extension Workspace {
     terminals.filter { refs.contains($0.ref) && $0.hasRunningSubprocess == true }
   }
 
+  /// One terminal closes without a question, because its program goes on until the time for Undo is over.
   func confirmTerminalClose(_ busy: [TerminalInfo], approved: @escaping () -> Void) {
-    guard confirmsTerminalClose, !busy.isEmpty else { approved(); return }
+    guard confirmsTerminalClose, busy.count > 1 else { approved(); return }
     let prompt = TerminalClosePrompt(busy)
     if let terminalCloseConfirmation {
       terminalCloseConfirmation(prompt) { if $0 { approved() } }
@@ -1204,16 +1239,18 @@ extension Workspace {
   }
 
   func showCompactTabMenu() {
-    showLaunching(compactTabMenu()) { showWorkspaceMenu($0, at: compactTabs, trailing: false, width: 230) }
+    showLaunching({ $0.compactTabMenu() }) { showWorkspaceMenu($0, at: compactTabs, trailing: false, width: 230) }
   }
 
   func compactTabMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    for id in tabs.ids {
+    let states = tabs.ids.map { (id: $0, state: attention(inTab: $0)) }
+    for (id, state) in states.filter({ $0.state == .needsYou }) + states.filter({ $0.state != .needsYou }) {
       let title = tabSubject(id).map(paneTitle) ?? "Tab"
       menu.chatAction(title) { [weak self] in self?.selectTab(id) }
       menu.items.last?.state = id == tabs.active ? .on : .off
+      menu.items.last?.mark(state, or: tabSubject(id)?.symbol, s)
     }
     if !tabs.ids.isEmpty { menu.addItem(.separator()) }
     let launch = NSMenuItem(title: "New tab", action: nil, keyEquivalent: "")
@@ -1285,4 +1322,31 @@ extension Pane {
     case .dock(let surface, _): surface.symbol
     }
   }
+}
+
+/// Tabs keep their widths while the pointer is in the title bar, so that nothing moves away under a click.
+@MainActor final class TitleWatch: NSResponder {
+  private weak var workspace: Workspace?
+  private var area: NSTrackingArea?
+
+  init(_ workspace: Workspace) {
+    self.workspace = workspace
+    super.init()
+  }
+  required init?(coder: NSCoder) { fatalError() }
+
+  var pointerInside: Bool {
+    guard let workspace, let window = workspace.window, let area else { return false }
+    return area.rect.contains(workspace.convert(Pointer.place(window), from: nil))
+  }
+
+  func place(_ rect: NSRect) {
+    guard let workspace, rect != area?.rect else { return }
+    if let area { workspace.removeTrackingArea(area) }
+    let next = NSTrackingArea(rect: rect, options: [.activeInKeyWindow, .mouseEnteredAndExited], owner: self)
+    workspace.addTrackingArea(next)
+    area = next
+  }
+
+  override func mouseExited(with event: NSEvent) { workspace?.needsLayout = true }
 }

@@ -153,6 +153,58 @@ import SwiftUI
     try pressSetup("See it work", on: page)
   }
 
+  @Test @MainActor func aRowWaitsWhileSystemSettingsIsOpenAndAsksAgainAfterTheReturn() async throws {
+    let (page, _, _) = try setupPage(.permissions)
+    let helper = StandInPermissionCard()
+    page.permissionHelper = helper
+    page.showPermissionPreview()
+    func shown(_ label: String) -> Bool {
+      allViews(page).contains { view in
+        (view.accessibilityLabel() == label || (view as? NSTextField)?.stringValue == label)
+          && !view.isHiddenOrHasHiddenAncestor
+      }
+    }
+    func settle() async { for _ in 0..<20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) } }
+    let control = EnginePermissions.rows()[0].name
+    try pressSetup("Allow: " + control, on: page)
+    #expect(shown("Waiting for you in System Settings") && shown("Show again: " + control))
+    #expect(allViews(page).filter { $0 is WorkingSign && !$0.isHiddenOrHasHiddenAncestor }.count == 1)
+    try pressSetup("Show again: " + control, on: page)
+    #expect(helper.requested == ["accessibility", "accessibility"])
+    page.checkPermissions()
+    await settle()
+    #expect(shown("Show again: " + control))
+    page.returnedToFox()
+    await settle()
+    #expect(shown("Allow: " + control) && !shown("Waiting for you in System Settings"))
+    try pressSetup("Allow: Notifications", on: page)
+    #expect(shown("Allow: Notifications"))
+    try pressSetup("Allow: " + control, on: page)
+    helper.granted = ["accessibility": "Granted"]
+    page.returnedToFox()
+    await settle()
+    #expect(shown(control + ": Allowed") && !shown("Waiting for you in System Settings"))
+  }
+
+  @Test @MainActor func theProjectSearchIsDoneBeforeItsPageOpens() async throws {
+    let (page, _, _) = try setupPage(.welcome)
+    var searches = 0
+    var answer: [AgentImportCandidate]?
+    page.searchWork = { searches += 1; return answer }
+    func shows(_ text: String) -> Bool { allViews(page).contains { ($0 as? NSTextField)?.stringValue == text } }
+    page.move(to: .look)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(searches == 1)
+    answer = try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+      #"[{"path":"/sample/trail","title":"trail","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8))
+    page.move(to: .agents)
+    for _ in 0..<20 { await Task.yield() }
+    #expect(searches == 2)
+    page.move(to: .work)
+    #expect(shows("1 project found") && !shows("Looking for projects…"))
+    #expect(searches == 2)
+  }
+
   @Test @MainActor func continuingWithoutPermissionsShowsNothingAsAllowed() throws {
     let (page, progress, _) = try setupPage(.permissions)
     let helper = StandInPermissionCard()
@@ -720,12 +772,14 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
 
 #if !FOX_STORE
   @Test func dictationReplacesSelectionWithoutChangingSurroundingText() {
-    #expect(ComposerDictation.inserting("a map", in: "Draw it today", at: NSRange(location: 5, length: 2))
-      == "Draw a map today")
-    #expect(ComposerDictation.inserting("map", in: "Draw", at: NSRange(location: 4, length: 0))
-      == "Draw map")
-    #expect(ComposerDictation.inserting("map", in: "Draw today", at: NSRange(location: 5, length: 0))
-      == "Draw map today")
+    func place(_ words: String, _ text: String, _ start: Int, _ length: Int) -> String {
+      let range = NSRange(location: start, length: length)
+      var place = VoicePlace(range: range)
+      return (text as NSString).replacingCharacters(in: range, with: place.words(words, in: text))
+    }
+    #expect(place("a map", "Draw it today", 5, 2) == "Draw a map today")
+    #expect(place("map", "Draw", 4, 0) == "Draw map")
+    #expect(place("map", "Draw today", 5, 0) == "Draw map today")
   }
 #endif
 

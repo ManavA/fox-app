@@ -97,6 +97,17 @@ import Testing
     try await ready()
     #expect(panel.bar.isHidden)
     try await shot("10-nothing")
+    server.patches["src/old-legend.ts"] = "diff --git a/src/old-legend.ts b/src/old-legend.ts\ndeleted file mode 100644\n--- a/src/old-legend.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-export const legend = [];\n-\n"
+    server.fields["hasWorkingTreeChanges"] = true
+    if width > 1000 {
+      w.tabs.dockWidths["Changes"] = 360
+      w.inspectorWidth = 360
+      w.needsLayout = true
+    }
+    try await ready()
+    await panel.previewTask?.value
+    try await shot("11-deleted")
+    if width > 1000 { #expect(panel.frame.width <= 360) }
   }
 
   #if !FOX_STORE

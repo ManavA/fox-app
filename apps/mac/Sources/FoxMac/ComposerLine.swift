@@ -70,8 +70,8 @@ extension Conversation {
 
 extension Workspace {
   /// The server took the answer of this chat. The peek goes on, the open chat stays and offers the next one.
-  func answerAccepted(in view: Conversation) {
-    guard view.hasNothingToAnswer else { return }
+  func answerAccepted(in view: Conversation, request: String? = nil) {
+    guard view.pendingComposerRequests.allSatisfy({ $0.id == request || view.draft.answers[$0.id] != nil }) else { return }
     if let peek, peek.view === view {
       guard !peek.glance else { return }
       let chat = peek.chat
@@ -97,6 +97,12 @@ extension Workspace {
         view.showComposerLine(nil)
       }
     }
+  }
+
+  /// The answer was given outside the chat, such as in the list of alerts.
+  func answerAccepted(chat id: String, request: String) {
+    let shown = panes.values.lazy.filter { !$0.isHidden }.compactMap { $0.content as? Conversation }
+    if let view = peek?.view.id == id ? peek?.view : shown.first(where: { $0.id == id }) { answerAccepted(in: view, request: request) }
   }
 
   /// The waiting chats in the order of Next, without the one just answered.

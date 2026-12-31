@@ -55,9 +55,10 @@ import FoxKit
       let width = source.size.width * scale
       let height = source.size.height * scale
       image = NSImage(size: slot, flipped: false) { rect in
-        source.draw(
-          in: NSRect(
-            x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height))
+        let place = NSRect(
+          x: rect.midX - width / 2, y: rect.midY - height / 2, width: width, height: height)
+        if key == "gemini" { NSBezierPath(roundedRect: place, xRadius: 3.5, yRadius: 3.5).addClip() }
+        source.draw(in: place)
         return true
       }
     } else {

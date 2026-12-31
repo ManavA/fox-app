@@ -111,11 +111,8 @@ private func parityViews(_ view: NSView) -> [NSView] {
         || (view as? NSTextView)?.string.contains(value) == true
     }
   }
-  let run = try #require(button("Worked for 39s"))
-  #expect(text("Fixture failed"))
-  run.performClick(nil)
   #expect(!text("Fixture failed"))
-  try #require(button("Worked for 39s")).performClick(nil)
+  try #require(button("Worked for 39s, 5 steps")).performClick(nil)
   #expect(text("Fixture failed"))
   #expect(text("exit 1"))
   #expect(text("git diff 4"))
@@ -359,6 +356,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
   ]
   transcript.setChatDetail(.brief)
   transcript.accept(.snapshot(rows))
+  transcript.toggleRun("one")
   let failed = try #require(
     parityViews(transcript).compactMap { $0 as? NSButton }.first {
       $0.accessibilityLabel()?.hasPrefix("Collapse $, swift test") == true
@@ -405,7 +403,7 @@ private func parityViews(_ view: NSView) -> [NSView] {
   for level in ChatDetail.allCases {
     let detail = workspace.chatDetailMenu()
     try #require(detail.item(withTitle: level.title) as? ChatMenuItem).invokeChatAction()
-    #expect(workspace.p.chatDetail == level)
+    #expect(workspace.p.detail(of: chat.id) == level)
     #expect(workspace.chatDetailMenu().item(withTitle: level.title)?.state == .on)
   }
   try #require(workspace.chatDetailMenu().item(withTitle: "Terminal view") as? ChatMenuItem).invokeChatAction()
@@ -468,7 +466,11 @@ private func parityViews(_ view: NSView) -> [NSView] {
   #expect(summary.frame.width == collapsed.bounds.width)
   summary.performClick(nil)
   #expect(expanded)
-  let opened = proof.view(style: workspace.s, width: 600, expanded: true) {}
-  let labels = opened.subviews.compactMap { ($0 as? NSTextField)?.stringValue }
-  #expect(labels == ["Exit code 2  git diff --check", "distance.ts  +2 −1"])
+  var went = [String]()
+  let opened = proof.view(style: workspace.s, width: 600, expanded: true, openStep: { went.append("step " + $0) },
+    openFile: { went.append("file " + $0) }) {}
+  let rows = opened.subviews.compactMap { $0 as? ProofRow }.dropFirst()
+  #expect(rows.map { $0.accessibilityLabel() } == ["git diff --check, exit 2", "distance.ts, +2, −1"])
+  rows.forEach { $0.invoke() }
+  #expect(went == ["step check", "file distance.ts"])
 }

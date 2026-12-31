@@ -272,12 +272,8 @@ private actor PausedPaneClose: FoxServer {
     [{"threadId":"source","terminalId":"shell","cwd":"/sample/field-notes","label":"Shell",
       "status":"running","hasRunningSubprocess":true}]
     """.utf8))
-  var confirm: ((Bool) -> Void)?
-  workspace.terminalCloseConfirmation = { _, reply in confirm = reply }
   workspace.requestPaneClose(pane)
   workspace.selectTab(other)
-  let approve = try #require(confirm)
-  approve(true)
   #expect(workspace.tabs.layouts[original]?.leaves == [.chat("source")])
   #expect(workspace.tabs.active == other)
   workspace.finishTerminalClose()

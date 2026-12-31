@@ -105,6 +105,9 @@ enum FirstRunMeasures {
   private var workOpen = false
   private var workOffset: CGFloat = 0
   private var importFailed = false
+  private var workSearch: Task<Void, Never>?
+  /// Replaces the search of the server in a test.
+  var searchWork: (() async -> [AgentImportCandidate]?)?
   private var list: FirstRunScroll? {
     didSet { list?.changed = { [weak self] in self?.needsLayout = true } }
   }
@@ -127,6 +130,8 @@ enum FirstRunMeasures {
     private var permissionState = [String: String]()
     private var permissionsRead = false
     private var controlOn = false
+    private var permissionWaiting: String?
+    private var cameBack = false
     private var controlAvailable = false
     private var controlBusy = false
     private var controlYes: ControlYes?
@@ -145,12 +150,13 @@ enum FirstRunMeasures {
     }
 
     func showPermissionPreview(system: OperatingSystemVersion? = nil, granted: Set<String> = [],
-      control: Bool? = nil, result: String? = nil
+      control: Bool? = nil, result: String? = nil, waiting: String? = nil
     ) {
       guard preview else { return }
       if let system { permissionSystem = system }
       permissionState = Dictionary(uniqueKeysWithValues: granted.map { ($0, "Granted") })
       permissionsRead = true
+      permissionWaiting = waiting
       controlOn = control ?? granted.contains("accessibility")
       controlAvailable = true
       testResult = result
@@ -203,7 +209,9 @@ enum FirstRunMeasures {
         helper.onFocus = { [weak self] id in
           guard let self, self.step == .permissions else { return }
           self.progress.permission = id
+          self.wait(for: id)
         }
+        helper.onEnd = { [weak self] in self?.permissionWaitEnded() }
       }
     #endif
     render()
@@ -232,6 +240,7 @@ enum FirstRunMeasures {
         permissionTest = nil
         permissionRefresh?.cancel()
         permissionHelper?.leave()
+        (cameBack, permissionWaiting) = (false, nil)
         controlYes = nil
       }
     #endif
@@ -390,7 +399,7 @@ enum FirstRunMeasures {
     window?.recalculateKeyViewLoop()
     #if !FOX_STORE
       if step == .permissions { checkPermissions() }
-      if step == .work { findWork() }
+      if steps.contains(.work) { findWork() }
     #endif
   }
 
@@ -643,7 +652,7 @@ enum FirstRunMeasures {
         controlReady: preview || controlAvailable && !controlBusy,
         controlHint: permissionsRead && !controlAvailable
           ? text("Quit Fox, choose Stop everything, then open it again.") : nil,
-        testing: permissionTest != nil, result: testResult, popping: popping)
+        waiting: permissionWaiting, testing: permissionTest != nil, result: testResult, popping: popping)
     }
 
     private func refreshPermissions() {
@@ -656,6 +665,7 @@ enum FirstRunMeasures {
     private func allow(_ id: String) {
       progress.permission = id
       permissionHelper?.allow(id, onward: false)
+      wait(for: id)
     }
 
     private func allowAll() {
@@ -663,6 +673,24 @@ enum FirstRunMeasures {
       guard let first = missingPermissions.first else { return }
       progress.permission = first.id
       permissionHelper?.allow(first.id, onward: true)
+      wait(for: first.id)
+    }
+
+    private func wait(for id: String) {
+      cameBack = false
+      permissionWaiting = permissionHelper?.opensSettings(id, state: permissionState[id]) == true ? id : nil
+      showPermissions(popping: false)
+    }
+
+    private func permissionWaitEnded() {
+      permissionWaiting = nil
+      if step == .permissions { showPermissions(popping: false) }
+    }
+
+    /// The person is in Fox again. A row without a grant offers its first button once macOS has answered.
+    func returnedToFox() {
+      cameBack = permissionWaiting != nil
+      checkPermissions()
     }
 
     private func setControl(_ on: Bool) {
@@ -719,6 +747,7 @@ enum FirstRunMeasures {
         let first = !permissionsRead
         permissionsRead = true
         permissionState = state
+        if cameBack { (cameBack, permissionWaiting) = (false, nil) }
         if !preview, !controlBusy {
           controlOn = controls?.computerApproved == true
           controlAvailable = controls != nil && app?.localSetup?.hasComputerChannel == true
@@ -859,14 +888,16 @@ enum FirstRunMeasures {
     }
 
     private func findWork() {
-      guard importCandidates == nil, !importBusy, !importFailed, task == nil,
-        let server = app?.workspace.server as? RemoteServer else { return }
-      task = Task { [weak self] in
-        let found = try? await server.agentImportCandidates()
+      guard importCandidates == nil, !importBusy, !importFailed, workSearch == nil else { return }
+      let server = app?.workspace.server as? RemoteServer
+      guard server != nil || searchWork != nil else { return }
+      workSearch = Task { [weak self] in
+        let found = if let search = self?.searchWork { await search() } else { try? await server?.agentImportCandidates() }
         guard let self else { return }
-        task = nil
+        workSearch = nil
+        guard importCandidates == nil else { return }
         importCandidates = found
-        if found == nil {
+        if found == nil, step == .work {
           importFailed = true
           importNote = "Couldn’t look for projects."
         }

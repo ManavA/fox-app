@@ -4,7 +4,7 @@ import Testing
 @testable import FoxKit
 @testable import FoxMac
 
-actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer {
+actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, ComposerServer {
   private(set) var calls = [String]()
   private let inner = FixtureServer()
   var fails = false
@@ -21,6 +21,7 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer {
   nonisolated func chat(_ id: ChatID) -> AsyncThrowingStream<ChatUpdate, Error> { inner.chat(id) }
   func send(_ command: FoxCommand) async throws {
     if case .deliver(_, let text, _, _, _, _) = command { calls.append("send " + text) }
+    if case .firstMessage(let first) = command { calls.append("first " + first.initialMessage.text) }
     if sendFails { throw FoxClientError.disconnected }
   }
   func providers() async throws -> [Provider] { [] }
@@ -37,12 +38,29 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer {
   func tellClash(_ id: String) async throws { try note("tell \(id)") }
   func cancelHandoff(_ chat: String, handoff: String) async throws { try note("keep \(handoff)") }
 
+  var uploadFails = false
+  func failUpload(_ value: Bool) { uploadFails = value }
   func upload(name: String, mime: String, data: Data) async throws -> FoxKit.Attachment {
-    .init(type: .file, id: name, name: name, mimeType: mime, sizeBytes: data.count)
+    calls.append("upload " + name)
+    if uploadFails { throw FoxClientError.disconnected }
+    return .init(type: .file, id: name, name: name, mimeType: mime, sizeBytes: data.count)
   }
   func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [FoxKit.Attachment]) async throws {
     try note("race \(task) \(agents.map(\.model)) \(attachments.map(\.name))")
   }
+  private(set) var team = [TeamWorker]()
+  private var deaf = Set<String>()
+  func gather(_ workers: [TeamWorker], deaf: Set<String> = []) { team = workers; self.deaf = deaf }
+  nonisolated func promptSuggestions(_ chat: String) -> AsyncThrowingStream<PromptSuggestion?, Error> { AsyncThrowingStream { _ in } }
+  func teamWorkers(_ lead: String) async throws -> [TeamWorker] { team }
+  func tellWorker(_ worker: String, message: String) async throws {
+    if deaf.contains(worker) { throw FoxClientError.disconnected }
+    try note("tell \(worker) \(message)")
+  }
+  func saveSchedule(title: String, prompt: String, project: String, model: FoxModel, time: RepeatTime) async throws {
+    try note("schedule \(prompt) | \(time.timeOfDay ?? "") \(time.weekdays ?? []) \(project)")
+  }
+  func forkResponse(chat: String, run: String, target: String) async throws { try note("fork \(run)") }
   func startGroup(_ lead: String, tasks: [GroupTask]) async throws {
     try note("group " + tasks.map { "\($0.task)@\($0.provider ?? "")" }.joined(separator: ","))
   }
@@ -81,7 +99,8 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer {
   func agents(codex: String = "authenticated") throws {
     workspace.providers = try JSONDecoder().decode([Provider].self, from: Data("""
       [{"status":"ready","instanceId":"codex","driver":"codex","displayName":"Codex","auth":{"status":"\(codex)"},
-        "models":[{"slug":"gpt-5.4","name":"GPT-5.4"}]},
+        "models":[{"slug":"gpt-5.4","name":"GPT-5.4","capabilities":{"optionDescriptors":[{"id":"reasoningEffort","label":"Thinking","type":"select","currentValue":"medium","options":[{"id":"low","label":"Low"},{"id":"medium","label":"Medium"},{"id":"high","label":"High"},{"id":"xhigh","label":"Extra high"}]},
+            {"id":"serviceTier","label":"Speed","type":"select","currentValue":"default","options":[{"id":"default","label":"Standard"},{"id":"fast","label":"Fast"}]}]}}]},
        {"status":"ready","instanceId":"claudeAgent","driver":"claudeAgent","displayName":"Claude","auth":{"status":"authenticated"},
         "models":[{"slug":"claude-opus-4-6","name":"Claude Opus 4.6"}]},
        {"status":"ready","instanceId":"cursor","driver":"cursor","displayName":"Cursor","auth":{"status":"authenticated"},

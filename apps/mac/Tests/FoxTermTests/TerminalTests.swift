@@ -542,7 +542,7 @@ private actor MessageTerminalFixture: TerminalMessageSession {
   var openings: [(String, Bool)] = []
   terminal.onWebLink = { openings.append(($0.absoluteString, $1)) }
   let point = terminal.convert(NSPoint(x: 24, y: 9), to: nil)
-  for flags: NSEvent.ModifierFlags in [[], .command, .control] {
+  for flags: NSEvent.ModifierFlags in [[], .command, [.command, .shift]] {
     func event(_ kind: NSEvent.EventType, at point: NSPoint) throws -> NSEvent {
       let event = NSEvent.mouseEvent(with: kind, location: point, modifierFlags: flags, timestamp: 0,
         windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
@@ -557,6 +557,66 @@ private actor MessageTerminalFixture: TerminalMessageSession {
   terminal.mouseUp(with: try #require(NSEvent.mouseEvent(with: .leftMouseUp,
     location: NSPoint(x: point.x + 25, y: point.y), modifierFlags: [], timestamp: 0,
     windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)))
-  #expect(openings.map(\.0) == Array(repeating: "https://trail-map.example/field-notes", count: 3))
-  #expect(openings.map(\.1) == [false, true, true])
+  #expect(openings.map(\.0) == Array(repeating: "https://trail-map.example/field-notes", count: 2))
+  #expect(openings.map(\.1) == [false, true])
+}
+
+@Test @MainActor func linksShowThemselvesAndTheMenuIsShort() async throws {
+  let terminal = TerminalView(frame: NSRect(x: 0, y: 0, width: 620, height: 240))
+  let window = NSWindow(contentRect: terminal.frame, styleMask: [.titled], backing: .buffered, defer: false)
+  window.isReleasedWhenClosed = false
+  window.contentView = terminal
+  defer { window.close() }
+  let session = QuietSession()
+  terminal.connect(session)
+  await withCheckedContinuation { done in
+    terminal.onTitle = { _ in done.resume() }
+    session.stream.continuation.yield(.snapshot(Data("see https://trail-map.example/a now\r\nsrc/trail.swift:3 done".utf8)))
+    session.stream.continuation.yield(.title("Terminal 1"))
+  }
+  terminal.openFileLink = { _ in }
+  terminal.onFind = {}
+  terminal.placeItems = { [NSMenuItem(title: "Split right", action: nil, keyEquivalent: ""),
+    NSMenuItem(title: "Close", action: nil, keyEquivalent: "")] }
+  let cell = terminal.convert(NSPoint(x: 80, y: 9), to: nil), words = terminal.convert(NSPoint(x: 14, y: 9), to: nil)
+  let file = terminal.convert(NSPoint(x: 60, y: 28), to: nil)
+  terminal.hoverLink(at: words, command: false)
+  #expect(terminal.linkHover.link == nil)
+  terminal.hoverLink(at: cell, command: false)
+  #expect(terminal.linkHover.link?.target.words == "https://trail-map.example/a")
+  #expect(terminal.linkHover.link?.columns == 4...30 && terminal.linkHover.line.superlayer != nil)
+  terminal.linkHover.tell(in: terminal)
+  #expect(terminal.linkHover.words.superview === terminal && terminal.bounds.contains(terminal.linkHover.words.frame))
+  terminal.hoverLink(at: file, command: false)
+  #expect(terminal.linkHover.link == nil && terminal.linkHover.words.superview == nil)
+  terminal.hoverLink(at: file, command: true)
+  #expect(terminal.linkHover.link?.target == .file(["src/trail.swift:3"]))
+  func rows(_ point: NSPoint) throws -> [String] {
+    let event = try #require(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [], timestamp: 0,
+      windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    return try #require(terminal.menu(for: event)).items.filter { !$0.isSeparatorItem }.map(\.title)
+  }
+  let usual = ["Copy", "Paste", "Select all", "Find", "Clear", "Split right", "Close"]
+  #expect(try rows(words) == usual)
+  #expect(try rows(cell) == ["Open link", "Open in browser", "Copy link"] + usual)
+  #expect(try rows(file) == ["Open file"] + usual)
+  terminal.disconnect()
+}
+
+private actor QuietSession: TerminalSession {
+  let stream = AsyncThrowingStream<TerminalEvent, Error>.makeStream()
+  nonisolated func events() -> AsyncThrowingStream<TerminalEvent, Error> { stream.stream }
+  func write(_ bytes: Data) async throws {}
+  func resize(_ size: TerminalSize) async throws {}
+}
+
+@Test func copyModeMovesByWords() {
+  let screen = Screen(cols: 20, rows: 3)
+  screen.feed(Data("one two-b  three\r\nfour".utf8))
+  let last = screen.count - 1
+  #expect(screen.word(from: 0, last: last, end: false) == 4)
+  #expect(screen.word(from: 4, last: last, end: false) == 11)
+  #expect(screen.word(from: 11, last: last, end: false) == 20)
+  #expect(screen.word(from: 0, last: last, end: true) == 2)
+  #expect(screen.word(from: 2, last: last, end: true) == 8)
 }

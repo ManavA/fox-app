@@ -7,6 +7,14 @@
     func states() async -> [String: String]
     func allow(_ id: String, onward: Bool)
     func leave()
+    /// Whether macOS answers this row only in System Settings.
+    func opensSettings(_ id: String, state: String?) -> Bool
+  }
+
+  extension FirstRunPermissionHelping {
+    func opensSettings(_ id: String, state: String?) -> Bool {
+      id == "accessibility" || id == "screen-recording" || state == "Refused"
+    }
   }
 
   @MainActor final class EnginePermissions: FirstRunPermissionHelping {
@@ -50,6 +58,7 @@
     private let marker = "permission-card-open"
     var onChange: (() -> Void)?
     var onFinished: (() -> Void)?
+    var onEnd: (() -> Void)?
     var onFocus: ((String) -> Void)?
     private var advanceAutomatically = false
     private var active: String?
@@ -161,7 +170,10 @@
         child.standardOutput = stdout
         child.standardError = FileHandle.nullDevice
         guard !Task.isCancelled else { return }
-        do { try child.run() } catch { return }
+        do { try child.run() } catch {
+          onEnd?()
+          return
+        }
         process = child
         input = stdin.fileHandleForWriting
         child.terminationHandler = { [weak self] ended in
@@ -170,6 +182,7 @@
             self.input = nil
             self.process = nil
             UserDefaults.standard.removeObject(forKey: self.marker)
+            self.onEnd?()
             self.onChange?()
           }
         }

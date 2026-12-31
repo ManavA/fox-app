@@ -61,13 +61,13 @@ final class ProjectScopeChoice: Choice, NSPopoverDelegate {
     let width: CGFloat = compact ? 296 : 476
     let height: CGFloat = compact ? rowHeight * CGFloat(options.count) + 16 : 315
     let body = ProjectScopeMenuView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-    body.paint(style.panel, style.corner(8), style.line)
+    body.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     let search = ProjectPickerField()
     search.font = style.font(-1)
     search.textColor = style.text
     search.isBezeled = false
     search.drawsBackground = false
-    search.paint(style.panel, style.corner(8), style.line)
+    search.paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     search.placeholderString = "Search " + (accessibilityLabel() ?? "").lowercased() + "s"
     search.setAccessibilityLabel(search.placeholderString)
     search.delegate = search
@@ -192,14 +192,13 @@ final class ProjectScopeBar: Surface {
 
   init(_ values: [(String, Choice)], style: Style) {
     pairs = values.map { text, choice in
-      let label = style.label(text, -0.5, style.muted)
+      let label = style.label(NativeStrings.text(text), -2, style.muted)
       label.lineBreakMode = .byClipping
       return (label, choice)
     }
     super.init(frame: .zero)
     for (label, choice) in pairs {
-      choice.useSettingsStyle(style, general: true)
-      choice.paint(style.panel, style.corner(8), style.muted.withAlphaComponent(0.7))
+      choice.useSettingsStyle(style)
       addSubview(label)
       addSubview(choice)
     }
@@ -208,27 +207,24 @@ final class ProjectScopeBar: Surface {
   required init?(coder: NSCoder) { fatalError() }
 
   private func fit(width: CGFloat, place: Bool) -> CGFloat {
-    let inset: CGFloat = 16
+    let inset = SettingsMeasures.inset
     var x = inset
     var y: CGFloat = 0
     for (label, choice) in pairs {
       let textWidth = (label.stringValue as NSString).size(withAttributes: [.font: label.font ?? .systemFont(ofSize: 14)]).width
-      let labelWidth = ceil(textWidth) + (label.stringValue == "Applying settings for" ? 0 : 2)
-      let title = choice.shownTitle ?? choice.titleOfSelectedItem ?? ""
-      let choiceTextWidth = (title as NSString).size(withAttributes: [.font: choice.font ?? .systemFont(ofSize: 14)]).width
-      let icon: CGFloat = choice.selectedItem?.image != nil ? 15 : 0
-      let controlWidth = min(max(105, ceil(choiceTextWidth) + 38 + icon), max(75, width - 2 * inset - labelWidth - 6))
+      let labelWidth = ceil(textWidth) + 4
+      let controlWidth = min(max(72, choice.titleWidth + (choice.selectedItem?.image == nil ? 0 : 15)), max(75, width - 2 * inset - labelWidth - 6))
       if x > inset && x + labelWidth + controlWidth + 6 > width - inset {
         x = inset
         y += 34
       }
       if place {
-        put(label, x, y + 4, labelWidth + 2, 21)
-        put(choice, x + labelWidth + 6, y, controlWidth, 28)
+        put(label, x, y + floor((SettingsMeasures.control - ceil(label.intrinsicContentSize.height)) / 2), labelWidth, ceil(label.intrinsicContentSize.height))
+        put(choice, x + labelWidth + 6, y, controlWidth, SettingsMeasures.control)
       }
       x += labelWidth + controlWidth + 12
     }
-    return y + 28
+    return y + SettingsMeasures.control
   }
 
   func height(for width: CGFloat) -> CGFloat { fit(width: width, place: false) }
@@ -249,8 +245,8 @@ final class ProjectEmptyChoice: Surface {
 
   init(_ style: Style, add: NSButton) {
     self.add = add
-    title = style.label("Choose a project", -1, style.text, .semibold)
-    summary = style.label("Choose a project to manage its name, icon, folders and actions.", -1, style.muted)
+    title = style.label(NativeStrings.text("Choose a project"), -1, style.text, .semibold)
+    summary = style.label(NativeStrings.text("Choose a project to manage its name, icon, folders and actions."), -1, style.muted)
     icon = NSImageView(image: ProjectLucideArtwork.image("folder-open") ??
       NSImage(systemSymbolName: "folder", accessibilityDescription: nil) ?? NSImage())
     super.init(frame: .zero)
@@ -258,9 +254,9 @@ final class ProjectEmptyChoice: Surface {
     summary.alignment = .center
     summary.maximumNumberOfLines = 2
     summary.lineBreakMode = .byWordWrapping
-    mark.paint(style.panel, style.corner(6), style.line)
-    markLeft.paint(style.panel, style.corner(6), style.line)
-    markRight.paint(style.panel, style.corner(6), style.line)
+    mark.paint(style.settingsControlFill, style.corner(6), style.settingsContrastEdge)
+    markLeft.paint(style.settingsControlFill, style.corner(6), style.settingsContrastEdge)
+    markRight.paint(style.settingsControlFill, style.corner(6), style.settingsContrastEdge)
     markLeft.frameCenterRotation = 8
     markRight.frameCenterRotation = -8
     icon.contentTintColor = style.text
@@ -597,7 +593,7 @@ final class ProjectNameField: NSTextField, NSTextFieldDelegate {
     isSelectable = enabled
     isEnabled = enabled
     (cell as? NSTextFieldCell)?.sendsActionOnEndEditing = false
-    paint(style.dark ? style.panel.mixed(toward: style.text, amount: 0.13) : style.canvas, style.corner(8), style.muted.withAlphaComponent(0.7))
+    paint(style.settingsControlFill, style.corner(8), style.settingsContrastEdge)
     setAccessibilityLabel("Project name")
   }
 

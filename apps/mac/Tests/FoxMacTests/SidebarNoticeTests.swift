@@ -245,3 +245,28 @@ private func work(_ id: String) throws -> InterruptedWork {
     }
   }
 }
+
+@Test @MainActor func onlyTheNewestUndoShowsAndBothUseOnePlace() throws {
+  let (w, window) = sideStage([sideChat("a", "First"), sideChat("b", "Second")])
+  defer { window.close() }
+  w.open("a")
+  w.toggleSidebar()
+  w.layoutSubtreeIfNeeded()
+  func move(_ side: Pane, _ other: Pane) {
+    w.recordMove(from: w.tabs.arrangement) {
+      if let tab = w.tabs.active { w.tabs.layouts[tab] = .split(UUID(), false, 0.5, .pane(side), .pane(other)) }
+    }
+    w.displayTab()
+    w.layoutSubtreeIfNeeded()
+  }
+  w.presentSidebarUndo(.archived, operations: [{}])
+  w.layoutSubtreeIfNeeded()
+  #expect(!w.sidebarUndoLine.isHidden && w.sidebarUndoLine.superview === w.canvas)
+  move(.chat("a"), .chat("b"))
+  #expect(w.moveNotice.superview === w.canvas && w.sidebarUndo == nil && w.sidebarUndoLine.isHidden)
+  let moved = w.moveNotice.frame
+  w.presentSidebarUndo(.done, operations: [{}])
+  w.layoutSubtreeIfNeeded()
+  #expect(w.moveNotice.superview == nil && !w.sidebarUndoLine.isHidden)
+  #expect(abs(w.sidebarUndoLine.frame.maxY - moved.maxY) <= 1 && abs(w.sidebarUndoLine.frame.midX - moved.midX) <= 1)
+}

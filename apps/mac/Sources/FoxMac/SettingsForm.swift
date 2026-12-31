@@ -27,7 +27,7 @@ final class SettingsForm {
     title.setAccessibilityElement(false)
     row.put(title, 0, 0, dialog.contentWidth, 19)
     row.put(control, 0, 22, dialog.contentWidth, height)
-    (control as? Choice)?.useSettingsStyle(style, general: true)
+    (control as? Choice)?.useSettingsStyle(style)
     if !(control is Choice), first == nil { first = control }
     dialog.add(row, height: height + 22)
   }

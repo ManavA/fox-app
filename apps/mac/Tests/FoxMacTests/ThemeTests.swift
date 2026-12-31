@@ -178,7 +178,7 @@ struct NativeThemeTests {
       #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
       #expect(palette.table.selectedRow == 0)
       let first = try #require(palette.table.view(atColumn: 0, row: 0, makeIfNecessary: true))
-      #expect(pageViews(first).contains { $0.layer?.backgroundColor == workspace.s.accent.cgColor })
+      #expect(pageViews(first).contains { $0.layer?.backgroundColor == workspace.s.overlayChosen.cgColor })
     }
   }
 
@@ -262,6 +262,7 @@ struct NativeThemeTests {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
     settings.page = .appearance
+    settings.appearanceGalleryOpen = true
     settings.render()
     func controls(_ view: NSView) -> [NSView] {
       [view] + view.subviews.flatMap(controls)
@@ -271,18 +272,21 @@ struct NativeThemeTests {
         $0.accessibilityLabel() == name
       })
     }
+    func mode(_ name: String) throws -> AppearanceCard {
+      try #require(controls(settings).compactMap { $0 as? AppearanceCard }.first { $0.accessibilityLabel() == name })
+    }
     #expect(try card(Look.fox.label).state == .on)
     let paper = try card(Look.paper.label)
     #expect(paper.isEnabled)
     paper.performClick(nil)
     #expect(workspace.p.look == .paper)
     #expect(try card(Look.paper.label).state == .on)
-    #expect(try card("System").state == .on)
-    #expect(try card("Dark").isEnabled)
-    try card("Dark").performClick(nil)
+    #expect(try mode("System").accessibilityValue() as? Int == 1)
+    #expect(try mode("Dark").isEnabled)
+    try mode("Dark").performClick(nil)
     #expect(workspace.p.mode == .dark)
     #expect(!workspace.s.dark)
-    #expect(try card("Dark").state == .on)
+    #expect(try mode("Dark").accessibilityValue() as? Int == 1)
   }
 
 }
@@ -366,7 +370,6 @@ extension NativeThemeTests {
       check("transcript link", s.accent, s.canvas)
       check("approval command", s.approvalCodeInk, s.approvalCodeSurface)
       check("code label", s.codeMuted, s.codeBackground)
-      check("code header", s.codeMuted, s.codeHeader)
       check("code button hover", s.codeMuted, s.hover, 3)
       check("code button pressed", s.codeMuted, s.pressed, 3)
       for background in [s.codeBackground, s.canvas, s.panel] {
@@ -482,7 +485,8 @@ extension NativeThemeTests {
       #expect(block.width(for: .border, edge: .minX) == 0)
       #expect(block.width(for: .border, edge: .maxX) == 0)
       #expect(block.width(for: .border, edge: .minY) == 0)
-      #expect(block.width(for: .border, edge: .maxY) == 1 / scale)
+      let last = (block as? NSTextTableBlock)?.startingRow == 1
+      #expect(block.width(for: .border, edge: .maxY) == (last ? 0 : 1 / scale))
     }
     let firstCell = (value.string as NSString).range(of: "Call")
     let paragraph = try #require(
@@ -570,9 +574,9 @@ extension NativeThemeTests {
         proposal: nil, groupCount: nil, showGroup: false, toggleGroup: {}, failure: nil,
         toggle: {}, respond: { _ in })
       let bubble = row.subviews[0].frame
-      #expect(bubble.minX == Measures.chatInset(for: width))
-      let cap = width - 2 * Measures.chatInset(for: width)
-      #expect(short ? bubble.width < 140 : bubble.width == cap)
+      let column = width - 2 * Measures.chatInset(for: width)
+      #expect(bubble.maxX == Measures.chatInset(for: width) + column)
+      #expect(short ? bubble.width < 140 : bubble.width == floor(column * 0.75))
     }
   }
 }

@@ -57,6 +57,9 @@ extension Workspace {
   }
 
   private func showMoveNotice() {
+    sidebarUndoExpiry?.cancel()
+    sidebarUndo = nil
+    sidebarUndoLine.isHidden = true
     moveNoticeTimer?.invalidate()
     moveNotice.removeFromSuperview()
     moveNotice.subviews = [
@@ -76,9 +79,10 @@ extension Workspace {
     hideMoveNotice()
   }
 
-  private func hideMoveNotice() {
+  func hideMoveNotice(atOnce: Bool = false) {
     moveNoticeTimer?.invalidate()
     moveNoticeTimer = nil
+    if atOnce { moveNotice.removeFromSuperview() }
     if moveNotice.superview != nil { Motion.leave(moveNotice) }
   }
 
@@ -92,8 +96,8 @@ extension Workspace {
     let words = ceil(label.intrinsicContentSize.width) + 4
     let button = ceil(undo.intrinsicContentSize.width) + 12
     let width = words + button + 26
-    let room = selected.flatMap { panes[$0] }.flatMap { $0.isHidden ? nil : $0.frame } ?? canvas.bounds
-    canvas.put(moveNotice, floor(room.midX - width / 2), floor(room.maxY - 16 - 30), width, 30)
+    let spot = undoSpot(width: width, height: 30)
+    canvas.put(moveNotice, spot.minX, spot.minY, spot.width, spot.height)
     moveNotice.paint(s.panel, s.corner(15))
     moveNotice.layer?.zPosition = 3
     moveNotice.layer?.shadowColor = NSColor.black.cgColor
@@ -142,6 +146,17 @@ extension Workspace {
     guard let tab = tabs.containing(pane), (tabs.layouts[tab]?.leaves.count ?? 0) > 1,
       let index = tabs.ids.firstIndex(of: tab) else { return }
     recordMove(from: tabs.arrangement) { separate(tab, pane, at: index + 1) }
+  }
+
+  func terminalPlaceItems(_ pane: Pane) -> [NSMenuItem] {
+    let menu = NSMenu()
+    menu.chatAction(NativeStrings.text("Split right"), enabled: canSplitPane(pane)) { [weak self] in self?.splitPane(pane) }
+    menu.chatAction(NativeStrings.text("Close"), enabled: allowsWorkspaceOperation("terminal:operate")) { [weak self] in
+      self?.requestPaneClose(pane)
+    }
+    let items = menu.items
+    menu.removeAllItems()
+    return items
   }
 
   func paneMenu(_ pane: Pane) -> NSMenu {
@@ -222,14 +237,14 @@ extension Workspace {
   }
 
   override func draggingEntered(_ info: any NSDraggingInfo) -> NSDragOperation {
-    guard let source = source(from: info.draggingPasteboard) else { return acceptsFolders(info) ? .copy : [] }
+    guard let source = source(from: info.draggingPasteboard) else { return [] }
     beginDrag(source, at: info.draggingLocation)
     dragSession?.pictured = true
     return draggingUpdated(info)
   }
 
   override func draggingUpdated(_ info: any NSDraggingInfo) -> NSDragOperation {
-    guard let drag = dragSession else { return acceptsFolders(info) ? .copy : [] }
+    guard let drag = dragSession else { return [] }
     trackDrag(at: info.draggingLocation)
     return drag.drop?.isTarget == true ? .copy : []
   }
@@ -237,7 +252,7 @@ extension Workspace {
   override func draggingExited(_ info: (any NSDraggingInfo)?) { cancelDrag() }
 
   override func performDragOperation(_ info: any NSDraggingInfo) -> Bool {
-    guard dragSession != nil else { return addDroppedFolders(Self.droppedFolders(info)) }
+    guard dragSession != nil else { return false }
     if palette != nil { hidePalette() }
     endDrag(at: info.draggingLocation)
     return true

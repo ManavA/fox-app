@@ -98,17 +98,15 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
     self.choose = choose
     self.changeBase = changeBase
     title = style.label(needsChoice ? "Choose the repositories this chat works on"
-      : "Each gets its own folder copy on the chat's branch", -2, style.muted)
+      : "Each gets its own folder copy on the chat's branch", -2, style.overlayMuted)
     let listHeight = CGFloat(min(7, repositories.count) * 28)
-    let header: CGFloat = repositories.count > 8 ? 68 : 37
-    let footer: CGFloat = base == nil ? 41 : 98
+    let header: CGFloat = repositories.count > 8 ? 74 : 37
+    let footer: CGFloat = base == nil ? 44 : 101
     super.init(frame: NSRect(x: 0, y: 0, width: 352, height: header + listHeight + footer))
-    paintChrome(style.panel, radius: 12, edge: style.windowLine)
+    paintChrome(style.overlaySurface, radius: style.corner(Overlay.corner), edge: style.overlayEdge)
     if header > 37 {
-      filter.font = style.font(-1)
-      filter.placeholderString = "Filter repositories"
       filter.delegate = self
-      put(filter, 10, 7, 332, 26)
+      Overlay.searchField(filter, "Filter repositories", in: self, style: style)
     }
     put(title, 12, header - 30, 328, 24)
     scroll.drawsBackground = false
@@ -116,7 +114,7 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
     scroll.documentView = list
     put(scroll, 5, header, 342, listHeight)
     if let base {
-      let prompt = style.label("Start from this branch where a repository has it", -2, style.muted)
+      let prompt = style.label("Start from this branch where a repository has it", -2, style.overlayMuted)
       put(prompt, 12, header + listHeight + 5, 328, 21)
       branch.stringValue = base
       branch.placeholderString = "Each repository's default branch"
@@ -124,17 +122,17 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
       branch.delegate = self
       put(branch, 12, header + listHeight + 27, 328, 25)
     }
-    let all = style.button("Select all") { [weak self] in
+    let all = SoftButton(NativeStrings.text("Select all"), .second, style: style) { [weak self] in
       guard let self else { return }
       self.selected = Set(repositories.map(\.path))
       commitSelection()
     }
-    let none = style.button("Select none") { [weak self] in
+    let none = SoftButton(NativeStrings.text("Select none"), .second, style: style) { [weak self] in
       self?.selected = []
       self?.commitSelection()
     }
-    put(all, 12, bounds.height - 34, 96, 25)
-    put(none, 111, bounds.height - 34, 96, 25)
+    put(all, 10, bounds.height - 36, all.intrinsicContentSize.width, SoftButton.height)
+    put(none, all.frame.maxX + 8, bounds.height - 36, none.intrinsicContentSize.width, SoftButton.height)
     render()
   }
 
@@ -161,7 +159,7 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
       query.isEmpty || $0.name.localizedStandardContains(query) || $0.path.localizedStandardContains(query)
     }
     if shown.isEmpty {
-      list.put(style.label("No repositories match", -1, style.muted), 8, 2, 318, 28)
+      list.put(style.label("No repositories match", -1, style.overlayMuted), 8, 2, 318, 28)
     }
     for (index, repository) in shown.enumerated() {
       let checked = selected.contains(repository.path)
@@ -172,7 +170,9 @@ private final class DraftRepositoryMenu: Surface, NSSearchFieldDelegate {
       }
       row.toolTip = repository.path
       row.setAccessibilityValue(checked ? 1 : 0)
-      list.put(row, 3, CGFloat(index * 28), 328, 28)
+      row.interaction = { [weak row, style] hover, _ in row?.lightOverlay(hover, style: style) }
+      row.refreshInteraction()
+      list.put(row, 3, CGFloat(index * 28), 336, 28)
     }
     list.frame.size = NSSize(width: 342, height: CGFloat(max(1, shown.count) * 28))
   }

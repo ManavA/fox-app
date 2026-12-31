@@ -327,9 +327,8 @@ private actor SizeServer: FoxServer {
     width: 500, state: TranscriptOutputState(), resize: {})
   let text = try #require(every(NSTextView.self, in: card).first?.string)
   let lines = text.components(separatedBy: "\n")
-  #expect(lines[9] == "line 10")
-  #expect(lines[10].contains("51 more lines"))
-  #expect(lines[11] == "line 62")
+  #expect(lines[7] == "line 8" && lines[8].hasPrefix("\u{2026}") && lines[9] == "line 65")
+  #expect(every(NSButton.self, in: card).contains { $0.title == "Show all 71 lines" })
 }
 
 @Test @MainActor func fault22And23LostConnectionMovesNothing() throws {

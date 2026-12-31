@@ -632,7 +632,7 @@ struct ThemePictures {
       let picker = DraftProjectPicker(draft.s, rows: [
         .init(id: project.id, title: project.name, path: project.path, computer: "This computer", pinned: true),
         .init(id: notes.id, title: notes.name, path: notes.path, computer: "This computer", pinned: false),
-      ], selected: project.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: {})
+      ], selected: project.id, select: { _ in }, pin: { _ in nil }, create: { _ in }, open: {}, scratch: {})
       picker.search("")
       draft.put(picker.view, max(0, draft.bounds.midX - 144), 310, 288, picker.preferredHeight)
       try await shot("new-chat-project-menu")
@@ -2289,13 +2289,8 @@ extension ThemePictures {
       let picker = DraftProjectPicker(draft.s, rows: [trail, notes].map { project in
         .init(id: project.id, title: project.name, path: project.path, computer: "This computer",
           pinned: project.id == trail.id, image: ProjectMark.image(project, style: draft.s))
-      }, selected: trail.id, select: { _ in }, pin: { _ in nil }, add: {}, scratch: nil)
+      }, selected: trail.id, select: { _ in }, pin: { _ in nil }, create: { _ in }, open: {}, scratch: nil)
       try await shown("new-chat-project-menu", picker, anchor: draft.heroProject, placement: .project)
-      let workspaceMenu = NSViewController()
-      workspaceMenu.view = draft.makeDraftWorkspaceMenu()
-      try await shown("new-chat-workspace-menu", workspaceMenu, anchor: draft.checkout, placement: .workspace)
-      draft.draftBranchName = "main"
-      draft.draftBranches = .ready(refs)
       try await shown("new-chat-branch-menu", draft.makeDraftBranchPicker(), anchor: draft.branch, placement: .trailing)
       let permissions = NSViewController()
       permissions.view = draft.makeDraftPermissions()

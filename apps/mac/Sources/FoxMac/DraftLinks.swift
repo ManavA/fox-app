@@ -215,11 +215,11 @@ extension Conversation {
     }
   }
 
-  static func waitForLinkedClone(_ project: String, remote: RemoteServer,
+  static func waitForLinkedClone(_ project: String, remote: RemoteServer, limit: Duration = .seconds(180),
     progress: ((String) -> Void)? = nil
   ) async throws {
     let clock = ContinuousClock()
-    let deadline = clock.now + .seconds(180)
+    let deadline = clock.now + limit
     while clock.now < deadline {
       try Task.checkCancellation()
       if let state = try await remote.draftCloneProgress(project) {

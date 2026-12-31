@@ -5,6 +5,7 @@ import FoxTerm
 
 private final class QuickTerminalWindow: NSPanel {
   override var canBecomeKey: Bool { true }
+  override func performClose(_ sender: Any?) { (contentView as? QuickTerminal)?.close() }
 }
 
 final class QuickTerminal: Surface {
@@ -111,6 +112,9 @@ final class QuickTerminal: Surface {
     panel = QuickTerminalWindow(contentRect: NSRect(x: 0, y: 0, width: 820, height: 380),
       styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
     panel.isReleasedWhenClosed = false
+    panel.isOpaque = false
+    panel.backgroundColor = .clear
+    panel.hasShadow = true
     panel.isFloatingPanel = true
     panel.level = .floating
     panel.title = "Quick terminal"
@@ -132,7 +136,9 @@ final class QuickTerminal: Surface {
     guard source === workspace else { return }
     let style = workspace.s
     panel.appearance = workspace.appearance
-    paint(style.panel)
+    paint(style.panel, style.corner(10))
+    layer?.maskedCorners = isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    layer?.masksToBounds = true
     rule.paint(style.line)
     label.font = style.font(-2, .medium)
     status.font = style.font(-1)
@@ -166,7 +172,9 @@ final class QuickTerminal: Surface {
       if let frame = screen?.visibleFrame {
         panel.setFrameTopLeftPoint(NSPoint(x: frame.midX - panel.frame.width / 2, y: frame.maxY))
       }
+      let appears = !panel.isVisible
       panel.makeKeyAndOrderFront(nil)
+      if appears { slideDown() }
     }
     guard let project else {
       status.stringValue = "Add a project in Fox to use the quick terminal."
@@ -229,6 +237,19 @@ final class QuickTerminal: Surface {
     }
   }
 
+  private func slideDown() {
+    guard Motion.enabled else { return }
+    let place = panel.frame
+    panel.setFrameOrigin(NSPoint(x: place.minX, y: place.minY + 12))
+    panel.alphaValue = 0
+    NSAnimationContext.runAnimationGroup { context in
+      context.duration = 0.16 * Motion.pace
+      context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+      panel.animator().setFrame(place, display: true)
+      panel.animator().alphaValue = 1
+    }
+  }
+
   func close() {
     opening?.cancel()
     opening = nil
@@ -236,6 +257,7 @@ final class QuickTerminal: Surface {
     terminal?.removeFromSuperview()
     terminal = nil
     panel.orderOut(nil)
+    panel.alphaValue = 1
   }
 
   override func cancelOperation(_ sender: Any?) { close() }
@@ -255,7 +277,7 @@ final class QuickTerminal: Surface {
 extension Settings {
   func showQuickTerminalSetting(_ rows: SettingsRows) {
     let shortcut = workspace.p.quickTerminalShortcut
-    let title = shortcut?.title ?? "Set shortcut"
+    let title = shortcut?.title ?? NativeStrings.text("Set shortcut")
     let button = ShortcutButton(title: title, target: nil, action: nil)
     button.toolTip = title
     button.backspaceClears = false

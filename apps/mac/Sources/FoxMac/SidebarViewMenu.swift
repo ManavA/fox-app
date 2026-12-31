@@ -26,9 +26,9 @@ extension Workspace {
   var listSort: SidebarSort { p.list.sort(for: shell.chats) }
 
   var sidebarViewWidth: CGFloat {
-    let font = s.font(-2)
+    let font = s.font(-1)
     let widths = sidebarViewMenu().items.map { (NativeStrings.text($0.title) as NSString).size(withAttributes: [.font: font]).width }
-    return max(200, ceil(widths.max() ?? 0) + 74)
+    return max(200, ceil(widths.max() ?? 0) + 80)
   }
 
   func sidebarViewMenu() -> NSMenu {

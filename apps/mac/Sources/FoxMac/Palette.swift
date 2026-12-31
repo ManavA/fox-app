@@ -1,4 +1,5 @@
 import AppKit
+import FoxKit
 
 @MainActor struct Command {
   let group, title, key: String
@@ -6,11 +7,14 @@ import AppKit
   let icon, subtitle, searchTerms: String
   let chatID: String?
   let next: (() -> Palette.Level)?
+  var image: NSImage?
   var checked = false
+  var valueName = ""
   let run: () -> Void
   init(
     _ group: String, _ title: String, _ key: String = "", _ flags: NSEvent.ModifierFlags = .command,
     icon: String = "", subtitle: String = "", searchTerms: String = "", chatID: String? = nil, checked: Bool = false,
+    image: NSImage? = nil,
     _ run: @escaping () -> Void = {}
   ) {
     self.group = group
@@ -22,12 +26,13 @@ import AppKit
     self.searchTerms = searchTerms
     self.chatID = chatID
     self.checked = checked
+    self.image = image
     next = nil
     self.run = run
   }
   init(
-    _ group: String, _ title: String, icon: String = "", subtitle: String = "", searchTerms: String = "",
-    next: @escaping () -> Palette.Level
+    _ group: String, _ title: String, icon: String = "", subtitle: String = "", searchTerms: String = "", image: NSImage? = nil,
+    valueName: String = "", next: @escaping () -> Palette.Level
   ) {
     self.group = group
     self.title = title
@@ -35,6 +40,8 @@ import AppKit
     self.subtitle = subtitle
     self.searchTerms = searchTerms
     self.next = next
+    self.image = image
+    self.valueName = valueName
     chatID = nil
     key = ""
     flags = []
@@ -92,10 +99,14 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   var dismiss: (() -> Void)?
   var search: ((String) -> Void)?
   var used: ((Command) -> Void)?
-  var changeShortcut: ((Command) -> Void)?
+  var changeShortcut: ((Command, String) async -> (keys: String?, problem: String?))?
+  private(set) var recording: Int?
+  private var keyNotes = [String: String]()
+  private lazy var recorder = PaletteRecorder { [weak self] event in self?.recorded(event) }
   var canChangeShortcut: ((Command) -> Bool)?
   var dropChat: ((String, NSPoint) -> Bool)?
   var searchTask: Task<Void, Never>?
+  var archive: Task<[SavedChat], Never>?
   init(_ s: Style, _ commands: [Command], _ prompt: String) {
     self.s = s
     root = Level(prompt: prompt, commands: commands)
@@ -240,8 +251,39 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   }
   private func editShortcut() {
     guard let item = selectedCommand, canChangeShortcut?(item) == true else { return }
-    dismiss?()
-    changeShortcut?(item)
+    if recorder.superview == nil { addSubview(recorder) }
+    recording = table.selectedRow
+    keyNotes[item.title] = NativeStrings.text("Press shortcut")
+    refreshKeys()
+    window?.makeFirstResponder(recorder)
+  }
+
+  func recorded(_ event: NSEvent?) {
+    guard let recording, choices.indices.contains(recording) else { return }
+    let item = choices[recording]
+    if let event, event.keyCode != 53 || !event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) {
+      guard let key = KeyboardRecorder.recorded(event) else { return }
+      finishRecording(item, note: NativeStrings.text("Saving"))
+      Task { [weak self] in
+        guard let result = await self?.changeShortcut?(item, key) else { return }
+        self?.keyNotes[item.title] = result.keys ?? result.problem
+        self?.refreshKeys()
+      }
+    } else { finishRecording(item, note: nil) }
+  }
+
+  private func finishRecording(_ item: Command, note: String?) {
+    recording = nil
+    keyNotes[item.title] = note
+    refreshKeys()
+    window?.makeFirstResponder(field)
+  }
+
+  private func refreshKeys() {
+    let row = table.selectedRow
+    guard row >= 0 else { return }
+    table.reloadData(forRowIndexes: [row], columnIndexes: [0])
+    showHints()
   }
   private func startsGroup(_ row: Int) -> Bool {
     row == 0 || choices[row - 1].group != choices[row].group
@@ -264,7 +306,10 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     table.reloadData()
     select(row)
   }
-  deinit { searchTask?.cancel() }
+  deinit {
+    searchTask?.cancel()
+    archive?.cancel()
+  }
   func controlTextDidChange(_ obj: Notification) {
     if levels.isEmpty, let search { search(field.stringValue) } else { filter() }
   }
@@ -291,23 +336,45 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     scroll.reflectScrolledClipView(scroll.contentView)
     table.setAccessibilityLabel(choices.isEmpty ? message : "Search results")
   }
+  var values: [Command] { root.commands.filter { !$0.valueName.isEmpty } }
   func matching(_ query: String) -> [Command] {
-    let terms = query.split(whereSeparator: \.isWhitespace)
-    return level.commands.filter { item in
-      let index = [item.title, item.group, item.subtitle, item.searchTerms].joined(separator: " ")
-      return terms.allSatisfy { index.localizedStandardContains(String($0)) }
+    level.commands.filter { item in
+      PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms]) != nil
     }
   }
-  static func ranked(_ commands: [Command], for query: String) -> [Command] {
-    let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !query.isEmpty else { return commands }
-    let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-    func rank(_ command: Command) -> Int {
-      guard let match = command.title.range(of: query, options: options.union(.anchored)) else { return 2 }
-      return match.upperBound == command.title.endIndex ? 0 : 1
+
+  static func values(_ commands: [Command], matching query: String) -> [Command] {
+    let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard query.count >= 2 else { return [] }
+    return commands.filter { !$0.valueName.isEmpty }.flatMap { parent -> [Command] in
+      (parent.next?().commands ?? []).compactMap { value in
+        let title = NativeStrings.text(parent.valueName) + ": " + NativeStrings.text(value.title)
+        guard PaletteMatch.rank(title, query) != nil,
+          terms.contains(where: { (PaletteMatch.rank(NativeStrings.text(value.title), $0) ?? PaletteMatch.last) < 3 }) else { return nil }
+        return Command(parent.group, title, icon: value.icon, subtitle: value.subtitle, checked: value.checked, image: value.image, value.run)
+      }
     }
-    let ranks = commands.map(rank)
-    return (0...2).flatMap { rank in zip(commands, ranks).filter { $0.1 == rank }.map(\.0) }
+  }
+
+  static func ranked(_ commands: [Command], for query: String) -> [Command] {
+    guard !query.allSatisfy(\.isWhitespace) else { return commands }
+    var groups = [(name: String, best: Int, rows: [(rank: Int, item: Command)])]()
+    for item in commands {
+      let rank = PaletteMatch.rank(item.title, query, also: [item.group, item.subtitle, item.searchTerms]) ?? PaletteMatch.last
+      if let index = groups.firstIndex(where: { $0.name == item.group }) {
+        groups[index].best = min(groups[index].best, rank)
+        groups[index].rows.append((rank, item))
+      } else { groups.append((item.group, rank, [(rank, item)])) }
+    }
+    if let actions = groups.first(where: { $0.name == "Actions" })?.best,
+      let settings = groups.firstIndex(where: { $0.name == "Settings" }) {
+      groups[settings].best = max(groups[settings].best, actions)
+      groups.append(groups.remove(at: settings))
+    }
+    func sorted<T>(_ rows: [T], _ rank: (T) -> Int) -> [T] {
+      rows.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+    }
+    return sorted(groups) { $0.best }.flatMap { sorted($0.rows) { $0.rank }.map(\.item) }
   }
 
   func filter() {
@@ -320,6 +387,12 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     if levels.isEmpty, let search { search(query) } else { filter() }
     select(selected)
     window?.makeFirstResponder(field)
+  }
+  func returnToStart() -> Bool {
+    guard !levels.isEmpty else { return false }
+    levels = []
+    changeLevel()
+    return true
   }
   func escape() {
     if let previous = levels.popLast() {
@@ -393,8 +466,10 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
   {
     let command = choices[row]
     let line = OverlayRow(NativeStrings.text(command.title), detail: NativeStrings.text(command.subtitle),
-      symbol: command.icon.isEmpty ? "arrow.turn.down.right" : command.icon, keys: command.shortcut,
-      trailing: command.next == nil ? command.checked ? "checkmark" : nil : "chevron.right", style: s)
+      symbol: command.icon.isEmpty ? "arrow.turn.down.right" : command.icon, image: command.image, keys: keyNotes[command.title] ?? command.shortcut,
+      trailing: command.next == nil ? command.checked ? "checkmark" : nil : "chevron.right", style: s,
+      aside: command.chatID != nil)
+    line.emphasize(field.stringValue)
     line.chosen = row == table.selectedRow
     let cell = PaletteCell(line, header: headerHeight(row))
     if cell.header > 0 {
@@ -402,6 +477,28 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
       cell.put(heading, 9, cell.header - 19, (tableColumn?.width ?? 300) - 18, 16)
     }
     return cell
+  }
+}
+
+private final class PaletteRecorder: NSView {
+  private let take: (NSEvent?) -> Void
+  init(_ take: @escaping (NSEvent?) -> Void) {
+    self.take = take
+    super.init(frame: .zero)
+    setAccessibilityElement(true)
+    setAccessibilityLabel(NativeStrings.text("Press shortcut"))
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var acceptsFirstResponder: Bool { true }
+  override func keyDown(with event: NSEvent) { take(event) }
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard window?.firstResponder === self else { return false }
+    take(event)
+    return true
+  }
+  override func resignFirstResponder() -> Bool {
+    take(nil)
+    return super.resignFirstResponder()
   }
 }
 

@@ -16,6 +16,10 @@ import Testing
   #expect(workspace.start.title == "New chat  ⌘N")
   #expect(workspace.start.isEnabled && workspace.start.contentTintColor == workspace.reopenHint.contentTintColor)
   #expect(workspace.start.frame.height == workspace.reopenHint.frame.height)
+  #expect(workspace.recentChats.isHidden)
+  workspace.toggleSidebar()
+  workspace.layoutSubtreeIfNeeded()
+  #expect(!workspace.recentChats.isHidden)
   let recent = workspace.recentChats.subviews.compactMap { $0 as? SidebarAction }
   let newest = workspace.shell.chats.filter { $0.parentID == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5)
   #expect(!recent.isEmpty && recent.map(\.label.stringValue) == newest.map(\.title))
@@ -35,7 +39,7 @@ import Testing
   var selected: String?
   let picker = DraftProjectPicker(Style(Preferences()), rows: projects, selected: "a",
     select: { selected = $0.id }, pin: { pinned.formSymmetricDifference([$0.id]); return pinned.contains($0.id) },
-    add: {}, scratch: nil)
+    create: { _ in }, open: {}, scratch: nil)
   picker.search("")
   #expect(picker.visibleRows.map(\.id) == ["a", "tools", "b"])
   #expect(picker.showComputers)
@@ -261,7 +265,7 @@ import Testing
   chat.deleteStash(displaced.id)
   #expect(workspace.composerStash.isEmpty)
   #expect(app.catalog().contains { $0.group == "Chat" && $0.title == "Show stash" })
-  #expect(!chat.composerToolsMenu().items.contains { $0.title == "Show stash" })
+  #expect(chat.composerToolsMenu().items.map(\.title).prefix(3) == ["Plan first", "Stash prompt", "Show stash"])
   #expect(chat.permission.toolTip?.contains("Allow commands and edits without prompts") == true)
   chat.selectComposerMode("plan")
   #expect(chat.draft.newChat?.interactionMode == "plan")
@@ -613,7 +617,7 @@ import Testing
   await dialog.runPrimary()?.value
   #expect(dialog.step == .newProject)
   #expect(dialog.field.stringValue == "trail-map")
-  #expect(dialog.statusText == FoxClientError.rejected("").localizedDescription)
+  #expect(dialog.statusText == "A project with that name exists.")
   dialog.open(.repository, input: "file:///sample/trail-map")
   #expect(dialog.runPrimary() == nil)
   #expect(dialog.step == .repository)
@@ -730,7 +734,7 @@ private enum StringOrBool: Decodable, Equatable {
   let picker = DraftBranchPicker(Style(Preferences()), current: "main", selected: nil, state: .ready([]),
     choose: { _ in }, retry: {}, create: { created = $0 }, checkout: { checkedOut = $0 })
   picker.search("field notes")
-  #expect(picker.visibleTitles == ["Create new ref \"field-notes\""])
+  #expect(picker.visibleTitles == ["New branch “field-notes”"])
   picker.chooseHighlighted()
   #expect(created == "field-notes")
   picker.search("gh pr checkout '#42'")
@@ -749,7 +753,7 @@ private enum StringOrBool: Decodable, Equatable {
       pinned: true, repositoryKey: "sample/trail-map"),
     .init(id: "notes", title: "field-notes", path: "/sample/field-notes", computer: "Sample Linux",
       pinned: false),
-  ], selected: "trail-here", select: { _ in }, pin: { _ in nil }, add: {}, scratch: nil)
+  ], selected: "trail-here", select: { _ in }, pin: { _ in nil }, create: { _ in }, open: {}, scratch: nil)
   picker.search("")
   #expect(picker.visibleRows.map(\.id) == ["trail-here", "notes"])
   #expect(picker.visibleRows.first?.pinned == true)
@@ -898,39 +902,69 @@ private enum StringOrBool: Decodable, Equatable {
   #expect(chat.draft.newChat?.pendingModelLaunches == nil)
 }
 
-@Test @MainActor func newChatChangesUnoccupiedRefInReusedWorktree() async throws {
+@MainActor private final class SwitchingServer: BranchSwitcher {
+  var changed = false
+  private(set) var switched = [String]()
+
+  func checkout(_ cwd: String) async throws -> Checkout {
+    Checkout(sourceControlProvider: nil, isRepo: true, hasPrimaryRemote: false, isDefaultRef: true, refName: "main",
+      hasWorkingTreeChanges: changed, workingTree: .init(files: [], filesOmitted: false, rootPath: nil), pr: nil)
+  }
+  func switchChangeBranch(_ name: String, in directory: String) async throws { switched.append(name + " in " + directory) }
+}
+
+@Test @MainActor func aBranchChoiceWaitsForTheFirstMessage() async throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
+  workspace.update(.init(projects: [project]))
+  workspace.newChat(project.id)
+  let chat = try #require(workspace.focused)
+  let server = SwitchingServer()
+  let topic = Branch(name: "team/topic", current: false, worktreePath: nil, isRemote: true, remoteName: "team")
+  chat.chooseDraftRef(topic)
+  chat.draftCheckoutIsRepo = true
+  chat.refresh()
+  #expect(server.switched.isEmpty && chat.draft.newChat?.worktree == false)
+  #expect(chat.branch.title == "topic")
+  #expect(chat.checkoutExplanation.stringValue == "Fox switches trail-map to topic when you send.")
+  #expect(!chat.checkoutExplanation.isHidden)
+
+  let choices = try #require(chat.draft.newChat)
+  let clean = try await chat.switchedBranch(choices, on: server)
+  #expect(server.switched == ["team/topic in /sample/trail-map"])
+  #expect(!clean.worktree && clean.switchTo == nil && clean.branch == nil)
+
+  server.changed = true
+  let copy = try await chat.switchedBranch(choices, on: server)
+  #expect(server.switched.count == 1)
+  #expect(copy.preparesNewWorktree && copy.branch == "team/topic" && copy.startFromOrigin == false)
+
+  server.changed = false
+  workspace.update(.init(projects: [project],
+    chats: [Chat(id: "other", projectID: project.id, title: "Other", status: .working, updatedAt: .now)]))
+  let beside = try await chat.switchedBranch(choices, on: server)
+  #expect(server.switched.count == 1 && beside.preparesNewWorktree)
+
+  chat.chooseDraftRef(nil)
+  #expect(chat.draft.newChat?.switchTo == nil && chat.checkoutExplanation.isHidden)
+}
+
+@Test @MainActor func aReusedCopySwitchesItsOwnFolder() async throws {
   let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
   let project = Project(id: "trail-map", name: "trail-map", path: "/sample/trail-map")
   workspace.update(.init(projects: [project]))
   workspace.newChat(project.id)
   let chat = try #require(workspace.focused)
   let path = "/sample/worktrees/trail-map"
+  let server = SwitchingServer()
   chat.selectDraftBranch(.init(name: "old", current: false, worktreePath: path))
-  let ref = Branch(name: "field-notes", current: false, worktreePath: nil, isDefault: false)
-  var paths = [String]()
-  await chat.chooseDraftRef(ref) { name, cwd in
-    #expect(name == ref.name)
-    paths.append(cwd)
-  }?.value
-  #expect(paths == [path])
-  #expect(chat.draft.newChat?.branch == ref.name)
-  #expect(chat.draft.newChat?.worktreePath == path)
+  chat.chooseDraftRef(.init(name: "field-notes", current: false, worktreePath: nil, isDefault: false))
+  let next = try await chat.switchedBranch(try #require(chat.draft.newChat), on: server)
+  #expect(server.switched == ["field-notes in " + path])
+  #expect(next.branch == "field-notes" && next.worktreePath == path)
 
-  let remote = Branch(name: "team/topic/field-notes", current: false, worktreePath: nil,
-    isRemote: true, remoteName: "team")
-  await chat.chooseDraftRef(remote) { name, cwd in
-    #expect(name == remote.name)
-    #expect(cwd == path)
-  }?.value
-  #expect(chat.draft.newChat?.branch == "topic/field-notes")
-
-  let main = Branch(name: "main", current: false, worktreePath: nil, isDefault: true)
-  await chat.chooseDraftRef(main) { name, cwd in
-    #expect(name == main.name)
-    paths.append(cwd)
-  }?.value
-  #expect(paths == [path, project.path])
-  #expect(chat.draft.newChat?.worktreePath == nil)
+  chat.chooseDraftRef(.init(name: "main", current: false, worktreePath: nil, isDefault: true))
+  #expect(chat.draft.newChat?.switchTo?.folder == project.path && chat.draft.newChat?.worktreePath == nil)
 }
 
 @Test @MainActor func newChatProjectDialogUsesSelectedMachine() async throws {
@@ -976,7 +1010,7 @@ private enum StringOrBool: Decodable, Equatable {
   #expect(!picked)
   #expect(!dismissed)
   #expect(dialog.field.stringValue == project.path)
-  #expect(dialog.statusText == FoxClientError.rejected("The repository clone stopped.").localizedDescription)
+  #expect(dialog.statusText == "The repository clone stopped.")
 }
 
 @Test @MainActor func newChatMultiModelRetryKeepsUncertainIDsAndUnlocksRejectedModels() async throws {
@@ -1195,7 +1229,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   ])
 }
 
-@Test @MainActor func newChatCloneResolvesRelativePathAndDismissesOnAcceptance() async throws {
+@Test @MainActor func newChatCloneResolvesRelativePathAndStaysOpenUntilItIsDone() async throws {
   let project = Project(id: "field-notes", name: "field-notes", path: "/sample/trail-map/examples")
   let resume = AsyncStream<Void>.makeStream()
   let started = AsyncStream<Void>.makeStream()
@@ -1206,7 +1240,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
     root: { "/sample" }, create: { _ in (project, nil) },
     clone: { _, path, dialog in
       destination = path
-      dialog.acceptClone()
+      dialog.cloneStarted {}
       started.continuation.yield(())
       var iterator = resume.stream.makeAsyncIterator()
       _ = await iterator.next()
@@ -1219,11 +1253,10 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   var iterator = started.stream.makeAsyncIterator()
   _ = await iterator.next()
   #expect(destination == project.path)
-  #expect(dismissed)
-  #expect(!picked)
+  #expect(!dismissed && !picked)
   resume.continuation.yield(())
   await task.value
-  #expect(picked)
+  #expect(dismissed && picked)
 }
 
 @Test @MainActor func newChatMovesUntypedDraftWithItsSelectedModelAndPermission() throws {
@@ -1251,7 +1284,7 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   ]
   var pinned = ""
   let picker = DraftProjectPicker(Style(Preferences()), rows: rows, selected: rows[0].id,
-    select: { _ in }, pin: { pinned = $0.id; return true }, add: {}, scratch: nil)
+    select: { _ in }, pin: { pinned = $0.id; return true }, create: { _ in }, open: {}, scratch: nil)
   picker.search("")
   let text = NSTextView()
   _ = picker.control(picker.query, textView: text, doCommandBy: #selector(NSResponder.moveDown(_:)))

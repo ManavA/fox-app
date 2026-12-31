@@ -440,7 +440,7 @@ final class PageEditor: Surface, NSTextViewDelegate, Fitted {
     failure = .make("", style.font(-2), style.red)
     send = PageControl(style, action, look: .primary) {}
     super.init(frame: .zero)
-    paint(style.panel, Measures.controlRadius, style.windowLine)
+    paint(style.panel, style.corner(Measures.controlRadius), style.windowLine)
     text.string = value
     text.font = style.font(-1)
     text.textColor = style.text

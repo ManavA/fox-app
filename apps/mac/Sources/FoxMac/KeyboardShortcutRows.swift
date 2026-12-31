@@ -36,6 +36,7 @@ enum KeyboardShortcutRows {
 
     var label: String { KeyboardShortcutRows.label(command) }
     var when: String { rule?.whenAst?.expression ?? "" }
+    @MainActor var whenWords: String? { when.isEmpty ? nil : rule?.whenAst?.words }
     var isUnassigned: Bool { rule == nil || (when == "false" && rule?.shortcut.source == defaultRule?.shortcut.source) }
     var keyMarks: [String] {
       guard let shortcut = rule?.shortcut, !isUnassigned else { return [] }
@@ -43,9 +44,11 @@ enum KeyboardShortcutRows {
       return KeyboardShortcutRows.marks(shortcut.key, flags: flags)
     }
 
-    func matches(_ query: String) -> Bool {
+    @MainActor func matches(_ query: String) -> Bool {
       if query == "+" { return !isUnassigned && rule?.shortcut.key == "+" }
-      let names = [label, command, label.replacingOccurrences(of: "Chat", with: "Thread"), source.rawValue]
+      let technical = KeyboardShortcutRows.technicalLabel(command)
+      let names = [label, NativeStrings.text(label), command, technical, technical.replacingOccurrences(of: "Thread", with: "Chat"),
+        source.rawValue]
       if names.contains(where: { $0.localizedStandardContains(query) }) { return true }
       if isUnassigned { return "Unassigned".localizedStandardContains(query) }
       guard let shortcut = rule?.shortcut else { return false }
@@ -72,16 +75,16 @@ enum KeyboardShortcutRows {
   }
 
   private static let sections = [
-    "Navigation", "Chats", "Composer", "Terminal", "Preview & diff", "Appearance", "Project scripts", "Other",
+    "Navigation", "Chats", "Message field", "Terminal", "Preview and changes", "Appearance", "Project scripts", "Other",
   ]
 
   static func group(_ command: String) -> String {
     switch command.split(separator: ".").first {
     case "navigation", "sidebar", "rightPanel", "commandPalette", "filePicker", "projectSearch", "editor": "Navigation"
     case "thread", "chat", "pullRequest": "Chats"
-    case "composer", "modelPicker": "Composer"
+    case "composer", "modelPicker": "Message field"
     case "terminal": "Terminal"
-    case "preview", "diff": "Preview & diff"
+    case "preview", "diff": "Preview and changes"
     case "theme", "appearance", "themeEditor": "Appearance"
     case "script": "Project scripts"
     default: "Other"
@@ -89,7 +92,10 @@ enum KeyboardShortcutRows {
   }
 
   static func label(_ command: String) -> String {
-    if let title = KeyboardShortcutDefaults.labels[command] { return title }
+    KeyboardShortcutDefaults.labels[command] ?? technicalLabel(command)
+  }
+
+  static func technicalLabel(_ command: String) -> String {
     let words = command.split(separator: ".").map {
       $0.replacingOccurrences(of: "([a-z0-9])([A-Z])", with: "$1 $2", options: .regularExpression)
         .replacingOccurrences(of: "[-_]", with: " ", options: .regularExpression).capitalized
@@ -103,7 +109,7 @@ enum KeyboardShortcutRows {
   static func marks(_ key: String, flags: UInt) -> [String] {
     let modifiers = NSEvent.ModifierFlags(rawValue: flags)
     let names = [" ": "Space", "space": "Space", "enter": "Enter", "escape": "Esc",
-      "arrowup": "Up", "arrowdown": "Down", "arrowleft": "Left", "arrowright": "Right"]
+      "arrowup": "↑", "arrowdown": "↓", "arrowleft": "←", "arrowright": "→"]
     return [(.control, "⌃"), (.option, "⌥"), (.shift, "⇧"), (.command, "⌘")]
       .compactMap { (flag: NSEvent.ModifierFlags, mark: String) in modifiers.contains(flag) ? mark : nil }
       + [names[key] ?? key.prefix(1).uppercased() + key.dropFirst()]
@@ -115,7 +121,7 @@ enum KeyboardShortcutRows {
     return KeyboardShortcutDefaults.rules.filter { !bound.contains($0.command) } + rules
   }
 
-  static func groups(config: SettingsKeybindings?, send: SendShortcut, search: String) -> [Group] {
+  @MainActor static func groups(config: SettingsKeybindings?, send: SendShortcut, search: String) -> [Group] {
     let rules = Dictionary(grouping: resolved(config), by: \.command)
     let defaults = Dictionary(grouping: KeyboardShortcutDefaults.rules, by: \.command)
     let catalog = KeyboardShortcutDefaults.catalog.map(\.command)
@@ -151,6 +157,15 @@ enum KeyboardShortcutRows {
     return sections.compactMap { name in byGroup[name].map { Group(title: name, rows: $0) } }
   }
 
+  static func byCommand(_ rows: [Row]) -> [[Row]] {
+    var places = [String: Int](), result = [[Row]]()
+    for row in rows {
+      if let place = places[row.command] { result[place].append(row) }
+      else { places[row.command] = result.count; result.append([row]) }
+    }
+    return result
+  }
+
   static func chordTokens(_ value: String) -> Set<String> {
     let aliases = ["cmd": "meta", "command": "meta", "mod": "meta", "⌘": "meta", "control": "ctrl",
       "⌃": "ctrl", "option": "alt", "⌥": "alt", "⇧": "shift", "escape": "esc"]
@@ -181,6 +196,41 @@ enum KeyboardShortcutRows {
 }
 
 extension SettingsKeybindings.Condition {
+  private static let phrases = [
+    "terminalFocus": ("in a terminal", "outside a terminal"),
+    "terminalOpen": ("a terminal is open", "no terminal is open"),
+    "previewFocus": ("in the browser", "outside the browser"),
+    "previewOpen": ("the browser is open", "the browser is closed"),
+    "composerFocus": ("in the message field", "outside the message field"),
+    "composerEmpty": ("the message is empty", "the message has text"),
+    "editableFocus": ("in a text field", "outside text fields"),
+    "modelPickerOpen": ("the model list is open", "the model list is closed"),
+    "rightPanelOpen": ("a panel is open", "no panel is open"),
+    "turnRunning": ("an agent works", "no agent works"),
+    "draftThreadRoute": ("in a new chat", "in a started chat"),
+    "usagePageOpen": ("usage is open", "usage is closed"),
+    "isMac": ("on a Mac", "not on a Mac"),
+    "isDesktop": ("in the app", "not in the app"),
+    "isWeb": ("in the web app", "not in the web app"),
+    "true": ("always", "never"),
+    "false": ("never", "always"),
+  ]
+  static var phraseTexts: [String] { phrases.values.flatMap { [$0.0, $0.1] } + ["and", "or", "not"] }
+
+  /// The condition in words a person reads.
+  @MainActor var words: String {
+    func text(_ value: String) -> String { NativeStrings.text(value) }
+    switch self {
+    case .identifier(let name): return Self.phrases[name].map { text($0.0) } ?? name
+    case .not(.identifier(let name)): return Self.phrases[name].map { text($0.1) } ?? text("not") + " " + name
+    case .not(let condition): return text("not") + " (" + condition.words + ")"
+    case .and(let left, let right): return left.phrase + " " + text("and") + " " + right.phrase
+    case .or(let left, let right): return left.words + " " + text("or") + " " + right.words
+    }
+  }
+
+  @MainActor private var phrase: String { if case .or = self { "(" + words + ")" } else { words } }
+
   var expression: String {
     switch self {
     case .identifier(let name): name

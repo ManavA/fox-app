@@ -3,7 +3,8 @@ import AppKit
 final class TerminalLaunchPanel: Surface {
   private let heading: NSTextField
   private let detail: NSTextField
-  private lazy var retry = style.button("Try again") { [weak self] in self?.retryLaunch() }
+  private let verb: String
+  private lazy var retry = style.button(verb) { [weak self] in self?.retryLaunch() }
 
   private func retryLaunch() {
     guard retry.isEnabled, let task = retryAction() else { return }
@@ -21,12 +22,13 @@ final class TerminalLaunchPanel: Surface {
   private let style: Style
   private let openChat: ActionButton?
 
-  init(_ style: Style, message: String, stopped: Bool = false, retry: @escaping () -> Task<Void, Never>?, openChat: (() -> Void)?) {
+  init(_ style: Style, message: String, stopped: Bool = false, continues: Bool = false, retry: @escaping () -> Task<Void, Never>?, openChat: (() -> Void)?) {
     heading = style.label(stopped ? "Terminal stopped" : "The program could not start.", 2, style.text, .medium)
     detail = NSTextField(wrappingLabelWithString: message)
     detail.textColor = style.muted
     detail.font = style.font(-1)
     self.style = style
+    verb = NativeStrings.text(continues ? "Continue conversation" : "Try again")
     self.retryAction = retry
     self.openChat = openChat.map { style.button("Open a chat instead", nil, $0) }
     super.init(frame: .zero)
@@ -45,8 +47,9 @@ final class TerminalLaunchPanel: Surface {
       let y = max(8, (bounds.height - 150) / 2)
       put(heading, x, y, width, 30)
       put(detail, x, y + 36, width, 54)
-      put(retry, x, y + 94, 82, 30)
-      put(openChat, x + 90, y + 94, 150, 30)
+      let wide = max(82, ceil(retry.intrinsicContentSize.width) + 20)
+      put(retry, x, y + 94, wide, 30)
+      put(openChat, x + wide + 8, y + 94, max(150, ceil(openChat.intrinsicContentSize.width) + 20), 30)
     } else {
       let y = max(0, bounds.height - 66)
       put(detail, 12, y, bounds.width - 24, 32)

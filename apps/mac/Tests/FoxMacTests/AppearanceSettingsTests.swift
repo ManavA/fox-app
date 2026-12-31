@@ -9,26 +9,27 @@ struct AppearanceSettingsTests {
   @Test func appearanceRowsFollowShippedOrder() throws {
     let workspace = Workspace(FixtureServer(sample: false), Preferences(), Tabs(), live: false)
     let settings = Settings(workspace)
+    settings.appearanceGalleryOpen = true
     settings.select(.appearance)
     settings.frame.size = NSSize(width: 1080, height: 760)
     settings.layoutSubtreeIfNeeded()
     let rows = try #require(settings.subviews.compactMap { $0 as? SettingsRows }.first)
     rows.layoutSubtreeIfNeeded()
 
-    #expect(rows.scrollOffset(for: "Light or dark") == rows.scrollOffset(for: "Style"))
-    #expect(rows.scrollOffset(for: "Paste confirmation") == nil)
+    #expect(rows.scrollOffset(for: "Style") == rows.scrollOffset(for: "Light or dark"))
+    #expect(rows.scrollOffset(for: "Ask before a risky paste") == nil)
     try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
       $0.accessibilityLabel() == "Terminal Advanced"
     }).performClick(nil)
     settings.layoutSubtreeIfNeeded()
     let titles = [
-      "Style", "Search themes",
-      "Contrast", "Glass opacity", "Shared panel width", "Chat width", "HTML preview width",
-      "Sidebar chat rows", "Effort display", "Render math", "Interface font", "Monospace font",
+      "Light or dark", "Search themes",
+      "Contrast", "Glass opacity", "Same side panel width in every chat", "Chat width", "Width of web previews",
+      "Chat rows in the side list", "Show thinking as", "Show formulas", "Interface font", "Code and terminal font",
       "Code colors", "Word wrap", "Terminal colors",
-      "Terminal cursor", "Compact tool steps", "Command marks", "Highlight terminal input",
-      "Terminal history", "Quick terminal", "Readable terminal colors", "Paste confirmation",
-      "Terminal close confirmation", "Option as Alt",
+      "Terminal cursor", "Short agent steps", "Mark passed and failed commands", "Color what you type",
+      "Lines kept in a terminal", "Quick terminal", "Readable terminal colors", "Ask before a risky paste",
+      "Ask before closing several running terminals", "Option key as Alt",
     ]
     var last: CGFloat = -1
     for title in titles {
@@ -70,12 +71,12 @@ extension AppearanceSettingsTests {
     let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
     settings.select(.appearance)
     let changes: [(String, String, KeyPath<Preferences, String?>, String)] = [
-      ("HTML preview width", "Full", \.htmlPreviewWidth, "full"),
-      ("Effort display", "Bars", \.effortDisplay, "bars"),
+      ("Width of web previews", "Full", \.htmlPreviewWidth, "full"),
+      ("Show thinking as", "Bars", \.effortDisplay, "bars"),
       ("Code colors", "GitHub", \.codeTheme, "github"),
       ("Terminal colors", "Paper", \.terminalThemeID, "fox-paper"),
       ("Terminal cursor shape", "Underline", \.terminalCursorStyle, "underline"),
-      ("Option as Alt", "Right Option", \.terminalOptionAsAlt, "right"),
+      ("Option key as Alt", "Right Option", \.terminalOptionAsAlt, "right"),
     ]
     for (name, choice, key, expected) in changes {
       let control = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
@@ -88,11 +89,11 @@ extension AppearanceSettingsTests {
     }
 
     let switches: [(String, KeyPath<Preferences, Bool?>, Bool)] = [
-      ("Shared panel width", \.sharedPanelWidth, true), ("Render math", \.mathRenderingEnabled, false),
+      ("Same side panel width in every chat", \.sharedPanelWidth, true), ("Show formulas", \.mathRenderingEnabled, false),
       ("Word wrap", \.wordWrap, false), ("Readable terminal colors", \.terminalReadableColors, true),
-      ("Blink", \.terminalCursorBlink, false), ("Compact tool steps", \.terminalLook, false),
-      ("Paste confirmation", \.confirmTerminalPaste, false),
-      ("Terminal close confirmation", \.confirmTerminalClose, false),
+      ("Blink", \.terminalCursorBlink, false), ("Short agent steps", \.terminalLook, false),
+      ("Ask before a risky paste", \.confirmTerminalPaste, false),
+      ("Ask before closing several running terminals", \.confirmTerminalClose, false),
     ]
     for (name, key, value) in switches {
       let control = try #require(descendants(settings).compactMap { $0 as? SettingsSwitch }.first {
@@ -110,7 +111,7 @@ extension AppearanceSettingsTests {
     contrast.sendAction(contrast.action, to: contrast.target)
     #expect(settings.workspace.p.appearanceContrast == 145)
     let reset = try #require(descendants(settings).compactMap { $0 as? ActionButton }.first {
-      $0.accessibilityLabel() == "Reset contrast to default"
+      $0.accessibilityLabel() == "Contrast: Reset to default"
     })
     reset.run?()
     #expect(settings.workspace.p.appearanceContrast == 100)
@@ -118,6 +119,7 @@ extension AppearanceSettingsTests {
 
   @Test func advancedRowsAndSearchRevealTheirControls() throws {
     let settings = Settings(Workspace(FixtureServer(), Preferences(), Tabs(), live: false))
+    settings.appearanceGalleryOpen = true
     settings.select(.appearance)
     func button(_ name: String) -> ActionButton? {
       descendants(settings).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel() == name }
@@ -126,19 +128,19 @@ extension AppearanceSettingsTests {
       descendants(settings).compactMap { $0 as? NSControl }.first { $0.accessibilityLabel() == name }
     }
     #expect(control("Animations") is Choice)
-    #expect(control("Computer identification") == nil)
+    #expect(control("Mark each computer") == nil)
     let interface = try #require(button("Interface Advanced"))
     interface.run?()
-    #expect(control("Computer identification") is Choice)
-    try #require(button("Typography Advanced")).run?()
+    #expect(control("Mark each computer") is Choice)
+    try #require(button("Text Advanced")).run?()
     let separate = try #require(control("Separate fonts") as? SettingsSwitch)
     separate.state = .on
     separate.change?()
     #expect(settings.workspace.p.separateFonts == true)
-    #expect(control("Prompt font family") is Choice)
+    #expect(control("Message font family") is Choice)
     #expect(control("Terminal font size") is Choice)
     #expect(control("Font smoothing") is SettingsSwitch)
-    settings.select(.appearance, target: "Computer identification")
+    settings.select(.appearance, target: "Mark each computer")
     #expect(settings.appearanceInterfaceAdvanced)
     settings.themeGallery()?.filter("theme-that-does-not-exist")
     #expect(descendants(settings).contains { ($0 as? NSTextField)?.stringValue == "No theme has that name." })
@@ -253,6 +255,7 @@ extension AppearanceSettingsTests {
     var preferences = Preferences()
     preferences.mode = .dark
     let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.appearanceGalleryOpen = true
     settings.select(.appearance)
     let paper = try #require(descendants(settings).compactMap { $0 as? AppearanceCard }.first {
       $0.accessibilityLabel() == "Paper"
@@ -337,8 +340,7 @@ extension AppearanceSettingsTests {
     settings.select(.appearance)
     func sample(_ mode: String) throws -> (UInt32, UInt32) {
       settings.layoutSubtreeIfNeeded()
-      let modes = try #require(descendants(settings).compactMap { $0 as? AppearanceModeCards }.first)
-      let card = try #require(descendants(modes).compactMap { $0 as? AppearanceCard }.first {
+      let card = try #require(descendants(settings).compactMap { $0 as? AppearanceCard }.first {
         $0.accessibilityLabel() == mode
       })
       let bitmap = try #require(card.bitmapImageRepForCachingDisplay(in: card.bounds))
@@ -497,6 +499,7 @@ extension AppearanceSettingsTests {
     let selected = try #require(Look.settingsChoices.first { $0.label == "Blue-yellow safe" })
     preferences.chooseTheme(selected, for: .light)
     let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.appearanceGalleryOpen = true
     settings.select(.appearance)
     settings.frame.size = SettingsWindow.minimumSize
     settings.layoutSubtreeIfNeeded()
@@ -523,7 +526,7 @@ extension AppearanceSettingsTests {
       })
     }
     #expect(shows("Loading…"))
-    #expect(try !switchFor("Command marks").isEnabled)
+    #expect(try !switchFor("Mark passed and failed commands").isEnabled)
     settings.appearanceTerminalLoaded = true
     settings.redrawAppearance()
     #expect(shows("Reconnect the selected computer to change this setting."))
@@ -532,17 +535,17 @@ extension AppearanceSettingsTests {
     #expect(shows("This connection lacks permission to change these settings."))
     workspace.permissions = ["settings:write"]
     settings.redrawAppearance()
-    #expect(try switchFor("Command marks").isEnabled)
+    #expect(try switchFor("Mark passed and failed commands").isEnabled)
     settings.appearanceTerminalPolicies["current"] = try JSONDecoder().decode(AppearanceTerminalPolicy.self,
       from: Data(#"{"organization":"field-notes","lockedSettings":["terminalCommandMarks"]}"#.utf8))
     settings.redrawAppearance()
     #expect(shows("Managed by field-notes."))
-    #expect(try !switchFor("Command marks").isEnabled)
-    #expect(try switchFor("Highlight terminal input").isEnabled)
+    #expect(try !switchFor("Mark passed and failed commands").isEnabled)
+    #expect(try switchFor("Color what you type").isEnabled)
     settings.appearanceTerminalProject = "trail-map"
     settings.redrawAppearance()
     #expect(shows("Applies to the whole computer. Select All projects to change it."))
-    #expect(try !switchFor("Highlight terminal input").isEnabled)
+    #expect(try !switchFor("Color what you type").isEnabled)
   }
 
   @Test func appearanceSeparateOwnersDoNotSelectInactiveBase() throws {
@@ -550,6 +553,7 @@ extension AppearanceSettingsTests {
     preferences.chooseTheme(.classic, for: .light)
     preferences.chooseTheme(.oled, for: .dark)
     let settings = Settings(Workspace(FixtureServer(), preferences, Tabs(), live: false))
+    settings.appearanceGalleryOpen = true
     settings.select(.appearance)
     let cards = descendants(settings).compactMap { $0 as? AppearanceCard }
     for (name, state): (String, NSControl.StateValue) in [("Fox", .off), ("Classic", .on), ("OLED", .on)] {
@@ -580,7 +584,7 @@ extension AppearanceSettingsTests {
     let original = try input()
     original.insertText("trail-map", replacementRange: original.selectedRange())
     let size = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
-      $0.accessibilityLabel() == "Monospace font size"
+      $0.accessibilityLabel() == "Code and terminal font size"
     })
     size.selectItem(withTitle: "18 px")
     size.change()
@@ -649,11 +653,11 @@ extension AppearanceSettingsTests {
     settings.frame.size = NSSize(width: 750, height: 600)
     settings.layoutSubtreeIfNeeded()
     let choice = try #require(descendants(settings).compactMap { $0 as? Choice }.first {
-      $0.accessibilityLabel() == "Monospace font family"
+      $0.accessibilityLabel() == "Code and terminal font family"
     })
     let row = try #require(choice.superview)
     let title = try #require(row.subviews.compactMap { $0 as? NSTextField }.first {
-      $0.stringValue == "Monospace font"
+      $0.stringValue == "Code and terminal font"
     })
     #expect(choice.frame.minY >= title.frame.maxY)
     #expect(title.frame.width >= title.intrinsicContentSize.width)

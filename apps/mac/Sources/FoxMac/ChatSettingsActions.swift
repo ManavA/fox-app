@@ -678,7 +678,7 @@ extension Inspector {
 
   private func drawSubagents() {
     let facts = subagentFacts
-    status.stringValue = facts.isEmpty ? "No subagents yet" : "Subagents"
+    status.stringValue = facts.isEmpty ? NativeStrings.text("No helpers yet") : ""
     let existing = Dictionary(uniqueKeysWithValues: doc.subviews.compactMap { view in
       (view as? SubagentRow).flatMap { row in row.identifier.map { ($0.rawValue, row) } }
     })

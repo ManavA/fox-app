@@ -90,6 +90,61 @@ import Testing
         try shot("race")
         box.chat.closeDraftFloatingMenu()
         box.type("")
+        let choice = box.chat.draft.selection
+        box.chat.draft.selection = FoxModel(instanceId: "codex", model: "gpt-5.4").setting("serviceTier", to: .choice("fast"))
+        box.chat.refresh()
+        try shot("fast")
+        box.chat.draft.selection = choice
+        await pause()
+        var plan = ChatMessage(id: "plan", role: .assistant, text: "1. Rename the legend\n2. Test the labels", createdAt: .now, state: .completed)
+        plan.proposedPlan = true
+        box.chat.acceptChatUpdate(.upsert(plan))
+        box.chat.transcript.scrollToEnd()
+        try shot("plan")
+        box.chat.acceptChatUpdate(.remove("plan"))
+        func write(_ text: String) async {
+          box.type(text)
+          box.chat.editor.setSelectedRange(NSRange(location: (text as NSString).length, length: 0))
+          box.chat.updateSuggestions()
+          await pause()
+          await pause()
+        }
+        await write("/")
+        try shot("commands")
+        await write("/schedule every weekday 9:00 Check the links")
+        try shot("schedule")
+        await box.server.gather([TeamWorker(id: "a", title: "Rename the legend", state: "working"), .init(id: "b", title: "Test the labels", state: "done")])
+        await write("@")
+        try shot("team")
+        box.chat.suggestions.choose?("team:Everyone (2)")
+        box.chat.editor.insertText("Use metres", replacementRange: box.chat.editor.selectedRange())
+        try shot("team-chip")
+        box.type("")
+        _ = box.chat.pasteLong(Array(repeating: String(repeating: "x", count: 99), count: 412).joined(separator: "\n"))
+        box.chat.append([Attachment(name: "route.txt", text: "north")])
+        try shot("uploading")
+        await pause()
+        try shot("files")
+        box.chat.clearFiles()
+        let run = box.chat.transcript.items.last { $0.runID != nil && $0.role == .assistant }?.runID ?? ""
+        box.chat.offer(.init(runId: run, text: "Add a test for negative distances"))
+        try shot("next")
+        box.chat.offer(nil)
+        box.chat.online = false
+        try shot("offline")
+        box.chat.online = true
+        box.chat.acceptChatUpdate(.snapshot(LookFixture.queued()))
+        box.chat.working = true
+        box.chat.refresh()
+        try shot("queue")
+        lookViews(box.chat.queueList).compactMap { $0 as? QueueRow }.first { $0.quiet }?.point(true)
+        await pause()
+        try shot("queue-pointed")
+        box.chat.escapeRun()
+        try shot("escape")
+        box.chat.disarmEscape()
+        box.chat.working = false
+        box.chat.acceptChatUpdate(.snapshot(LookFixture.full()))
         let sheet = ClashSheet(box.workspace.s, clash: MessageBox.clash, told: false) { _ in }
         sheet.panel.setContentSize(NSSize(width: min(1100, max(480, width - 80)), height: 300))
         try shot("clash-sheet", sheet.panel.contentView)

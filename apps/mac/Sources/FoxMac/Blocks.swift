@@ -98,13 +98,14 @@ extension MessageRow {
         segment.text = value
         let table: Bool
         if case .table = part { table = true } else { table = false }
-        let room = width - Measures.tableCopySpace
+        let room = width
         let measure = table ? max(s.tableMinimumWidth(value), min(room, s.tableWidth(value))) : min(width, s.readingMeasure)
         let prose = TranscriptText()
         prose.chipRadius = s.corner(Measures.highlightRadius)
         prose.openFile = openFileLink
         prose.openLink = openLink
         prose.fileActions = fileLinkActions
+        prose.fileDrag = { [weak self] in self?.fileDrag(path: $0.path) }
         let height = prose.bind(decorate(s.rich(segment, tableRule: 1, width: table ? measure : nil), in: prose, style: s), width: measure)
         if table, measure > room {
           let scroll = SidewaysScroll()
@@ -125,7 +126,8 @@ extension MessageRow {
           }
           copy.contentTintColor = s.muted
           copy.setInteraction(hover: s.hover, pressed: s.pressed)
-          stack.put(copy, min(room, measure) + 4, y - height + 8, 24, 24)
+          copy.paint(s.canvas, s.corner(6))
+          stack.put(copy, min(room - 24, measure + 4), y - height + 8, 24, 24)
           resting.append(copy)
         }
       case .picture(let alt, let path):
@@ -151,12 +153,7 @@ extension MessageRow {
       case .code(let language, let source):
         let card = Surface()
         card.paintChrome(s.codeBackground, radius: s.corner(Measures.controlRadius), edge: s.codeLine)
-        let bar = Surface()
-        bar.paint(s.codeHeader, s.corner(Measures.controlRadius))
-        bar.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
         card.layer?.masksToBounds = true
-        let edge = Measures.hairline(in: window)
-        card.put(bar, edge, edge, width - 2 * edge, Measures.codeHeaderHeight - edge)
         let copy = s.button("Copy code", "square.on.square") {}
         copy.image = s.symbol("square.on.square", size: Measures.disclosureSymbol)
         let writeClipboardItem = clipboardWriter
@@ -185,28 +182,41 @@ extension MessageRow {
           control.setInteraction(hover: s.hover, pressed: s.pressed)
           control.setChromeFocus(s.accent)
         }
-        let lines = source.utf8.reduce(1) { $0 + ($1 == 10 ? 1 : 0) }
-        let height = min(380, ceil(CGFloat(lines) * lineHeight + 2 * text.textContainerInset.height))
-        let languages = ["typescript": "TS", "ts": "TS", "javascript": "JS", "js": "JS",
-          "swift": "SW", "bash": "$", "sh": "$", "zsh": "$", "shell": "$", "python": "PY"]
-        let tag = languages[language.lowercased()]
-        let name: NSView
-        if let tag {
-          name = NSImageView(image: s.badge(tag, tint: tag == "$" ? s.green : s.blue, on: s.codeBackground,
-            size: Measures.codeHeaderBadge))
-        } else {
-          name = s.label(language.isEmpty ? "Code" : language, -3, s.codeMuted)
+        let tools = Surface()
+        tools.paint(s.codeBackground, s.corner(Measures.rowRadius))
+        let name = s.label(language, -3, s.codeMuted)
+        var controls = [wrap, copy]
+        if let command = Block.shellCommand(language, source: source), !item.streaming, let runCode {
+          let run = s.button("Run in terminal", "play") { runCode(command) }
+          run.contentTintColor = s.codeMuted
+          controls.insert(run, at: 0)
         }
-        name.setAccessibilityLabel(language.isEmpty ? "Code" : language)
-        let nameHeight = tag == nil ? ceil(name.fittingSize.height) : Measures.codeHeaderBadge
-        card.put(name, Measures.codePadding - (tag == nil ? 2 : 0), floor((Measures.codeHeaderHeight - nameHeight) / 2),
-          tag == nil ? width - 82 : name.fittingSize.width, nameHeight)
-        let control = Measures.codeHeaderControl
-        let controlY = (Measures.codeHeaderHeight - control) / 2
-        card.put(copy, width - control - Measures.codeHeaderTrailingInset, controlY, control, control)
-        card.put(wrap, copy.frame.minX - control - Measures.codeHeaderGap, controlY, control, control)
+        let control = Measures.codeControl
+        var toolsWidth: CGFloat = 6
+        if !language.isEmpty {
+          let size = name.fittingSize
+          tools.put(name, toolsWidth, floor((control - size.height) / 2), size.width, size.height)
+          toolsWidth += size.width + 6
+        }
+        for button in controls {
+          tools.put(button, toolsWidth, 0, control, control)
+          toolsWidth += control + Measures.codeControlGap
+        }
+        toolsWidth -= Measures.codeControlGap
         let contentInset = Measures.codePadding - (text.textContainer?.lineFragmentPadding ?? 0)
-        card.put(scroll, contentInset, Measures.codeHeaderHeight, width - 2 * contentInset, height)
+        let wrapKey = item.id + ":" + String(index)
+        let wrapState = codeWrapState
+        let wraps = wrapState?.overrides[wrapKey] ?? s.wordWrap
+        var height: CGFloat = 0
+        if let container = text.textContainer, let manager = text.layoutManager {
+          container.widthTracksTextView = false
+          container.containerSize = NSSize(width: wraps ? max(1, width - 2 * contentInset - 2 * text.textContainerInset.width)
+            : .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
+          manager.ensureLayout(for: container)
+          height = min(380, ceil(manager.usedRect(for: container).height + 2 * text.textContainerInset.height))
+        }
+        card.put(scroll, contentInset, Measures.codeEdge - text.textContainerInset.height, width - 2 * contentInset, height)
+        card.put(tools, width - toolsWidth - 8, 8, toolsWidth, control)
         func update(_ wrapped: Bool, text: NSTextView, scroll: OverlayScroll, button: ActionButton)
         {
           guard let container = text.textContainer, let manager = text.layoutManager else { return }
@@ -244,23 +254,16 @@ extension MessageRow {
           }
         }
         wrap.setAccessibilityRole(.checkBox)
-        let wrapKey = item.id + ":" + String(index)
-        let wrapState = codeWrapState
-        update(wrapState?.overrides[wrapKey] ?? s.wordWrap, text: text, scroll: scroll, button: wrap)
-        wrap.run = { [weak text, weak scroll, weak wrap] in
+        update(wraps, text: text, scroll: scroll, button: wrap)
+        wrap.run = { [weak text, weak scroll, weak wrap, resizeOutput] in
           guard let text, let scroll, let wrap else { return }
           let wrapped = text.isHorizontallyResizable
           wrapState?.overrides[wrapKey] = wrapped
           update(wrapped, text: text, scroll: scroll, button: wrap)
+          resizeOutput?()
         }
-        if let command = Block.shellCommand(language, source: source), !item.streaming, let runCode {
-          let run = s.button("Run in terminal", "play") { runCode(command) }
-          run.contentTintColor = s.codeMuted
-          card.put(run, width - 89, 4, 24, 24)
-        }
-        let tools = card.subviews.compactMap { $0 as? ActionButton }
-        Quiet.attach(card) { tools }
-        var h = height + Measures.codeHeaderHeight + Measures.codeBottomPadding
+        Quiet.attach(card) { [tools] }
+        var h = height + 2 * (Measures.codeEdge - text.textContainerInset.height)
         if language.lowercased() == "mermaid" {
           let web = s.button("Open in web view", nil, { [openWeb] in openWeb?() })
           web.contentTintColor = s.accent

@@ -72,6 +72,8 @@ import Testing
           let permissions = try page(.permissions)
           permissions.showPermissionPreview(system: system)
           try await shot("4-permissions", permissions)
+          permissions.showPermissionPreview(system: system, waiting: "accessibility")
+          try await shot("4-permissions-waiting", permissions)
           permissions.showPermissionPreview(system: system, granted: ["accessibility", "notifications"])
           try await shot("4-permissions-some", permissions)
           permissions.showPermissionPreview(system: system,
@@ -104,6 +106,34 @@ import Testing
           try await shot("s2-reconnecting", welcome)
         #endif
         try await shot("7-done", page(.done))
+        let workspace = app.workspace
+        workspace.scratchRoot = "/sample/no-project"
+        workspace.update(.init())
+        workspace.newChat()
+        try await shot("8-start", workspace)
+        let trail = Project(id: "trail", name: "trail-map", path: "/sample/trail-map")
+        workspace.update(.init(projects: [trail]))
+        workspace.focused?.draft.newChat?.projectID = nil
+        workspace.focused?.refresh()
+        try await shot("8-start-projects", workspace)
+        workspace.focused?.selectDraftProject(trail, id: trail.id)
+        try await shot("8-start-chosen", workspace)
+        let chat = try #require(workspace.focused)
+        chat.draftProjectPort = .init(place: { ("/Users/sam/projects", true) }, create: { _, _ in
+          throw FoxClientError.rejected("There is already a folder named bakery here.")
+        })
+        chat.replaceComposerPrompt("Plan the opening day")
+        chat.showDraftProjects()
+        try await shot("9-project-menu", workspace)
+        let picker = try #require(chat.draftFloatingMenu?.controller as? DraftProjectPicker)
+        picker.search("Bakery")
+        try await shot("9-project-search", workspace)
+        picker.chooseFirst()
+        try await Task.sleep(for: .milliseconds(100))
+        try await shot("9-new-project", workspace)
+        await (chat.draftFloatingMenu?.controller as? DraftNewProject)?.submit()?.value
+        try await shot("9-new-project-taken", workspace)
+        chat.closeDraftFloatingMenu()
       }
     }
   }

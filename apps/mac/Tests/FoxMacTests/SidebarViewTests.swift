@@ -262,3 +262,20 @@ extension Workspace {
   w.layoutSubtreeIfNeeded()
   #expect(w.sidebar.frame.minY == top)
 }
+
+@Test @MainActor func aSidebarViewMenuShowsItsWordsWhole() {
+  let (w, window) = sideStage(mixed())
+  defer { window.close() }
+  for look in [w.p.appLook, .terminal] {
+    var preferences = w.p
+    preferences.appLook = look
+    w.apply(preferences)
+    let menu = WindowFrameMenu(w.sidebarViewMenu(), style: w.s, width: w.sidebarViewWidth)
+    menu.layoutSubtreeIfNeeded()
+    for row in foxViews(menu).compactMap({ $0 as? SidebarAction }) {
+      row.layoutSubtreeIfNeeded()
+      let text = (row.label.stringValue as NSString).size(withAttributes: [.font: row.label.font as Any]).width
+      #expect(row.label.frame.width >= text + 4, "\(row.label.stringValue)")
+    }
+  }
+}

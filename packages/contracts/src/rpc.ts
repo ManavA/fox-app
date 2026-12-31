@@ -215,6 +215,9 @@ import {
   GitAddToProjectInput,
   GitAddToProjectResult,
   GitUndoAddToProjectInput,
+  GitDiscardInput,
+  GitDiscardResult,
+  GitUndoDiscardInput,
   GitIndexCommitInput,
   GitIndexEditInput,
   GitIndexInput,
@@ -320,6 +323,8 @@ import {
   PullRequestDiffFileContentsInput,
   PullRequestDiffFileContentsResult,
   PullRequestFilesViewedResult,
+  PullRequestCheckLogInput,
+  PullRequestCheckLogResult,
   PullRequestInvalidateInput,
   PullRequestRefreshSignal,
   PullRequestReportStateInput,
@@ -757,6 +762,8 @@ export const WS_METHODS = {
   gitCommitIndex: "git.commitIndex",
   gitAddToProject: "git.addToProject",
   gitUndoAddToProject: "git.undoAddToProject",
+  gitDiscard: "git.discard",
+  gitUndoDiscard: "git.undoDiscard",
   gitRunStackedAction: "git.runStackedAction",
   gitResolvePullRequest: "git.resolvePullRequest",
   gitPreparePullRequestThread: "git.preparePullRequestThread",
@@ -957,6 +964,7 @@ export const WS_METHODS = {
   pullRequestsThreadComments: "pullRequests.threadComments",
   pullRequestsDiffFileContents: "pullRequests.diffFileContents",
   pullRequestsFilesViewed: "pullRequests.filesViewed",
+  pullRequestsCheckLog: "pullRequests.checkLog",
   pullRequestsChangeBreakdown: "pullRequests.changeBreakdown",
   pullRequestsSetFilesViewed: "pullRequests.setFilesViewed",
   pullRequestsRunAction: "pullRequests.runAction",
@@ -1846,6 +1854,12 @@ const WsPullRequestsDiffFileContentsRpc = Rpc.make(WS_METHODS.pullRequestsDiffFi
   error: PullRequestRpcError,
 });
 
+const WsPullRequestsCheckLogRpc = Rpc.make(WS_METHODS.pullRequestsCheckLog, {
+  payload: PullRequestCheckLogInput,
+  success: PullRequestCheckLogResult,
+  error: PullRequestRpcError,
+});
+
 const WsPullRequestsFilesViewedRpc = Rpc.make(WS_METHODS.pullRequestsFilesViewed, {
   payload: PullRequestRef,
   success: PullRequestFilesViewedResult,
@@ -2625,6 +2639,18 @@ const WsGitAddToProjectRpc = Rpc.make(WS_METHODS.gitAddToProject, {
 
 const WsGitUndoAddToProjectRpc = Rpc.make(WS_METHODS.gitUndoAddToProject, {
   payload: GitUndoAddToProjectInput,
+  success: Schema.Void,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitDiscardRpc = Rpc.make(WS_METHODS.gitDiscard, {
+  payload: GitDiscardInput,
+  success: GitDiscardResult,
+  error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
+});
+
+const WsGitUndoDiscardRpc = Rpc.make(WS_METHODS.gitUndoDiscard, {
+  payload: GitUndoDiscardInput,
   success: Schema.Void,
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
 });
@@ -3746,6 +3772,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsThreadCommentsRpc,
   WsPullRequestsDiffFileContentsRpc,
   WsPullRequestsFilesViewedRpc,
+  WsPullRequestsCheckLogRpc,
   WsPullRequestsChangeBreakdownRpc,
   WsPullRequestsSetFilesViewedRpc,
   WsPullRequestsRunActionRpc,
@@ -3836,6 +3863,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsGitEditIndexRpc,
   WsGitAddToProjectRpc,
   WsGitUndoAddToProjectRpc,
+  WsGitDiscardRpc,
+  WsGitUndoDiscardRpc,
   WsGitCommitIndexRpc,
   WsGitRunStackedActionRpc,
   WsGitResolvePullRequestRpc,

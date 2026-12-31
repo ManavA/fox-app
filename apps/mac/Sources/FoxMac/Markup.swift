@@ -246,7 +246,6 @@ extension Style {
     let natural = columnWidths(rows, count: separators.count)
     let fitted = fittedWidths(natural, rows: rows, width: width)
     let widths = fitted ?? natural
-    let narrow = fitted != nil || natural.reduce(0, +) <= Measures.tableNaturalWidth
     for (row, cells) in rows.enumerated() {
       for (column, cell) in cells.enumerated() {
         let block = NSTextTableBlock(
@@ -257,9 +256,9 @@ extension Style {
           type: .absoluteValueType, for: .padding, edge: .minX)
         block.setWidth(column == cells.count - 1 ? Measures.tableOuterPadding : Measures.tableCellPadding,
           type: .absoluteValueType, for: .padding, edge: .maxX)
-        block.setWidth(rule, type: .absoluteValueType, for: .border, edge: .maxY)
-        if narrow { block.setContentWidth(widths[column], type: .absoluteValueType) }
-        block.setBorderColor(windowLine, for: .maxY)
+        block.setWidth(row == rows.count - 1 ? 0 : rule, type: .absoluteValueType, for: .border, edge: .maxY)
+        block.setContentWidth(widths[column], type: .absoluteValueType)
+        block.setBorderColor(softLine, for: .maxY)
         let paragraph = NSMutableParagraphStyle()
         paragraph.textBlocks = [block]
         paragraph.alignment = alignments[column]
@@ -513,10 +512,45 @@ final class ActivityRow: ActionButton {
   private let additions = TranscriptLabel(labelWithString: "")
   private let deletions = TranscriptLabel(labelWithString: "")
   var metadata: [NSTextField] { [exit, duration, additions, deletions] }
+  private lazy var subjectLink: ActionButton = {
+    let link = ActionButton(frame: .zero)
+    link.isBordered = false
+    link.title = ""
+    link.target = link
+    link.action = #selector(ActionButton.invoke)
+    addSubview(link)
+    return link
+  }()
+
+  func linkSubject(_ name: String, style: Style, _ open: (() -> Void)?) {
+    guard let open else {
+      if subviews.contains(where: { $0 is ActionButton }) { subjectLink.isHidden = true }
+      menu = nil
+      setAccessibilityCustomActions(nil)
+      return
+    }
+    subjectLink.isHidden = false
+    subjectLink.run = open
+    subjectLink.toolTip = name
+    subjectLink.setAccessibilityLabel(name)
+    let width = min(subject.frame.width, ceil(subject.intrinsicContentSize.width) + 4)
+    put(subjectLink, subject.frame.minX, 0, width, bounds.height == 0 ? Measures.stepPitch : bounds.height)
+    let plain = subject.attributedStringValue
+    subjectLink.interaction = { [weak self] hover, _ in
+      guard let self else { return }
+      let words = NSMutableAttributedString(attributedString: plain)
+      if hover { words.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: 0, length: words.length)) }
+      subject.attributedStringValue = words
+    }
+    menu = NSMenu()
+    menu?.chatAction(name, run: open)
+    setAccessibilityCustomActions([NSAccessibilityCustomAction(name: name) { open(); return true }])
+  }
 
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? {
-    super.hitTest(point) == nil ? nil : self
+    guard let hit = super.hitTest(point) else { return nil }
+    return hit is ActionButton ? hit : self
   }
 
   func bind(
@@ -619,9 +653,6 @@ final class ActivityRow: ActionButton {
       place(verb, x: Measures.runHeaderLeading - 2, width: right - iconSize)
       put(chevron, 0, Measures.runHeaderTextTop + (Measures.promptLineHeight - iconSize) / 2 - 2, iconSize, iconSize)
       updateRunTitle(title, width: width)
-      let rule = Surface()
-      rule.paint(style.windowLine)
-      put(rule, 0, height - 1, width, 1)
     } else if summary {
       place(verb, x: Measures.stepTextInset - 2, width: right - Measures.stepTextInset + 2)
       put(chevron, width - iconSize - Measures.stepChevronInset, iconY, iconSize, iconSize)
@@ -642,6 +673,7 @@ final class ActivityRow: ActionButton {
   func updateRunTitle(_ title: String, width: CGFloat) {
     guard let font = verb.font else { return }
     verb.stringValue = title
+    verb.lineBreakMode = .byTruncatingMiddle
     let textWidth = ceil((title as NSString).size(withAttributes: [.font: font]).width)
     verb.frame.size.width = min(max(0, width - chevron.frame.width - 4), textWidth + 4)
     chevron.frame.origin.x = min(width - chevron.frame.width, verb.frame.minX + 2 + textWidth + Measures.symbolTextGap)
@@ -717,7 +749,7 @@ final class MessageRow: Surface {
   }
 
   var codeWrapState: TranscriptCodeWrap?
-  var showsAnswerHeading = false
+  var showsAnswerRule = false
   var pictures: TranscriptPictures?
   var terminalTranscript = false
   var questionCard: (([Question], CGFloat) -> TranscriptQuestionCard)?
@@ -728,6 +760,7 @@ final class MessageRow: Surface {
   var detailsOpened = false
   var toggleDetails: (() -> Void)?
   var openDiff: ((String) -> Void)?
+  var openStep: ((String) -> Void)?
   private var clock: Task<Void, Never>?
   weak var remote: (any ProjectReader)?
   private let box = Surface()
@@ -894,9 +927,9 @@ final class MessageRow: Surface {
     let promptSign = user && (s.terminal || terminalTranscript)
     let character = ceil(("0" as NSString).size(withAttributes: [.font: s.font(-1)]).width)
     let lead = promptSign ? 3 * character : inset
-    let leadingPrompt = s.column > Measures.narrowColumn || s.terminal || terminalTranscript
+    let leadingPrompt = s.terminal || terminalTranscript
     if let userContent {
-      let cap = leadingPrompt ? column : floor(column * 0.8)
+      let cap = leadingPrompt ? column : floor(column * 0.75)
       let natural = ceil(userContent.size().width) + lead + inset
       let widest = item.attachments.map { file in
         file.type == .image && item.sending != true ? pictures?.frame(file.id, maximum: cap - lead - inset).width ?? 220 : 220
@@ -935,16 +968,11 @@ final class MessageRow: Surface {
       let signHeight = ceil(sign.fittingSize.height)
       box.put(sign, character - 2, y + (Measures.promptLineHeight + s.size - 15 - signHeight) / 2 + 1, character + 4, signHeight)
     }
-    if item.isAnswer, !thinking, showsAnswerHeading {
-      let heading = TranscriptLabel(labelWithString: "Answer")
-      heading.font = s.font(-3, .medium)
-      heading.textColor = s.text
-      do {
-        let rule = Surface()
-        rule.paint(s.line)
-        box.put(rule, 0, y, w, 1)
-      }
-      box.put(heading, -2, y + Measures.answerInset, w, Measures.answerHeadingHeight)
+    if item.isAnswer, !thinking, showsAnswerRule {
+      let rule = Surface()
+      rule.identifier = .init("answer-rule")
+      rule.paint(s.softLine)
+      box.put(rule, 0, y, w, 1)
       y += Measures.answerBodyOffset
     }
     if user, let delivery = item.deliveryLabel {
@@ -1019,6 +1047,9 @@ final class MessageRow: Surface {
         open: open, step: insideGroup, approval: commandApproval, interrupted: interrupted,
         symbol: item.stepSymbol, toggle: toggle)
       box.put(disclosureButton, activityInset, y, w - activityInset, height)
+      let change: String? = if case .diff(let path, _) = item.detail { path } else { nil }
+      disclosureButton.linkSubject(NativeStrings.text("Open diff"), style: s,
+        change.flatMap { path in openDiff.map { open in { open(path) } } })
       y += height
       if item.activityVerb == "Subagent" {
         disclosureButton.chevron.isHidden = true
@@ -1075,17 +1106,13 @@ final class MessageRow: Surface {
       y += blocks.frame.height
     } else if open, case .diff(let path, let patch?) = item.detail {
       body.isHidden = true
-      let preview = TranscriptText()
-      preview.chipRadius = s.corner(Measures.highlightRadius)
-      let value = s.transcriptPatch(patch)
-      let available = max(1, w - activityInset - 10)
-      let height = preview.bind(decorate(value, in: preview, style: s), width: available)
-      box.put(preview, activityInset + 5, y, available, height)
-      y += height + 6
-      let show = s.button("Open diff") { [openDiff] in openDiff?(path) }
-      show.paint(s.canvas, s.corner(8), s.line)
-      box.put(show, activityInset + (insideGroup ? Measures.stepTextInset : 5), y, ceil(show.intrinsicContentSize.width) + 20, 23)
-      y += 28
+      let edit = TranscriptEdit(patch, path: path, style: s, width: w - activityInset - 1, allLines: outputState?.allLines == true,
+        decorate: { [unowned self] in decorate($0, in: $1, style: s) }) { [outputState, resizeOutput] in
+          outputState?.allLines = true
+          resizeOutput?()
+        }
+      box.put(edit, activityInset, y, edit.frame.width, edit.frame.height)
+      y += edit.frame.height + 6
     } else if open, item.isCommand == true, let outputState, let resizeOutput,
       case .tool(let input, let output?, _) = item.detail, !output.isEmpty {
       body.isHidden = true
@@ -1241,6 +1268,7 @@ final class MessageRow: Surface {
         pictureRow = 0
       }
       let tile = PictureTile(file.name, style: s) { [weak self] in self?.saveAttachment(file, data: $0) }
+      tile.preview.fileDrag = fileDrag(file)
       box.put(tile, pictureX, y, size.width, size.height)
       pictureX += size.width + 8
       pictureRow = max(pictureRow, size.height)
@@ -1273,6 +1301,7 @@ final class MessageRow: Surface {
       let button = PreviewButton(file.name, style: s)
       button.setAccessibilityLabel(sending ? "Sending attachment" : "Preview " + file.name)
       button.isEnabled = !sending
+      if !sending { button.fileDrag = fileDrag(file) }
       let h: CGFloat = 34
       let download = s.button("Download " + file.name, "arrow.down.to.line") { [weak self, weak button] in
         guard let data = button?.data else { return }
@@ -1386,7 +1415,8 @@ final class MessageRow: Surface {
     if item.isAnswer, !thinking {
       if let proof, let toggleProof, !item.streaming {
         y += Measures.proofTopGap
-        let card = proof.view(style: s, width: w, expanded: proofOpened, toggle: toggleProof)
+        let card = proof.view(style: s, width: w, expanded: proofOpened, root: root,
+          openStep: { [openStep] in openStep?($0) }, openFile: { [openDiff] in openDiff?($0) }, drag: { [weak self] in self?.fileDrag(path: $0) }, toggle: toggleProof)
         box.put(card, 0, y, w, card.frame.height)
         y += card.frame.height
       }

@@ -7,13 +7,38 @@ struct TerminalLaunchFailure: Codable {
   let worktree: String?
   let model: FoxModel?
   var stopped: Bool? = nil
+  var continues: Bool? = nil
   var startIn: String? = nil
   var projectRoot: String? = nil
   var worktreeFrom: String? = nil
 }
 
+extension NSMenu {
+  func keepsEnabledStates() {
+    autoenablesItems = false
+    items.compactMap(\.submenu).forEach { $0.keepsEnabledStates() }
+  }
+}
+
+/// A server that can make a separate folder copy of a project.
+protocol FolderCopyHost: Sendable {
+  func createWorktree(_ cwd: String, _ name: String, newRef: String?) async throws -> String
+}
+
+extension RemoteServer: FolderCopyHost {}
+
 extension NSMenuItem {
   @MainActor private static var dragKey: UInt8 = 0
+  @MainActor private static var stateKey: UInt8 = 0
+  @MainActor private static var tintKey: UInt8 = 0
+  @MainActor var stateTint: NSColor? {
+    get { objc_getAssociatedObject(self, &Self.tintKey) as? NSColor }
+    set { objc_setAssociatedObject(self, &Self.tintKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
+  }
+  @MainActor var stateWords: String? {
+    get { objc_getAssociatedObject(self, &Self.stateKey) as? String }
+    set { objc_setAssociatedObject(self, &Self.stateKey, newValue, .OBJC_ASSOCIATION_COPY_NONATOMIC) }
+  }
   /// What a drag of this row carries to a pane, the tab strip or another place.
   @MainActor var dragSource: DragSource? {
     get { objc_getAssociatedObject(self, &Self.dragKey) as? DragSource }
@@ -190,20 +215,19 @@ extension Workspace {
   }
 
   func showWorkspaceLaunchMenu() {
-    showLaunching(workspaceLaunchMenu()) { menu in
+    showLaunching({ $0.workspaceLaunchMenu() }) { menu in
       self.showWorkspaceMenu(menu, at: self.newTab.isHidden ? self.compactTabs : self.newTab, trailing: false)
     }
   }
 
   /// Shows the menu in the event of the click. The row for a folder copy wakes up when the branch is known.
-  func showLaunching(_ menu: NSMenu, _ show: (NSMenu) -> Void) {
-    show(menu)
+  func showLaunching(_ build: @escaping (Workspace) -> NSMenu, _ show: (NSMenu) -> Void) {
+    show(build(self))
+    workspaceMenu?.refill = { [weak self] in self.map(build) }
     let project = workspaceLaunchProject?.id
     withWorkspaceProjectRef { [weak self] in
-      guard let self, let project else { return }
-      let copies = (menu.items + menu.items.compactMap(\.submenu).flatMap(\.items)).first { $0.title == "New folder copy" }
-      copies?.isEnabled = launchBranches[project] != nil
-      workspaceMenu?.refreshRows()
+      guard let self, project != nil else { return }
+      refillLaunchMenu()
     }
   }
 
@@ -262,7 +286,7 @@ extension Workspace {
     zoomed = nil
     displayTab()
     focus(pane)
-    let remote = hereServer as? RemoteServer
+    let remote = hereServer as? any FolderCopyHost
     return Task {
       var worktree: String?
       var failure: TerminalLaunchFailure?
@@ -282,7 +306,7 @@ extension Workspace {
   }
 
   private func makeWorktree(for draft: Draft?, id: String, project: String, from source: String,
-    on remote: RemoteServer
+    on remote: any FolderCopyHost
   ) async throws -> String {
     let name = "terminal/\(id)"
     let path = try await remote.createWorktree(project, source, newRef: name)
@@ -321,7 +345,8 @@ extension Workspace {
       })?.path
     else { return }
     tabs.terminalLaunchFailures[pane] = .init(message: message, directory: directory,
-      worktree: info?.worktreePath ?? checkout?.worktreePath, model: draft?.selection, stopped: ref.agent != nil)
+      worktree: info?.worktreePath ?? checkout?.worktreePath, model: draft?.selection, stopped: ref.agent != nil,
+      continues: ref.agent != nil && info?.conversationContinues == true)
     panes.removeValue(forKey: pane)?.removeFromSuperview()
     parked[pane] = nil
     if tabs.active == tab {
@@ -341,9 +366,11 @@ extension Workspace {
     return Task {
       do {
         var worktree = failure.worktree
-        if worktree == nil, let source = failure.worktreeFrom, let remote = hereServer as? RemoteServer {
+        if worktree == nil, let source = failure.worktreeFrom, let remote = hereServer as? any FolderCopyHost {
           worktree = try await makeWorktree(for: drafts[ref.chatID], id: ref.chatID, project: failure.directory,
             from: source, on: remote)
+          tabs.terminalLaunchFailures[pane] = .init(message: failure.message, directory: worktree ?? failure.directory,
+            worktree: worktree, model: failure.model, startIn: failure.startIn, projectRoot: failure.projectRoot)
         }
         try await server.send(.openTerminal(ref, cwd: worktree ?? failure.directory, size: .init(cols: 90, rows: 28),
           model: failure.model, worktree: worktree, startIn: failure.startIn, retry: true,
@@ -399,6 +426,7 @@ extension Workspace {
     if let group {
       if split && group.leaves.count < Layout.limit {
         updated = current.replacingGroup(group, with: group.adding(pane, beside: anchor, down: stack))
+          .balanced(around: pane, down: stack, keeping: tabs.placedDividers)
       } else {
         tabs.inactiveTerminalGroups.append(group)
         updated = current.replacingGroup(group, with: .pane(pane))
@@ -567,8 +595,10 @@ extension Workspace {
 
   func paneSelectionMenu() -> NSMenu {
     let menu = NSMenu()
-    for pane in leaves where panes[pane]?.isHidden == true {
+    let states = leaves.filter { panes[$0]?.isHidden == true }.map { (pane: $0, state: attention(for: $0)) }
+    for (pane, state) in states.filter({ $0.state == .needsYou }) + states.filter({ $0.state != .needsYou }) {
       menu.chatAction(paneTitle(pane)) { [weak self] in self?.focus(pane) }
+      menu.items.last?.mark(state, or: pane.symbol, s)
     }
     return menu
   }
@@ -586,6 +616,14 @@ extension Workspace {
   ) {
     guard !menu.items.isEmpty else { return }
     workspaceMenu?.dismiss()
+    guard menu.items.contains(where: { $0.representedObject is WorkspaceMenuRowActions || $0.dragSource != nil }) else {
+      menu.keepsEnabledStates()
+      menu.appearance = appearance
+      shownMenu = menu
+      let point = pointer.map { convert($0, from: nil) } ?? Overlay.menuPoint(menu, under: anchor, trailing: trailing, in: self)
+      if window?.isVisible == true { menu.popUp(positioning: nil, at: point, in: self) }
+      return
+    }
     let width = max(width, WorkspaceMenuView.fittingWidth(menu, s))
     let menuView = WorkspaceMenuView(menu, workspace: self, width: width,
       reopen: { [weak self, weak anchor] in
@@ -775,6 +813,7 @@ final class WorkspaceMenuView: Surface {
   private var index: Int?
   private let style: Style
   private var parentMenu: (() -> Void)?
+  var refill: (() -> NSMenu?)?
   private let reopen: () -> Void
 
   override var acceptsFirstResponder: Bool { true }
@@ -786,18 +825,30 @@ final class WorkspaceMenuView: Surface {
     previousResponder = workspace.window?.firstResponder
     super.init(frame: .zero)
     appearance = workspace.appearance
-    paint(style.panel, style.corner(12), style.line)
+    Overlay.paint(self, style)
     layer?.zPosition = 10
-    layer?.shadowColor = NSColor.black.cgColor
-    layer?.shadowOpacity = style.dark ? 0.8 : 0.55
-    layer?.shadowOffset = CGSize(width: 0, height: -8)
-    layer?.shadowRadius = 16
     setAccessibilityRole(.menu)
+    fill(menu, width)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  /// The row under the keys stays chosen.
+  func replaceRows(_ menu: NSMenu) {
+    let chosen = index.map { rows[$0].item.title }
+    subviews.forEach { $0.removeFromSuperview() }
+    rows = []
+    fill(menu, max(frame.width, Self.fittingWidth(menu, style)))
+    index = chosen.flatMap { title in rows.firstIndex { $0.item.title == title && $0.item.isEnabled } }
+    if let index { light(index, true) }
+  }
+
+  private func fill(_ menu: NSMenu, _ width: CGFloat) {
     var y: CGFloat = 4
     for item in menu.items {
       if item.isSeparatorItem {
         let separator = Surface()
-        separator.paint(style.line)
+        separator.paint(style.overlayEdge)
         put(separator, 12, y + 4, width - 24, 0.5)
         y += 9
         continue
@@ -814,18 +865,23 @@ final class WorkspaceMenuView: Surface {
       row.toolTip = item.toolTip
       row.menu = rowActions?.menu ?? item.representedObject as? NSMenu
       row.title = ""
-      row.setAccessibilityLabel(item.title)
+      row.setAccessibilityLabel([item.title, item.stateWords].compactMap { $0 }.joined(separator: ", "))
       row.setAccessibilityRole(.menuItem)
-      row.setInteraction(hover: style.hover, pressed: style.pressed)
+      if rowActions == nil {
+        row.interaction = { [weak self, weak row] hover, _ in
+          guard let self, let row, let place = rows.firstIndex(where: { $0.button === row }) else { return }
+          if hover { move(to: place) } else if index == place { move(to: nil) }
+        }
+      } else { row.setInteraction(hover: style.hover, pressed: style.pressed) }
       let activeTerminal = rowActions != nil && item.state == .on
       let label = style.label(item.title, rowActions == nil ? -1 : -3,
-        rowActions == nil ? (item.isEnabled ? style.text : style.muted) : (activeTerminal ? style.text : style.muted),
+        rowActions == nil ? (item.isEnabled ? style.text : style.overlayMuted) : (activeTerminal ? style.text : style.overlayMuted),
         activeTerminal ? .medium : .regular)
       label.setAccessibilityElement(false)
       let leading: CGFloat = item.image == nil && rowActions == nil ? 8 : 32
-      let badge = item.badge?.stringValue.map { style.label($0, -2, style.muted) }
+      let badge = item.badge?.stringValue.map { style.label($0, -2, style.overlayMuted) }
       let badgeWidth = badge.map { ceil($0.intrinsicContentSize.width) + 4 } ?? 0
-      if badge != nil { label.textColor = style.muted }
+      if badge != nil { label.textColor = style.overlayMuted }
       let trailing: CGFloat = badge != nil ? badgeWidth + 12
         : rowActions == nil && (item.state == .on || item.submenu != nil) ? 30 : 8
       if let badge, let words = item.badge?.stringValue {
@@ -842,13 +898,13 @@ final class WorkspaceMenuView: Surface {
       row.put(label, leading, 5, width - leading - trailing - 8, 18)
       if let image = item.image, rowActions == nil {
         let icon = NSImageView(image: image)
-        icon.contentTintColor = style.text
+        icon.contentTintColor = item.stateTint ?? style.text
         icon.alphaValue = item.badge == nil ? 1 : 0.5
         row.put(icon, 8, 6, 16, 16)
       }
       if item.submenu != nil, let image = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: nil) {
         let chevron = NSImageView(image: image)
-        chevron.contentTintColor = style.muted
+        chevron.contentTintColor = style.overlayMuted
         row.put(chevron, width - 26, 6, 12, 16)
       }
       if item.state == .on {
@@ -878,21 +934,12 @@ final class WorkspaceMenuView: Surface {
     frame.size = NSSize(width: width, height: y + 4)
   }
 
-  required init?(coder: NSCoder) { fatalError() }
-
   static func fittingWidth(_ menu: NSMenu, _ style: Style) -> CGFloat {
     menu.items.map { item in
       guard let badge = item.badge?.stringValue else { return 0 }
       let words = [(item.title, style.font(-1)), (badge, style.font(-2))]
       return words.reduce(72) { $0 + ceil(($1.0 as NSString).size(withAttributes: [.font: $1.1]).width) }
     }.max() ?? 0
-  }
-
-  func refreshRows() {
-    for (item, button) in rows where button.isEnabled != item.isEnabled {
-      button.isEnabled = item.isEnabled
-      button.subviews.compactMap { $0 as? NSTextField }.first?.textColor = item.isEnabled ? style.text : style.muted
-    }
   }
 
   func rename(_ pane: Pane) {
@@ -921,15 +968,45 @@ final class WorkspaceMenuView: Surface {
     workspace?.workspaceMenu = nil
   }
 
+  private func move(to next: Int?) {
+    if let index { light(index, false) }
+    index = next
+    if let next { light(next, true) }
+  }
+
+  private func light(_ place: Int, _ on: Bool) {
+    let (item, button) = rows[place]
+    if item.representedObject is WorkspaceMenuRowActions {
+      let rest = item.state == .on ? style.text.withAlphaComponent(0.07) : NSColor.clear
+      button.paint(on ? style.text.withAlphaComponent(0.14) : rest, style.corner(7))
+      return
+    }
+    let lit = on && button.isEnabled
+    button.paint(lit ? style.overlayChosen : .clear, style.corner(7))
+    for view in button.subviews {
+      let quiet = !button.isEnabled || item.badge != nil
+      if let label = view as? NSTextField { label.textColor = lit ? style.overlayChosenInk : quiet ? style.overlayMuted : style.text }
+      if let image = view as? NSImageView { image.contentTintColor = lit ? style.overlayChosenInk : style.text }
+    }
+  }
+
   private func perform(_ item: NSMenuItem) {
     if let workspace, let submenu = item.submenu,
       let row = rows.first(where: { $0.item === item })?.button
     {
       let point = row.convert(NSPoint(x: row.bounds.maxX + 2, y: 0), to: nil)
       let parent = reopen
+      let refill = refill
+      let title = item.title
       dismiss()
       workspace.showWorkspaceMenu(submenu, at: workspace.newTab, trailing: false, pointer: point)
-      workspace.workspaceMenu?.parentMenu = parent
+      guard let refill else { workspace.workspaceMenu?.parentMenu = parent; return }
+      workspace.workspaceMenu?.refill = { refill()?.item(withTitle: title)?.submenu }
+      workspace.workspaceMenu?.parentMenu = { [weak workspace] in
+        parent()
+        workspace?.workspaceMenu?.refill = refill
+        workspace?.refillLaunchMenu()
+      }
     } else {
       dismiss()
       if let action = item.action { NSApp.sendAction(action, to: item.target, from: item) }
@@ -948,14 +1025,7 @@ final class WorkspaceMenuView: Surface {
       guard !enabled.isEmpty else { return }
       let step = event.keyCode == 125 ? 1 : -1
       let current = index.flatMap { enabled.firstIndex(of: $0) } ?? (step == 1 ? -1 : 0)
-      if let index {
-        let row = rows[index]
-        row.button.paint(row.item.representedObject is WorkspaceMenuRowActions && row.item.state == .on
-          ? style.sidebarSelected : .clear, style.corner(4))
-      }
-      let next = enabled[(current + step + enabled.count) % enabled.count]
-      index = next
-      rows[next].button.paint(style.hover, style.corner(4))
+      move(to: enabled[(current + step + enabled.count) % enabled.count])
     default: super.keyDown(with: event)
     }
   }

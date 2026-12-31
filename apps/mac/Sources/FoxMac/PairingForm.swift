@@ -50,12 +50,18 @@ final class PairingForm {
     drawn = mark
     dialog.clear()
     switch name {
+    case "paired": dialog.icon("checkmark", .green)
+    case "failed": dialog.icon("exclamationmark.triangle", .orange)
+    default: dialog.icon("desktopcomputer", .blue)
+    }
+    switch name {
     case "code":
       dialog.note("Enter this code on the other computer", heading: true)
       dialog.note("There, open Settings, Computers, Pair a computer. The code works once, for five minutes.")
       let value = style.label(Self.grouped(step["code"]?.string ?? ""), 7, style.text, .semibold)
       value.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
       value.alignment = .center
+      value.paint(style.text.withAlphaComponent(0.06), style.corner(9))
       value.isSelectable = true
       dialog.add(value, height: 40)
       let addresses = dialog.note((step["addresses"]?.elements.compactMap(\.string) ?? []).joined(separator: ", "))
@@ -112,7 +118,7 @@ final class PairingForm {
       field.placeholderString = hint
       field.font = style.font(0)
       field.textColor = style.text
-      field.paint(style.panel.mixed(toward: style.text, amount: style.dark ? 0.08 : 0.03), style.corner(8), style.line)
+      field.paint(style.text.withAlphaComponent(0.08), style.corner(9))
       field.setAccessibilityLabel(dialog.text(label))
       field.delegate = field
       field.changed = change
@@ -144,6 +150,7 @@ final class PairingForm {
     let digits = style.label(step["digits"]?.string ?? "", 7, style.text, .semibold)
     digits.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
     digits.alignment = .center
+    digits.paint(style.text.withAlphaComponent(0.06), style.corner(9))
     dialog.add(digits, height: 40)
     if step["replaces"]?.bool == true { dialog.note("It replaces the computer with this name that you paired before.") }
     let choices = [("Memory only", "memory"), ("Memory and workers", "workers"), ("Full access", "full-access")]
@@ -155,7 +162,7 @@ final class PairingForm {
     }
     let waiting = step["confirmed"]?.bool == true
     picker.isEnabled = !waiting
-    picker.useSettingsStyle(style, general: true)
+    picker.useSettingsStyle(style)
     let row = Surface()
     row.put(picker, 0, 0, dialog.contentWidth, 28)
     dialog.add(row, height: 28)

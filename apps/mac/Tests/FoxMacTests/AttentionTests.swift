@@ -110,8 +110,12 @@ import UserNotifications
     let tall = list.fullHeight
     list.refresh()
     #expect(list.rows["b"] === row && list.fullHeight == tall)
+    app.workspace.open("a")
+    app.workspace.layoutSubtreeIfNeeded()
     list.card.approve.performClick(nil)
     #expect(list.order == ["b", "c"] && list.expanded == "b")
+    let open = try #require(app.workspace.focused)
+    try await soon("next offered in the open chat") { open.composerLine?.kind == .next(1) }
     try await soon("next request shown") { list.card.message?.id == "two" }
     let sent = await server.sent
     guard case .approve("a", "one", .accept, nil) = sent.first, sent.count == 1 else { Issue.record("\(sent)"); return }

@@ -231,21 +231,18 @@ final class Workspace: Surface {
   func chatDetailMenu() -> NSMenu {
     let menu = NSMenu()
     menu.appearance = appearance
-    let selected = p.chatDetail ?? .normal
-    if !s.terminal {
-      menu.chatAction("Applies to the whole chat, also earlier messages.", enabled: false) {}
-    }
+    let selected = contextChat.map { p.detail(of: $0.id) }
     for level in ChatDetail.allCases {
-      menu.chatAction(level.title) { [weak self] in self?.setChatDetail(level) }
+      menu.chatAction(NativeStrings.text(level.title)) { [weak self] in self?.setChatDetail(level) }
       menu.items.last?.state = level == selected ? .on : .off
-      menu.items.last?.toolTip = s.terminal ? nil : level.explanation
+      menu.items.last?.toolTip = NativeStrings.text(level.explanation)
     }
     if !s.terminal, let transcript = focused?.transcript, let chat = focused?.id {
       menu.addItem(.separator())
       menu.chatAction("Terminal view") { [weak self, weak transcript] in
         guard let self else { return }
         terminalTranscriptChats.formSymmetricDifference([chat])
-        transcript?.setDetail(p.chatDetail ?? .normal, terminal: terminalTranscriptChats.contains(chat))
+        transcript?.setDetail(p.detail(of: chat), terminal: terminalTranscriptChats.contains(chat))
       }
       menu.items.last?.toolTip = "This chat as a full terminal transcript"
       menu.items.last?.state = terminalTranscriptChats.contains(chat) ? .on : .off
@@ -253,25 +250,26 @@ final class Workspace: Surface {
     return menu
   }
 
-  private func setChatDetail(_ level: ChatDetail) {
-    p.chatDetail = level
-    for host in Array(panes.values) + Array(parked.values) {
-      if let chat = host.content as? Conversation {
-        chat.transcript.setDetail(level, terminal: terminalTranscriptChats.contains(chat.id))
-      }
+  func setChatDetail(_ level: ChatDetail) {
+    guard let chat = contextChat?.id else { return }
+    let app = owner?.root
+    var spaces = [self]
+    for space in [app?.workspace].compactMap({ $0 }) + (app?.children.map(\.workspace) ?? []) where !spaces.contains(where: { $0 === space }) {
+      spaces.append(space)
     }
-    if let root = owner?.root, root.workspace !== self { root.workspace.setChatDetail(level) }
-    for child in owner?.children ?? [] where child.workspace !== self {
-      child.workspace.p.chatDetail = level
-      for host in Array(child.workspace.panes.values) + Array(child.workspace.parked.values) {
-        if let chat = host.content as? Conversation {
-          chat.transcript.setDetail(level, terminal: child.workspace.terminalTranscriptChats.contains(chat.id))
-        }
-      }
-      child.workspace.needsLayout = true
+    for space in spaces {
+      space.p.setDetail(level, of: chat)
+      space.showChatDetails()
+      space.needsLayout = true
     }
     changed?()
-    needsLayout = true
+  }
+
+  func showChatDetails() {
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation else { continue }
+      chat.transcript.setDetail(p.detail(of: chat.id), terminal: terminalTranscriptChats.contains(chat.id))
+    }
   }
   lazy var rightPanel = s.button("Changes") { [weak self] in self?.toggleChanges() }
   lazy var workspaceShortcuts = Dictionary(uniqueKeysWithValues: WorkspaceSplitSurface.allCases.map { surface in
@@ -302,6 +300,10 @@ final class Workspace: Surface {
   var changeCounts = [String: Int]()
   /// The lines beside the message box, from the same answer as the count on the Changes button.
   private(set) var changeLines = [String: BranchChanges]()
+  /// The title bar has no room for the count of changes, so the message row says it.
+  var countsInMessageRow = false {
+    didSet { if countsInMessageRow != oldValue { drafts.values.forEach { $0.visible?.needsLayout = true } } }
+  }
 
   func keepChangeLines(_ changes: BranchChanges?, for chat: String) {
     guard changeLines[chat] != changes else { return }
@@ -622,6 +624,7 @@ final class Workspace: Surface {
       return row
     }()
     var workLibrary: NSWindow?
+    var pairedChats = [NSWindow]()
   #endif
   var palette: Palette?
   var commands = [Command]() { didSet { sidebarShortcuts() } }
@@ -669,7 +672,6 @@ final class Workspace: Surface {
 
   override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
-    registerForDraggedTypes([.fileURL])
     needsLayout = true
     window?.appearance = appearance
     _ = Self.workspaceEvents
@@ -877,7 +879,7 @@ final class Workspace: Surface {
   var foxPanelOpen: Bool {
     if isWorkspaceSplitOpen(.ready) { return true }
     guard let title = inspector?.titleLabel.stringValue else { return false }
-    return title == "FoxDB" || title.hasPrefix("FoxDB for ")
+    return title == NativeStrings.text("Memory")
   }
 
   func toggleFoxPanel() {
@@ -1197,12 +1199,14 @@ final class Workspace: Surface {
     #if !FOX_STORE
       if let panel = workLibrary, let old = panel.contentView as? WorkLibrary {
         let view = WorkLibrary(self, old.page)
-        view.search.stringValue = old.search.stringValue
-        view.render()
         panel.contentView = view
       }
     #endif
     for host in Array(panes.values) + Array(parked.values) { host.configure(s, appearancePreview ?? p) }
+    for host in Array(panes.values) + Array(parked.values) {
+      guard let chat = host.content as? Conversation, chat.transcript.receivedInitialSnapshot else { continue }
+      chat.draft.reading = chat.transcript.readingMarks()
+    }
     for (key, host) in panes where host.content is Conversation {
       host.removeFromSuperview()
       panes[key] = nil
@@ -1230,6 +1234,7 @@ final class Workspace: Surface {
     var appearance = value
     appearance.showTabs = previous.showTabs
     appearance.chatDetail = previous.chatDetail
+    appearance.chatDetails = previous.chatDetails
     appearance.diffColors = previous.diffColors
     if previous.settingsStyleDiffers(from: appearance)
       || previous.wide != value.wide || previous.size != value.size || previous.language != value.language
@@ -1263,9 +1268,6 @@ final class Workspace: Surface {
         }
         conversation.screenReaderAnnouncements = value.screenReaderAnnouncements ?? .status
         conversation.transcript.openAtLastUserMessage = value.openChatAtLastMessage == true
-        if previous.chatDetail != value.chatDetail {
-          conversation.transcript.setChatDetail(value.chatDetail ?? .normal)
-        }
         if previous.toolCallVisibility != value.toolCallVisibility {
           conversation.transcript.setToolCallVisibility(value.toolCallVisibility ?? .showAll)
         }
@@ -1282,6 +1284,7 @@ final class Workspace: Surface {
         }
       #endif
     }
+    showChatDetails()
     if layoutChanged { displayTab() }
     else { changed?() }
     if previous.proactivePanelsEnabled != value.proactivePanelsEnabled { offerChatPanel() }
@@ -1563,6 +1566,8 @@ final class Workspace: Surface {
   func conversation(_ id: String) -> Conversation {
     let draft = chatDraft(id)
     let view = Conversation(id, draft, p, server(for: id), live: live)
+    view.transcript.carriedMarks = draft.reading
+    draft.reading = []
     bindConversation(view)
     if !facts(for: id).connected, let rows = root.seenChats[id] { view.acceptChatUpdate(.snapshot(rows)) }
     else { recallChat(view) }
@@ -1578,7 +1583,7 @@ final class Workspace: Surface {
         panel.reload()
       }
     }
-    view.transcript.setDetail(p.chatDetail ?? .normal, terminal: terminalTranscriptChats.contains(id))
+    view.transcript.setDetail(p.detail(of: id), terminal: terminalTranscriptChats.contains(id))
     view.transcript.activity = { [weak self, weak view] command in
       view?.runningCommand = command
       guard let self else { return }
@@ -1619,6 +1624,7 @@ final class Workspace: Surface {
   }
   var tabWidth: CGFloat = 180
   var tabSizes = [String: CGFloat]()
+  private(set) lazy var titleWatch = TitleWatch(self)
   var heldTabWidth: CGFloat?
   var tabCells = [String: WorkspaceTab]()
   private(set) lazy var motion = WorkspaceMotion(self)
@@ -1646,6 +1652,10 @@ final class Workspace: Surface {
   var lastTabViewport: CGFloat = 0
   var scrollActiveTab = true
   weak var workspaceMenu: WorkspaceMenuView?
+  var shownMenu: NSMenu?
+  #if !FOX_STORE
+    var importDialog: ImportDialog?
+  #endif
   var dragSession: WorkspaceDrag?
   var paneMoves = [PaneMove]()
   var moveUndoArmed = false
@@ -1657,6 +1667,11 @@ final class Workspace: Surface {
   let dropHighlight = DragDecoration(), dragPreview = DragDecoration()
   let insertionMark = DragDecoration()
   func performCommand(_ name: String) { commands.first { $0.title == name }?.run() }
+  /// A window of its own for terminals has no use for the side list.
+  var isTerminalWindow: Bool {
+    owner?.parent != nil && !tabs.sidebar && !tabs.ids.isEmpty
+      && tabs.layouts.values.allSatisfy { $0.leaves.allSatisfy { $0.terminalRef != nil } }
+  }
   func toggleSidebar() {
     motion.begin()
     defer { motion.end() }
@@ -1781,7 +1796,7 @@ final class Workspace: Surface {
       }
     }
     if contextChat != nil, canReadWorkspaceFiles {
-      choice("Ready check", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
+      choice("Memory", "checklist", open: foxPanelOpen) { [weak self] in self?.toggleFoxPanel() }
     }
     if let browser = leaves.first(where: \.isBrowser) {
       choice("Preview", "globe", open: true) { [weak self] in self?.closePane(browser) }
@@ -1944,6 +1959,8 @@ final class Workspace: Surface {
     divider.isHidden = shownWidth == 0
     put(rail, shownWidth > 0 ? 0 : -rw, 0, rw, h)
     let lights = window?.styleMask.contains(.titled) == true && window?.styleMask.contains(.fullScreen) != true ? Measures.sidebarTitleOffset : Measures.sidebarInset
+    toggle.isHidden = isTerminalWindow
+    let toggleRoom = isTerminalWindow ? 0 : Measures.chromeControl
     put(toggle, lights, Measures.sidebarToggleY, Measures.chromeControl, Measures.chromeControl)
     let hasProjects = shell.projects.contains { !isScratch($0) }
     sidebarViewButton.isHidden = !hasProjects
@@ -2051,7 +2068,7 @@ final class Workspace: Surface {
     placeFade()
     needsAttention.paint(s.sidebar.mixed(toward: s.text, amount: 0.07), s.corner(Measures.rowRadius))
     if sidebarFolded {
-      put(needsAttention, lights + Measures.chromeControl + 8, Measures.tabInset, countWidth, Measures.tabHeight)
+      put(needsAttention, lights + toggleRoom + 8, Measures.tabInset, countWidth, Measures.tabHeight)
     } else { rail.put(needsAttention, Measures.sidebarInset, listTop, listWidth, 28) }
     placeAttention()
     let footerSize = Measures.sidebarFooterButton
@@ -2100,7 +2117,7 @@ final class Workspace: Surface {
     rail.put(status, statusLeft, footerY + 4, max(0, rw - Measures.sidebarInset - 14 - statusLeft), 20)
     put(divider, shownWidth - Measures.sidebarResizeWidth / 2, 0, Measures.sidebarResizeWidth, h)
     let room = w - sw
-    let nav = shownWidth > 0 ? shownWidth + Measures.tabInset : lights + Measures.chromeControl + 16 + (count > 0 && !compact ? countWidth + 8 : 0)
+    let nav = shownWidth > 0 ? shownWidth + Measures.tabInset : lights + toggleRoom + (isTerminalWindow ? 0 : 16) + (count > 0 && !compact ? countWidth + 8 : 0)
     let left = nav
     let scratch = focused?.isScratchChat == true
     let projectName = if scratch {
@@ -2161,7 +2178,7 @@ final class Workspace: Surface {
       foxMenu.paint(s.chromeFill(selected: foxPanelOpen, hovering: hover, pressing: pressing), s.corner(Measures.rowRadius))
     }
     foxMenu.refreshInteraction()
-    let detailLabel = "Chat detail: " + (p.chatDetail ?? .normal).title
+    let detailLabel = "Chat detail: " + NativeStrings.text(p.detail(of: contextChat?.id ?? "").title)
     details.setAccessibilityLabel(detailLabel)
     details.toolTip = detailLabel
     let hasSplitMenu = usesWorkspaceTabs && (!splitSurfaces(offered: true).isEmpty || leaves.count > 1)
@@ -2200,6 +2217,7 @@ final class Workspace: Surface {
     let visibleActions = actions.filter { $0.1 > 0 }
     let wideActions = tabBudget + projectWidth + splitWidth
       + visibleActions.reduce(0) { $0 + $1.1 + Measures.toolbarGap } + 32 <= available
+    countsInMessageRow = changesFit && !wideActions
     let iconWidth = Measures.chromeControl
     let foldActions = !wideActions && tabBudget + projectWidth
       + CGFloat(visibleActions.count + (splitWidth > 0 ? 1 : 0)) * (iconWidth + Measures.toolbarGap) + 32 > available
@@ -2259,6 +2277,7 @@ final class Workspace: Surface {
       put(button, x, Measures.tabInset, width, Measures.tabHeight)
       x += width + Measures.toolbarGap
     }
+    titleWatch.place(NSRect(x: 0, y: 0, width: bounds.width, height: Measures.toolbarHeight))
     layoutTabs(left: left, available: tabsAvailable, showNewTab: hasNewTab)
     headerQuiet.settle()
     sidebarQuiet.settle()
