@@ -33,3 +33,26 @@ it.effect("exits when shutdown after launcher loss outlasts the grace period", (
     yield* Fiber.await(fiber);
   }),
 );
+
+it.effect("keeps running without its launcher only when the person chose it", () =>
+  Effect.gen(function* () {
+    for (const keep of [true, false]) {
+      let stopped = false;
+      const fiber = yield* Effect.forkChild(
+        stopOnLauncherLoss(
+          Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => (stopped = true)))),
+          {
+            launcherPid,
+            getParentPid: () => subreaperPid,
+            keepRunning: Effect.succeed(keep),
+            exit: () => {},
+          },
+        ).pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+      );
+      yield* Effect.yieldNow;
+      yield* TestClock.adjust("10 seconds");
+      assert.strictEqual(stopped, !keep);
+      yield* Fiber.interrupt(fiber);
+    }
+  }),
+);

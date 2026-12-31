@@ -161,7 +161,7 @@ extension Inspector {
         inlineDiff.context[path] = Dictionary(uniqueKeysWithValues: lines.enumerated().map { ($0.offset + 1, $0.element) })
       } catch {
         guard revision == token, !Task.isCancelled else { return }
-        inlineDiff.contextVisible.remove(path)
+        inlineDiff.contextOpened[path] = nil
         inlineDiff.contextErrors[path] = error.localizedDescription
       }
     }

@@ -17,9 +17,9 @@ import AppKit
     setButtonType(.momentaryChange)
     setAccessibilityRole(.radioButton)
     state = selected ? .on : .off
-    setAccessibilityLabel(label)
+    setAccessibilityLabel(NativeStrings.text(label))
     setAccessibilityValue(selected ? 1 : 0)
-    toolTip = label
+    toolTip = NativeStrings.text(label)
     target = self
     self.action = #selector(invoke)
     run = action
@@ -36,6 +36,7 @@ import AppKit
   }
 
   required init?(coder: NSCoder) { fatalError() }
+  override var canBecomeKeyView: Bool { isEnabled && !isHiddenOrHasHiddenAncestor }
 
   override func mouseEntered(with event: NSEvent) {
     super.mouseEntered(with: event)
@@ -180,53 +181,154 @@ import AppKit
     window?.makeFirstResponder(target)
     target.scrollToVisible(target.bounds)
     target.previewFocus?(true)
+    if superview is AppearanceModeCards || superview is SettingsLookCards { target.performClick(nil) }
     return true
+  }
+}
+
+@MainActor final class AppearanceModeCards: Surface {
+  static let picture = SettingsMeasures.picture
+  private let grid: NSView
+  private let height: CGFloat
+
+  init(_ preferences: Preferences, choose: @escaping (Mode) -> Void) {
+    let style = Style(preferences)
+    var sample = preferences
+    sample.mode = .light
+    let light = Style(sample, offscreen: true)
+    sample.mode = .dark
+    let dark = Style(sample, offscreen: true)
+    height = AppearanceCard.height(preview: Self.picture, style: style)
+    grid = AppearanceCardGrid(Mode.allCases.map { mode in
+      AppearanceCard(label: mode.rawValue, selected: mode == preferences.mode, style: style, previewHeight: Self.picture,
+        preview: { rect in
+          SettingsBackdrop.draw(rect, radius: 10, style: style)
+          AppearanceWindowPicture.draw(rect, style: mode == .dark ? dark : light)
+          if mode == .system {
+            NSGraphicsContext.saveGraphicsState()
+            let half = NSBezierPath()
+            half.move(to: NSPoint(x: rect.midX + 12, y: rect.minY))
+            half.line(to: NSPoint(x: rect.maxX, y: rect.minY))
+            half.line(to: NSPoint(x: rect.maxX, y: rect.maxY))
+            half.line(to: NSPoint(x: rect.midX - 12, y: rect.maxY))
+            half.close()
+            half.addClip()
+            AppearanceWindowPicture.draw(rect, style: dark)
+            NSGraphicsContext.restoreGraphicsState()
+          }
+        }) { choose(mode) }
+    }, height: height)
+    super.init(frame: .zero)
+    addSubview(grid)
+    setAccessibilityLabel(NativeStrings.text("Light or dark"))
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+  override var intrinsicContentSize: NSSize { grid.intrinsicContentSize }
+  override func layout() {
+    super.layout()
+    put(grid, 0, 0, bounds.width, height)
+  }
+}
+
+@MainActor enum AppearanceWindowPicture {
+  static func frame(in rect: NSRect) -> NSRect {
+    let width = min(rect.width - 20, 78), height = rect.height - 16
+    return NSRect(x: floor(rect.midX - width / 2), y: rect.minY + 8, width: width, height: height)
+  }
+
+  static func shell(_ frame: NSRect, fill: NSColor, style: Style, _ content: () -> Void) {
+    let shape = NSBezierPath(roundedRect: frame, xRadius: style.corner(6), yRadius: style.corner(6))
+    NSGraphicsContext.saveGraphicsState()
+    let shadow = NSShadow()
+    shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
+    shadow.shadowBlurRadius = 5
+    shadow.shadowOffset = NSSize(width: 0, height: -1.5)
+    shadow.set()
+    fill.setFill()
+    shape.fill()
+    NSGraphicsContext.restoreGraphicsState()
+    NSGraphicsContext.saveGraphicsState()
+    shape.addClip()
+    content()
+    NSGraphicsContext.restoreGraphicsState()
+    let edge = NSBezierPath(roundedRect: frame.insetBy(dx: 0.25, dy: 0.25), xRadius: style.corner(6), yRadius: style.corner(6))
+    edge.lineWidth = 0.5
+    style.text.withAlphaComponent(0.25).setStroke()
+    edge.stroke()
+  }
+
+  static func lights(_ frame: NSRect) {
+    for (index, color) in [0xff5f57, 0xfebc2e, 0x28c840].enumerated() {
+      NSColor(rgb: color).setFill()
+      NSBezierPath(ovalIn: NSRect(x: frame.minX + 5 + CGFloat(index) * 5.5, y: frame.minY + 5, width: 3.5, height: 3.5)).fill()
+    }
+  }
+
+  static func bar(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ color: NSColor, style: Style) {
+    color.setFill()
+    NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: height),
+      xRadius: style.corner(height / 2), yRadius: style.corner(height / 2)).fill()
+  }
+
+  static func draw(_ rect: NSRect, style: Style) {
+    let frame = frame(in: rect)
+    shell(frame, fill: style.canvas, style: style) {
+      let side = floor(frame.width * 0.3)
+      style.sidebar.setFill()
+      NSRect(x: frame.minX, y: frame.minY, width: side, height: frame.height).fill()
+      lights(frame)
+      let ink = style.text
+      for row in 0..<3 {
+        bar(frame.minX + 5, frame.minY + 14 + CGFloat(row) * 6, side - 9, 3, ink.withAlphaComponent(row == 0 ? 0.35 : 0.16), style: style)
+      }
+      let x = frame.minX + side + 6, width = frame.width - side - 12
+      bar(x + width * 0.45, frame.minY + 7, width * 0.55, 7, style.message.mixed(toward: ink, amount: 0.08), style: style)
+      bar(x, frame.minY + 19, width * 0.85, 2.5, ink.withAlphaComponent(0.4), style: style)
+      bar(x, frame.minY + 24, width * 0.6, 2.5, ink.withAlphaComponent(0.4), style: style)
+      bar(x, frame.maxY - 13, width, 8, ink.withAlphaComponent(0.12), style: style)
+      style.accent.setFill()
+      NSBezierPath(ovalIn: NSRect(x: x + width - 7, y: frame.maxY - 12, width: 6, height: 6)).fill()
+    }
   }
 }
 
 /// Light or dark and the style, side by side, or one above the other when the page is narrow.
 @MainActor final class AppearanceFront: Surface, Fitted {
   private let titles: [NSTextField]
-  private let modes, styles: FirstRunChoiceRow
+  private let looks: SettingsLookCards
+  private let modes: AppearanceModeCards
   private let rule = Surface()
+  private static let sideBySide: CGFloat = 600
 
-  init(_ preferences: Preferences, style: Style, change: @escaping ((inout Preferences) -> Void) -> Void) {
+  init(_ style: Style, looks: SettingsLookCards, modes: AppearanceModeCards) {
     titles = ["Light or dark", "Style"].map { style.label(NativeStrings.text($0), -3, style.muted, .semibold) }
-    modes = FirstRunChoiceRow(Mode.allCases.map { mode in
-      FirstRunChoice(NativeStrings.text(mode.rawValue), selected: mode == preferences.mode, style: style, size: FirstRunLookArt.tile) {
-        FirstRunLookArt.mode(mode, preferences, $0)
-      } action: { change { $0.mode = mode } }
-    }, label: NativeStrings.text("Light or dark"))
-    let selected = preferences.appLook ?? (style.terminal ? .terminal : .standard)
-    styles = FirstRunChoiceRow(AppLook.allCases.map { look in
-      FirstRunChoice(NativeStrings.text(look.title), selected: look == selected, style: style, size: FirstRunLookArt.tile) {
-        FirstRunLookArt.look(look, preferences, $0)
-      } action: { change { $0.appLook = look } }
-    }, label: NativeStrings.text("Style"))
+    self.looks = looks
+    self.modes = modes
     super.init(frame: .zero)
     rule.paint(style.settingsContrastEdge ?? style.softLine)
-    subviews = titles + [modes, styles, rule]
+    subviews = titles + [modes, looks, rule]
   }
 
   required init?(coder: NSCoder) { fatalError() }
 
-  private var caption: CGFloat { ceil(titles[0].intrinsicContentSize.height) + 6 }
-  private func stacks(_ width: CGFloat) -> Bool { width < modes.fittingSize.width + styles.fittingSize.width + 48 }
+  private var caption: CGFloat { ceil(titles[0].intrinsicContentSize.height) + 5 }
   func height(for width: CGFloat) -> CGFloat {
-    let one = caption + modes.fittingSize.height
-    return stacks(width) ? one * 2 + 14 : one
+    let one = caption + modes.intrinsicContentSize.height
+    return width < Self.sideBySide ? one * 2 + 18 : one
   }
 
   override func layout() {
     super.layout()
-    let stacked = stacks(bounds.width)
-    let first = modes.fittingSize, second = styles.fittingSize
-    let x = stacked ? 0 : bounds.width - second.width
-    let y = stacked ? caption + first.height + 14 : 0
-    put(titles[0], 0, 0, first.width, caption - 6)
-    put(modes, 0, caption, first.width, first.height)
-    put(titles[1], x, y, second.width, caption - 6)
-    put(styles, x, y + caption, second.width, second.height)
+    let stacked = bounds.width < Self.sideBySide
+    let gap: CGFloat = 36
+    let width = stacked ? bounds.width : floor((bounds.width - gap) / 2)
+    let tall = modes.intrinsicContentSize.height
+    let x = stacked ? 0 : width + gap, y = stacked ? caption + tall + 18 : 0
+    put(titles[0], 0, 0, width - 6, caption - 5)
+    put(modes, -AppearanceCard.edge, caption, width + AppearanceCard.edge * 2, tall)
+    put(titles[1], x, y, width - 6, caption - 5)
+    put(looks, x - AppearanceCard.edge, y + caption, width + AppearanceCard.edge * 2, tall)
     rule.isHidden = stacked
     put(rule, floor(bounds.width / 2), 0, 1, bounds.height)
   }

@@ -25,27 +25,89 @@ package struct WorkGroups: Decodable, Sendable {
     package struct Worker: Decodable, Sendable {
       package struct Request: Decodable, Sendable { package let summary: String? }
       package struct Changes: Decodable, Sendable { package let count: Int }
+      package struct Activity: Decodable, Sendable { package let text: String? }
       package let workerId, title, environmentId, state: String
       package let threadId, model: String?
       package let provider, startedAt, endedAt: String?
+      package let reason, lastLine, branch: String?
+      package let lastActivity: Activity?
+      package let effort: RaceModelEffort?
       package let pendingRequest: Request?
       package let changedFiles: Changes?
     }
     package struct Race: Decodable, Sendable {
       package struct Suggestion: Decodable, Sendable { package let workerId, reason: String }
+      package struct Evidence: Decodable, Sendable {
+        package let checks: String
+        package let failedChecks: [String]?
+        package let checkReason: String?
+        package let files, lines: Int
+      }
+      package let results: [String: Evidence?]?
       package let kept: String?
       package let canUndo: Bool
+      package let undone, cleanupPending: Bool?
       package let suggestion: Suggestion?
       package let availableWorkerIds: [String]?
     }
     package let swarmId, title, leadThreadId, environmentId: String
-    package let stoppedAt, runOn: String?
+    package let createdAt, stoppedAt, runOn: String?
     package let workers: [Worker]
     package let race: Race?
   }
   package let swarms: [Group]
   package let computers: [Computer]?
   package let running, limit: Int
+}
+
+extension WorkGroups.Group {
+  /// The names the message that asked for this race can have.
+  package var raceMessageIDs: [String] {
+    guard race != nil else { return [] }
+    let prefix = "race:" + ComputerID.local(leadThreadId) + ":"
+    let own = swarmId.hasPrefix(prefix) ? [String(swarmId.dropFirst(prefix.count))] : []
+    return own + ["message:" + swarmId]
+  }
+}
+
+extension WorkGroups.Group.Worker {
+  package func elapsed(at now: Date = .now) -> TimeInterval? {
+    func date(_ value: String?) -> Date? {
+      guard let value else { return nil }
+      return (try? Date(value, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true)))
+        ?? (try? Date(value, strategy: .iso8601))
+    }
+    guard let start = date(startedAt) else { return nil }
+    return max(0, (date(endedAt) ?? now).timeIntervalSince(start))
+  }
+}
+
+extension RemoteServer {
+  package func watchGroups(of chat: String, racesOnly: Bool) -> AsyncThrowingStream<WorkGroups, Error> {
+    struct Input: Encodable, Sendable {
+      let threadId: String
+      let racesOnly, includeActivity: Bool
+    }
+    let input = Input(threadId: chat, racesOnly: racesOnly, includeActivity: !racesOnly)
+    return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { sink in
+      let frames = AsyncThrowingStream<Data, Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+      let task = Task { [link] in
+        await link.subscribe(.decoded("swarm.subscribe", input, reconnect: true, frames.continuation))
+        do {
+          for try await frame in frames.stream {
+            if let last = try JSONDecoder().decode(Chunk<WorkGroups>.self, from: frame).values.last {
+              sink.yield(last)
+            }
+          }
+          sink.finish()
+        } catch { sink.finish(throwing: error) }
+      }
+      sink.onTermination = { _ in
+        task.cancel()
+        frames.continuation.finish()
+      }
+    }
+  }
 }
 
 package enum RaceDecision: Decodable, Sendable {
@@ -219,6 +281,39 @@ extension RemoteServer {
           programsAnswer: programs.map {
             Answer(stop: $0.map { .init(pid: $0.pid, startedAt: $0.startedAt) })
           })))
+  }
+}
+
+/// One worker's part of a group.
+package struct GroupTask: Codable, Equatable, Sendable {
+  package let task: String
+  package let provider, model: String?
+
+  package init(task: String, provider: String? = nil, model: String? = nil) {
+    self.task = task
+    self.provider = provider
+    self.model = model
+  }
+}
+
+package protocol TeamServer: Sendable {
+  func upload(name: String, mime: String, data: Data) async throws -> Attachment
+  func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]) async throws
+  func startGroup(_ lead: String, tasks: [GroupTask]) async throws
+}
+
+extension RemoteServer: TeamServer {
+  package func race(_ chat: String, task: String, agents: [DraftRaceAgent], attachments: [Attachment]) async throws {
+    try await raceChat(chat, task: task, agents: agents.map { FoxModel(instanceId: $0.instanceId, model: $0.model) },
+      attachments: attachments, efforts: agents.map(\.effort))
+  }
+
+  package func startGroup(_ lead: String, tasks: [GroupTask]) async throws {
+    struct Input: Encodable {
+      let leadThreadId: String
+      let tasks: [GroupTask]
+    }
+    try await link.call("swarm.start", Input(leadThreadId: lead, tasks: tasks))
   }
 }
 

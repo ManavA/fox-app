@@ -3,7 +3,8 @@ import AppKit
 /// Light or dark, style and theme in one card.
 @MainActor final class FirstRunLookCard: Surface {
   private let strip: FirstRunThemeStrip?
-  var themeOffset: CGFloat? { strip?.offset }
+  let list: FirstRunScroll?
+  var themeOffset: CGFloat? { strip?.offset ?? list?.offset }
 
   init(
     _ preferences: Preferences, style: Style, showsAll: Bool, offset: CGFloat?, footer: NSView?,
@@ -18,17 +19,13 @@ import AppKit
       stack.spacing = 9
       return stack
     }
-    let modes = FirstRunChoiceRow(Mode.allCases.map { mode in
-      FirstRunChoice(text(mode.rawValue), selected: mode == preferences.mode, style: style, size: FirstRunLookArt.tile) {
-        FirstRunLookArt.mode(mode, preferences, $0)
-      } action: { change { $0.mode = mode } }
-    }, label: text("Light or dark"))
-    let looks = FirstRunChoiceRow(AppLook.allCases.map { look in
-      FirstRunChoice(text(look.title), selected: look == (preferences.appLook ?? .standard), style: style,
-        size: FirstRunLookArt.tile) {
-        FirstRunLookArt.look(look, preferences, $0)
-      } action: { change { $0.appLook = look } }
-    }, label: text("Style"))
+    let modes = AppearanceModeCards(preferences) { mode in change { $0.mode = mode } }
+    let looks = SettingsLookCards(style: style, selection: preferences.appLook ?? .standard) { look in
+      change { $0.appLook = look }
+    }
+    for view in [modes, looks] as [NSView] {
+      view.widthAnchor.constraint(equalToConstant: FirstRunLookArt.cards).isActive = true
+    }
     let divider = Surface()
     divider.paint(style.softLine)
     let top = Surface()
@@ -45,10 +42,14 @@ import AppKit
     let themes: NSView
     if showsAll {
       strip = nil
-      themes = FirstRunThemeGallery(preferences, style: style) { look in change { $0.look = look } }
+      let gallery = FirstRunThemeGallery(preferences, style: style) { look in change { $0.look = look } }
+      let scroll = FirstRunScroll(gallery, cap: 340, offset: offset ?? 0, reveal: gallery.chosen)
+      themes = scroll
+      list = scroll
     } else {
       let row = FirstRunThemeStrip(preferences, style: style, offset: offset) { look in change { $0.look = look } }
       strip = row
+      list = nil
       themes = row
     }
     super.init(frame: .zero)
@@ -298,27 +299,21 @@ import AppKit
 }
 
 /// Every theme, by group, four in a row.
-@MainActor final class FirstRunThemeGallery: OverlayScroll {
-  static let height: CGFloat = 250
-  private let list = Surface()
-  private weak var chosen: FirstRunChoice?
+@MainActor final class FirstRunThemeGallery: Surface {
+  private(set) var chosen: FirstRunChoice?
 
   init(_ preferences: Preferences, style: Style, choose: @escaping (Look) -> Void) {
     super.init(frame: .zero)
-    drawsBackground = false
-    hasVerticalScroller = true
-    list.translatesAutoresizingMaskIntoConstraints = false
-    documentView = list
     let names = ["fox": "Fox", "t3-code": "T3 Code", "classics": "Classics",
       "vivid": "Vivid", "terminal": "Terminal", "accessible": "Accessible"]
     let groups = Dictionary(grouping: Look.settingsChoices, by: \.group)
-    var last = list.topAnchor
+    var last = topAnchor
     var gap: CGFloat = 0
     func add(_ view: NSView, inset: CGFloat = 0) {
       view.translatesAutoresizingMaskIntoConstraints = false
-      list.addSubview(view)
+      addSubview(view)
       view.topAnchor.constraint(equalTo: last, constant: gap).isActive = true
-      view.leadingAnchor.constraint(equalTo: list.leadingAnchor, constant: inset).isActive = true
+      view.leadingAnchor.constraint(equalTo: leadingAnchor, constant: inset).isActive = true
       last = view.bottomAnchor
     }
     for id in ["fox", "t3-code", "classics", "vivid", "terminal", "accessible"] {
@@ -335,28 +330,11 @@ import AppKit
       }
       gap = 14
     }
-    list.bottomAnchor.constraint(equalTo: last, constant: 6).isActive = true
-    NSLayoutConstraint.activate([
-      list.topAnchor.constraint(equalTo: contentView.topAnchor),
-      list.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      list.widthAnchor.constraint(equalTo: contentView.widthAnchor),
-      heightAnchor.constraint(equalToConstant: Self.height),
-    ])
+    bottomAnchor.constraint(equalTo: last, constant: 6).isActive = true
     setAccessibilityLabel(NativeStrings.text("Theme"))
   }
 
   required init?(coder: NSCoder) { fatalError() }
-
-  override func layout() {
-    super.layout()
-    guard let choice = chosen, bounds.width > 0 else { return }
-    chosen = nil
-    list.layoutSubtreeIfNeeded()
-    let place = choice.convert(choice.bounds, to: list)
-    if place.maxY > bounds.height {
-      contentView.scroll(to: NSPoint(x: 0, y: min(place.minY - 30, max(0, list.frame.height - bounds.height))))
-    }
-  }
 }
 
 private final class FirstRunSidewaysScroll: NSScrollView {
@@ -367,7 +345,7 @@ private final class FirstRunSidewaysScroll: NSScrollView {
 }
 
 @MainActor enum FirstRunLookArt {
-  static let tile = NSSize(width: 82, height: 74)
+  static let cards: CGFloat = 262
   static let theme = NSSize(width: 122, height: 70)
 
   static func choice(
@@ -384,76 +362,6 @@ private final class FirstRunSidewaysScroll: NSScrollView {
   private static func box(_ rect: NSRect, _ color: NSColor, _ radius: CGFloat = 0) {
     color.setFill()
     NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-  }
-
-  private static func desk(_ rect: NSRect) {
-    NSGradient(colors: [NSColor(rgb: 0x5b7fd6), NSColor(rgb: 0x5a4fb0), NSColor(rgb: 0xc2688c)])?
-      .draw(in: rect, angle: 65)
-  }
-
-  private static func window(_ rect: NSRect, _ s: Style, square: Bool = false) {
-    let corner: CGFloat = square ? 0 : 5
-    NSGraphicsContext.saveGraphicsState()
-    NSBezierPath(roundedRect: rect, xRadius: corner, yRadius: corner).addClip()
-    box(rect, s.canvas)
-    let side = NSRect(x: rect.minX, y: rect.minY, width: 16, height: rect.height)
-    box(side, s.sidebar.mixed(toward: s.text, amount: 0.07))
-    for (index, color) in [0xff5f57, 0xfebc2e, 0x28c840].enumerated() {
-      box(NSRect(x: rect.minX + 3 + CGFloat(index) * 4, y: rect.minY + 3.5, width: 2.6, height: 2.6), NSColor(rgb: color), 1.3)
-    }
-    for index in 0..<3 {
-      box(NSRect(x: rect.minX + 3, y: rect.minY + 11 + CGFloat(index) * 6, width: 10, height: 2.5),
-        s.text.withAlphaComponent(index == 0 ? 0.5 : 0.22), square ? 0 : 1)
-    }
-    let x = side.maxX + 5
-    box(NSRect(x: rect.maxX - 23, y: rect.minY + 6, width: 18, height: 7), s.message, square ? 0 : 3)
-    box(NSRect(x: x, y: rect.minY + 17, width: 26, height: 2.5), s.text.withAlphaComponent(0.45), 1)
-    box(NSRect(x: x, y: rect.minY + 22, width: 18, height: 2.5), s.text.withAlphaComponent(0.25), 1)
-    let field = NSRect(x: x, y: rect.maxY - 11, width: rect.maxX - x - 5, height: 7)
-    box(field, s.text.withAlphaComponent(0.12), square ? 0 : 3)
-    box(NSRect(x: field.maxX - 6, y: field.minY + 1.5, width: 4, height: 4), s.accent, square ? 0 : 2)
-    NSGraphicsContext.restoreGraphicsState()
-  }
-
-  static func mode(_ mode: Mode, _ preferences: Preferences, _ rect: NSRect) {
-    var sample = preferences
-    sample.appLook = .standard
-    if !sample.look.hasModes { sample.look = .fox }
-    sample.mode = .light
-    let light = Style(sample, offscreen: true)
-    sample.mode = .dark
-    let dark = Style(sample, offscreen: true)
-    desk(rect)
-    let frame = rect.insetBy(dx: 9, dy: 11)
-    window(frame, mode == .dark ? dark : light)
-    if mode == .system {
-      NSGraphicsContext.saveGraphicsState()
-      NSBezierPath(rect: NSRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height)).addClip()
-      window(frame, dark)
-      NSGraphicsContext.restoreGraphicsState()
-    }
-  }
-
-  static func look(_ look: AppLook, _ preferences: Preferences, _ rect: NSRect) {
-    var sample = preferences
-    sample.appLook = look
-    let s = Style(sample, offscreen: true)
-    box(rect, s.canvas.mixed(toward: s.text, amount: 0.04))
-    let words = look == .terminal ? ">_" : "Aa"
-    let font: NSFont = look == .standard ? .systemFont(ofSize: 27, weight: .semibold)
-      : .monospacedSystemFont(ofSize: 25, weight: look == .terminal ? .bold : .medium)
-    let text = NSAttributedString(string: words, attributes: [
-      .font: font, .foregroundColor: look == .terminal ? s.accent : s.text,
-    ])
-    let size = text.size()
-    text.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2 - 5))
-    let bars: [CGFloat] = [18, 11, 15]
-    var x = rect.midX - 25
-    for (index, width) in bars.enumerated() {
-      box(NSRect(x: x, y: rect.maxY - 17, width: width, height: 4),
-        index == 1 ? s.accent : s.text.withAlphaComponent(0.25), look == .terminal ? 0 : 2)
-      x += width + 3
-    }
   }
 
   static func theme(_ s: Style, _ rect: NSRect) {

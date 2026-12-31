@@ -109,16 +109,12 @@ extension Preferences {
 
   @objc func revealPanel() {
     guard let app, app.workspace.p.attentionPanelEnabled != false else { return }
-    if alertsPanel == nil { alertsPanel = AlertsPanel(app: app) }
-    guard let alertsPanel else { return }
-    if alertsPanel.isVisible { alertsPanel.orderOut(nil); return }
-    alertsPanel.refresh()
-    if let button = item?.button, let screen = button.window?.screen {
-      let width = alertsPanel.frame.width
-      alertsPanel.setFrameTopLeftPoint(NSPoint(x: screen.visibleFrame.maxX - width - 12,
-        y: screen.visibleFrame.maxY - 8))
-    }
-    alertsPanel.makeKeyAndOrderFront(nil)
+    let panel = alertsPanel ?? AlertsPanel(app: app)
+    alertsPanel = panel
+    if panel.isVisible { panel.orderOut(nil); return }
+    // The click on the item has just closed the panel.
+    guard panel.closedAt.timeIntervalSinceNow < -0.3 else { return }
+    panel.present(under: item?.button)
   }
 
   func start(_ app: Application) {
@@ -133,15 +129,7 @@ extension Preferences {
       let c = UNUserNotificationCenter.current()
       center = c
       c.delegate = self
-      let open = UNNotificationAction(identifier: "open", title: "Open", options: .foreground)
-      let yes = UNNotificationAction(
-        identifier: "allow", title: "Allow once", options: .authenticationRequired)
-      let no = UNNotificationAction(
-        identifier: "decline", title: "Decline", options: .authenticationRequired)
-      c.setNotificationCategories([
-        .init(identifier: "approval", actions: [yes, no, open], intentIdentifiers: []),
-        .init(identifier: "waiting", actions: [open], intentIdentifiers: []),
-      ])
+      c.setNotificationCategories(Self.categories)
     }
   }
 
@@ -155,6 +143,43 @@ extension Preferences {
   func stop() {
     for id in Array(pending.keys) { remove(id) }
     setWaiting([], showPanel: false)
+  }
+
+  private static var openAction: UNNotificationAction {
+    UNNotificationAction(identifier: "open", title: NativeStrings.text("Open"), options: .foreground)
+  }
+
+  private static var categories: Set<UNNotificationCategory> {
+    let yes = UNNotificationAction(
+      identifier: "allow", title: NativeStrings.text("Allow once"), options: .authenticationRequired)
+    let no = UNNotificationAction(
+      identifier: "decline", title: NativeStrings.text("Decline"), options: .authenticationRequired)
+    return [
+      .init(identifier: "approval", actions: [yes, no, openAction], intentIdentifiers: []),
+      .init(identifier: "waiting", actions: [openAction], intentIdentifiers: []),
+    ]
+  }
+
+  /// The choices of one short question as buttons of its banner.
+  static func questionActions(_ row: ChatMessage) -> [UNNotificationAction] {
+    guard case .questions(let list) = row.detail, list.count == 1, let question = list.first, !question.multiple,
+      (2...4).contains(question.choices.count) else { return [] }
+    let choices = question.choices.enumerated().map { index, choice in
+      UNNotificationAction(identifier: "choice-\(index)", title: choice.label, options: .authenticationRequired)
+    }
+    guard question.allowsText else { return choices }
+    return choices + [UNTextInputNotificationAction(identifier: "reply", title: NativeStrings.text("Reply"),
+      options: .authenticationRequired, textInputButtonTitle: NativeStrings.text("Send"),
+      textInputPlaceholder: NativeStrings.text("Your answer"))]
+  }
+
+  private var questionCategories = [String: UNNotificationCategory]()
+
+  private func registerCategories() async {
+    guard let center else { return }
+    questionCategories = questionCategories.filter { pending[$0.key] != nil }
+    center.setNotificationCategories(Self.categories.union(questionCategories.values))
+    _ = await center.notificationCategories()
   }
 
   private func remove(_ id: String) {
@@ -202,15 +227,21 @@ extension Preferences {
           userInfo: [.announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue])
       }
     }
-    guard center != nil else { return }
+    var ended = [(chat: Chat, kind: AttentionKind)]()
     for chat in chats where chat.id != front && !muted.contains(chat.id) {
       if let kind = AttentionKind.outcome(previous: old[chat.id], current: chat),
-        workspace.p.alertMode(kind) != .off, kind == .request || !Self.snoozedForCompletion(chat)
+        kind == .request || !Self.snoozedForCompletion(chat)
       {
-        post(chat, kind: kind, workspace: workspace)
+        if kind != .request { ended.append((chat, kind)) }
+        else if workspace.p.alertMode(kind) != .off { post(chat, kind: kind, workspace: workspace) }
       }
     }
+    let results = groups.take(ended, chats: chats)
+    for (chat, kind, body) in results where !muted.contains(chat.id) && chat.id != front
+      && workspace.p.alertMode(kind) != .off { post(chat, kind: kind, workspace: workspace, body: body) }
   }
+
+  private var groups = GroupResults()
 
   static func snoozedForCompletion(_ chat: Chat, now: Date = .now) -> Bool {
     guard let wake = chat.snoozedUntil else { return false }
@@ -249,39 +280,65 @@ extension Preferences {
       }
       return
     }
-    let count = String(chats.count)
     let entry = item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     item = entry
-    entry.button?.title = chats.isEmpty ? clientName : clientName + " " + count
+    let count = chats.isEmpty ? "" : String(chats.count)
+    entry.button?.image = Self.fox
+    entry.button?.imagePosition = count.isEmpty ? .imageOnly : .imageLeading
+    entry.button?.title = count
+    entry.button?.setAccessibilityLabel(chats.isEmpty ? clientName : clientName + ", "
+      + NativeStrings.text("%@ waiting").replacingOccurrences(of: "%@", with: count))
     entry.button?.target = self
     entry.button?.action = #selector(revealPanel)
   }
 
-  private func post(_ chat: Chat, kind: AttentionKind, workspace: Workspace) {
+  static let fox: NSImage = {
+    let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+      func shape(_ points: [(CGFloat, CGFloat)]) -> NSBezierPath {
+        let path = NSBezierPath()
+        for (index, point) in points.enumerated() {
+          let place = NSPoint(x: point.0 * 18 / 128, y: (point.1 + 1) * 18 / 128)
+          if index == 0 { path.move(to: place) } else { path.line(to: place) }
+        }
+        path.close()
+        return path
+      }
+      let head = shape([(22, 6), (46, 38), (82, 38), (106, 6), (113, 52), (122, 72), (78, 110), (64, 120), (50, 110), (6, 72), (15, 52)])
+      head.windingRule = .evenOdd
+      head.append(shape([(33, 60), (51, 69), (40, 75)]))
+      head.append(shape([(95, 60), (77, 69), (88, 75)]))
+      NSColor.black.setFill()
+      head.fill()
+      return true
+    }
+    image.isTemplate = true
+    return image
+  }()
+
+  private func post(_ chat: Chat, kind: AttentionKind, workspace: Workspace, body: String? = nil) {
     guard let center else { return }
     for (id, notice) in pending where notice.chat.id == chat.id && notice.kind == kind { remove(id) }
     let id = UUID().uuidString
     pending[id] = Notice(chat: chat, kind: kind)
+    let server = workspace.server(for: chat.id)
     Task { [weak self] in
-      let row = kind == .request ? await Self.approval(workspace.server, chat.id) : nil
+      let rows = body == nil ? await Self.messages(server, chat.id) : []
       guard let self, pending[id] != nil, frontChat != chat.id else { return }
+      let notice = Self.words(chat, kind: kind, rows: rows)
       let content = UNMutableNotificationContent()
       content.title = chat.title
       if let name = workspace.markStyle(for: chat.id)?.name { content.subtitle = name }
-      content.categoryIdentifier = "waiting"
-      switch kind {
-      case .request: content.body = chat.pendingSummary ?? "An agent needs your answer."
-      case .finished: content.body = "The run finished."
-      case .failed: content.body = "The run failed."
-      }
-      if let row, let request = row.requestID,
-        case .approval(_, _, let choices, nil) = row.detail,
-        choices.contains(where: { $0.decision == .accept && $0.warning == nil }),
-        choices.contains(where: { $0.decision == .decline && $0.warning == nil })
-      {
-        content.categoryIdentifier = "approval"
-        content.body = String(row.displayText.prefix(240))
-        pending[id]?.request = request
+      content.categoryIdentifier = notice.category
+      content.body = body ?? notice.body
+      pending[id]?.request = notice.request?.requestID
+      if let request = notice.request {
+        let actions = Self.questionActions(request)
+        if !actions.isEmpty {
+          content.categoryIdentifier = "question-" + id
+          questionCategories[id] = .init(identifier: content.categoryIdentifier, actions: actions + [Self.openAction],
+            intentIdentifiers: [])
+          await registerCategories()
+        }
       }
       let mode = workspace.p.alertMode(kind)
       let sound = workspace.p.alertSound ?? "Default"
@@ -296,14 +353,30 @@ extension Preferences {
     }
   }
 
-  static func approval(_ server: any FoxServer, _ id: String) async -> ChatMessage? {
-    var chat = server.chat(id).makeAsyncIterator()
-    guard case .snapshot(let rows) = try? await chat.next() else { return nil }
-    let list = rows.filter {
-      if case .approval(_, _, _, nil) = $0.detail { return !$0.responses.isEmpty }
-      return false
+  static func words(_ chat: Chat, kind: AttentionKind, rows: [ChatMessage])
+    -> (body: String, category: String, request: ChatMessage?)
+  {
+    switch kind {
+    case .finished: return (rows.answerPreview ?? NativeStrings.text("The run finished."), "waiting", nil)
+    case .failed: return (rows.failurePreview ?? NativeStrings.text("The run failed."), "waiting", nil)
+    case .request:
+      let open = rows.filter(\.isOpenRequest)
+      guard open.count == 1, let row = open.first else {
+        return (chat.pendingSummary ?? NativeStrings.text("An agent needs your answer."), "waiting", nil)
+      }
+      if case .questions = row.detail { return (String(row.text.prefix(240)), "waiting", row) }
+      guard case .approval(_, _, let choices, nil) = row.detail,
+        choices.contains(where: { $0.decision == .accept && $0.warning == nil }),
+        choices.contains(where: { $0.decision == .decline && $0.warning == nil })
+      else { return (chat.pendingSummary ?? NativeStrings.text("An agent needs your answer."), "waiting", nil) }
+      return (String(row.displayText.prefix(240)), "approval", row)
     }
-    return list.count == 1 ? list.first : nil
+  }
+
+  private static func messages(_ server: any FoxServer, _ id: String) async -> [ChatMessage] {
+    var chat = server.chat(id).makeAsyncIterator()
+    guard case .snapshot(let rows) = try? await chat.next() else { return [] }
+    return rows
   }
 
   @objc func selectChat(_ sender: NSMenuItem) {
@@ -332,30 +405,138 @@ extension Preferences {
   ) async {
     let id = response.notification.request.identifier
     let action = response.actionIdentifier
-    await respond(id, action)
+    await respond(id, action, text: (response as? UNTextInputNotificationResponse)?.userText)
   }
 
-  func respond(_ id: String, _ action: String) async {
+  func respond(_ id: String, _ action: String, text: String? = nil) async {
     guard let notice = pending.removeValue(forKey: id), let w = app?.workspace else { return }
     let chat = notice.chat.id
-    guard ["allow", "decline"].contains(action), let request = notice.request,
-      let row = await Self.approval(w.server, chat), row.requestID == request,
-      case .approval(_, _, let options, nil) = row.detail,
-      options.contains(where: {
-        $0.decision == (action == "allow" ? .accept : .decline) && $0.warning == nil
-      }),
+    let server = w.server(for: chat)
+    let open = w.facts(for: chat).connected && notice.request != nil && action != "open"
+      ? await Self.messages(server, chat).filter(\.isOpenRequest) : []
+    guard open.count == 1, let row = open.first, let request = row.requestID, request == notice.request,
+      let command = Self.command(action, text: text, row: row, request: request, chat: chat),
       w.facts(for: chat).connected, frontChat != chat,
       w.shell.chats.contains(where: { $0.id == chat && $0.requestID == notice.chat.requestID })
     else {
-      open(chat)
+      self.open(chat)
       return
     }
     do {
-      try await w.server.send(
-        .approve(chat, requestID: request, decision: action == "allow" ? .accept : .decline))
+      try await server.send(command)
     } catch {
-      open(chat)
+      self.open(chat)
       w.report(error.localizedDescription)
     }
+  }
+
+  private static func command(
+    _ action: String, text: String?, row: ChatMessage, request: String, chat: String
+  ) -> FoxCommand? {
+    switch row.detail {
+    case .approval(_, _, let options, nil):
+      guard ["allow", "decline"].contains(action) else { return nil }
+      let decision: ApprovalDecision = action == "allow" ? .accept : .decline
+      guard options.contains(where: { $0.decision == decision && $0.warning == nil }) else { return nil }
+      return .approve(chat, requestID: request, decision: decision)
+    case .questions(let list):
+      guard list.count == 1, let question = list.first, !question.multiple else { return nil }
+      if action == "reply", question.allowsText,
+        let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty
+      {
+        return .respond(chat, requestID: request, answers: [question.id: .text(text)])
+      }
+      guard action.hasPrefix("choice-"), let index = Int(action.dropFirst(7)), question.choices.indices.contains(index)
+      else { return nil }
+      return .respond(chat, requestID: request, answers: [question.id: .text(question.choices[index].value)])
+    default: return nil
+    }
+  }
+}
+
+/// Workers of one lead end together, so their results make one notice.
+@MainActor struct GroupResults {
+  private var ended = [String: [String: AttentionKind]]()
+
+  mutating func take(_ results: [(chat: Chat, kind: AttentionKind)], chats: [Chat])
+    -> [(chat: Chat, kind: AttentionKind, body: String?)]
+  {
+    let byID = Dictionary(chats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    var notices = [(chat: Chat, kind: AttentionKind, body: String?)]()
+    for (chat, kind) in results {
+      if let lead = chat.parentID, byID[lead] != nil { ended[lead, default: [:]][chat.id] = kind }
+      else { notices.append((chat, kind, nil)) }
+    }
+    for (lead, workers) in ended {
+      guard let chat = byID[lead] else { ended[lead] = nil; continue }
+      if chats.contains(where: { $0.parentID == lead && ($0.status == .working || $0.activeRunID != nil || $0.needsYou) }) { continue }
+      ended[lead] = nil
+      if workers.count == 1, let (id, kind) = workers.first {
+        if let worker = byID[id] { notices.append((worker, kind, nil)) }
+        continue
+      }
+      let failed = workers.values.count { $0 == .failed }
+      notices.append((chat, failed > 0 ? .failed : .finished, Self.words(finished: workers.count - failed, failed: failed)))
+    }
+    return notices
+  }
+
+  static func words(finished: Int, failed: Int) -> String {
+    let words = failed == 0 ? "%1 agents finished" : finished == 0 ? "%2 agents failed" : "%1 finished, %2 failed"
+    return NativeStrings.text(words).replacingOccurrences(of: "%1", with: String(finished))
+      .replacingOccurrences(of: "%2", with: String(failed))
+  }
+}
+
+extension [ChatMessage] {
+  var answerPreview: String? {
+    guard let row = last(where: {
+      $0.role == .assistant && $0.assistantPhase != "commentary" && $0.proposedPlan != true && !$0.text.hasPrefix("<think>")
+        && !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }) else { return nil }
+    if case .thinking = row.detail { return nil }
+    return row.text.firstSentence(160)
+  }
+
+  var failurePreview: String? {
+    guard let row = last(where: {
+      $0.failureClass != nil || ($0.state == .failed && $0.isCommand != true && $0.role != .diff && $0.role != .user)
+    }) else { return nil }
+    if case .tool(_, let output?, _) = row.detail, let line = output.firstLine { return String(line.prefix(160)) }
+    return row.text.firstLine.map { String($0.prefix(160)) }
+  }
+}
+
+extension String {
+  fileprivate var firstLine: String? {
+    split(whereSeparator: \.isNewline).lazy.map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+  }
+
+  /// The first sentence without Markdown signs. A heading counts only when nothing follows it.
+  func firstSentence(_ limit: Int) -> String? {
+    var fenced = false
+    var heading: String?
+    var line: String?
+    for raw in split(whereSeparator: \.isNewline) {
+      let text = raw.trimmingCharacters(in: .whitespaces)
+      if text.hasPrefix("```") { fenced.toggle(); continue }
+      if fenced || text.isEmpty || text.hasPrefix("|") || text.allSatisfy({ "-*_=".contains($0) }) { continue }
+      if text.hasPrefix("#") {
+        heading = heading ?? text.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
+        continue
+      }
+      line = text
+      break
+    }
+    guard var text = line ?? heading else { return nil }
+    text = text.replacing(/^([-*+]|\d+[.)]|>)\s+/, with: "")
+      .replacing(/\[([^\]]+)\]\([^)]*\)/) { String($0.output.1) }
+      .replacing(/\*\*|__|`/, with: "")
+    var sentence = text
+    text.enumerateSubstrings(in: text.startIndex..., options: .bySentences) { part, _, _, stop in
+      if let part { sentence = part.trimmingCharacters(in: .whitespaces) }
+      stop = true
+    }
+    return sentence.count <= limit ? sentence : String(sentence.prefix(limit - 1)).trimmingCharacters(in: .whitespaces) + "…"
   }
 }

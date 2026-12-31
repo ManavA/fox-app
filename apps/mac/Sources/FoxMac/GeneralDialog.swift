@@ -12,11 +12,13 @@ final class GeneralDialog {
   private let stack = NSStackView()
   private let scroll = OverlayScroll()
   private let footer = NSStackView()
-  var contentWidth: CGFloat { width - 52 }
+  private var tile: NSView?
+  private var leading: CGFloat { tile == nil ? 24 : 88 }
+  var contentWidth: CGFloat { width - leading - 28 }
   private var options: [NSButton] = []
   private var width: CGFloat { panel.contentView?.bounds.width ?? 520 }
 
-  init(_ style: Style, language: String? = nil) {
+  init(_ style: Style, language: String? = nil, width: CGFloat = 520) {
     self.style = style
     self.language = language
     panel.appearance = style.appearance
@@ -28,7 +30,8 @@ final class GeneralDialog {
     panel.isReleasedWhenClosed = false
     panel.isOpaque = false
     panel.backgroundColor = .clear
-    view.paint(style.panel, style.corner(16), style.line)
+    panel.setContentSize(NSSize(width: width, height: 240))
+    view.paint(style.overlaySurface, style.corner(Overlay.corner), style.overlayEdge)
     view.layer?.masksToBounds = true
     panel.contentView = view
     stack.orientation = .vertical
@@ -57,12 +60,20 @@ final class GeneralDialog {
     }
   }
 
+  func icon(_ symbol: String, _ hue: SoftHue) {
+    tile?.removeFromSuperview()
+    let tile = SoftTile(symbol, hue, side: 52, style: style)
+    view.addSubview(tile)
+    self.tile = tile
+  }
+
   @discardableResult
   func note(_ text: String, heading: Bool = false) -> NSTextField {
     let label = NSTextField(wrappingLabelWithString: self.text(text))
-    label.font = style.font(heading ? 3 : -1, heading ? .semibold : .regular)
-    label.textColor = heading ? style.text : style.muted
-    let height = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 52, height: 2000)).height ?? 24
+    label.font = heading ? style.soft(tile == nil ? 17 : 15, .semibold) : style.soft(13)
+    label.textColor = heading ? style.text : style.overlayMuted
+    label.isSelectable = false
+    let height = label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: contentWidth, height: 2000)).height ?? 24
     add(label, height: ceil(height) + 2)
     return label
   }
@@ -100,7 +111,7 @@ final class GeneralDialog {
     badge.paint(style.panel, style.corner(10), done ? ink : style.line)
     if done { badge.setAccessibilityLabel(text("Done")) }
     row.put(badge, 0, 1, 21, 21)
-    row.put(style.label(text(title), 0, style.text, .medium), 30, 0, width - 82, 24)
+    row.put(style.label(text(title), 0, style.text, .medium), 30, 0, contentWidth - 30, 24)
     add(row, height: 24)
   }
 
@@ -141,7 +152,7 @@ final class GeneralDialog {
 
   func add(_ control: NSView, height: CGFloat, width controlWidth: CGFloat? = nil) {
     stack.addArrangedSubview(control)
-    control.widthAnchor.constraint(equalToConstant: controlWidth ?? width - 52).isActive = true
+    control.widthAnchor.constraint(equalToConstant: controlWidth ?? contentWidth).isActive = true
     control.heightAnchor.constraint(equalToConstant: height).isActive = true
     (control as? Choice)?.useSettingsStyle(style)
     (control as? SettingsSwitch)?.useTheme(style)
@@ -152,19 +163,14 @@ final class GeneralDialog {
     _ action: @escaping () -> Void) -> ActionButton
   {
     let localized = text(title)
-    let button = style.button(localized, nil, action)
-    let danger = style.dark ? style.red.mixed(toward: NSColor(rgb: 0), amount: 0.35) : style.red
-    button.paint(destructive ? danger : primary ? style.text : style.panel, style.corner(8), style.line)
-    button.isBordered = false
-    button.attributedTitle = NSAttributedString(string: localized, attributes: [
-      .font: style.font(-1, .medium), .foregroundColor: destructive ? NSColor.white : primary ? style.canvas : style.text,
-    ])
+    let button = destructive ? DangerButton(localized, filled: primary, style: style, action: action)
+      : SoftButton(localized, primary ? .primary : .second, style: style, action: action)
+    if inFooter, !primary, !destructive, ["Cancel", "Close", "Done"].contains(title) { button.keyEquivalent = "\u{1b}" }
     if inFooter {
       footer.addArrangedSubview(button)
-      button.widthAnchor.constraint(equalToConstant: button.intrinsicContentSize.width + 12).isActive = true
-      button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      button.heightAnchor.constraint(equalToConstant: SoftButton.height).isActive = true
     } else {
-      add(button, height: 30, width: button.intrinsicContentSize.width + 12)
+      add(button, height: SoftButton.height, width: button.intrinsicContentSize.width)
     }
     return button
   }
@@ -173,11 +179,13 @@ final class GeneralDialog {
     let bodyHeight = stack.fittingSize.height
     let maximum = max(160, (panel.sheetParent?.contentView?.bounds.height ?? 720) - 104)
     let visible = min(bodyHeight, maximum)
-    panel.setContentSize(NSSize(width: width, height: visible + 88))
-    view.put(scroll, 24, 22, width - 48, visible)
-    stack.frame = NSRect(x: 0, y: 0, width: width - 48, height: bodyHeight)
+    let body = max(visible, tile == nil ? 0 : 52)
+    panel.setContentSize(NSSize(width: width, height: body + 82))
+    if let tile { view.put(tile, 20, 20, 52, 52) }
+    view.put(scroll, leading, 20 + floor((body - visible) / 2), width - leading - 24, visible)
+    stack.frame = NSRect(x: 0, y: 0, width: width - leading - 24, height: bodyHeight)
     let buttonWidth = footer.fittingSize.width
-    view.put(footer, width - 24 - buttonWidth, visible + 42, buttonWidth, 30)
+    view.put(footer, width - 20 - buttonWidth, body + 34, buttonWidth, SoftButton.height)
   }
 
   func present(on window: NSWindow, completion: @escaping () -> Void = {}) {
@@ -190,7 +198,20 @@ final class GeneralDialog {
     }
   }
 
+  private var alone = false
+
+  /// For a question while the main window is away. Returns after the answer.
+  func runAlone() {
+    layout()
+    panel.center()
+    alone = true
+    NSApp.runModal(for: panel)
+    alone = false
+    panel.orderOut(nil)
+  }
+
   func close() {
+    if alone { NSApp.stopModal() }
     presentingWindow?.endSheet(panel, returnCode: .OK)
   }
 }
@@ -201,18 +222,51 @@ private final class GeneralOptionDetail: NSTextField {
 
 extension GeneralDialog {
   static func confirmation(_ style: Style, title: String, message: String,
-    action: String, destructive: Bool = false, language: String? = nil, perform: @escaping () -> Void
+    action: String, destructive: Bool = false, language: String? = nil, symbol: String? = nil,
+    perform: @escaping () -> Void
   ) -> GeneralDialog {
-    let dialog = GeneralDialog(style, language: language)
+    let dialog = GeneralDialog(style, language: language, width: 420)
+    dialog.icon(symbol ?? (action == "Archive" ? "archivebox" : !destructive ? "questionmark"
+      : action.hasPrefix("Delete") ? "trash" : "exclamationmark.triangle"), destructive ? .red : .blue)
     dialog.note(title, heading: true)
     if !message.isEmpty { dialog.note(message) }
-    let cancel = dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
-    cancel.keyEquivalent = "\u{1b}"
-    dialog.button(action, primary: !destructive, destructive: destructive, footer: true) { [weak dialog] in
+    dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
+    dialog.button(action, primary: true, destructive: destructive, footer: true) { [weak dialog] in
       dialog?.close()
       perform()
     }
     dialog.layout()
     return dialog
+  }
+
+  static func question(_ style: Style, title: String, message: String, initial: String, action: String,
+    done: @escaping (String) -> Void
+  ) -> (dialog: GeneralDialog, field: LiteralTextField) {
+    let dialog = GeneralDialog(style, width: 420)
+    dialog.icon("pencil", .blue)
+    dialog.note(title, heading: true)
+    dialog.note(message)
+    let field = LiteralTextField(string: initial)
+    field.font = style.soft(13)
+    field.textColor = style.text
+    field.isBezeled = false
+    field.drawsBackground = false
+    field.focusRingType = .none
+    field.setAccessibilityLabel(dialog.text(title))
+    let well = Surface()
+    well.paint(style.text.withAlphaComponent(0.08), style.corner(9))
+    let height = ceil(field.intrinsicContentSize.height)
+    well.put(field, 8, floor((Overlay.field - height) / 2), dialog.contentWidth - 16, height)
+    dialog.add(well, height: Overlay.field)
+    dialog.button("Cancel", footer: true) { [weak dialog] in dialog?.close() }
+    dialog.button(action, primary: true, footer: true) { [weak dialog, weak field] in
+      let value = field?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+      guard !value.isEmpty else { return }
+      dialog?.close()
+      done(value)
+    }
+    dialog.panel.initialFirstResponder = field
+    dialog.layout()
+    return (dialog, field)
   }
 }

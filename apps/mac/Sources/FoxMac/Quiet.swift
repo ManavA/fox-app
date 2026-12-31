@@ -1,6 +1,18 @@
 import AppKit
 import ObjectiveC
 
+/// Where the pointer is now. Views that move away under it get no exit event.
+@MainActor enum Pointer {
+  static var place: (NSWindow) -> NSPoint = { $0.mouseLocationOutsideOfEventStream }
+  /// A drag of a pane or tab is on its way: nothing else lights up.
+  static var carries = false
+
+  static func isOver(_ view: NSView) -> Bool {
+    guard let window = view.window, !view.isHiddenOrHasHiddenAncestor else { return false }
+    return view.bounds.intersection(view.visibleRect).contains(view.convert(place(window), from: nil))
+  }
+}
+
 // Shows controls while the pointer or the keyboard is in their region. They stay in place for clicks, keys and VoiceOver.
 @MainActor final class Quiet: NSResponder {
   private weak var region: NSView?
@@ -45,13 +57,20 @@ import ObjectiveC
   }
 
   private var reveals: Bool {
-    if pointer || !Self.rests || NSWorkspace.shared.isVoiceOverEnabled { return true }
+    if !Self.rests || NSWorkspace.shared.isVoiceOverEnabled { return true }
+    if Pointer.carries { return false }
+    if pointer { return true }
     guard let focus = region?.window?.firstResponder as? NSView else { return false }
     return controls().contains { focus === $0 || focus.isDescendant(of: $0) }
   }
 
   override func mouseEntered(with event: NSEvent) { pointer = true; refresh() }
   override func mouseExited(with event: NSEvent) { pointer = false; refresh() }
+
+  func look() {
+    pointer = region.map(Pointer.isOver) ?? false
+    refresh()
+  }
 
   func refresh() {
     let value = reveals

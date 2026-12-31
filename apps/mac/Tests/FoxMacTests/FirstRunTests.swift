@@ -120,11 +120,16 @@ import SwiftUI
     func states() async -> [String: String] { granted }
   }
 
-  @MainActor private func setupPage(_ step: FirstRunProgress.Step) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
+  @MainActor private func setupPage(_ step: FirstRunProgress.Step, look: AppLook = .standard) throws -> (FirstRunPage, FirstRunProgress, UserDefaults) {
     let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
     let progress = FirstRunProgress(defaults)
     progress.move(to: step)
     let app = Application(server: FixtureServer(), live: false)
+    if look != .standard {
+      var preferences = app.workspace.p
+      preferences.appLook = look
+      app.workspace.apply(preferences)
+    }
     return (FirstRunPage(app, progress: progress, preview: true), progress, defaults)
   }
 
@@ -167,13 +172,109 @@ import SwiftUI
       permissions: { checked += 1; return false }, ask: { _ in asked += 1; return true }, openPermissions: {},
       show: { _, _ in true }, update: { _, _ in }, hide: {}, send: { events.append($0) }))
     let ask = ComputerControlCommand(type: "checkApproval", title: nil, app: nil, ask: true, superAgent: nil, paused: nil)
-    control.allowFromPage()
+    let yes = ControlYes()
+    control.allowFromPage(yes)
     control.handle(ask)
     #expect(events.last?["approved"] as? Bool == true)
     #expect(asked == 0 && checked == 0)
     control.handle(ask)
     for _ in 0..<50 where events.count < 2 { await Task.yield() }
     #expect(checked == 1 && events.last?["approved"] as? Bool == false)
+    control.allowFromPage(yes)
+    control.handle(ask)
+    for _ in 0..<50 where events.count < 3 { await Task.yield() }
+    #expect(checked == 2 && events.last?["approved"] as? Bool == false)
+  }
+
+  @Test @MainActor func aYesEndsWithThePageThatHoldsIt() async {
+    var checked = 0
+    var events = [[String: Any]]()
+    let control = EngineComputerControl(.init(
+      permissions: { checked += 1; return false }, ask: { _ in true }, openPermissions: {},
+      show: { _, _ in true }, update: { _, _ in }, hide: {}, send: { events.append($0) }))
+    var yes: ControlYes? = ControlYes()
+    if let yes { control.allowFromPage(yes) }
+    yes = nil
+    control.handle(ComputerControlCommand(type: "checkApproval", title: nil, app: nil, ask: true, superAgent: nil, paused: nil))
+    for _ in 0..<50 where events.isEmpty { await Task.yield() }
+    #expect(checked == 1 && events.last?["approved"] as? Bool == false)
+  }
+
+  @Test(arguments: FirstRunProgress.Step.allCases) @MainActor
+  func everyControlHasASpokenNameAndTheTabKeyReachesIt(_ step: FirstRunProgress.Step) throws {
+    let (page, _, _) = try setupPage(step)
+    if step == .work {
+      page.showImportPreview(try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+        #"[{"path":"/sample/trail","title":"trail","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8)))
+    }
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 640), styleMask: [.titled, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = page
+    page.layoutSubtreeIfNeeded()
+    window.recalculateKeyViewLoop()
+    let controls = allViews(page).compactMap { $0 as? NSControl }.filter {
+      !($0 is NSTextField) && !($0 is NSImageView) && !($0 is NSScroller) && $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor
+    }
+    #expect(controls.count >= 2)
+    var reached = Set<ObjectIdentifier>()
+    var view = controls.first as NSView?
+    while let now = view, reached.insert(ObjectIdentifier(now)).inserted { view = now.nextValidKeyView }
+    var missed = [String]()
+    for control in controls {
+      #expect(control.accessibilityLabel()?.isEmpty == false || control.accessibilityTitle()?.isEmpty == false, "\(control)")
+      if !reached.contains(ObjectIdentifier(control)) { missed.append("\(type(of: control)) \(control.accessibilityLabel() ?? "")") }
+    }
+    #expect(missed == [])
+  }
+
+  @Test(arguments: ["en", "de", "ja"], [AppLook.standard, .terminal])
+  @MainActor func textsFitInEveryLanguage(_ language: String, _ look: AppLook) throws {
+    NativeStrings.choice = language
+    defer { NativeStrings.choice = nil }
+    for step in FirstRunProgress.Step.allCases {
+      let (page, _, _) = try setupPage(step, look: look)
+      page.frame.size = NSSize(width: 900, height: 640)
+      if step == .permissions { page.showPermissionPreview(granted: ["accessibility"]) }
+      if step == .work {
+        page.showImportPreview(try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+          #"[{"path":"/a","title":"a","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8)))
+      }
+      page.layoutSubtreeIfNeeded()
+      for label in allViews(page).compactMap({ $0 as? NSTextField }) where !label.isHiddenOrHasHiddenAncestor {
+        let room = label.frame.width
+        let needs = label.sizeThatFits(NSSize(width: room, height: .greatestFiniteMagnitude))
+        #expect(needs.height <= label.frame.height + 1 && (label.maximumNumberOfLines != 1 || needs.width <= room + 1),
+          "\(step) \(label.stringValue)")
+      }
+    }
+  }
+
+  @Test(arguments: [600.0, 640, 807, 1200]) @MainActor
+  func openedListsScrollInsideTheCard(_ height: Double) throws {
+    let (page, _, _) = try setupPage(.agents)
+    let agents = (0..<14).map { index in
+      ["instanceId": "agent\(index)", "driver": "agent\(index)", "displayName": "Agent \(index)", "enabled": index < 4,
+        "installed": index < 2, "auth": ["status": index < 2 ? "authenticated" : "unauthenticated"]] as [String: Any]
+    }
+    page.showAgentPreview(try JSONDecoder().decode([SetupAgent].self, from: JSONSerialization.data(withJSONObject: agents)), more: true)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: height), styleMask: [.titled, .fullSizeContentView],
+      backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer { window.close() }
+    window.contentView = page
+    page.frame.size = NSSize(width: 900, height: height)
+    for _ in 0..<6 {
+      page.layoutSubtreeIfNeeded()
+      RunLoop.main.run(until: .now + 0.03)
+    }
+    let next = try #require(allViews(page).compactMap { $0 as? SoftButton }.first { $0.title == "Continue" })
+    let picture = try #require(allViews(page).first { $0 is SoftPicture })
+    #expect(page.bounds.contains(next.convert(next.bounds, to: page)))
+    #expect(page.bounds.contains(picture.convert(picture.bounds, to: page)))
+    let list = try #require(allViews(page).compactMap { $0 as? FirstRunScroll }.first)
+    #expect(list.bounds.height > 100)
   }
 #endif
 
@@ -447,6 +548,7 @@ actor DraftServerProbe: FoxServer {
   #expect(chat.draft.newChat == nil)
 }
 
+#if !FOX_STORE
 @Test @MainActor func setupCanSkipFromWelcome() throws {
   let app = Application(server: FixtureServer(), live: false)
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
@@ -461,6 +563,16 @@ actor DraftServerProbe: FoxServer {
   #expect(app.workspace.primary?.draft.newChat != nil)
 }
 
+@Test @MainActor func theCompactCardSendsTheFoxAndTwoLines() throws {
+  let data = try #require(EnginePermissions.picture(URL(filePath: "/nonexistent"), compact: true))
+  let image = try #require(NSBitmapImageRep(data: data))
+  #expect(image.pixelsWide >= 176 && image.pixelsWide == image.pixelsHigh)
+  #expect(image.colorAt(x: 0, y: 0)?.alphaComponent == 0)
+  let text = EnginePermissions.compactText()
+  #expect(text["drag"]?.split(separator: "\n").count == 2 && text["plus"]?.split(separator: "\n").count == 2)
+  #expect(Set(text.keys) == ["title", "grant", "notNow", "granted", "drag", "plus", "add", "confirm", "answer", "switch", "restart"])
+}
+#endif
 
 @Test @MainActor func retryAfterLostFirstReplyUsesTheSavedMessage() async throws {
   let fixture = FixtureServer()
@@ -642,7 +754,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   app.main.contentView = page
   app.main.setContentSize(NSSize(width: 1440, height: 900))
   page.layoutSubtreeIfNeeded()
-  let dark = try #require(allViews(page).compactMap { $0 as? FirstRunChoice }
+  let dark = try #require(allViews(page).compactMap { $0 as? AppearanceCard }
     .first { $0.accessibilityLabel() == "Dark" })
   dark.performClick(nil)
   #expect(app.workspace.p.mode == .dark)
@@ -697,6 +809,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   #expect(!workspace.bar.isHidden)
 }
 
+#if !FOX_STORE
 @Test @MainActor func importSelectionControlsThePrimaryAction() throws {
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
   let app = Application(server: FixtureServer(), live: false)
@@ -717,6 +830,19 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   try pressSetup("Select all", on: page)
   #expect(canImport())
 }
+
+@Test @MainActor func nothingIsBroughtInBeforeAChoice() throws {
+  let (page, progress, _) = try setupPage(.work)
+  page.showImportPreview(try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
+    #"[{"path":"/sample/trail","title":"trail","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8)), open: false)
+  #expect(allViews(page).contains { ($0 as? NSTextField)?.stringValue == "1 project found" })
+  #expect(!allViews(page).contains { ($0 as? ActionButton)?.title == "Bring them in" })
+  try pressSetup("Continue", on: page)
+  #expect(progress.step == .phone)
+  try pressSetup("Continue", on: page)
+  #expect(progress.step == .done)
+}
+#endif
 
 #if !FOX_STORE
   @Test @MainActor func phoneNetworkUsesOnlyAPrivateIPv4Advertisement() {

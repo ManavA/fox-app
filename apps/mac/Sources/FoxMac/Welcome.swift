@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import FoxKit
 
 final class Welcome: Surface {
@@ -102,10 +103,12 @@ final class Welcome: Surface {
 @MainActor final class Launcher: NSObject, NSApplicationDelegate {
   let main: NSWindow
   let welcome = Welcome(Style(Preferences()))
-  let store: any WorkspaceKeyStore
+  let store: PatientKeys
+  private var noteBeforeKeychain: String?
   var app: Application?
   private let connectJoinNotices = ConnectJoinNotices()
   var pendingPromptLink: URL?
+  private var pendingFolders = [URL]()
   var task: Task<Void, Never>?
   lazy var engine = Engine()
   var localHost: Engine.Host?
@@ -118,6 +121,8 @@ final class Welcome: Surface {
   private var updateWorker: Process?
   private var startingUpdate = false
   private var permissionRestart = false
+  private var quitsEverything = false
+  private var crashNote: CrashNote?
   private var permissionRestartPipe: Pipe?
   private var handoffSettings: DesktopHandoff.Settings?
   private var waitingApp: Application?
@@ -135,11 +140,34 @@ final class Welcome: Surface {
     }
   }
   init(store: any WorkspaceKeyStore = NativeKeychain(), window: NSWindow? = nil) {
-    self.store = store
+    self.store = PatientKeys(store)
     main = window ?? NSWindow(
       contentRect: NSRect(x: 0, y: 0, width: 620, height: 510),
       styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
     super.init()
+    self.store.whenSlow { [weak self] in self?.keychainWaits($0) }
+  }
+
+  func keychainWaits(_ waits: Bool) {
+    let text = NativeStrings.text("macOS asks for permission to open your keychain.")
+    if waits {
+      if noteBeforeKeychain == nil { noteBeforeKeychain = welcome.note.stringValue }
+      welcome.note.stringValue = text
+      waitingApp?.workspace.reportConnection(text)
+      return
+    }
+    if welcome.note.stringValue == text { welcome.note.stringValue = noteBeforeKeychain ?? Welcome.introduction }
+    if let workspace = waitingApp?.workspace, workspace.connectionNotice == text { workspace.reportConnection("") }
+    noteBeforeKeychain = nil
+  }
+
+  /// Without the key, Fox neither reads nor replaces what it saved before.
+  func keyForStart(_ destination: Destination) async -> SymmetricKey? { try? await store.workspaceKey(destination) }
+
+  func startsHere(after state: ConnectionState, previous: Destination?, link: URL?) -> Bool {
+    guard state == .needsPairing, link == nil, let previous, !previous.local,
+      handoffSettings?.localEnvironmentEnabled != false else { return false }
+    return store.lacksSignIn(previous)
   }
 
   func watchEngine() {
@@ -164,6 +192,7 @@ final class Welcome: Surface {
   }
 
   func openFirstWindow() {
+    if Bundle.main.bundleURL.pathExtension == "app" { crashNote = CrashNote.begin() }
     openMain()
     welcome.local.run = { [weak self] in
       guard let self else { return }
@@ -228,6 +257,11 @@ final class Welcome: Surface {
       guard let self else { return false }
       return try await installUpdate(stage, force: force)
     }
+    updater?.idle = { [weak self] in
+      guard let self, let app else { return false }
+      return app.canRestartForUpdate && main.attachedSheet == nil
+    }
+    updater?.waitsFor = { [weak self] in self?.app?.quitWork.agents.count ?? 0 }
     updater?.start()
     engine.computerWindow = { [weak self] in self?.app?.main }
     engine.computerPermissions = { [weak self] in self?.app?.localSetup?.explainComputerPermissions() }
@@ -336,8 +370,13 @@ final class Welcome: Surface {
         }
         for await state in server.connection() {
           try Task.checkCancellation()
+          if app == nil, startsHere(after: state, previous: previous, link: link) {
+            if waitingApp != nil { showWelcome() }
+            connect(local: true)
+            return
+          }
           if app == nil || self.replacing, let destination = opening(state, base: base, previous: previous, local: local) {
-            let key = try await store.workspaceKey(destination)
+            let key = await keyForStart(destination)
             try Task.checkCancellation()
             UserDefaults.standard.set(try JSONEncoder().encode(destination), forKey: "destination")
             let defaults = UserDefaults.standard
@@ -402,15 +441,28 @@ final class Welcome: Surface {
             controller.workspace.pendingDraftLink = pendingPromptLink
             pendingPromptLink = nil
             app = controller
+            controller.crashNote = crashNote
+            crashNote = nil
+            controller.mayStopHost = { [weak self] in self?.engine.mayStopHost == true }
+            controller.quitEverything = { [weak self] in
+              self?.quitsEverything = true
+              NSApp.terminate(nil)
+            }
             controller.backgroundServiceRunning = { [weak self] in self?.engine.backgroundRunning == true }
             controller.workspace.updater = updater
             controller.refreshUpdate()
+            controller.shellArrived = { [weak self] in
+              guard let self else { return }
+              let folders = pendingFolders
+              pendingFolders = []
+              openFolders(folders)
+            }
             controller.updateStarted = { UpdateSwap.markStarted(CommandLine.arguments) }
             welcome.starting = false
             if local {
               controller.localSetup = EngineSetup(controller, server: server, local: true)
               controller.localSetup?.hasComputerChannel = engine.allowsComputerControl
-              controller.localSetup?.allowControlFromPage = { [weak self] in self?.engine.allowControlFromPage() }
+              controller.localSetup?.allowControlFromPage = { [weak self] yes in self?.engine.allowControlFromPage(yes) }
               controller.phoneNetworkURL = { [weak self] in
                 guard let self, let host = localHost else { return nil }
                 return engine.localNetworkURL(for: host)
@@ -428,6 +480,9 @@ final class Welcome: Surface {
             }
             controller.connection(state)
             controller.start()
+            if key == nil {
+              controller.workspace.report(NativeStrings.text("Fox could not open your keychain. It does not keep drafts and tabs this time."))
+            }
             if let place { controller.workspace.composerPlace = place }
             if let bounds = handoffSettings?.mainWindowBounds, let screen = NSScreen.screens.first,
               let frame = bounds.frame(in: screen.frame, visible: screen.visibleFrame) {
@@ -611,33 +666,61 @@ final class Welcome: Surface {
 
   func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
     if updatePipe != nil { return .terminateNow }
-    guard engine.mayStopHost else { return .terminateNow }
-    switch app?.workspace.p.quitAction ?? .ask {
+    let everything = quitsEverything
+    quitsEverything = false
+    switch QuitStep.next(app?.workspace.p.quitAction ?? .ask, mayStop: engine.mayStopHost, everything: everything,
+      work: app?.quitWork ?? QuitWork(known: false)) {
+    case .leave: return .terminateNow
     case .keep:
       engine.detach()
       return .terminateNow
     case .stop:
       stopForQuit(sender)
       return .terminateLater
-    case .ask:
-      break
+    case .ask, .confirmStop: break
     }
-    let alert = quitAlert(app?.workspace.s ?? Style(Preferences()))
-    alert.beginSheetModal(for: main) { [weak self] answer in
-      guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
-      switch answer {
-      case .alertFirstButtonReturn:
-        engine.detach()
-        sender.reply(toApplicationShouldTerminate: true)
-      case .alertSecondButtonReturn:
-        stopForQuit(sender)
-      default:
-        permissionRestart = false
-        sender.reply(toApplicationShouldTerminate: false)
+    let dialog = { [weak self] (answer: @escaping (QuitChoice) -> Void) in
+      quitDialog(self?.app?.workspace.s ?? Style(Preferences()), work: self?.app?.quitWork ?? QuitWork(known: false),
+        stopping: everything) { choice, ticked in
+        self?.rememberQuit(choice, ticked: ticked, everything: everything)
+        answer(choice)
       }
     }
+    guard main.isVisible, !main.isMiniaturized, main.attachedSheet == nil else {
+      NSApp.activate()
+      var choice = QuitChoice.cancel
+      dialog { choice = $0 }.runAlone()
+      switch choice {
+      case .keep:
+        engine.detach()
+        return .terminateNow
+      case .stop:
+        stopForQuit(sender)
+        return .terminateLater
+      case .cancel: return .terminateCancel
+      }
+    }
+    dialog { [weak self] choice in
+      guard let self else { sender.reply(toApplicationShouldTerminate: false); return }
+      switch choice {
+      case .keep:
+        engine.detach()
+        sender.reply(toApplicationShouldTerminate: true)
+      case .stop: stopForQuit(sender)
+      case .cancel: sender.reply(toApplicationShouldTerminate: false)
+      }
+    }.present(on: main)
     return .terminateLater
   }
+
+  /// A single "Quit and Stop Everything" is never remembered.
+  private func rememberQuit(_ choice: QuitChoice, ticked: Bool, everything: Bool) {
+    if choice == .cancel { permissionRestart = false; return }
+    guard !everything else { return }
+    let action = choice == .keep ? QuitAction.keep : .stop
+    if let kept = action.remembered(ticked: ticked) { app?.rememberQuit(kept) }
+  }
+
   private func stopForQuit(_ sender: NSApplication) {
     Task {
       do {
@@ -652,11 +735,24 @@ final class Welcome: Surface {
   }
 
   func application(_ application: NSApplication, open urls: [URL]) {
+    openFolders(urls.filter { $0.isFileURL && $0.hasDirectoryPath })
     for url in urls where DraftLink.handles(url) {
       if let workspace = app?.workspace, workspace.hasShell { workspace.openDraftLink(url) }
       else if let workspace = app?.workspace { workspace.pendingDraftLink = url }
       else { pendingPromptLink = url }
     }
+  }
+
+  /// A folder dropped on the Dock icon. It waits until the window has its projects.
+  private func openFolders(_ folders: [URL]) {
+    guard !folders.isEmpty else { return }
+    guard let app, app.workspace.hasShell, app.workspace.connected else { pendingFolders += folders; return }
+    main.makeKeyAndOrderFront(nil)
+    guard app.destination?.local == true else {
+      app.workspace.report(NativeStrings.text("This window works on another computer. Add the folder there."))
+      return
+    }
+    for folder in folders { app.workspace.addFolder(folder) }
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool
@@ -666,6 +762,7 @@ final class Welcome: Surface {
   }
   func applicationWillTerminate(_ notification: Notification) {
     engine.detach()
+    CrashNote.end()
     app?.saveOpenWorkspaces()
     waitingApp?.save()
     task?.cancel()

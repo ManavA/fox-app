@@ -60,9 +60,9 @@ import Testing
     load(chat, LookFixture.running(), working: true)
     let card = chat.composerRequest
     let command = try #require(fields(card).first { $0.stringValue.hasPrefix("printf") })
-    let folder = try #require(fields(card).first { $0.stringValue == "…/trail-map" })
+    let folder = try #require(fields(card).first { $0.stringValue == "in trail-map" })
     let header = try #require(lookViews(card).first {
-      ($0 as? NSTextField)?.stringValue == "Command approval" || ($0 as? NSButton)?.title == "Command approval"
+      ($0 as? NSTextField)?.stringValue.hasSuffix(" wants to run a command") == true
     })
     let top = command.convert(command.bounds, to: card)
     let below = folder.convert(folder.bounds, to: card)
@@ -103,6 +103,8 @@ import Testing
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
     load(chat, LookFixture.full())
     #expect(words(chat).filter { $0 == "Answer" }.count == 1)
+    chat.transcript.setChatDetail(.brief)
+    #expect(!words(chat).contains("Answer"))
   }
 
   @Test func userMessagesHaveEqualSpaceAndStayWhole() throws {
@@ -321,12 +323,15 @@ import Testing
 
   @Test func quitChoicesLookDifferent() throws {
     let style = Style(Preferences())
-    let buttons = quitAlert(style).buttons
-    #expect(buttons.map(\.title) == ["Keep working", "Stop everything", "Cancel"])
-    #expect(buttons.map(\.keyEquivalent) == ["\r", "", "\u{1b}"])
-    #expect(buttons.map(\.contentTintColor) == [style.onAccent, style.red, style.muted])
-    #expect(buttons[0].layer?.backgroundColor == style.accent.cgColor)
-    #expect(!buttons[2].isBordered)
+    var answers = [QuitChoice]()
+    let dialog = quitDialog(style) { choice, _ in answers.append(choice) }
+    let buttons = pageViews(try #require(dialog.panel.contentView)).compactMap { $0 as? ActionButton }
+      .filter { $0.accessibilityRole() != .checkBox }
+    #expect(buttons.map(\.title) == ["Cancel", "Stop everything", "Keep working"])
+    #expect(buttons.map(\.keyEquivalent) == ["\u{1b}", "", "\r"])
+    #expect(buttons[1] is DangerButton)
+    buttons.forEach { $0.invoke() }
+    #expect(answers == [.cancel, .stop, .keep])
   }
 
   @Test func requestRowsNameOnlyRealCommandsAsRuns() {
@@ -526,7 +531,7 @@ import Testing
       let marks = lookViews(cell).compactMap { $0 as? NSImageView }.filter { !$0.isHiddenOrHasHiddenAncestor }
       let left = marks.filter { place($0, in: cell).maxX <= start.minX }
       let right = marks.filter { place($0, in: cell).minX >= start.maxX }
-      let time = fields(cell).filter { place($0, in: cell).minX >= start.maxX && !$0.stringValue.isEmpty }
+      let time = fields(cell).filter { abs(place($0, in: cell).midY - start.midY) < 6 && place($0, in: cell).minX >= start.maxX && !$0.stringValue.isEmpty }
       #expect(left.count == (byProject && chat.status == .idle ? 0 : 1), "\(chat.title)")
       #expect(right.count == (byProject || chat.status == .idle ? 0 : 1), "\(chat.title)")
       #expect(time.count == (byProject || chat.status == .idle ? 1 : 0), "\(chat.title)")

@@ -338,7 +338,11 @@ extension Settings {
     let preferences = workspace.p
     let style = workspace.s
     rows.section("")
-    rows.block(AppearanceFront(preferences, style: style) { [weak self] edit in self?.change(edit) },
+    rows.block(AppearanceFront(style,
+      looks: SettingsLookCards(style: style, selection: preferences.appLook ?? (style.terminal ? .terminal : .standard)) {
+        [weak self] look in self?.change { $0.appLook = look }
+      },
+      modes: AppearanceModeCards(preferences) { [weak self] mode in self?.change { $0.mode = mode } }),
       target: "Light or dark", also: ["Color scheme", "Look", "Style"])
 
     let open = appearanceGalleryOpen

@@ -90,7 +90,7 @@ import FoxKit
             var count: Int?
             if let path = await remote.directory(chat) {
               status = try? await remote.checkout(path)
-              count = try? await remote.branchChangesFileCount(path)
+              count = (try? await remote.branchChanges(path))?.files
             }
             guard !Task.isCancelled else { return }
             keep(chat, .init(rows: Array(rows.suffix(LastScreen.rowLimit)), requests: [], checkout: checkout, status: status,

@@ -583,7 +583,7 @@ final class ActivityRow: ActionButton {
       ([verb.stringValue, value, running ? "In progress" : nil]
       + metadata.map { $0.isHidden ? nil : $0.stringValue })
       .compactMap { $0 }.joined(separator: ", ")
-    toolTip = fullTitle
+    toolTip = step && command ? fullTitle.commandHint : fullTitle
     setAccessibilityLabel((open ? "Collapse " : "Expand ") + fullTitle)
     setAccessibilityChildren([])
 

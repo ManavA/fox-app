@@ -2,29 +2,38 @@ import AppKit
 import FoxKit
 
 struct SidebarUndo {
-  let summary: String
+  enum Kind { case done, archived, snoozed, unpinned }
+  static let time = 10
+  let kind: Kind
   let operations: [@MainActor () async throws -> Void]
 }
 
 extension Workspace {
   var sidebarUndoLabel: String? {
     sidebarUndo.map { notice in
-      notice.operations.count == 1 ? "\(notice.summary), Undo" : "\(notice.summary) \(notice.operations.count), Undo"
+      let count = notice.operations.count
+      return switch notice.kind {
+      case .done: NativeStrings.counted(count, one: "Chat marked as done", many: "{count} chats marked as done")
+      case .archived: NativeStrings.counted(count, one: "Chat archived", many: "{count} chats archived")
+      case .snoozed: NativeStrings.counted(count, one: "Chat snoozed", many: "{count} chats snoozed")
+      case .unpinned: NativeStrings.counted(count, one: "Chat unpinned", many: "{count} chats unpinned")
+      }
     }
   }
 
-  func presentSidebarUndo(_ summary: String, operations: [@MainActor () async throws -> Void]) {
+  func presentSidebarUndo(_ kind: SidebarUndo.Kind, operations: [@MainActor () async throws -> Void]) {
     guard !operations.isEmpty else { return }
     sidebarUndoExpiry?.cancel()
-    sidebarUndo = SidebarUndo(summary: summary, operations: operations)
+    let earlier = sidebarUndo.map { $0.kind == kind ? $0.operations : [] } ?? []
+    sidebarUndo = SidebarUndo(kind: kind, operations: earlier + operations)
     sidebarUndoExpiry = Task { [weak self] in
-      try? await Task.sleep(for: .seconds(5))
+      try? await Task.sleep(for: .seconds(SidebarUndo.time))
       if !Task.isCancelled { self?.sidebarUndo = nil }
     }
   }
 
   func presentUnpinUndo(_ chat: Chat, local: Bool = false) {
-    presentSidebarUndo("Unpinned", operations: [{ [weak self] in
+    presentSidebarUndo(.unpinned, operations: [{ [weak self] in
       guard let self else { return }
       if local {
         sidebar.pins.insert(chat.id)
@@ -180,14 +189,17 @@ extension Workspace {
         guard let self else { return }
         runSidebarRequest {
           var operations: [@MainActor () async throws -> Void] = []
-          defer { self.presentSidebarUndo("Archived", operations: operations) }
+          defer { self.presentSidebarUndo(.archived, operations: operations) }
+          let moveOn = self.wayOn(from: chats)
           for chat in chats {
             try await self.server.send(.archive(chat.id))
             self.archived.append(chat.id)
+            let left = moveOn(chat.id)
             operations.append { [weak self] in
               guard let self else { return }
               try await server.send(.unarchive(chat.id))
               archived.removeAll { $0 == chat.id }
+              if left { open(chat.id) }
             }
           }
         }
@@ -266,13 +278,17 @@ extension Workspace {
       guard let remote = server as? RemoteServer else { return }
       saveChatAsSidebarSkill(chats[0], via: remote)
     case "Delete", "Delete…":
+      if let window, chats.count == 1, mayOwnFolderCopy(chats[0]) {
+        askToDeleteFolderCopy(chats[0], on: window)
+        return
+      }
       if p.confirmThreadDelete == false {
         deleteSidebarChats(chats)
         return
       }
       guard let window else { return }
       let title = chats.count == 1 ? "Delete “" + chats[0].title + "”?" : "Delete \(chats.count) chats?"
-      GeneralDialog.confirmation(s, title: title, message: "This permanently removes the selected chats.",
+      GeneralDialog.confirmation(s, title: title, message: Self.deleteWords(chats.count),
         action: "Delete", destructive: true) { [weak self] in self?.deleteSidebarChats(chats) }
         .present(on: window)
     default: break
@@ -284,23 +300,33 @@ extension Workspace {
     Task { await saveSidebarShelf(action, chats: chats, until: until) }
   }
 
+  /// Opens the next chat of the list once the open one is put away. The answer says whether it moved.
+  private func wayOn(from chats: [Chat]) -> (String) -> Bool {
+    let leaving = Set(chats.map(\.id)), originTab = tabs.active
+    let visible = sidebar.entries.compactMap(\.chat)
+    guard let origin = current, leaving.contains(origin.id),
+      let index = visible.firstIndex(where: { $0.id == origin.id }) ?? visible.indices.last
+    else { return { _ in false } }
+    let next = (visible.dropFirst(index + 1) + visible.prefix(index)).map(\.id).filter { !leaving.contains($0) }
+    return { [weak self] id in
+      guard let self, id == origin.id, tabs.active == originTab, current?.id == id else { return false }
+      let target = next.first { id in
+        !self.sidebarParking.contains(id) && self.shell.chats.contains {
+          $0.id == id && !SourceList.Filter.snoozed.includes($0) && !SourceList.Filter.settled.includes($0)
+        }
+      }
+      if let target { open(target) } else { newChat(origin.projectID) }
+      return true
+    }
+  }
+
   func saveSidebarShelf(_ action: String, chats: [Chat], until: Date? = nil) async {
     guard chats.allSatisfy({ mayOperate($0.id) }), let request = sidebarShelfRequest else { return }
     let chats = chats.filter { sidebarParking.insert($0.id).inserted }
     let parked = Set(chats.map(\.id))
     defer { sidebarParking.subtract(parked) }
     let movingToShelf = action == "thread.snooze" || action == "thread.settle"
-    let origin = movingToShelf ? current.flatMap { parked.contains($0.id) ? $0 : nil } : nil
-    let originTab = tabs.active
-    let visible = sidebar.entries.compactMap(\.chat)
-    let next: [String]
-    if let origin, let index = visible.firstIndex(where: { $0.id == origin.id }) {
-      next = (Array(visible.dropFirst(index + 1)) + Array(visible.prefix(index)))
-        .filter { !sidebarParking.contains($0.id) && !SourceList.Filter.snoozed.includes($0)
-          && !SourceList.Filter.settled.includes($0) }.map(\.id)
-    } else {
-      next = []
-    }
+    let moveOn = wayOn(from: movingToShelf ? chats : [])
     var undo: [@MainActor () async throws -> Void] = []
     for chat in chats {
       do {
@@ -316,24 +342,19 @@ extension Workspace {
             }
           }
         }
-        if let origin, chat.id == origin.id, tabs.active == originTab, current?.id == origin.id {
-          if let target = next.first(where: { id in
-            shell.chats.contains { $0.id == id && !SourceList.Filter.snoozed.includes($0)
-              && !SourceList.Filter.settled.includes($0) }
-          }) {
-            open(target)
-          } else {
-            newChat(origin.projectID)
-          }
-        }
+        _ = moveOn(chat.id)
       } catch {
         report(error.localizedDescription)
       }
     }
-    presentSidebarUndo(action == "thread.settle" ? "Done" : "Snoozed", operations: undo)
+    presentSidebarUndo(action == "thread.settle" ? .done : .snoozed, operations: undo)
   }
 
-  private func deleteSidebarChats(_ chats: [Chat]) {
+  static func deleteWords(_ count: Int) -> String {
+    NativeStrings.counted(count, one: "This deletes the chat for good.", many: "This deletes {count} chats for good.")
+  }
+
+  func deleteSidebarChats(_ chats: [Chat]) {
     Task {
       do {
         for chat in chats { try await server.send(.delete(chat.id)) }

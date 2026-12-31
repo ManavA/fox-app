@@ -1,4 +1,5 @@
 import {
+  NATIVE_ENGINE_KEEP_FILE,
   NATIVE_ENGINE_STOP_FILE,
   SERVER_EXIT_CODE_INCOMPATIBLE_DATABASE,
 } from "@t3tools/contracts/desktopBootstrap";
@@ -104,8 +105,20 @@ const runServerCommand = Effect.fnUntraced(
       awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
     );
     if (config.mode !== "desktop" || config.desktopBootstrapToken === undefined) return yield* run;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const keep = path.join(config.stateDir, `${NATIVE_ENGINE_KEEP_FILE}-${process.pid}`);
+    const forgetKeep = fs.remove(keep, { force: true }).pipe(Effect.ignore);
+    const keepRunning = fs.exists(keep).pipe(
+      Effect.orElseSucceed(() => false),
+      Effect.tap(() => forgetKeep),
+    );
+    if (config.desktopKeepWorking) yield* forgetKeep;
     const supervised = config.desktopKeepWorking
-      ? Effect.raceFirst(run, awaitNativeStop(config).pipe(Effect.andThen(Effect.interrupt)))
+      ? Effect.raceFirst(
+          stopOnLauncherLoss(run, { keepRunning }),
+          awaitNativeStop(config).pipe(Effect.andThen(Effect.interrupt)),
+        )
       : stopOnLauncherLoss(run);
     return yield* supervised.pipe(
       Effect.catchTags({

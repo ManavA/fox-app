@@ -688,7 +688,7 @@ extension Workspace {
         try await terminal.write(Data((" " + command.replacingOccurrences(of: "\r?\n", with: "\r", options: .regularExpression) + "\r").utf8))
         guard contextChat?.id == chat.id else { return }
         let pane = Pane.terminal(chat.id, ref.terminalID)
-        if leaves.count < 4 { showPanel(pane) }
+        if leaves.count < Layout.limit { showPanel(pane) }
         else { tabs.insert(.pane(pane)); displayTab(); focus(pane) }
         if action.fields["autoOpenPreview"] == .bool(true), let url = action.fields["previewUrl"]?.string,
           let browser = showBrowser() {

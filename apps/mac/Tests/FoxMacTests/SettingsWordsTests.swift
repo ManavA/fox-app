@@ -69,7 +69,7 @@ struct SettingsWordsTests {
       await fixture.open(page)
       settings.layoutSubtreeIfNeeded()
       for text in shown(in: settings).flatMap({ $0.components(separatedBy: " · ") }) {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = text.replacing(" (CODEX_HOME)", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.contains(where: \.isLetter), text != links, !known.contains(text), !Self.names.contains(text), !Self.isFilled(text, known),
           text.wholeMatch(of: /\d+ px|[A-Z]|v?\d+\.\d+\.\d+.*|Fox \d.*|https?:\/\/.*|\/sample\/.*/) == nil else { continue }
         missing.insert(page.rawValue + ": " + text)

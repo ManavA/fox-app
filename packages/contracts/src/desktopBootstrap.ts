@@ -58,6 +58,8 @@ export const TERMINAL_HOST_DIRECTORY = "terminal-host";
 export const END_TERMINALS_FILE = "end-terminals";
 /** A local native launcher can ask its verified background engine to stop by runtime owner ID. */
 export const NATIVE_ENGINE_STOP_FILE = "native-engine-stop";
+/** Followed by the process id: the person chose that the server goes on after Fox quits. */
+export const NATIVE_ENGINE_KEEP_FILE = "native-engine-keep";
 
 /** In the server's `secrets` directory. The desktop app signs in to the background service with it. */
 export const DESKTOP_SERVICE_SECRET_FILE = "desktop-service";

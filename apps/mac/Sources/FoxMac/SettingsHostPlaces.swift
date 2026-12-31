@@ -398,11 +398,12 @@ extension Settings {
         switch updater.state {
         case .available: action = host.button("Download", for: "update") { updater.download() }
         case .ready: action = host.button("Update now", for: "Fox") { updater.apply(force: true) }
+        case .failed: action = host.button("Try again", for: "update") { updater.retry() }
         default:
           action = host.button("Check now", for: "updates",
             enabled: ![.checking, .downloading, .installing].contains(updater.state)) { updater.check() }
         }
-        rows.item("Software update", updater.state.text, controls: [action])
+        rows.item("Software update", updater.text, controls: [action])
         host.toggle("Automatic downloads", on: updater.automatic) { updater.automatic = $0 }
         rows.item("Update channel", controls: [
           host.choice("Update channel", [("Stable", "Stable"), ("Beta", "Beta")], selected: updater.channel.title) {
@@ -413,7 +414,7 @@ extension Settings {
         rows.item("Software update", "Automatic updates are not available in this build.")
       }
       rows.item("What’s new", controls: [
-        host.button("View", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) },
+        host.button("Open", for: "release notes") { NSWorkspace.shared.open(UpdateSource.releases) },
       ])
       if let app = workspace.owner?.root, app.localSetup != nil {
         rows.item("Welcome page", "Choose a look, set up agents and import projects.", controls: [

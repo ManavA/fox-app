@@ -10,6 +10,16 @@
     let ask, superAgent, paused: Bool?
   }
 
+  /// One press of the person on the setup page. It counts once, and only while the page holds it.
+  @MainActor final class ControlYes {
+    private var used = false
+
+    func use() -> Bool {
+      defer { used = true }
+      return !used
+    }
+  }
+
   @MainActor final class EngineComputerControl {
     struct Ports {
       let permissions: () async -> Bool
@@ -29,12 +39,11 @@
     private var app: String?
     private var approval: Task<Void, Never>?
     private var superApproval: Task<Void, Never>?
-    private var pageYesUntil: ContinuousClock.Instant?
+    private weak var pageYes: ControlYes?
 
     init(_ ports: Ports) { self.ports = ports }
 
-    /// A yes from the setup page counts for the request that the page sends right after it.
-    func allowFromPage() { pageYesUntil = .now + .seconds(10) }
+    func allowFromPage(_ yes: ControlYes) { pageYes = yes }
 
     func handle(_ command: ComputerControlCommand) {
       switch command.type {
@@ -80,15 +89,13 @@
         answer(superAgent: superAgent, ask: false, approved: superAgent ? self.superAgent : allowed)
         return
       }
-      if !superAgent, let until = pageYesUntil {
-        pageYesUntil = nil
-        if ContinuousClock.now < until {
-          approval?.cancel()
-          approval = nil
-          allowed = true
-          answer(superAgent: false, ask: true, approved: true)
-          return
-        }
+      if !superAgent, let yes = pageYes, yes.use() {
+        pageYes = nil
+        approval?.cancel()
+        approval = nil
+        allowed = true
+        answer(superAgent: false, ask: true, approved: true)
+        return
       }
       guard (superAgent ? superApproval : approval) == nil else { return }
       let task = Task { [weak self] in
@@ -167,7 +174,7 @@
       self.helper = helper
     }
 
-    func allowFromPage() { session?.allowFromPage() }
+    func allowFromPage(_ yes: ControlYes) { session?.allowFromPage(yes) }
 
     func configure(_ process: Process) {
       guard let executable = process.executableURL else { return }

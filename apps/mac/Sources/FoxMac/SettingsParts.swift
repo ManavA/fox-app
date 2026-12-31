@@ -19,6 +19,7 @@ enum SettingsMeasures {
   static let control: CGFloat = 26
   static let titleGap: CGFloat = 9
   static let groupGap: CGFloat = 28
+  static let picture: CGFloat = 64
   static let themePicture: CGFloat = 70
   static let ground = [0x3f66b4, 0x2a4684, 0x182a57]
 }

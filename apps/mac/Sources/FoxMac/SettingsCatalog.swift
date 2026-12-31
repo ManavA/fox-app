@@ -186,7 +186,7 @@ extension Settings {
       .row(.appearance, "Color what you type", "highlight terminal input shell integration"),
       .row(.appearance, "Lines kept in a terminal", "terminal history scrollback"),
       .row(.appearance, "Ask before a risky paste", "paste confirmation terminal risky paste"),
-      .row(.appearance, "Ask before closing a running terminal", "terminal close confirmation running program"),
+      .row(.appearance, "Ask before closing several running terminals", "ask before closing a running terminal close confirmation running program"),
       .row(.appearance, "Option key as Alt", "option as Alt terminal meta"),
       .row(.appearance, "Quick terminal", "global shortcut"),
       .row(.chat, "Send with", "send shortcut enter return command ctrl multiline prompt new line composer"),

@@ -136,7 +136,7 @@ extension Settings {
       \.terminalCopyFlash, default: true)
     appearanceToggle(rows, "Ask before a risky paste", "For text with line breaks or control characters.",
       \.confirmTerminalPaste, default: true)
-    appearanceToggle(rows, "Ask before closing a running terminal", "Ask before closing a terminal while a program runs in it.",
+    appearanceToggle(rows, "Ask before closing several running terminals", "One terminal closes at once. You can undo it.",
       \.confirmTerminalClose, default: true)
     appearanceChoice(rows, "Option key as Alt", "For Alt shortcuts in terminal programs. That key then types no characters such as å.",
       \.terminalOptionAsAlt, default: p.optionMeta == true ? "both" : "off",

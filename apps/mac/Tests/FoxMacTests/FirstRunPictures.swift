@@ -22,6 +22,8 @@ import Testing
       preferences.mode = style == "light" || style == "paper" ? .light : .dark
       let named = ["paper": "Paper", "hacker": "Hacker", "oled": "OLED"]
       if let label = named[style] { preferences.look = try #require(Look.allCases.first { $0.label == label }) }
+      NativeStrings.choice = env["FOX_FIRST_RUN_LANGUAGE"]
+      defer { NativeStrings.choice = nil }
       if style == "terminal" { preferences.appLook = .terminal }
       for size in sizes {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -54,7 +56,7 @@ import Testing
         try await shot("1-welcome", page(.welcome))
         let look = try page(.look)
         try await shot("2-look", look)
-        let all = try #require(views(look).compactMap { $0 as? SoftButton }.first { $0.title == "All themes" })
+        let all = try #require(views(look).compactMap { $0 as? SoftButton }.first { $0.title == NativeStrings.text("All themes") })
         all.performClick(nil)
         try await shot("2-look-all", look)
         #if !FOX_STORE
@@ -76,14 +78,116 @@ import Testing
             granted: ["accessibility", "screen-recording", "notifications", "microphone"])
           try await shot("4-permissions-all", permissions)
         #endif
-        try await shot("5-work", page(.work))
+        #if !FOX_STORE
+          let work = try page(.work)
+          work.showImportPreview(try projects(), open: false)
+          try await shot("5-work", work)
+          work.showImportPreview(try projects())
+          try await shot("5-work-list", work)
+          try await shot("6-phone", page(.phone))
+        #endif
+        #if FOX_STORE
+          let welcome = StoreWelcome(app.workspace.s)
+          welcome.reset([])
+          try await shot("s1-welcome", welcome)
+          welcome.show(.connect)
+          try await shot("s2-connect", welcome)
+          welcome.method.selectedSegment = 1
+          welcome.change()
+          welcome.note.stringValue = "Couldn’t connect. Check the address and pairing code."
+          try await shot("s2-connect-code", welcome)
+          let last = Destination(base: URL(string: "http://studio.local:3773")!, environmentID: "sample", local: false)
+          welcome.reset([last])
+          welcome.showUnreachable(last, "studio can’t be reached. Check that it is on and that this Mac is on its network.")
+          try await shot("s2-connect-again", welcome)
+          welcome.showReconnecting(last)
+          try await shot("s2-reconnecting", welcome)
+        #endif
+        try await shot("7-done", page(.done))
       }
     }
   }
 
+  #if !FOX_STORE
+    /// Steps through the movements with a stopped clock and writes every frame.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_FIRST_RUN_FILMS"] != nil))
+    @MainActor func films() async throws {
+      NSApplication.shared.setActivationPolicy(.prohibited)
+      let root = URL(filePath: try #require(ProcessInfo.processInfo.environment["FOX_FIRST_RUN_FILMS"]))
+      try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+      let (unseen, starting, reduce) = (Motion.drawsUnseenWindows, Motion.starting, Motion.reduceMotion)
+      Motion.drawsUnseenWindows = true
+      Motion.starting = false
+      defer { (Motion.drawsUnseenWindows, Motion.starting, Motion.reduceMotion) = (unseen, starting, reduce) }
+      let size = NSSize(width: 900, height: 640)
+      for name in ["turn", "back", "turn-reduced", "grant"] {
+        Motion.reduceMotion = { name == "turn-reduced" }
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+          styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let app = Application(server: FixtureServer(), live: false, window: window)
+        defer { window.close() }
+        var preferences = Preferences()
+        preferences.mode = .dark
+        app.workspace.apply(preferences)
+        let progress = FirstRunProgress(try #require(UserDefaults(suiteName: UUID().uuidString)))
+        let page = FirstRunPage(app, progress: progress, step: name == "grant" ? .permissions : .phone, preview: true)
+        window.contentView = page
+        window.setContentSize(size)
+        if name == "grant" {
+          page.showPermissionPreview(system: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 1))
+        }
+        for _ in 0..<3 {
+          page.layoutSubtreeIfNeeded()
+          page.displayIfNeeded()
+          try await Task.sleep(for: .milliseconds(100))
+        }
+        let layer = try #require(page.layer)
+        let start = layer.convertTime(CACurrentMediaTime(), from: nil)
+        layer.speed = 0
+        layer.timeOffset = start
+        CATransaction.flush()
+        switch name {
+        case "grant": page.showPermissionPreview(granted: ["accessibility"], control: false)
+        case "back": page.move(to: .work)
+        default: page.move(to: .done)
+        }
+        page.layoutSubtreeIfNeeded()
+        page.displayIfNeeded()
+        CATransaction.flush()
+        for frame in 0...12 {
+          layer.timeOffset = start + Double(frame) * 0.03
+          CATransaction.flush()
+          let rep = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 900, pixelsHigh: 640,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+            bytesPerRow: 0, bitsPerPixel: 0))
+          let context = try #require(NSGraphicsContext(bitmapImageRep: rep)).cgContext
+          if layer.contentsAreFlipped() {
+            context.translateBy(x: 0, y: 640)
+            context.scaleBy(x: 1, y: -1)
+          }
+          try #require(layer.presentation()).render(in: context)
+          try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: String(format: "%@-%02d.png", name, frame)))
+        }
+      }
+    }
+  #endif
+
   @MainActor private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
 
   #if !FOX_STORE
+    private func projects() throws -> [AgentImportCandidate] {
+      let names = ["trail-atlas", "field-notes", "ridge-loop", "offline-maps", "compass", "gpx-export", "weather-cards",
+        "tile-server", "elevation", "coast-path", "night-map", "summit-log"]
+      let list = names.enumerated().map { index, name in
+        ["path": "/Users/sample/code/" + name, "title": name, "sources": index % 3 == 0 ? ["codex", "claudeAgent"] : ["codex"],
+          "lastActiveAt": Date.now.addingTimeInterval(-Double(index * 50_000 + 4_000)).ISO8601Format(),
+          "threadCount": 3 + index, "alreadyImported": false] as [String: Any]
+      }
+      return try JSONDecoder().decode([AgentImportCandidate].self, from: JSONSerialization.data(withJSONObject: list))
+    }
+
     private func setups(ready: Int) throws -> [SetupAgent] {
       let agents = [("claudeAgent", "Claude"), ("codex", "Codex"), ("antigravity", "Antigravity"),
         ("cursor", "Grok Build"), ("opencode", "OpenCode"), ("kiro", "Kiro"),

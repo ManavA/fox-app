@@ -189,7 +189,7 @@ import FoxKit
       "Contrast", "Glass opacity", "Chat width", "Chat rows in the side list", "Show thinking as", "Animations",
       "Interface font", "Code and terminal font", "Code font", "Message font", "Terminal font", "Code colors", "Word wrap",
       "Font smoothing", "Terminal colors", "Terminal cursor", "Cursor trail", "Smooth scrolling",
-      "Flash copied text", "Lines kept in a terminal", "Ask before closing a running terminal",
+      "Flash copied text", "Lines kept in a terminal", "Ask before closing several running terminals",
     ]
 
     func clear() {

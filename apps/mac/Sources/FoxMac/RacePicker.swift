@@ -1,78 +1,3 @@
-#if !FOX_STORE
-  import AppKit
-  import FoxKit
-  import SwiftUI
-
-  extension Conversation {
-    func raceDraft(_ remote: RemoteServer) {
-      guard let window, online, !working, !draft.sending, draft.loadingFiles == 0 else { return }
-      let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !text.isEmpty else {
-        report?("Write a task in the composer first.")
-        return
-      }
-      let providers = catalog.filter(\.acceptsMessages)
-      let entries = ModelPickerCatalog(providers: providers).entries.filter(\.available)
-      guard entries.count > 1 else {
-        report?("A race needs at least two agent and model choices.")
-        return
-      }
-      let first = entries[0]
-      let second = entries.first { $0.provider.instanceId != first.provider.instanceId } ?? entries[1]
-      let choices = ModelPickerMultiple([first, second].map { entry in
-        entry.model.selecting(instance: entry.provider.instanceId, replacing: nil, previous: nil).model
-      })
-      let alert = NSAlert()
-      alert.messageText = "Race this task"
-      alert.informativeText = "Choose two to four models. Each runs the task in its own folder copy."
-      alert.addButton(withTitle: "Start Race")
-      alert.addButton(withTitle: "Cancel")
-      alert.buttons[0].keyEquivalent = ""
-      alert.buttons[1].keyEquivalent = "\u{1b}"
-      let view = NSHostingView(rootView: modelPicker(close: { [weak window, weak alert] in
-        if let sheet = alert?.window { window?.endSheet(sheet, returnCode: .alertSecondButtonReturn) }
-      }, multiple: choices))
-      view.appearance = s.appearance
-      view.sizingOptions = []
-      view.frame.size = CGSize(width: ModelPickerPlacement.width, height: ModelPickerPlacement.height)
-      alert.accessoryView = view
-      alert.beginSheetModal(for: window) { [weak self] action in
-        guard let self, action == .alertFirstButtonReturn, online, !working, !draft.sending else { return }
-        let selected = choices.models
-        guard (2...4).contains(selected.count) else {
-          report?("Choose two to four different agent and model combinations.")
-          return
-        }
-        let original = draft.text
-        let files = draft.files
-        changeChat {
-          self.draft.sending = true
-          self.refresh()
-          defer {
-            self.draft.sending = false
-            self.refresh()
-          }
-          var uploaded = [FoxKit.Attachment]()
-          for file in files {
-            uploaded.append(
-              try await remote.upload(name: file.name, mime: file.mime, data: file.data))
-          }
-          let efforts = selected.map { value in
-            entries.first { $0.id == value.pickerKey }?.model.raceEffort(value)
-          }
-          try await remote.raceChat(self.id, task: text, agents: selected, attachments: uploaded, efforts: efforts)
-          if self.draft.text == original {
-            self.draft.text = ""
-            self.editor.string = ""
-          }
-          if self.draft.files == files { self.draft.files = [] }
-          self.report?("Race started. Open Groups and races to follow the results.")
-        }
-      }
-    }
-  }
-#endif
-
 import AppKit
 import FoxKit
 import SwiftUI
@@ -84,7 +9,9 @@ extension Conversation {
   }
 
   func showDraftRace() {
-    guard canConfigureDraftRace, !draft.sending, !draft.pendingLaunch, let workspace else { return }
+    let chats = draft.newChat == nil
+    guard chats ? canStartTeam && !working : canConfigureDraftRace, !draft.sending, !draft.pendingLaunch,
+      let workspace else { return }
     let options = catalog.filter { $0.acceptsMessages && $0.status == "ready" }.flatMap { provider in
       provider.models.map { DraftRacePicker.Option(provider: provider, model: $0) }
     }
@@ -94,16 +21,21 @@ extension Conversation {
       return [first, second].compactMap { $0?.agent }
     }()
     let width = min(460, workspace.bounds.width - 12)
-    let height = min(620, workspace.bounds.height - 12)
+    let height = min(CGFloat(options.count * 32 + (chats ? 230 : 180)), 620, workspace.bounds.height - 12)
     let picker = DraftRacePicker(style: s, options: options,
       unavailable: workspace.facts(for: id).providers.filter { $0.enabled != false && (!$0.acceptsMessages || $0.status != "ready") },
-      width: width, height: height, selected: initial,
+      width: width, height: height, task: chats ? draft.text : nil, selected: initial,
       openSettings: { [weak self] in
         self?.closeDraftFloatingMenu()
         self?.openAgentSettings?()
       }, dismiss: { [weak self] in self?.closeDraftFloatingMenu() },
-      save: { [weak self] agents in
+      save: { [weak self] task, agents in
         guard let self else { return }
+        if let task {
+          closeDraftFloatingMenu()
+          startRace(task, agents: agents)
+          return
+        }
         draft.newChat?.raceAgents = agents.isEmpty ? nil : agents
         if !agents.isEmpty { draft.newChat?.selectedModels = nil }
         closeDraftFloatingMenu()
@@ -112,7 +44,8 @@ extension Conversation {
       })
     let controller = NSHostingController(rootView: picker)
     controller.view.frame.size = NSSize(width: width, height: height)
-    showDraftFloatingMenu(controller, anchor: composerOverflow, placement: .trailing)
+    showDraftFloatingMenu(controller, anchor: chats ? attach : composerOverflow,
+      placement: chats ? .leading : .trailing)
   }
 }
 
@@ -143,18 +76,24 @@ private struct DraftRacePicker: View {
   let options: [Option]
   let unavailable: [Provider]
   let width, height: CGFloat
+  /// The task of a race in a chat that is already open. A new chat takes the message box.
+  @State var task: String?
   @State var selected: [DraftRaceAgent]
   let openSettings: () -> Void
   let dismiss: () -> Void
-  let save: ([DraftRaceAgent]) -> Void
+  let save: (String?, [DraftRaceAgent]) -> Void
 
   var body: some View {
     VStack(alignment: .leading, spacing: 12) {
       HStack {
-        Text("Race this task").font(.system(size: 17, weight: .semibold))
+        Text("Race this task").font(Font(style.soft(17, .semibold)))
         Spacer()
         Button(action: dismiss) { Image(systemName: "xmark") }
           .buttonStyle(.plain).accessibilityLabel("Close")
+      }
+      if task != nil {
+        TeamTaskField(style: style, label: NativeStrings.text("Task for every agent"),
+          text: SwiftUI.Binding(get: { task ?? "" }, set: { task = $0 }))
       }
       ScrollView {
         VStack(alignment: .leading, spacing: 2) {
@@ -210,18 +149,22 @@ private struct DraftRacePicker: View {
       HStack {
         Text("\(selected.count) selected").foregroundStyle(Color(nsColor: style.muted))
         Spacer()
-        control("Clear race") { save([]) }
-        control("Done", primary: true) { save(selected) }
-          .disabled(selected.count < 2)
-          .opacity(selected.count < 2 ? 0.64 : 1)
+        if task == nil { control("Clear race") { save(nil, []) } }
+        control(task == nil ? "Done" : NativeStrings.text("Start race"), primary: true) { save(task, selected) }
+          .disabled(!ready)
+          .opacity(ready ? 1 : 0.64)
       }
     }
     .padding(14)
     .frame(width: width, height: height)
-    .font(.system(size: 14))
+    .font(Font(style.soft(14)))
     .foregroundStyle(Color(nsColor: style.text))
     .background(Color(nsColor: style.panel), in: RoundedRectangle(cornerRadius: style.corner(12)))
     .overlay { RoundedRectangle(cornerRadius: style.corner(12)).strokeBorder(Color(nsColor: style.windowLine), lineWidth: 0.5) }
+  }
+
+  private var ready: Bool {
+    selected.count > 1 && task.map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } != false
   }
 
   private func control(_ title: String, primary: Bool = false, action: @escaping () -> Void) -> some View {

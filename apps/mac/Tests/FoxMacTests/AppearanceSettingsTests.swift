@@ -29,7 +29,7 @@ struct AppearanceSettingsTests {
       "Code colors", "Word wrap", "Terminal colors",
       "Terminal cursor", "Short agent steps", "Mark passed and failed commands", "Color what you type",
       "Lines kept in a terminal", "Quick terminal", "Readable terminal colors", "Ask before a risky paste",
-      "Ask before closing a running terminal", "Option key as Alt",
+      "Ask before closing several running terminals", "Option key as Alt",
     ]
     var last: CGFloat = -1
     for title in titles {
@@ -93,7 +93,7 @@ extension AppearanceSettingsTests {
       ("Word wrap", \.wordWrap, false), ("Readable terminal colors", \.terminalReadableColors, true),
       ("Blink", \.terminalCursorBlink, false), ("Short agent steps", \.terminalLook, false),
       ("Ask before a risky paste", \.confirmTerminalPaste, false),
-      ("Ask before closing a running terminal", \.confirmTerminalClose, false),
+      ("Ask before closing several running terminals", \.confirmTerminalClose, false),
     ]
     for (name, key, value) in switches {
       let control = try #require(descendants(settings).compactMap { $0 as? SettingsSwitch }.first {
@@ -270,7 +270,7 @@ extension AppearanceSettingsTests {
     #expect(settings.workspace.p.look == .paper)
     #expect(settings.workspace.p.mode == .dark)
     for label in ["System", "Light", "Dark"] {
-      #expect(descendants(settings).compactMap { $0 as? FirstRunChoice }.first {
+      #expect(descendants(settings).compactMap { $0 as? AppearanceCard }.first {
         $0.accessibilityLabel() == label
       }?.isEnabled == true)
     }
@@ -340,7 +340,7 @@ extension AppearanceSettingsTests {
     settings.select(.appearance)
     func sample(_ mode: String) throws -> (UInt32, UInt32) {
       settings.layoutSubtreeIfNeeded()
-      let card = try #require(descendants(settings).compactMap { $0 as? FirstRunChoice }.first {
+      let card = try #require(descendants(settings).compactMap { $0 as? AppearanceCard }.first {
         $0.accessibilityLabel() == mode
       })
       let bitmap = try #require(card.bitmapImageRepForCachingDisplay(in: card.bounds))
