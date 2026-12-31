@@ -17,6 +17,7 @@ export function useCostWords() {
   const gt = useGT();
   return ({ costUsd, partial }: Pick<ChatUsage, "costUsd" | "partial">, locale?: string) => {
     if (costUsd === null) return null;
+    if (costUsd === 0 && !partial) return gt({ context: "a price of zero" })`free`;
     if (costUsd < 0.01 && !partial) return gt`under ${{ cost: formatUsd(0.01, locale) }}`;
     const cost = formatUsd(costUsd, locale);
     return partial ? gt`more than ${{ cost }}` : gt`about ${{ cost }}`;

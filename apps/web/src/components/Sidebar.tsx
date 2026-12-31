@@ -2242,7 +2242,7 @@ export default function Sidebar({
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   });
   const selectMoreSearchResult = (item: CommandPaletteActionItem) => {
-    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
+    clearThreadSearch();
     if (isMobile) setOpenMobile(false);
     void item.run();
   };

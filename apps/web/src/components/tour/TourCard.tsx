@@ -21,6 +21,7 @@ import {
 import { openCommandPalette } from "../../commandPaletteBus";
 import { useCommandPaletteStore } from "../../commandPaletteStore";
 import { useComposerDraftStore } from "../../composerDraftStore";
+import { useConnectAgent } from "../../hooks/useConnectAgent";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useThreadRouteTarget } from "../../hooks/useThreadRouteTarget";
 import { shortcutLabelForCommand } from "../../keybindings";
@@ -33,6 +34,7 @@ import { workspaceLayoutStore } from "../../workspaceLayoutStore";
 import { CHAT_DETAIL_LABELS } from "../chat/chatDetailLabels";
 import { readRaceChooser } from "../chat/raceChooser";
 import { askToRemember } from "../memory/rememberStore";
+import { usePermissionChoice } from "../onboarding/steps/PermissionChoice";
 import { Button } from "../ui/button";
 import { type Box, isStepDone, placeCard, type TourStep } from "./tour.logic";
 import {
@@ -46,7 +48,7 @@ import {
   useTour,
 } from "./tourStore";
 import { useExampleWords } from "./useExampleWords";
-import { useSampleTour } from "./useSampleTour";
+import { useReadyAgents, useSampleTour } from "./useSampleTour";
 
 const LOOK_AGAIN_MS = 250;
 /** The bar with the tabs and buttons. */
@@ -223,6 +225,7 @@ interface Content {
   readonly text: ReactNode;
   readonly main?: Action;
   readonly other?: Action;
+  readonly third?: Action;
 }
 
 const tourChatKey = ({ environmentId, chat }: Tour) =>
@@ -236,6 +239,9 @@ function useContent(
   const gt = useGT();
   const m = useMessages();
   const words = useExampleWords();
+  const connectAgent = useConnectAgent();
+  const hasNoAgent = useReadyAgents(tour.environmentId) === 0;
+  const { chosen } = usePermissionChoice(tour.environmentId);
   const isPhone = useMediaQuery("max-md");
   const { detail } = useChatDetailPreference(tourChatKey(tour));
   const navigate = useNavigate();
@@ -367,8 +373,13 @@ function useContent(
         text: isAway
           ? null
           : target !== null
-            ? gt`Press the marked button. It shows what this chat changed.`
-            : isWorking
+            ? [
+                gt`Press the marked button. It shows what this chat changed.`,
+                tour.example && chosen
+                  ? gt`The sample does not ask. Your own agents follow your choice: ${{ choice: chosen.label }}.`
+                  : "",
+              ].join(" ")
+            : isWorking || tour.example
               ? gt`The agent is still working. A button for its changes comes when a file changed.`
               : gt`This chat changed no file.`,
         ...(target === null && !isWorking && !tour.example ? { other: playInstead } : {}),
@@ -453,6 +464,14 @@ function useContent(
             });
           },
         },
+        ...(hasNoAgent
+          ? {
+              third: {
+                label: gt`Connect an agent`,
+                run: () => connectAgent(tour.environmentId),
+              },
+            }
+          : {}),
       };
   }
 }
@@ -543,7 +562,7 @@ function TourCard({ tour }: { readonly tour: Tour }) {
           )}
         </div>
         <div className={cn("flex flex-wrap items-center gap-1", !isBar && "mt-3")}>
-          {[content.main, content.other].map((action, index) =>
+          {[content.main, content.other, content.third].map((action, index) =>
             action === undefined ? null : (
               <Button
                 key={action.label}

@@ -81,7 +81,7 @@ export function ChatDetailMenu({
                 <T>Applies to the whole chat, also earlier messages.</T>
               </p>
               {shortcut ? (
-                <kbd className="px-2 text-xs text-muted-foreground @min-lg/chat-header:hidden">
+                <kbd className="px-2 text-xs text-muted-foreground pointer-coarse:hidden @min-lg/chat-header:hidden">
                   {shortcut}
                 </kbd>
               ) : null}

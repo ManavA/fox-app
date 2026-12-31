@@ -58,7 +58,9 @@ export function ProofRow({
   const [open, setOpen] = useState(false);
   const old = changedSince && proof.result === "passed";
   const tone =
-    proof.result === "passed" && !old ? "text-muted-foreground" : "text-warning-foreground";
+    (proof.result === "passed" && !old) || proof.result === "incomplete"
+      ? "text-muted-foreground"
+      : "text-warning-foreground";
   return (
     <details
       className="group/proof my-2 rounded-md border px-2 text-xs"

@@ -40,6 +40,7 @@ import {
   readTour,
   saveTour,
   type Tour,
+  usePreparingSample,
 } from "./tourStore";
 
 const countReady = (config: ServerConfig | null) =>
@@ -89,6 +90,18 @@ const canSaveNotes = async (environmentId: EnvironmentId) => {
     timeoutMs: 5_000,
   });
 };
+
+/** Tells the page behind that the sample is on its way. */
+const whilePreparing =
+  <Args extends unknown[], Result>(run: (...args: Args) => Promise<Result>) =>
+  async (...args: Args) => {
+    usePreparingSample.setState(true);
+    try {
+      return await run(...args);
+    } finally {
+      usePreparingSample.setState(false);
+    }
+  };
 
 export function useSampleTour() {
   const gt = useGT();
@@ -158,37 +171,39 @@ export function useSampleTour() {
   };
 
   /** Opens the first step with the message ready to send. */
-  const begin = async (environmentId: EnvironmentId, sample: SampleProject, example?: boolean) => {
-    const { projectId, hasGit } = sample;
-    const readyAgents = readReadyAgents(environmentId);
-    const playsExample = example ?? readyAgents === 0;
-    const tour: Tour = {
-      environmentId,
-      projectId,
-      steps: tourSteps({
-        hasGit,
-        hasPanes: getClientSettings().windowLayout === "tabs",
-        hasRoom: window.innerWidth >= 1024,
-        hasTwoAgents: !playsExample && readyAgents >= 2,
-        hasNotes: await canSaveNotes(environmentId),
-      }),
-      example: playsExample,
-      step: "ask",
-      part: 0,
-      chats: chatsOf({ environmentId, projectId }).map(({ id }) => id),
-      chat: null,
-      draft: null,
-      isOpen: true,
-    };
-    markTourOffered();
-    saveTour({ ...tour, draft: await askAgent(tour) });
-  };
+  const begin = whilePreparing(
+    async (environmentId: EnvironmentId, sample: SampleProject, example?: boolean) => {
+      const { projectId, hasGit } = sample;
+      const readyAgents = readReadyAgents(environmentId);
+      const playsExample = example ?? readyAgents === 0;
+      const tour: Tour = {
+        environmentId,
+        projectId,
+        steps: tourSteps({
+          hasGit,
+          hasPanes: getClientSettings().windowLayout === "tabs",
+          hasRoom: window.innerWidth >= 1024,
+          hasTwoAgents: !playsExample && readyAgents >= 2,
+          hasNotes: await canSaveNotes(environmentId),
+        }),
+        example: playsExample,
+        step: "ask",
+        part: 0,
+        chats: chatsOf({ environmentId, projectId }).map(({ id }) => id),
+        chat: null,
+        draft: null,
+        isOpen: true,
+      };
+      markTourOffered();
+      saveTour({ ...tour, draft: await askAgent(tour) });
+    },
+  );
 
   const showProblem = (title: string, description: string) =>
     toastManager.add({ type: "error", title, description });
 
   /** Goes on where the person left, or begins, after a question when the error has to come back. */
-  const start = async (environmentId: EnvironmentId) => {
+  const start = whilePreparing(async (environmentId: EnvironmentId) => {
     const tour = readTour();
     if (tour?.environmentId === environmentId && tour.step !== "more") {
       const sample = await make(environmentId, { example: tour.example });
@@ -213,7 +228,7 @@ export function useSampleTour() {
     const sample = await make(environmentId, { putErrorBack: again });
     if (typeof sample === "string") return showProblem(gt`Sample project`, sample);
     await begin(environmentId, sample);
-  };
+  });
 
   /** Plays the recorded run where the agent of the person cannot answer. */
   const playExample = async (tour: Tour) => {

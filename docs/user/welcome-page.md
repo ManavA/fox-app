@@ -3,7 +3,7 @@
 The Welcome page sets up Fox in four short screens on a fresh local installation. You can skip every one of them. Only a ready agent matters for chatting.
 
 1. **Look**: Choose light, dark, or system mode and a color theme. Point at a theme to see all of Fox in it, and click to keep it. If this computer has a Ghostty config, **Use my Ghostty look** takes its colors, font and cursor, and **Undo** puts your own back. [Appearance and themes](./appearance.md)
-2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. Each agent has a line that says which account or plan it needs. **Try a sample first, no account needed** goes to the sample project, and **Skip this step** goes on without an agent.
+2. **Agents and permissions**: Install and sign in to an agent, and choose how much agents may do. In the desktop app on a Mac, also give Fox the permissions agents need to use your apps. Each agent has a line that says which account or plan it needs. **Try a sample first, no account needed** opens the sample project at once, and **Skip this step** goes on without an agent.
 3. **Sample project**: Try Fox on a small made-up project, open your own, or choose **Not now**. [Sample project](#sample-project)
 4. **Open a folder**: Choose a recent folder, look for another one, type its path, or clone a repository. **Start without a folder** gives the chat an empty folder of its own. You can also import projects and chats from Codex and Claude Code.
 
@@ -16,7 +16,7 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 ## Sample project
 
-**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then shows you the real buttons: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. In a chat the card is a bar at the bottom edge, so it covers nothing. When there is something to look at, it waits until you press **Next**. The last card offers **New project** and **Open a folder**.
+**Try the sample project** makes a small web page with one error in `~/projects/fox-sample`, or in the folder you choose with **Change**. Fox downloads nothing. A small card then shows you the real buttons: ask an agent, see what it does, look at a change and undo it, put a terminal beside the chat, give one task to two agents, save a note, and find everything. In a chat the card is a bar at the bottom edge, so it covers nothing. When there is something to look at, it waits until you press **Next**. The last card offers **New project** and **Open a folder**, and **Connect an agent** when none is ready.
 
 - **Your agent account**: The tour sends nothing by itself. When a step uses your agent, the card says so before you press send. Without a ready agent, a recorded run answers. It is marked "Example" and costs nothing. It cannot answer your own questions. If you ask one, the chat says so and offers **Connect an agent**.
 - **Stop and go on**: **Skip this** leaves out a step and **End** closes the card. Go on later from **Help** or the command palette with **Try the sample project**. On the keyboard, **F6** moves to the card.
@@ -25,7 +25,7 @@ The Welcome page sets up Fox in four short screens on a fresh local installation
 
 ## Agents
 
-Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigravity runs Gemini models with your Google account. Grok Build needs a paid plan and has nothing to install, so its button is **Sign in**. Other agents on the computer follow, then **Add more agents** for everything else.
+Claude Code, Codex, Antigravity, and Grok Build are always listed first. Antigravity runs Gemini models with your Google account. Grok Build needs a paid plan and has nothing to install, so its button is **Sign in**. Other agents on the computer follow, then **Add more agents** for everything else. While no agent is ready, OpenCode is in the list too: it has free models with a limit and needs no account. Install it from its own page with **Get OpenCode**, then press **Turn on**. Some free models may learn from what you send, so do not use them for private code.
 
 **Set up** opens one agent and walks you through numbered steps. Only one agent is open at a time.
 

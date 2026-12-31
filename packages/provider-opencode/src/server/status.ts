@@ -38,6 +38,7 @@ import type { ProbedOpenCode } from "./versionProbe.ts";
 import type { Agent, ProviderListResponse } from "@opencode-ai/sdk/v2";
 import * as Predicate from "effect/Predicate";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
+import { openCodeModelName } from "./usage.ts";
 
 const OPENCODE_PRESENTATION = {
   displayName: "OpenCode",
@@ -395,7 +396,7 @@ function flattenOpenCodeModels(
       entries.push({
         model: {
           slug: `${provider.id}/${model.id}`,
-          name,
+          name: openCodeModelName(provider.id, model.id, name),
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
           capabilities: openCodeCapabilitiesForModel({
@@ -936,7 +937,7 @@ export function openCode2ProviderModels(
         return {
           model: {
             slug: `${model.providerID}/${model.id}`,
-            name: model.name,
+            name: openCodeModelName(model.providerID, model.id, model.name),
             ...(subProvider ? { subProvider } : {}),
             isCustom: false,
             ...(model === defaultModel ? { isDefault: true } : {}),

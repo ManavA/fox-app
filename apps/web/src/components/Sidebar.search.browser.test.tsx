@@ -544,6 +544,7 @@ it("shows matching actions and settings below the chats", async () => {
   await vi.waitFor(() => expect(router.state.location.pathname).toBe("/settings/appearance"), {
     timeout: 10_000,
   });
+  await expect.element(search).toHaveValue("");
 });
 
 it("searches everywhere with the typed words", async () => {
