@@ -152,9 +152,10 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     backdrop = shade
   }
   func place(in workspace: Surface, width: CGFloat, leading: CGFloat) {
-    let height = height(fitting: workspace.bounds.height - 64)
+    let height = height(fitting: min(workspace.bounds.height - 64, workspace.bounds.height * Self.share))
     let x = centered ? (workspace.bounds.width - width) / 2 : leading
-    let y = centered ? max(12, (workspace.bounds.height - height) / 2) : 52
+    let most = min(workspace.bounds.height - 64, workspace.bounds.height * Self.share)
+    let y = centered ? max(12, (workspace.bounds.height - most) / 2) : 52
     workspace.put(self, floor(x), floor(y), width, height)
     guard !placed else { return }
     placed = true
@@ -162,10 +163,16 @@ final class Palette: Surface, NSSearchFieldDelegate, NSTableViewDataSource, NSTa
     if let backdrop { Motion.fadeIn(backdrop) }
   }
 
+  static let share: CGFloat = 0.6
+
   func height(fitting space: CGFloat) -> CGFloat {
-    if centered { return max(0, min(420, space)) }
     let chrome: CGFloat = 94
-    let rows = choices.indices.prefix(9).reduce(CGFloat.zero) { $0 + rowHeight($1) }
+    var rows: CGFloat = 0
+    for row in choices.indices {
+      let next = rows + rowHeight(row)
+      if chrome + next > space { break }
+      rows = next
+    }
     return max(0, min(space, chrome + max(32, rows)))
   }
   override func layout() {

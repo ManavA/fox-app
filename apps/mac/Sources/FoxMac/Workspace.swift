@@ -451,7 +451,7 @@ final class Workspace: Surface {
     newChat()
     focused?.startWithoutProject()
   }
-  let startHint = NSTextField(labelWithString: "")
+  let recentChats = Surface()
   lazy var reopenHint = s.button("Reopen Closed Tab") { [weak self] in self?.reopenClosedTab() }
   lazy var switchPane = s.button("Switch pane") { [weak self] in self?.showPaneSelection() }
   var connected = true {
@@ -532,13 +532,21 @@ final class Workspace: Surface {
     inspectorWidth = min(640, max(330, width))
     needsLayout = true
   }
-  var sidebarIssueFetch: SidebarIssueList.Fetch?
-  var sidebarIssuesPopover: NSPopover?
-  var reportWindows = [WorkspaceReport: NSWindow]()
+  var pages = [PageKind: WorkspacePage]()
+  var pageKind: PageKind?
+  var pageTab: String?
+  var page: WorkspacePage? { pageKind.flatMap { pages[$0] } }
+  private var pageCovers = [NSView]()
+  var usageSheet: UsageSheet?
+  lazy var pageBack = {
+    let back = SidebarAction("Back", "arrow.left", s) { [weak self] in self?.closePage() }
+    back.trailingInset = 6
+    return back
+  }()
   lazy var footerButtons = [
-    s.button("Pull requests") { [weak self] in self?.openReport(.pulls) },
-    s.button("Issues", "dot.circle") { [weak self] in self?.showSidebarIssues() },
-    s.button("Usage") { [weak self] in self?.openReport(.usage) },
+    s.button("Pull requests") { [weak self] in self?.openPage(.pulls) },
+    s.button("Issues", "dot.circle") { [weak self] in self?.openPage(.issues) },
+    s.button("Usage") { [weak self] in self?.openUsage() },
   ]
   var navigationPopover: NSPopover?
   lazy var newChatAction = SidebarAction("New chat", "square.and.pencil", s) { [weak self] in
@@ -885,7 +893,6 @@ final class Workspace: Surface {
     _ = WorkspaceGestures.monitor
     Motion.style = p.motion.flatMap(MotionStyle.init) ?? .snappy
     sidebarFilterPopover?.close()
-    sidebarIssuesPopover?.close()
     appearance = s.appearance
     window?.appearance = appearance
     divider.rule = s.windowLine
@@ -1183,11 +1190,9 @@ final class Workspace: Surface {
     s = Style(appearancePreview ?? value)
     configure()
     owner?.applyChromeAppearance(refreshSettings: refreshSettings)
-    for (report, window) in reportWindows {
-      window.appearance = appearance
-      (window.contentView as? WorkspaceReportView)?.apply(s)
-      window.title = report.rawValue
-    }
+    pages.values.forEach { $0.apply(s) }
+    pageBack.apply(s)
+    usageSheet?.apply(s)
     palette?.apply(s)
     overlayInspector?.apply(s)
     overlayInspector?.applyDiffPreferences(appearancePreview ?? p)
@@ -1378,6 +1383,7 @@ final class Workspace: Surface {
   func open(_ id: String) {
     motion.begin()
     defer { motion.end() }
+    closePage(focusing: false)
     rememberRecentPaletteChat(id)
     overlay = false
     zoomed = nil
@@ -1406,6 +1412,7 @@ final class Workspace: Surface {
     defer { SwitchClock.shared?.note(since: clicked, self) }
     motion.begin()
     defer { motion.end() }
+    closePage(focusing: false)
     let previous = tabs.active
     let former = previous.flatMap(tabSubject)
     if id != tabs.active {
@@ -1457,6 +1464,7 @@ final class Workspace: Surface {
   }
   func closeTabs(_ ids: [String]) {
     guard !ids.isEmpty else { return }
+    if owner?.parent != nil, tabs.ids.allSatisfy(ids.contains) { leaveWindow(); return }
     motion.begin()
     defer { motion.end() }
     let previous = tabs.active
@@ -1502,13 +1510,15 @@ final class Workspace: Surface {
     openNewChat(project?.id, on: computer, group: nil)
   }
 
-  func newChat(_ project: String? = nil, group: NamedChatGroup? = nil) {
+  func newChat(_ project: String? = nil, group: NamedChatGroup? = nil, prepare: ((Draft) -> Void)? = nil) {
     let selected = project ?? current?.projectID ?? focused?.draft.newChat?.projectID
       ?? shell.projects.first { !isScratch($0) && $0.archivedAt == nil }?.id
-    openNewChat(selected, on: ComputerID.computer(selected), group: group)
+    openNewChat(selected, on: ComputerID.computer(selected), group: group, prepare: prepare)
   }
 
-  private func openNewChat(_ selected: String?, on computer: String?, group: NamedChatGroup?) {
+  private func openNewChat(_ selected: String?, on computer: String?, group: NamedChatGroup?,
+    prepare: ((Draft) -> Void)? = nil)
+  {
     let id = ComputerID.join(computer, UUID().uuidString)
     let draft = Draft(p)
     let project = shell.projects.first { $0.id == selected }
@@ -1518,6 +1528,7 @@ final class Workspace: Surface {
     drafts[id] = draft
     owner?.root.workspace.drafts[id] = draft
     loadWorkspaceDefault(for: draft, project: project)
+    prepare?(draft)
     open(id)
   }
 
@@ -1869,6 +1880,12 @@ final class Workspace: Surface {
     {
       return true
     }
+    if page != nil || usageSheet != nil, window?.attachedSheet == nil, event.charactersIgnoringModifiers == "[",
+      event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+    {
+      if let usageSheet { usageSheet.close() } else { closePage() }
+      return true
+    }
     if runSharedKeybinding(event) { return true }
     return super.performKeyEquivalent(with: event)
   }
@@ -1885,6 +1902,8 @@ final class Workspace: Surface {
   }
   override func layout() {
     super.layout()
+    pageCovers.forEach { $0.isHidden = false }
+    pageCovers = []
     let w = bounds.width
     let h = bounds.height
     if !compact { overlay = false }
@@ -1979,16 +1998,18 @@ final class Workspace: Surface {
     for (entry, button) in zip(NavigationEntry.allCases, footerButtons) {
       button.isHidden = p.hiddenNavigationEntries?.contains(entry) == true
     }
-    footerButtons[1].isHidden = footerButtons[1].isHidden || live && sidebarIssueFetch == nil
-    footerButtons[1].isEnabled = connected && sidebarIssueFetch != nil
-    let footerControls = [settings] + footerButtons.filter { !$0.isHidden }
+    if page != nil { footerButtons.forEach { $0.isHidden = true } }
+    settings.isHidden = page != nil
+    pageBack.isHidden = page == nil
+    let footerControls = page != nil ? [] : [settings] + footerButtons.filter { !$0.isHidden }
     let footerPitch = footerSize + 6
     let footerY = h - footerSize - Measures.sidebarFooterInset
     for (index, button) in footerControls.enumerated() {
       rail.put(button, Measures.sidebarFooterInset + CGFloat(index) * footerPitch,
         footerY, footerSize, footerSize)
     }
-    let statusLeft = Measures.sidebarFooterInset + CGFloat(footerControls.count) * footerPitch
+    if page != nil { rail.put(pageBack, Measures.sidebarFooterInset, footerY, 88, footerSize) }
+    let statusLeft = Measures.sidebarFooterInset + (page != nil ? 94 : CGFloat(footerControls.count) * footerPitch)
     sidebarUndoButton.isHidden = sidebarUndo == nil
     if let label = sidebarUndoLabel {
       let leading = Measures.sidebarFooterInset
@@ -2217,10 +2238,7 @@ final class Workspace: Surface {
     let ready = hasShell && leaves.isEmpty && (connected || computers.contains { $0.facts.connected })
     let empty = ready && !shell.projects.contains { !isScratch($0) }
     start.isHidden = !ready || empty
-    start.title = NativeStrings.text("New chat")
-    start.setAccessibilityLabel(start.title)
-    start.imagePosition = .noImage
-    start.paintHairline(s.panel, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
+    start.setAccessibilityLabel(NativeStrings.text("New chat"))
     emptyProjectActions.isHidden = !empty
     if empty {
       let width = min(520, canvas.bounds.width - 24)
@@ -2250,38 +2268,67 @@ final class Workspace: Surface {
         x += size + 8
       }
     }
-    let shortcut = commands.first { $0.title == "New Chat…" }?.shortcut
-    startHint.stringValue = shortcut ?? ""
-    startHint.font = s.font(-3)
-    startHint.textColor = s.muted
-    startHint.alignment = .center
-    startHint.isHidden = start.isHidden || startHint.stringValue.isEmpty
     let canReopen = !tabs.recentlyClosed.isEmpty
-    let reopenShortcut = commands.first { $0.title == "Reopen Closed Tab" }?.shortcut ?? ""
-    reopenHint.title = [NativeStrings.text("Reopen tab"), reopenShortcut].filter { !$0.isEmpty }.joined(separator: "  ")
-    reopenHint.contentTintColor = s.text
-    reopenHint.paintHairline(s.panel, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
+    for (button, words, command) in [(start, "New chat", "New Chat…"), (reopenHint, "Reopen tab", "Reopen Closed Tab")] {
+      let shortcut = commands.first { $0.title == command }?.shortcut ?? ""
+      button.title = [NativeStrings.text(words), shortcut].filter { !$0.isEmpty }.joined(separator: "  ")
+      button.contentTintColor = s.text
+      button.font = s.font(-1)
+      button.imagePosition = .noImage
+      button.paintHairline(s.panel, radius: s.corner(Measures.controlRadius), edge: s.windowLine)
+    }
     reopenHint.isHidden = start.isHidden || !canReopen
-    let hintWidth = ceil(startHint.intrinsicContentSize.width)
-    let reopenWidth = canReopen ? ceil(reopenHint.intrinsicContentSize.width) + 14 : 0
-    let actionWidth = Measures.emptyWorkspaceActionWidth
-    let hintInset = Measures.emptyWorkspaceHintInset
-    let total = actionWidth + hintWidth + (hintWidth > 0 ? hintInset : 0)
-      + (canReopen ? reopenWidth + Measures.emptyWorkspaceReopenGap : 0)
+    let startWidth = ceil(start.intrinsicContentSize.width) + 20
+    let reopenWidth = canReopen ? ceil(reopenHint.intrinsicContentSize.width) + 20 : 0
+    let total = startWidth + (canReopen ? reopenWidth + Measures.emptyWorkspaceReopenGap : 0)
+    layoutRecentChats()
+    let below = recentChats.isHidden ? 0 : recentChats.frame.height + Measures.emptyWorkspaceListGap
     let hintX = floor(canvas.bounds.midX - total / 2)
-    let actionY = floor(canvas.bounds.midY - Measures.chromeControl / 2)
-    canvas.put(start, hintX, actionY, actionWidth, Measures.chromeControl)
-    canvas.put(startHint, hintX + actionWidth + hintInset, actionY + Measures.emptyWorkspaceHintOffset,
-      hintWidth, Measures.emptyWorkspaceHintHeight)
+    let actionY = max(12, floor(canvas.bounds.midY - (Measures.chromeControl + below) / 2))
+    canvas.put(start, hintX, actionY, startWidth, Measures.chromeControl)
     canvas.put(reopenHint, hintX + total - reopenWidth, actionY, reopenWidth, Measures.chromeControl)
+    let recentWidth = min(Measures.emptyWorkspaceListWidth, canvas.bounds.width - 24)
+    canvas.put(recentChats, floor(canvas.bounds.midX - recentWidth / 2), actionY + Measures.chromeControl + Measures.emptyWorkspaceListGap,
+      recentWidth, recentChats.frame.height)
     if let palette {
       let width = min(w - 24, palette.centered ? 576 : 560)
       let x = min(w - width - 12, max(12, canvas.frame.midX - width / 2))
       palette.place(in: self, width: width, leading: x)
     }
+    if let page {
+      page.leading = rw > 0 && !overlay ? 20 : nav
+      put(page, sw, 0, room, h)
+      let kept: [NSView] = [page, shade, rail, divider, toggle] + [palette, usageSheet].compactMap { $0 }
+      pageCovers = subviews.filter { view in !view.isHidden && !kept.contains { $0 === view } }
+      pageCovers.forEach { $0.isHidden = true }
+    }
+    if let usageSheet { put(usageSheet, 0, 0, w, h) }
   }
 }
 
+
+extension Workspace {
+  private func layoutRecentChats() {
+    let chats = start.isHidden ? [] : shell.chats.filter { $0.parentID == nil && $0.archivedAt == nil }.sorted { $0.updatedAt > $1.updatedAt }.prefix(5)
+    recentChats.isHidden = chats.isEmpty
+    recentChats.subviews = []
+    let width = min(Measures.emptyWorkspaceListWidth, canvas.bounds.width - 24)
+    var y: CGFloat = 0
+    for chat in chats {
+      let row = SidebarAction(chat.title, "bubble.left", s) { [weak self] in self?.open(chat.id) }
+      row.label.textColor = s.text
+      row.icon.contentTintColor = s.muted
+      row.setChromeFocus(s.accent)
+      row.trailingInset = 60
+      let age = s.label(PageText.age(chat.updatedAt.ISO8601Format()), -2, s.muted)
+      age.alignment = .right
+      row.put(age, width - 58, 6, 48, 18)
+      recentChats.put(row, 0, y, width, 30)
+      y += 30
+    }
+    recentChats.setFrameSize(NSSize(width: width, height: y))
+  }
+}
 
 extension Workspace: NSTextFieldDelegate {
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

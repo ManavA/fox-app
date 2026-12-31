@@ -346,8 +346,8 @@ private func saveWindow(_ window: NSWindow, named name: String, to directory: UR
                 issues += chromeIssues(footer, in: workspace).map { context + " " + $0 }
               }
               let panes = workspace.panes.values.filter(visible)
-              if scene == "split", workspace.canvas.bounds.width >= 600, panes.count != 2 {
-                issues.append(context + " split pane missing")
+              if scene == "split", panes.count != (workspace.canvas.bounds.width < Measures.splitContentMinimum ? 1 : 2) {
+                issues.append(context + " split shows \(panes.count) panes")
               }
               for field in descendants(workspace.bar).compactMap({ $0 as? NSTextField })
               where visible(field) && field.intrinsicContentSize.width > field.frame.width + 2

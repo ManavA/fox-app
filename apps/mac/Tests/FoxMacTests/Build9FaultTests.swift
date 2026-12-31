@@ -322,9 +322,10 @@ private actor SizeServer: FoxServer {
 }
 
 @Test @MainActor func fault18NarrowTerminalHeaderShowsOnlyTheSymbol() throws {
-  let (app, _) = try opened(width: 800)
+  let (app, _) = try opened(width: 1100)
   defer { app.main.close() }
   let workspace = app.workspace
+  workspace.tabs.dockWidths[WorkspaceSplitSurface.terminal.rawValue] = 300
   workspace.toggleWorkspaceSplit(.terminal)
   workspace.layoutSubtreeIfNeeded()
   let details = try #require(every(ActionButton.self, in: workspace.canvas).first {

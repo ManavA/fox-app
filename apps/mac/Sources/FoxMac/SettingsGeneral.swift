@@ -75,7 +75,8 @@ extension Workspace {
       let right = latest[$1.id] ?? $1.sortFallback(order)
       if left != right { return left > right }
       if $0.name != $1.name { return $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-      return $0.id < $1.id
+      let homes = (ComputerID.computer($0.id) == nil, ComputerID.computer($1.id) == nil)
+      return homes.0 == homes.1 ? $0.id < $1.id : homes.0
     }
   }
 }
@@ -526,13 +527,9 @@ extension Workspace {
 
   func openNavigationEntry(_ entry: NavigationEntry) {
     switch entry {
-    case .usage: showUsageLimits()
-    case .pullRequests, .issues:
-      guard let base = here.destination?.base ?? webAddress(p.origin) else {
-        report("Connect to a computer first.")
-        return
-      }
-      NSWorkspace.shared.open(base.appending(path: entry == .pullRequests ? "pull-requests" : "issues"))
+    case .usage: openUsage()
+    case .pullRequests: openPage(.pulls)
+    case .issues: openPage(.issues)
     }
   }
 

@@ -249,6 +249,27 @@ final class SidebarAction: ActionButton {
 
 final class SidebarTable: NSTableView {
   var focusChanged: ((Bool) -> Void)?
+  var rowMenu: ((Int) -> NSMenu)?
+  private var closing: (any NSObjectProtocol)?
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    let row = row(at: convert(event.locationInWindow, from: nil))
+    guard row >= 0, let rowMenu else { return nil }
+    let menu = rowMenu(row)
+    guard !menu.items.isEmpty else { return nil }
+    if let cell = view(atColumn: 0, row: row, makeIfNecessary: false) as? ChatCell {
+      cell.hover(true)
+      closing = NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: menu, queue: .main) { [weak self, weak cell] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          if let cell, let window = self.window { cell.hover(cell.bounds.contains(cell.convert(window.mouseLocationOutsideOfEventStream, from: nil))) }
+          if let closing = self.closing { NotificationCenter.default.removeObserver(closing) }
+          self.closing = nil
+        }
+      }
+    }
+    return menu
+  }
   private var pointerFocus = false
 
   override func mouseDown(with event: NSEvent) {
@@ -708,6 +729,7 @@ final class SourceList: OverlayScroll, NSTableViewDataSource, NSTableViewDelegat
     table.menu = NSMenu()
     table.menu?.autoenablesItems = false
     table.menu?.delegate = self
+    table.rowMenu = { [weak self] in self?.contextMenu($0) ?? NSMenu() }
     table.delegate = self
     table.dataSource = self
     table.setAccessibilityLabel("Chats and projects")

@@ -448,12 +448,19 @@ import Testing
   #expect(child.workspace.leaves == [.chat(a)])
   #expect(child.workspace.drafts[a] === w.drafts[a])
   #expect(w.leaves == [.chat(b)])
+  #expect(!child.workspace.tabs.sidebar)
+  #expect(child.main.contentView?.frame.size == NSSize(width: 720, height: 820))
+  #expect(child.main.title == shell.chats[0].title)
   var saved = SavedWorkspace(w)
   saved.windows = [SavedWorkspace(child.workspace)]
   let key = SymmetricKey(size: .bits256)
   #expect(
     try SavedWorkspace.open(saved.sealed(using: key), using: key).windows?.first?.tabs.layout?
       .leaves == [.chat(a)])
+  child.workspace.close(try #require(child.workspace.tabs.active))
+  #expect(app.children.isEmpty)
+  #expect(w.tabs.containing(.chat(a)) != nil && w.selected == .chat(a))
+  #expect(w.drafts[a]?.text == "Detach this draft")
 }
 
 @Test @MainActor func groupCommand() {

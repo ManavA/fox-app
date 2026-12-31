@@ -474,7 +474,38 @@ final class ChatLinkLabel: NSTextField {
   var openLink: ((ChatLink, Bool) -> Void)?
 
   override func draw(_ dirtyRect: NSRect) {
+    for (rect, color) in findMarks() {
+      color.setFill()
+      NSBezierPath(roundedRect: rect, xRadius: 3, yRadius: 3).fill()
+    }
     NSGraphicsContext.withoutFontSmoothing { super.draw(dirtyRect) }
+  }
+
+  func findMarks() -> [(NSRect, NSColor)] {
+    let text = attributedStringValue
+    var ranges = [(NSRange, NSColor)]()
+    text.enumerateAttribute(.findMark, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+      if let color = value as? NSColor { ranges.append((range, color)) }
+    }
+    guard !ranges.isEmpty else { return [] }
+    let storage = NSTextStorage(attributedString: text)
+    let manager = NSLayoutManager()
+    let area = cell?.drawingRect(forBounds: bounds) ?? bounds
+    let container = NSTextContainer(containerSize: NSSize(width: area.width, height: .greatestFiniteMagnitude))
+    container.lineFragmentPadding = 2
+    manager.addTextContainer(container)
+    storage.addLayoutManager(manager)
+    var marks = [(NSRect, NSColor)]()
+    for (range, color) in ranges {
+      let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+      manager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
+        in: container) { rect, _ in
+        var mark = rect.offsetBy(dx: area.minX, dy: area.minY).insetBy(dx: -1, dy: 2)
+        if !self.isFlipped { mark.origin.y = self.bounds.height - mark.maxY }
+        marks.append((mark, color))
+      }
+    }
+    return marks
   }
 
   override func mouseDown(with event: NSEvent) {

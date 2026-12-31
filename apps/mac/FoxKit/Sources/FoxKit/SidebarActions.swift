@@ -241,32 +241,6 @@ package struct SidebarSnoozePreset: Decodable, Sendable {
   }
 }
 
-package struct SidebarIssues: Decodable, Sendable {
-  package struct Entry: Decodable, Sendable {
-    package let displayKey, title, projectTitle, url: String
-  }
-  package struct Failure: Decodable, Sendable {
-    package let projectTitle, message: String
-  }
-  package let entries: [Entry]
-  package let errors: [Failure]
-  package let nextCursors: [String: String]
-}
-
-extension RemoteServer {
-  package func sidebarIssues(state: String, query: String?, cursors: [String: String]?) async throws -> SidebarIssues {
-    struct Input: Encodable {
-      let state: String
-      let involvement = "all"
-      let limit = 50
-      let query: String?
-      let cursors: [String: String]?
-    }
-    return try await read("issues.list", Input(state: state, query: query, cursors: cursors))
-  }
-}
-
-
 extension RemoteServer {
   package func renameSidebarTerminal(chat: String, terminal: String, name: String) async throws {
     struct Rename: Encodable {

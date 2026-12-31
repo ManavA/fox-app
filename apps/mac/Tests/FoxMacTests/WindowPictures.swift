@@ -47,21 +47,6 @@ private struct WorkTerminal: TerminalSession {
     """)
 }
 
-private struct WorkReports: WorkspaceReportReader {
-  func listPullRequests(_ preferences: PullRequestListPreferences) async throws -> WorkspacePullRequests {
-    try JSONDecoder().decode(WorkspacePullRequests.self, from: Data(Self.pulls.utf8))
-  }
-  func usageReport(days: Int) async throws -> WorkspaceUsage {
-    try JSONDecoder().decode(WorkspaceUsage.self, from: Data(Self.usage.utf8))
-  }
-  static let pulls = #"""
-    {"entries": [{"title": "Round each invoice line before the sum", "url": "https://git.example/invoices/pull/214", "repository": "invoices", "projectTitle": "invoices", "state": "open", "updatedAt": "2026-12-30", "createdAt": "2026-12-29", "number": 214, "additions": 8, "deletions": 3, "isDraft": false}, {"title": "Book each payment once", "url": "https://git.example/billing-api/pull/87", "repository": "billing-api", "projectTitle": "billing-api", "state": "open", "updatedAt": "2026-12-30", "createdAt": "2026-12-29", "number": 87, "additions": 41, "deletions": 12, "isDraft": false}, {"title": "Show the due date on the PDF", "url": "https://git.example/invoices/pull/213", "repository": "invoices", "projectTitle": "invoices", "state": "open", "updatedAt": "2026-12-30", "createdAt": "2026-12-29", "number": 213, "additions": 26, "deletions": 4, "isDraft": false}, {"title": "Read tax rates per country", "url": "https://git.example/billing-api/pull/86", "repository": "billing-api", "projectTitle": "billing-api", "state": "open", "updatedAt": "2026-12-30", "createdAt": "2026-12-29", "number": 86, "additions": 112, "deletions": 30, "isDraft": true}, {"title": "Export bookings as CSV", "url": "https://git.example/billing-api/pull/85", "repository": "billing-api", "projectTitle": "billing-api", "state": "open", "updatedAt": "2026-12-30", "createdAt": "2026-12-29", "number": 85, "additions": 74, "deletions": 2, "isDraft": false}], "errors": [], "truncated": false}
-    """#
-  static let usage = #"""
-    {"buckets": [{"provider": "codex", "model": "GPT-5.4", "costUsd": 18.4, "totals": {"uncachedInputTokens": 2100000, "cachedInputTokens": 9400000, "cacheCreationTokens": 0, "outputTokens": 310000}}, {"provider": "claudeAgent", "model": "Claude Opus 4.6", "costUsd": 26.9, "totals": {"uncachedInputTokens": 900000, "cachedInputTokens": 12200000, "cacheCreationTokens": 800000, "outputTokens": 270000}}], "sources": [{"status": "ok"}]}
-    """#
-}
-
 @MainActor private struct Work {
   static let start = Date.now.addingTimeInterval(-300)
   static let folder = "/work/invoices"
@@ -362,7 +347,7 @@ private struct WorkReports: WorkspaceReportReader {
           try await shot("new", app.workspace)
           window.close()
         }
-        if wants("answer") || wants("search") || wants("usage") || wants("settings") || wants("changes") {
+        if wants("answer") || wants("search") || wants("settings") || wants("changes") {
           let (app, window) = try stage()
           let w = app.workspace
           try open(app, "total", Work.answer())
@@ -383,16 +368,6 @@ private struct WorkReports: WorkspaceReportReader {
             w.layoutSubtreeIfNeeded()
             (w.panes[.chat("total")]?.content as? Conversation)?.transcript.scrollToEnd()
             try await shot("changes", w)
-          }
-          if wants("usage") || wants("pulls") {
-            for (name, report) in [("usage", WorkspaceReport.usage), ("pulls", .pulls)] {
-              let view = WorkspaceReportView(report, workspace: w, reader: WorkReports())
-              view.frame = NSRect(x: 0, y: 0, width: min(width, 980), height: 560)
-              view.appearance = w.appearance
-              window.contentView = view
-              try await Task.sleep(for: .milliseconds(300))
-              try await shot(name, view)
-            }
           }
           if wants("settings") {
             let settings = Settings(w)

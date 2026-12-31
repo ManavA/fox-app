@@ -1232,7 +1232,7 @@ final class MessageRow: Surface {
     var pictureX = lead
     var pictureRow: CGFloat = 0
     let sentPictures = item.attachments.filter { $0.type == .image && item.sending != true }
-    if user, !sentPictures.isEmpty { y += bubbleMessage.text.isEmpty ? 0 : 8 }
+    if user, !body.isHidden, !item.attachments.isEmpty { y += Measures.promptAttachmentGap }
     for file in sentPictures {
       let size = pictures?.frame(file.id, maximum: w - lead - inset) ?? NSSize(width: 220, height: 120)
       if pictureX > lead, pictureX + size.width > w - inset {

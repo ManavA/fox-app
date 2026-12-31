@@ -1272,13 +1272,13 @@ final class Conversation: Surface, NSTextViewDelegate {
     let choice = catalog.isEmpty && rememberedModel == nil ? chooseAgent : modelControl
     var modelRight = trailing
     if !isHero {
-      permission.font = s.font(-1, .medium)
+      permission.font = s.font(-1)
       permission.contentTintColor = s.composerInk
       let symbol = NewChatChoices.permissionSymbols[draftPermissionIndex]
       permission.image = symbol == "lock" ? ChromeGlyph.shared(.lock, size: Measures.standardSymbol, trailing: 3)
         : ChromeGlyph.spaced(s.symbol(symbol, size: Measures.compactSymbol), trailing: 4)
       permission.imagePosition = .imageLeading
-      let preferred = ceil(permission.intrinsicContentSize.width) + 10
+      let preferred = ceil(permission.intrinsicContentSize.width) + 18
       let canShowTitle = trailing - preferred - Measures.composerModelLeadingClearance >= 120
       permission.imagePosition = canShowTitle ? .imageLeading : .imageOnly
       permission.isHidden = existingCheckout == nil

@@ -47,6 +47,10 @@ final class ChangesInlineDiff: Surface {
   var draftAttachments: (() -> [Attachment])?
   var commentSection: (() -> (id: String, title: String))?
   var addComment: ((Attachment) -> Bool)?
+  var lineComment: ((String, Bool, [Line], String) -> Bool)?
+  var agentComment: ((String, Bool, [Line], String) -> Bool)?
+  var accessory: ((String) -> PageFlow?)?
+  var notes: ((String) -> [(anchor: String, view: any Fitted)])?
   var deleteComment: ((Attachment) -> Void)?
   var openFile: ((String) -> Void)?
   var clipboardPath: ((String) -> String)?
@@ -218,7 +222,9 @@ final class ChangesInlineDiff: Surface {
           copy.contentTintColor = style.muted
         }
       }
-      let copyX = min(width - 112, 61 + ceil(header.intrinsicContentSize.width))
+      let extra = accessory?(file.path)
+      let extraWidth = extra.map { $0.items.reduce(CGFloat(0)) { $0 + $1.intrinsicContentSize.width + 6 } } ?? 0
+      let copyX = max(80, min(width - 112 - extraWidth, 61 + ceil(header.intrinsicContentSize.width)))
       expand.title = ""
       expand.imagePosition = .imageOnly
       doc.put(expand, 3, y, 27, 32)
@@ -227,6 +233,7 @@ final class ChangesInlineDiff: Surface {
       header.menu = NSMenu()
       header.menu?.chatAction("Copy file path") { copy.run?() }
       doc.put(copy, copyX, y + 4, 24, 24)
+      if let extra { doc.put(extra, width - 87 - extraWidth, y + 2, extraWidth, 28) }
       doc.put(add, width - 87, y + 7, 35, 18)
       doc.put(remove, width - 47, y + 7, 35, 18)
       y += 32
@@ -468,6 +475,7 @@ extension ChangesInlineDiff {
     }
     var marks = [Int: NSRange](), removedMarks = [Int: NSRange]()
     let section = commentSection?().id ?? "branch"
+    let inlineNotes = notes?(path) ?? []
     let attachments = (draftAttachments?() ?? []).filter {
       $0.terminalContext?.filePath == path && $0.terminalContext?.sectionId == section
     }
@@ -524,7 +532,7 @@ extension ChangesInlineDiff {
       let height = max(20, ceil(text.cell?.cellSize(forBounds: NSRect(x: 0, y: 0,
         width: textWidth, height: .greatestFiniteMagnitude)).height ?? 20))
       row.put(text, gutter + 8, 0, textWidth, height)
-      if let number, addComment != nil {
+      if let number, addComment != nil || lineComment != nil {
         let plus = DiffCommentButton(style: cellStyle, title: "Add comment on line \(number)") {
           [weak self, weak row] in
           guard let self, let row else { return }
@@ -567,6 +575,11 @@ extension ChangesInlineDiff {
         }
         doc.put(trash, x + width - 32, cursor, 26, 26)
         cursor += labelHeight
+      }
+      for note in inlineNotes where anchors.contains(note.anchor) {
+        let wide = min(width - 28, 760), tall = note.view.height(for: wide)
+        doc.put(note.view, x + 14, cursor + 6, wide, tall)
+        cursor += tall + 12
       }
     }
 
@@ -685,12 +698,24 @@ extension ChangesInlineDiff {
     let hint = style.label("⌘ + Enter to add to draft", -3, style.muted)
     let cancel = style.button("Cancel") { [weak popover] in popover?.close() }
     let submit = style.button("Comment") { [weak self, weak popover, weak input] in
-      guard let self, let input,
-        let attachment = Self.commentAttachment(path: path, oldSide: oldSide, range: range,
+      guard let self, let input else { return }
+      if let lineComment {
+        guard lineComment(path, oldSide, lines, input.stringValue) else { return }
+        popover?.close()
+        needsLayout = true
+        return
+      }
+      guard let attachment = Self.commentAttachment(path: path, oldSide: oldSide, range: range,
           text: input.stringValue, lines: lines, section: commentSection?() ?? ("branch", "Branch")), addComment?(attachment) == true
       else { return }
       popover?.close()
       needsLayout = true
+    }
+    if lineComment != nil { submit.title = "Add to review" }
+    let agent = agentComment.map { act in
+      style.button("Add to agent") { [weak popover, weak input] in
+        if let input, act(path, oldSide, lines, input.stringValue) { popover?.close() }
+      }
     }
     submit.paint(style.raised, style.corner(6), style.line)
     submit.isEnabled = false
@@ -702,9 +727,10 @@ extension ChangesInlineDiff {
     submit.keyEquivalent = "\r"
     submit.keyEquivalentModifierMask = [.command]
     form.put(input, 12, 12, 328, 72)
-    form.put(hint, 12, 93, 165, 24)
-    form.put(cancel, 181, 92, 68, 28)
-    form.put(submit, 254, 92, 86, 28)
+    if let agent { form.put(agent, 12, 92, 96, 28) } else { form.put(hint, 12, 93, 165, 24) }
+    let submitWidth: CGFloat = lineComment == nil ? 86 : 104
+    form.put(cancel, 335 - submitWidth - 68, 92, 68, 28)
+    form.put(submit, 340 - submitWidth, 92, submitWidth, 28)
     annotation = popover
     popover.show(relativeTo: anchor.bounds, of: anchor, preferredEdge: .maxY)
     form.window?.makeFirstResponder(input)

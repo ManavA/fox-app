@@ -97,6 +97,14 @@ extension Workspace {
       toggleSidebar()
       return true
     }
+    if let usageSheet {
+      usageSheet.close()
+      return true
+    }
+    if let page {
+      if !page.escape() { closePage() }
+      return true
+    }
     if let browser = focusedBrowser, browser.finding {
       browser.showFind(false)
       return true

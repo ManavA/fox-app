@@ -139,6 +139,11 @@ struct Preferences: Codable {
   var sidebarRecentQueries: [String]?
   var pullRequestList: PullRequestListPreferences?
   var usageReportDays: Int?
+  var pullRequestViews: [SavedPageView<PullRequestListPreferences>]?
+  var issueList: IssueListPreferences?
+  var issueViews: [SavedPageView<IssueListPreferences>]?
+  var usageMetric: String?
+  var usageHiddenProviders: [String]?
   var sidebarWorkingShelfEnabled: Bool?
   var boringSidebarEnabled: Bool?
   var mutedChats: Set<String>?
@@ -720,8 +725,8 @@ class ActionButton: NSButton {
         width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver,
         fraction: 1, respectFlipped: true, hints: nil)
     }
-    text.draw(in: NSRect(x: Measures.contextLabelX, y: floor((bounds.height - height) / 2),
-      width: max(0, bounds.width - Measures.contextLabelX), height: height))
+    let x = max(Measures.contextLabelX, Measures.contextSymbolX + (image?.size.width ?? 0) + 3)
+    text.draw(in: NSRect(x: x, y: floor((bounds.height - height) / 2), width: max(0, bounds.width - x), height: height))
   }
 
   func setChromeFocus(_ ink: NSColor) {

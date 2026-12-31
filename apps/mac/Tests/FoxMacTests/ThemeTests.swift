@@ -204,7 +204,7 @@ struct NativeThemeTests {
       #expect(abs(palette.frame.midX - workspace.bounds.midX) <= 1)
       let visible = palette.table.visibleRect
       let rows = palette.table.rows(in: visible)
-      #expect((8...10).contains(rows.length))
+      #expect(rows.length >= 4 && palette.frame.height <= size.height * 0.6)
       #expect(visible.contains(palette.table.rect(ofRow: NSMaxRange(rows) - 1)))
       #expect(palette.table.selectedRow == 0)
       let first = try #require(palette.table.view(atColumn: 0, row: 0, makeIfNecessary: true))
