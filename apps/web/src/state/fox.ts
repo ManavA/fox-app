@@ -8,6 +8,11 @@ export const foxFind = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime
   tag: WS_METHODS.foxFind,
 });
 
+export const foxChoose = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
+  label: "environment-data:fox:choose",
+  tag: WS_METHODS.foxChoose,
+});
+
 export const foxRead = createEnvironmentRpcQueryAtomFamily(connectionAtomRuntime, {
   label: "environment-data:fox:read",
   tag: WS_METHODS.foxRead,

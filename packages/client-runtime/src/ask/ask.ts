@@ -199,6 +199,8 @@ export interface AskOptions {
   /** Offers the request itself as work for an agent. */
   readonly task?: AskTask | null;
   readonly limit?: number;
+  /** Keeps weak rows too, for a second judge. */
+  readonly weak?: boolean;
 }
 
 /** One list over everything: exact names first, then the nearest meaning. */
@@ -289,7 +291,7 @@ export function rankAsk(query: string, index: AskIndex, options: AskOptions = {}
       0.15 * lift +
       (pick === -1 ? 0 : 2 - pick * 0.01) +
       (wantsFailure && doc.failing === true ? 1 : 0);
-    if (score < LOWEST) continue;
+    if (score < (options.weak ? LOWEST / 2 : LOWEST)) continue;
     const showsWhy = typed.some(({ stem, light }) => !light && fields[0]!.words.has(stem));
     rows.push({
       id: doc.id,
@@ -299,6 +301,12 @@ export function rankAsk(query: string, index: AskIndex, options: AskOptions = {}
     });
   }
   rows.sort((left, right) => right.score - left.score);
-  const least = FAR_BEHIND * Math.min(1, rows[0]?.score ?? 0);
-  return rows.filter(({ score }) => score >= least).slice(0, options.limit ?? ASK_ROWS);
+  if (options.weak) return rows.slice(0, options.limit ?? ASK_ROWS);
+  return goodRows(rows, options.limit);
+}
+
+/** The rows worth showing among sorted ones. */
+export function goodRows(rows: ReadonlyArray<AskRow>, limit = ASK_ROWS): AskRow[] {
+  const least = Math.max(LOWEST, FAR_BEHIND * Math.min(1, rows[0]?.score ?? 0));
+  return rows.filter(({ score }) => score >= least).slice(0, limit);
 }

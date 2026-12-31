@@ -61,6 +61,7 @@ const environment = (threads: ReadonlyArray<FakeThread> = THREADS) => {
     providers: [CODEX_PROVIDER, CLAUDE_PROVIDER],
     acceptCommands: true,
     plainWordSearch: true,
+    chooseName: true,
   });
 };
 const rows = () => page.getByRole("option");
@@ -226,4 +227,36 @@ it("fits a phone", async () => {
   await expect.element(page.getByRole("switch").first()).toBeVisible();
   const box = page.getByTestId("command-palette").element();
   expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
+});
+
+const means = (name: string) =>
+  answerRpc(WS_METHODS.foxChoose, (input: never) => {
+    const { names } = input as { readonly names: ReadonlyArray<string> };
+    const at = names.findIndex((label) => label.includes(name));
+    return Effect.succeed({
+      likely: at < 0 ? [] : names.map((_, index) => (index === at ? 1 : 0)),
+    });
+  });
+
+it("adds what the local model understood", async () => {
+  using _model = means("usage");
+  using _environment = environment();
+  await using app = await open();
+  await ask("zzqx blorp");
+  await expect.element(first()).toMatchTextContent(/usage/i);
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(app.router.state.location.pathname).toContain("usage"));
+});
+
+it("asks by name before it changes something only the model understood", async () => {
+  using _model = means("Archive");
+  using _environment = environment();
+  await using _app = await open();
+  await ask("archiv thing for ridge walkers");
+  await expect.element(first()).toMatchTextContent("Archive");
+  const sent = dispatchedCommands().length;
+  await userEvent.keyboard("{Enter}");
+  const question = page.getByRole("alertdialog");
+  await expect.element(question).toMatchTextContent("Plan the north ridge map");
+  expect(dispatchedCommands().slice(sent)).toEqual([]);
 });

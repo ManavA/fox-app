@@ -1,12 +1,15 @@
 import {
   type AskDoc,
   type AskKind,
+  ASK_ROWS,
   buildAskIndex,
+  goodRows,
   rankAsk,
   readAhead,
 } from "@t3tools/client-runtime/ask";
 import { asksForFailure, askTask } from "@t3tools/client-runtime/ask-intent";
-import { askPicksFor } from "@t3tools/client-runtime/ask-picks";
+import { askCandidates, joinMeaning } from "@t3tools/client-runtime/ask-meaning";
+import { askPicksFor, mostPickedActions } from "@t3tools/client-runtime/ask-picks";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -54,6 +57,7 @@ import { AskRowEnd, AskSettingField } from "./AskRowParts";
 import { ASK_SETTING_CONTROLS, askSettingPatch, readAskSetting } from "./askSettingControls";
 import { clearAskPicks, readAskPicks, saveAskPick } from "./askPicksStore";
 import { askDocsOf, askDocOf, itemName, threadDocOf } from "./askDocs";
+import { askQuestion, useAskAfterPause, useAskMeaning } from "./useAskMeaning";
 import { useAskSources } from "./useAskSources";
 import { useStopChats } from "./useStopChats";
 
@@ -64,6 +68,9 @@ const MESSAGE_HITS = 24;
 const READ_AHEAD = 50;
 /** Below this, Enter opens a setting instead of changing it. */
 const SURE = 0.6;
+/** Rows that only open something, or ask by themselves. Any other row asks first when it is not sure. */
+const OPENS =
+  /^(?:thread:|terminal:|page:|note:|code:|file:|skill:|task:|project|setting:|find-|action:(?:new-|add-project|change-|copy-|issues|link-pull|next-agent|open-|project-settings|pull-requests|search-|settings|setup|share-|stop-|theme-editor|usage|use-in-another|workflows|wrapped)|thread-action:(?:popout|copy))/u;
 /** The word of the message that answers the request, so the chat opens with it in view. */
 function wordInMessage(snippet: string, query: string): string {
   const asked = new Set(
@@ -77,9 +84,11 @@ function wordInMessage(snippet: string, query: string): string {
   );
 }
 
-export function useCommandPaletteAsk(input: {
+interface AskInput {
   /** Empty while the field does something else, such as picking a folder. */
   readonly query: string;
+  /** The text in the field, which can be ahead of `query`. */
+  readonly typed: string;
   readonly actionItems: ReadonlyArray<Item>;
   readonly settingItems: ReadonlyArray<CommandPaletteActionItem>;
   readonly threadItems: ReadonlyArray<CommandPaletteActionItem>;
@@ -94,11 +103,57 @@ export function useCommandPaletteAsk(input: {
   /** The person moved in the list: rows keep their places from then on. */
   readonly interacted: boolean;
   readonly newThread: NewThreadHandler;
-}): {
+}
+
+interface AskList {
   readonly group: CommandPaletteGroup | null;
   readonly isPending: boolean;
   readonly showsAll: boolean;
-} {
+  readonly query: string;
+  readonly values: ReadonlyArray<string>;
+  readonly question: string;
+}
+
+const NOTHING: AskList = {
+  group: null,
+  isPending: false,
+  showsAll: false,
+  query: "",
+  values: [],
+  question: "",
+};
+
+/** The list on screen, readable by the next render without causing one. */
+function createKeptList() {
+  let list = NOTHING;
+  return {
+    save(next: AskList) {
+      list = next;
+    },
+    whileTyping: (_typed: string) => list,
+    held: (query: string, interacted: boolean) =>
+      interacted && list.query === query ? list.values : null,
+  };
+}
+
+export function useCommandPaletteAsk(input: AskInput): AskList {
+  const meaning = useAskMeaning(
+    input.projectRef?.environmentId ?? input.environmentIds[0] ?? null,
+    input.query,
+  );
+  const [kept] = useState(createKeptList);
+  const list = useAskList(input, meaning, kept);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Remembers what is on screen after it is.
+  useEffect(() => kept.save(list), [kept, list]);
+  useAskAfterPause(list.question, meaning.setQuestion);
+  return list;
+}
+
+function useAskList(
+  input: AskInput,
+  meaning: ReturnType<typeof useAskMeaning>,
+  kept: ReturnType<typeof createKeptList>,
+): AskList {
   const gt = useGT();
   const messages = useMessages();
   const navigate = useNavigate();
@@ -122,10 +177,6 @@ export function useCommandPaletteAsk(input: {
   const previews = useActivePreviewSessions();
   const stopChats = useStopChats();
   const [allFor, setAllFor] = useState<string | null>(null);
-  const [shown, setShown] = useState<{
-    readonly query: string;
-    readonly values: ReadonlyArray<string>;
-  }>({ query: "", values: [] });
 
   const settingDocs = askDocsOf(input.settingItems, "setting");
   // Of equal answers the chat used last comes first.
@@ -150,7 +201,9 @@ export function useCommandPaletteAsk(input: {
     return () => window.clearTimeout(timer);
   }, [threadDocs]);
 
-  if (!searching) return { group: null, isPending: false, showsAll: false };
+  if (!searching) return NOTHING;
+  // The field changed and the list did not yet: this pass only draws the letter.
+  if (input.typed !== query) return kept.whileTyping(input.typed);
 
   const picks = readAskPicks();
   const items = new Map<string, { readonly item: Item; readonly kind: AskKind }>();
@@ -378,23 +431,26 @@ export function useCommandPaletteAsk(input: {
   }
 
   const picked = askPicksFor(picks, query);
-  const ranked = rankAsk(query, buildAskIndex([...docs.values()]), {
+  const found = rankAsk(query, buildAskIndex([...docs.values()]), {
     picked,
     task: projectRef === null ? null : askTask(query),
+    limit: 30,
+    weak: true,
   });
-  const why = new Map(ranked.map((row) => [row.id, row.why]));
-  const sure = new Set(ranked.filter(({ score }) => score >= SURE).map(({ id }) => id));
-  const holds = input.interacted && shown.query === query;
-  const values = holds
-    ? shown.values.filter((value) => items.has(value))
-    : ranked.map(({ id }) => id);
-  if (
-    shown.query !== query ||
-    shown.values.length !== values.length ||
-    shown.values.some((value, at) => value !== values[at])
-  ) {
-    setShown({ query, values });
-  }
+  const ranked = goodRows(found);
+  const question = meaning.isOffered
+    ? askQuestion(query, askCandidates(found, docs, mostPickedActions(picks)))
+    : "";
+  const why = new Map(found.map((row) => [row.id, row.why]));
+  // A pick lifts a row by 2, but says nothing about how well the words fit.
+  const sure = new Set(
+    found
+      .filter(({ id, score }) => score - (picked.includes(id) ? 2 : 0) >= SURE)
+      .map(({ id }) => id),
+  );
+  const values = (
+    kept.held(query, input.interacted) ?? joinMeaning(ranked, meaning.choices, ASK_ROWS)
+  ).filter((value) => items.has(value));
 
   const rowOf = (value: string): Item => {
     const { item: found, kind } = items.get(value)!;
@@ -443,19 +499,24 @@ export function useCommandPaletteAsk(input: {
   /** Ends or deletes something: asks first, by name, whatever the settings say. */
   function withSecondStep(item: Item): Item {
     const title = openThread?.title ?? "";
+    const isSafe = sure.has(item.value) || OPENS.test(item.value);
     const question =
       item.value === "thread-action:delete" && !getClientSettings().confirmThreadDelete
         ? gt`Delete chat "${{ title }}"?`
         : item.value === "action:restart-agent-session"
           ? gt`Restart the agent of "${{ title }}"?`
-          : null;
+          : isSafe || item.value === "thread-action:delete"
+            ? null
+            : item.value.startsWith("thread-action:") && title !== ""
+              ? `${itemName(item)}: "${title}"?`
+              : `${itemName(item)}?`;
     if (question === null || item.kind !== "action") return item;
     return {
       ...item,
       run: async () =>
         runAfterCommandPalette(async () => {
           const confirmed = await requestConfirmDialog(question, {
-            variant: "destructive",
+            ...(isSafe ? { variant: "destructive" as const } : {}),
             confirmLabel: itemName(item),
           });
           if (confirmed) await item.run();
@@ -526,6 +587,9 @@ export function useCommandPaletteAsk(input: {
 
   const showsAll = allFor === query;
   return {
+    query,
+    values,
+    question,
     showsAll,
     isPending: sources.chats.isPending,
     group: {

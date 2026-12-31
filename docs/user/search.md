@@ -24,6 +24,8 @@ Each row names its source: a setting, chat, file, code, note, terminal, page, sk
 
 Settings, actions, chat names, terminals and open pages need no network. Messages, code and notes come from each connected computer a moment later. Once you move in the list, rows keep their places.
 
+When the local decision model is on and running, it also moves likely rows up after a short pause. A change that it found, and your words did not, asks first or only opens the setting.
+
 Code and notes need [FoxDB](https://github.com/ManavA/foxdb) and an open project. Notes cover the 100 newest of the project. "The failing test" is a test that failed in the last test run of the open chat.
 
 The phone field finds actions, chats, messages, projects and terminals. Settings in their row, code, notes and remembered picks are on the computer only.

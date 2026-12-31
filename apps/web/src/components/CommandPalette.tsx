@@ -530,11 +530,12 @@ function OpenCommandPaletteDialog(props: {
   const { query, views: viewStack } = searchState;
   const viewGeneration = useRef(0);
   const setQuery = (query: string) => dispatchSearch({ type: "query", query });
-  const lazyQuery = useDeferredValue(query);
+  const lazySearch = useDeferredValue(searchState);
   // Enter and numbered shortcuts apply the typed text at once, so they never run a row that older
   // text left on screen.
   const [enteredSearch, setEnteredSearch] = useState<typeof searchState | null>(null);
-  const deferredQuery = enteredSearch === searchState ? query : lazyQuery;
+  const shownSearch = enteredSearch === searchState ? searchState : lazySearch;
+  const deferredQuery = shownSearch.query;
   const isActionsOnly = deferredQuery.startsWith(">");
   const [highlight] = useState(createPaletteHighlight);
   const setHighlightedItemValue = (value: string | null) => {
@@ -543,7 +544,7 @@ function OpenCommandPaletteDialog(props: {
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a theme preview must not outlive the palette
   useEffect(() => () => previewHighlightedTheme(null), []);
-  const [interactedSearchQuery, setInteractedSearchQuery] = useState<string | null>(null);
+  const [interactedSearch, setInteractedSearch] = useState<typeof searchState | null>(null);
   const resultListRef = useRef<LegendListRef | null>(null);
   // A pushed view drops the typed highlight until the user moves it again.
   const highlightClearedRef = useRef(viewStack.length > 0);
@@ -684,17 +685,9 @@ function OpenCommandPaletteDialog(props: {
   const firstViewGroup = currentView?.groups[0]?.value;
   const isThemeView = firstViewGroup === "themes" || firstViewGroup?.startsWith("themes:") === true;
   const threadSearchQuery = currentView === null && !isActionsOnly ? deferredQuery : "";
-  const [previousThreadSearchQuery, setPreviousThreadSearchQuery] = useState(threadSearchQuery);
-  if (previousThreadSearchQuery !== threadSearchQuery) {
-    setPreviousThreadSearchQuery(threadSearchQuery);
-    if (interactedSearchQuery !== null) {
-      setInteractedSearchQuery(null);
-    }
-  }
+  const interacted = threadSearchQuery.length > 0 && interactedSearch === shownSearch;
   const markSearchInteracted = () => {
-    if (threadSearchQuery.length > 0 && interactedSearchQuery !== threadSearchQuery) {
-      setInteractedSearchQuery(threadSearchQuery);
-    }
+    if (threadSearchQuery.length > 0 && !interacted) setInteractedSearch(shownSearch);
   };
   const [browseGeneration, setBrowseGeneration] = useState(0);
   const [browseNavigation] = useState(createBrowseNavigationCoordinator);
@@ -1213,8 +1206,7 @@ function OpenCommandPaletteDialog(props: {
   } = useCommandPaletteThreadItems({
     activeThread: activeThread ?? null,
     threadSearchQuery,
-    hasInteractedWithResults:
-      threadSearchQuery.length > 0 && interactedSearchQuery === threadSearchQuery,
+    hasInteractedWithResults: interacted,
   });
   // Recent means used recently: written in or opened, whichever is later. The
   // open thread would always lead that list, so it is left out.
@@ -2698,6 +2690,7 @@ function OpenCommandPaletteDialog(props: {
     addProjectCloneFlow === null;
   const ask = useCommandPaletteAsk({
     query: asksEverything ? deferredQuery : "",
+    typed: query,
     actionItems: [
       ...actionItems,
       ...workspaceTabItems,
@@ -2713,7 +2706,7 @@ function OpenCommandPaletteDialog(props: {
     projectKey: contextualProjectGroup?.projectKey ?? null,
     threadRef: shownThreadRef,
     cwd: activeCopyThreadOrDraft?.worktreePath ?? activeCopyProject?.workspaceRoot ?? null,
-    interacted: interactedSearchQuery === threadSearchQuery,
+    interacted,
     newThread: handleNewThread,
   });
   const start = useAskStart({
@@ -3925,8 +3918,7 @@ function OpenCommandPaletteDialog(props: {
       const rowsAreStale = deferredQuery !== query;
       if (rowsAreStale) flushSync(() => setEnteredSearch(searchState));
       // Until the person moves, Enter means the first row, also when better rows just arrived.
-      const takesFirst =
-        !rowsAreStale && ask.group !== null && interactedSearchQuery !== threadSearchQuery;
+      const takesFirst = !rowsAreStale && ask.group !== null && !interacted;
       // The new rows move the highlight to whatever took its position, so look up the row chosen before.
       const highlightedItem =
         findActiveItem(takesFirst ? null : highlightedItemValue) ??

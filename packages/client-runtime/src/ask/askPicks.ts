@@ -24,5 +24,17 @@ export function recordAskPick(picks: AskPicks, query: string, id: string): AskPi
   ]);
 }
 
+/** The actions picked for the most requests. */
+export function mostPickedActions(picks: AskPicks): ReadonlyArray<string> {
+  const counts = new Map<string, number>();
+  for (const id of Object.values(picks).flat()) {
+    if (/^(?:thread-)?action:/u.test(id)) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, 4)
+    .map(([id]) => id);
+}
+
 export const askPicksFor = (picks: AskPicks, query: string): ReadonlyArray<string> =>
   picks[requestKey(query)] ?? [];
