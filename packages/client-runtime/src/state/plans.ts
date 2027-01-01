@@ -1,0 +1,33 @@
+import type { Plan, PlanAppResult, PlanAppStatus } from "@t3tools/contracts/commander";
+
+export type PlanView =
+  | "draft"
+  | "trying"
+  | "running"
+  | "on"
+  /** On, but its branch cannot be read or a change waits for tomorrow. */
+  | "blocked"
+  | "paused"
+  | "off";
+
+/** One missed look is no news: the network comes and goes. */
+const MISSES_TO_TELL = 2;
+
+export function planView(plan: Plan): PlanView {
+  const run = plan.runs[0];
+  if (run !== undefined && run.state !== "ended") return run.kind === "try" ? "trying" : "running";
+  if (plan.state !== "on") return plan.state;
+  return planProblem(plan) !== null || plan.look?.held === true ? "blocked" : "on";
+}
+
+export const planProblem = ({ state, look }: Plan) =>
+  state === "on" && look !== null && look.misses >= MISSES_TO_TELL ? look.problem : null;
+
+const CHECKED: ReadonlySet<PlanAppStatus> = new Set(["passed", "unchanged"]);
+/** How many apps need no look. A pass with changed tests is not one of them. */
+export const planPassed = (apps: ReadonlyArray<PlanAppResult>) =>
+  apps.filter(({ status }) => CHECKED.has(status)).length;
+
+/** What the newest version still waits for. */
+export const planNeedsApproval = (plan: Plan) =>
+  plan.state === "draft" || (plan.approved !== null && plan.approved.version !== plan.version);

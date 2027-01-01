@@ -227,6 +227,16 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         tag: WS_METHODS.goalSubscribe,
       }),
     },
+    plan: {
+      act: createEnvironmentRpcCommand(runtime, {
+        label: "environment-data:plan:action",
+        tag: WS_METHODS.planAction,
+      }),
+      subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+        label: "environment-data:plan",
+        tag: WS_METHODS.planSubscribe,
+      }),
+    },
     runSteps: {
       subscribe: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:run-steps",

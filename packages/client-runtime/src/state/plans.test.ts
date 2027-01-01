@@ -1,0 +1,60 @@
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { Plan, PlanAppResult, PlanRun } from "@t3tools/contracts/commander";
+import { expect, it } from "vite-plus/test";
+
+import { planNeedsApproval, planPassed, planProblem, planView } from "./plans.ts";
+
+const plan = (fields: Partial<Plan>): Plan => ({
+  planId: "plan",
+  threadId: null,
+  state: "on",
+  version: 1,
+  body: {} as Plan["body"],
+  approved: { version: 1, at: "", by: "" },
+  look: null,
+  runs: [],
+  updatedAt: "",
+  ...fields,
+});
+const run = (kind: PlanRun["kind"], state: PlanRun["state"]): PlanRun => ({
+  runId: "run",
+  version: 1,
+  kind,
+  from: "a",
+  to: "b",
+  state,
+  startedAt: "",
+  endedAt: null,
+  apps: [],
+});
+const look = { at: "", nextAt: null, problem: null, misses: 0, held: false };
+
+it("shows what a plan does now before what it is set to", () => {
+  expect(planView(plan({ runs: [run("try", "queued")], state: "draft" }))).toBe("trying");
+  expect(planView(plan({ runs: [run("run", "running")] }))).toBe("running");
+  expect(planView(plan({ runs: [run("run", "ended")] }))).toBe("on");
+  expect(planView(plan({ state: "paused" }))).toBe("paused");
+});
+
+it("tells of a branch that cannot be read from the second miss on, and only while on", () => {
+  const missed = (misses: number) => ({ ...look, problem: "unreachable" as const, misses });
+  expect(planView(plan({ look: missed(1) }))).toBe("on");
+  expect(planView(plan({ look: missed(2) }))).toBe("blocked");
+  expect(planProblem(plan({ look: missed(2), state: "off" }))).toBeNull();
+  expect(planView(plan({ look: { ...look, held: true } }))).toBe("blocked");
+});
+
+it("counts no pass with changed tests as done", () => {
+  const statuses = ["passed", "unchanged", "passed-tests-changed", "failed"] as const;
+  expect(
+    planPassed(
+      statuses.map((status) => ({ status, project: ProjectId.make(status) }) as PlanAppResult),
+    ),
+  ).toBe(2);
+});
+
+it("asks again for a version that nobody turned on", () => {
+  expect(planNeedsApproval(plan({}))).toBe(false);
+  expect(planNeedsApproval(plan({ version: 2 }))).toBe(true);
+  expect(planNeedsApproval(plan({ state: "draft", approved: null }))).toBe(true);
+});

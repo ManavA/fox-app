@@ -1,0 +1,452 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  Plan,
+  PlanAction,
+  PlanAppResult,
+  PlanAppStatus,
+  PlanRun,
+} from "@t3tools/contracts/commander";
+import { goalCheckName } from "@t3tools/client-runtime/state/goals";
+import {
+  planNeedsApproval,
+  planPassed,
+  planProblem,
+  planView,
+  type PlanView,
+} from "@t3tools/client-runtime/state/plans";
+import type { GoalCheckResult } from "@t3tools/contracts/goal";
+import { T, useGT, useMessages } from "gt-react";
+import { ChevronRightIcon, WaypointsIcon } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+
+import { cn } from "~/lib/utils";
+import { useProjects } from "../../state/entities";
+import { runtimeModeConfig } from "../chat/runtimeModeConfig";
+import { GoalAgent } from "../goal/GoalAgent";
+import { CheckResult } from "../goal/GoalLine";
+import { useGoalLabels } from "../goal/goalLabels";
+import { Button, InlineButton } from "../ui/button";
+import { usePlanLabels } from "./planLabels";
+
+const VIEW_TONES: Partial<Record<PlanView, string>> = {
+  on: "text-success-foreground",
+  blocked: "text-warning-foreground",
+  paused: "text-warning-foreground",
+};
+const STATUS_TONES: Partial<Record<PlanAppStatus, string>> = {
+  passed: "text-success-foreground",
+  unchanged: "text-success-foreground",
+  "passed-tests-changed": "text-warning-foreground",
+  failed: "text-destructive-foreground",
+  "not-checked": "text-warning-foreground",
+  "not-finished": "text-warning-foreground",
+  unreachable: "text-warning-foreground",
+};
+
+export function PlanCard({
+  environmentId,
+  plan,
+  workflows,
+  mayApprove,
+  canAct,
+  busy = false,
+  error = null,
+  onAction,
+  onTurnOnWorkflows,
+  onChange,
+  onOpenThread,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly plan: Plan;
+  /** Whether workflows, which carry plans out, are on. */
+  readonly workflows: boolean;
+  /** Whether Fox knows this app to be the person's, so its yes counts. */
+  readonly mayApprove: boolean;
+  readonly canAct: boolean;
+  readonly busy?: boolean;
+  readonly error?: string | null;
+  readonly onAction: (action: PlanAction["action"]) => void;
+  /** Absent when somebody else decides it. */
+  readonly onTurnOnWorkflows?: (() => void) | undefined;
+  readonly onChange?: (() => void) | undefined;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const labels = usePlanLabels();
+  const view = planView(plan);
+  const run = plan.runs[0];
+  const [open, setOpen] = useState(view === "draft");
+  const panelId = useId();
+  const going = view === "trying" || view === "running";
+  const { body } = plan;
+  return (
+    <section
+      aria-label={gt`Plan`}
+      data-plan-view={view}
+      className="mx-auto w-full max-w-(--chat-content-max-width) px-1 pb-2 text-xs text-muted-foreground"
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md px-1 text-start hover:bg-muted pointer-coarse:min-h-11"
+      >
+        <WaypointsIcon aria-hidden className="size-3.5 shrink-0" />
+        <span dir="auto" className="min-w-0 flex-1 truncate text-foreground">
+          {body.title}
+        </span>
+        <span role="status" className={cn("shrink-0", VIEW_TONES[view])}>
+          {labels.views[view]}
+        </span>
+        {run === undefined ? null : (
+          <span className="shrink-0 tabular-nums max-sm:sr-only">
+            {gt`${{ passed: planPassed(run.apps) }} of ${{ projects: run.apps.length }} passed`}
+          </span>
+        )}
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-3 shrink-0 rtl:rotate-180", open && "rotate-90 rtl:rotate-90")}
+        />
+      </button>
+      {error === null ? null : (
+        <p role="alert" className="px-1 pt-1 wrap-anywhere text-destructive-foreground">
+          {error}
+        </p>
+      )}
+      <div
+        id={panelId}
+        hidden={!open}
+        className="mt-1 max-h-[min(56dvh,32rem)] space-y-4 overflow-y-auto rounded-md bg-card p-4"
+      >
+        {open ? (
+          <>
+            <PlanNotes plan={plan} />
+            <PlanText environmentId={environmentId} plan={plan} />
+            {run === undefined ? null : <PlanRunResults run={run} onOpenThread={onOpenThread} />}
+            {canAct ? (
+              <div className="space-y-2">
+                {mayApprove ? null : (
+                  <p>
+                    <T>
+                      This app was connected by a command, which an agent can run too. Try and turn
+                      on plans in Fox on the computer itself, or connect this device again from its
+                      settings.
+                    </T>
+                  </p>
+                )}
+                {workflows || !mayApprove ? null : onTurnOnWorkflows === undefined ? (
+                  <p>
+                    <T>Workflows are off on this computer, so plans cannot run.</T>
+                  </p>
+                ) : (
+                  <p className="flex flex-wrap items-center gap-2">
+                    <span>
+                      <T>Plans need Workflows, which are off.</T>
+                    </span>
+                    <InlineButton disabled={busy} onClick={onTurnOnWorkflows}>
+                      <T>Turn on Workflows</T>
+                    </InlineButton>
+                  </p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {mayApprove ? (
+                    <>
+                      {planNeedsApproval(plan) || plan.state !== "on" ? (
+                        <Button
+                          size="sm"
+                          disabled={busy || !workflows}
+                          onClick={() => onAction("turn-on")}
+                        >
+                          <T context="verb, turns a plan on">Turn on</T>
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy || !workflows || going}
+                        onClick={() => onAction("try")}
+                      >
+                        <T context="verb, runs a plan one time as a trial">Try once</T>
+                      </Button>
+                    </>
+                  ) : null}
+                  {onChange === undefined ? null : (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={onChange}>
+                      <T context="verb, changes a plan">Change</T>
+                    </Button>
+                  )}
+                  {plan.state === "on" || going ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => onAction("turn-off")}
+                    >
+                      {plan.state === "on" ? (
+                        <T context="verb, turns a plan off">Turn off</T>
+                      ) : (
+                        <T context="verb, stops a running trial">Stop</T>
+                      )}
+                    </Button>
+                  ) : mayApprove ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => onAction("remove")}
+                    >
+                      <T context="verb, removes a plan">Remove</T>
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function PlanNotes({ plan }: { readonly plan: Plan }) {
+  const gt = useGT();
+  const problem = planProblem(plan);
+  const notes = [
+    plan.state === "on" && plan.approved !== null && plan.approved.version !== plan.version
+      ? gt`Version ${{ approved: plan.approved.version }} goes on until you turn on this version.`
+      : null,
+    plan.state === "paused"
+      ? gt`Paused, because the same check failed in two runs. Turn it on again to go on with the next change.`
+      : null,
+    problem === "no-branch"
+      ? gt`The branch ${{ branch: plan.body.when.branch }} is gone. Fox looks again each minute.`
+      : problem !== null
+        ? gt`Fox cannot read the branch ${{ branch: plan.body.when.branch }} now. It tries again each minute.`
+        : null,
+    plan.state === "on" && plan.look?.held === true
+      ? gt`A change waits, because the runs of the last 24 hours are used up.`
+      : null,
+  ].filter((note) => note !== null);
+  return notes.length === 0 ? null : (
+    <div className="text-warning-foreground">
+      {notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+    </div>
+  );
+}
+
+function PlanText({
+  environmentId,
+  plan,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly plan: Plan;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const projects = useProjects();
+  const { body } = plan;
+  const library =
+    projects.find(
+      (project) => project.environmentId === environmentId && project.id === body.when.project,
+    )?.title ?? body.when.project;
+  const values = { branch: body.when.branch, project: library };
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 max-sm:grid-cols-1 max-sm:gap-y-1">
+      <Line term={gt({ context: "label, when a plan starts" })`When`}>
+        {body.when.commits === "pushed"
+          ? gt`New commits are pushed to ${{ branch: values.branch }} of ${{ project: values.project }}`
+          : gt`New commits are on ${{ branch: values.branch }} in the folder of ${{ project: values.project }}`}
+      </Line>
+      <Line term={gt({ context: "label, what the agent does" })`Task`}>
+        <span dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+          {body.task}
+        </span>
+      </Line>
+      <Line term={gt`Projects`}>
+        <ul className="space-y-2">
+          {body.apps.map((app) => (
+            <li key={app.project}>
+              <span dir="auto">{app.name}</span>
+              <ul className="text-muted-foreground">
+                {[...(app.prepare === undefined ? [] : [app.prepare]), ...app.checks].map(
+                  (command) => (
+                    <li key={command} dir="ltr" className="font-mono wrap-anywhere">
+                      {command}
+                    </li>
+                  ),
+                )}
+                {app.env === undefined || app.env.length === 0 ? null : (
+                  <li className="wrap-anywhere">
+                    {gt`May read ${{ variables: app.env.join(", ") }}`}
+                  </li>
+                )}
+                {app.note === undefined ? null : (
+                  <li dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+                    {app.note}
+                  </li>
+                )}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </Line>
+      <Line term={gt`Agent`}>
+        <span className="flex flex-wrap items-center gap-x-2">
+          <GoalAgent
+            environmentId={environmentId}
+            name={`${body.agent.instanceId} ${body.agent.model}`}
+          />
+          <span aria-hidden>·</span>
+          <span>{m(runtimeModeConfig[body.mode].label)}</span>
+        </span>
+      </Line>
+      <Line term={gt({ context: "label, upper bounds of a plan" })`Limits`}>
+        {gt`${{ atOnce: body.limits.atOnce }} at a time, ${{ minutes: body.limits.minutes }} min per project, ${{ runs: body.limits.runsPerDay }} runs in 24 hours`}
+      </Line>
+      <Line term={gt`Result`}>
+        <T>
+          Each project gets its own folder copy. Fox runs the commands above on the agent's commit.
+          You add the results yourself.
+        </T>
+      </Line>
+    </dl>
+  );
+}
+
+function Line({ term, children }: { readonly term: string; readonly children: ReactNode }) {
+  return (
+    <>
+      <dt>{term}</dt>
+      <dd className="min-w-0 text-foreground max-sm:pb-2">{children}</dd>
+    </>
+  );
+}
+
+function PlanRunResults({
+  run,
+  onOpenThread,
+}: {
+  readonly run: PlanRun;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const gt = useGT();
+  const onlyChecks =
+    run.kind === "try" &&
+    run.state === "ended" &&
+    run.apps.every(({ status }) => status === "unchanged");
+  return (
+    <div className="space-y-2">
+      <h3 className="font-medium text-foreground">
+        {run.kind === "try"
+          ? gt({ context: "heading, results of a trial run" })`Trial`
+          : gt({ context: "heading, results of the newest run" })`Last run`}
+      </h3>
+      {onlyChecks ? (
+        <p>
+          <T>The last change was there already, so only the checks were tried.</T>
+        </p>
+      ) : null}
+      <ul className="space-y-1">
+        {run.apps.map((app) => (
+          <li key={app.project}>
+            <AppResult app={app} onOpenThread={onOpenThread} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function AppResult({
+  app,
+  onOpenThread,
+}: {
+  readonly app: PlanAppResult;
+  readonly onOpenThread: (threadId: ThreadId) => void;
+}) {
+  const labels = usePlanLabels();
+  const [open, setOpen] = useState(false);
+  const { threadId } = app;
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="flex min-h-6 cursor-pointer list-none items-center gap-2 pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-3 shrink-0 rtl:rotate-180", open && "rotate-90 rtl:rotate-90")}
+        />
+        <span dir="auto" className="min-w-0 flex-1 wrap-anywhere text-foreground">
+          {app.name}
+        </span>
+        <span className={cn("max-w-[60%] text-end", STATUS_TONES[app.status])}>
+          {labels.statuses[app.status]}
+        </span>
+      </summary>
+      {open ? (
+        <div className="space-y-2 ps-5 pt-1 pb-2">
+          {app.problem === null ? null : <p>{labels.problems[app.problem]}</p>}
+          {app.detail === null ? null : (
+            <p dir="auto" className="whitespace-pre-wrap wrap-anywhere">
+              {app.detail}
+            </p>
+          )}
+          {app.changedTests.length === 0 ? null : (
+            <div className="text-warning-foreground">
+              <h4 className="font-medium">
+                <T>Changed tests or check settings</T>
+              </h4>
+              <ul>
+                {app.changedTests.map((file) => (
+                  <li key={file} dir="ltr" className="font-mono wrap-anywhere">
+                    {file}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <Checks when="before" results={app.before} />
+          <Checks when="after" results={app.after} />
+          {threadId === null ? null : (
+            <InlineButton onClick={() => onOpenThread(threadId)}>
+              <T context="verb, opens the chat">Open chat</T>
+            </InlineButton>
+          )}
+        </div>
+      ) : null}
+    </details>
+  );
+}
+
+function Checks({
+  when,
+  results,
+}: {
+  readonly when: "before" | "after";
+  readonly results: ReadonlyArray<GoalCheckResult>;
+}) {
+  const gt = useGT();
+  const labels = useGoalLabels();
+  if (results.length === 0) return null;
+  return (
+    <div>
+      <h4>{when === "before" ? gt`Before the change` : gt`On the agent's commit`}</h4>
+      <ul className="space-y-1">
+        {results.map((result) => {
+          const name = goalCheckName(result.check);
+          return (
+            <li key={name}>
+              <CheckResult
+                name={name}
+                result={result}
+                label={labels.results[result.status]}
+                old={false}
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}

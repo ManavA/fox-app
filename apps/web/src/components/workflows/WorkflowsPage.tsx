@@ -34,6 +34,8 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { ThreadPlans } from "../commander/ThreadPlans";
+import { CommanderButton } from "../commander/CommanderButton";
 import { WatchPageButton } from "./WatchPageButton";
 import { useTurnOnWorkflows } from "./useTurnOnWorkflows";
 import { WorkflowsEmpty } from "./WorkflowsEmpty";
@@ -362,7 +364,10 @@ export function WorkflowsPage() {
               </ToggleGroup>
             )}
             {environmentId === null || editing ? null : (
-              <WatchPageButton environmentId={environmentId} />
+              <>
+                <CommanderButton environmentId={environmentId} />
+                <WatchPageButton environmentId={environmentId} />
+              </>
             )}
             {environmentId === null || editing ? null : (
               <Button
@@ -450,6 +455,7 @@ export function WorkflowsPage() {
                     <Button size="sm" disabled={turningOn} onClick={() => turnOn()}>
                       <T>Turn on Workflows</T>
                     </Button>
+                    <CommanderButton environmentId={offId} />
                     <WatchPageButton environmentId={offId} />
                   </div>
                 )
@@ -461,26 +467,33 @@ export function WorkflowsPage() {
               description={gt`Connect a computer to see its workflow runs.`}
             />
           ) : (
-            <WorkflowInbox
-              key={environmentId}
-              environmentId={environmentId}
-              scope={queue ? "needs-you" : "all"}
-              selectedRunId={search.run ?? null}
-              runOpen={runOpen}
-              onOpenRunDetail={openRunDetail}
-              onCloseRunDetail={closeRunDetail}
-              onOpenRun={(runId) => go({ ...env, run: runId })}
-              shownTab={shownTab}
-              onOpenReference={openReference}
-              onCloseLinked={() => select({ ...env, ...stay, ...run })}
-              onOpenThread={(runId, thread) =>
-                togglePane(runId, {
-                  thread: thread.threadId,
-                  ...(thread.environmentId === null ? {} : { env: thread.environmentId }),
-                })
-              }
-              onOpenDefinitions={() => openDefinitions(null)}
-            />
+            <>
+              {queue || runOpen ? null : (
+                <div className="shrink-0 px-4 pt-4 empty:hidden sm:px-6">
+                  <ThreadPlans environmentId={environmentId} />
+                </div>
+              )}
+              <WorkflowInbox
+                key={environmentId}
+                environmentId={environmentId}
+                scope={queue ? "needs-you" : "all"}
+                selectedRunId={search.run ?? null}
+                runOpen={runOpen}
+                onOpenRunDetail={openRunDetail}
+                onCloseRunDetail={closeRunDetail}
+                onOpenRun={(runId) => go({ ...env, run: runId })}
+                shownTab={shownTab}
+                onOpenReference={openReference}
+                onCloseLinked={() => select({ ...env, ...stay, ...run })}
+                onOpenThread={(runId, thread) =>
+                  togglePane(runId, {
+                    thread: thread.threadId,
+                    ...(thread.environmentId === null ? {} : { env: thread.environmentId }),
+                  })
+                }
+                onOpenDefinitions={() => openDefinitions(null)}
+              />
+            </>
           )}
         </div>
       </div>

@@ -85,6 +85,7 @@ Fox is open source. It gives the coding agents already installed on your compute
 - [Settings and project overrides](./project-settings.md) — Scope inheritance, pinning/archiving projects, folder copy cleanup, scheduled tasks, and webhooks.
 - [Project configuration (`t3.json`) and actions](./t3-json.md) — Checked-in repo config, setup, dev and done scripts, and schema reference.
 - [Projects with several repositories](./multi-repo-projects.md) — Multi-repo folders, external folders, submodules, and custom folder copy layouts.
+- [Plans](./plans.md) — Carry a change of one project into others, each checked in its own copy.
 - [Workflows](./workflows.md) — Durable multi-stage TypeScript workflows (Labs) with schedules, webhooks, and approvals.
 - [Text generation models](./text-generation.md) — Fast/cheap API models for titles, commits, PR descriptions, and voice cleanup.
 - [Decision engine](./decision-engine.md) — Small choices that Fox can make on your computer.

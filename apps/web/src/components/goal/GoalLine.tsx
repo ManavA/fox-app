@@ -329,7 +329,7 @@ export function GoalLine({
   );
 }
 
-function CheckResult({
+export function CheckResult({
   name,
   result,
   label,

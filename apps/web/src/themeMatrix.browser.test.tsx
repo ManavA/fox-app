@@ -11,7 +11,14 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type { TaughtTasksState } from "@t3tools/contracts/taughtTasks";
 import type { TerminalSessionSnapshot } from "@t3tools/contracts/terminal";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import { DEFAULT_GOAL_LIMITS, type Goal, type GoalTurn } from "@t3tools/contracts/goal";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { Plan, PlanAppResult } from "@t3tools/contracts/commander";
+import {
+  DEFAULT_GOAL_LIMITS,
+  type Goal,
+  type GoalCheckResult,
+  type GoalTurn,
+} from "@t3tools/contracts/goal";
 import { OPEN_GOAL_PANEL } from "./components/goal/goalEvents";
 import { createModelCapabilities } from "@t3tools/shared/model";
 import { getThemeColorsForAppearance, type ThemeAppearance } from "@t3tools/shared/themePalettes";
@@ -368,7 +375,78 @@ const GOAL_TURNS: ReadonlyArray<GoalTurn> = (
   missing: ["trail-map build --print fails"],
   next,
 }));
-const THREADS = [chat, approval, question, goalChat, ownCopy, ...others].map(recent);
+const planChat = { ...threadWithHistory("plan", 1), title: "Commander" };
+const planCheck = (command: string, status: "passed" | "failed"): GoalCheckResult => ({
+  check: { type: "command", command },
+  status,
+  exitCode: status === "passed" ? 0 : 1,
+  output: status === "passed" ? "" : "1 marker moved",
+  durationMs: 900,
+});
+const planResult = (
+  name: string,
+  status: PlanAppResult["status"],
+  more: Partial<PlanAppResult> = {},
+): PlanAppResult => ({
+  project: ProjectId.make(name),
+  name,
+  status,
+  problem: null,
+  detail: null,
+  base: null,
+  commit: null,
+  threadId: null,
+  before: [],
+  after: [],
+  changedTests: [],
+  files: 1,
+  ...more,
+});
+const PLAN: Plan = {
+  planId: "plan",
+  threadId: planChat.id,
+  state: "on",
+  version: 2,
+  body: {
+    title: "Keep the maps on the newest trail library",
+    when: { project: ProjectId.make("trails"), branch: "main" as never, commits: "pushed" },
+    task: "Bring the project to this version of the library. Change only what it needs.",
+    apps: [
+      { project: ProjectId.make("Map"), name: "Map", prepare: "npm ci", checks: ["npm test"] },
+      { project: ProjectId.make("Guide"), name: "Guide", checks: ["npm test"], env: ["MAP_KEY"] },
+    ],
+    agent: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
+    mode: "auto-accept-edits",
+    limits: { atOnce: 2, minutes: 30, runsPerDay: 4 },
+  },
+  approved: { version: 1, at: "2026-01-01T00:00:00.000Z", by: "Fox" },
+  look: null,
+  runs: [
+    {
+      runId: "run",
+      version: 1,
+      kind: "run",
+      from: "a",
+      to: "b",
+      state: "ended",
+      startedAt: "2026-01-01T00:00:00.000Z",
+      endedAt: "2026-01-01T00:10:00.000Z",
+      apps: [
+        planResult("Map", "passed"),
+        planResult("Guide", "passed-tests-changed", { changedTests: ["guide.test.ts"] }),
+        planResult("Poster", "failed", {
+          before: [planCheck("npm test", "passed")],
+          after: [planCheck("npm test", "failed")],
+        }),
+        planResult("Signs", "not-finished", { problem: "agent-stuck", detail: "Which colour?" }),
+        planResult("Archive", "unreachable"),
+      ],
+    },
+  ],
+  updatedAt: "2026-01-01T00:10:00.000Z",
+};
+
+const THREADS = [chat, approval, question, goalChat, planChat, ownCopy, ...others].map(recent);
 
 interface Scene {
   readonly path: string;
@@ -465,6 +543,15 @@ const SCENES: Record<string, Scene> = {
     open: async () => {
       await button(/The printable map shows every junction/).click();
       await expect.element(page.getByText("Tests were changed")).toBeVisible();
+    },
+  },
+  plan: {
+    path: `/${ENVIRONMENT_ID}/${planChat.id}`,
+    ready: PLAN.body.title,
+    open: async () => {
+      await button(new RegExp(PLAN.body.title)).click();
+      await page.getByText("Checks failed").click();
+      await expect.element(page.getByText("On the agent's commit")).toBeVisible();
     },
   },
   tour: {
@@ -666,6 +753,16 @@ it.each(Object.entries(SCENES))(
         Stream.never,
       );
     });
+    using _plans = answerRpc(WS_METHODS.planSubscribe, (input: never) =>
+      Stream.concat(
+        Stream.make({
+          plans: (input as { readonly threadId?: string }).threadId === planChat.id ? [PLAN] : [],
+          workflows: true,
+          mayApprove: true,
+        }),
+        Stream.never,
+      ),
+    );
     using _proposal = answerRpc(WS_METHODS.goalPropose, () =>
       Effect.succeed({
         checks: [
@@ -734,6 +831,7 @@ it.each(Object.entries(SCENES))(
       providers: PROVIDERS,
       acceptCommands: true,
       goals: true,
+      plans: true,
       taughtTasks: scene.tasks !== undefined,
       runSteps: true,
       resultHome: true,
