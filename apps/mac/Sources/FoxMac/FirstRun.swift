@@ -139,11 +139,37 @@ enum FirstRunMeasures {
     private var cameBack = false
     private var controlAvailable = false
     private var controlBusy = false
+    private var controlProblem: String?
+    private var controlUnknown = false
+    private var controlHint: String? {
+      if let controlProblem { return controlProblem }
+      guard permissionsRead, !controlAvailable else { return nil }
+      return text(controlUnknown ? "Could not check permissions" : "Quit Fox, choose Stop everything, then open it again.")
+    }
     private var controlYes: ControlYes?
+    /// Computer control on the server. A test replaces it.
+    struct MacControl {
+      var hasChannel: () -> Bool
+      var status: () async throws -> RemoteServer.MacControlStatus
+      var turn: (Bool) async throws -> Bool
+      var test: () async throws -> String?
+    }
+    lazy var macControl: MacControl? = (app?.workspace.server as? RemoteServer).map { server in
+      MacControl(hasChannel: { [weak self] in self?.app?.localSetup?.hasComputerChannel == true },
+        status: { try await server.macControlStatus() },
+        turn: { on in
+          if on { return try await server.turnOnMacComputerControl() }
+          try await server.turnOffMacComputerControl()
+          return false
+        }, test: { try await server.testMacComputerControl() })
+    }
     private var permissionCard: FirstRunPermissionCard?
-    private lazy var ghostty = preview ? nil : GhosttyLook.local()
+    /// The terminal look that the Ghostty look replaced. Undo brings it back.
+    private var lookBefore: GhosttyLook?
+    lazy var ghostty = preview ? nil : GhosttyLook.local()
     private var permissionTest: Task<Void, Never>?
     private var testResult: String?
+    private var testFailed = false
     private var trouble = PermissionTrouble()
     private var trial = FirstRunPermissionCard.Trial.none
     /// Nil in a preview, so that no test shows a notification or a window.
@@ -576,7 +602,10 @@ enum FirstRunMeasures {
       space.setContentHuggingPriority(.init(1), for: .horizontal)
       let row = NSStackView(views: [swatches, style.softLabel(text("Terminal colors from Ghostty"), 13), space,
         button(active ? "Undo" : "Use my Ghostty look", height: 24) { [weak self] in
-          self?.applyLook { $0.importedTerminalLook = active ? nil : ghostty }
+          guard let self else { return }
+          let next = active ? lookBefore : ghostty
+          lookBefore = active ? nil : app?.workspace.p.importedTerminalLook
+          applyLook { $0.importedTerminalLook = next }
         }])
       row.alignment = .centerY
       return row
@@ -734,11 +763,10 @@ enum FirstRunMeasures {
 
     private func showPermissions(popping: Bool) {
       permissionCard?.show(states: permissionState, control: controlOn,
-        controlReady: preview || controlAvailable && !controlBusy,
-        controlHint: permissionsRead && !controlAvailable
-          ? text("Quit Fox, choose Stop everything, then open it again.") : nil,
+        controlReady: macControl == nil && preview || controlAvailable && !controlBusy,
+        controlHint: controlHint,
         waiting: permissionWaiting, plus: EnginePermissions.listNeedsPlus(permissionSystem), trouble: trouble, trial: trial,
-        superAgent: superAgentFlow?.state ?? superAgentPreview, testing: permissionTest != nil, result: testResult, popping: popping)
+        superAgent: superAgentFlow?.state ?? superAgentPreview, testing: permissionTest != nil, result: testResult, failed: testFailed, popping: popping)
     }
 
     /// Nothing moves before the person says yes here.
@@ -837,13 +865,14 @@ enum FirstRunMeasures {
     }
 
     private func setControl(_ on: Bool) {
-      if preview {
-        controlOn = on
+      guard let macControl else {
+        if preview { controlOn = on }
         refreshPermissions()
         return
       }
-      guard let server = app?.workspace.server as? RemoteServer, !controlBusy else { return }
+      guard !controlBusy else { return }
       controlBusy = true
+      controlProblem = nil
       Task {
         do {
           if on {
@@ -851,12 +880,11 @@ enum FirstRunMeasures {
             controlYes = yes
             defer { if controlYes === yes { controlYes = nil } }
             app?.localSetup?.allowControlFromPage?(yes)
-            controlOn = try await server.turnOnMacComputerControl()
+            controlOn = try await macControl.turn(true)
           } else {
-            try await server.turnOffMacComputerControl()
-            controlOn = false
+            controlOn = try await macControl.turn(false)
           }
-        } catch { app?.workspace.report(error.localizedDescription) }
+        } catch { controlProblem = (on ? text("Could not turn it on.") + " " : "") + error.localizedDescription }
         controlBusy = false
         if step == .permissions { refreshPermissions() }
         checkPermissions()
@@ -864,16 +892,14 @@ enum FirstRunMeasures {
     }
 
     private func runPermissionTest() {
-      guard let server = app?.workspace.server as? RemoteServer, permissionTest == nil else { return }
+      guard let macControl, permissionTest == nil else { return }
       testResult = text("Checking…")
       permissionTest = Task { [weak self] in
-        let reason: String
-        do {
-          let title = try await server.testMacComputerControl()
-          reason = title.map { "It works. Fox can see \($0)." } ?? "Fox couldn’t see the test window."
-        } catch { reason = error.localizedDescription }
+        let title = try? await macControl.test()
         guard let self, !Task.isCancelled else { return }
-        testResult = reason
+        testFailed = title == nil
+        testResult = title.map { NativeStrings.format("Fox read “%@”. It works.", $0) }
+          ?? text("Fox could not read its window. Try again, or restart Fox first.")
         permissionTest = nil
         showPermissions(popping: false)
       }
@@ -885,16 +911,17 @@ enum FirstRunMeasures {
       permissionRefresh?.cancel()
       permissionRefresh = Task { [weak self] in
         let state = await permissionHelper.states()
-        let controls = try? await (self?.app?.workspace.server as? RemoteServer)?.macControlStatus()
+        let controls = try? await self?.macControl?.status()
         guard let self, !Task.isCancelled, step == .permissions else { return }
         let first = !permissionsRead
         permissionsRead = true
         permissionState = state
         if state["notifications"] != "Granted" { trial = .none }
         if cameBack { (cameBack, permissionWaiting) = (false, nil) }
-        if !preview, !controlBusy {
+        if let macControl, !controlBusy {
           controlOn = controls?.computerApproved == true
-          controlAvailable = controls != nil && app?.localSetup?.hasComputerChannel == true
+          controlUnknown = controls == nil && macControl.hasChannel()
+          controlAvailable = controls != nil && macControl.hasChannel()
         }
         if first { showPermissions(popping: false) }
         refreshPermissions()
@@ -987,6 +1014,11 @@ enum FirstRunMeasures {
       }
     }
 
+    private var needsImportAgent: Bool {
+      let agents = previewAgents?.agents ?? nativeAgentSetup?.model.agents ?? []
+      return !agents.isEmpty && !agents.contains { ["codex", "claudeAgent"].contains($0.driver) && $0.enabled }
+    }
+
     private var workState: String {
       if !importNote.isEmpty { return text(importNote) }
       guard let importCandidates else { return text("Looking for projects…") }
@@ -994,6 +1026,9 @@ enum FirstRunMeasures {
         text(number == 1 ? one : many).replacingOccurrences(of: "%d", with: "\(number)")
       }
       if !importSelection.isEmpty { return count(importSelection.count, "1 project chosen", "%d projects chosen") }
+      if importCandidates.isEmpty, needsImportAgent {
+        return text("Turn on Codex or Claude Code in Settings, under Providers, to import from it.")
+      }
       return importCandidates.isEmpty ? text("No projects found")
         : count(importCandidates.count, "1 project found", "%d projects found")
     }
@@ -1052,7 +1087,7 @@ enum FirstRunMeasures {
       }
       let older = button("Open", height: 24) { [weak self] in
         guard let self, !importBusy else { return }
-        app?.workspace.showImport(over: window)
+        openImport(window)
       }
       older.isEnabled = !importBusy
       older.setAccessibilityLabel(text("Open") + ": " + text("Older chats and website exports"))
@@ -1129,6 +1164,9 @@ enum FirstRunMeasures {
     lazy var readPhones: () async -> PhoneDevices? = { [weak self] in
       try? await (self?.app?.workspace.server as? any PhonePairingHost)?.phoneDevices()
     }
+
+    /// A test replaces it.
+    lazy var openImport: (NSWindow?) -> Void = { [weak self] in self?.app?.workspace.showImport(over: $0) }
 
     /// The workspace has no window yet, so the sheet belongs to the window of this page. A test replaces it.
     lazy var openPhone: (NSWindow?) -> Void = { [weak self] in self?.app?.workspace.openOnDevice(over: $0) }

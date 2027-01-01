@@ -93,6 +93,10 @@ final class PhoneSheet {
   private let host: any PhonePairingHost
   private let routes: PhoneRoutes
   private let alerts: (() -> Void)?
+  /// Shows the list of devices, where one can be removed.
+  private let devices: (() -> Void)?
+  /// A test replaces it.
+  var openPage: (URL) -> Void = { Outside.open($0) }
   private let permissions: Set<String>
   private var session: PhoneSession?
   private(set) var route: Route?
@@ -112,7 +116,7 @@ final class PhoneSheet {
   private static let renderer = CIContext(options: [.useSoftwareRenderer: true])
 
   init(_ style: Style, language: String?, host: any PhonePairingHost, routes: PhoneRoutes,
-    permissions: Set<String>, session: PhoneSession? = nil, route: PhoneSheet.Route? = nil, alerts: (() -> Void)? = nil
+    permissions: Set<String>, session: PhoneSession? = nil, route: PhoneSheet.Route? = nil, alerts: (() -> Void)? = nil, devices: (() -> Void)? = nil
   ) {
     self.style = style
     self.host = host
@@ -120,6 +124,7 @@ final class PhoneSheet {
     self.permissions = permissions
     self.session = session
     self.alerts = alerts
+    self.devices = devices
     dialog = GeneralDialog(style, language: language, width: 440)
     network = routes.network()
     self.route = route ?? (routes.local() == nil ? nil : .local)
@@ -282,11 +287,22 @@ final class PhoneSheet {
       if let name = device.name, !title.contains(name) { dialog.note(name) }
       if !device.connected { dialog.note("Waiting for it to connect. Keep Fox open on it.") }
       dialog.note("You can remove it at any time in Settings, under Connections.")
+      if let devices {
+        dialog.button("Connections") { [weak self] in
+          self?.dialog.close()
+          devices()
+        }
+      }
       if let alerts {
         dialog.button("Set up alerts", footer: true) { [weak self] in
           self?.dialog.close()
           alerts()
         }
+      }
+      dialog.button("Pair another", footer: true) { [weak self] in
+        self?.device = nil
+        self?.before = nil
+        self?.change()
       }
       let done = dialog.button("Done", primary: true, footer: true) { [weak self] in self?.dialog.close() }
       done.keyEquivalent = "\r"
@@ -380,12 +396,12 @@ final class PhoneSheet {
       restart("Fox must restart once to open on this network. It restarts only when no agent is working, and only devices you pair get in.") { try await open() }
     case (_, "no-tailscale"):
       dialog.note("Tailscale, a free app, connects your own devices wherever they are. Install it here and on the phone, and sign in to the same account on both.")
-      dialog.button("Get Tailscale") { Outside.open(URL(string: "https://tailscale.com/download")!) }
+      dialog.button("Get Tailscale") { [weak self] in self?.openPage(URL(string: "https://tailscale.com/download")!) }
     case (_, "tailscale-off"):
       dialog.note("Tailscale is on this computer but not connected. Open it, sign in and turn it on. This page notices by itself.")
     case (_, "no-certificates"):
       dialog.note("Tailscale is connected, but HTTPS is off for your network. On its DNS page, turn on MagicDNS and HTTPS Certificates.")
-      dialog.button("Open Tailscale’s DNS page") { Outside.open(URL(string: "https://login.tailscale.com/admin/dns")!) }
+      dialog.button("Open Tailscale’s DNS page") { [weak self] in self?.openPage(URL(string: "https://login.tailscale.com/admin/dns")!) }
     case (_, .some):
       guard let open = routes.openTailscale else {
         dialog.note("Tailscale is ready. Open this page on the computer that runs Fox to share it with your own devices.")
@@ -489,7 +505,7 @@ extension Workspace {
       paired?(device)
     }
     let sheet = PhoneSheet(s, language: p.language, host: host, routes: routes, permissions: permissions,
-      session: session, route: route, alerts: alerts)
+      session: session, route: route, alerts: alerts, devices: { [weak self] in self?.owner?.root.openSettings(.computers) })
     phoneSheet = sheet
     sheet.present(on: window) { [weak self] in
       let shown = self?.phoneSheet?.shownDevice

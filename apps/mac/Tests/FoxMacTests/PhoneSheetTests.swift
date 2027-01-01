@@ -15,7 +15,11 @@ actor PhoneSheetHost: PhonePairingHost {
   func phoneAlertsSetup() async throws -> PhoneAlertsSetup {
     try JSONDecoder().decode(PhoneAlertsSetup.self, from: Data(setup.utf8))
   }
+  private var refuses = false
+  func refuse(_ value: Bool) { refuses = value }
+  func set(_ next: String) { setup = next }
   func phoneCode(at base: URL, for session: PhoneSession?) async throws -> PhoneCode {
+    if refuses { throw FoxClientError.disconnected }
     asked.append((base, session))
     let id = "code\(asked.count)"
     list.openCodes = [id]
