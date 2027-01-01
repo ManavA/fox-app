@@ -252,7 +252,9 @@ import AppKit
       "Look at these in any order, and come back when you like. Each takes about half a minute. The recorded examples send nothing anywhere."))
     let count = style.softLabel(NativeStrings.format("%1$@ of %2$@ seen.", String(done), String(cards.count)), 13, .medium)
     let again = button("Show the short walkthrough", .second) { [weak self] in self?.tour.startWalk() }
-    for view in [heading, intro, count, again] { body.addSubview(view) }
+    let note = tour.note.map { style.softLabel($0, 13, .medium, wraps: true) }
+    let remove = tour.hasSample ? button("Remove the sample", .plain) { [weak self] in self?.tour.askToRemoveSample() } : nil
+    for view in [heading, intro, count, again, note, remove].compactMap({ $0 }) { body.addSubview(view) }
     let groups = tour.groups.map { group, cards in
       let name = title(group.rawValue, 16)
       body.addSubview(name)
@@ -275,7 +277,18 @@ import AppKit
       let wide = again.intrinsicContentSize.width
       body.put(again, 0, y, min(width, wide), SoftButton.height)
       body.put(count, min(width, wide) + 14, y + 6, max(0, width - wide - 14), 18)
-      y += SoftButton.height + 26
+      if let remove {
+        let side = remove.intrinsicContentSize.width, free = width - wide - 14 - ceil(count.intrinsicContentSize.width) - 14
+        if side > free { y += SoftButton.height + 4 }
+        body.put(remove, max(0, width - side), y, min(width, side), SoftButton.height)
+      }
+      y += SoftButton.height
+      if let note {
+        let lines = height(note, width)
+        body.put(note, 0, y + 12, width, lines)
+        y += 12 + lines
+      }
+      y += 26
       let columns = max(1, Int((width + 12) / 292)), gap: CGFloat = 12
       let side = floor((width - CGFloat(columns - 1) * gap) / CGFloat(columns))
       for (name, tiles) in groups {

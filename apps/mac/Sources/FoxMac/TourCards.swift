@@ -10,7 +10,7 @@ extension Tour {
     guard edition != .direct else { return list }
     list.removeAll { ["local-models", "terminals", "computer", "super-agent", "voice"].contains($0.id) }
     // The edition with the engine runs its own agent, but no groups and no tasks at set times.
-    let remote = edition == .store ? ["changes", "race", "models", "tasks"] : ["race", "tasks"]
+    let remote = edition == .store ? ["changes", "race", "commander", "models", "tasks"] : ["race", "commander", "tasks"]
     for index in list.indices {
       if remote.contains(list[index].id) { list[index].needs = connected }
       guard list[index].id == "beside" else { continue }
@@ -36,6 +36,14 @@ extension Tour {
       needs: "For your own work: two agents that are set up.", offer: .race, steps: [
         .init("Write a task, open the marked menu and choose “%1$@”. Each agent works in its own copy of the project.", .race, names: ["Race this task"]),
         .init("An agent can also lead a group. Ask for it in a chat: \"Start a group: one agent for the tests, one for the docs.\" Here you choose what its workers use.", .setting(.threads, "Swarm workers")),
+      ]),
+    .init(id: "commander", group: .work, symbol: "point.3.connected.trianglepath.dotted", hue: .purple, title: "Commander",
+      text: "A plan that carries a change of one project into your others.",
+      needs: "For your own work: Git, and an agent that is set up.", offer: .commander, since: 2, steps: [
+        .init("This plan is for two small sample projects: when the prices change, the shop gets the new prices. Read when it starts, what the agent does and what Fox checks.", .plan),
+        .init("If Workflows are off, turn them on in the plan. Then press “%1$@”. A recorded agent does it one time in a copy of the shop, and Fox runs the check itself.", .planTry, names: ["Try once"]),
+        .init("Press “%1$@”. Only you can do that: an agent can write a plan, but not turn it on.", .planOn, names: ["Turn on"]),
+        .init("Now change the prices. If the plan is on, it starts by itself and shows its result. Nothing is added to the shop until you do it.", .plan, button: "Change the prices"),
       ]),
     .init(id: "models", group: .work, symbol: "cpu", hue: .indigo, title: "Model, thinking and speed",
       text: "Choose which model answers, how long it thinks and how fast it is.", needs: agent, offer: .agent, steps: [

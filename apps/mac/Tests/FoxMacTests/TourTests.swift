@@ -46,7 +46,8 @@ import Testing
     }
     let plain = Tour.cards(.store, offers: []).map(\.id)
     #expect(Set(plain).isDisjoint(with: ["race", "skills", "tasks", "learning", "decisions", "browser", "phone"]))
-    for missing in ["commander", "bots", "steps", "needs-you"] { #expect(!direct.contains(missing)) }
+    #expect(direct.contains("commander") && !plain.contains("commander"))
+    for missing in ["bots", "steps", "needs-you"] { #expect(!direct.contains(missing)) }
   }
 
   @Test func theWordsOfEveryCardAreTranslated() throws {
@@ -156,6 +157,7 @@ import Testing
     #expect(tour.guide?.leave.title == "Skip")
     tour.escape()
     #expect(tour.progress.walk == .skipped && tour.guide == nil)
+    tour.plan = "sample"
     for card in Tour.cards(.direct, offers: everything) {
       for index in card.steps.indices where !card.steps[index].place.isInSettings {
         tour.open(card, at: index)

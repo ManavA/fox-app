@@ -8,6 +8,9 @@ import AppKit
   let step: TourStep
   let onward, leave: SoftButton
   let again: SoftButton
+  let extra: SoftButton?
+  /// Why the last press of the step's own button did nothing.
+  var notice: String?
   private unowned let tour: Tour
   private let count: String
   private let panel = Surface(), ring = Surface()
@@ -31,6 +34,7 @@ import AppKit
       .primary, style: style) {}
     leave = SoftButton(NativeStrings.text(end ? "Close" : card == nil ? "Skip" : "Back to the list"), .plain, style: style) {}
     again = SoftButton(NativeStrings.text("Show the place again"), style: style, height: 24) {}
+    extra = step.button.map { SoftButton(NativeStrings.text($0), style: style) {} }
     title = style.softLabel(NativeStrings.text(card?.title ?? (end ? "That is the short walkthrough" : "Find everything")), 14, .semibold, wraps: true)
     text = style.softLabel(step.words, 13, wraps: true)
     number = style.softLabel(card == nil && !end ? NativeStrings.format("%1$@ of %2$@", "3", "3") : count, 12, muted: true)
@@ -42,7 +46,8 @@ import AppKit
     onward.run = { [weak self] in self?.goOn() }
     leave.run = { [weak self] in self?.tour.escape() }
     again.run = { [weak self] in self?.tour.showPlaceAgain() }
-    for view in [title, text, number, missing, onward, leave, again] { panel.addSubview(view) }
+    extra?.run = { [weak self] in self?.tour.changePrices() }
+    for view in [title, text, number, missing, onward, leave, again, extra].compactMap({ $0 }) { panel.addSubview(view) }
     ring.setAccessibilityElement(false)
     addSubview(ring)
     addSubview(panel)
@@ -124,6 +129,8 @@ import AppKit
     if frame.size != host.bounds.size { frame = host.bounds }
     if step.place.isInSettings, tour.settingsClosed { return tour.openList() }
     settle()
+    let words = tour.words(of: step)
+    if text.stringValue != words { text.stringValue = words }
     needsLayout = true
   }
 
@@ -135,6 +142,9 @@ import AppKit
 
   private var rows: SettingsRows? { host?.subviews.lazy.compactMap { $0 as? SettingsRows }.first }
 
+  var words: String { text.stringValue }
+  var lostWords: String? { missing.isHidden ? nil : missing.stringValue }
+
   private func marked() -> NSRect? {
     if case .setting(_, let row) = step.place {
       guard let rows, let place = rows.place(of: row) else { return nil }
@@ -145,7 +155,7 @@ import AppKit
 
   private var wantsControl: Bool {
     switch step.place {
-    case .split, .tabs, .model, .permission, .race, .memory: true
+    case .split, .tabs, .model, .permission, .race, .memory, .plans, .plan, .planTry, .planOn: true
     default: false
     }
   }
@@ -157,7 +167,8 @@ import AppKit
     ring.isHidden = mark == nil
     if let mark { ring.frame = mark.insetBy(dx: -4, dy: -4).intersection(bounds.insetBy(dx: 1, dy: 1)) }
     let lost = wantsControl && mark == nil && age > 1
-    missing.isHidden = !lost
+    missing.isHidden = !lost && notice == nil
+    if step.place.isInPlans { missing.stringValue = notice ?? NativeStrings.text([.planTry, .planOn].contains(step.place) ? Tour.noButton : "It is not on the screen now.") }
     again.isHidden = !lost
     let size = arrange(min(Self.width, bounds.width - 24))
     var avoid = [mark?.insetBy(dx: -8, dy: -8)].compactMap { $0 }
@@ -208,8 +219,12 @@ import AppKit
     if !missing.isHidden {
       let more = tall(missing, room)
       panel.put(missing, edge, y - 4, room, more)
-      panel.put(again, edge, y + more + 4, min(room, again.intrinsicContentSize.width), 24)
-      y += more + 42
+      if !again.isHidden { panel.put(again, edge, y + more + 4, min(room, again.intrinsicContentSize.width), 24) }
+      y += more + (again.isHidden ? 10 : 42)
+    }
+    if let extra {
+      panel.put(extra, edge, y, min(room, extra.intrinsicContentSize.width), SoftButton.height)
+      y += SoftButton.height + 12
     }
     let go = onward.intrinsicContentSize.width, back = leave.intrinsicContentSize.width
     if go + back + 8 <= room + 6 {

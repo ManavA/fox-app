@@ -132,3 +132,33 @@ extension DailyPictures {
     }
   }
 }
+
+extension DailyPictures {
+  @Test func commanderCard() async throws {
+    NativeStrings.choice = Self.language
+    defer { NativeStrings.choice = nil }
+    for (mode, tone, size) in [(Mode.light, "light", NSSize(width: 1203, height: 800)), (.dark, "dark", NSSize(width: 1203, height: 800)), (.light, "small", NSSize(width: 760, height: 600))] {
+      var look = Preferences()
+      look.mode = mode
+      look.language = Self.language
+      let plans = SamplePlans([SamplePlans.plan(title: "Bring new prices into the shop")])
+      let (app, tour, _) = try TourPlanTests.stage(plans, size: size, look: look)
+      let card = try #require(tour.cards.first { $0.id == "commander" })
+      for step in 0..<4 {
+        if step == 3 { await plans.replace([SamplePlans.plan("on", title: "Bring new prices into the shop", approved: 1)]) }
+        tour.open(card, at: step)
+        try await soon("the step") {
+          app.workspace.layoutSubtreeIfNeeded()
+          tour.guide?.tick()
+          return tour.guide?.ringFrame != nil && (step < 3 || tour.planTarget(.planOn)?.accessibilityLabel() == NativeStrings.text("Turn off"))
+        }
+        for _ in 0..<2 { tour.guide?.tick(); app.workspace.layoutSubtreeIfNeeded() }
+        try Self.save(app.workspace, "commander-\(tone)-\(step + 1)")
+      }
+      tour.openList()
+      let page = try #require(tour.page)
+      page.layoutSubtreeIfNeeded()
+      try Self.save(page, "cards-" + tone)
+    }
+  }
+}

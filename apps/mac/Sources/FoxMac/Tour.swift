@@ -17,9 +17,11 @@ enum TourEdition: CaseIterable {
 
 /// Where a step of the walkthrough happens in the app.
 enum TourPlace: Equatable {
-  case example, split, tabs, model, permission, race, memory, pulls, usage, search, end
+  case example, split, tabs, model, permission, race, memory, plans, plan, planTry, planOn, pulls, usage, search, end
   case setting(Settings.Page, String)
 
+  var isInSamplePlan: Bool { [.plan, .planTry, .planOn].contains(self) }
+  var isInPlans: Bool { self == .plans || isInSamplePlan }
   var isInSettings: Bool { if case .setting = self { true } else { false } }
 }
 
@@ -28,8 +30,11 @@ struct TourStep: Equatable {
   let place: TourPlace
   /// The buttons and menu items that the text names. Their own words stand in the place of %1$@ and %2$@.
   var names: [String]
+  /// A button of the step itself.
+  var button: String?
 
-  init(_ text: String, _ place: TourPlace, names: [String] = []) {
+  init(_ text: String, _ place: TourPlace, names: [String] = [], button: String? = nil) {
+    self.button = button
     self.text = text
     self.place = place
     self.names = names
@@ -48,7 +53,7 @@ struct TourCard: Identifiable {
 
   /// What this person has now: an agent, something to open beside a chat, or a feature that only some computers have.
   enum Offer: String, CaseIterable {
-    case chat, agent, beside, terminal, race, skills, tasks, learning, decisions, browser, memory, phone, superAgent
+    case chat, agent, beside, terminal, race, skills, tasks, learning, decisions, browser, memory, phone, superAgent, commander
   }
 
   let id: String
@@ -101,7 +106,7 @@ struct TourCard: Identifiable {
 
 /// The walkthrough: a short walk after the first start, and a page with a card for each feature.
 @MainActor final class Tour {
-  static let level = 1
+  static let level = 2
 
   weak var app: Application?
   let progress: TourProgress
@@ -113,6 +118,12 @@ struct TourCard: Identifiable {
   private var awaited: (card: String, step: Int)?
   private var ownChat: (id: String, before: String?)?
   private var ownMemory = false
+  /// The plan of the sample, once the computer has made it.
+  var plan: String?
+  var asking: Task<Void, Never>?
+  var hasSample = false
+  /// What happened to the sample, for the page with all cards.
+  var note: String?
   lazy var settings: (Settings.Page, String) -> Settings? = { [weak self] page, row in
     self?.app?.openSettings(page, target: row)
     return (self?.app?.preferences as? SettingsWindow)?.settings
@@ -135,6 +146,7 @@ struct TourCard: Identifiable {
     let tabs = workspace?.usesWorkspaceTabs != false
     return Self.cards(edition, offers: offers).map { card in
       var card = card
+      if card.id == "commander", workspace.flatMap(Self.planPlace)?.sample != true { card.steps = [Self.plans] }
       if !tabs { card.steps.removeAll { $0.place == .tabs } }
       return card
     }
@@ -197,6 +209,8 @@ struct TourCard: Identifiable {
 
   func openList() {
     awaited = nil
+    asking?.cancel()
+    note = nil
     progress.open = (Self.list, 0)
     show(.list)
     tidy()
@@ -222,6 +236,8 @@ struct TourCard: Identifiable {
 
   func close() {
     awaited = nil
+    asking?.cancel()
+    note = nil
     removeGuide()
     progress.open = nil
     showWorkspace()
@@ -318,6 +334,7 @@ struct TourCard: Identifiable {
       show(.card(card, index))
       return
     }
+    if step.place.isInSamplePlan, plan == nil { return makePlan(for: card, at: index) }
     let count = card.steps.count > 1
       ? NativeStrings.format("%1$@ of %2$@", String(index + 1), String(card.steps.count)) : ""
     guide(card: card, step: step, count: count)
@@ -376,6 +393,8 @@ struct TourCard: Identifiable {
     guard let workspace else { return }
     if place == .pulls { return workspace.openPage(.pulls) }
     if place == .usage { return workspace.openUsage() }
+    if place == .plans { return workspace.openPage(.commander) }
+    if let plan, place.isInSamplePlan { return workspace.openPlan(plan) }
     if workspace.page != nil { workspace.closePage() }
     workspace.usageSheet?.close()
     guard place != .search else { return }
@@ -404,6 +423,7 @@ struct TourCard: Identifiable {
     case .permission: chat?.permission
     case .race: chat?.composerOverflow
     case .memory: workspace.foxPanelOpen ? workspace.inspector : nil
+    case .plans, .plan, .planTry, .planOn: planTarget(place)
     default: nil
     }
     if place == .split { view?.alphaValue = 1 }
@@ -422,6 +442,7 @@ struct TourCard: Identifiable {
     openAwaited(last: false)
     probe?.cancel()
     probe = Task { [weak self] in
+      await self?.askForSample()
       let found = await Self.ask(server)
       guard !Task.isCancelled, let self else { return }
       let remote = workspace.owner?.runsInTheAppSandbox == true ? found.subtracting([.skills, .tasks]) : found
@@ -453,6 +474,7 @@ struct TourCard: Identifiable {
       if beside, started { offers.insert(.beside) }
       if offers.contains(.chat) { offers.insert(.memory) }
     }
+    if planPlace(workspace) != nil { offers.insert(.commander) }
     if workspace.server is any PhonePairingHost { offers.insert(.phone) }
     #if !FOX_STORE
       if workspace.owner?.root.localSetup != nil { offers.insert(.superAgent) }

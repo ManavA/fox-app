@@ -426,6 +426,8 @@ final class PlanView: PageDetail {
   private var unfolded = Set<String>()
   private var busy = false
   private(set) var problem: String?
+  private var controls = [String: PageControl]()
+  func control(_ title: String) -> PageControl? { controls[title] }
 
   init(_ page: CommanderPage, _ entry: CommanderPage.Entry) {
     self.page = page
@@ -597,6 +599,7 @@ final class PlanView: PageDetail {
   private func buildFoot() {
     let plan = entry.plan, list = entry.list
     foot.clear()
+    controls = [:]
     if let problem { foot.add(text(problem, s.red)) }
     func add(_ view: PageNote) { foot.add(view, gap: foot.rows.isEmpty ? 0 : 8) }
     guard page?.workspace?.mayOperate(ComputerID.any(entry.source.id)) != false else { return }
@@ -614,6 +617,7 @@ final class PlanView: PageDetail {
       let control = PageControl(s, t(title), look: look) { [weak self] in if let self { run(self) } }
       control.isEnabled = enabled && !busy
       buttons.append(control)
+      controls[title] = control
     }
     if !list.workflows {
       button("Turn on Workflows") { view in view.perform { try await $0.turnOnWorkflows() } }
@@ -631,6 +635,7 @@ final class PlanView: PageDetail {
       button("Remove", .quiet) { $0.act("remove") }
     }
     foot.add(PageFlow(buttons, gap: 8), gap: foot.rows.isEmpty ? 0 : 10)
+    foot.needsLayout = true
   }
 
   private func act(_ action: String) {
