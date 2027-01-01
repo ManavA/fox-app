@@ -155,7 +155,7 @@ private actor KeptSignIns: WorkspaceKeyStore {
       try await launch { launcher in
         launcher.welcome.pair.performClick(nil)
         let page = place(launcher)
-        #expect(page.note.stringValue == "Paste a fresh pairing link from the other computer.")
+        #expect(page.note.stringValue == "In Fox on your computer, open Settings, then Connections and Sharing & access. Choose Create link and paste it here.")
         #expect((page.field as NSTextField) is NSSecureTextField && page.field.accessibilityLabel() == "Pairing link")
         #expect(page.submit.title == "Connect" && !page.submit.isHidden && page.local.isHidden && page.pair.isHidden)
         #expect(launcher.main.firstResponder === page.field.currentEditor() && page.field.currentEditor() != nil)
@@ -320,6 +320,18 @@ private actor KeptSignIns: WorkspaceKeyStore {
     }
 
     private func words(_ page: StoreWelcome) -> [String] { allViews(page).compactMap { $0 as? NSTextField }.filter { !$0.isHidden }.map(\.stringValue) }
+
+    #if !FOX_STORE_ENGINE
+      @Test func theWelcomeButtonNamesTheComputerSetup() async throws {
+        try await launch { launcher, _ in
+          let page = launcher.welcome
+          page.show(.welcome)
+          #expect(!page.start.isHidden && page.start.title == "Connect your computer")
+          page.start.performClick(nil)
+          #expect(page.page == .connect && !page.secret.isHidden)
+        }
+      }
+    #endif
 
     @Test func bothFormsAskForWhatTheyNeed() async throws {
       try await launch { launcher, _ in

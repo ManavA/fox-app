@@ -696,11 +696,12 @@ actor DraftServerProbe: FoxServer {
 }
 
 #if !FOX_STORE
-@Test @MainActor func setupCanSkipFromWelcome() throws {
+@Test(arguments: [FirstRunProgress.Step.welcome, .look]) @MainActor
+func setupCanSkipFromWelcomeOrLook(_ step: FirstRunProgress.Step) throws {
   let app = Application(server: FixtureServer(), live: false)
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
   let progress = FirstRunProgress(defaults)
-  let page = FirstRunPage(app, progress: progress)
+  let page = FirstRunPage(app, progress: progress, step: step)
   page.frame.size = NSSize(width: 1220, height: 800)
   page.layoutSubtreeIfNeeded()
   let skip = try #require(allViews(page).compactMap { $0 as? ActionButton }
@@ -969,12 +970,15 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   page.showImportPreview(candidates)
   func canImport() -> Bool {
     allViews(page).compactMap { $0 as? ActionButton }
-      .first { $0.title == "Bring them in" }?.isEnabled == true
+      .first { $0.title == "Import 1 project" }?.isEnabled == true
   }
   page.frame.size = NSSize(width: 1440, height: 900)
   page.layoutSubtreeIfNeeded()
   #expect(canImport())
   try pressSetup("Select none", on: page)
+  #expect(!canImport())
+  try pressSetup("Close list", on: page)
+  try pressSetup("Choose", on: page)
   #expect(!canImport())
   try pressSetup("Select all", on: page)
   #expect(canImport())
@@ -985,7 +989,7 @@ func messageCopyFitsTheReservedFooter(_ role: ChatMessage.Role) throws {
   page.showImportPreview(try JSONDecoder().decode([AgentImportCandidate].self, from: Data(
     #"[{"path":"/sample/trail","title":"trail","sources":["codex"],"threadCount":1,"alreadyImported":false}]"#.utf8)), open: false)
   #expect(allViews(page).contains { ($0 as? NSTextField)?.stringValue == "1 project found" })
-  #expect(!allViews(page).contains { ($0 as? ActionButton)?.title == "Bring them in" })
+  #expect(!allViews(page).contains { ($0 as? ActionButton)?.title == "Import 1 project" })
   try pressSetup("Continue", on: page)
   #expect(progress.step == .phone)
   try pressSetup("Continue", on: page)

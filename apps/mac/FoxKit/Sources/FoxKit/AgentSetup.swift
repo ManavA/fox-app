@@ -117,6 +117,13 @@ package struct AgentSignInReply: Encodable, Sendable {
   }
 }
 
+package struct DeepSeekHarnessSetup: Decodable, Sendable {
+  package let status: String
+  package let version: String?
+  package let hasKey: Bool
+  package let hasAccount: Bool?
+}
+
 extension RemoteServer {
   func setupStream<T: Decodable & Sendable>(
     _ tag: String, _ input: SetupInput, unpack: @escaping @Sendable (Data) throws -> [T]
@@ -385,6 +392,33 @@ extension RemoteServer {
   package func signOutAgent(_ id: String) async throws {
     // The server stops the chats first and then waits for the vendor.
     _ = try await link.response("provider.auth.logout", ["instanceId": id], timeout: .seconds(120))
+  }
+
+  package func offersDeepSeekHarness() async throws -> Bool {
+    struct Config: Decodable, Sendable {
+      struct Policy: Decodable, Sendable {
+        struct Limits: Decodable, Sendable {
+          struct Providers: Decodable, Sendable { let allowedDrivers: [String]? }
+          let providers: Providers?
+        }
+        let limits: Limits?
+      }
+      let dshSetup: Bool?
+      let managedPolicy: Policy?
+    }
+    let config: Config = try await read("server.getConfig", [String: String]())
+    return config.dshSetup == true && (config.managedPolicy?.limits?.providers?.allowedDrivers?.contains("acpRegistry") ?? true)
+  }
+
+  package func checkDeepSeekHarness() async throws -> DeepSeekHarnessSetup {
+    try await read("server.checkDsh", [String: String]())
+  }
+
+  package func addDeepSeekHarness(key: String?) async throws -> Bool {
+    struct Input: Encodable, Sendable { let key: String? }
+    struct Result: Decodable, Sendable { let noCredit: Bool }
+    let result: Result = try await read("server.saveDsh", Input(key: key))
+    return result.noCredit
   }
 
   /// The server checks the key of DeepSeek Harness before it saves it.

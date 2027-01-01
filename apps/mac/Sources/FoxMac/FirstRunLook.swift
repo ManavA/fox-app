@@ -17,14 +17,12 @@ import AppKit
       stack.orientation = .vertical
       stack.alignment = .leading
       stack.spacing = 9
+      view.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
       return stack
     }
     let modes = AppearanceModeCards(preferences) { mode in change { $0.mode = mode } }
     let looks = SettingsLookCards(style: style, selection: preferences.appLook ?? .standard) { look in
       change { $0.appLook = look }
-    }
-    for view in [modes, looks] as [NSView] {
-      view.widthAnchor.constraint(equalToConstant: FirstRunLookArt.cards).isActive = true
     }
     let divider = Surface()
     divider.paint(style.softLine)
@@ -35,19 +33,29 @@ import AppKit
     all.setAccessibilityValue(showsAll ? "Expanded" : "Collapsed")
     let space = Surface()
     space.setContentHuggingPriority(.init(1), for: .horizontal)
-    let note = style.softLabel(preferences.look.hasModes ? "" : text("This theme has one appearance."), 11, muted: true)
+    let mode: Mode = preferences.mode == .system ? (Style.systemDark ? .dark : .light) : preferences.mode
+    let selected = preferences.theme(for: mode)
+    func choose(_ look: Look) {
+      let supportsMode = (mode == .light ? look.light : look.dark) != nil
+      let target = supportsMode ? mode : look.defaultMode
+      change {
+        if !supportsMode { $0.mode = target }
+        $0.chooseTheme(look, for: target)
+      }
+    }
+    let note = style.softLabel(selected.hasModes ? "" : text("This theme has one appearance."), 11, muted: true)
     let header = NSStackView(views: [title("Theme"), note, space, all])
     header.alignment = .centerY
     header.spacing = 8
     let themes: NSView
     if showsAll {
       strip = nil
-      let gallery = FirstRunThemeGallery(preferences, style: style) { look in change { $0.look = look } }
+      let gallery = FirstRunThemeGallery(preferences, selected: selected, style: style, choose: choose)
       let scroll = FirstRunScroll(gallery, cap: 340, offset: offset ?? 0, reveal: gallery.chosen)
       themes = scroll
       list = scroll
     } else {
-      let row = FirstRunThemeStrip(preferences, style: style, offset: offset) { look in change { $0.look = look } }
+      let row = FirstRunThemeStrip(preferences, selected: selected, style: style, offset: offset, choose: choose)
       strip = row
       list = nil
       themes = row
@@ -65,7 +73,8 @@ import AppKit
       divider.widthAnchor.constraint(equalToConstant: 1),
       divider.centerXAnchor.constraint(equalTo: top.centerXAnchor),
       right.trailingAnchor.constraint(equalTo: top.trailingAnchor),
-      left.trailingAnchor.constraint(lessThanOrEqualTo: divider.leadingAnchor),
+      left.trailingAnchor.constraint(equalTo: divider.leadingAnchor, constant: -8),
+      right.leadingAnchor.constraint(equalTo: divider.trailingAnchor, constant: 8),
     ])
     let bottom = NSStackView(views: [header, themes])
     bottom.orientation = .vertical
@@ -237,15 +246,15 @@ import AppKit
   private let chosen: Int
   var offset: CGFloat { scroll.contentView.bounds.minX }
 
-  init(_ preferences: Preferences, style: Style, offset: CGFloat?,
+  init(_ preferences: Preferences, selected: Look, style: Style, offset: CGFloat?,
     preview: ((Look?) -> Void)? = nil, choose: @escaping (Look) -> Void)
   {
     let built = [.fox] + Look.settingsChoices.filter { $0 != .fox }
-    let looks = built.contains(preferences.look) ? built : [preferences.look] + built
-    chosen = looks.firstIndex(of: preferences.look) ?? 0
+    let looks = built.contains(selected) ? built : [selected] + built
+    chosen = looks.firstIndex(of: selected) ?? 0
     start = offset
     let choices = looks.map { look in
-      let card = FirstRunLookArt.choice(look, preferences, style, choose)
+      let card = FirstRunLookArt.choice(look, preferences, selected, style, choose)
       if let preview { card.preview = { hover in preview(hover ? look : nil) } }
       return card
     }
@@ -307,11 +316,11 @@ import AppKit
   }
 }
 
-/// Every theme, by group, four in a row.
+/// Every theme, grouped in rows that fit the first-run card.
 @MainActor final class FirstRunThemeGallery: Surface {
   private(set) var chosen: FirstRunChoice?
 
-  init(_ preferences: Preferences, style: Style, choose: @escaping (Look) -> Void) {
+  init(_ preferences: Preferences, selected: Look, style: Style, choose: @escaping (Look) -> Void) {
     super.init(frame: .zero)
     let names = ["fox": "Fox", "t3-code": "T3 Code", "classics": "Classics",
       "vivid": "Vivid", "terminal": "Terminal", "accessible": "Accessible"]
@@ -329,13 +338,13 @@ import AppKit
       guard let looks = groups[id] else { continue }
       add(style.softLabel(NativeStrings.text(names[id] ?? id), 11, .medium, muted: true))
       gap = 6
-      for start in stride(from: 0, to: looks.count, by: 4) {
-        let choices = looks[start..<min(start + 4, looks.count)].map { look in
-          let choice = FirstRunLookArt.choice(look, preferences, style, choose)
-          if look == preferences.look { chosen = choice }
+      for start in stride(from: 0, to: looks.count, by: 3) {
+        let choices = looks[start..<min(start + 3, looks.count)].map { look in
+          let choice = FirstRunLookArt.choice(look, preferences, selected, style, choose)
+          if look == selected { chosen = choice }
           return choice
         }
-        add(FirstRunChoiceRow(choices, label: names[id] ?? id, gap: 16), inset: FirstRunChoice.ring)
+        add(FirstRunChoiceRow(choices, label: names[id] ?? id, gap: 10), inset: FirstRunChoice.ring)
       }
       gap = 14
     }
@@ -358,12 +367,14 @@ private final class FirstRunSidewaysScroll: NSScrollView {
   static let theme = NSSize(width: 122, height: 70)
 
   static func choice(
-    _ look: Look, _ preferences: Preferences, _ style: Style, _ choose: @escaping (Look) -> Void
+    _ look: Look, _ preferences: Preferences, _ selected: Look, _ style: Style, _ choose: @escaping (Look) -> Void
   ) -> FirstRunChoice {
     var sample = preferences
     sample.look = look
+    sample.lightTheme = nil
+    sample.darkTheme = nil
     let colors = Style(sample, offscreen: true)
-    return FirstRunChoice(look.label, selected: look == preferences.look, style: style, size: theme) {
+    return FirstRunChoice(look.label, selected: look == selected, style: style, size: theme) {
       Self.theme(colors, $0)
     } action: { choose(look) }
   }

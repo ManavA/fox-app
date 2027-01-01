@@ -52,7 +52,7 @@
       note.font = s.soft(12)
       note.textColor = s.muted
       note.isSelectable = false
-      start = SoftButton(text("Continue"), .primary, style: s, arrow: true, height: SoftButton.large) {}
+      start = SoftButton(text("Connect your computer"), .primary, style: s, arrow: true, height: SoftButton.large) {}
       #if FOX_STORE_ENGINE
         start.title = text("Use Fox on this Mac")
         other = SoftButton(text("Connect to another computer"), style: s) {}

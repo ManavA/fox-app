@@ -5,6 +5,13 @@
 
   struct SetupCommand: Equatable {
     let text: String
+    var reportsExit = false
+
+    var terminalInput: String {
+      guard reportsExit else { return text }
+      let quoted = text.replacingOccurrences(of: "'", with: "'\"'\"'")
+      return "exec /bin/bash -o pipefail -c '" + quoted + "'"
+    }
 
     static func install(_ driver: String) -> Self? {
       let command: String?
@@ -23,7 +30,7 @@
       case "github": command = "brew install gh"
       default: command = nil
       }
-      return command.map(Self.init)
+      return command.map { Self(text: $0, reportsExit: true) }
     }
 
     static func login(_ driver: String) -> Self? {
@@ -95,7 +102,7 @@
     var canSignOut: Bool { driver != "github" && signedIn && (canLogout ?? canAuthenticate) }
     /// Copilot without its own login uses the one of the GitHub CLI.
     var usesGitHubLogin: Bool { driver == "githubCopilot" && signedIn && canLogout == false && canAuthenticate }
-    var catalog: OnboardingAgentCatalog? { vendor.flatMap(OnboardingAgentCatalog.init) }
+    var catalog: OnboardingAgentCatalog? { vendor == "dsh" ? nil : vendor.flatMap(OnboardingAgentCatalog.init) }
     var keyName: String? { vendor == "dsh" ? "DEEPSEEK_API_KEY" : vendor == nil ? RemoteServer.setupKeyName(driver) : nil }
     var hasSecondWay: Bool { found && canAuthenticate && vendor == nil && SetupCommand.secondWay.contains(driver) }
 
@@ -166,6 +173,7 @@
     @Published var github: GitHubSetup?
     @Published var loaded = false
     @Published var githubLoaded = false
+    @Published var offersDeepSeekHarness = false
     var command: ShellCommand?
     @Published private(set) var commandResult: String?
     @Published var failure: String?
@@ -173,6 +181,8 @@
     @Published var auth: AgentSignIn?
     @Published var device: GitHubSignIn?
     @Published var review: SetupCommand?
+    @Published var showsInstallCommand = false
+    private var lastInstall: String?
     @Published var busy = false
     @Published var showingKey = false
     enum Question { case signOut, removeKey }
@@ -184,6 +194,7 @@
     @Published var managed: Bool?
     private var method: String?
     var runCommand: ((SetupCommand, SetupRow) -> Void)?
+    var installDedicatedAgent: ((SetupCommand, String) -> Void)?
     /// Nil where Settings cannot show this agent.
     var openSettings: ((SetupRow) -> Void)?
     lazy var computer = local ? Host.current().localizedName ?? NativeStrings.text("this computer") : NativeStrings.text("this computer")
@@ -248,6 +259,7 @@
     func watch() async {
       guard let server else { return }
       async let discovery: Void = refreshGitHub()
+      async let dedicated: Void = checkDedicatedCatalog()
       do {
         for try await snapshot in server.setupAgents() {
           loaded = true
@@ -257,7 +269,12 @@
       } catch  where !Task.isCancelled {
         failure = "Couldn’t load agents. Try again."
       } catch {}
-      _ = await discovery
+      _ = await (discovery, dedicated)
+    }
+
+    private func checkDedicatedCatalog() async {
+      guard let server else { return }
+      offersDeepSeekHarness = (try? await server.offersDeepSeekHarness()) == true
     }
 
     /// Nil when terminals have the command already, or Fox cannot set it up.
@@ -658,6 +675,8 @@
       signInProblem = nil
       focused = nil
       review = nil
+      showsInstallCommand = false
+      lastInstall = nil
       showingKey = false
       confirming = nil
       waysShown = false
@@ -818,9 +837,26 @@
       }
     }
 
+    func install(_ command: SetupCommand, for row: SetupRow) {
+      guard local, !busy else { return }
+      lastInstall = row.id
+      failure = nil
+      showsInstallCommand = false
+      runCommand?(command, row)
+    }
+
+    func retryInstall(_ error: String) -> Bool {
+      guard error == "Couldn’t run the command in Fox.", let row = focused,
+        row.id == lastInstall, let command = SetupCommand.install(row.driver)
+      else { return false }
+      install(command, for: row)
+      return true
+    }
+
     func runReviewedCommand() {
       guard let row = focused, let command = review else { return }
       review = nil
+      lastInstall = nil
       forgetFailure(row)
       runCommand?(command, row)
     }
@@ -914,7 +950,7 @@
             VStack(alignment: .leading, spacing: 0) {
               if embedded {
                 ForEach(featuredAgents) { row in line(row, first: row.id == featuredAgents.first?.id) }
-                if !model.agents.isEmpty {
+                if !model.agents.isEmpty || model.offersDeepSeekHarness {
                   rule
                   Button {
                     moreAgents.toggle()
@@ -942,6 +978,9 @@
                       catalogRow(.openrouter, symbol: "link.circle")
                       catalogRow(.deepseek, symbol: "circle.hexagongrid")
                       catalogRow(.opencode, symbol: "terminal")
+                    if model.offersDeepSeekHarness && !model.agents.contains(where: { $0.vendor == "dsh" }) {
+                      catalogRow(.dsh, symbol: "terminal")
+                    }
                     }
                     catalogRow(.registry, symbol: "square.grid.2x2")
                   }
@@ -982,6 +1021,7 @@
             Label(AgentSignInReasons.text(error), systemImage: "exclamationmark.circle")
             Spacer()
             Button(NativeStrings.text("Try again")) {
+              if model.retryInstall(error) { return }
               model.failure = nil
               if !model.loaded { reload += 1 } else { model.refresh(model.focused) }
             }
@@ -1007,7 +1047,8 @@
         onSummary?(model.agents.filter(\.ready).count, expanded)
       }
       .sheet(item: $catalog) { catalog in
-        OnboardingAgentCatalogSheet(catalog: catalog, server: model.server, saved: model.savedVendor) {
+        OnboardingAgentCatalogSheet(catalog: catalog, server: model.server, saved: model.savedVendor,
+          install: model.local ? model.installDedicatedAgent : nil) {
           self.catalog = nil
           model.loadSaved()
         }
@@ -1053,7 +1094,13 @@
         rule
         HStack(spacing: 12) {
           Image(systemName: symbol).font(.system(size: 16)).frame(width: 22).foregroundStyle(muted)
-          Text(item.title).font(words(13, .medium)).lineLimit(1)
+          VStack(alignment: .leading, spacing: 1) {
+            Text(item.title).font(words(13, .medium)).lineLimit(1)
+            if item == .opencode {
+              Text(NativeStrings.text("Go subscription or pay as you go"))
+                .font(words(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            }
+          }
           Spacer(minLength: 8)
           Button(NativeStrings.text(item == .registry ? "Browse" : "Add")) { catalog = item }.help(item.title)
         }
@@ -1201,6 +1248,11 @@
               }
             }
           }
+          if let next = model.onboardingQueue.first {
+            Text(NativeStrings.format(next.found ? "Up next: %@ (installed)" : "Up next: %@", next.title))
+              .foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
+          }
           HStack(spacing: 12) {
             icon(current)
             VStack(alignment: .leading, spacing: 4) {
@@ -1220,17 +1272,14 @@
             Button(NativeStrings.text("Turn On")) { model.enable(current) }.disabled(model.busy)
           }
           if current.tooOld, model.review == nil {
-            SignInProblem(text: current.oldVersion + " " + NativeStrings.text("Install a newer one"))
+            SignInProblem(text: embedded
+              ? NativeStrings.text("Installing a newer copy may leave the older one in place.")
+              : current.oldVersion + " " + NativeStrings.text("Install a newer one"))
             installControls(current)
           }
           if let command = model.review {
             Text(NativeStrings.text("Fox will run this command in a terminal on this Mac."))
-            Text(verbatim: command.text).font(.system(.body, design: .monospaced))
-              .textSelection(.enabled)
-              .padding(10)
-              .frame(maxWidth: .infinity, alignment: .leading)
-              .background(
-                Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            commandText(command)
             HStack {
               Button(NativeStrings.text("Run in Terminal")) { model.runReviewedCommand() }.buttonStyle(
                 .borderedProminent)
@@ -1346,14 +1395,36 @@
       }
     }
 
+    private func commandText(_ command: SetupCommand) -> some View {
+      Text(verbatim: command.text).font(.system(.body, design: .monospaced))
+        .textSelection(.enabled)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+    }
+
     @ViewBuilder private func installControls(_ row: SetupRow) -> some View {
       if model.local, let command = SetupCommand.install(row.driver) {
-        Button(NativeStrings.text("Install…")) { model.review = command }
+        if embedded {
+          ViewThatFits(in: .horizontal) {
+            HStack { installButtons(command, row) }
+            VStack(alignment: .leading) { installButtons(command, row) }
+          }
+          if model.showsInstallCommand { commandText(command) }
+        } else {
+          Button(NativeStrings.text("Install…")) { model.review = command }
+        }
       }
       if let docs = row.docs {
         Button(NativeStrings.text("Installation Instructions")) { model.open(docs.absoluteString) }
       }
       Button(NativeStrings.text("Check Again")) { model.refresh(row) }.disabled(model.busy)
+    }
+    @ViewBuilder private func installButtons(_ command: SetupCommand, _ row: SetupRow) -> some View {
+      Button(NativeStrings.text("Install")) { model.install(command, for: row) }.disabled(model.busy)
+      Button(NativeStrings.text(model.showsInstallCommand ? "Hide command" : "Show command")) {
+        model.showsInstallCommand.toggle()
+      }
     }
   }
 

@@ -197,7 +197,10 @@
           get: { fields[field.name, default: ""] }, set: { fields[field.name] = $0 }))
       }
       if takesAddress || takesCode, asked.isEmpty {
-        entry(takesAddress ? "Address of the last page" : "Code from the sign-in page", secret: true, text: $input)
+        let label = takesAddress ? "Address of the last page" : model.page?.host().map {
+          NativeStrings.format("Code from %@", $0)
+        } ?? "Code from the sign-in page"
+        entry(label, secret: true, text: $input)
       }
     }
 
@@ -250,6 +253,11 @@
     let style: Style?
     let embedded: Bool
     var explains = true
+    var copy: (String) -> Void = { text in
+      NSPasteboard.general.clearContents()
+      NSPasteboard.general.setString(text, forType: .string)
+    }
+    @State private var copied = false
     let open: () -> Void
 
     var body: some View {
@@ -259,9 +267,12 @@
         if problem { SignInProblem(text: AgentSignInWords.notOpened) }
         HStack {
           SignInMainButton(title: "Copy code and open page", style: style, embedded: embedded) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(code, forType: .string)
+            copy(code)
             open()
+          }
+          Button(NativeStrings.text(copied ? "Copied" : "Copy code")) {
+            copy(code)
+            copied = true
           }
           CopyLinkButton(page: page)
         }

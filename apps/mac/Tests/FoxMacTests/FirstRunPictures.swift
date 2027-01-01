@@ -129,6 +129,16 @@ import Testing
           try await shot("3-agents", agents)
           agents.showAgentPreview(try setups(ready: 0))
           try await shot("3-agents-none", agents)
+          agents.showAgentPreview(try setups(ready: 0)) { model in
+            model.focused = model.agents.first
+            model.showsInstallCommand = true
+          }
+          try await shot("3-install-command", agents)
+          agents.showAgentPreview(try setups(ready: 0)) { model in
+            model.focused = model.agents.first
+            model.failure = "Couldn’t run the command in Fox."
+          }
+          try await shot("3-install-error", agents)
           let more = try page(.agents)
           more.showAgentPreview(try setups(ready: 2), more: true)
           try await shot("3-agents-more", more)
@@ -173,7 +183,7 @@ import Testing
           try await shot("4-super-refused", permissions)
           permissions.showPermissionPreview(system: system, superAgent: .init(here: true))
           try await shot("4-super-joined", permissions)
-          permissions.showPermissionPreview(system: system, waiting: "accessibility", trouble: .init(otherCopy: "/Applications/Fox 2.app"))
+          permissions.showPermissionPreview(system: system, waiting: "accessibility", trouble: .init(otherCopies: ["/Applications/Fox 2.app", "/Applications/Fox 3.app"]))
           try await shot("4-help-copy", permissions)
           permissions.showPermissionPreview(system: system, notes: ["accessibility": "Not in the list", "microphone": "Managed", "notifications": "Refused"],
             trouble: .init(managed: true))
@@ -212,18 +222,50 @@ import Testing
         #endif
         #if !FOX_STORE
           let work = try page(.work)
+          let sources = ImportDialog(app.workspace.s, actions: .init(
+            scan: { AgentImportScan([]) }, importProject: { _ in 0 },
+            readExport: { _ in [] }, known: { _ in [] }, importWeb: { _, _ in }))
+          let sourceView = try #require(sources.dialog.panel.contentView)
+          sourceView.appearance = app.workspace.s.appearance
+          sourceView.layoutSubtreeIfNeeded()
+          let sourceBitmap = try #require(sourceView.bitmapImageRepForCachingDisplay(in: sourceView.bounds))
+          sourceView.cacheDisplay(in: sourceView.bounds, to: sourceBitmap)
+          try #require(sourceBitmap.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(style)-\(Int(size.width))-5-import-sources.png"))
           work.showImportPreview(try projects(), open: false)
           try await shot("5-work", work)
           work.showImportPreview(try projects())
           try await shot("5-work-list", work)
+          try press("Select none", work)
+          try press("Close list", work)
+          try press("Choose", work)
+          try await shot("5-work-none", work)
           work.showImportPreview(try projects(), truncated: true)
+          var finishImport: CheckedContinuation<Void, Never>?
           work.bringProject = { project in
             if project.path == (try? projects().first?.path) { throw FoxClientError.rejected("The folder is gone.") }
-            return 2
+            if finishImport == nil { await withCheckedContinuation { finishImport = $0 } }
+            return (2, 1)
           }
           work.importWork()
+          try await shot("5-work-importing", work)
+          try #require(finishImport).resume()
           try await shot("5-work-failed", work)
           try await shot("6-phone", page(.phone))
+          let pairingHost = PhoneSheetHost()
+          let pairing = PhoneSheet(app.workspace.s, language: nil, host: pairingHost,
+            routes: PhoneRoutes(local: { URL(string: "http://192.168.1.20:4010")! }),
+            permissions: ["access:write"])
+          pairing.render()
+          await pairing.step(0, now: PhoneSheetTests.start)
+          await pairing.step(2, now: PhoneSheetTests.start + 300)
+          let pairingView = try #require(pairing.dialog.panel.contentView)
+          pairingView.appearance = app.workspace.s.appearance
+          pairingView.layoutSubtreeIfNeeded()
+          let pairingBitmap = try #require(pairingView.bitmapImageRepForCachingDisplay(in: pairingView.bounds))
+          pairingView.cacheDisplay(in: pairingView.bounds, to: pairingBitmap)
+          try #require(pairingBitmap.representation(using: .png, properties: [:]))
+            .write(to: root.appending(path: "\(style)-\(Int(size.width))-6-phone-renewed.png"))
         #endif
         #if FOX_STORE
           let welcome = StoreWelcome(app.workspace.s)

@@ -36,9 +36,9 @@
       try pressSetup("Show Fox in Finder", on: page)
       #expect(revealed == 1)
       page.showPermissionPreview(system: new, notes: ["screen-recording": "Not in the list"],
-        trouble: .init(otherCopy: "/Applications/Old Fox.app"))
-      #expect(shown("/Applications/Old Fox.app", on: page))
-      page.showPermissionPreview(system: new, waiting: "accessibility", trouble: .init(managed: true, otherCopy: "/x"))
+        trouble: .init(otherCopies: ["/Applications/Old Fox.app", "/Applications/Fox 2.app"]))
+      #expect(shown("/Applications/Old Fox.app", on: page) && shown("/Applications/Fox 2.app", on: page))
+      page.showPermissionPreview(system: new, waiting: "accessibility", trouble: .init(managed: true, otherCopies: ["/x"]))
       #expect(shown("only your administrator can allow Fox", on: page))
       page.showPermissionPreview(system: new, waiting: "notifications")
       #expect(!shown("Show Fox in Finder", on: page))
@@ -49,7 +49,7 @@
       let helper = StandInPermissionCard()
       page.permissionHelper = helper
       helper.granted = ["accessibility": "Not in the list"]
-      helper.found.otherCopy = "/Applications/Old Fox.app"
+      helper.found.otherCopies = ["/Applications/Old Fox.app"]
       page.checkPermissions()
       await settle()
       #expect(shown("/Applications/Old Fox.app", on: page))
@@ -552,15 +552,15 @@
       page.bringProject = { project in
         tried.append(project.title)
         if project.title == "trail" { throw FoxClientError.rejected("The folder is gone.") }
-        return 2
+        return (2, 0)
       }
-      try pressSetup("Bring them in", on: page)
+      try pressSetup("Import 3 projects", on: page)
       for _ in 0..<60 where !shown("trail: The folder is gone.", on: page) { try await Task.sleep(for: .milliseconds(20)) }
       #expect(tried == ["trail", "maple", "river"])
       #expect(shown("trail: The folder is gone.", on: page))
       #expect(shown("4 chats are in the sidebar now. 1 project did not come in.", on: page))
-      page.bringProject = { tried.append($0.title); return 1 }
-      try pressSetup("Bring them in", on: page)
+      page.bringProject = { tried.append($0.title); return (1, 0) }
+      try pressSetup("Import 1 project", on: page)
       for _ in 0..<60 where tried.count < 4 { try await Task.sleep(for: .milliseconds(20)) }
       await settle()
       #expect(tried.last == "trail" && tried.count == 4)
@@ -573,7 +573,7 @@
       #expect(shown("Search limit reached. Some projects or chats may be missing.", on: page))
       let box = try #require(allViews(page).compactMap { $0 as? ActionButton }.first { $0.accessibilityLabel()?.hasPrefix("maple") == true })
       box.invoke()
-      page.bringProject = { _ in 1 }
+      page.bringProject = { _ in (1, 0) }
       page.importWork()
       for _ in 0..<60 where !shown("1 other project was found and not chosen.", on: page) { try await Task.sleep(for: .milliseconds(20)) }
       #expect(shown("2 chats are in the sidebar now. 1 other project was found and not chosen.", on: page))

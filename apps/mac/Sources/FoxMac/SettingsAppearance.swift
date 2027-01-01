@@ -356,9 +356,8 @@ extension Settings {
     all.setAccessibilityValue(open ? "Expanded" : "Collapsed")
     rows.section("Theme", headerAction: all)
     guard open else {
-      var shown = preferences
-      shown.look = preferences.theme(for: style.dark ? .dark : .light)
-      let strip = FirstRunThemeStrip(shown, style: style, offset: appearanceStrip?.offset,
+      let selected = preferences.theme(for: style.dark ? .dark : .light)
+      let strip = FirstRunThemeStrip(preferences, selected: selected, style: style, offset: appearanceStrip?.offset,
         preview: { [weak self] look in self?.previewGalleryTheme(look) }) { [weak self] look in
         self?.useGalleryTheme(look)
       }

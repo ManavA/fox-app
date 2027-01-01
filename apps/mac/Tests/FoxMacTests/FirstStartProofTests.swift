@@ -121,11 +121,48 @@
       #expect(app.workspace.p.importedTerminalLook == look)
     }
 
+    @Test func lookChoicesFitInANarrowWindow() throws {
+      let (page, _, _) = try setupPage(.look)
+      let window = window(page, width: 500, height: 610)
+      defer { window.close() }
+      let cards = allViews(page).compactMap { $0 as? AppearanceCard }
+      let dark = try #require(cards.first { $0.accessibilityLabel() == "Dark" })
+      let standard = try #require(cards.first { $0.accessibilityLabel() == "Standard" })
+      #expect(!dark.convert(dark.bounds, to: page).intersects(standard.convert(standard.bounds, to: page)))
+
+      try pressSetup("All themes", on: page)
+      page.layoutSubtreeIfNeeded()
+      let gallery = try #require(allViews(page).compactMap { $0 as? FirstRunThemeGallery }.first)
+      let scroll = try #require(gallery.enclosingScrollView)
+      let rows = gallery.subviews.compactMap { $0 as? FirstRunChoiceRow }
+      #expect(!rows.isEmpty && rows.allSatisfy { $0.frame.maxX <= scroll.contentView.bounds.width + 1 })
+    }
+
+    @Test func lightAndDarkKeepTheirOwnTheme() throws {
+    let (page, _, _) = try setupPage(.look)
+    let app = try #require(page.app)
+    func choice(_ title: String) throws -> ActionButton {
+      page.layoutSubtreeIfNeeded()
+      return try #require(allViews(page).compactMap { $0 as? ActionButton }.first {
+        $0.accessibilityLabel() == title && !$0.isHiddenOrHasHiddenAncestor
+      })
+    }
+    try choice("Light").performClick(nil)
+    try choice(Look.fox.label).performClick(nil)
+    try choice("Dark").performClick(nil)
+    try choice(Look.oled.label).performClick(nil)
+    try choice("Light").performClick(nil)
+    #expect(app.workspace.p.theme(for: .light) == .fox)
+    #expect(app.workspace.p.theme(for: .dark) == .oled)
+    #expect(try choice(Look.fox.label).accessibilityValue() as? Int == 1)
+
+    }
+
     @Test func theLastPageNamesTheKeysAndTheUsageData() throws {
       let (page, progress, _) = try setupPage(.done)
       #expect(shown("All set", on: page) && shown("Three keys worth knowing.", on: page))
       for name in ["Search and commands", "New chat", "Show the terminal"] { #expect(shown(name, on: page), "\(name)") }
-      #expect(shown("Fox sends no usage data.", on: page))
+      #expect(shown("Fox sends no usage data unless you set that up.", on: page))
       #expect(button("Continue", on: page) == nil && !progress.isComplete)
     }
 
@@ -141,11 +178,34 @@
       return try JSONDecoder().decode(SetupAgent.self, from: JSONSerialization.data(withJSONObject: value))
     }
 
+    @Test func aMissingDedicatedAgentOffersInstallInFox() async throws {
+      let harness = try JSONDecoder().decode(DeepSeekHarnessSetup.self,
+        from: Data(#"{"status":"notInstalled","hasKey":false}"#.utf8))
+      let catalog = try #require(OnboardingAgentCatalog(rawValue: "dsh"))
+      Spoken.listen()
+      var commands = [String]()
+      let sheet = NSHostingView(rootView: OnboardingAgentCatalogSheet(catalog: catalog, server: nil,
+        checkedHarness: harness, install: { command, _ in commands.append(command.text) }, close: {}))
+      let window = window(sheet, width: 540, height: 390)
+      defer { window.close() }
+      try await Task.sleep(for: .milliseconds(80))
+      let install = try #require(Spoken(node: sheet).all.first { $0.isButton && $0.label == "Install" })
+      #expect(commands.isEmpty)
+      install.press()
+      #expect(commands == ["npm install -g @deepseek-ai/dsh"])
+    }
+
+    @Test func theDedicatedAgentHasASeparateCatalogChoice() throws {
+      let catalog = try #require(OnboardingAgentCatalog(rawValue: "dsh"))
+      #expect(catalog.title == "DeepSeek Harness (dsh)")
+      #expect(catalog != .deepseek)
+    }
+
     @Test func theAgentPageSaysWhatItIsForAndCountsWhatIsReady() throws {
       let (page, _, _) = try setupPage(.agents)
-      #expect(shown("Connect your agents", on: page) && shown("Fox works with the agents you already pay for.", on: page))
+      #expect(shown("Connect your agents", on: page) && shown("One agent is enough to start a chat.", on: page))
       page.showAgentPreview([try agent("codex", "Codex")])
-      #expect(shown("Fox works with the agents you already pay for. One is enough.", on: page))
+      #expect(shown("One agent is enough to start a chat.", on: page))
       page.showAgentPreview([try agent("codex", "Codex", auth: "authenticated")])
       #expect(shown("1 agent is ready.", on: page))
       page.showAgentPreview([try agent("codex", "Codex", auth: "authenticated"), try agent("claudeAgent", "Claude Code", auth: "authenticated")])
@@ -211,16 +271,25 @@
       try await list.press("Add more agents")
       #expect(list.has("Pi"))
       for item in [OnboardingAgentCatalog.openrouter, .deepseek, .opencode, .registry] { #expect(list.has(item.title), "\(item.title)") }
+      #expect(list.has("Go subscription or pay as you go"))
       #expect(list.has("Browse") && list.has("Add"))
       try await list.press("Set up all")
       let order = ["claudeAgent", "codex"]
       #expect(model.focused?.id == order[0] && model.onboardingQueue.map(\.id) == [order[1]])
+      #expect(list.has("Up next: Codex (installed)"))
       try await list.press("Next agent")
       #expect(model.focused?.id == order[1] && model.onboardingQueue.isEmpty)
       #expect(!list.has("Next agent"))
     }
 
-    @Test func installingShowsItsCommandFirstAndCanFail() async throws {
+    @Test func anInstallMakesItsExitStatusReachTheTerminal() throws {
+      let install = try #require(SetupCommand.install("pi"))
+      #expect(install.terminalInput == "exec /bin/bash -o pipefail -c '" + install.text + "'")
+      let signIn = try #require(SetupCommand.login("opencode"))
+      #expect(signIn.terminalInput == signIn.text)
+    }
+
+    @Test func installingShowsItsCommandOnRequestAndCanRetry() async throws {
       let model = AgentSetupModel(server: nil)
       model.agents = [SetupRow(try agent("codex", "Codex", installed: false))]
       var opened = [URL](), ran = [String]()
@@ -231,22 +300,31 @@
       try await page.press("Set up: Codex")
       try await page.press("Installation Instructions")
       #expect(opened.map(\.absoluteString) == ["https://docs.example.com/codex"])
-      try await page.press("Install…")
       let command = try #require(SetupCommand.install("codex")).text
+      try await page.press("Show command")
       #expect(page.has(command) && ran.isEmpty)
-      try await page.press("Cancel")
-      #expect(!page.has(command) && page.has("Install…"))
-      try await page.press("Install…")
-      try await page.press("Run in Terminal")
+      try await page.press("Hide command")
+      #expect(!page.has(command))
+      try await page.press("Install")
       #expect(ran == ["codex: " + command])
       model.failure = "Couldn’t run the command in Fox."
-      try await Task.sleep(for: .milliseconds(60))
-      #expect(page.has("Couldn’t run the command in Fox.") && page.has("Install…"))
+      try await wait("installation error") { page.has("Couldn’t run the command in Fox.") }
       try await page.press("Try again")
-      #expect(model.failure == nil && !page.has("Couldn’t run"))
+      #expect(ran == Array(repeating: "codex: " + command, count: 2))
+      #expect(model.failure == nil)
       model.agents = [SetupRow(try agent("codex", "Codex", version: "1.2.3"))]
-      try await Task.sleep(for: .milliseconds(60))
-      #expect(page.has("1.2.3") && !page.has("Install…"))
+      try await wait("installed version") { page.has("1.2.3") }
+      #expect(!page.has("Show command"))
+    }
+
+    @Test func updatingAnOldAgentExplainsTheSeparateCopy() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.agents = [SetupRow(try agent("codex", "Codex", version: "0.1.0", old: true))]
+      let page = try await draw(model)
+      defer { page.window.close() }
+      try await page.press("Update: Codex")
+      #expect(page.has("Version 0.1.0 on this computer is too old."))
+      #expect(page.has("Installing a newer copy may leave the older one in place."))
     }
 
     @Test func aDeviceCodeNamesTheSettingOfChatGPT() async throws {
@@ -317,6 +395,19 @@
     private func turn(_ page: FirstRunPage) throws {
       let toggle = try controlSwitch(page)
       toggle.performClick(nil)
+    }
+
+    @Test func permissionHelpIsAvailableBeforeOpeningSystemSettings() throws {
+      let (page, _, _) = try setupPage(.permissions)
+      page.showPermissionPreview(system: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+      #expect(!shown("Press + below the list", on: page))
+      try pressSetup("Permission help", on: page)
+      #expect(shown("Press + below the list", on: page))
+      try pressSetup("Permission help", on: page)
+      #expect(!shown("Press + below the list", on: page))
+      page.showPermissionPreview(granted: Set(FirstRunPermissionCard.order), control: true)
+      page.move(to: .done)
+      #expect(shown("Agents can use this Mac in chats with Full access.", on: page))
     }
 
     @Test func turningComputerControlOnAsksTheServerAndAnErrorStaysOnThePage() async throws {
@@ -416,6 +507,9 @@
       let box = try #require(allViews(page).first { $0.accessibilityLabel() == "trail, 2 chats" })
       let row = try #require(box.superview)
       #expect(shown("/sample/trail", on: row) && box.toolTip == "/sample/trail")
+      #expect(allViews(row).compactMap { $0 as? NSTextField }
+        .contains { $0.stringValue == "/sample/trail" && $0.toolTip == "/sample/trail" })
+      #expect(shown("2 of 2 projects selected", on: page))
       #expect(shown(SourceList.age(Date(timeIntervalSinceNow: -3 * 3600)), on: row))
       let marks = allViews(row).compactMap { $0.accessibilityLabel() }
       #expect(marks.contains("codex") && marks.contains("claudeAgent"))
@@ -427,13 +521,19 @@
       let (page, _, _) = try setupPage(.look)
       var answer: AgentImportScan?
       var searches = 0
-      page.searchWork = { searches += 1; return answer }
+      page.searchWork = {
+        searches += 1
+        guard let answer else { throw FoxClientError.rejected("The scan service did not reply.") }
+        return answer
+      }
       page.move(to: .work)
-      try await wait("the failure") { shown("Couldn’t look for projects.", on: page) }
+      #expect(shown("Looking for Codex and Claude Code projects…", on: page))
+      #expect(allViews(page).contains { $0 is WorkingSign && !$0.isHiddenOrHasHiddenAncestor })
+      try await wait("the failure") { shown("Couldn’t look for projects. The scan service did not reply.", on: page) }
       let before = searches
       answer = AgentImportScan([])
       try pressSetup("Try again", on: page)
-      try await wait("the empty answer") { shown("No projects found", on: page) }
+      try await wait("the empty answer") { shown("No projects found in Codex or Claude Code history.", on: page) }
       #expect(searches == before + 1 && !shown("Couldn’t look", on: page))
       #expect(button("Choose", on: page)?.isEnabled == false && button("Continue", on: page)?.isEnabled == true)
     }
@@ -452,23 +552,81 @@
       #expect(!shown(words, on: page) && shown("1 project found", on: page))
     }
 
+    @Test func importingIntoExistingProjectsNamesTheChats() throws {
+      let (page, _, _) = try setupPage(.work)
+      let existing = try JSONDecoder().decode(AgentImportCandidate.self, from: Data(
+        #"{"path":"/sample/known","title":"known","projectId":"existing","sources":["codex"],"threadCount":3,"alreadyImported":false}"#.utf8))
+      page.showImportPreview([existing])
+      #expect(button("Import chats", on: page)?.isEnabled == true)
+      page.showImportPreview([existing, try project("new")])
+      #expect(button("Import 1 project", on: page)?.isEnabled == true)
+    }
+
     @Test func bringingInHoldsThePageAndThenSaysTheTotal() async throws {
       let (page, _, _) = try setupPage(.work)
       page.showImportPreview([try project("trail"), try project("maple")])
       var go: CheckedContinuation<Void, Never>?
       page.bringProject = { project in
         if project.title == "trail" { await withCheckedContinuation { go = $0 } }
-        return project.title == "trail" ? 3 : 1
+        return project.title == "trail" ? (3, 1) : (1, 2)
       }
-      try pressSetup("Bring them in", on: page)
+      try pressSetup("Import 2 projects", on: page)
       try await wait("started") { go != nil }
       #expect(shown("Bringing them in…", on: page))
-      for title in ["Bring them in", "Choose", "Open"] { #expect(button(title, on: page)?.isEnabled != true, "\(title)") }
+      #expect(button("Importing…", on: page)?.isEnabled == false)
+      for title in ["Choose", "Open"] { #expect(button(title, on: page)?.isEnabled != true, "\(title)") }
       page.move(to: .done)
       #expect(page.step == .work)
       go?.resume()
-      try await wait("the total") { shown("4 chats are in the sidebar now.", on: page) }
+      try await wait("the total") { shown("4 chats are in the sidebar now. 3 chats were skipped.", on: page) }
       #expect(button("Continue", on: page)?.isEnabled == true)
+    }
+
+    @Test func importDialogLetsTheUserChooseTheSourceBeforeScanning() async throws {
+      var scans = 0
+      let importer = ImportDialog(Style(Preferences(), offscreen: true), actions: .init(
+        scan: { scans += 1; return AgentImportScan([]) }, importProject: { _ in 0 },
+        readExport: { _ in [] }, known: { _ in [] }, importWeb: { _, _ in }))
+      let content = try #require(importer.dialog.panel.contentView)
+      #expect(button("ChatGPT or Claude website…", on: content) != nil && scans == 0)
+      let scan = try #require(button("Import local agent history", on: content))
+      scan.performClick(nil)
+      await importer.work?.value
+      #expect(scans == 1)
+    }
+
+    @Test func aFailedWebsiteImportKeepsItsSelectedChats() async throws {
+      let window = SheetWindow(Surface())
+      window.isReleasedWhenClosed = false
+      defer { window.close() }
+      var attempts = 0
+      var created = 0
+      var destinations = [String?]()
+      let importer = ImportDialog(Style(Preferences(), offscreen: true), actions: .init(
+        scan: { AgentImportScan([]) }, importProject: { _ in 0 },
+        readExport: { _ in [.object(["id": .string("a"), "title": .string("Trail names")])] },
+        known: { _ in [] }, importWeb: { _, destination in
+          destinations.append(destination)
+          attempts += 1
+          if attempts == 1 { throw FoxClientError.rejected("Try again.") }
+        }, createWebsiteProject: {
+          created += 1
+          return "imported-project"
+        }))
+      importer.present(on: window) {}
+      defer { importer.dialog.close() }
+      importer.open(URL(filePath: "/tmp/sample-export.zip"))
+      await importer.work?.value
+      importer.run()
+      await importer.work?.value
+      let content = try #require(importer.dialog.panel.contentView)
+      #expect(shown("Try again.", on: content))
+      #expect(shown("Trail names", on: content))
+      #expect(importer.ticked == ["a"])
+      importer.run()
+      await importer.work?.value
+      #expect(attempts == 2 && shown("1 chat is in the sidebar now.", on: content))
+      #expect(created == 1 && destinations == ["imported-project", "imported-project"])
     }
 
     @Test func olderChatsOpenTheirOwnImporterOverThisPage() throws {
@@ -518,6 +676,7 @@
       let sheet = sheet(PhoneSheetHost(), PhoneRoutes(openLocal: {}))
       sheet.render()
       #expect(sheet.route == nil && texts(sheet).contains("Loading…") && texts(sheet).contains("Use Fox on your phone"))
+      #expect(views(sheet).contains { $0 is NSProgressIndicator })
       await sheet.step(0, now: Self.start)
       #expect(!texts(sheet).contains("Loading…"))
     }
@@ -525,10 +684,16 @@
     @Test func theSameNetworkIsNamed() async throws {
       let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
       sheet.render()
+      #expect(views(sheet).contains { $0 is NSProgressIndicator })
       await sheet.step(0, now: Self.start)
+      #expect(!views(sheet).contains { $0 is NSProgressIndicator })
+      #expect(button(sheet, "Tailscale, from anywhere") != nil)
+      #expect(texts(sheet).contains("No Fox account needed."))
       let way = try #require(button(sheet, "Same Wi-Fi"))
       #expect(way.accessibilityValue() as? Int == 1 && way.accessibilityRole() == .radioButton)
-      #expect(texts(sheet).contains("Scan this with the Fox app or the camera."))
+      #expect(texts(sheet).contains("Same Wi-Fi is ready. Connect both devices to this network."))
+      #expect(texts(sheet).contains("Open Fox on your phone or scan with its camera."))
+      #expect(texts(sheet).contains("This code works once."))
       #expect(!texts(sheet).contains { $0.contains("Tailscale") })
     }
 
@@ -541,10 +706,21 @@
       sheet.openPage = { opened.append($0.absoluteString) }
       sheet.render()
       await sheet.step(0, now: Self.start)
-      try #require(button(sheet, "From anywhere")).performClick(nil)
+      try #require(button(sheet, "Tailscale, from anywhere")).performClick(nil)
       await sheet.step(3, now: Self.start)
       try #require(button(sheet, title)).performClick(nil)
       #expect(opened == [page])
+      #expect(button(sheet, "Allow and restart Fox") == nil)
+    }
+
+    @Test func tailscaleWaitsForItsAddressWithoutOfferingARestart() async throws {
+      let host = PhoneSheetHost(#"{"state":"ready"}"#)
+      let sheet = sheet(host, PhoneRoutes(openLocal: {}, openTailscale: { _ in }))
+      sheet.render()
+      await sheet.step(0, now: Self.start)
+      try #require(button(sheet, "Tailscale, from anywhere")).performClick(nil)
+      await sheet.step(3, now: Self.start)
+      #expect(texts(sheet).contains("Tailscale is getting its address ready."))
       #expect(button(sheet, "Allow and restart Fox") == nil)
     }
 
@@ -554,7 +730,7 @@
       let sheet = sheet(host, PhoneRoutes(openLocal: {}, openTailscale: { ports.append($0) }))
       sheet.render()
       await sheet.step(0, now: Self.start)
-      try #require(button(sheet, "From anywhere")).performClick(nil)
+      try #require(button(sheet, "Tailscale, from anywhere")).performClick(nil)
       await sheet.step(3, now: Self.start)
       #expect(texts(sheet).contains { $0.hasPrefix("Tailscale is on this computer but not connected.") })
       await host.set(#"{"state":"not-shared","servePort":8443}"#)
@@ -619,13 +795,19 @@
       await host.holdNextDevices()
       let checking = Task { await sheet.step(3, now: Self.start) }
       for _ in 0..<200 where await !host.hasHeldDevices { await Task.yield() }
-      let pair = button(sheet, "Pair another")
-      #expect(pair == nil || pair?.isEnabled == false)
-      if pair?.isEnabled == true { pair?.performClick(nil) }
+      #expect(await host.hasHeldDevices)
       await host.join()
-      await host.releaseDevices()
+      let oldStatus = try await host.phoneDevices()
+      let pair = button(sheet, "Pair another")
+      #expect(pair?.isEnabled == true)
+      pair?.performClick(nil)
+      for _ in 0..<200 where await host.asked.count < 2 { await Task.yield() }
+      #expect(await host.asked.count == 2)
+      await host.join("second", name: "Second phone")
+      await sheet.step(5, now: Self.start + 5)
+      await host.releaseDevices(oldStatus)
       await checking.value
-      #expect(sheet.shownDevice == "new")
+      #expect(sheet.shownDevice == "second")
     }
 
     @Test func aLateStatusDoesNotReturnToThePreviousPhone() async throws {
@@ -666,7 +848,18 @@
       #expect(sheet.shownDevice == nil)
     }
 
-    @Test func doneReturnsToTheSetup() async throws {
+    @Test func aPairedPhoneCanBeOfflineWhenAddingAnother() async throws {
+      let host = PhoneSheetHost(), sheet = sheet(host, PhoneRoutes(local: { network }))
+      defer { sheet.stop() }
+      await sheet.step(0, now: Self.start)
+      await host.join(connected: false)
+      await sheet.step(1, now: Self.start + 1)
+      #expect(texts(sheet).contains("Your phone is paired"))
+      try #require(button(sheet, "Pair another")).performClick(nil)
+      #expect(sheet.shownDevice == nil)
+    }
+
+    @Test func doneAdvancesTheSetup() async throws {
       let (page, _, _) = try setupPage(.phone)
       let window = SheetWindow(page)
       defer { window.close() }
@@ -681,7 +874,7 @@
       for _ in 0..<200 where button(sheet, "Done") == nil { try await Task.sleep(for: .milliseconds(20)) }
       try #require(button(sheet, "Done")).performClick(nil)
       for _ in 0..<100 where workspace.phoneSheet != nil { try await Task.sleep(for: .milliseconds(20)) }
-      #expect(workspace.phoneSheet == nil && page.step == .phone && window.contentView === page)
+      #expect(workspace.phoneSheet == nil && page.step == .done && window.contentView === page)
     }
   }
 #endif

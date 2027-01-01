@@ -71,7 +71,8 @@
           controller?.openSettings(.agents, target: "Providers", provider: row.id)
         }
       }
-      model.runCommand = { [weak self] command, row in self?.run(command, for: row) }
+      model.runCommand = { [weak self] command, row in self?.run(command, title: row.title, row: row) }
+      model.installDedicatedAgent = { [weak self] command, title in self?.run(command, title: title) }
       permissions.askAnew = { [weak self] answer in
         guard let main = self?.controller?.main, main.isVisible else { return answer(false) }
         Self.openAnewPrompt(self?.controller?.workspace.s ?? main.dialogStyle, answer).present(on: main.attachedSheet ?? main)
@@ -137,7 +138,7 @@
           done: { [weak self] in self?.window.close() }))
     }
 
-    private func run(_ command: SetupCommand, for row: SetupRow) {
+    private func run(_ command: SetupCommand, title: String, row: SetupRow? = nil) {
       guard model.local, terminal == nil else { return }
       let ref = TerminalRef(
         chatID: "onboarding-agent-setup", terminalID: "onboarding-" + UUID().uuidString.lowercased()
@@ -163,7 +164,7 @@
         controller?.main.contentView?.layoutSubtreeIfNeeded()
         controller?.main.makeFirstResponder(view)
       } else {
-        window.title = row.title + " Setup Terminal"
+        window.title = title + " Setup Terminal"
         window.contentView = stack
         window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(view)
@@ -175,14 +176,21 @@
         do {
           try await server.openSetupTerminal(
             ref, cwd: NSHomeDirectory(), size: size,
-            instanceID: row.driver == "github" ? nil : row.id)
+            instanceID: row?.driver == "github" ? nil : row?.id)
           guard self?.terminal == ref, !Task.isCancelled else {
             try await server.closeSetupTerminal(ref)
             return
           }
-          self?.watchTerminal(ref, row: row)
+          if let row { self?.watchTerminal(ref, row: row) }
           view.connect(session)
-          try await session.write(Data((command.text + "\r").utf8))
+          if command.reportsExit {
+            view.onExit = { [weak self, weak stack] code in
+              guard let self, terminal == ref, code != 0 else { return }
+              model.failure = "Couldn’t run the command in Fox."
+              stack?.installationFailed(style)
+            }
+          }
+          try await session.write(Data((command.terminalInput + "\r").utf8))
         } catch  where !Task.isCancelled {
           guard let self, terminal == ref else { return }
           dismissTerminal()
@@ -362,6 +370,11 @@
       addArrangedSubview(terminal)
       header.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
       terminal.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
+    }
+
+    func installationFailed(_ style: Style) {
+      let note = style.softLabel(NativeStrings.text("Couldn’t run the command in Fox."), 12, muted: true)
+      insertArrangedSubview(note, at: 1)
     }
 
     required init(coder: NSCoder) { fatalError() }

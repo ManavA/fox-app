@@ -109,12 +109,13 @@ enum FirstRunMeasures {
   private var importFailed = false
   private var workSearch: Task<Void, Never>?
   /// Replaces the search of the server in a test.
-  var searchWork: (() async -> AgentImportScan?)?
+  var searchWork: (() async throws -> AgentImportScan?)?
   private var list: FirstRunScroll? {
     didSet { list?.changed = { [weak self] in self?.needsLayout = true } }
   }
   private var terminalHeight: NSLayoutConstraint?
   private var importSelection = Set<String>()
+  private var choseImportProjects = false
   private var importBusy = false
   private var importNote = ""
   private let preview: Bool
@@ -185,7 +186,7 @@ enum FirstRunMeasures {
     private var importFailures = [(title: String, reason: String)]()
     private var importTruncated = false
     /// Replaces the import of one project in a test.
-    var bringProject: ((AgentImportCandidate) async throws -> Int)?
+    var bringProject: ((AgentImportCandidate) async throws -> (imported: Int, skipped: Int))?
     private var permissionSystem = ProcessInfo.processInfo.operatingSystemVersion
 
     private var permissionRows: [EnginePermissions.Row] {
@@ -339,11 +340,10 @@ enum FirstRunMeasures {
     case .welcome: return text("Pick a look, connect your agents and bring your work.\nIt takes about a minute.")
     case .look: return text("Choose light or dark, a style and a theme.")
     case .agents:
-      guard let readyAgentCount else { return text("Fox works with the agents you already pay for.") }
-      return switch readyAgentCount {
-      case 0: text("Fox works with the agents you already pay for. One is enough.")
+      return switch readyAgentCount ?? 0 {
+      case 0: text("One agent is enough to start a chat.")
       case 1: text("1 agent is ready.")
-      default: text("%d agents are ready.").replacingOccurrences(of: "%d", with: "\(readyAgentCount)")
+      case let count: text("%d agents are ready.").replacingOccurrences(of: "%d", with: "\(count)")
       }
     case .permissions:
       let use = text("Agents can then use your apps. A Stop button stays on the screen.")
@@ -355,7 +355,14 @@ enum FirstRunMeasures {
       return use
     case .work: return text("Continue the projects and chats you started in other apps.")
     case .phone: return text("Follow your agents and answer them from your phone or tablet.")
-    case .done: return text(app?.offersTerminals == false ? "Two keys worth knowing." : "Three keys worth knowing.")
+    case .done:
+      let keys = text(app?.offersTerminals == false ? "Two keys worth knowing." : "Three keys worth knowing.")
+      #if !FOX_STORE
+        if controlOn, missingPermissions.isEmpty {
+          return text("Agents can use this Mac in chats with Full access.") + "\n" + keys
+        }
+      #endif
+      return keys
     }
   }
 
@@ -517,8 +524,8 @@ enum FirstRunMeasures {
       views.append(back)
     }
     let next: SoftButton
-    if step == .work, !importSelection.isEmpty {
-      next = button("Bring them in", .primary) { [weak self] in self?.importWork() }
+    if step == .work, let title = importActionTitle {
+      next = button(title, .primary) { [weak self] in self?.importWork() }
     } else if step == .done {
       next = button("Start using Fox", .primary) { [weak self] in self?.finish() }
     } else {
@@ -528,6 +535,23 @@ enum FirstRunMeasures {
     next.isEnabled = !importBusy
     views.append(next)
     return views
+  }
+
+  private var importActionTitle: String? {
+    if importBusy { return "Importing…" }
+    let chosen = selectedImportProjects
+    guard !chosen.isEmpty else { return nil }
+    let new = chosen.filter { importProjectID($0) == nil }.count
+    if new == 0 { return "Import chats" }
+    return text(new == 1 ? "Import 1 project" : "Import %d projects").replacingOccurrences(of: "%d", with: String(new))
+  }
+
+  private var selectedImportProjects: [AgentImportCandidate] {
+    (importCandidates ?? []).filter { !$0.alreadyImported && importSelection.contains($0.path) }
+  }
+
+  private func importProjectID(_ candidate: AgentImportCandidate) -> String? {
+    candidate.projectId ?? app?.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
   }
 
   private var waitsForPhone: Bool {
@@ -545,7 +569,7 @@ enum FirstRunMeasures {
 
   private func quietButton() -> NSView? {
     switch step {
-    case .welcome: return button("Skip for now", .plain) { [weak self] in self?.finish() }
+    case .welcome, .look: return button("Skip for now", .plain) { [weak self] in self?.finish() }
     case .permissions:
       #if FOX_STORE
         return nil
@@ -554,7 +578,7 @@ enum FirstRunMeasures {
         later.isHidden = permissionsRead && controlOn && missingPermissions.isEmpty
         return later
       #endif
-    case .work where !importSelection.isEmpty && !importBusy:
+    case .work where !selectedImportProjects.isEmpty && !importBusy:
       return button("Not now", .plain) { [weak self] in self?.goOn() }
     default: return nil
     }
@@ -627,6 +651,7 @@ enum FirstRunMeasures {
       importCandidates = candidates
       importTruncated = truncated
       workOpen = open
+      choseImportProjects = open
       importSelection = open ? Set(candidates.filter { !$0.alreadyImported }.map(\.path)) : []
       importNote = note
       render()
@@ -650,6 +675,7 @@ enum FirstRunMeasures {
     guard let app else { return }
     var value = app.workspace.p
     change(&value)
+    if value.mode != app.workspace.p.mode { themeOffset = nil }
     app.workspace.apply(value)
     app.save()
   }
@@ -967,7 +993,7 @@ enum FirstRunMeasures {
       guard let keys = commands.first(where: { $0.title == title })?.shortcutKeys, !keys.isEmpty else { continue }
       card.add(FirstRunKeyCap.row(text(name), keys: keys, style: style), height: M.keyRow)
     }
-    let note = style.softLabel(text("Fox sends no usage data."), 11, muted: true)
+    let note = style.softLabel(text("Fox sends no usage data unless you set that up."), 11, muted: true)
     #if FOX_STORE
       let page = "Privacy Policy"
     #else
@@ -1049,15 +1075,18 @@ enum FirstRunMeasures {
 
     private var workState: String {
       if !importNote.isEmpty { return text(importNote) }
-      guard let importCandidates else { return text("Looking for projects…") }
+      guard let importCandidates else { return text("Looking for Codex and Claude Code projects…") }
       func count(_ number: Int, _ one: String, _ many: String) -> String {
         text(number == 1 ? one : many).replacingOccurrences(of: "%d", with: "\(number)")
       }
-      if !importSelection.isEmpty { return count(importSelection.count, "1 project chosen", "%d projects chosen") }
+      if !importCandidates.isEmpty, workOpen || !selectedImportProjects.isEmpty {
+        return NativeStrings.format("%1$@ of %2$@ projects selected", String(selectedImportProjects.count),
+          String(importCandidates.filter { !$0.alreadyImported }.count))
+      }
       if importCandidates.isEmpty, needsImportAgent {
         return text("Turn on Codex or Claude Code in Settings, under Providers, to import from it.")
       }
-      return importCandidates.isEmpty ? text("No projects found")
+      return importCandidates.isEmpty ? text("No projects found in Codex or Claude Code history.")
         : count(importCandidates.count, "1 project found", "%d projects found")
     }
 
@@ -1071,7 +1100,8 @@ enum FirstRunMeasures {
         importFailed = false
         if importCandidates != nil {
           workOpen.toggle()
-          if workOpen, importSelection.isEmpty {
+          if workOpen, !choseImportProjects {
+            choseImportProjects = true
             importSelection = Set(candidates.filter { !$0.alreadyImported }.map(\.path))
           }
         }
@@ -1082,6 +1112,7 @@ enum FirstRunMeasures {
       let projects = FirstRunRow(style, symbol: "folder.fill", hue: .blue,
         name: text("Codex and Claude Code projects"), reason: "", trailing: choose)
       projects.hint = workState
+      projects.waits = importBusy || (importCandidates == nil && !importFailed)
       card.add(projects, height: M.permissionRow)
       for failure in importFailures {
         let label = style.softLabel(failure.title + ": " + failure.reason, 11, wraps: true)
@@ -1144,6 +1175,7 @@ enum FirstRunMeasures {
       name.setContentCompressionResistancePriority(.init(600), for: .horizontal)
       let path = style.softLabel(candidate.path, 11, muted: true)
       path.lineBreakMode = .byTruncatingMiddle
+      path.toolTip = candidate.path
       path.setContentHuggingPriority(.init(1), for: .horizontal)
       path.setContentCompressionResistancePriority(.init(200), for: .horizontal)
       let marks = NSStackView(views: candidate.sources.map { driver in
@@ -1170,7 +1202,15 @@ enum FirstRunMeasures {
       let server = app?.workspace.server as? RemoteServer
       guard server != nil || searchWork != nil else { return }
       workSearch = Task { [weak self] in
-        let found = if let search = self?.searchWork { await search() } else { try? await server?.agentImportScan() }
+        let found: AgentImportScan?
+        let detail: String?
+        do {
+          found = if let search = self?.searchWork { try await search() } else { try await server?.agentImportScan() }
+          detail = nil
+        } catch {
+          found = nil
+          detail = error.localizedDescription
+        }
         guard let self else { return }
         workSearch = nil
         guard importCandidates == nil else { return }
@@ -1178,7 +1218,7 @@ enum FirstRunMeasures {
         importTruncated = found?.truncated == true
         if found == nil, step == .work {
           importFailed = true
-          importNote = "Couldn’t look for projects."
+          importNote = [text("Couldn’t look for projects."), detail].compactMap { $0 }.joined(separator: " ")
         }
         if step == .work { render() }
       }
@@ -1186,7 +1226,15 @@ enum FirstRunMeasures {
   #endif
 
   #if !FOX_STORE
-    func pairPhone() { openPhone(window) }
+    func pairPhone() {
+      let previous = app?.workspace.phoneSheet
+      openPhone(window)
+      guard let sheet = app?.workspace.phoneSheet, sheet !== previous else { return }
+      sheet.onDone = { [weak self] in
+        guard let self, step == .phone else { return }
+        goOn()
+      }
+    }
 
     /// A test replaces it.
     lazy var readPhones: () async -> PhoneDevices? = { [weak self] in
@@ -1204,7 +1252,7 @@ enum FirstRunMeasures {
   func importWork() {
     #if !FOX_STORE
       guard !importBusy, let candidates = importCandidates, let bring = bringProject ?? liveImport() else { return }
-      let chosen = candidates.filter { importSelection.contains($0.path) }
+      let chosen = selectedImportProjects
       let left = candidates.filter { !$0.alreadyImported }.count - chosen.count
       guard !chosen.isEmpty else { return }
       importBusy = true
@@ -1216,15 +1264,22 @@ enum FirstRunMeasures {
       task = Task { [weak self] in
         guard let self else { return }
         var count = 0
+        var skipped = 0
         for candidate in chosen {
           do {
-            count += try await bring(candidate)
+            let result = try await bring(candidate)
+            count += result.imported
+            skipped += result.skipped
             importSelection.remove(candidate.path)
           } catch { importFailures.append((candidate.title, error.localizedDescription)) }
         }
         let failed = importFailures.count
         var words = failed < chosen.count ? [text(count == 1 ? "1 chat is in the sidebar now." : "%d chats are in the sidebar now.")
           .replacingOccurrences(of: "%d", with: "\(count)")] : []
+        if skipped > 0 {
+          words.append(text(skipped == 1 ? "1 chat was skipped." : "%d chats were skipped.")
+            .replacingOccurrences(of: "%d", with: "\(skipped)"))
+        }
         if failed > 0 {
           words.append(text(failed == 1 ? "1 project did not come in." : "%d projects did not come in.").replacingOccurrences(of: "%d", with: "\(failed)"))
         } else if left > 0 {
@@ -1244,19 +1299,19 @@ enum FirstRunMeasures {
   }
 
   #if !FOX_STORE
-    private func liveImport() -> ((AgentImportCandidate) async throws -> Int)? {
+    private func liveImport() -> ((AgentImportCandidate) async throws -> (imported: Int, skipped: Int))? {
       guard let app, let server = app.workspace.server as? RemoteServer else { return nil }
       return { [weak self] candidate in
-        let existing = candidate.projectId ?? app.workspace.ownShell.projects.first { $0.path == candidate.path }?.id
+        let existing = self?.importProjectID(candidate) ?? candidate.projectId
         let id = existing ?? UUID().uuidString
         if existing == nil { try await server.send(.newProject(id: id, title: candidate.title, path: candidate.path)) }
-        let count = try await server.importAgentChats(project: id, root: candidate.path).importedCount
+        let result = try await server.importAgentChats(project: id, root: candidate.path)
         try await app.workspace.bringBack(id)
         if let self, importedProject == nil {
           importedProject = id
           progress.project = id
         }
-        return count
+        return (result.importedCount, result.skippedCount)
       }
     }
   #endif

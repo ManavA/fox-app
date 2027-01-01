@@ -17,6 +17,14 @@
     private let second: SoftCard
     private let help: SoftCard
     private let advice: NSTextField
+    private let adviceRow = NSStackView()
+    private var helpChoice: Bool?
+    private var recommendsHelp = false
+    private lazy var helpButton = SoftButton(NativeStrings.text("Permission help"), .plain, style: style, height: 24) { [weak self] in
+      guard let self else { return }
+      helpChoice = adviceRow.isHidden
+      showAdvice()
+    }
     /// A notification that the person asks for. Only the person knows whether it came.
     enum Trial { case none, sending, asked, unseen, again, seen }
     private let note: NSTextField
@@ -89,12 +97,16 @@
       second.add(superLine, height: FirstRunMeasures.permissionRow)
       let finder = SoftButton(NativeStrings.text("Show Fox in Finder"), style: style, height: 24, action: reveal)
       finder.setContentCompressionResistancePriority(.required, for: .horizontal)
-      let helpRow = NSStackView(views: [advice, finder])
-      helpRow.alignment = .centerY
-      helpRow.spacing = 12
-      helpRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
-      helpRow.heightAnchor.constraint(greaterThanOrEqualToConstant: FirstRunMeasures.permissionRow).isActive = true
-      help.add(helpRow)
+      let helpHeading = NSStackView(views: [helpButton])
+      helpHeading.alignment = .centerY
+      help.add(helpHeading, height: 30)
+      adviceRow.addArrangedSubview(advice)
+      adviceRow.addArrangedSubview(finder)
+      adviceRow.alignment = .centerY
+      adviceRow.spacing = 12
+      adviceRow.edgeInsets = NSEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+      adviceRow.heightAnchor.constraint(greaterThanOrEqualToConstant: FirstRunMeasures.permissionRow).isActive = true
+      help.add(adviceRow, line: false)
       help.isHidden = true
       let cards = NSStackView(views: [help, card, second])
       cards.orientation = .vertical
@@ -108,6 +120,12 @@
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func showAdvice() {
+      let open = helpChoice ?? recommendsHelp
+      adviceRow.isHidden = !open
+      helpButton.setAccessibilityValue(open ? 1 : 0)
+    }
 
     private static func reason(_ id: String) -> String {
       switch id {
@@ -143,9 +161,12 @@
         buttons[row.id]?.setAccessibilityLabel(title + ": " + NativeStrings.text(row.name))
         buttons[row.id]?.isHidden = granted || states[row.id] == "Managed"
       }
-      let stuck = rows.contains { $0.usesList && states[$0.id] != "Granted" && (waiting == $0.id || states[$0.id] == "Not in the list") }
-      help.isHidden = !stuck
-      advice.stringValue = stuck ? trouble.advice(plus: plus) : ""
+      let pendingLists = rows.filter { $0.usesList && states[$0.id] != "Granted" }
+      recommendsHelp = pendingLists.contains { waiting == $0.id || states[$0.id] == "Not in the list" }
+      help.isHidden = pendingLists.isEmpty
+      advice.stringValue = pendingLists.isEmpty ? "" : trouble.advice(plus: plus)
+      advice.toolTip = advice.stringValue
+      showAdvice()
       let heard = states["notifications"] == "Granted"
       lines["notifications"]?.goesOn = heard && trial != .seen
       (sendTest.isHidden, yes.isHidden, no.isHidden) = (!heard || trial == .asked || trial == .seen, !heard || trial != .asked, !heard || trial != .asked)

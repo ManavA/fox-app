@@ -3,7 +3,7 @@
   import SwiftUI
 
   enum OnboardingAgentCatalog: String, Identifiable {
-    case openrouter, deepseek, opencode, registry
+    case openrouter, deepseek, opencode, registry, dsh
 
     var id: String { rawValue }
     @MainActor var title: String { self == .opencode ? NativeStrings.text("OpenCode models") : name }
@@ -12,13 +12,14 @@
       case .openrouter: "OpenRouter"
       case .deepseek: "DeepSeek"
       case .opencode: "OpenCode"
+      case .dsh: "DeepSeek Harness (dsh)"
       case .registry: "ACP Registry"
       }
     }
     var keyPage: String? {
       switch self {
       case .openrouter: "https://openrouter.ai/settings/keys"
-      case .deepseek: "https://platform.deepseek.com/api_keys"
+      case .deepseek, .dsh: "https://platform.deepseek.com/api_keys"
       case .opencode: "https://opencode.ai/docs/console/api/#personal-api-keys"
       case .registry: nil
       }
@@ -26,7 +27,7 @@
     var creditPage: String? {
       switch self {
       case .openrouter: "https://openrouter.ai/settings/credits"
-      case .deepseek: "https://platform.deepseek.com/top_up"
+      case .deepseek, .dsh: "https://platform.deepseek.com/top_up"
       case .opencode: "https://opencode.ai/console/billing"
       case .registry: nil
       }
@@ -93,6 +94,7 @@
     let catalog: OnboardingAgentCatalog
     let server: RemoteServer?
     let saved: SavedVendor?
+    let install: ((SetupCommand, String) -> Void)?
     let close: () -> Void
     @State private var key = ""
     @State private var query = ""
@@ -101,12 +103,17 @@
     @State private var models = [String]()
     @State private var registry = [OnboardingRegistryAgent]()
     @State private var selectedAgent: OnboardingRegistryAgent?
+    @State private var harness: DeepSeekHarnessSetup?
+    @State private var harnessNeedsCredit = false
     @State private var problem: String?
     @State private var operation: Task<Void, Never>?
 
     init(catalog: OnboardingAgentCatalog, server: RemoteServer?, saved: SavedVendor? = nil, checked: OnboardingVendor? = nil,
+      checkedHarness: DeepSeekHarnessSetup? = nil, install: ((SetupCommand, String) -> Void)? = nil,
       close: @escaping () -> Void) {
+      self.install = install
       (self.catalog, self.server, self.saved, self.close) = (catalog, server, saved, close)
+      _harness = State(initialValue: checkedHarness)
       guard let checked else { return }
       let choice = VendorChoice(checked, saved: saved)
       _checked = State(initialValue: checked)
@@ -117,14 +124,27 @@
     var body: some View {
       VStack(alignment: .leading, spacing: 14) {
         Text(catalog.title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-        if catalog == .registry { registryBody } else { vendorBody }
+        if catalog == .registry { registryBody }
+        else if catalog == .dsh { harnessBody }
+        else { vendorBody }
         if saved != nil { Text(NativeStrings.text(AgentSignInWords.savingStops)).foregroundStyle(.secondary) }
         if let problem { SignInProblem(text: problem) }
         HStack {
           if operation != nil { ProgressView().controlSize(.small).accessibilityLabel("Working") }
           Spacer()
-          Button(NativeStrings.text("Cancel"), action: close).keyboardShortcut(.cancelAction)
-          if catalog == .registry, let selectedAgent {
+          Button(NativeStrings.text(harnessNeedsCredit ? "Done" : "Cancel"), action: close).keyboardShortcut(.cancelAction)
+          if catalog == .dsh {
+            if !harnessNeedsCredit {
+              let ready = harness?.status == "ok"
+              Button(NativeStrings.text(ready ? "Add" : "Check Again")) {
+                if ready { saveHarness() } else { checkHarness() }
+              }
+              .disabled(server == nil || operation != nil
+                || (ready && key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  && harness?.hasKey != true && harness?.hasAccount != true))
+              .keyboardShortcut(.defaultAction)
+            }
+          } else if catalog == .registry, let selectedAgent {
             Button("Add \(selectedAgent.name)") {
               work("Couldn’t add this registry agent.") { server in
                 try await server.addOnboardingRegistryAgent(selectedAgent)
@@ -146,6 +166,7 @@
       .frame(width: 490)
       .task {
         if catalog == .registry { search() }
+        if catalog == .dsh { checkHarness() }
       }
       .onDisappear {
         operation?.cancel()
@@ -183,6 +204,64 @@
           }
         }
         .frame(height: 210)
+      }
+    }
+
+    private static let harnessInstall = "npm install -g @deepseek-ai/dsh"
+
+    @ViewBuilder private var harnessBody: some View {
+      if harnessNeedsCredit {
+        note("The key works, but this account has no credit. Chats get no answer until you add some.")
+        link("Add credit", catalog.creditPage)
+      } else if let harness {
+        switch harness.status {
+        case "ok":
+          if let version = harness.version {
+            Text(NativeStrings.text("Installed") + " · " + version).foregroundStyle(.secondary)
+          }
+          if harness.hasAccount == true {
+            note("You’re signed in. No key is needed.")
+          } else {
+            Text(NativeStrings.format("Run %@ in a terminal to sign in, or enter an API key.", "dsh web"))
+              .foregroundStyle(.secondary)
+            Button(NativeStrings.text("Check Again"), action: checkHarness).disabled(operation != nil)
+          }
+          SecureField(NativeStrings.text("API key"), text: $key)
+          link("Get a key", catalog.keyPage)
+        default:
+          if harness.status == "tooOld", let version = harness.version {
+            Text(NativeStrings.format("Version %@ on this computer is too old.", version)).foregroundStyle(.secondary)
+          } else if harness.status == "notStarting" {
+            note("The agent is installed but couldn’t start.")
+          } else { note("Not installed") }
+          if let install {
+            Text(Self.harnessInstall).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+            Button(NativeStrings.text("Install")) {
+              close()
+              install(SetupCommand(text: Self.harnessInstall, reportsExit: true), catalog.title)
+            }
+            .disabled(operation != nil)
+          } else {
+            Text(NativeStrings.format(AgentSignInWords.onThatComputer, Self.harnessInstall))
+              .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          }
+        }
+      }
+    }
+
+    private func checkHarness() {
+      work("Couldn’t load agents. Try again.") { server in
+        harness = try await server.checkDeepSeekHarness()
+      }
+    }
+
+    private func saveHarness() {
+      work("Couldn’t save the changes. Try again.") { server in
+        let typed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        let noCredit = try await server.addDeepSeekHarness(key: typed.isEmpty ? nil : typed)
+        guard !Task.isCancelled else { return }
+        key = ""
+        if noCredit { harnessNeedsCredit = true } else { close() }
       }
     }
 
