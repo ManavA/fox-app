@@ -3,6 +3,7 @@ mod ax;
 mod capture;
 mod card;
 mod keyboard;
+pub mod signer;
 pub mod text;
 
 use crate::backend::{

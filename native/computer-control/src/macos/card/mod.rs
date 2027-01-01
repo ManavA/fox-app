@@ -672,7 +672,7 @@ pub fn run(main: MainThreadMarker) {
         .read_line(&mut first)
         .ok()
         .and_then(|_| serde_json::from_str::<Setup>(&first).ok());
-    let Some(setup) = setup.filter(|_| crate::parent::is_fox()) else {
+    let Some(setup) = setup.filter(|_| crate::parent::is_fox_app()) else {
         eprintln!("The permission card needs its setup from the Fox app.");
         std::process::exit(2);
     };

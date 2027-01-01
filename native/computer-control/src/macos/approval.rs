@@ -15,7 +15,9 @@ use std::sync::mpsc;
 
 pub const APPROVAL: &str = "--approval";
 const SUPER_AGENT: &str = "super-agent";
-const NAMES: [&str; 2] = [SUPER_AGENT, "computer-control"];
+/// The native app has its own, so neither app ends a yes that was given in the other one.
+const NATIVE: &str = "super-agent-native";
+const NAMES: [&str; 3] = [SUPER_AGENT, NATIVE, "computer-control"];
 
 const DONE: i32 = 0;
 const FAILED: i32 = 1;
@@ -147,7 +149,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
     };
     let mut input = String::new();
     if !NAMES.contains(&name.as_str())
-        || !crate::parent::is_fox()
+        || !crate::parent::is_fox_app()
         || std::io::stdin().read_to_string(&mut input).is_err()
     {
         return FAILED;
@@ -156,7 +158,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> i32 {
     // confuse. SAFETY: it has no preconditions.
     unsafe { SecKeychainSetUserInteractionAllowed(0) };
     match action.as_str() {
-        "renew" if name == SUPER_AGENT && !is_the_person(&input) => FAILED,
+        "renew" if name != "computer-control" && !is_the_person(&input) => FAILED,
         "renew" => match renew(&name) {
             Some(secret) => {
                 println!("{secret}");

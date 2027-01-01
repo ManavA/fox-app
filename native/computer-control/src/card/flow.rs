@@ -244,7 +244,10 @@ impl Flow {
                 if self.needs_settings
                     && !self.ended
                     && !self.dragging
-                    && self.open().is_some()
+                    // macOS asks some questions itself. They need no page.
+                    && self
+                        .open()
+                        .is_some_and(|row| row.way == Way::List || row.refused)
                     && self
                         .settings_gone
                         .is_some_and(|since| now.saturating_sub(since) >= SETTINGS_GONE)
@@ -591,5 +594,32 @@ mod tests {
         assert!(card.look(ms(26_000)).offers_restart);
         card.on(ms(26_500), read("screen", true));
         assert!(!card.look(ms(26_500)).offers_restart);
+    }
+
+    #[test]
+    fn a_question_outlives_system_settings() {
+        let mut flow = flow(&[("notifications", Way::Question), ("screen", Way::List)]);
+        flow.ends_with_settings();
+        flow.on(ms(0), Event::Grant("notifications"));
+        flow.on(ms(10), BESIDE);
+        flow.on(
+            ms(20),
+            Event::Settings {
+                open: false,
+                covered: false,
+            },
+        );
+        assert_eq!(flow.on(ms(5_000), Event::Tick), None);
+        flow.on(
+            ms(5_100),
+            Event::Read {
+                id: "notifications",
+                granted: true,
+            },
+        );
+        assert_eq!(
+            flow.on(ms(5_200), Event::Grant("screen")),
+            Some(Do::OpenPage("screen"))
+        );
     }
 }

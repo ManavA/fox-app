@@ -530,6 +530,7 @@ impl View {
                 Line::Switch => &text.switch,
             };
             self.words.setStringValue(&NSString::from_str(said));
+            self.icon.setAccessibilityLabel(Some(&NSString::from_str(&said.replace('\n', ". "))));
             if let Some((line, hint)) = &self.compact {
                 let (first, rest) = said.split_once('\n').unwrap_or((said, ""));
                 line.setStringValue(&NSString::from_str(first));
