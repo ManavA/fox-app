@@ -104,18 +104,14 @@ it.effect("is off until the person says yes, and off again at once", () =>
   }).pipe(Effect.scoped),
 );
 
-it.effect("ends the secret of every app with a turn off, and again at a start that is off", () =>
+it.effect("ends the secret of every app with a turn off, also without the app", () =>
   Effect.gen(function* () {
     let ended = 0;
-    const files = new Set<string>();
     const forgetting = Effect.sync(() => void (ended += 1));
-    const { mode } = yield* setup({ files, forgetting, available: false });
+    const { mode } = yield* setup({ forgetting, available: false });
     expect(ended).toBe(0);
     yield* mode.turnOff;
     expect(ended).toBe(1);
-    yield* setup({ files, forgetting });
-    yield* Effect.yieldNow;
-    expect(ended).toBe(2);
   }).pipe(Effect.scoped),
 );
 

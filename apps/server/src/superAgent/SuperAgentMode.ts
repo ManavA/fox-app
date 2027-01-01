@@ -187,9 +187,6 @@ export const makeWith = Effect.fnUntraced(function* (forgetting: Effect.Effect<v
     if (event.asked) yield* wakeAskers;
   });
 
-  // The app may have turned it off while no server ran.
-  if (turnedOff) yield* forgetting.pipe(saving.withPermit, Effect.forkScoped);
-
   if (availability === "ready") {
     const events = yield* PubSub.subscribe(desktop.events);
     yield* Effect.gen(function* () {
