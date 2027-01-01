@@ -2418,7 +2418,7 @@ final class Workspace: Surface {
       palette.place(in: self, width: width, leading: x)
     }
     if let page {
-      page.leading = rw > 0 && !overlay ? 20 : nav
+      page.leading = sw > 0 ? 20 : lights + toggleRoom + (isTerminalWindow ? 0 : 16)
       put(page, sw, 0, room, h)
       let kept: [NSView] = [page, shade, rail, divider, toggle] + [palette, usageSheet].compactMap { $0 }
       pageCovers = subviews.filter { view in !view.isHidden && !kept.contains { $0 === view } }

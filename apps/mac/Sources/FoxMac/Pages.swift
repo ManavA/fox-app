@@ -565,7 +565,7 @@ class PageDetail: Surface {
   func appeared() {}
 }
 
-enum PageKind: Hashable { case pulls, issues }
+enum PageKind: CaseIterable { case pulls, issues }
 
 extension Workspace {
   var pageSources: [PageSource] {

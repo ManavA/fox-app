@@ -251,6 +251,29 @@ actor SamplePages: PagesHost {
 }
 
 @MainActor @Suite(.serialized) struct PagesTests {
+  @Test(arguments: [640, 900, 1203]) func theTitleStaysClearOfTheSidebarButton(width: Int) async throws {
+    for sidebar in [true, false] {
+      let stage = try await PageStage(size: NSSize(width: width, height: 700)); defer { stage.end() }
+      let w = stage.w
+      w.tabs.sidebar = sidebar
+      w.needsLayout = true
+      for kind in PageKind.allCases {
+        w.openPage(kind)
+        w.layoutSubtreeIfNeeded()
+        let page = try #require(w.page)
+        for view in [page.heading, page.leave] where !view.isHidden {
+          #expect(!page.convert(view.frame, to: w).intersects(w.toggle.frame), "\(kind) \(width) \(sidebar)")
+        }
+        if let folder = ProcessInfo.processInfo.environment["FOX_PARITY_PICTURES"] {
+          let rep = try #require(w.bitmapImageRepForCachingDisplay(in: w.bounds))
+          w.cacheDisplay(in: w.bounds, to: rep)
+          try #require(rep.representation(using: .png, properties: [:]))
+            .write(to: URL(filePath: folder).appending(path: "title-\(kind)-\(width)-\(sidebar ? "open" : "closed").png"))
+        }
+      }
+    }
+  }
+
   @Test func aPageTakesTheChatAreaAndKeepsItsState() async throws {
     let stage = try await PageStage(); defer { stage.end() }
     let w = stage.w, windows = NSApp.windows.count
