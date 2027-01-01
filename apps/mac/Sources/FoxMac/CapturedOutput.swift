@@ -3,45 +3,11 @@ import FoxKit
 
 struct CapturedDiagnostic {
   enum Severity: String { case error, warning }
-  let location: TranscriptFileLink
-  let locationRange: NSRange
-  let severity: Severity
-  let severityRange: NSRange
-
-  private static let compiler = try! NSRegularExpression(
-    pattern: #"^\s*(?:-->\s+)?((?:[A-Za-z]:)?[^:\r\n]+?\.[A-Za-z0-9_]+:\d+(?::\d+)?):?\s+(?:(?:fatal|fatal\s+error)\s+)?(error|warning)\b"#,
-    options: .caseInsensitive)
-  private static let typescript = try! NSRegularExpression(
-    pattern: #"^\s*([^()\r\n]+?\.[A-Za-z0-9_]+)\((\d+),\s*\d+\):\s+(error|warning)\b"#,
-    options: .caseInsensitive)
-
-  init?(_ line: String) {
-    let text = line as NSString
-    let whole = NSRange(location: 0, length: text.length)
-    let source: String
-    if let match = Self.compiler.firstMatch(in: line, range: whole) {
-      locationRange = match.range(at: 1)
-      source = text.substring(with: locationRange)
-      severityRange = match.range(at: 2)
-    } else if let match = Self.typescript.firstMatch(in: line, range: whole) {
-      locationRange = NSUnionRange(match.range(at: 1), match.range(at: 2))
-      source = text.substring(with: match.range(at: 1)) + ":" + text.substring(with: match.range(at: 2))
-      severityRange = match.range(at: 3)
-    } else { return nil }
-    guard let location = TranscriptFileLink(source), let number = location.line, number > 0,
-      let severity = Severity(rawValue: text.substring(with: severityRange).lowercased()) else { return nil }
-    self.location = location
-    self.severity = severity
-  }
 }
 
 extension Style {
-  private static let outputLevel = try! NSRegularExpression(
-    pattern: #"^(?:(\d\d\d\d-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?)\s+)?(?:\[)?(TRACE|DEBUG|INFO|WARN(?:ING)?|ERROR|FATAL|FAIL(?:ED)?|PASS(?:ED)?|ok|not ok|[✓✔✗✘×])(?=\]|\s|:|$)"#)
   private static let gitStatusPath = try! NSRegularExpression(
-    pattern: #"^\s+(?:(modified|new file|deleted|renamed|copied|typechange):[ \t]+)?([^\s].*?)(?=[\r\n]|$)"#)
-  private static let stackLocation = try! NSRegularExpression(
-    pattern: #"^\s*at\s+[^\n]*?((?:[A-Za-z]:)?[^\s():]+\.[A-Za-z0-9_]+:\d+(?::\d+)?)(?=[)\s]|$)"#)
+    pattern: #"^[ \t]+(?:(modified|new file|deleted|renamed|copied|typechange):[ \t]+)?([^\s].*?)(?=[\r\n]|$)"#)
 
   static func isCapturedJSON(_ source: String) -> Bool {
     let trimmed = source.drop(while: \.isWhitespace)
@@ -91,41 +57,44 @@ extension Style {
     }
     var start = 0
     var untracked = false
-    while start < text.length {
+    var scan = CapturedOutputScan()
+    let clock = ContinuousClock()
+    let deadline = clock.now + .milliseconds(20)
+    while start < min(text.length, CapturedOutputScan.checkLimit), clock.now < deadline {
       let range = text.lineRange(for: NSRange(location: start, length: 0))
-      let line = text.substring(with: range)
+      guard range.length <= CapturedOutputScan.lineLimit else {
+        scan = CapturedOutputScan()
+        start = NSMaxRange(range)
+        continue
+      }
+      let line = text.substring(with: range).trimmingCharacters(in: .newlines)
       func absolute(_ local: NSRange) -> NSRange {
         NSRange(location: start + local.location, length: local.length)
       }
-      if let diagnostic = CapturedDiagnostic(line) {
-        link(diagnostic.location, at: absolute(diagnostic.locationRange))
-        value.addAttributes([
-          .foregroundColor: diagnostic.severity == .error ? inks.error : inks.warning,
-          .font: font(-2, .semibold, mono: true),
-        ], range: absolute(diagnostic.severityRange))
-      } else if let match = Self.outputLevel.firstMatch(in: line, range: NSRange(location: 0, length: range.length)) {
-        if match.range(at: 1).location != NSNotFound {
-          value.addAttribute(.foregroundColor, value: inks.info, range: absolute(match.range(at: 1)))
+      if let match = scan.match(line, followedBy: CapturedOutputScan.line(after: range, in: text)) {
+        if let timestamp = match.timestamp {
+          value.addAttribute(.foregroundColor, value: inks.info, range: absolute(timestamp))
         }
-        let level = match.range(at: 2)
-        let ink = switch (line as NSString).substring(with: level) {
-        case "ERROR", "FATAL", "FAIL", "FAILED", "not ok", "✗", "✘", "×": inks.error
-        case "WARN", "WARNING": inks.warning
-        case "PASS", "PASSED", "ok", "✓", "✔": inks.pass
-        default: inks.info
+        if let location = match.location, let span = match.locationRange {
+          link(location, at: absolute(span))
         }
-        value.addAttributes([.foregroundColor: ink, .font: font(-2, .semibold, mono: true)], range: absolute(level))
-      } else if let match = Self.stackLocation.firstMatch(in: line, range: NSRange(location: 0, length: range.length)) {
-        let location = match.range(at: 1)
-        if let file = TranscriptFileLink((line as NSString).substring(with: location)) {
-          link(file, at: absolute(location))
+        if let token = match.token {
+          let quiet = match.kind == .gitStatus || match.kind == .table
+          let ink = switch match.tone {
+          case .error: inks.error
+          case .warning: inks.warning
+          case .pass: inks.pass
+          case .info: inks.info
+          }
+          let tint = quiet ? (ink.blended(withFraction: 0.3, of: inks.info) ?? ink).readable(on: [surface]) : ink
+          value.addAttributes([.foregroundColor: tint,
+            .font: font(-2, match.kind == .gitStatus ? .regular : .semibold, mono: true)], range: absolute(token))
         }
-      }
-      if gitStatus {
+      } else if gitStatus {
         if line.first?.isWhitespace != true {
           untracked = line.hasPrefix("Untracked files:")
         }
-        if let item = Self.gitStatusPath.firstMatch(in: line, range: NSRange(location: 0, length: range.length)) {
+        if let item = Self.gitStatusPath.firstMatch(in: line, range: NSRange(location: 0, length: line.utf16.count)) {
           let status = item.range(at: 1)
           if status.location != NSNotFound {
             let ink = switch (line as NSString).substring(with: status) {
@@ -163,24 +132,41 @@ extension CapturedDiagnostic {
     var result = [String: [Int: Severity]]()
     var checked = Set<[String]>()
     var remaining = 500_000
+    let clock = ContinuousClock()
+    let deadline = clock.now + .milliseconds(100)
     for row in rows.suffix(1_000).reversed() {
+      if clock.now >= deadline { break }
       guard row.isCommand == true, run == nil || row.runID == run,
         case .tool(let input?, let output, _?) = row.detail else { continue }
       let directory = row.directory ?? project
       guard checked.insert([directory, input]).inserted, let output, !output.isEmpty else { continue }
-      let bytes = output.utf8.suffix(min(remaining, 250_000))
+      let bytes = output.utf8.suffix(min(remaining, CapturedOutputScan.checkLimit))
       remaining -= bytes.count
       let tail = String(decoding: bytes, as: UTF8.self)
-      for line in Style.plainOutput(tail).split(separator: "\n") {
-        guard let value = CapturedDiagnostic(String(line)), let number = value.location.line else { continue }
-        let path = value.location.path
+      let checkDeadline = min(deadline, clock.now + .milliseconds(20))
+      var scan = CapturedOutputScan()
+      let text = Style.plainOutput(tail) as NSString
+      var start = 0
+      while start < text.length, clock.now < checkDeadline {
+        let range = text.lineRange(for: NSRange(location: start, length: 0))
+        start = NSMaxRange(range)
+        guard range.length <= CapturedOutputScan.lineLimit else {
+          scan = CapturedOutputScan()
+          continue
+        }
+        let line = text.substring(with: range).trimmingCharacters(in: .newlines)
+        guard let value = scan.match(line, followedBy: CapturedOutputScan.line(after: range, in: text)),
+          value.marksSource, let location = value.location,
+          let number = location.line, number > 0 else { continue }
+        let severity: Severity = value.tone == .warning ? .warning : .error
+        let path = location.path
         let working = directory.hasPrefix("/") ? directory : (project as NSString).appendingPathComponent(directory)
         let full = (path.hasPrefix("/") ? path : (working as NSString).appendingPathComponent(path)) as NSString
         let normalized = full.standardizingPath
         guard normalized.hasPrefix(prefix) else { continue }
         let relative = String(normalized.dropFirst(prefix.count))
         if result[relative]?[number] != .error {
-          result[relative, default: [:]][number] = value.severity
+          result[relative, default: [:]][number] = severity
         }
       }
       if remaining == 0 { break }

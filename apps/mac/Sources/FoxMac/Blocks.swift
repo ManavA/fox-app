@@ -6,7 +6,9 @@ enum Block {
   case code(String, String)
   case picture(String, String)
   case table(String)
-  static func split(_ text: String) -> [Block] {
+  static func split(_ text: String) -> [Block] { parse(text).parts }
+
+  static func parse(_ text: String) -> (parts: [Block], hasOpenFence: Bool) {
     var parts = [Block]()
     var lines = [String]()
     var language: String?
@@ -71,7 +73,41 @@ enum Block {
       }
     }
     flush()
-    return parts
+    return (parts, fence != nil)
+  }
+}
+
+@MainActor struct StreamingCodeHighlight {
+  let source: String
+  let language: String
+  let palette: [String: NSColor]
+  let font: NSFont
+  let text: NSColor
+  let value: NSAttributedString
+}
+
+extension MessageRow {
+  private func streamingHighlight(_ source: String, language: String, style: Style)
+    -> NSMutableAttributedString
+  {
+    // The open line can contain half a token. Color it after the stream reaches a newline.
+    let boundary = source.lastIndex(where: \.isNewline).map { source.index(after: $0) } ?? source.startIndex
+    let complete = String(source[..<boundary])
+    let font = style.font(-1, mono: true)
+    let cached: NSAttributedString
+    if let saved = streamingCode, saved.source == complete, saved.language == language,
+      saved.font == font, saved.palette == style.code, saved.text == style.text
+    {
+      cached = saved.value
+    } else {
+      cached = style.highlight(complete, language: language, inlineShell: true)
+      streamingCode = StreamingCodeHighlight(source: complete, language: language, palette: style.code,
+        font: font, text: style.text, value: cached)
+    }
+    let value = NSMutableAttributedString(attributedString: cached)
+    value.append(NSAttributedString(string: String(source[boundary...]).monospacedTextPresentation,
+      attributes: [.font: font, .foregroundColor: style.code["foreground"] ?? style.text]))
+    return value
   }
 }
 
@@ -108,7 +144,9 @@ extension MessageRow {
     var resting = [NSView]()
     defer { if !resting.isEmpty { Quiet.attach(stack) { [resting] in resting } } }
     var y: CGFloat = 0
-    for (index, part) in Block.split(item.text).enumerated() {
+    let parsed = Block.parse(item.text)
+    if !item.streaming || !parsed.hasOpenFence { streamingCode = nil }
+    for (index, part) in parsed.parts.enumerated() {
       if index > 0 { y += Measures.blockGap }
       switch part {
       case .prose(let value), .table(let value):
@@ -191,7 +229,13 @@ extension MessageRow {
         let lineHeight = Measures.codeBaselineStep + s.size - 15
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = lineHeight
-        let highlighted = NSMutableAttributedString(attributedString: s.highlight(source, language: language, inlineShell: true))
+        let highlighted: NSMutableAttributedString
+        if item.streaming, parsed.hasOpenFence, index == parsed.parts.count - 1 {
+          highlighted = streamingHighlight(source, language: language, style: s)
+        } else {
+          highlighted = NSMutableAttributedString(
+            attributedString: s.highlight(source, language: language, inlineShell: true))
+        }
         highlighted.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: highlighted.length))
         text.textStorage?.setAttributedString(decorate(highlighted, in: text, style: s))
         let wrap = s.button("Wrap lines") {}

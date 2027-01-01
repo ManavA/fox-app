@@ -75,3 +75,21 @@ import Testing
     print("CodeHighlight long 150KB: \(long), 50 streaming updates up to 15KB: \(streaming)")
   }
 }
+
+extension CodeHighlightTests {
+  @Test func shellAssignmentKeepsExpansionColorsInsideQuotes() throws {
+    let value = style.highlight(#"cache="${XDG_CACHE_HOME:-$HOME/.cache}" literal='$HOME' escaped="\$HOME""#,
+      language: "shell")
+    try expect("XDG_CACHE_HOME", role: "variable", in: value)
+    try expect("$HOME/.cache", role: "variable", in: value)
+    try expect("'$HOME'", role: "string", in: value)
+  }
+
+  @Test func anUntypedPromptBlockSeparatesCommandsAndOutput() throws {
+    let value = style.highlight("$ git status\nOn branch main\n$ printf '%s' ready\nready", language: "")
+    try expect("git", role: "function", in: value)
+    try expect("printf", role: "function", in: value)
+    try expect("On branch main", role: "foreground", in: value)
+    try expect("git", role: "foreground", in: style.highlight("$ git status", language: "text"))
+  }
+}

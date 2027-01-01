@@ -31,7 +31,9 @@ extension Style {
     let language =
       language.lowercased().split(whereSeparator: \.isWhitespace).first.map(String.init)
       ?? Self.inferredLanguage(source)
-    if Self.shellLanguages.contains(language) {
+    if language == "shell-transcript" {
+      return highlightShellTranscript(source, background: value)
+    } else if Self.shellLanguages.contains(language) {
       highlightShell(source, value, range, language: language, inline: inlineShell)
     } else if ["diff", "patch"].contains(language) {
       (source as NSString).enumerateSubstrings(in: range, options: .byLines) {
@@ -67,6 +69,7 @@ extension Style {
     let start = source.drop(while: \.isWhitespace)
     let prefix = String(start.prefix(512))
     let range = NSRange(location: 0, length: prefix.utf16.count)
+    if shellPrompt.firstMatch(in: prefix, range: range) != nil { return "shell-transcript" }
     if prefix.hasPrefix("diff --git ") ||
       prefix.hasPrefix("--- ") && prefix.contains("\n+++ ") && prefix.contains("\n@@ ")
     {
@@ -105,6 +108,44 @@ extension Style {
     }
     return "text"
   }
+
+  private static let shellPrompt = try! NSRegularExpression(pattern: #"^[ \t]*\$[ \t]+(?=\S)"#)
+
+  private func highlightShellTranscript(_ source: String, background: NSAttributedString) -> NSAttributedString {
+    let value = NSMutableAttributedString(attributedString: background)
+    var outputStart = 0
+    func paintOutput(before end: Int) {
+      let range = NSRange(location: outputStart, length: end - outputStart)
+      guard range.length > 0 else { return }
+      let output = capturedOutput((source as NSString).substring(with: range), on: canvas)
+      guard output.length == range.length else { return }
+      let plain = text.readable(on: [canvas])
+      output.enumerateAttributes(in: NSRange(location: 0, length: output.length)) { attributes, span, _ in
+        var attributes = attributes
+        attributes.removeValue(forKey: .font)
+        if attributes[.foregroundColor] as? NSColor == plain {
+          attributes.removeValue(forKey: .foregroundColor)
+        }
+        value.addAttributes(attributes, range: NSRange(location: outputStart + span.location, length: span.length))
+      }
+    }
+    (source as NSString).enumerateSubstrings(in: NSRange(location: 0, length: value.length), options: .byLines) {
+      line, lineRange, enclosingRange, _ in
+      guard let line, let prompt = Self.shellPrompt.firstMatch(in: line,
+        range: NSRange(location: 0, length: lineRange.length)) else { return }
+      paintOutput(before: lineRange.location)
+      let command = NSRange(location: lineRange.location + prompt.range.length,
+        length: lineRange.length - prompt.range.length)
+      let highlighted = highlight((source as NSString).substring(with: command), language: "shell")
+      value.replaceCharacters(in: command, with: highlighted)
+      outputStart = NSMaxRange(enclosingRange)
+    }
+    paintOutput(before: value.length)
+    return value
+  }
+
+  private static let quotedShellExpansion = try! NSRegularExpression(
+    pattern: #"\\[^\r\n]|(\$(?:\{)?(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?$!\-]))"#)
 
   private static let shellLanguages: Set<String> = [
     "sh", "bash", "zsh", "shell", "shellscript", "console", "fish", "shellsession",
@@ -170,6 +211,12 @@ extension Style {
         if !hasLexicalColor { paint("comment", match.range) }
       case 2, 3:
         if !hasLexicalColor { paint(token.hasPrefix("$") ? "variable" : "string", match.range) }
+        if token.first?.asciiValue == 34,
+          !hasLexicalColor || protected[protectedIndex].location == match.range.location {
+          Self.quotedShellExpansion.enumerateMatches(in: source, range: match.range) { expansion, _, _ in
+            if let span = expansion?.range(at: 1), span.location != NSNotFound { paint("variable", span) }
+          }
+        }
         optionValue = false
         optionAssignment = false
       case 4:

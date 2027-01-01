@@ -5,10 +5,16 @@ import AppKit
   var showCommand = false
   var allLines = false
   var showsDetails = false
+  fileprivate static let expandLink = URL(string: "fox-output:expand")!
+  fileprivate var expand: (() -> Void)?
   fileprivate var openLink: ((ChatLink, Bool) -> Void)?
   fileprivate var actions: (() -> [(String, () -> Void)])?
 
   func textView(_ view: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+    if link as? URL == Self.expandLink, let expand {
+      expand()
+      return true
+    }
     guard let target = ChatLink(attribute: link), let openLink else { return false }
     openLink(target, target.opensAlternate(NSApp.currentEvent))
     return true
@@ -55,7 +61,7 @@ extension MessageRow {
     var lines = output.components(separatedBy: "\n")
     if lines.count > 1, lines.last == "" { lines.removeLast() }
     let clipped = !state.raw && !state.allLines && lines.count > Self.shownOutput
-    let gap = "\u{2026} "
+    let gap = "…"
     let shown = clipped ? (lines.prefix(Self.shownOutput / 2) + [gap] + lines.suffix(Self.shownOutput / 2 - 1)).joined(separator: "\n") : output
     let scroll = OverlayScroll.forText()
     let text = scroll.documentView as! NSTextView
@@ -74,13 +80,33 @@ extension MessageRow {
         attributes: [.font: s.font(-2, mono: true), .foregroundColor: s.text])
       : s.capturedOutput(shown, on: surface, directory: directory,
         clippedJSON: clipped && Style.isCapturedJSON(output))
-    text.textStorage?.setAttributedString(decorate(value, in: text, style: s))
-    if clipped, let storage = text.textStorage {
-      let range = (storage.string as NSString).range(of: "\n" + gap + "\n")
-      if range.location != NSNotFound {
-        storage.addAttributes([.foregroundColor: s.muted, .font: s.font(-2, mono: s.terminal)], range: range)
+    state.expand = clipped ? { [weak state] in
+      state?.allLines = true
+      resize()
+    } : nil
+    let storage = NSMutableAttributedString(attributedString: value)
+    if clipped {
+      let rendered = storage.string as NSString
+      var gapStart = 0
+      for _ in 0..<(Self.shownOutput / 2) {
+        let newline = rendered.range(of: "\n", options: .literal,
+          range: NSRange(location: gapStart, length: rendered.length - gapStart))
+        guard newline.location != NSNotFound else {
+          gapStart = rendered.length
+          break
+        }
+        gapStart = NSMaxRange(newline)
+      }
+      let range = NSRange(location: gapStart, length: gap.utf16.count)
+      if NSMaxRange(range) <= rendered.length, rendered.substring(with: range) == gap {
+        let title = NativeStrings.text("Show %@ more lines", String(lines.count - Self.shownOutput + 1))
+        storage.replaceCharacters(in: range, with: NSAttributedString(string: title, attributes: [
+          .link: TranscriptOutputState.expandLink, .foregroundColor: s.muted.readable(on: [surface]),
+          .font: s.font(-2, mono: s.terminal),
+        ]))
       }
     }
+    text.textStorage?.setAttributedString(decorate(storage, in: text, style: s))
     text.frame.size.width = width
     text.textContainer?.containerSize.width = width - 2 * text.textContainerInset.width
     if let container = text.textContainer { text.layoutManager?.ensureLayout(for: container) }
@@ -90,14 +116,6 @@ extension MessageRow {
     scroll.contentView.drawsBackground = false
     scroll.drawsBackground = false
     y += height
-    if clipped {
-      let more = SoftButton(NativeStrings.text("Show %@ more lines", String(lines.count - Self.shownOutput + 1)), .plain, style: s, height: 24) {
-        state.allLines = true
-        resize()
-      }
-      card.put(more, inset - 10, y, ceil(more.intrinsicContentSize.width), 24)
-      y += 26
-    }
     if let status {
       card.put(s.label(status, -2, s.muted), inset, y + 2, width - 2 * inset, 18)
       y += 22

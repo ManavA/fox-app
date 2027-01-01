@@ -347,7 +347,9 @@ final class DiffCell: Surface {
     dirtyRect.intersection(bounds).fill(using: .sourceOver)
     if let marked { marked.setFill(); dirtyRect.intersection(bounds).fill(using: .sourceOver) }
     number?.draw(in: NSRect(x: 4, y: 0, width: gutter - 13, height: 20))
-    diagnostic?.draw(at: NSPoint(x: gutter - 6, y: 2))
+    if let diagnostic {
+      diagnostic.draw(at: NSPoint(x: gutter - 6, y: (20 - diagnostic.size().height) / 2))
+    }
     guard let mark else { return }
     gutterColor.setFill()
     NSRect(x: gutter - 2, y: 0, width: 2, height: bounds.height).fill()

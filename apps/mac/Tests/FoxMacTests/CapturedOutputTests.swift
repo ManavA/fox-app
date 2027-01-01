@@ -125,3 +125,112 @@ extension CapturedOutputTests {
     }
   }
 }
+
+extension CapturedOutputTests {
+  @Test func multilineRustErrorLinksTheLocationAndMarksChanges() throws {
+    let output = "error[E0308]: mismatched types\n --> src/main.rs:7:12\n  |"
+    let style = Style(Preferences(), offscreen: true)
+    let value = style.capturedOutput(output, on: style.canvas)
+    let location = (value.string as NSString).range(of: "src/main.rs:7:12")
+    let link = try #require(value.attribute(.link, at: location.location, effectiveRange: nil) as? URL)
+    #expect(TranscriptFileLink(url: link)?.line == 7)
+    let run = ChatMessage(id: "build", role: .tool, text: "cargo build", createdAt: .now,
+      isCommand: true, state: .failed, detail: .tool(input: "cargo build", output: output, exitCode: 1))
+    #expect(CapturedDiagnostic.inChecks([run], root: "/project") == ["src/main.rs": [7: .error]])
+  }
+
+  @Test func bareRustSeverityRequiresAnAdjacentRustLocation() throws {
+    let style = Style(Preferences(), offscreen: true)
+    for (output, severity) in [
+      ("error: cannot compile\r\n --> src/main.rs:7:12", CapturedDiagnostic.Severity.error),
+      ("warning: unused import\n --> src/main.rs:7:12", .warning),
+      ("error: command failed\n\n --> src/main.rs:7:12", nil),
+      ("warning: unrelated log\n --> src/main.rs:7:12 is not a location", nil),
+    ] {
+      let displayed = style.capturedOutput(output, on: style.canvas)
+      let location = (displayed.string as NSString).range(of: "src/main.rs:7:12")
+      try #require(location.location != NSNotFound)
+      let link = displayed.attribute(.link, at: location.location, effectiveRange: nil) as? URL
+      #expect((link != nil) == (severity != nil), "\(output)")
+      let run = ChatMessage(id: "build", role: .tool, text: "cargo build", createdAt: .now,
+        isCommand: true, state: .failed, detail: .tool(input: "cargo build", output: output, exitCode: 1))
+      #expect(CapturedDiagnostic.inChecks([run], root: "/project") == (severity.map { ["src/main.rs": [7: $0]] } ?? [:]))
+    }
+
+    var scan = CapturedOutputScan()
+    #expect(scan.match("error: unrelated log", followedBy: " --> src/main.rs:7:12 in a note") == nil)
+    #expect(scan.match("warning: unrelated log") == nil)
+    #expect(scan.match(" --> src/main.rs:7:12") == nil)
+  }
+
+  @Test func jestFailureBulletsRequireAnActiveFailureReport() {
+    var scan = CapturedOutputScan()
+    #expect(scan.match("FAIL src/cart.test.ts")?.kind == .jest)
+    #expect(scan.match("") == nil)
+    #expect(scan.match("  ● computes tax")?.kind == .jest)
+    #expect(scan.match("Finished") == nil)
+    #expect(scan.match("  ● a regular bullet") == nil)
+    #expect(scan.match("PASS src/cart.test.ts")?.kind == .jest)
+    #expect(scan.match("") == nil)
+    #expect(scan.match("  ● a regular bullet") == nil)
+  }
+
+  @Test func capturedStatusAndTableUseQuietRoles() throws {
+    let style = Style(Preferences(), offscreen: true)
+    for (source, token, body) in [
+      (" M src/main.rs\nA  src/lib.rs\n D src/old.rs\n?? notes.txt", "M", "src/main.rs"),
+      ("NAME       STATUS\nweb        Ready\nworker     Pending", "NAME", "worker"),
+      ("SUCCESS Build finished", "SUCCESS", "Build finished"),
+    ] {
+      let value = style.capturedOutput(source, on: style.canvas)
+      let text = value.string as NSString
+      let role = value.attribute(.foregroundColor, at: text.range(of: token).location, effectiveRange: nil) as? NSColor
+      let plain = value.attribute(.foregroundColor, at: text.range(of: body).location, effectiveRange: nil) as? NSColor
+      #expect(role != plain, "\(token)")
+    }
+  }
+}
+
+extension CapturedOutputTests {
+  private struct OutputFixtures: Decodable {
+    struct Entry: Decodable {
+      struct Sample: Decodable {
+        let source: String
+        let lines: [Int]
+        let link: String?
+      }
+      let kind: String
+      let matches: [Sample]
+      let rejects: [String]
+    }
+    let kinds: [Entry]
+  }
+
+  @Test func sharedOutputKindsMatchInOrderAndLeaveUnknownLinesPlain() throws {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent()
+    let data = try Data(contentsOf: root.appendingPathComponent("docs/captured-output-kinds.json"))
+    let fixtures = try JSONDecoder().decode(OutputFixtures.self, from: data)
+    #expect(fixtures.kinds.map(\.kind) == CapturedOutputScan.Kind.allCases.map(\.rawValue))
+    func matches(_ source: String) -> [CapturedOutputScan.Match?] {
+      let lines = source.components(separatedBy: "\n")
+      var scan = CapturedOutputScan()
+      return lines.indices.map { scan.match(lines[$0], followedBy: $0 + 1 < lines.count ? lines[$0 + 1] : nil) }
+    }
+    for entry in fixtures.kinds {
+      for sample in entry.matches {
+        let result = matches(sample.source)
+        let expected = result.indices.filter { result[$0]?.kind.rawValue == entry.kind }.map { $0 + 1 }
+        #expect(expected == sample.lines, "\(sample.source)")
+        if let link = sample.link {
+          #expect(result.compactMap { $0?.location }.contains { "\($0.path):\($0.line ?? 0)" == link }, "\(sample.source)")
+        }
+      }
+      for source in entry.rejects {
+        #expect(matches(source).allSatisfy { $0 == nil }, "\(source)")
+      }
+    }
+    #expect(matches("ERROR " + String(repeating: "x", count: 3000)).allSatisfy { $0 == nil })
+  }
+}

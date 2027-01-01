@@ -666,11 +666,12 @@ final class ActivityRow: ActionButton {
     }
     progress.showsWorking(running && !summary, tint: style.blue)
     var right = max(0, width - (step ? Measures.stepTrailingInset : summary || running ? 22 : 0))
+    let verbEnd = step && command ? min(right, Measures.stepSymbolInset + 2 + verbWidth + 2) : 0
     for label in metadata.reversed() where !label.isHidden {
-      let natural = min(right, ceil(label.intrinsicContentSize.width) + 2)
+      let natural = min(max(0, right - verbEnd), ceil(label.intrinsicContentSize.width) + 2)
       right -= natural
       place(label, x: right, width: natural)
-      right = max(0, right - 6)
+      right = max(verbEnd, right - 6)
     }
     if runHeader {
       place(verb, x: Measures.runHeaderLeading - 2, width: right - iconSize)
@@ -684,7 +685,7 @@ final class ActivityRow: ActionButton {
       let symbolX = step ? Measures.stepSymbolInset : 0
       let verbX = step && command ? symbolX + 2 : left
       let hasSubject = !subject.stringValue.isEmpty
-      let subjectX = min(right, step && command ? left : left + verbWidth + 6)
+      let subjectX = min(right, step && command ? max(left, verbEnd + 6) : left + verbWidth + 6)
       place(verb, x: verbX, width: (hasSubject ? subjectX : right) - verbX)
       subject.isHidden = !hasSubject
       place(subject, x: subjectX, width: right - subjectX)
@@ -772,6 +773,7 @@ final class MessageRow: Surface {
   }
 
   var codeWrapState: TranscriptCodeWrap?
+  var streamingCode: StreamingCodeHighlight?
   var showsAnswerRule = false
   var pictures: TranscriptPictures?
   var terminalTranscript = false
