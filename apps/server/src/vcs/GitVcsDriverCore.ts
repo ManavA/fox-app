@@ -84,7 +84,7 @@ import {
   WORKSPACE_GIT_HARDENED_CONFIG_ARGS,
 } from "./VcsProcess.ts";
 import { makeWorktreeCheckoutCache, runPostCheckoutHook } from "./worktreeCheckoutCache.ts";
-import { COPY_LARGE_KEY, copyIncluded, listIncluded } from "./worktreeInclude.ts";
+import { COPY_LARGE_KEY, copyIncluded, listIncluded, mayHaveList } from "./worktreeInclude.ts";
 import {
   linkedAdminDir,
   PAUSED_OPERATION_STATES,
@@ -11898,6 +11898,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       copy: string,
       progress: GitVcsDriver.CreateWorktreeProgress | undefined,
     ) {
+      if (!(yield* mayHaveList(cwd))) return;
       const operation = "GitVcsDriver.copyIncludedFiles";
       const top = yield* readWorktreeRoot(cwd);
       if (top === null) return;

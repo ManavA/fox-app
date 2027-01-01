@@ -71,6 +71,28 @@ export const exactPattern = (file: string) =>
 
 type Git = (args: ReadonlyArray<string>, stdin?: string) => Effect.Effect<string, GitCommandError>;
 
+const exists = (file: string) =>
+  fsp()
+    .access(file)
+    .then(
+      () => true,
+      () => false,
+    );
+
+/** Looks for a list from the folder up to the top of its repository. Most projects have none, and then Git is not asked. */
+export const mayHaveList = (cwd: string) =>
+  Effect.promise(async () => {
+    let folder = await fsp()
+      .realpath(cwd)
+      .catch(() => cwd);
+    while (true) {
+      if (await exists(NodePath.join(folder, WORKTREE_INCLUDE_FILE))) return true;
+      const above = NodePath.dirname(folder);
+      if (above === folder || (await exists(NodePath.join(folder, ".git")))) return false;
+      folder = above;
+    }
+  });
+
 /** Paths from the top of the repository. A folder ends in "/". */
 export const listIncluded = Effect.fn("worktreeInclude.list")(function* (input: {
   readonly top: string;
