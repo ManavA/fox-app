@@ -31,6 +31,27 @@ const outcome = (command: ChildProcess.Command) =>
   );
 
 describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpawner", () => {
+  it.live("uses native spawn when an earlier PATH entry gains a truncated interpreter", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped();
+      yield* fs.makeDirectory(`${root}/first`);
+      yield* fs.makeDirectory(`${root}/second`);
+      yield* fs.writeFileString(`${root}/second/tool`, "#!/bin/sh\necho second\n", { mode: 0o755 });
+      const command = ChildProcess.make("tool", [], {
+        env: { PATH: `${root}/first:${root}/second` },
+      });
+      expect(yield* outcome(command).pipe(Effect.provide(wrapped))).toEqual({ output: "second\n" });
+
+      yield* fs.writeFileString(`${root}/long`, `#!${"/long".repeat(53)}/sh\n`, { mode: 0o755 });
+      yield* fs.writeFileString(`${root}/first/tool`, `#!${root}/long\necho first\n`, {
+        mode: 0o755,
+      });
+      const native = yield* outcome(command).pipe(Effect.provide(NodeServices.layer));
+      expect(yield* outcome(command).pipe(Effect.provide(wrapped))).toEqual(native);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live("gives callers what the native spawner gives them", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -254,7 +275,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.live("repeated launches check only the binary found before, until it changes", () =>
+  it.live("repeated launches recheck earlier PATH entries and skip an unchanged binary", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const root = yield* fileSystem.realPath(yield* fileSystem.makeTempDirectoryScoped());
@@ -304,7 +325,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("NonBlockingSpa
           expect(yield* Fiber.join(fiber)).toBe(0);
         }
         expect(probed.filter((path) => path === root)).toHaveLength(2);
-        expect(probed).not.toContain(stale);
+        expect(probed).toContain(stale);
         expect(probed).not.toContain(binary);
 
         yield* fileSystem.chmod(binary, 0o644);

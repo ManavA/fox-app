@@ -55,12 +55,9 @@ const unstarted = new Map<string, PendingCheck>();
 let running = 0;
 
 // Launches repeat a few commands. A native binary with an unchanged identity skips the rest of its
-// check, and a PATH searched before goes straight to its result. `env` still searches PATH itself,
-// so a command added earlier in PATH wins; an earlier entry that turns into a symlink loop or a
-// hung mount, or a noexec remount, now shows up in `env` instead of here.
+// check. Check PATH in order on every launch because an earlier entry can become executable.
 const REMEMBERED_LIMIT = 256;
 const nativeBinaries = new Map<string, string>();
-const searches = new Map<string, string>();
 const remember = (map: Map<string, string>, key: string, value: string) => {
   map.delete(key);
   map.set(key, value);
@@ -70,6 +67,7 @@ const identity = (stats: NodeFS.BigIntStats) =>
   [stats.dev, stats.ino, stats.mode, stats.uid, stats.gid, stats.size, stats.ctimeNs].join(":");
 
 const ELF_MAGIC = 0x7f454c46;
+const truncatedInterpreter = Symbol("truncatedInterpreter");
 
 // The `#!` interpreter of a script, or the identity of a binary the kernel runs itself.
 const shebangInterpreter = async (path: string | Buffer, signal: AbortSignal) => {
@@ -89,9 +87,8 @@ const shebangInterpreter = async (path: string | Buffer, signal: AbortSignal) =>
     while (start < bytesRead && isBlank(buffer[start])) start++;
     let end = start;
     while (end < bytesRead && !isBlank(buffer[end]) && buffer[end] !== 0x0a) end++;
-    // Linux refuses an interpreter cut off by its 256-byte read with ENOEXEC, and execvp then
-    // runs the script with the shell.
-    if (end === buffer.length) return undefined;
+    // GNU env retries ENOEXEC with a shell. Let Node handle a truncated interpreter itself.
+    if (end === buffer.length) return truncatedInterpreter;
     return end === start ? undefined : Buffer.from(buffer.subarray(start, end));
   } catch {
     return undefined;
@@ -131,6 +128,9 @@ const access = async (
       }
       const interpreter = await shebangInterpreter(target, signal);
       if (signal.aborted || interpreter === undefined) return undefined;
+      if (interpreter === truncatedInterpreter) {
+        return Object.assign(new Error(`access '${target.toString()}'`), { code: "ENOEXEC" });
+      }
       if ("native" in interpreter) {
         // The same file before and after the checks, so they hold for this identity.
         if (depth === 0 && interpreter.native === identity(stats)) {
@@ -303,22 +303,15 @@ const findExecutable = Effect.fnUntraced(function* (
       NodeFS.constants.X_OK,
       cwd,
     );
-  // A script skipped on the way can have an interpreter relative to the cwd.
-  const search = [cwd ?? "", ...candidates].join("\0");
-  const found = searches.get(search);
-  if (found !== undefined) {
-    if ((yield* checkCandidate(found)) === undefined) return;
-    searches.delete(search);
-  }
   let failure: "ENOENT" | "EACCES" | "ENOTDIR" = "ENOENT";
   for (const candidate of candidates) {
     const error = yield* checkCandidate(candidate);
     const code = error?.code;
     if (code === "ELOOP") return yield* thrownSpawnFailure(command, "ELOOP");
+    if (code === "ENOEXEC") return false;
     // Any other errno is left for `env` to report through its exit code.
     if (code !== "ENOENT" && code !== "EACCES" && code !== "ENOTDIR") {
-      if (error === undefined && candidate !== candidates[0]) remember(searches, search, candidate);
-      return;
+      return true;
     }
     if (failure !== "EACCES") failure = code;
   }
@@ -371,7 +364,9 @@ const make = Effect.gen(function* () {
       if (chdirError?.code === "ENOTDIR") return yield* thrownSpawnFailure(command, "ENOTDIR");
       if (chdirError?.code === "EACCES") return yield* spawnFailure(command, "EACCES");
     }
-    yield* findExecutable(ChildProcess.make(command.command, command.args, options), cwd);
+    if (!(yield* findExecutable(ChildProcess.make(command.command, command.args, options), cwd))) {
+      return input;
+    }
     return ChildProcess.make(trampoline.command, trampoline.args, options);
   });
 
@@ -395,7 +390,7 @@ const make = Effect.gen(function* () {
 });
 
 /**
- * On Linux with GNU `env`, replaces the provided `ChildProcessSpawner` with one that never
- * hands libuv a cwd or a PATH search; elsewhere it passes the provided one through.
+ * On Linux with GNU `env`, launches through a trampoline to avoid libuv's cwd and PATH work.
+ * Commands that need native spawn semantics and other platforms use the provided spawner.
  */
 export const layer = Layer.effect(ChildProcessSpawner.ChildProcessSpawner, make);
