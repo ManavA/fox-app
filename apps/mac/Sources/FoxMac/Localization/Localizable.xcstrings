@@ -1,6 +1,70 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Fox still works on another port than the one that paired phones know. Quit Fox, choose Stop everything, then open it again.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox arbeitet noch an einem anderen Port als dem, den gekoppelte Telefone kennen. Beende Fox, wähle „Alles stoppen“ und öffne es dann erneut."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox sigue trabajando en un puerto distinto del que conocen los teléfonos vinculados. Sal de Fox, elige Detener todo y ábrelo de nuevo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox fonctionne encore sur un autre port que celui que connaissent les téléphones associés. Quittez Fox, choisissez Tout arrêter, puis rouvrez-le."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox は、ペアリング済みの電話が知っているポートとは別のポートでまだ動作しています。Fox を終了して「すべて停止」を選び、もう一度開いてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox가 페어링한 휴대폰이 아는 포트와 다른 포트에서 계속 실행 중입니다. Fox를 종료하고 모두 중지를 선택한 다음 다시 여세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox nadal działa na innym porcie niż ten, który znają sparowane telefony. Zamknij Fox, wybierz „Zatrzymaj wszystko”, a potem otwórz go ponownie."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Fox ainda está trabalhando em uma porta diferente da que os celulares emparelhados conhecem. Saia do Fox, escolha Parar tudo e abra-o novamente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox всё ещё работает не на том порту, который знают сопряжённые телефоны. Выйдите из Fox, выберите «Остановить всё», затем откройте его снова."
+          }
+        },
+        "sv": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox arbetar fortfarande på en annan port än den som parkopplade telefoner känner till. Avsluta Fox, välj Stoppa allt och öppna det sedan igen."
+          }
+        },
+        "zh": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fox 仍在使用另一个端口，而不是已配对手机所知道的端口。请退出 Fox，选择“全部停止”，然后重新打开。"
+          }
+        }
+      }
+    },
     "Work in your chosen folders without asking.": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Arbeitet in deinen Ordnern ohne Rückfrage."}},
       "es": {"stringUnit": {"state": "translated", "value": "Trabaja en tus carpetas sin preguntar."}},

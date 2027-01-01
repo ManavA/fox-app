@@ -42,7 +42,7 @@ import FoxKit
     var closingRoutes: Set<PhoneSheet.Route> = []
     var closePhoneRoute: ((PhoneSheet.Route) async throws -> Void)?
     var phonePaired: (() -> Void)?
-    var movedPort = false
+    var portNote: String?
   #endif
   private var pendingFirstRun: FirstRunProgress?
   @objc private func rememberComposerActivity() {

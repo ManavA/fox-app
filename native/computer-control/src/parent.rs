@@ -57,14 +57,17 @@ fn is_main(helper: &Path, parent: &Path) -> bool {
 #[cfg(any(target_os = "macos", test))]
 fn runs_as_node(args: &[u8]) -> bool {
     args.split(|byte| *byte == 0)
-        .any(|part| part.starts_with(b"ELECTRON_RUN_AS_NODE="))
+        .any(|part| part.starts_with(b"ELECTRON_RUN_AS_NODE=") && !part.ends_with(b"="))
 }
 
-/// A copied bundle can hold another program in the place of Fox. A test build has no team.
+/// A copied bundle can hold another program in the place of Fox. `own` is None when the signature of
+/// this helper cannot be read, as after its file was replaced. A whole one of a test build has no team.
 #[cfg(any(target_os = "macos", test))]
-fn signed_alike(team: Option<&str>, parent: Option<(&str, &str)>) -> bool {
-    team.is_none_or(|team| {
-        parent.is_some_and(|(theirs, id)| theirs == team && id.starts_with("com.foxapp."))
+fn signed_alike(own: Option<Option<&str>>, parent: Option<(&str, &str)>) -> bool {
+    own.is_some_and(|team| {
+        team.is_none_or(|team| {
+            parent.is_some_and(|(theirs, id)| theirs == team && id.starts_with("com.foxapp."))
+        })
     })
 }
 
@@ -118,8 +121,11 @@ pub fn is_fox_app() -> bool {
     is_main(&helper, &parent)
         && crate::platform::signer::is_app(pid)
         && crate::platform::signer::arguments(pid).is_some_and(|args| !runs_as_node(&args))
+        && !crate::platform::signer::became_another_program(pid)
         && signed_alike(
-            crate::platform::signer::own_team().as_deref(),
+            crate::platform::signer::own_team()
+                .as_ref()
+                .map(|team| team.as_deref()),
             signer
                 .as_ref()
                 .map(|(team, id)| (team.as_str(), id.as_str())),
@@ -195,10 +201,18 @@ mod tests {
         assert!(!runs_as_node(
             b"\x01\0\0\0/Applications/Fox\0\0Fox\0HOME=/x\0"
         ));
-        assert!(signed_alike(None, None));
-        assert!(signed_alike(Some("T"), Some(("T", "com.foxapp.native"))));
+        assert!(!runs_as_node(
+            b"\x01\0\0\0/Fox\0Fox\0ELECTRON_RUN_AS_NODE=\0"
+        ));
+        assert!(signed_alike(Some(None), None));
+        assert!(!signed_alike(None, None));
+        assert!(!signed_alike(None, Some(("T", "com.foxapp.native"))));
+        assert!(signed_alike(
+            Some(Some("T")),
+            Some(("T", "com.foxapp.native"))
+        ));
         for other in [None, Some(("U", "com.foxapp.native")), Some(("T", "node"))] {
-            assert!(!signed_alike(Some("T"), other));
+            assert!(!signed_alike(Some(Some("T")), other));
         }
     }
 
@@ -207,6 +221,7 @@ mod tests {
     mod built {
         use objc2::MainThreadMarker;
         use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        use std::io::Write;
         use std::path::Path;
         use std::process::Command;
 
@@ -231,22 +246,63 @@ mod tests {
             }
         }
 
+        fn appear() {
+            // Without a window or an icon in the Dock.
+            let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
+            app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+            app.finishLaunching();
+        }
+
+        /// Starts a helper that waits for a line before it looks at its parent, as the card does.
+        fn late(helper: &Path) -> std::process::Child {
+            role(helper, "late", helper)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap()
+        }
+
         /// AppKit needs the main thread, and a test does not run there.
         extern "C" fn play() {
             let Ok(name) = std::env::var(ROLE) else {
                 return;
             };
-            if name == "app" {
-                // Without a window or an icon in the Dock.
-                let app = NSApplication::sharedApplication(MainThreadMarker::new().unwrap());
-                app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
-                app.finishLaunching();
-            }
-            let yes = if name == "helper" {
-                super::super::is_fox_app()
-            } else {
-                let helper = std::env::var_os(HELPER).unwrap();
-                answer(&mut role(helper.as_ref(), "helper", helper.as_ref()))
+            let helper = std::path::PathBuf::from(std::env::var_os(HELPER).unwrap());
+            let yes = match name.as_str() {
+                "helper" => super::super::is_fox_app(),
+                "late" => {
+                    std::io::stdin().read_line(&mut String::new()).unwrap();
+                    super::super::is_fox_app()
+                }
+                "swap" => {
+                    appear();
+                    let mut child = late(&helper);
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                    let other = helper.with_extension("other");
+                    std::fs::write(&other, "another file").unwrap();
+                    std::fs::rename(&other, &helper).unwrap();
+                    child.stdin.take().unwrap().write_all(b"\n").unwrap();
+                    child.wait_with_output().unwrap().stdout == b"yes"
+                }
+                // The program before this one started the helper and then became the app.
+                "after" => {
+                    appear();
+                    let folder = helper.parent().unwrap();
+                    std::fs::write(folder.join("line"), "\n").unwrap();
+                    let said = (0..50).find_map(|_| {
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        std::fs::read_to_string(folder.join("said"))
+                            .ok()
+                            .filter(|said| !said.is_empty())
+                    });
+                    said.unwrap() == "yes"
+                }
+                _ => {
+                    if name == "app" {
+                        appear();
+                    }
+                    answer(&mut role(&helper, "helper", &helper))
+                }
             };
             print!("{}", if yes { "yes" } else { "no" });
             std::process::exit(0);
@@ -279,15 +335,27 @@ mod tests {
             // The case of a name does not matter on the disk of a Mac, unless it was made so.
             let other_case =
                 !lower(&app).exists() || answer(&mut role(&lower(&app), "app", &lower(&helper)));
-            let run_as_node = ["1", ""]
+            // Electron runs as node only with a value.
+            let [run_as_node, empty] = ["1", ""]
                 .map(|value| answer(role(&app, "app", &helper).env("ELECTRON_RUN_AS_NODE", value)));
             let without_app = answer(&mut role(&app, "node", &helper));
             let others = [&part, &node].map(|other| answer(&mut role(other, "app", &helper)));
             let outside = answer(&mut role(&std::env::current_exe().unwrap(), "app", &helper));
+            let became_app = answer(
+                role(Path::new("/bin/sh"), "late", &helper)
+                    .args([
+                        "-c",
+                        r#"cd "$(dirname "$1")"; mkfifo line; "$1" <line >said & FOX_TEST_ROLE=after exec "$2""#,
+                        "sh",
+                    ])
+                    .args([&helper, &app]),
+            );
+            let swapped = answer(&mut role(&app, "swap", &helper));
             std::fs::remove_dir_all(&home).unwrap();
 
-            assert!(accepted && other_case);
-            assert_eq!(run_as_node, [false; 2]);
+            assert!(accepted && other_case && empty);
+            assert!(!run_as_node && !became_app, "{run_as_node} {became_app}");
+            assert!(!swapped);
             assert!(!without_app && !outside);
             assert_eq!(others, [false; 2]);
         }

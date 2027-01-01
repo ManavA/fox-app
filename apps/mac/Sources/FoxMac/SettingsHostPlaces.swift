@@ -293,8 +293,7 @@ extension Settings {
             }
             Task { self?.redrawHostPage() }
           },
-        ], status: closing ? "Turns off as soon as no agent is working." : app.movedPort
-          ? "Another program took Fox’s usual port. Phones paired before connect again once it is free and Fox restarts." : nil)
+        ], status: closing ? "Turns off as soon as no agent is working." : app.portNote)
       }
     }
   #endif

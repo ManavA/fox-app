@@ -75,13 +75,20 @@
         var tailscalePort: Int?
       }
 
-      mutating func started(_ now: Open, localNetwork: Bool, tailscalePort: Int?) {
+      /// `usual` is the port of a Fox that ran here before its port was saved.
+      mutating func started(_ now: Open, localNetwork: Bool, tailscalePort: Int?, usual: Int? = nil) {
         // Another program can hold the port for a while. A paired phone still knows the old one.
-        port = port ?? now.port
+        port = port ?? usual ?? now.port
         self.localNetwork = localNetwork
         self.tailscalePort = tailscalePort
         if tailscalePort != nil { tailscaleClosing = nil }
         open = now
+      }
+      /// What the person has to know while the server is not where paired phones look for it.
+      func note(for now: Int?, joined: Bool) -> String? {
+        guard let port, let now, now != port else { return nil }
+        return joined ? "Fox still works on another port than the one that paired phones know. Quit Fox, choose Stop everything, then open it again."
+          : "Another program took Fox’s usual port. Phones paired before connect again once it is free and Fox restarts."
       }
       func openNow(_ pid: Int32) -> Open? { open?.pid == pid ? open : nil }
 
@@ -95,7 +102,7 @@
     }
     /// What the running server opened, also one that kept working while Fox was closed.
     private(set) var opened: Reach.Open?
-    private(set) var movedPort = false
+    private(set) var portNote: String?
 
     static func localNetworkAddress() -> String? {
       let global = SCDynamicStoreCopyValue(nil, "State:/Network/Global/IPv4" as CFString)
@@ -138,9 +145,11 @@
 
       /// Works without a connection to the server: this app holds the yes, and the note stops every other one.
       func endSuperAgent() async throws {
-        defer { computerChannel?.endSuperAgent() }
+        computerChannel?.endSuperAgent()
+        // Before the keychain answers, so that it cannot come after a later yes.
+        let noted = Result { try noteSuperAgentOff() }
         await superAgent.forget()
-        try noteSuperAgentOff()
+        try noted.get()
       }
     #endif
 
@@ -263,7 +272,9 @@
         allowLocalNetwork = allowLocalNetwork || reach.localNetwork == true
         tailscalePort = tailscalePort ?? reach.tailscalePort
       }
-      let port = try Self.availablePort(last: reach.port, first: environment["FOX_ENGINE_TEST"] == "1" ? 15301 : 3773)
+      let first = environment["FOX_ENGINE_TEST"] == "1" ? 15301 : 3773
+      let port = try Self.availablePort(last: reach.port, first: first)
+      let hadServer = FileManager.default.fileExists(atPath: directory.appending(path: "statev2.sqlite").path)
       let secret = UUID().uuidString + UUID().uuidString
       let readiness = UUID().uuidString + UUID().uuidString
       // Also without a network: nothing opens it later, when the Mac joins one.
@@ -295,8 +306,8 @@
             let now = Reach.Open(pid: process.processIdentifier, port: port, localNetwork: exposing, tailscalePort: serving)
             opened = now
             var saved = Reach.read(directory)
-            saved.started(now, localNetwork: allowLocalNetwork, tailscalePort: tailscalePort)
-            movedPort = saved.port != port
+            saved.started(now, localNetwork: allowLocalNetwork, tailscalePort: tailscalePort, usual: hadServer ? first : nil)
+            portNote = saved.note(for: port, joined: false)
             do { try saved.save(directory) } catch { NSLog("Fox could not save how devices reach it: \(error)") }
             return Host(
               base: base, environmentID: id, pid: process.processIdentifier,
@@ -324,6 +335,7 @@
       backgroundOwner = (try? nativeOwnerID(owner)) != nil ? owner : nil
       let reach = (try? data).map(Reach.read)
       opened = reach?.openNow(owner.pid)
+      portNote = reach?.note(for: owner.base.port, joined: true)
       if !readReach, let reach {
         readReach = true
         allowLocalNetwork = reach.localNetwork == true
@@ -604,7 +616,7 @@
       var reach = Reach.read(folder)
       reach.port = opened.port
       try? reach.save(folder)
-      movedPort = false
+      portNote = nil
     }
 
     /// The server turns Super agent mode off when it starts and finds this, whoever kept a yes.

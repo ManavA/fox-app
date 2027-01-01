@@ -8,6 +8,8 @@
     let type: String
     let title, app: String?
     let ask, superAgent, paused: Bool?
+    /// Names the question, so that the server knows an answer to an old one.
+    var turn: Int? = nil
   }
 
   /// One press of the person on the setup page. It counts once, and only while the page holds it.
@@ -42,6 +44,7 @@
     private var approval: Task<Void, Never>?
     private var superApproval: Task<Void, Never>?
     private weak var pageYes: ControlYes?
+    private var turn: Int?
 
     init(_ ports: Ports) { self.ports = ports }
 
@@ -50,6 +53,7 @@
     func handle(_ command: ComputerControlCommand) {
       switch command.type {
       case "checkApproval", "checkSuperAgent":
+        if command.type == "checkSuperAgent", command.ask == true { turn = command.turn }
         check(superAgent: command.type == "checkSuperAgent", ask: command.ask == true)
       case "forgetApproval":
         approval?.cancel()
@@ -58,7 +62,7 @@
         stop()
       case "forgetSuperAgent":
         let kept = ports.superAgent
-        endSuperAgent()
+        endSuperAgent(byPerson: false)
         Task { await kept?.forget() }
       case "helpWithPermission":
         ports.openPermissions()
@@ -120,12 +124,12 @@
       if superAgent { superApproval = task } else { approval = task }
     }
 
-    func endSuperAgent() {
+    func endSuperAgent(byPerson: Bool = true) {
       let asking = superApproval != nil
       superApproval?.cancel()
       superApproval = nil
       superAgent = false
-      answer(superAgent: true, ask: asking, approved: false)
+      answer(superAgent: true, ask: asking, approved: false, off: byPerson)
       stop()
     }
 
@@ -138,12 +142,15 @@
       }
     }
 
-    private func answer(superAgent: Bool, ask: Bool, approved: Bool) {
-      ports.send([
+    private func answer(superAgent: Bool, ask: Bool, approved: Bool, off: Bool = false) {
+      var event: [String: Any] = [
         "type": superAgent ? "superAgent" : "approval",
         superAgent ? "on" : "approved": approved, "asked": ask,
         "untilQuit": superAgent ? ports.superAgent?.untilQuit ?? true : true,
-      ])
+      ]
+      if superAgent && ask { event["turn"] = turn }
+      if off { event["off"] = true }
+      ports.send(event)
     }
 
     func stop() {

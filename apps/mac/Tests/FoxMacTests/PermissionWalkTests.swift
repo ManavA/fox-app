@@ -408,6 +408,44 @@
       #expect(await next.read() == false)
     }
 
+    @Test func aNoteOfTheServerEndsTheKeptYesItself() async throws {
+      let folder = try folder(), chain = Keychain(), key = SymmetricKey(size: .bits256)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let note = folder.appending(path: "super-agent-off")
+      func open() async -> SuperAgentApproval {
+        let approval = SuperAgentApproval(folder: { folder }, secrets: chain.secrets)
+        await approval.unlock(with: key)
+        return approval
+      }
+      _ = await open().ask { _ in true }
+      try Data().write(to: note)
+      #expect(await open().read() == false)
+      try FileManager.default.removeItem(at: note)
+      #expect(await open().read() == false && chain.secret == nil)
+    }
+
+    @Test func anAnswerNamesItsQuestionAndAnOffOfThePersonIsMarked() async throws {
+      let folder = try folder(), chain = Keychain()
+      defer { try? FileManager.default.removeItem(at: folder) }
+      let approval = SuperAgentApproval(folder: { folder }, secrets: chain.secrets)
+      await approval.unlock(with: SymmetricKey(size: .bits256))
+      var events = [[String: Any]]()
+      let control = EngineComputerControl(.init(permissions: { true }, ask: { _, _ in true }, openPermissions: {},
+        show: { _, _ in true }, update: { _, _ in }, hide: {}, send: { events.append($0) }, superAgent: approval))
+      func command(_ json: String) throws {
+        control.handle(try JSONDecoder().decode(ComputerControlCommand.self, from: Data(json.utf8)))
+      }
+      try command(#"{"type":"checkSuperAgent","ask":true,"turn":4}"#)
+      await until { events.count == 1 }
+      #expect(events.last?["on"] as? Bool == true && events.last?["turn"] as? Int == 4)
+      control.endSuperAgent()
+      let off = events.last { $0["type"] as? String == "superAgent" }
+      #expect(off?["on"] as? Bool == false && off?["off"] as? Bool == true)
+      events = []
+      try command(#"{"type":"forgetSuperAgent"}"#)
+      #expect(events.first?["on"] as? Bool == false && events.first?["off"] == nil)
+    }
+
     @Test func theServerHearsAYesOnlyAfterPermissionQuestionAndTouchID() async throws {
       let folder = try folder(), chain = Keychain()
       defer { try? FileManager.default.removeItem(at: folder) }
@@ -458,6 +496,16 @@
       let now = Engine.Reach.Open(pid: 7, port: 3773, localNetwork: true)
       reach.started(now, localNetwork: true, tailscalePort: nil)
       #expect(reach.port == 3775 && reach.openNow(7) == now && reach.openNow(8) == nil)
+
+      // A Fox from before the port was saved used the first one.
+      let moved = Engine.Reach.Open(pid: 8, port: 3774, localNetwork: true)
+      var older = Engine.Reach(), new = Engine.Reach()
+      older.started(moved, localNetwork: true, tailscalePort: nil, usual: 3773)
+      new.started(moved, localNetwork: true, tailscalePort: nil)
+      #expect(older.port == 3773 && new.port == 3774)
+      #expect(new.note(for: 3774, joined: true) == nil)
+      #expect(older.note(for: 3774, joined: false)?.contains("once it is free and Fox restarts") == true)
+      #expect(older.note(for: 3774, joined: true)?.contains("Stop everything") == true)
     }
 
     @Test func aClosedRouteIsSavedAtOnce() throws {
