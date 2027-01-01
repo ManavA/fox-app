@@ -9,7 +9,7 @@ import {
   queuedMessageChanged,
 } from "@t3tools/client-runtime/queued-run-edit";
 import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import {
   canResumeThread,
@@ -29,6 +29,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   type ChatAttachment,
+  type ChatAttachmentId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
 } from "@t3tools/contracts/chatAttachment";
 import type {
@@ -288,6 +289,7 @@ export interface QueuedRunEdit {
   readonly originalText: string;
   /** The message as the server had it. Absent when that is not known any more. */
   readonly expectedText?: string | undefined;
+  readonly expectedAttachments?: ReadonlyArray<ChatAttachmentId>;
   /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext | undefined;
@@ -489,17 +491,24 @@ export function beginQueuedRunEdit(ref: ThreadRef, edit: QueuedRunEdit) {
       (record) => !("attachmentId" in record) && referenced.has(record.contextId),
     ),
   );
-  queuedRunEdits.begin(key, edit, {
-    runs: makeQueuedRunsAtom({
-      threadId: ref.threadId,
-      snapshot: threadEnvironment.snapshotAtom(ref.environmentId),
-      detailStatus: environmentThreadDetails.statusAtom(ref),
-      runs: Atom.make(
-        (get) => get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs ?? null,
-      ),
-    }),
-    onRunLeftQueue: (_key, left) => exitQueuedRunEdit(ref, left),
-  });
+  queuedRunEdits.begin(
+    key,
+    {
+      ...edit,
+      expectedAttachments: edit.existingAttachments.map(({ id }) => id),
+    },
+    {
+      runs: makeQueuedRunsAtom({
+        threadId: ref.threadId,
+        snapshot: threadEnvironment.snapshotAtom(ref.environmentId),
+        detailStatus: environmentThreadDetails.statusAtom(ref),
+        runs: Atom.make(
+          (get) => get(environmentThreadDetails.quietThreadAtom(ref))?.projection.runs ?? null,
+        ),
+      }),
+      onRunLeftQueue: (_key, left) => exitQueuedRunEdit(ref, left),
+    },
+  );
 }
 
 /** Cancels the edit: its draft goes, and the composer is back on the thread's own. */
@@ -580,6 +589,7 @@ export async function saveQueuedRunEdit(
       threadId: ref.threadId,
       runId: edit.runId,
       expectedText: edit.expectedText,
+      expectedAttachments: edit.expectedAttachments,
       text: restoreAttachmentOnlyBootstrapPrompt(trimMessageText(text), attachments.length > 0),
       ...(edit.followsThreadSelection ? {} : { modelSelection: edit.modelSelection }),
       edit: {
@@ -608,7 +618,7 @@ export async function saveQueuedRunEdit(
   }
   if (!finish(false)) return null;
   const thread = appAtomRegistry.get(environmentThreadDetails.quietThreadAtom(ref));
-  return queuedMessageChanged(thread?.projection, edit)
+  return queuedMessageChanged(thread?.projection, edit, squashAtomCommandFailure(result))
     ? mNow(QUEUED_MESSAGE_CHANGED)
     : mNow(msg("It may have already started. Your edit is still in the composer."));
 }

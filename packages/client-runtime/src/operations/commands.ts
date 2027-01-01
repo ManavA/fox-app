@@ -17,7 +17,11 @@ import {
   type GuestMessageId,
   type GuestShareId,
 } from "@t3tools/contracts/baseSchemas";
-import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type {
+  ChatAttachment,
+  ChatAttachmentId,
+  UploadChatAttachment,
+} from "@t3tools/contracts/chatAttachment";
 import type { ThreadEnvMode } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
@@ -341,6 +345,7 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly text: string;
   /** The message's text when the edit began. */
   readonly expectedText?: string | undefined;
+  readonly expectedAttachments?: ReadonlyArray<ChatAttachmentId> | undefined;
   /**
    * Full replacement attachment list for the queued message. Omitted =
    * text-only edit that leaves attachments untouched.
@@ -1454,25 +1459,35 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     input.edit === undefined
       ? undefined
       : yield* persistAttachments(input.threadId, input.edit.messageId, input.edit.attachments);
-  return yield* dispatch({
+  const context =
+    input.edit?.context && attachments
+      ? remapComposerContextAttachments(input.edit.context, input.edit.attachments, attachments)
+      : undefined;
+  const receipt = yield* dispatch({
     type: "queued-run.edit",
     commandId: yield* allocateCommandId(input),
     threadId: input.threadId,
     runId: input.runId,
     text: input.text,
     ...(input.expectedText === undefined ? {} : { expectedText: input.expectedText }),
+    ...(input.expectedAttachments === undefined
+      ? {}
+      : { expectedAttachments: input.expectedAttachments }),
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
     ...(attachments === undefined ? {} : { attachments }),
-    ...(input.edit?.context && attachments
-      ? {
-          context: remapComposerContextAttachments(
-            input.edit.context,
-            input.edit.attachments,
-            attachments,
-          ),
-        }
-      : {}),
+    ...(context === undefined ? {} : { context }),
   });
+  // The server assigns new uploads a different file ID when it adopts them into the thread.
+  const hasNewFiles = attachments?.some(
+    (attachment) =>
+      attachment.type === "file" && !input.expectedAttachments?.includes(attachment.id),
+  );
+  return {
+    ...receipt,
+    ...(attachments === undefined || hasNewFiles
+      ? {}
+      : { editedMessage: { text: input.text, attachments, context } }),
+  };
 });
 
 export type LinkThreadPullRequestInput = Omit<

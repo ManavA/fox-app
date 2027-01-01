@@ -675,6 +675,7 @@ export function useThreadComposerState(input: {
         threadId: thread.id,
         runId: edit.runId,
         expectedText: edit.expectedText,
+        expectedAttachments: edit.expectedAttachments,
         text: restoreAttachmentOnlyBootstrapPrompt(text, payload.attachments.length > 0),
         ...(!edit.followsThreadSelection || draft.modelSelection
           ? { modelSelection: draft.modelSelection ?? thread.modelSelection }
@@ -702,6 +703,7 @@ export function useThreadComposerState(input: {
               }),
             )?.projection,
             edit,
+            squashAtomCommandFailure(result),
           )
             ? QUEUED_MESSAGE_CHANGED
             : msg("It may have already started. Your edit is still in the composer."),

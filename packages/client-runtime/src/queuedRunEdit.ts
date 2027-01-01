@@ -7,7 +7,10 @@ import type { M } from "gt-i18n";
  * owns the edit's save, because a save outlives the view that started it.
  */
 import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
+import * as Schema from "effect/Schema";
 import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
@@ -255,11 +258,17 @@ export const QUEUED_MESSAGE_CHANGED = msg(
   "This message changed in another window. Your edit is still in the composer. To go on, copy it, cancel the edit and open the message again.",
 );
 
+const isDispatchError = Schema.is(OrchestrationV2DispatchCommandError);
+
 export function queuedMessageChanged(
   projection:
     | {
         readonly runs: ReadonlyArray<{ readonly id: RunId; readonly joinedFrom?: unknown }>;
-        readonly messages: ReadonlyArray<{ readonly id: string; readonly text: string }>;
+        readonly messages: ReadonlyArray<{
+          readonly id: string;
+          readonly text: string;
+          readonly attachments: ReadonlyArray<{ readonly id: ChatAttachmentId }>;
+        }>;
       }
     | null
     | undefined,
@@ -267,10 +276,30 @@ export function queuedMessageChanged(
     readonly runId: RunId;
     readonly messageId: string;
     readonly expectedText?: string | undefined;
+    readonly expectedAttachments?: ReadonlyArray<ChatAttachmentId> | undefined;
   },
+  error?: unknown,
 ): boolean {
-  if (edit.expectedText === undefined)
-    return projection?.runs.find(({ id }) => id === edit.runId)?.joinedFrom !== undefined;
+  if (
+    isDispatchError(error) &&
+    error.commandType === "queued-run.edit" &&
+    error.detail === "This message changed in another window. Open it again to edit it."
+  ) {
+    return true;
+  }
+  if (
+    edit.expectedText === undefined &&
+    projection?.runs.find(({ id }) => id === edit.runId)?.joinedFrom !== undefined
+  ) {
+    return true;
+  }
   const message = projection?.messages.find(({ id }) => id === edit.messageId);
-  return message !== undefined && message.text !== edit.expectedText;
+  if (message === undefined) return false;
+  if (edit.expectedText !== undefined && message.text !== edit.expectedText) return true;
+  const expected = edit.expectedAttachments;
+  return (
+    expected !== undefined &&
+    (message.attachments.length !== expected.length ||
+      message.attachments.some(({ id }, index) => id !== expected[index]))
+  );
 }

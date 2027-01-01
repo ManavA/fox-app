@@ -1,6 +1,10 @@
 import { withoutVoiceReferences } from "@t3tools/client-runtime/user-message";
 import type { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
-import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type {
+  ChatAttachment,
+  ChatAttachmentId,
+  UploadChatAttachment,
+} from "@t3tools/contracts/chatAttachment";
 import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Equal from "effect/Equal";
@@ -50,6 +54,7 @@ export interface QueuedRunEdit {
   readonly originalText: string;
   /** The message as the server had it. Absent when that is not known any more. */
   readonly expectedText?: string | undefined;
+  readonly expectedAttachments?: ReadonlyArray<ChatAttachmentId>;
   /** Includes files whose chips the user deleted; read `keptQueuedEditAttachments` instead. */
   readonly existingAttachments: ReadonlyArray<ChatAttachment>;
   readonly context?: OrchestrationMessageContext;
@@ -194,7 +199,7 @@ export function beginQueuedRunEdit(
   );
   queuedRunEdits.begin(
     threadKey,
-    { ...edit, originalText },
+    { ...edit, originalText, expectedAttachments: edit.existingAttachments.map(({ id }) => id) },
     { runs, onRunLeftQueue: exitQueuedRunEdit },
   );
 }

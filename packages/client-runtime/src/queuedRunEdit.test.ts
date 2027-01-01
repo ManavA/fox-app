@@ -1,4 +1,6 @@
-import { RunId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { OrchestrationV2DispatchCommandError } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "vite-plus/test";
@@ -6,12 +8,49 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   makeQueuedRunEditStore,
   makeQueuedRunsAtom,
+  queuedMessageChanged,
   resolveQueuedEditExit,
   type QueuedRunStatus,
 } from "./queuedRunEdit.ts";
 
 const RUN = RunId.make("run-1");
 const queued = (status = "queued"): ReadonlyArray<QueuedRunStatus> => [{ id: RUN, status }];
+
+describe("queuedMessageChanged", () => {
+  const original = ChatAttachmentId.make("original");
+  const added = ChatAttachmentId.make("added");
+  const edit = {
+    runId: RUN,
+    messageId: "message-1",
+    expectedText: "same text",
+    expectedAttachments: [original],
+  };
+  const projection = (ids: ReadonlyArray<ChatAttachmentId>) => ({
+    runs: queued(),
+    messages: [
+      { id: edit.messageId, text: edit.expectedText, attachments: ids.map((id) => ({ id })) },
+    ],
+  });
+
+  it("detects an attachment change when the text stayed the same", () => {
+    expect(queuedMessageChanged(projection([original, added]), edit)).toBe(true);
+    expect(queuedMessageChanged(projection([original]), edit)).toBe(false);
+    expect(queuedMessageChanged(projection([original]), { ...edit, expectedAttachments: [] })).toBe(
+      true,
+    );
+  });
+
+  it("recognizes a server conflict before the projection changes", () => {
+    const detail = "This message changed in another window. Open it again to edit it.";
+    const error = new OrchestrationV2DispatchCommandError({
+      commandId: CommandId.make("edit"),
+      commandType: "queued-run.edit",
+      message: detail,
+      detail,
+    });
+    expect(queuedMessageChanged(projection([original]), edit, error)).toBe(true);
+  });
+});
 
 function setup(initialRuns: ReadonlyArray<QueuedRunStatus> | null = queued()) {
   const registry = AtomRegistry.make();
