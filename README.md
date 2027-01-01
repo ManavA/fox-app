@@ -10,7 +10,7 @@ Fox runs coding agents side by side on your Mac. They split big jobs as a swarm,
 - **Self-improving.** With learning on, a failed check becomes a suggested rule for later chats. No agent gets it until you approve it. [How learning works](#recursive-learning-and-self-improvement)
 - **Decision engine**. [Small choices, made on your Mac](#decision-engine).
 
-[Install beta 6](#install-beta-6) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
+[Install beta 7](#install-beta-7) · [Use cases](#use-cases) · [Features](#features) · [Supported agents](#supported-agents) · [User guide](./docs/user/README.md) · [foxapp.us](https://foxapp.us)
 
 ![A lead and two workers check a basket before an approved edit adds a pickup receipt](./docs/images/real-tour.gif)
 
@@ -22,7 +22,7 @@ _Follow a pickup receipt from the first prompt to a $10 preview. Sped up._
 
 - **Work together** · [Groups](#agent-groups) · [Code graph and memory](#code-graph-and-memory) · [Ready and Map](#ready-and-map) · [Skills](#skills-from-idea-to-release) · [Terminals](#terminals-and-panes) · [Native Mac app](#native-mac-app)
 - **Try it out** · [Computer control](#computer-control) · [Preview](#preview) · [Data](#data-work) · [Learning](#recursive-learning-and-self-improvement) · [Race](#race)
-- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-6) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
+- **Set up Fox** · [Phone](#phone) · [Looks](#looks) · [Companies](#fox-for-companies) · [Install](#install-beta-7) · [Agents](#supported-agents) · [Decision engine](#decision-engine) · [Local models](#local-models)
 - **Reference** · [Tokens](#how-fox-uses-tokens) · [Keys](#keys) · [Commands](#commands) · [Settings](#settings) · [Privacy](#privacy) · [Limits](#beta-limits)
 - **Project** · [Architecture](#how-fox-is-built) · [Development](#development) · [FAQ](#questions-and-answers) · [Credits](#credits) · [Licence](#licence)
 
@@ -172,7 +172,7 @@ _Split the terminal, drag Git above the tests and expand the log. Sped up._
 
 ### Native Mac app
 
-Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 6 stays the full app and [the download](#install-beta-6).
+Fox-App is a native app for the Mac, written in Swift. It connects to Fox on another computer, where your agents run. It is in testing on TestFlight, and there is no public test link yet. Fox 2 beta 7 stays the full app and [the download](#install-beta-7).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./docs/images/mac-window-dark-1920.webp">
@@ -290,29 +290,36 @@ Use a [managed policy](./docs/user/managed-policy.md) to set defaults, lock sett
 
 ![Illustration of a desktop-only policy on three Macs](./docs/images/scene-policy-poster.webp)
 
-## New in beta 6
+## New in beta 7
 
-- **Goals.** Type `/goal` and what must be true. The agent goes on until your checks pass or a limit is met.
-- **Add to project.** One button brings the result of a chat into your project, and **Undo** takes it back.
-- **Go through the steps.** See the files as they were at any command or edit, and start again from there.
-- **Open on another device.** Scan a code to watch a chat or terminal, or to work in it, from your phone or another computer.
-- **Pages before and after.** When a chat changes how a web project looks, see each page before and after.
-- **Models on your computer.** Download a small model for the decision engine, or one that writes titles and commit messages.
+- **Commander.** Describe work in a chat and get a plan you can read, approve and run again, also across projects.
+- **Bots.** Save a helper with a role, a permission and routines of its own. New bots start supervised.
+- **Needs your attention.** Questions and requests from all chats stand in one place.
+- **Stop and continue.** Stop the work in your chats and continue it later.
+- **Saved prompts and scheduled checks.** Reuse a message with blanks. Run a task only when its check finds something new.
+- **Linux.** The desktop app is here as an AppImage and a Debian package.
 
-[Everything new in beta 6](./docs/releases/2.0.0-beta.6.md)
+[Everything new in beta 7](./docs/releases/2.0.0-beta.7.md)
 
-## Install beta 6
+## Install beta 7
 
-Fox 2 beta 6 is free. It requires an Apple silicon Mac with macOS 13 or later. Computer control needs macOS 14 or later.
+Fox 2 beta 7 is free. On a Mac it requires Apple silicon and macOS 13 or later. Computer control needs macOS 14 or later. For Linux, see [below](#linux).
 
-1. Download [Fox-2.0.0-beta.6-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.6/Fox-2.0.0-beta.6-arm64.dmg).
-2. Open the DMG and drag Fox to **Applications**. If you have an older Fox, let agents and terminals finish and quit it first, then replace the old copy. Your chats, settings and memory stay. Beta 5 can also update itself under **Settings → About**.
+1. Download [Fox-2.0.0-beta.7-arm64.dmg](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.7/Fox-2.0.0-beta.7-arm64.dmg).
+2. Open the DMG and drag Fox to **Applications**. If you have an older Fox, let agents and terminals finish and quit it first, then replace the old copy. Your chats, settings and memory stay. Beta 6 can also update itself under **Settings → About**.
 3. Open Fox. Setup finds installed agents. For Codex or Claude Code, choose **Set up** to install the CLI and sign in with your existing subscription. Neither requires an API key for this. Without an account, let Fox install OpenCode and start with its free models. Some of them may learn from what you send, so do not use them for private code.
 4. Click **Add project**, select a folder and start a chat. Try “Where does this app start, and how do I run its tests? Leave the files unchanged.”
 
 Open Fox from **Applications** for future automatic updates. Fox downloads them in the background and installs them while you are away, when you quit, or after at most a day. It never ends a running turn for an update.
 
-[Release notes](./docs/releases/2.0.0-beta.6.md) · [Installation guide](./docs/user/install.md)
+### Linux
+
+For x64 computers. Download new versions from the release page.
+
+- **AppImage:** download [Fox-x86_64.AppImage](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.7/Fox-x86_64.AppImage), run `chmod +x Fox-x86_64.AppImage` and open it.
+- **Debian and Ubuntu:** download [Fox-2.0.0-beta.7-amd64.deb](https://github.com/ManavA/fox-app/releases/download/v2.0.0-beta.7/Fox-2.0.0-beta.7-amd64.deb) and run `sudo apt install ./Fox-2.0.0-beta.7-amd64.deb`. It needs glibc 2.39 or later, for example Ubuntu 24.04.
+
+[Release notes](./docs/releases/2.0.0-beta.7.md) · [Installation guide](./docs/user/install.md)
 
 ## Supported agents
 
@@ -433,7 +440,7 @@ Choose [Supervised](./docs/user/permission-modes.md) to review commands and file
 
 ## Beta limits
 
-- The beta DMG requires Apple silicon.
+- The Mac app requires Apple silicon. The Linux packages are for x64.
 - Phone pairing has yet to be tested on a physical phone. The phone browser shows one terminal at a time and does not accept pasted files in a terminal.
 - The encrypted relay at `relay.foxapp.us` is by invitation.
 - Computer control stops when you quit Fox, even if agents keep working.
