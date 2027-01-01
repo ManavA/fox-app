@@ -21,6 +21,7 @@ import { getMessages, msg, type M } from "gt-react";
 import { SquareTerminalIcon } from "lucide-react";
 
 import { getClientSettings } from "../../hooks/useSettings";
+import { notificationText } from "../../lib/broadcastNotification";
 import { isTerminalOnScreen } from "../../lib/terminalFocus";
 import { environmentSummaries } from "../../state/presentation";
 import { environmentSession, sessionHasScope } from "../../state/session";
@@ -176,8 +177,8 @@ export function startTerminalNotifications(
     }
     if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
     try {
-      const notification = new Notification(title, {
-        body,
+      const notification = new Notification(notificationText(title), {
+        body: notificationText(body),
         tag: `terminal-${environmentId}-${terminal.threadId}-${terminalId}`,
         silent: true,
       });

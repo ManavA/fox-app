@@ -8,6 +8,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { getClientSettings } from "../../hooks/useSettings";
+import { notificationText } from "../../lib/broadcastNotification";
 import { serverEnvironment } from "../../state/server";
 import {
   hasDesktopNotifications,
@@ -86,9 +87,9 @@ export function startWorkflowNotifications(
     }
     if (!onDesktop) return;
     try {
-      const notification = new Notification(title, {
+      const notification = new Notification(notificationText(title), {
         // A lock screen can show this: what a workflow asks stays inside the app.
-        body: watched ? body : "",
+        body: watched ? notificationText(body) : "",
         tag: `workflow-${workflowQuestionKey(question)}`,
         silent: true,
       });

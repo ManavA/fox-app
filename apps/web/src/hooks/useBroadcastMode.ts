@@ -1,4 +1,5 @@
 import broadcastCss from "./broadcast.css?inline";
+import { broadcastRules, maskBroadcastPlainText } from "~/lib/broadcastRules";
 import { isElementOfAnyWindow, isShadowRootOfAnyWindow } from "~/lib/ownerWindow";
 import { useLayoutEffect } from "react";
 import { useClientSettings, useClientSettingsHydrated } from "./useSettings";
@@ -24,20 +25,6 @@ function inlineText(root: Node) {
   collect(root);
   return { text, parts };
 }
-
-const sensitive = new RegExp(
-  [
-    /[\w.+%-]{1,64}@[\w.-]+\.[a-z]{2,}/,
-    /\b(?:\d{1,3}\.){3}\d{1,3}\b/,
-    /(?:[\da-f]{0,4}:){3,7}[\da-f]{0,4}|[\da-f]{0,4}::[\da-f]{1,4}\b/,
-    /\b(?:sk[-_]|gh[pousr]_|github_pat_|glpat-|xox[baprs]-|AIza|AKIA|npm_|hf_)[\w-]{8,}/,
-    /\b(?:bearer\s+|[\w-]{0,64}(?:api[_-]?key|token|password|secret)\b["']?\s*[:=]\s*["']?)[\w.+/%=~-]{6,}/,
-    /(?:US\$|[$€£])\s?\d[\d,.\u00a0\u202f]*|\b\d[\d,.\u00a0\u202f]{0,32}\s?(?:US\$|\$US\b|[$€£]|USD\b)/,
-  ]
-    .map((pattern) => pattern.source)
-    .join("|"),
-  "gi",
-);
 
 export function maskBroadcastText(doc: Document) {
   const view = doc.defaultView;
@@ -78,13 +65,13 @@ export function maskBroadcastText(doc: Document) {
       const { text, parts } = inlineText(root);
       if (!mask) {
         if (isElementOfAnyWindow(root) && !root.matches("input, textarea")) {
-          root.toggleAttribute("data-broadcast-mask", text.search(sensitive) >= 0);
+          root.toggleAttribute("data-broadcast-mask", text.search(broadcastRules) >= 0);
         }
         continue;
       }
       const painted: MaskedRange[] = [];
       let index = 0;
-      for (const match of text.matchAll(sensitive)) {
+      for (const match of text.matchAll(broadcastRules)) {
         const end = match.index + match[0].length;
         while (index < parts.length) {
           const part = parts[index]!;
@@ -118,8 +105,28 @@ export function maskBroadcastText(doc: Document) {
       "value" in node &&
       typeof node.value === "string"
     ) {
-      node.toggleAttribute("data-broadcast-mask", node.value.search(sensitive) >= 0);
+      node.toggleAttribute("data-broadcast-mask", node.value.search(broadcastRules) >= 0);
     }
+  }
+  // Highlights cannot reach a native tooltip, so its text is traded and given back.
+  const titles = new Map<Element, { text: string; shown: string }>();
+  function restoreTitle(element: Element) {
+    const title = titles.get(element);
+    titles.delete(element);
+    if (title && element.getAttribute("title") === title.shown) {
+      element.setAttribute("title", title.text);
+    }
+  }
+  function scanTitle(node: Node) {
+    if (!isElementOfAnyWindow(node)) return;
+    if (!node.isConnected) return restoreTitle(node);
+    const text = node.getAttribute("title");
+    if (text === titles.get(node)?.shown) return;
+    titles.delete(node);
+    const shown = text && maskBroadcastPlainText(text);
+    if (!text || !shown || shown === text) return;
+    titles.set(node, { text, shown });
+    node.setAttribute("title", shown);
   }
   function visit(root: Node) {
     const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
@@ -129,6 +136,7 @@ export function maskBroadcastText(doc: Document) {
       else if (isElementOfAnyWindow(node)) {
         if (ranges.has(node)) dirty.add(node);
         scanField(node);
+        scanTitle(node);
         const shadow = node.shadowRoot;
         if (shadow && node.isConnected && !observers.has(shadow)) observe(shadow);
         if (shadow && !node.isConnected && observers.has(shadow)) {
@@ -146,8 +154,10 @@ export function maskBroadcastText(doc: Document) {
   function onChanges(changes: MutationRecord[]) {
     for (const change of changes) {
       if (change.type === "characterData") queue(change.target.parentNode);
-      else if (change.type === "attributes") scanField(change.target);
-      else {
+      else if (change.type === "attributes") {
+        scanField(change.target);
+        scanTitle(change.target);
+      } else {
         queue(change.target);
         change.removedNodes.forEach(visit);
         change.addedNodes.forEach(visit);
@@ -167,7 +177,7 @@ export function maskBroadcastText(doc: Document) {
       subtree: true,
       childList: true,
       characterData: true,
-      attributeFilter: ["value", "type"],
+      attributeFilter: ["value", "type", "title"],
     });
     root.addEventListener("input", input, true);
     // React blur handlers may restore an uncontrolled input's value without an input event.
@@ -189,6 +199,7 @@ export function maskBroadcastText(doc: Document) {
   return () => {
     for (const root of observers.keys()) disconnect(root);
     for (const root of ranges.keys()) clearRanges(root);
+    for (const element of titles.keys()) restoreTitle(element);
     registry?.delete("broadcast");
   };
 }

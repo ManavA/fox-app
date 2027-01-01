@@ -61,3 +61,30 @@ it("masks pasted and streamed credentials without editing the underlying message
   preview.remove();
   await expectMasked();
 });
+
+it("masks native tooltips and gives them back", async () => {
+  const button = document.createElement("button");
+  button.title = "Mail demo@example.org";
+  const plain = document.createElement("button");
+  plain.title = "Close";
+  document.body.append(button, plain);
+  using _buttons = {
+    [Symbol.dispose]: () => {
+      button.remove();
+      plain.remove();
+    },
+  };
+  const stop = maskBroadcastText(document);
+  using _mask = { [Symbol.dispose]: () => stop?.() };
+  await vi.waitFor(() => expect(button.title).toBe("Mail •••"));
+  expect(plain.title).toBe("Close");
+  button.title = "password: CorrectHorse";
+  await vi.waitFor(() => expect(button.title).toBe("•••"));
+  plain.title = "Done";
+  button.remove();
+  await vi.waitFor(() => expect(button.title).toBe("password: CorrectHorse"));
+  document.body.append(button);
+  await vi.waitFor(() => expect(button.title).toBe("•••"));
+  stop?.();
+  expect([button.title, plain.title]).toEqual(["password: CorrectHorse", "Done"]);
+});
