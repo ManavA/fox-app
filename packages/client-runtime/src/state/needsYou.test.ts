@@ -59,6 +59,10 @@ it("counts the wait from the request, then from the end of the run", () => {
   expect(needsYouSince(ended)).toBe(Date.parse(at));
   const createdAt = DateTime.makeUnsafe(later);
   expect(
-    needsYouSince({ ...ended, source: { pendingRuntimeRequest: { createdAt } as never } }),
+    needsYouSince({
+      ...ended,
+      hasPendingApprovals: true,
+      source: { pendingRuntimeRequest: { createdAt } as never },
+    }),
   ).toBe(Date.parse(later));
 });

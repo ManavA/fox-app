@@ -2,8 +2,16 @@ import type { RaceStatus } from "@t3tools/contracts/swarm";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { resolveThreadListRowStatus, type ThreadListRowStatusInput } from "./threadStatus.ts";
-import { workersAskingThere } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import {
+  resolveThreadListRowStatus,
+  resolveThreadRequest,
+  type ThreadListRowStatusInput,
+  type ThreadListStatusInput,
+} from "./threadStatus.ts";
+import {
+  firstWaitAt,
+  workersAskingThere,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 export type NeedsYouReason =
   | "permission"
@@ -50,12 +58,15 @@ export function needsYouReason(
     /** Leave it out where a snoozed chat cannot appear. */
     readonly now?: string | undefined;
     readonly raceStatus?: RaceStatus | undefined;
+    /** The person stopped the last run, so nothing it left behind is news. */
+    readonly stopped?: boolean | undefined;
     /** The chat's goal ended without being reached, and the person has not answered that yet. */
     readonly goalNeedsPerson?: boolean | undefined;
   },
 ): NeedsYouReason | null {
-  const status = resolveThreadListRowStatus({ ...thread, connectionPhase: "connected" });
-  switch (status) {
+  // A put off chat stays out until its time; `effectiveSnoozed` knows what may wake it earlier.
+  if (input.now !== undefined && effectiveSnoozed(thread, { now: input.now })) return null;
+  switch (resolveThreadRequest(thread)) {
     case "approval":
       return "permission";
     case "input":
@@ -67,10 +78,13 @@ export function needsYouReason(
     case "request":
       return "guest";
   }
+  if (input.stopped === true) return null;
+  const status = resolveThreadListRowStatus({ ...thread, connectionPhase: "connected" });
+  const putAway = thread.settledOverride === "settled";
+  // The run ended on a tool call that only the person can allow.
+  if (status === "action" && !putAway) return "question";
   if (input.raceStatus !== undefined) return input.raceStatus === "choose" ? "choice" : null;
-  // Put away or put off: only the requests above bring a chat back.
-  if (thread.settledOverride === "settled") return null;
-  if (input.now !== undefined && effectiveSnoozed(thread, { now: input.now })) return null;
+  if (putAway) return null;
   if (input.goalNeedsPerson === true && (status === "ready" || status === "failed")) return "goal";
   switch (status) {
     case "failed":
@@ -91,19 +105,26 @@ function sawUndatedFailure(thread: NeedsYouThread): boolean {
   return Date.parse(thread.lastVisitedAt ?? "") >= changedAt;
 }
 
-/** When the chat began to wait for the person, epoch milliseconds. */
+/** When the chat began to wait for the person, epoch milliseconds. Undefined when nobody knows. */
 export function needsYouSince(
   thread: Pick<EnvironmentThreadShell, "latestRun" | "updatedAt"> &
-    Pick<NeedsYouThread, "source" | "pendingBackgroundTasks">,
-): number {
-  const asked = thread.source?.pendingRuntimeRequest?.createdAt;
-  if (asked !== undefined) return asked.epochMilliseconds;
-  const waits = (thread.pendingBackgroundTasks ?? []).flatMap((task) =>
-    task.needsUserAction === true && task.needsUserActionAt
-      ? [Date.parse(task.needsUserActionAt)]
-      : [],
-  );
-  if (waits.length > 0) return Math.min(...waits);
+    Partial<ThreadListStatusInput> &
+    Partial<Pick<EnvironmentThreadShell, "pendingSubagentAskedAt" | "pendingGuestMessageAt">>,
+): number | undefined {
+  const asked = thread.source?.pendingRuntimeRequest;
+  const at = (time: string | undefined) => (time === undefined ? undefined : Date.parse(time));
+  switch (resolveThreadRequest(thread)) {
+    case "approval":
+      return thread.hasPendingApprovals === true
+        ? asked?.createdAt.epochMilliseconds
+        : at(thread.pendingSubagentAskedAt);
+    case "input":
+    case "action":
+      if (asked?.kind === "user_input") return asked.createdAt.epochMilliseconds;
+      return at(firstWaitAt(thread.pendingBackgroundTasks) ?? thread.pendingSubagentAskedAt);
+    case "request":
+      return at(thread.pendingGuestMessageAt);
+  }
   const run = thread.latestRun;
   return Date.parse(run?.completedAt ?? run?.requestedAt ?? thread.updatedAt);
 }

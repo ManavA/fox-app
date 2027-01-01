@@ -1,6 +1,11 @@
 import { describeRequestKind } from "@t3tools/client-runtime/state/thread-requests";
 import { workspaceNotificationsMuted } from "../workspace/workspaceTabPreferences";
-import { attentionItemsAtom, readChatNeed } from "../state/attention";
+import {
+  attentionItemsAtom,
+  chatNeedsAtom,
+  type ChatNeed,
+  type ChatNeeds,
+} from "../state/attention";
 import { allGoalsAtom } from "./goal/threadGoals";
 import { isGoalOver, type Goal } from "@t3tools/contracts/goal";
 import { redactSecrets } from "@t3tools/shared/redactSecrets";
@@ -88,6 +93,7 @@ const isApprovalDirectory = Schema.is(DesktopApprovalDirectory);
 
 interface NotificationState extends ThreadNotificationObservation {
   readonly raw: OrchestrationV2ThreadShell;
+  readonly need: ChatNeed | undefined;
   readonly child: boolean;
   readonly rolledUpRequest: SubagentRequest | null;
   readonly thread: EnvironmentThreadShell;
@@ -139,6 +145,8 @@ interface WatchedEnvironment {
   /** Side chats at rest since first seen. Their rows stay underived until a new run shows. */
   readonly restingSideChats: Map<ThreadId, OrchestrationV2ThreadShell>;
   reconnecting: boolean;
+  /** What the last look at the chats read. */
+  needs?: ChatNeeds;
   readonly gate: ReturnType<typeof createThreadNotificationGate<ThreadId>>;
 }
 
@@ -712,6 +720,8 @@ export function startThreadNotifications(
       environmentThreadShells.rolledUpAlertRequestsAtom(environmentId),
     );
     const delegatedUnderParent = registry.get(environmentThreadShells.delegatedUnderParentAtom);
+    const needs = registry.get(chatNeedsAtom(environmentId));
+    entry.needs = needs;
     const changed: Array<[ThreadNotificationObservation | undefined, NotificationState]> = [];
     const withdrawn = new Set<string>();
     let restingCount = 0;
@@ -738,14 +748,13 @@ export function startThreadNotifications(
       }
       const rolledUpRequest = rolledUpRequests.get(rawThread.id) ?? null;
       const ref = { environmentId, threadId: rawThread.id };
-      const need = readChatNeed((atom) => registry.get(atom), ref, rawThread);
+      const need = needs.byId.get(rawThread.id);
       if (
         !entry.reconnecting &&
         prior?.raw === rawThread &&
         prior.child === child &&
         prior.rolledUpRequest === rolledUpRequest &&
-        prior.reason === need.reason &&
-        prior.goal?.goalId === need.goal?.goalId
+        prior.need === need
       ) {
         next.set(rawThread.id, prior);
         continue;
@@ -763,7 +772,7 @@ export function startThreadNotifications(
         connectionPhase: "connected",
         ...(sideChat ? { pendingGuestMessageCount: 0 } : {}),
       });
-      const { reason, goal } = need;
+      const { reason = null, goal, told } = need ?? {};
       const needsAttention = reason !== null;
       const requestId = needsAttention ? resolveBackgroundThreadRequest(thread).requestId : null;
       // Queued messages become the latest run while a request stays pending, so a request
@@ -777,6 +786,9 @@ export function startThreadNotifications(
             : `${thread.latestRun?.runId ?? ""}:${reason}`;
       // A goal or a comparison that was over when this window first heard of it is no news.
       const heardLate =
+        // The chat above already said so, and may be gone since.
+        told === "alert" ||
+        (prior?.need?.told !== undefined && prior.raw === rawThread) ||
         (reason === "goal" && !startedGoals.has(goal?.goalId ?? "")) ||
         (reason === "choice" && !startedRaces.has(scopedThreadKey(ref)));
       const completed = status === "ready" && thread.latestRun?.status === "completed";
@@ -787,6 +799,7 @@ export function startThreadNotifications(
       const completedAt = Number.isFinite(parsedCompletedAt) ? parsedCompletedAt : null;
       const state = {
         raw: rawThread,
+        need,
         child,
         rolledUpRequest,
         thread,
@@ -934,7 +947,9 @@ export function startThreadNotifications(
       reobserve,
     );
     // Goals, comparisons and the end of a snooze change what a chat needs without a new row.
-    const unsubscribeNeeds = registry.subscribe(attentionItemsAtom, reobserve);
+    const unsubscribeNeeds = registry.subscribe(chatNeedsAtom(environmentId), (needs) => {
+      if (needs !== entry.needs) reobserve();
+    });
     let seenClashes: ReadonlySet<string> | undefined;
     const clashAtom = orchestrationEnvironment.swarm.subscribe({
       environmentId,

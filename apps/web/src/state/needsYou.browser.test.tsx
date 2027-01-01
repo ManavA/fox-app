@@ -20,7 +20,7 @@ import { fakeTimers, render, stubGlobal } from "../../test/render";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { startThreadNotifications } from "../components/ThreadNotificationCoordinator";
 import { AttentionListRow } from "../components/peek/AttentionList";
-import { attentionItemsAtom } from "./attention";
+import { attentionItemsAtom, chatNeedsAtom } from "./attention";
 import { readNextAgentNeedingYou, useAgentSections } from "./agentList";
 
 type Raw = OrchestrationV2ThreadShell;
@@ -28,21 +28,26 @@ const mac = EnvironmentId.make("mac");
 const studio = EnvironmentId.make("studio");
 const at = DateTime.makeUnsafe("2026-12-30T10:00:00Z");
 const ended = DateTime.makeUnsafe("2026-12-30T10:05:00Z");
+const asked = DateTime.makeUnsafe("2026-12-30T10:10:00Z");
 const NOW = "2026-12-30T10:17:00.000Z";
 const later = DateTime.makeUnsafe("2026-12-30T11:00:00Z");
 
 const world = {
   environments: Atom.make<ReadonlyArray<EnvironmentId>>([mac]),
+  offline: Atom.make<ReadonlyArray<EnvironmentId>>([]),
   threads: Atom.family((_: EnvironmentId) => Atom.make<ReadonlyArray<Raw>>([])),
   goals: Atom.make<ReadonlyMap<string, Goal>>(new Map()),
   races: Atom.make<ReadonlyMap<string, "working" | "choose">>(new Map()),
   nothing: Atom.make<ReadonlySet<string>>(new Set<string>()),
 };
 const shellOf = Atom.family((id: EnvironmentId) =>
-  Atom.map(world.threads(id), (threads) => ({
-    status: "live",
-    snapshot: Option.some({ threads }),
+  Atom.make((get) => ({
+    status: get(world.offline).includes(id) ? "cached" : "live",
+    snapshot: Option.some({ threads: get(world.threads(id)) }),
   })),
+);
+const connected = Atom.make((get) =>
+  get(world.environments).filter((id) => !get(world.offline).includes(id)),
 );
 const underParent = Atom.make(
   (get) =>
@@ -54,10 +59,20 @@ const underParent = Atom.make(
       ),
     ),
 );
+const cardless = (raw: Raw) => (raw.pendingRuntimeRequest === null ? subagentRequest(raw) : null);
 const rolledUp = Atom.family((id: EnvironmentId) =>
-  Atom.map(world.threads(id), (threads) =>
-    pendingSubagentRequestsByThread(threads, [], (raw) =>
-      raw.pendingRuntimeRequest === null ? subagentRequest(raw) : null,
+  Atom.make((get) =>
+    pendingSubagentRequestsByThread(
+      get(world.threads(id)),
+      get(world.environments).flatMap((runsIn) =>
+        get(world.threads(runsIn)).flatMap((raw) => {
+          const request = cardless(raw);
+          return raw.delegatedFrom?.environmentId === id && request !== null
+            ? [{ parentThreadId: raw.delegatedFrom.threadId, request: { request, ask: null } }]
+            : [];
+        }),
+      ),
+      cardless,
     ),
   ),
 );
@@ -95,7 +110,7 @@ vi.mock(import("./presentation"), async (original) => {
     environmentSummaries: {
       ...actual.environmentSummaries,
       get connectedEnvironmentIdsAtom() {
-        return world.environments as never;
+        return connected as never;
       },
       get environmentIdsAtom() {
         return world.environments as never;
@@ -223,6 +238,7 @@ function setup() {
   stack.use(vi.spyOn(document, "hasFocus").mockReturnValue(false));
   const set = appAtomRegistry.set.bind(appAtomRegistry);
   set(world.environments, [mac]);
+  set(world.offline, []);
   set(world.goals, new Map());
   set(world.races, new Map());
   set(world.threads(studio), []);
@@ -329,6 +345,36 @@ it.each<[string, Raw, { goal?: string; race?: "working" | "choose" }, string | n
     null,
   ],
   [
+    "has a question for later",
+    raw("chat", { ...request("user_input"), snoozedAt: asked, snoozedUntil: later }),
+    {},
+    null,
+  ],
+  [
+    "has results to compare for later",
+    raw("chat", over("completed", { snoozedAt: ended, snoozedUntil: later })),
+    { race: "choose" },
+    null,
+  ],
+  [
+    "has a guest after it was stopped",
+    raw("chat", over("interrupted", { latestRunStopRequested: true, pendingGuestMessageCount: 1 })),
+    {},
+    "chat: A guest sent a message",
+  ],
+  [
+    "asks for approval after it was put away",
+    raw("chat", { ...request("command"), settledOverride: "settled" }),
+    {},
+    "chat asks for permission",
+  ],
+  [
+    "still has the request of the run that is being stopped",
+    raw("chat", { ...request("command"), latestRunStopRequested: true }),
+    {},
+    null,
+  ],
+  [
     "missed its goal",
     raw("chat", over("completed")),
     { goal: "stopped" },
@@ -398,3 +444,99 @@ it.each([mac, studio])(
     expect(await app.ask()).toEqual({ count: 0, list: "", key: "", alerts: [] });
   },
 );
+
+const sideChat = { parentThreadId: "parent", rootThreadId: "parent", sideChat: true };
+const waits = {
+  pendingBackgroundTasks: [
+    {
+      id: "wait",
+      kind: "command",
+      label: "Sign in",
+      needsUserAction: true,
+      needsUserActionAt: "2026-12-30T10:10:00.000Z",
+    },
+  ],
+};
+const sinceOf = () =>
+  appAtomRegistry
+    .get(attentionItemsAtom)
+    .map(({ since }) => since && new Date(since).toISOString());
+
+it("shows a side chat's request on a parent that was stopped, with the time it was asked", async () => {
+  await using app = setup();
+  const parent = raw("parent", over("interrupted", { latestRunStopRequested: true }));
+  app.set(world.threads(mac), [parent, raw("side", { lineage: sideChat })]);
+  await app.ask();
+  app.set(world.threads(mac), [
+    parent,
+    raw("side", {
+      lineage: sideChat,
+      pendingRuntimeRequest: { id: "request", kind: "command", createdAt: asked },
+    }),
+  ]);
+  expect(await app.ask()).toEqual({
+    count: 1,
+    list: "parent",
+    key: "parent",
+    alerts: ["parent asks for permission"],
+  });
+  expect(sinceOf()).toEqual(["2026-12-30T10:10:00.000Z"]);
+});
+
+it("moves a worker's wait to the worker while its parent's computer is away", async () => {
+  await using app = setup();
+  app.set(world.environments, [mac, studio]);
+  app.set(world.threads(mac), [raw("parent", over("completed"))]);
+  const link = { delegatedFrom: { environmentId: mac, threadId: "parent" } };
+  app.set(world.threads(studio), [raw("worker", link)]);
+  await app.ask();
+  app.set(world.threads(studio), [raw("worker", { ...link, ...waits })]);
+  const asks = await app.ask();
+  expect(asks.count).toBe(1);
+  expect(asks.key).toBe("parent");
+  expect(asks.alerts).toHaveLength(1);
+  app.set(world.offline, [mac]);
+  const { alerts } = await app.ask();
+  expect(appAtomRegistry.get(attentionItemsAtom).map(({ name }) => name)).toEqual(["worker"]);
+  expect(alerts).toEqual([]);
+  expect(sinceOf()).toEqual(["2026-12-30T10:10:00.000Z"]);
+});
+
+it("dates a guest's message, and leaves the time out where the server has none", async () => {
+  await using app = setup();
+  app.set(world.threads(mac), [raw("chat", over("completed", { pendingGuestMessageCount: 1 }))]);
+  expect(sinceOf()).toEqual([undefined]);
+  app.set(world.threads(mac), [
+    raw(
+      "chat",
+      over("completed", {
+        pendingGuestMessageCount: 1,
+        pendingGuestMessageAt: "2026-12-30T10:10:00.000Z",
+      }),
+    ),
+  ]);
+  expect(sinceOf()).toEqual(["2026-12-30T10:10:00.000Z"]);
+});
+
+it("brings a snoozed plan back at its time without any other change", async () => {
+  await using app = setup();
+  const plan = { interactionMode: "plan", hasActionableProposedPlan: true };
+  app.set(world.threads(mac), [
+    raw("chat", over("completed", { ...plan, snoozedAt: ended, snoozedUntil: later })),
+  ]);
+  expect((await app.ask()).count).toBe(0);
+  await vi.advanceTimersByTimeAsync(43 * 60_000);
+  expect(appAtomRegistry.get(attentionItemsAtom)).toHaveLength(1);
+});
+
+it("keeps the list when a chat changes that asks for nothing", async () => {
+  await using app = setup();
+  const waiting = raw("chat", request("command"));
+  app.set(world.threads(mac), [waiting, raw("other")]);
+  const before = appAtomRegistry.get(attentionItemsAtom);
+  const answers = appAtomRegistry.get(chatNeedsAtom(mac)).byId;
+  app.set(world.threads(mac), [waiting, raw("other", { itemCount: 2 })]);
+  expect(appAtomRegistry.get(attentionItemsAtom)).toBe(before);
+  const next = appAtomRegistry.get(chatNeedsAtom(mac)).byId;
+  expect(next.get(waiting.id)).toBe(answers.get(waiting.id));
+});

@@ -18,7 +18,9 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import {
   presentThreadShell,
   type EnvironmentThreadShell,
+  type SubagentRequest,
 } from "@t3tools/client-runtime/state/models";
+import type { RaceStatus } from "@t3tools/contracts/swarm";
 import { askedOnComputer } from "@t3tools/client-runtime/state/agent-list";
 import { needsYouReason, needsYouSince } from "@t3tools/client-runtime/state/needs-you";
 import { isShownUnderParent, subagentRequest } from "@t3tools/client-runtime/state/threads";
@@ -130,13 +132,6 @@ const attentionUiAtom = Atom.make((get) => {
   return read();
 });
 
-const NO_REQUESTS = {
-  hasPendingApprovals: false,
-  hasPendingUserInput: false,
-  pendingSubagentRequest: null,
-  pendingGuestMessageCount: 0,
-} as const;
-
 const draftsAtom = Atom.make((get) => {
   get.addFinalizer(
     useComposerDraftStore.subscribe((next, previous) => {
@@ -193,35 +188,26 @@ const terminalIndex = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
-function projectFor(get: Atom.AtomContext, environmentId: EnvironmentId, projectId?: ProjectId) {
+function projectFor(
+  get: <A>(atom: Atom.Atom<A>) => A,
+  environmentId: EnvironmentId,
+  projectId?: ProjectId,
+) {
   return projectId === undefined ||
     environmentTurnedOff(get(environmentCatalog.catalogValueAtom), environmentId)
     ? undefined
     : get(environmentProjects.environmentProjectIndexAtom(environmentId)).get(projectId);
 }
 
-/** When the next snoozed chat of a connected computer comes back, so what needs the person does too. */
-const attentionNowAtom = Atom.make((get) => {
-  const now = Date.now();
-  let next = Number.POSITIVE_INFINITY;
-  for (const environmentId of get(environmentSummaries.connectedEnvironmentIdsAtom)) {
-    for (const { snoozedUntil } of get(liveThreadShells(environmentId)) ?? []) {
-      const at = snoozedUntil?.epochMilliseconds ?? 0;
-      if (at > now) next = Math.min(next, at);
-    }
-  }
-  if (Number.isFinite(next)) {
-    const timer = setTimeout(() => get.refreshSelf(), Math.min(next - now + 1, 2_147_483_647));
-    get.addFinalizer(() => clearTimeout(timer));
-  }
-  return new Date(now).toISOString();
-});
-
 export interface ChatNeed {
   readonly reason: AttentionReason | null;
   readonly thread: EnvironmentThreadShell;
   /** Set when `goal` is the reason. */
   readonly goal: Goal | undefined;
+  /** Who else says it: a chat above in the same list, or one that the list leaves out but that still alerts. */
+  readonly told: "list" | "alert" | undefined;
+  /** It asks for something a chat above may show, so the answer depends on that one too. */
+  readonly asksAbove: boolean;
 }
 
 const parentRef = (
@@ -234,64 +220,210 @@ const parentRef = (
     ? { environmentId, threadId: lineage.parentThreadId }
     : undefined);
 
+/** Whether a chat above really shows what this one asks, here or further up. */
+function toldAbove(
+  get: <A>(atom: Atom.Atom<A>) => A,
+  parent: ScopedThreadRef,
+  now: string,
+  below: ReadonlySet<string>,
+): ChatNeed["told"] {
+  const { environmentId, threadId } = parent;
+  const key = threadKey(parent);
+  const raw = get(liveThreadIndex(environmentId))?.get(threadId);
+  if (
+    raw === undefined ||
+    below.has(key) ||
+    !get(environmentThreadShells.rolledUpAlertRequestsAtom(environmentId)).has(threadId) ||
+    get(environmentThreadShells.hiddenThreadKeysAtom).has(key)
+  ) {
+    return undefined;
+  }
+  const { reason, told } = readChatNeed(get, parent, raw, now, new Set([...below, key]));
+  if (reason !== "permission" && reason !== "question") return told;
+  return get(environmentSummaries.connectedEnvironmentIdsAtom).includes(environmentId) &&
+    !get(attentionUiAtom).excluded.includes(environmentId) &&
+    !projectFor(get, environmentId, raw.projectId)?.archivedAt
+    ? "list"
+    : "alert";
+}
+
+const isStopping = (raw: OrchestrationV2ThreadShell) =>
+  raw.latestRunStopRequested === true && (raw.activityRunStatus ?? raw.activeRunId) !== null;
+
 /**
  * What one chat needs the person for. A worker with its own request asks for itself; everything
- * else a worker or a side chat asks shows once, on the topmost chat that waits for it.
+ * else a worker or a side chat asks shows once, on the topmost chat that can show it.
  */
-export function readChatNeed(
+function readChatNeed(
   get: <A>(atom: Atom.Atom<A>) => A,
   ref: ScopedThreadRef,
-  raw: OrchestrationV2ThreadShell,
+  source: OrchestrationV2ThreadShell,
+  now: string,
+  below: ReadonlySet<string> = new Set([threadKey(ref)]),
 ): ChatNeed {
   const key = scopedThreadKey(ref);
-  const rolledUp = (parent: ScopedThreadRef) =>
-    get(environmentThreadShells.rolledUpAlertRequestsAtom(parent.environmentId)).get(
-      parent.threadId,
-    );
+  // The run that is being stopped takes its own request with it.
+  const raw = isStopping(source) ? { ...source, pendingRuntimeRequest: null } : source;
   const sideChat = raw.lineage.sideChat === true;
-  const parent = parentRef(ref.environmentId, raw);
   const child =
     !sideChat &&
     isShownUnderParent(ref, raw.lineage, get(environmentThreadShells.delegatedUnderParentAtom));
-  const ownRequest = child && raw.pendingRuntimeRequest !== null && subagentRequest(raw) !== null;
-  const request = ownRequest ? null : (rolledUp(ref) ?? null);
+  const own = subagentRequest(raw);
+  const asksItself = child && raw.pendingRuntimeRequest !== null && own !== null;
+  const request = asksItself
+    ? null
+    : (get(environmentThreadShells.rolledUpAlertRequestsAtom(ref.environmentId)).get(raw.id) ??
+      null);
   const shell = presentThreadShell(ref.environmentId, raw, request);
+  const asksAbove = sideChat
+    ? shell.hasPendingApprovals || shell.hasPendingUserInput || request !== null
+    : child && !asksItself && (own !== null || request !== null);
+  const parent = asksAbove ? parentRef(ref.environmentId, raw) : undefined;
+  const told = parent && toldAbove(get, parent, now, below);
   const lastVisitedAt = resolveThreadLastVisitedAt(
     shell.lastVisitedAt,
     get(attentionUiAtom).visits[key],
   );
-  const thread = { ...shell, ...(lastVisitedAt === undefined ? {} : { lastVisitedAt }) };
+  const thread = {
+    ...(sideChat && told === "list"
+      ? presentThreadShell(ref.environmentId, withoutAsks(raw))
+      : shell),
+    ...(lastVisitedAt === undefined ? {} : { lastVisitedAt }),
+    // The person reads a guest of a side chat there.
+    ...(sideChat ? { pendingGuestMessageCount: 0 } : {}),
+  };
   const goal = get(allGoalsAtom).get(key);
-  const parentShowsIt = parent !== undefined && rolledUp(parent) !== undefined;
   const silent =
-    raw.archivedAt !== null ||
-    raw.latestRunStopRequested === true ||
-    (child && !ownRequest && (request === null || parentShowsIt));
+    raw.archivedAt !== null || (child && !asksItself && (!asksAbove || told === "list"));
   const reason = silent
     ? null
-    : needsYouReason(
-        sideChat && parentShowsIt
-          ? { ...thread, ...NO_REQUESTS }
-          : sideChat
-            ? { ...thread, pendingGuestMessageCount: 0 }
-            : thread,
-        {
-          now: get(attentionNowAtom),
-          raceStatus: get(sidebarRaceStatusesAtom).get(key),
-          goalNeedsPerson:
-            goal !== undefined &&
-            goalNeedsPerson(goal, raw.latestRunRequestedAt?.epochMilliseconds ?? null),
-        },
-      );
-  return { reason, thread, goal: reason === "goal" ? goal : undefined };
+    : needsYouReason(thread, {
+        now,
+        stopped: raw.latestRunStopRequested === true,
+        raceStatus: get(sidebarRaceStatusesAtom).get(key),
+        goalNeedsPerson:
+          goal !== undefined &&
+          goalNeedsPerson(goal, raw.latestRunRequestedAt?.epochMilliseconds ?? null),
+      });
+  return { reason, thread, goal: reason === "goal" ? goal : undefined, told, asksAbove };
 }
+
+const withoutAsks = (raw: OrchestrationV2ThreadShell): OrchestrationV2ThreadShell => ({
+  ...raw,
+  pendingRuntimeRequest: null,
+  pendingBackgroundTasks: raw.pendingBackgroundTasks?.filter(
+    (task) => task.needsUserAction !== true,
+  ),
+});
+
+/** One chat's answer, with everything it was read from. */
+interface KeptNeed {
+  readonly raw: OrchestrationV2ThreadShell;
+  readonly ref: ScopedThreadRef;
+  readonly key: string;
+  readonly visit: string | undefined;
+  readonly goal: Goal | undefined;
+  readonly race: RaceStatus | undefined;
+  readonly request: SubagentRequest | undefined;
+  readonly child: boolean;
+  /** When its snooze ends, epoch milliseconds. */
+  readonly wakesAt: number;
+  readonly need: ChatNeed;
+}
+
+export interface ChatNeeds {
+  readonly byId: ReadonlyMap<ThreadId, ChatNeed>;
+  /** The chats with a reason, in the order of the computer's list. */
+  readonly asking: ReadonlyArray<KeptNeed>;
+}
+
+const sameRequest = (left: SubagentRequest | undefined, right: SubagentRequest | undefined) =>
+  left === right ||
+  (left?.request === right?.request &&
+    left?.askedAt === right?.askedAt &&
+    left?.ask?.title === right?.ask?.title &&
+    left?.ask?.kind === right?.ask?.kind &&
+    left?.ask?.summary === right?.ask?.summary);
+
+/**
+ * What every chat of a computer needs the person for. The list, the count, the alerts, the key and
+ * the rows all read it. Each new row of a chat comes here, so only what changed is read again.
+ */
+export const chatNeedsAtom = Atom.family((environmentId: EnvironmentId) => {
+  let kept: ReadonlyMap<ThreadId, KeptNeed> = new Map();
+  let previous: ChatNeeds = { byId: new Map(), asking: [] };
+  let shared: ReadonlyArray<unknown> = [];
+  return Atom.make((get): ChatNeeds => {
+    const threads = get(liveThreadIndex(environmentId));
+    // While it is away the last answer stays, so its return repeats no alert.
+    if (threads === undefined) return previous;
+    const requests = get(environmentThreadShells.rolledUpAlertRequestsAtom(environmentId));
+    const delegated = get(environmentThreadShells.delegatedUnderParentAtom);
+    const { visits } = get(attentionUiAtom);
+    const goals = get(allGoalsAtom);
+    const races = get(sidebarRaceStatusesAtom);
+    const sources = [requests, delegated, visits, goals, races];
+    const sameSources = sources.every((source, index) => source === shared[index]);
+    shared = sources;
+    const nowMs = Date.now();
+    const now = new Date(nowMs).toISOString();
+    const reread = (before: KeptNeed | undefined, raw: OrchestrationV2ThreadShell): KeptNeed => {
+      const sameRow = before?.raw === raw && before.wakesAt > nowMs;
+      if (sameRow && sameSources && !before.need.asksAbove) return before;
+      const ref = before?.ref ?? { environmentId, threadId: raw.id };
+      const key = before?.key ?? scopedThreadKey(ref);
+      const inputs = {
+        visit: visits[key],
+        goal: goals.get(key),
+        race: races.get(key),
+        request: requests.get(raw.id),
+        child: isShownUnderParent(ref, raw.lineage, delegated),
+      };
+      const same =
+        sameRow &&
+        before.visit === inputs.visit &&
+        before.goal === inputs.goal &&
+        before.race === inputs.race &&
+        before.child === inputs.child &&
+        sameRequest(before.request, inputs.request);
+      if (same && !before.need.asksAbove) return before;
+      const need = readChatNeed(get, ref, raw, now);
+      if (same && before.need.reason === need.reason && before.need.told === need.told)
+        return before;
+      const snoozedUntil = raw.snoozedUntil?.epochMilliseconds ?? 0;
+      const wakesAt = snoozedUntil > nowMs ? snoozedUntil : Number.POSITIVE_INFINITY;
+      return { ...inputs, raw, ref, key, wakesAt, need };
+    };
+    const next = new Map<ThreadId, KeptNeed>();
+    let changed = threads.size !== kept.size;
+    let wake = Number.POSITIVE_INFINITY;
+    for (const raw of threads.values()) {
+      const before = kept.get(raw.id);
+      const entry = reread(before, raw);
+      if (entry !== before) changed = true;
+      wake = Math.min(wake, entry.wakesAt);
+      next.set(raw.id, entry);
+    }
+    if (Number.isFinite(wake)) {
+      const timer = setTimeout(() => get.refreshSelf(), Math.min(wake - nowMs + 1, 2_147_483_647));
+      get.addFinalizer(() => clearTimeout(timer));
+    }
+    if (!changed) return previous;
+    kept = next;
+    previous = {
+      byId: new Map(Array.from(next, ([id, { need }]) => [id, need])),
+      asking: [...next.values()].filter(({ need }) => need.reason !== null),
+    };
+    return previous;
+  });
+});
 
 function readChatItem(
   get: Atom.AtomContext,
   ref: ScopedThreadRef,
   raw: OrchestrationV2ThreadShell,
+  { reason, thread, goal }: ChatNeed,
 ): Extract<AttentionItem, { kind: "chat" }> | undefined {
-  const { reason, thread, goal } = readChatNeed(get, ref, raw);
   if (reason === null) return undefined;
   const project = projectFor(get, ref.environmentId, raw.projectId);
   if (
@@ -407,6 +539,16 @@ export const paletteTerminalsAtom = Atom.make((get) => {
   return { terminals, showEnvironment: environments.length > 1 };
 });
 
+const sameFields = (left: object, right: object) => {
+  const keys = Object.keys(left);
+  return (
+    keys.length === Object.keys(right).length &&
+    keys.every((key) => Reflect.get(left, key) === Reflect.get(right, key))
+  );
+};
+const sameItems = (left: readonly AttentionItem[], right: readonly AttentionItem[]) =>
+  left.length === right.length && left.every((item, index) => sameFields(item, right[index]!));
+
 export const attentionItemsAtom = Atom.make((get): readonly AttentionItem[] => {
   const { excluded } = get(attentionUiAtom);
   const items: Array<{ readonly item: AttentionItem; readonly holdsUp: number }> = [];
@@ -414,8 +556,8 @@ export const attentionItemsAtom = Atom.make((get): readonly AttentionItem[] => {
     if (excluded.includes(environmentId)) continue;
     const threads = get(liveThreadIndex(environmentId));
     if (threads === undefined) continue;
-    for (const raw of threads.values()) {
-      const item = readChatItem(get, { environmentId, threadId: raw.id }, raw);
+    for (const { ref, raw, need } of get(chatNeedsAtom(environmentId)).asking) {
+      const item = readChatItem(get, ref, raw, need);
       if (item !== undefined) items.push({ item, holdsUp: waitingAbove(raw, threads) });
     }
     for (const terminal of get(readableTerminals(environmentId))) {
@@ -425,7 +567,7 @@ export const attentionItemsAtom = Atom.make((get): readonly AttentionItem[] => {
     }
   }
   return orderAttention(items);
-});
+}).pipe(Atom.withEquality(sameItems));
 
 /**
  * The item each chat's row stands for. A chat above an asking worker is in it too, with the
@@ -450,7 +592,12 @@ export const attentionRowsAtom = Atom.make((get): ReadonlyMap<string, AttentionI
     }
   }
   return rows;
-});
+}).pipe(
+  Atom.withEquality(
+    (left: ReadonlyMap<string, AttentionItem>, right: ReadonlyMap<string, AttentionItem>) =>
+      left.size === right.size && [...left].every(([key, row]) => right.get(key) === row),
+  ),
+);
 
 const attentionThreadIndex = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) => {
@@ -488,7 +635,8 @@ const chatBadgeAtoms = Atom.family((key: string) => {
   const ref = parseThreadKey(key);
   return Atom.make((get): AttentionBadge | undefined => {
     const raw = get(attentionThread(key));
-    const item = raw === undefined ? undefined : readChatItem(get, ref, raw);
+    const need = get(chatNeedsAtom(ref.environmentId)).byId.get(ref.threadId);
+    const item = raw && need && readChatItem(get, ref, raw, need);
     return (
       item && {
         reason: item.reason,

@@ -267,7 +267,12 @@ it("goes through the waiting agents in list order and around", () => {
 });
 
 it("orders a request by when it was asked", () => {
-  const input = { ...asking("command"), latestRun: null, updatedAt: "2026-01-01T12:00:00Z" };
+  const input = {
+    ...asking("command"),
+    hasPendingApprovals: true,
+    latestRun: null,
+    updatedAt: "2026-01-01T12:00:00Z",
+  };
   expect(agentStateSince(input, "needs-you")).toBe(Date.parse("2026-01-01T10:00:00Z"));
   expect(agentStateSince(input, "idle")).toBe(Date.parse("2026-01-01T12:00:00Z"));
 });

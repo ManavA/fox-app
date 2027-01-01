@@ -246,13 +246,10 @@ export function nextAgentNeedingYou(
 
 /** When the thread entered its state, for ordering. */
 export function agentStateSince(
-  thread: Pick<EnvironmentThreadShell, "latestRun" | "updatedAt"> & {
-    readonly source?: Pick<EnvironmentThreadShell["source"], "pendingRuntimeRequest"> | undefined;
-    readonly pendingBackgroundTasks?: EnvironmentThreadShell["pendingBackgroundTasks"] | undefined;
-  },
+  thread: Parameters<typeof needsYouSince>[0],
   state: AgentListState,
 ): number {
-  if (state === "needs-you") return needsYouSince(thread);
+  if (state === "needs-you") return needsYouSince(thread) ?? Date.parse(thread.updatedAt);
   const run = thread.latestRun;
   const at =
     state === "working"

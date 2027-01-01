@@ -376,6 +376,7 @@ export function readNextAgentNeedingYou(current: ScopedThreadRef | null): Scoped
   const now = new Date().toISOString();
   const localVisits = useUiStateStore.getState().threadLastVisitedAtById;
   const raceStatuses = appAtomRegistry.get(sidebarRaceStatusesAtom);
+  const attention = appAtomRegistry.get(attentionRowsAtom);
   const { pinnedThreads, activeThreads } = partitionThreadList({
     threads: readVisibleThreadShells(),
     now,
@@ -383,8 +384,8 @@ export function readNextAgentNeedingYou(current: ScopedThreadRef | null): Scoped
     delegatedUnderParent: readDelegatedUnderParent(),
     workingShelfEnabled: false,
     raceStatus: (key) => raceStatuses.get(key),
+    needsYou: (key) => attention.has(key),
   });
-  const attention = appAtomRegistry.get(attentionRowsAtom);
   const place = (threads: readonly EnvironmentThreadShell[]) =>
     placeAgentList({
       entries: threads.map((thread) =>
