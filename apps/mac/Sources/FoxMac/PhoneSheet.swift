@@ -12,21 +12,7 @@ protocol PhonePairingHost: AnyObject, Sendable {
 extension RemoteServer: PhonePairingHost {
   func phoneDevices() async throws -> PhoneDevices {
     let answer: JSONValue = try await projectSettingsRequest("subscribeAuthAccess", [:])
-    let snapshot = answer["payload"]
-    let clients: [JSONValue] = snapshot?["clientSessions"]?.elements ?? []
-    let sessions = clients.filter {
-      $0["current"]?.bool != true && $0["pairedComputer"]?.bool != true
-    }
-    var waiting = Set<String>()
-    let devices = sessions.compactMap { session -> (id: String, name: String)? in
-      guard let id = session["sessionId"]?.string else { return nil }
-      let client = session["client"]
-      let system = [client?["os"]?.string, client?["browser"]?.string].compactMap { $0 }.joined(separator: " · ")
-      if session["connected"]?.bool == false { waiting.insert(id) }
-      return (id, client?["label"]?.string ?? (system.isEmpty ? session["subject"]?.string ?? id : system))
-    }
-    let codes: [JSONValue] = snapshot?["pairingLinks"]?.elements ?? []
-    return PhoneDevices(devices: devices, openCodes: Set(codes.compactMap { $0["id"]?.string }), waiting: waiting)
+    return PhoneDevices(access: answer["payload"])
   }
 }
 
@@ -37,7 +23,46 @@ struct PhoneRoutes {
   var openLocal: (() async throws -> Void)?
   var openTailscale: ((Int?) async throws -> Void)?
   /// A phone keeps the address of now.
-  var paired: (() -> Void)?
+  var paired: ((PhoneDevices.Device) -> Void)?
+  var isPhone: (PhoneDevices.Device) -> Bool = { $0.kind != .other }
+}
+
+extension PhoneDevices {
+  /// Every device but this one and paired computers.
+  init(access snapshot: JSONValue?) {
+    let devices = (snapshot?["clientSessions"]?.elements ?? []).filter {
+      $0["current"]?.bool != true && $0["pairedComputer"]?.bool != true
+    }.compactMap { Device($0) }
+    let codes = Set((snapshot?["pairingLinks"]?.elements ?? []).compactMap { $0["id"]?.string })
+    self.init(devices, openCodes: codes)
+  }
+}
+
+extension PhoneDevices.Device {
+  init?(_ session: JSONValue) {
+    guard let id = session["sessionId"]?.string else { return nil }
+    let client = session["client"], os = client?["os"]?.string, label = client?["label"]?.string
+    let system = [os, client?["browser"]?.string].compactMap { $0 }.joined(separator: " · ")
+    // Phone app 1.0.0 says neither its kind nor its system, and the server takes it for a desktop.
+    let oldPhone = os == nil && client?["userAgent"]?.string?.hasPrefix("FoxApp") == true && label != "Fox on this Mac"
+    let kind: Kind = switch client?["deviceType"]?.string {
+    case "mobile": .phone
+    case "tablet": .tablet
+    default: oldPhone ? .phone : .other
+    }
+    self.init(id: id, name: label ?? (system.isEmpty ? session["subject"]?.string : system), kind: kind,
+      connected: session["connected"]?.bool != false, added: session["issuedAt"]?.string ?? "")
+  }
+
+  /// Whoever used the code of a phone is a phone, whatever it says about itself.
+  @MainActor var phoneState: String {
+    switch (kind, connected) {
+    case (.tablet, true): "Your tablet is connected"
+    case (.tablet, false): "Your tablet is paired"
+    case (_, true): "Your phone is connected"
+    case (_, false): "Your phone is paired"
+    }
+  }
 }
 
 @MainActor
@@ -60,6 +85,7 @@ final class PhoneSheet {
   private var device: PhoneDevices.Device?
   private var connected: Bool { device?.connected == true }
   private var before: Set<String>?
+  private var earlier: [PhoneDevices.Device] = []
   private weak var countdown: NSTextField?
   private var tasks: [Task<Void, Never>] = []
   private static let renderer = CIContext(options: [.useSoftwareRenderer: true])
@@ -93,7 +119,7 @@ final class PhoneSheet {
     })
   }
 
-  private func stop() {
+  func stop() {
     tasks.forEach { $0.cancel() }
     drop()
   }
@@ -101,7 +127,11 @@ final class PhoneSheet {
   private func drop() {
     guard let code else { return }
     self.code = nil
-    Task { [host] in try? await host.closePhonePairingLink(code.id) }
+    Task {
+      // A phone can use the code in the moment in which the person closes the sheet.
+      if let device = await user(of: code) { return routes.paired?(device) ?? () }
+      try? await host.closePhonePairingLink(code.id)
+    }
   }
 
   func step(_ second: Int, now: Date = .now) async {
@@ -112,7 +142,11 @@ final class PhoneSheet {
       }
       return
     }
-    if before == nil { before = (try? await host.phoneDevices()).map { Set($0.devices.map(\.id)) } }
+    if before == nil, code == nil, let list = try? await host.phoneDevices() {
+      before = Set(list.devices.map(\.id))
+      earlier = list.devices.filter(routes.isPhone)
+      if !earlier.isEmpty { render() }
+    }
     if second % 3 == 0, routes.local() == nil || route == .anywhere {
       let next = try? await host.phoneAlertsSetup()
       if next != address || route == nil {
@@ -131,11 +165,15 @@ final class PhoneSheet {
   }
 
   /// The code is gone from the server before it expires when a device used it.
+  private func user(of code: PhoneCode) async -> PhoneDevices.Device? {
+    guard let list = try? await host.phoneDevices(), !list.openCodes.contains(code.id) else { return nil }
+    return list.devices.filter { before?.contains($0.id) != true }.max { $0.added < $1.added }
+  }
+
   private func wasUsed(_ code: PhoneCode) async -> Bool {
-    guard let before, let list = try? await host.phoneDevices(), !list.openCodes.contains(code.id),
-      let device = list.devices.first(where: { !before.contains($0.id) }) else { return false }
+    guard let device = await user(of: code) else { return false }
     self.code = nil
-    routes.paired?()
+    routes.paired?(device)
     show(device)
     return true
   }
@@ -144,9 +182,14 @@ final class PhoneSheet {
     device = next
     render()
     NSAccessibility.post(element: dialog.panel, notification: .announcementRequested, userInfo: [
-      .announcement: NativeStrings.format(next.connected ? "%@ is connected" : "%@ is paired", next.name),
+      .announcement: state(next),
       .priority: NSAccessibilityPriorityLevel.high.rawValue,
     ])
+  }
+
+  private func state(_ device: PhoneDevices.Device) -> String {
+    guard session != nil, device.kind == .other, let name = device.name else { return dialog.text(device.phoneState) }
+    return NativeStrings.format(device.connected ? "%@ is connected" : "%@ is paired", name)
   }
 
   private var tailscale: URL? {
@@ -208,7 +251,9 @@ final class PhoneSheet {
     dialog.clear()
     if let device {
       dialog.icon(device.connected ? "checkmark" : "iphone", device.connected ? .green : .teal)
-      dialog.note(NativeStrings.format(device.connected ? "%@ is connected" : "%@ is paired", device.name), heading: true)
+      let title = state(device)
+      dialog.note(title, heading: true)
+      if let name = device.name, !title.contains(name) { dialog.note(name) }
       if !device.connected { dialog.note("Waiting for it to connect. Keep Fox open on it.") }
       dialog.note("You can remove it at any time in Settings, under Sharing & access.")
       if let alerts {
@@ -223,6 +268,7 @@ final class PhoneSheet {
       return
     }
     dialog.note(session == nil ? "Use Fox on your phone" : "Open on another device", heading: true)
+    if session == nil { for device in earlier.prefix(3) { dialog.add(PhoneMark(device, style: style), height: 36) } }
     if base != nil { dialog.note(session == nil ? "Scan this with the Fox app or the camera." : "Scan this with the camera of the other device.") }
     if permissions.contains("access:write") {
       if session != nil { access() }
@@ -351,6 +397,42 @@ final class PhoneSheet {
   }
 }
 
+/// A phone that is connected or paired, with a green mark.
+@MainActor final class PhoneMark: Surface {
+  init(_ device: PhoneDevices.Device, style: Style) {
+    super.init(frame: .zero)
+    let check = Self.check(style)
+    let title = style.softLabel(NativeStrings.text(device.phoneState), 13, .medium)
+    let words = NSStackView(views: [title] + (device.name.map { [style.softLabel($0, 11, muted: true)] } ?? []))
+    words.orientation = .vertical
+    words.alignment = .leading
+    words.spacing = 1
+    let row = NSStackView(views: [check, words])
+    row.alignment = .centerY
+    row.spacing = 10
+    row.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(row)
+    NSLayoutConstraint.activate([
+      row.leadingAnchor.constraint(equalTo: leadingAnchor), row.centerYAnchor.constraint(equalTo: centerYAnchor),
+      row.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+    ])
+    setAccessibilityElement(true)
+    setAccessibilityRole(.staticText)
+    setAccessibilityLabel([NativeStrings.text(device.phoneState), device.name].compactMap { $0 }.joined(separator: ", "))
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+
+  static func check(_ style: Style) -> NSImageView {
+    let check = NSImageView()
+    check.image = NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)?
+      .withSymbolConfiguration(.init(pointSize: 20, weight: .semibold))
+    check.contentTintColor = style.green
+    check.setAccessibilityElement(false)
+    return check
+  }
+}
+
 extension Workspace {
   /// Shows the phone sheet, for the whole computer or for one chat or terminal of it. `chat` is an id of this window.
   func openOnDevice(chat: String? = nil, terminal: String? = nil, over other: NSWindow? = nil) {
@@ -367,11 +449,30 @@ extension Workspace {
   func presentPhone(_ host: any PhonePairingHost, permissions: Set<String>, routes: PhoneRoutes,
     session: PhoneSession? = nil, route: PhoneSheet.Route? = nil, on window: NSWindow, alerts: (() -> Void)? = nil
   ) {
+    var routes = routes
+    let paired = routes.paired
+    routes.isPhone = { [weak self] in self?.isPhone($0) ?? ($0.kind != .other) }
+    routes.paired = { [weak self] device in
+      if session == nil { self?.rememberPhone(device) }
+      paired?(device)
+    }
     let sheet = PhoneSheet(s, language: p.language, host: host, routes: routes, permissions: permissions,
       session: session, route: route, alerts: alerts)
     phoneSheet = sheet
     sheet.present(on: window) { [weak self] in self?.phoneSheet = nil }
   }
+
+  /// A phone whose browser asks for the desktop page says that it is a computer. It used the code of a phone, so it is one.
+  func isPhone(_ device: PhoneDevices.Device) -> Bool {
+    device.kind != .other || phoneMemory.stringArray(forKey: "pairedPhones")?.contains(device.id) == true
+  }
+
+  func rememberPhone(_ device: PhoneDevices.Device) {
+    let known = phoneMemory.stringArray(forKey: "pairedPhones") ?? []
+    phoneMemory.set(Array((known.filter { $0 != device.id } + [device.id]).suffix(50)), forKey: "pairedPhones")
+  }
+
+  private var phoneMemory: UserDefaults { owner?.root.workspaceDefaults ?? .standard }
 
   /// `peer` is another computer of this window; nil is the one it opened with.
   func phoneRoutes(_ peer: Computer?) -> PhoneRoutes {
@@ -383,7 +484,7 @@ extension Workspace {
       return PhoneRoutes(local: { outside })
     #else
       return PhoneRoutes(local: { [weak app] in app?.phoneNetworkURL?() ?? outside },
-        openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale, paired: app?.phonePaired)
+        openLocal: app?.allowPhoneNetwork, openTailscale: app?.allowPhoneTailscale, paired: { [weak app] _ in app?.phonePaired?() })
     #endif
   }
 }

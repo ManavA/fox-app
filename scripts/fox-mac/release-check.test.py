@@ -92,6 +92,12 @@ class ReleaseCheckTest(unittest.TestCase):
     def test_accepts_release(self):
         self.check()
 
+    def test_refuses_the_folders_of_a_test_app(self):
+        info = plistlib.loads(self.info.read_bytes())
+        info["LSEnvironment"] = {"T3CODE_HOME": "/sample/home"}
+        self.info.write_bytes(plistlib.dumps(info))
+        self.check("LSEnvironment")
+
     def test_native_release_identity_and_resources(self):
         (self.resources / "app.asar").unlink()
         executable = self.info.parent / "MacOS/FoxMac"

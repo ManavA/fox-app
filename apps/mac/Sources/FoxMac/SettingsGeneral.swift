@@ -147,6 +147,7 @@ extension Settings {
   func phoneAlertsRow(_ rows: SettingsRows) {
     guard workspace.connected, let status = generalHost.phones else { return }
     let phones = status.phones
+    phoneMarks(rows, generalHost.devices)
     let setup = rows.action(phones.isEmpty ? "Set up" : "Add a phone", for: "Phone") { [weak self] in self?.showPhoneAlertsSetup() }
     setup.isEnabled = workspace.connected
     rows.item(
