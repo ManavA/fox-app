@@ -588,7 +588,7 @@ import FoxKit
         w.canStoreComposerSecret = false
       }
       w.connected = true
-      w.permissions = info.permissions
+      w.permissions = permissionsHere(info.permissions)
       w.appearanceStage = Self.appearanceStage(info.version)
       if let remote = w.server as? any ProjectSettingsHost {
         Task { [weak w] in
@@ -1172,6 +1172,7 @@ import FoxKit
       w.changePaletteAppearance { $0.confirmTerminalPaste = !w.confirmsTerminalPaste }
     }
     add("Pane", "Toggle Terminal", "j") { _, w in
+      if w.lacksTerminals(w.hereID) { w.explainTerminals(); return }
       if w.usesWorkspaceTabs { w.toggleWorkspaceSplit(.terminal) } else { w.toggleTerminalDrawer() }
     }
     add("Pane", "Zoom Pane", "z", [.control, .option, .command]) { _, w in w.toggleZoom(w.selected) }
@@ -1207,7 +1208,7 @@ import FoxKit
     add("Pane", "Close Split", "w", [.option, .command]) { _, w in w.showPanel(nil) }
     let shared = workspace.sharedKeybindings.map { KeyboardShortcutRows.resolved($0) } ?? []
     let byTitle = Dictionary(grouping: shared) { workspace.keybindingCommand($0.command) }
-    return items.map { c in
+    return withoutTerminals(items.map { c in
       if let rules = byTitle[c.title] {
           let representative = rules.last {
             $0.whenAst?.matches(["isMac": true]) != false
@@ -1217,6 +1218,6 @@ import FoxKit
       }
       guard let b = workspace.p.shortcuts?[c.title] else { return c }
       return Command(c.group, c.title, b.key, .init(rawValue: b.flags), c.run)
-    }
+    })
   }
 }

@@ -185,12 +185,15 @@ extension Settings {
     note.cell?.wraps = true
     let nameHeight = ceil(name.intrinsicContentSize.height)
     let noteHeight = ceil(note.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: noteWidth, height: 400)).height ?? 16)
-    let prefixHeight = max(SettingsMeasures.tallRow, nameHeight + noteHeight + 20)
+    let offersPrefix = workspace.owner?.offersTerminals != false
+    let prefixHeight = offersPrefix ? max(SettingsMeasures.tallRow, nameHeight + noteHeight + 20) : 0
     let top = floor((prefixHeight - nameHeight - noteHeight - 2) / 2)
-    controls.put(name, inset, top, noteWidth, nameHeight)
-    controls.put(note, inset, top + nameHeight + 2, noteWidth, noteHeight)
-    controls.put(prefix, width - inset - prefixWidth, floor((prefixHeight - SettingsMeasures.control) / 2), prefixWidth, SettingsMeasures.control)
-    keyboardDivider(controls, y: prefixHeight, width: width)
+    if offersPrefix {
+      controls.put(name, inset, top, noteWidth, nameHeight)
+      controls.put(note, inset, top + nameHeight + 2, noteWidth, noteHeight)
+      controls.put(prefix, width - inset - prefixWidth, floor((prefixHeight - SettingsMeasures.control) / 2), prefixWidth, SettingsMeasures.control)
+      keyboardDivider(controls, y: prefixHeight, width: width)
+    }
     let barY = prefixHeight + 11
     let buttonsY = barY + (compact ? 37 : 2)
     let add = SoftButton(NativeStrings.text("Add shortcut"), .second, style: s, height: 24) { [weak self] in self?.beginKeyboardEdit() }
@@ -229,9 +232,10 @@ extension Settings {
     }
 
     let groups = KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut,
-      search: shortcutSearch.stringValue)
+      search: shortcutSearch.stringValue, terminals: workspace.owner?.offersTerminals != false)
     let allRows = shortcutSearch.stringValue.isEmpty ? groups.flatMap(\.rows)
-      : KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut, search: "").flatMap(\.rows)
+      : KeyboardShortcutRows.groups(config: keyboardConfig, send: workspace.p.effectiveSendShortcut, search: "",
+        terminals: workspace.owner?.offersTerminals != false).flatMap(\.rows)
     var reveal: Surface?
     if keyboardLoading && keyboardConfig == nil {
       for height: CGFloat in [384, 288] {

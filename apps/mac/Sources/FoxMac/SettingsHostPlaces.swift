@@ -769,8 +769,10 @@ extension Settings {
     scope.toggle("continueThreadsAfterServerUpdate", "Continue chats after restarts",
       "After an update, a crash or a restart of the computer.", default: true)
     guard everywhere else { return }
-    scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
-      "For terminals you open from now on.")
+    if workspace.owner?.offersTerminals != false {
+      scope.toggle("terminalHost", "Keep terminals running when Fox restarts",
+        "For terminals you open from now on.")
+    }
     rows.section("Background activity")
     let profiles = scope.values("backgroundActivity", field: "profile", default: .string("balanced"))
     let mixed = profiles.contains { $0 != profiles.first }

@@ -516,7 +516,7 @@ extension Workspace {
       }
     }
     let open = (owner?.root.preferences as? SettingsWindow)?.settings
-    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings).filter {
+    let settings = Settings.searchResults(phrase, keybindings: sharedKeybindings, terminals: owner?.offersTerminals != false).filter {
       open?.pageIsAvailable($0.page) != false
     }.map { item in
         Command("Settings", item.title, icon: item.page.icon, subtitle: item.page.rawValue) {

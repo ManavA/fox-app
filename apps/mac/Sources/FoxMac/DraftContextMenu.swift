@@ -516,17 +516,35 @@ extension Conversation {
 
   func makeDraftPermissions() -> Surface {
     let modes = availableDraftPermissions
-    let longest = NewChatChoices.permissionLines.map { s.label(NativeStrings.text($0), -3).intrinsicContentSize.width }.max() ?? 0
+    let longest = (NewChatChoices.permissionLines + [NewChatChoices.sandboxFullAccess]).map { s.label(NativeStrings.text($0), -3).intrinsicContentSize.width }.max() ?? 0
     let width = min(440, max(s.monospaced ? 408 : 320, ceil(longest) + 86))
     let list = PermissionList(frame: NSRect(x: 6, y: 32, width: width - 12, height: CGFloat(modes.count) * 44))
-    let bottom = list.frame.maxY + 6
-    let surface = draftMenuSurface(s, width: width, height: bottom + 72)
+    var bottom = list.frame.maxY + 6
+    var reason: NSTextField?
+    if workspace?.lacksTerminals(id) == true {
+      let note = NSTextField(wrappingLabelWithString: NativeStrings.text(NewChatChoices.sandboxReason))
+      note.font = s.font(-3)
+      note.textColor = s.overlayMuted
+      note.isSelectable = false
+      note.frame = NSRect(x: 14, y: bottom, width: width - 28, height: ceil(note.cell?.cellSize(
+        forBounds: NSRect(x: 0, y: 0, width: width - 28, height: .greatestFiniteMagnitude)).height ?? 0))
+      bottom = note.frame.maxY + 8
+      reason = note
+    }
+    #if FOX_STORE_ENGINE
+      let rest: CGFloat = 0
+    #else
+      let rest: CGFloat = 72
+    #endif
+    let surface = draftMenuSurface(s, width: width, height: bottom + rest)
     surface.put(s.label(NativeStrings.text("Permissions"), -3, s.overlayMuted, .medium), 14, 9, 280, 18)
     surface.put(list, 6, 32, width - 12, list.frame.height)
+    if let reason { surface.addSubview(reason) }
     for index in modes {
       let denial = draftPermissionDenial(index)
       let row = PermissionRow(NativeStrings.text(NewChatChoices.permissionNames[index]),
-        detail: denial ?? NativeStrings.text(NewChatChoices.permissionLines[index]), symbol: NewChatChoices.permissionSymbols[index],
+        detail: denial ?? NativeStrings.text(index == 3 && reason != nil ? NewChatChoices.sandboxFullAccess
+          : NewChatChoices.permissionLines[index]), symbol: NewChatChoices.permissionSymbols[index],
         selected: index == draftPermissionIndex, style: s) { [weak self] in
           guard let self else { return }
           closeDraftFloatingMenu()
@@ -538,6 +556,9 @@ extension Conversation {
       list.rows.append(row)
     }
     list.start(at: modes.firstIndex(of: draftPermissionIndex) ?? 0)
+    #if FOX_STORE_ENGINE
+      return surface
+    #else
     let rule = Surface()
     rule.paint(s.overlayEdge)
     surface.put(rule, 12, bottom, width - 24, Measures.hairline(in: window))
@@ -570,6 +591,7 @@ extension Conversation {
       }
     #endif
     return surface
+    #endif
   }
 
   var availableDraftPermissions: [Int] {

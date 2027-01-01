@@ -49,6 +49,8 @@ struct NewChatChoices: Codable, Equatable {
 
   static let permissions = ["approval-required", "auto-accept-edits", "auto", "full-access"]
   static let permissionNames = ["Supervised", "Auto-accept edits", "Auto", "Full access"]
+  static let sandboxFullAccess = "Work in your chosen folders without asking."
+  static let sandboxReason = "New chats ask first, because Codex cannot use its own sandbox inside an App Store app."
   static let permissionSymbols = ["lock", "pencil", "checkmark.shield", "shield.slash"]
   static let permissionDescriptions = [
     "Ask before commands and file changes.",
@@ -124,7 +126,7 @@ extension Workspace {
     let entry = project.map { ProjectSettingsValues.overrides($0.id, in: projectDefaults) } ?? [:]
     if let mode = (entry["defaultRuntimeMode"] ?? projectDefaults["defaultRuntimeMode"])?.string { return mode }
     #if FOX_STORE
-      return p.lastDraftPermission ?? "full-access"
+      return p.lastDraftPermission ?? (lacksTerminals(project?.id) ? "approval-required" : "full-access")
     #else
       return p.lastDraftPermission ?? p.threadPermissions ?? "full-access"
     #endif

@@ -162,7 +162,8 @@ extension Settings {
     rows.section("Privacy & telemetry")
     generalTelemetryRows(rows)
 
-    guard workspace.connected, let mode = generalHost.config?.superAgent else { return }
+    guard workspace.connected, workspace.owner?.runsInTheAppSandbox != true,
+      let mode = generalHost.config?.superAgent else { return }
     rows.section("")
     let localHost: Bool
     #if FOX_STORE

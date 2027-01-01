@@ -371,3 +371,19 @@ private func modelPickerFixture(large: Bool = false, levels: String = "") throws
     }
   }
 }
+
+@Test @MainActor func aSignedOutAgentGetsASignInRowAndASmallBox() throws {
+  func picker(_ status: String, signIn: ((Provider) -> Void)? = { _ in }) throws -> ComposerModelPicker {
+    let providers = try JSONDecoder().decode([Provider].self, from: Data("""
+      [{"instanceId":"codex","driver":"codex","displayName":"Codex","auth":{"status":"\(status)"},
+        "models":[{"slug":"gpt-5.4","name":"GPT-5.4","isCustom":false,"capabilities":{"optionDescriptors":[]}}]}]
+      """.utf8))
+    return ComposerModelPicker(baseCatalog: providers, style: Style(Preferences()), online: true, favorites: [], recent: [],
+      selection: FoxModel(instanceId: "codex", model: "gpt-5.4"), close: {}, choose: { _ in }, setUp: {}, signIn: signIn,
+      saveFavorites: { _, _ in }, saveDefault: { _, _ in }, savedOptions: { _, _ in nil })
+  }
+  let out = try picker("unauthenticated")
+  let without = try picker("unauthenticated", signIn: nil)
+  #expect(out.initialHeight < 110 && out.initialHeight > without.initialHeight)
+  #expect(try picker("authenticated").initialHeight >= 200)
+}

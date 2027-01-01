@@ -11,6 +11,10 @@ extension Workspace {
       open(chats[number - 1].id)
       return true
     }
+    if ["terminal.toggle", "terminal.new"].contains(id), lacksTerminals(hereID) {
+      explainTerminals()
+      return true
+    }
     if id.hasPrefix("terminal."), runTerminalKeyboardCommand(id) { return true }
     if id.hasPrefix("script."), id.hasSuffix(".run") {
       if chat?.draft.newChat != nil, chat?.runKeyboardProjectScript(String(id.dropFirst(7).dropLast(4))) == true {

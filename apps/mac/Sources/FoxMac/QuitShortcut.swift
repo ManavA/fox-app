@@ -54,6 +54,28 @@ struct QuitGesture {
   }
 }
 
+/// The words wrap in a narrow window, so none of them is cut off.
+final class QuitHint: Surface {
+  let label: NSTextField
+
+  init(_ message: String, style: Style, room: CGFloat) {
+    label = NSTextField(wrappingLabelWithString: message)
+    label.font = style.font(6, .bold)
+    label.textColor = style.canvas
+    label.alignment = .center
+    label.isSelectable = false
+    let limit = NSRect(x: 0, y: 0, width: max(80, room - 56), height: .greatestFiniteMagnitude)
+    let text = label.cell?.cellSize(forBounds: limit) ?? .zero
+    let width = min(limit.width, ceil(text.width) + 4), height = ceil(text.height)
+    super.init(frame: NSRect(x: 0, y: 0, width: width + 56, height: height + 24))
+    paint(style.text, style.corner(25))
+    setAccessibilityLabel(message)
+    put(label, 28, 12, width, height)
+  }
+
+  required init?(coder: NSCoder) { fatalError() }
+}
+
 @MainActor
 final class QuitShortcutMonitor {
   private var monitor: Any?
@@ -120,27 +142,22 @@ final class QuitShortcutMonitor {
     guard let parent = window.contentView else { return }
     let style = app.workspace.s
     let message = mode == .hold ? "Hold ⌘Q or press twice to quit" : "Press ⌘Q again to quit"
-    let label = style.label(message, 6, style.canvas, .bold)
-    let width = label.intrinsicContentSize.width + 56
-    let view = Surface()
-    view.paint(style.text, style.corner(25))
-    view.setAccessibilityLabel(message)
+    let view = QuitHint(NativeStrings.text(message), style: style, room: parent.bounds.width - 32)
+    let size = view.frame.size
     parent.addSubview(view, positioned: .above, relativeTo: nil)
-    view.frame = NSRect(x: (parent.bounds.width - width) / 2,
-      y: parent.isFlipped ? parent.bounds.height * 0.22 : parent.bounds.height * 0.78 - 50,
-      width: width, height: 50)
+    view.frame.origin = NSPoint(x: (parent.bounds.width - size.width) / 2,
+      y: parent.isFlipped ? parent.bounds.height * 0.22 : parent.bounds.height * 0.78 - size.height)
     view.autoresizingMask = [.minXMargin, .maxXMargin]
-    view.put(label, 28, 12, width - 56, 27)
     hint = view
     if mode == .doublePress {
       dismissHint(view, after: .seconds(QuitGesture.pairTime))
     } else {
       let bar = Surface()
       bar.paint(style.canvas, style.corner(1))
-      view.put(bar, 28, 41, 1, 2)
+      view.put(bar, 28, size.height - 9, 1, 2)
       let animation = NSViewAnimation(viewAnimations: [
         [.target: bar, .startFrame: NSValue(rect: bar.frame),
-          .endFrame: NSValue(rect: NSRect(x: 28, y: 41, width: width - 56, height: 2))],
+          .endFrame: NSValue(rect: NSRect(x: 28, y: size.height - 9, width: size.width - 56, height: 2))],
       ])
       animation.duration = QuitGesture.holdTime
       animation.animationCurve = .linear

@@ -14,6 +14,7 @@
     private var watch: Task<Void, Never>?
     private var flow: Task<Void, Never>?
     private var page: URL?
+    var hasGit = Engine.hasGit(Engine.sandboxPath("")) { didSet { show() } }
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
     var changed: ((Bool) -> Void)?
     private(set) var status = Status.checking { didSet { show() } }
@@ -94,7 +95,9 @@
       case .waiting(let code):
         state.stringValue = code ?? ""
         detail.stringValue = NativeStrings.text("Finish the sign-in in your browser, then come back to Fox.")
-      case .ready: (state.stringValue, detail.stringValue) = (NativeStrings.text("Ready"), Self.limits)
+      case .ready:
+        state.stringValue = NativeStrings.text("Ready")
+        detail.stringValue = hasGit ? Self.limits : Self.limits + "\n\n" + NativeStrings.text(Self.noGit)
       case .failed(let reason): (state.stringValue, detail.stringValue) = ("", reason)
       }
       if case .waiting = status { button.title = NativeStrings.text("Open the page again") }
@@ -109,10 +112,14 @@
       NativeStrings.text("Codex works only in the folders you choose. Unless you give it full access, it asks before each step.")
     }
 
+    static let noGit =
+      "This Mac has no Git, because Apple's developer tools are not installed. To install them, run xcode-select --install in the Terminal app. Then open Fox again."
+
     static func present(_ style: Style, server: RemoteServer?, on window: NSWindow) {
       let dialog = GeneralDialog(style)
       dialog.note("Connect your agents", heading: true)
-      dialog.add(StoreSignIn(style, server: server), height: 92)
+      let card = StoreSignIn(style, server: server)
+      dialog.add(card, height: card.hasGit ? 92 : 170)
       dialog.button("Done", primary: true, footer: true) { [weak dialog] in dialog?.close() }
       dialog.present(on: window)
     }

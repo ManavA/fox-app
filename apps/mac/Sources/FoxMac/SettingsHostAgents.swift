@@ -106,7 +106,8 @@ extension Settings {
     scope.choice("defaultRuntimeMode", "Permissions",
       everywhere ? "What agents may do in new chats. A project can have its own."
         : "Permissions for new chats in this project.",
-      choices: (Self.permissionModes + [("Full access", "full-access")]).map { ($0.0, .string($0.1)) }, default: .string("full-access"))
+      choices: (Self.permissionModes + [("Full access", "full-access")]).map { ($0.0, .string($0.1)) },
+      default: .string(workspace.owner?.runsInTheAppSandbox == true ? "approval-required" : "full-access"))
     scope.choice("defaultThreadEnvMode", "Where a chat works",
       everywhere ? "For new chats. A project can have its own choice."
         : "Where new chats in this project start.",

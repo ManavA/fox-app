@@ -1,6 +1,102 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Work in your chosen folders without asking.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Arbeitet in deinen Ordnern ohne Rückfrage."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Trabaja en tus carpetas sin preguntar."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Travaille dans vos dossiers sans demander."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "選んだフォルダで確認せずに作業します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "선택한 폴더에서 묻지 않고 작업합니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Działa w wybranych folderach bez pytania."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Trabalha nas suas pastas sem perguntar."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Работает в ваших папках без вопросов."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Arbetar i dina mappar utan att fråga."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "在你选择的文件夹中工作，不再询问。"}}
+    } },
+    "Two keys worth knowing.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zwei nützliche Tastenkürzel."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Dos atajos que conviene conocer."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Deux raccourcis à connaître."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "覚えておくと便利な2つのキー。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "알아두면 좋은 단축키 두 개."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Dwa skróty, które warto znać."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Dois atalhos que vale conhecer."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Два полезных сочетания клавиш."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Två kortkommandon värda att kunna."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "两个值得了解的快捷键。"}}
+    } },
+    "Hold ⌘Q or press twice to quit": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zum Beenden ⌘Q halten oder zweimal drücken"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Mantén ⌘Q o púlsalo dos veces para salir"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Maintenez ⌘Q ou appuyez deux fois pour quitter"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "終了するには⌘Qを長押しするか2回押してください"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "종료하려면 ⌘Q를 길게 누르거나 두 번 누르세요"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Aby zamknąć, przytrzymaj ⌘Q lub naciśnij dwa razy"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Segure ⌘Q ou pressione duas vezes para encerrar"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Чтобы выйти, удерживайте ⌘Q или нажмите дважды"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Håll ned ⌘Q eller tryck två gånger för att avsluta"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "按住 ⌘Q 或按两次以退出"}}
+    } },
+    "Press ⌘Q again to quit": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Zum Beenden erneut ⌘Q drücken"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Pulsa ⌘Q de nuevo para salir"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Appuyez encore sur ⌘Q pour quitter"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "もう一度⌘Qを押すと終了します"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "종료하려면 ⌘Q를 다시 누르세요"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Aby zamknąć, naciśnij ponownie ⌘Q"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Pressione ⌘Q de novo para encerrar"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Чтобы выйти, нажмите ⌘Q ещё раз"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Tryck på ⌘Q igen för att avsluta"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "再按一次 ⌘Q 退出"}}
+    } },
+    "Terminals do not work on this Mac": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Terminals funktionieren auf diesem Mac nicht"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Las terminales no funcionan en este Mac"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les terminaux ne fonctionnent pas sur ce Mac"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "このMacではターミナルを使えません"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "이 Mac에서는 터미널을 사용할 수 없습니다"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Terminale nie działają na tym Macu"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os terminais não funcionam neste Mac"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Терминалы не работают на этом Mac"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Terminaler fungerar inte på den här Macen"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "终端在这台 Mac 上无法使用"}}
+    } },
+    "Apple does not let an App Store app control a terminal. Codex still runs commands in the folders you chose. To use terminals, connect to another computer with Fox.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Apple erlaubt einer App aus dem App Store nicht, ein Terminal zu steuern. Codex führt in deinen gewählten Ordnern weiterhin Befehle aus. Für Terminals verbinde dich mit einem anderen Computer mit Fox."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Apple no permite que una app del App Store controle una terminal. Codex sigue ejecutando comandos en las carpetas que elegiste. Para usar terminales, conéctate a otro equipo con Fox."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Apple n’autorise pas une app de l’App Store à contrôler un terminal. Codex exécute toujours des commandes dans les dossiers choisis. Pour utiliser des terminaux, connectez-vous à un autre ordinateur avec Fox."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "App Storeのアプリによるターミナルの制御はAppleが許可していません。Codexは選んだフォルダで引き続きコマンドを実行します。ターミナルを使うには、Foxがある別のコンピュータに接続してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Apple은 App Store 앱이 터미널을 제어하도록 허용하지 않습니다. Codex는 선택한 폴더에서 계속 명령을 실행합니다. 터미널을 사용하려면 Fox가 있는 다른 컴퓨터에 연결하세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Apple nie pozwala aplikacji z App Store sterować terminalem. Codex nadal wykonuje polecenia w wybranych folderach. Aby używać terminali, połącz się z innym komputerem z Fox."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "A Apple não permite que um app da App Store controle um terminal. O Codex continua executando comandos nas pastas escolhidas. Para usar terminais, conecte-se a outro computador com o Fox."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Apple не разрешает приложению из App Store управлять терминалом. Codex по-прежнему выполняет команды в выбранных папках. Для терминалов подключитесь к другому компьютеру с Fox."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Apple låter inte en app från App Store styra en terminal. Codex kör fortfarande kommandon i mapparna du har valt. Anslut till en annan dator med Fox för att använda terminaler."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "Apple 不允许 App Store 应用控制终端。Codex 仍可在你选择的文件夹中运行命令。要使用终端，请连接到另一台装有 Fox 的电脑。"}}
+    } },
+    "New chats ask first, because Codex cannot use its own sandbox inside an App Store app.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Neue Chats fragen zuerst, weil Codex in einer App aus dem App Store seine eigene Sandbox nicht nutzen kann."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Los chats nuevos preguntan primero, porque Codex no puede usar su propio sandbox dentro de una app del App Store."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Les nouveaux chats demandent d’abord, car Codex ne peut pas utiliser son propre bac à sable dans une app de l’App Store."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "App Storeのアプリ内ではCodex自身のサンドボックスを使えないため、新しいチャットは先に確認します。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "App Store 앱 안에서는 Codex가 자체 샌드박스를 사용할 수 없어 새 채팅은 먼저 묻습니다."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Nowe czaty najpierw pytają, bo Codex nie może użyć własnej piaskownicy w aplikacji z App Store."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Os novos chats perguntam antes, porque o Codex não pode usar sua própria sandbox dentro de um app da App Store."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Новые чаты сначала спрашивают, потому что Codex не может использовать свою песочницу в приложении из App Store."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Nya chattar frågar först, eftersom Codex inte kan använda sin egen sandlåda i en app från App Store."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "新聊天会先询问，因为 Codex 无法在 App Store 应用中使用自己的沙盒。"}}
+    } },
+    "This Mac has no Git, because Apple's developer tools are not installed. To install them, run xcode-select --install in the Terminal app. Then open Fox again.": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Auf diesem Mac gibt es kein Git, weil die Entwicklerwerkzeuge von Apple nicht installiert sind. Führe zum Installieren xcode-select --install in der App „Terminal“ aus. Öffne dann Fox erneut."}},
+      "es": {"stringUnit": {"state": "translated", "value": "Este Mac no tiene Git, porque las herramientas de desarrollo de Apple no están instaladas. Para instalarlas, ejecuta xcode-select --install en la app Terminal. Después abre Fox de nuevo."}},
+      "fr": {"stringUnit": {"state": "translated", "value": "Ce Mac n’a pas Git, car les outils de développement d’Apple ne sont pas installés. Pour les installer, lancez xcode-select --install dans l’app Terminal. Rouvrez ensuite Fox."}},
+      "ja": {"stringUnit": {"state": "translated", "value": "Appleのデベロッパツールがインストールされていないため、このMacにはGitがありません。インストールするには、ターミナルアプリでxcode-select --installを実行し、Foxを開き直してください。"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "Apple 개발자 도구가 설치되어 있지 않아 이 Mac에는 Git이 없습니다. 설치하려면 터미널 앱에서 xcode-select --install을 실행한 다음 Fox를 다시 여세요."}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Na tym Macu nie ma Gita, bo narzędzia programistyczne Apple nie są zainstalowane. Aby je zainstalować, uruchom xcode-select --install w aplikacji Terminal. Potem otwórz Fox ponownie."}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Este Mac não tem o Git, porque as ferramentas de desenvolvimento da Apple não estão instaladas. Para instalá-las, execute xcode-select --install no app Terminal. Depois abra o Fox de novo."}},
+      "ru": {"stringUnit": {"state": "translated", "value": "На этом Mac нет Git, потому что инструменты разработчика Apple не установлены. Чтобы установить их, выполните xcode-select --install в приложении «Терминал». Затем снова откройте Fox."}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Den här Macen har inte Git, eftersom Apples utvecklarverktyg inte är installerade. Installera dem genom att köra xcode-select --install i appen Terminal. Öppna sedan Fox igen."}},
+      "zh": {"stringUnit": {"state": "translated", "value": "这台 Mac 没有 Git，因为未安装 Apple 的开发者工具。要安装它们，请在“终端”应用中运行 xcode-select --install，然后重新打开 Fox。"}}
+    } },
     "Use Fox on this Mac": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Fox auf diesem Mac verwenden"}},
       "es": {"stringUnit": {"state": "translated", "value": "Usar Fox en este Mac"}},

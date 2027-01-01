@@ -286,7 +286,7 @@ enum FirstRunMeasures {
     case .permissions: return text("Agents can then use your apps. A Stop button stays on the screen.")
     case .work: return text("Continue the projects and chats you started in other apps.")
     case .phone: return text("Follow your agents and answer them from your phone or tablet.")
-    case .done: return text("Three keys worth knowing.")
+    case .done: return text(app?.offersTerminals == false ? "Two keys worth knowing." : "Three keys worth knowing.")
     }
   }
 

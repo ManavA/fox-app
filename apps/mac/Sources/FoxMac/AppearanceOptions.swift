@@ -70,6 +70,7 @@ extension Settings {
 
     rows.section("Text")
     let separate = p.separateFonts == true
+    let codeOnly = separate || workspace.owner?.offersTerminals == false
     appearanceFont(rows, "Interface font", "Everything outside code blocks and the terminal.",
       \.fontFamilySans, \.fontSizeInterface, legacyFamily: p.interfaceFont,
       installedDefault: "SF Pro", defaultSize: p.size == 15 ? 16 : p.size, range: 12...20,
@@ -79,11 +80,11 @@ extension Settings {
         \.fontFamilyComposer, \.fontSizePrompt, installedDefault: p.fontFamilySans ?? p.interfaceFont ?? "SF Pro",
         defaultSize: 14, range: 12...20, sample: appearancePromptPreview())
     }
-    appearanceFont(rows, separate ? "Code font" : "Code and terminal font",
-      separate ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.",
+    appearanceFont(rows, codeOnly ? "Code font" : "Code and terminal font",
+      codeOnly ? "Code blocks, diffs, and file previews." : "Code blocks, diffs, file previews, and the terminal.",
       \.fontFamilyCode, \.fontSizeCode, legacyFamily: p.terminalFont, installedDefault: "Menlo",
       defaultSize: p.terminalFontSize ?? 13, range: 10...18, fixed: true,
-      sample: AppearanceSample(style: workspace.s, kind: separate ? .diff : .diffAndTerminal, terminalTheme: p.appearanceTerminalTheme(workspace.s), terminalInput: appearanceTerminalSample))
+      sample: AppearanceSample(style: workspace.s, kind: codeOnly ? .diff : .diffAndTerminal, terminalTheme: p.appearanceTerminalTheme(workspace.s), terminalInput: appearanceTerminalSample))
     appearanceChoice(rows, "Code colors", "Colors for code in chat, files and changes. Each has a light and a dark version.",
       \.codeTheme, default: "fox", options: AppearanceCodeColors.choices)
     appearanceToggle(rows, "Word wrap", "Wrap long lines in code blocks, diffs, and file previews by default.",
@@ -98,6 +99,15 @@ extension Settings {
         \.fontSmoothing, default: true)
     }
 
+    let steps = { [self] in
+      appearanceToggle(rows, "Short agent steps", "Steps look as in a terminal. Finished commands fold into one line.",
+        \.terminalLook, default: true, resettable: false)
+    }
+    if workspace.owner?.offersTerminals == false {
+      rows.section("")
+      steps()
+      return
+    }
     rows.section("Terminal", framed: false, gapAfter: 9)
     showAppearanceTerminalScope(rows)
     rows.section("")
@@ -124,8 +134,7 @@ extension Settings {
       }
     }
     appearanceTerminalCursor(rows, p)
-    appearanceToggle(rows, "Short agent steps", "Steps look as in a terminal. Finished commands fold into one line.",
-      \.terminalLook, default: true, resettable: false)
+    steps()
     showAppearanceTerminalHostRows(rows)
     showQuickTerminalSetting(rows)
     rows.advanced("Terminal Advanced", open: appearanceTerminalAdvanced) { [weak self] in self?.appearanceTerminalAdvanced = $0 }

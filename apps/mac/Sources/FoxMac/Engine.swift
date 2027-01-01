@@ -316,8 +316,13 @@
       /// The App Sandbox refuses the git in /usr/bin, which only starts the one of the developer tools.
       static func sandboxPath(_ own: String) -> String {
         [own, "/Library/Developer/CommandLineTools/usr/bin",
-          "/Applications/Xcode.app/Contents/Developer/usr/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+          "/Applications/Xcode.app/Contents/Developer/usr/bin", own + "/../no-tools", "/usr/bin", "/bin", "/usr/sbin", "/sbin",
         ].joined(separator: ":")
+      }
+
+      static func hasGit(_ path: String) -> Bool {
+        path.split(separator: ":").contains { !$0.hasSuffix("/no-tools") && $0 != "/usr/bin"
+          && FileManager.default.isExecutableFile(atPath: $0 + "/git") }
       }
     #endif
 

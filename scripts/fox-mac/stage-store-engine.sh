@@ -15,6 +15,18 @@ import sys
 resources = Path(sys.argv[1])
 for name in ("computer-control", "terminal-host", "engine/lib"):
     shutil.rmtree(resources / name)
+# What only other agents and terminals load.
+unused = ["@cursor/sdk-darwin-arm64", "node-pty/prebuilds"]
+for name in unused:
+    found = list((resources / "engine/node_modules/.pnpm").glob(f"*/node_modules/{name}"))
+    real = [path for path in found if not path.is_symlink()]
+    if not real:
+        sys.exit(f"Could not find {name}.")
+    for path in real:
+        shutil.rmtree(path)
+for path in (resources / "engine/node_modules").rglob("*"):
+    if path.is_symlink() and not path.exists():
+        path.unlink()
 for name in ("npm", "npx"):
     (resources / "engine/bin" / name).unlink()
 PYTHON
@@ -24,3 +36,7 @@ done
 cp "$scripts/Codex-LICENSE" "$resources/engine/Codex-LICENSE"
 # Node looks for this file in every folder above, and the sandbox refuses the folders outside the app.
 echo '{}' > "$resources/engine/package.json"
+# In the sandbox the tools in /usr/bin only say "cannot be used within an App Sandbox". These say what to do.
+mkdir -p "$resources/engine/no-tools"
+install -m755 "$scripts/no-developer-tools.sh" "$resources/engine/no-tools/git"
+for tool in python3 pip3 make clang swift; do ln -s git "$resources/engine/no-tools/$tool"; done

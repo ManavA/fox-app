@@ -1113,3 +1113,23 @@ extension GeneralSettingsTests {
     #expect(legacy.confirmQuit == .doublePress)
   }
 }
+
+@Test @MainActor func theQuitHintFitsInEveryLanguage() {
+  let before = NativeStrings.choice
+  defer { NativeStrings.choice = before }
+  var seen = Set<String>()
+  for language in NativeStrings.languages {
+    NativeStrings.choice = language
+    for source in ["Hold \u{2318}Q or press twice to quit", "Press \u{2318}Q again to quit"] {
+      let words = NativeStrings.text(source)
+      seen.insert(words)
+      for room: CGFloat in [300, 468, 1168] {
+        let hint = QuitHint(words, style: Style(Preferences()), room: room)
+        let frame = hint.label.frame
+        let needed = hint.label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: frame.width, height: 1000)) ?? .zero
+        #expect(hint.frame.width <= room && needed.width <= frame.width && needed.height <= frame.height, "\(language) \(room)")
+      }
+    }
+  }
+  #expect(seen.count == 2 * NativeStrings.languages.count)
+}
