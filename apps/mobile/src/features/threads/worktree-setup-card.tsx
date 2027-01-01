@@ -18,6 +18,7 @@ import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { Sheet } from "../../components/ui/Sheet";
 import { ShimmeringWorkContent } from "./thread-work-log";
 import { useVisibleElapsedClock } from "./use-visible-second-clock";
+import { WorktreeCopyFiles } from "./worktree-copy-files";
 import { worktreeSetupCardMode } from "./worktree-setup-state";
 
 export interface WorktreeSetupCardProps {
@@ -350,6 +351,7 @@ export function WorktreeSetupDetails({
             {snapshot.error}
           </Text>
         ) : null}
+        <WorktreeCopyFiles environmentId={environmentId} snapshot={snapshot} />
         {canCancel ? (
           <View className="mt-3 flex-row items-center justify-end gap-4 border-t border-border pt-1">
             <Button

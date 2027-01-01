@@ -387,6 +387,7 @@ import * as ThreadWorkspaceService from "./project/ThreadWorkspaceService.ts";
 import { mutateProjectWithClone } from "./project/ProjectMutation.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as WorktreeCopyFiles from "./project/WorktreeCopyFiles.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
@@ -4086,6 +4087,7 @@ const layerWsRpc = (
         const wrapped = yield* WrappedService.WrappedService;
         const chatUsage = yield* ChatUsageService.ChatUsageService;
         const worktreeSetupTracker = yield* WorktreeSetupTracker.WorktreeSetupTracker;
+        const worktreeCopyFiles = yield* WorktreeCopyFiles.WorktreeCopyFiles;
         const projectCloneTracker = yield* ProjectCloneTracker.ProjectCloneTracker;
         const repositoryIdentityResolver =
           yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
@@ -5692,6 +5694,7 @@ const layerWsRpc = (
             worktreeSetupTracker
               .cancel(input.threadId)
               .pipe(Effect.map((cancelled) => ({ cancelled }))),
+          [WS_METHODS.worktreeSetupCopyFiles]: (input) => worktreeCopyFiles.answer(input),
           [WS_METHODS.vcsRefreshStatus]: (input) =>
             vcsStatusBroadcaster
               .refreshStatus(input.cwd, { localOnly: input.localOnly ?? false })

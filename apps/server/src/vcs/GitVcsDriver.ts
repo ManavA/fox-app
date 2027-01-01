@@ -87,6 +87,7 @@ import {
 import * as NestedRepositories from "./nestedRepositories.ts";
 import * as VcsProcess from "./VcsProcess.ts";
 import type { PreparedCheckout } from "./worktreeCheckoutCache.ts";
+import type { IncludedFiles } from "./worktreeInclude.ts";
 
 export interface ExecuteGitInput {
   readonly operation: string;
@@ -212,6 +213,8 @@ export interface CreateWorktreeProgress {
     ok: boolean;
     detail: string | null;
   }) => Effect.Effect<void, never>;
+  /** Only for a project with a `.worktreeinclude` that names something. */
+  readonly onIncludedFiles?: (input: IncludedFiles) => Effect.Effect<void, never>;
 }
 
 export interface CreateWorktreeOptions {
