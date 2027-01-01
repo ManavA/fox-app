@@ -150,29 +150,33 @@ export function missedFixedTimes(
 const WAKE_WAIT_MS = MINUTE_MS;
 
 /**
- * Holds a late run for about a minute after the computer wakes or the server starts, so the
- * network is back first. Only memory: a restart during the wait finds the slot still due.
- * Call `observe` once per poll, before `ready`.
+ * Tells from the time between polls when the computer slept. Call `observe` once per poll.
+ * Only memory: a restart during the wait finds the slot still due and waits again.
  */
 export const makeWakeWaits = () => {
   let seenMs: number | undefined;
-  const waits = new Map<string, number>();
+  let backMs = -Infinity;
+  let started = true;
+  let sleep: { readonly fromMs: number; readonly toMs: number } | undefined;
   return {
     observe: (nowMs: number) => {
-      // A gap this long between polls is another sleep, which starts the wait again.
-      if (seenMs !== undefined && Math.abs(nowMs - seenMs) > WAKE_WAIT_MS) waits.clear();
+      if (seenMs === undefined) backMs = nowMs;
+      else if (Math.abs(nowMs - seenMs) > WAKE_WAIT_MS) {
+        started = false;
+        sleep = { fromMs: seenMs, toMs: nowMs };
+        backMs = nowMs;
+      }
       seenMs = nowMs;
     },
-    ready: (id: string, dueAt: DateTime.DateTime, nowMs: number): boolean => {
-      if (nowMs - DateTime.toEpochMillis(dueAt) <= WAKE_WAIT_MS) return true;
-      const since = waits.get(id);
-      if (since === undefined) {
-        waits.set(id, nowMs);
-        return false;
-      }
-      if (nowMs - since < WAKE_WAIT_MS) return false;
-      waits.delete(id);
-      return true;
+    /** Holds a time from before the wake or the start for a minute, so the network is back. */
+    ready: (dueAt: DateTime.DateTime, nowMs: number): boolean => {
+      const overdueMs = backMs - DateTime.toEpochMillis(dueAt);
+      // A start within a minute of the time is an ordinary start.
+      return overdueMs <= (started ? WAKE_WAIT_MS : 0) || nowMs - backMs >= WAKE_WAIT_MS;
+    },
+    sleptThrough: (dueAt: DateTime.DateTime): boolean => {
+      const dueMs = DateTime.toEpochMillis(dueAt);
+      return sleep !== undefined && dueMs > sleep.fromMs && dueMs < sleep.toMs;
     },
   };
 };
@@ -188,6 +192,7 @@ function slotSavedAhead(
   savedAt: DateTime.DateTime | undefined,
   now: DateTime.DateTime,
   lastRunAt?: DateTime.DateTime,
+  lateSlot?: DateTime.DateTime,
 ): DateTime.DateTime | null {
   // After a small step back, the next fixed time can be the one that just ran.
   if (
@@ -200,8 +205,12 @@ function slotSavedAhead(
   let next = nextScheduledRunAt(schedule, now);
   // A fixed time that already ran stays used, whichever clock it ran on.
   if (next !== null && schedule.type === "fixed_time" && lastRunAt !== undefined) {
-    const sinceSlotMs = DateTime.toEpochMillis(lastRunAt) - DateTime.toEpochMillis(next);
-    if (sinceSlotMs >= 0 && sinceSlotMs <= MISSED_FIXED_TIME_GRACE_MS) {
+    const nextMs = DateTime.toEpochMillis(next);
+    const sinceSlotMs = DateTime.toEpochMillis(lastRunAt) - nextMs;
+    if (
+      (sinceSlotMs >= 0 && sinceSlotMs <= MISSED_FIXED_TIME_GRACE_MS) ||
+      (lateSlot !== undefined && DateTime.toEpochMillis(lateSlot) === nextMs)
+    ) {
       next = nextScheduledRunAt(schedule, next);
     }
   }
@@ -247,11 +256,13 @@ export const makeSlotCorrections = () => {
       now: DateTime.DateTime,
       savedAt: DateTime.DateTime | undefined,
       lastRunAt?: DateTime.DateTime,
+      /** The newest fixed time that a late run stood for. */
+      lateSlot?: DateTime.DateTime,
     ): DateTime.DateTime | null => {
       const slotMs = DateTime.toEpochMillis(slot);
       const back = returning.get(id);
       if (back?.slotMs === slotMs) return back.original;
-      const corrected = slotSavedAhead(schedule, slot, savedAt, now, lastRunAt);
+      const corrected = slotSavedAhead(schedule, slot, savedAt, now, lastRunAt, lateSlot);
       if (corrected === null) return null;
       const correctedMs = DateTime.toEpochMillis(corrected);
       const earlier = corrections.get(id);

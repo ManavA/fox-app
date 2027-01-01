@@ -281,6 +281,132 @@ it.effect("a task saved before the choice existed keeps its rule through an edit
   ),
 );
 
+it.effect("a late run on a wrong clock keeps that time used after the clock is corrected", () =>
+  run(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(at(6, 30, 20));
+      const { awake, launches, sleepUntil } = yield* makeFixture();
+      yield* awake(
+        Effect.gen(function* () {
+          yield* create();
+          yield* TestClock.adjust("30 seconds");
+          // It is 08:00, but the clock reads 11:00 until the network corrects it.
+          yield* sleepUntil(at(7, 1, 11));
+          yield* TestClock.adjust("2 minutes");
+          expect(yield* launches).toHaveLength(1);
+        }),
+      );
+      // A new server, as the test clock would not poll on a clock that was put back.
+      yield* TestClock.setTime(at(7, 1, 8, 3));
+      yield* awake(
+        Effect.gen(function* () {
+          yield* TestClock.adjust("2 hours");
+          expect(yield* launches).toHaveLength(1);
+          expect((yield* readTask).task.nextRunAt).toBe(isoAt(7, 2, 9));
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("a time missed by less than a minute also waits for the network", () =>
+  run(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(at(7, 1, 7));
+      const { awake, launches, sleepUntil } = yield* makeFixture();
+      yield* awake(
+        Effect.gen(function* () {
+          yield* create();
+          yield* TestClock.adjust("30 seconds");
+          yield* sleepUntil(at(7, 1, 9) + 40_000);
+          yield* TestClock.adjust("30 seconds");
+          expect(yield* launches).toEqual([]);
+          yield* TestClock.adjust("45 seconds");
+          expect(yield* launches).toHaveLength(1);
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("Skip leaves out a time slept through by a few minutes, and keeps one that was not", () =>
+  run(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(at(7, 1, 8));
+      const { awake, launches, sleepUntil } = yield* makeFixture();
+      yield* awake(
+        Effect.gen(function* () {
+          yield* create({ whenAsleep: "skip" });
+          yield* TestClock.adjust("30 seconds");
+          yield* sleepUntil(at(7, 1, 9, 8));
+          yield* TestClock.adjust("5 minutes");
+          expect(yield* launches).toEqual([]);
+          yield* sleepUntil(at(7, 3, 9, 3));
+          yield* TestClock.adjust("5 minutes");
+          expect(yield* launches).toEqual([]);
+          expect((yield* readTask).history).toMatchObject([
+            { kind: "missed", count: 2 },
+            { kind: "missed", count: 1 },
+          ]);
+          yield* sleepUntil(at(7, 4, 8, 59));
+          yield* TestClock.adjust("2 minutes");
+          expect(yield* launches).toHaveLength(1);
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("the history tells a skipped time from a later one that ran on time", () =>
+  run(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(at(7, 1, 8));
+      const { awake, launches } = yield* makeFixture();
+      yield* awake(create({ whenAsleep: "skip" }));
+      // Fox was closed, so nothing tells that the computer slept.
+      yield* TestClock.setTime(at(7, 2, 9, 3));
+      yield* awake(
+        Effect.gen(function* () {
+          yield* TestClock.adjust("30 seconds");
+          expect(yield* launches).toHaveLength(1);
+          expect((yield* readTask).history).toMatchObject([
+            { kind: "started" },
+            { kind: "missed", count: 1, at: isoAt(7, 1, 9), lastAt: isoAt(7, 1, 9) },
+          ]);
+        }),
+      );
+    }),
+  ),
+);
+
+it.effect("a late run that was sent before a restart leaves the next time in place", () =>
+  run(
+    Effect.gen(function* () {
+      yield* TestClock.setTime(at(6, 30, 8));
+      const { sql, awake, launches } = yield* makeFixture();
+      const { id } = yield* awake(create());
+      const startedMs = at(7, 1, 8, 59) + 30_000;
+      const started = DateTime.formatIso(DateTime.makeUnsafe(startedMs));
+      yield* sql`UPDATE scheduled_tasks SET last_run_status = 'running',
+        last_run_at = ${started}, updated_at = ${started}`;
+      yield* sql`
+        INSERT INTO orchestration_command_receipts
+          (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+        VALUES (${`scheduled-task:${id}:${startedMs}:scheduled`}, 'thread', 'thread-sent',
+          'thread.create', ${started}, 1, 'accepted', NULL)
+      `;
+      yield* TestClock.setTime(at(7, 1, 9, 3));
+      yield* awake(
+        Effect.gen(function* () {
+          yield* TestClock.adjust("2 minutes");
+          expect(yield* launches).toHaveLength(1);
+          expect((yield* readTask).task.nextRunAt).toBe(isoAt(7, 2, 9));
+        }),
+      );
+    }),
+  ),
+);
+
 it.effect.each([126, 127])("a check that ends with %s is an error, not nothing to do", (code) =>
   run(
     Effect.gen(function* () {

@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -146,6 +147,80 @@ it.effect("a check that succeeds starts the agent each time, and trying it start
   ),
 );
 
+it.effect.each([true, false])(
+  "after a restart between the check and the record (sent: %s), only output not yet sent starts",
+  (sent) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const prompts = yield* Ref.make(0);
+      const service = (stopsAtSend: boolean) =>
+        Layer.fresh(
+          makeScheduledTaskServiceLayer({
+            sql,
+            scheduler: {
+              register: (name, work) =>
+                name !== "scheduled-tasks"
+                  ? Effect.void
+                  : Effect.sleep("5 seconds").pipe(
+                      Effect.andThen(work),
+                      Effect.ignore,
+                      Effect.forever,
+                      Effect.forkScoped,
+                      Effect.asVoid,
+                    ),
+            },
+            processRunner: {
+              run: (input) =>
+                Effect.sync(() => {
+                  input.onStdoutChunk?.(new TextEncoder().encode("same"));
+                  return {
+                    stdout: "same",
+                    stderr: "",
+                    code: ChildProcessSpawner.ExitCode(0),
+                    timedOut: false,
+                    stdoutTruncated: false,
+                    stderrTruncated: false,
+                    stdoutInvalidUtf8: false,
+                    stderrInvalidUtf8: false,
+                  };
+                }),
+            },
+            decorateLaunch: (real) => ({
+              ...real,
+              isNonGitProject: () => Effect.succeed(false),
+              launch: (input) =>
+                Effect.gen(function* () {
+                  if (sent && stopsAtSend) {
+                    yield* sql`
+                      INSERT INTO orchestration_command_receipts
+                        (command_id, aggregate_kind, aggregate_id, command_type, accepted_at, result_sequence, status, error)
+                      VALUES (${input.commandId}, 'thread', 'thread-sent', 'thread.create',
+                        '1970-01-01T00:10:00.000Z', 1, 'accepted', NULL)
+                    `.pipe(Effect.orDie);
+                  }
+                  if (stopsAtSend) return yield* Effect.never;
+                  yield* Ref.update(prompts, (count) => count + 1);
+                  return makeStubLaunchResult(ThreadId.make("thread-check"), input);
+                }),
+            }),
+          }),
+        );
+      yield* Effect.gen(function* () {
+        const tasks = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* tasks.upsert(yield* decodeInput({ ...task, gateWhen: "changed" }));
+        yield* TestClock.adjust("11 minutes");
+      }).pipe(Effect.provide(service(true)));
+      yield* Effect.gen(function* () {
+        const tasks = yield* ScheduledTaskService.ScheduledTaskService;
+        yield* TestClock.adjust("45 minutes");
+        const [saved] = (yield* tasks.list()).tasks;
+        const { entries } = yield* tasks.history({ id: saved!.id });
+        expect(entries.map(({ kind }) => kind)).toEqual(["nothing_to_do", "started"]);
+      }).pipe(Effect.provide(service(false)));
+      expect(yield* Ref.get(prompts)).toBe(sent ? 0 : 1);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+);
+
 it("adds no output to a command and keeps a fence around ticks", () => {
   const check = { output: "a ```` b", outputCut: true };
   expect(promptWithCheckOutput("/compact", "x", check)).toBe("/compact");
@@ -205,6 +280,40 @@ describe("real commands", () => {
       const { result } = yield* check('read -r answer || echo "no answer"');
       expect(result).toMatchObject({ outcome: "passed", output: "no answer" });
     }).pipe(Effect.scoped, Effect.provide(realCommands)),
+  );
+
+  it.live("sees and shows what a check that succeeds prints as an error", () =>
+    Effect.gen(function* () {
+      const print = check("echo same; cat /proc/sys/kernel/random/uuid >&2");
+      const first = (yield* print).result;
+      const second = (yield* print).result;
+      expect(first.output).toMatch(/^same\n[0-9a-f-]{36}$/u);
+      expect(first.printed).not.toBe(second.printed);
+    }).pipe(Effect.scoped, Effect.provide(realCommands)),
+  );
+
+  it.live("gives the command none of the server's private variables", () =>
+    Effect.gen(function* () {
+      const { result } = yield* check("env");
+      const names = result.output.split("\n").map((line) => line.split("=")[0]);
+      expect(names).toContain("PATH");
+      expect(names).toContain("SSH_AUTH_SOCK");
+      expect(result.output).not.toMatch(/ELECTRON_RUN_AS_NODE|T3CODE_|SECRET/u);
+      expect(result.output).toContain("HTTPS_PROXY=http://proxy.test:8080");
+      expect(result.output).not.toContain("HTTP_PROXY=");
+    }).pipe(
+      Effect.scoped,
+      Effect.provideService(HostProcess.Environment, {
+        ...process.env,
+        SSH_AUTH_SOCK: "/run/agent",
+        ELECTRON_RUN_AS_NODE: "1",
+        T3CODE_PORT: "1",
+        MY_SECRET: "x",
+        HTTPS_PROXY: "http://proxy.test:8080",
+        HTTP_PROXY: "http://user:word@proxy.test:8080",
+      }),
+      Effect.provide(realCommands),
+    ),
   );
 
   it.live("shows the error text of a check that fails", () =>
