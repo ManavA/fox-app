@@ -35,7 +35,12 @@ actor NoticeProbe: FoxServer, ChatNoticeServer, FileNameSource, TeamServer, Comp
     if let programRefusal { throw FoxClientError.rejected(programRefusal) }
     try note("open \(model?.model ?? "")")
   }
-  func closeProgram(_ chat: String) async throws { try note("close") }
+  private var closeHeld = false
+  func holdClose(_ value: Bool) { closeHeld = value }
+  func closeProgram(_ chat: String) async throws {
+    while closeHeld { try await Task.sleep(for: .milliseconds(10)) }
+    try note("close")
+  }
 
   func setLimitWait(_ chat: String, limit: ChatLimit, waits: Bool) async throws { try note("wait \(limit.runID) \(waits)") }
   func continueAfterLimit(_ chat: String, run: String, with model: FoxModel) async throws { try note("continue \(run) \(model.model)") }

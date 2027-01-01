@@ -12,6 +12,8 @@ final class ChatProgramView: Surface {
   private let symbol = NSImageView()
   private let line = Surface()
   private(set) var ended = false
+  /// The program ended while Fox waited for the answer to the way back.
+  var exited = false
 
   init(_ style: Style, back goBack: @escaping () -> Void, again startAgain: @escaping () -> Void) {
     words = style.label("This conversation continues in the terminal", -1, style.muted)
@@ -80,7 +82,7 @@ extension Conversation {
   }
 
   func toggleProgram() {
-    if program != nil { leaveProgram() } else if runsInProgram { showProgram() } else { openProgram() }
+    if workspace?.isShownInProgram(id) ?? runsInProgram { leaveProgram() } else { openProgram() }
   }
 
   func openProgram() {
@@ -143,6 +145,7 @@ extension Conversation {
       } catch {
         self?.changingProgram = false
         self?.program?.wait(false)
+        if self?.program?.exited == true { self?.program?.end() }
         if let self { report?(said("Could not return to Fox: %1$@", programReason(error))) }
       }
       self?.refreshNotice()
@@ -174,7 +177,8 @@ extension Conversation {
       view?.ended == false && self?.workspace?.allowsWorkspaceOperation("terminal:operate") == true
     }
     terminal.onExit = { [weak self, weak view] code in
-      guard let self, let view, view === program, !changingProgram else { return }
+      guard let self, let view, view === program else { return }
+      guard !changingProgram else { view.exited = true; return }
       if code == 0 { removeProgram() } else { view.end() }
       refreshNotice()
     }
@@ -251,6 +255,7 @@ extension Workspace {
   }
 
   func isShownInProgram(_ chat: String) -> Bool {
-    terminals.contains { $0.threadId == chat && $0.isChatProgram && $0.isOpen }
+    if let view = (panes[.chat(chat)]?.content as? Conversation)?.program { return !view.ended }
+    return terminals.contains { $0.threadId == chat && $0.isChatProgram && $0.isOpen }
   }
 }

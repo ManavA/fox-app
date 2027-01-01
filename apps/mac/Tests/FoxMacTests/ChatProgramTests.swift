@@ -192,4 +192,39 @@ import Testing
     view.terminal.onError?(FoxClientError.rejected("RPC"))
     #expect(view.ended)
   }
+
+  @Test func theMenuDoesWhatItSays() async throws {
+    let box = try MessageBox()
+    defer { box.window.close() }
+    try Self.open(box, program: "idle")
+    #expect(box.workspace.isShownInProgram(box.chat.id) && box.chat.program == nil)
+    box.chat.toggleProgram()
+    await box.until { await !box.server.calls.isEmpty }
+    #expect(await box.server.calls == ["close"] && box.chat.program == nil)
+    try Self.open(box, status: "exited")
+    await box.until { !box.chat.changingProgram }
+    box.chat.toggleProgram()
+    await box.until { box.chat.program != nil }
+    #expect(box.workspace.isShownInProgram(box.chat.id))
+    box.chat.program?.terminal.onExit?(2)
+    #expect(!box.workspace.isShownInProgram(box.chat.id))
+    box.chat.toggleProgram()
+    await box.until { box.chat.program?.ended == false }
+    #expect(await box.server.calls == ["close", "open gpt-5.4", "open gpt-5.4"])
+  }
+
+  @Test func aFailedWayBackShowsThatTheProgramEnded() async throws {
+    let box = try await started()
+    defer { box.window.close() }
+    try Self.open(box, program: "idle")
+    await box.server.holdClose(true)
+    await box.server.fail(true)
+    box.chat.toggleProgram()
+    try #require(box.chat.changingProgram)
+    box.chat.program?.terminal.onExit?(0)
+    await box.server.holdClose(false)
+    await box.until { !box.chat.changingProgram }
+    #expect(box.chat.program?.ended == true && box.chat.program?.again.isHidden == false)
+    #expect(box.chat.program?.again.isEnabled == true && !box.chat.asksBeforeReturn)
+  }
 }
