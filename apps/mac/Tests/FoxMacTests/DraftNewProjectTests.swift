@@ -331,3 +331,45 @@ private let bakery = Project(id: "bakery", name: "Bakery", path: "/sample/projec
   #expect(requested == [nil, root])
   #expect(dialog.statusText == "The place for /sample/Projects/Plans on This Mac no longer exists.")
 }
+
+@Test @MainActor func aRelativeProjectFolderUsesTheSelectedProject() async throws {
+  let root = "/sample/Projects"
+  var requested = [String?]()
+  let actions = DraftProjectDialogActions(root: { root }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in },
+    activeProjectPath: "/sample/Projects/active",
+    makeFolder: { _, parent, _ in requested.append(parent); return (trail, nil) })
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions, root: root)
+  dialog.open(.folderPlace, input: "./child")
+  _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+  #expect(dialog.step == .newProject)
+  dialog.field.stringValue = "Plans"
+  await dialog.runPrimary()?.value
+  #expect(requested == ["/sample/Projects/active/child"])
+}
+
+@Test @MainActor func aFolderOnlyPickerDoesNotOfferAClone() {
+  let actions = DraftProjectDialogActions(root: { nil }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in }, folderOnly: true)
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: actions)
+  dialog.open(.start, input: "https://example.com/sample/repo.git")
+  _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+  #expect(dialog.step == .start)
+}
+
+@Test @MainActor func aMacFolderChoiceClosesWhenTheComputerChanges() async throws {
+  var completion: ((String) -> Void)?
+  var remotePaths = [String]()
+  let local = DraftProjectDialogActions(root: { nil }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in }, chooseFolder: { completion = $0 })
+  let remote = DraftProjectDialogActions(root: { nil }, create: { _ in (trail, nil) },
+    clone: { _, _, _ in trail }, pick: { _, _ in }, add: { path in remotePaths.append(path); return trail })
+  let dialog = DraftProjectDialog(style: Style(Preferences()), actions: local,
+    machines: [.init(label: "This Mac", actions: local, local: true), .init(label: "Remote", actions: remote)])
+  _ = dialog.control(dialog.field, textView: NSTextView(), doCommandBy: #selector(NSResponder.insertNewline(_:)))
+  let pick = try #require(completion)
+  await dialog.selectMachine(1)?.value
+  pick("/sample/local-folder")
+  try await Task.sleep(for: .milliseconds(70))
+  #expect(remotePaths.isEmpty)
+}

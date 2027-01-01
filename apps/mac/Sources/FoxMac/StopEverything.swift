@@ -53,10 +53,15 @@ extension Workspace {
   }
 
   private func each(_ chats: [Chat], _ work: @escaping @Sendable (any FoxServer, Chat) async throws -> Void) async -> [Chat] {
-    let (allowed, blocked) = chats.reduce(into: ([Chat](), [Chat]())) { groups, chat in
-      if chatWriteBlock(chat.id) == nil { groups.0.append(chat) } else { groups.1.append(chat) }
+    var places = [(any FoxServer, Chat)]()
+    var blocked = [Chat]()
+    for chat in chats {
+      guard chatWriteBlock(chat.id) == nil, let server = commandServer(for: chat.id) else {
+        blocked.append(chat)
+        continue
+      }
+      places.append((server, chat))
     }
-    let places = allowed.map { (server(for: $0.id), $0) }
     let failed = await withTaskGroup(of: String?.self) { group in
       for (server, chat) in places {
         group.addTask { do { try await work(server, chat); return nil } catch { return chat.id } }
@@ -65,7 +70,7 @@ extension Workspace {
       for await id in group { if let id { failed.insert(id) } }
       return failed
     }
-    return blocked + allowed.filter { failed.contains($0.id) }
+    return blocked + places.map { $0.1 }.filter { failed.contains($0.id) }
   }
 
   func askToStopEverything() {

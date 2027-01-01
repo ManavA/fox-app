@@ -307,7 +307,7 @@ extension Conversation {
     let reason = items.count == 1 ? items.first.flatMap(stashRestoreBlock) : nil
     stashButton.isEnabled = canRestoreStash && reason == nil
     stashButton.toolTip = reason ?? (items.count == 1 ? said("Bring back “%1$@”", items[0].title) : NativeStrings.text("Show stash"))
-    stashButton.setAccessibilityLabel(stashButton.title + ", " + (stashButton.toolTip ?? ""))
+    stashButton.setAccessibilityLabel(stashButton.title + ", " + ScreenMask.plain(stashButton.toolTip ?? ""))
   }
 
   func restoreStash(_ id: UUID) {

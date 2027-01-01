@@ -63,4 +63,16 @@ import Testing
     show(app, [chat("a", .idle, last: "one", interrupted: true)])
     #expect(app.workspace.continuableChats.isEmpty)
   }
+
+  @Test func aBulkStopNeverSendsAMissingPeersChatToTheHomeServer() async throws {
+    let remoteID = ComputerID.join("away", "a")
+    let remote = chat(remoteID, .working, run: "one")
+    let local = chat("local", .working, run: "two")
+    let (app, server) = stage([local])
+    defer { app.main.close() }
+    let refused = await app.workspace.stopAll([remote, local])
+    #expect(refused.map(\.id) == [remoteID])
+    let stopped = await server.sent.compactMap { if case .stop(let id) = $0 { id } else { nil } }
+    #expect(stopped == [local.id])
+  }
 }

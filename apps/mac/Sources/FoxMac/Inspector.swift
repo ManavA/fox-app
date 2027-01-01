@@ -846,7 +846,7 @@ final class Inspector: Surface {
     headerRule.paint(s.line)
     put(diffHeader, 0, 0, width, 36)
     put(headerRule, 0, 35.5, width, 0.5)
-    scopeButton.title = scopeTitle
+    scopeButton.title = ScreenMask.plain(scopeTitle)
     scopeButton.imagePosition = .imageTrailing
     scopeButton.font = s.font(-2)
     scopeButton.contentTintColor = s.text
@@ -1034,7 +1034,7 @@ final class Inspector: Surface {
           }
           commits.items.last?.detailWords = [commit.committedAt.map(Self.age), String(commit.sha.prefix(7))]
             .compactMap { $0 }.joined(separator: " · ")
-          commits.items.last?.toolTip = commit.subject
+          commits.items.last?.toolTip = ScreenMask.plain(commit.subject)
         }
         if list.truncated == true {
           commits.addItem(.separator())

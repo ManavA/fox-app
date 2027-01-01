@@ -407,7 +407,7 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
     switch inputKind {
     case .folder: folderRows()
     case .address:
-      cloneRows()
+      if !actions.folderOnly { cloneRows() }
     case .words:
       if input.isEmpty { section(machine ?? text("Add a project")) }
       func offers(_ title: String) -> Bool { input.isEmpty || title.localizedStandardContains(input) }
@@ -546,8 +546,12 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
   }
 
   private func chooseFolder() {
-    if let choose = actions.chooseFolder { choose { [weak self] in self?.addFolder($0) } }
-    else { open(.start, input: "~/") }
+    guard let choose = actions.chooseFolder else { open(.start, input: "~/"); return }
+    let machine = selectedMachine
+    choose { [weak self] path in
+      guard let self, selectedMachine == machine, step == .start else { return }
+      addFolder(path)
+    }
   }
 
   @discardableResult
@@ -594,23 +598,30 @@ final class DraftProjectDialog: Surface, NSTextFieldDelegate {
 
   private func folderPlaceRows() {
     let value = input
-    addRow(text("Select"), detail: Self.shortPath(value), icon: "folder", enabled: Self.Input(value) == .folder,
-      path: true) { [weak self] in
-      guard let self else { return }
-      folderParent = (value.hasSuffix("/") || value.hasSuffix("\\")) ? ProjectFolder.parent(of: value) ?? value : value
+    let query = resolvedCloneDestination(value)
+    let folder = listed.flatMap { $0.query == query && $0.target?.creates == false ? $0.target?.path : nil }
+      ?? query.map { path in
+        path.hasSuffix("/") || path.hasSuffix("\\") ? ProjectFolder.parent(of: path) ?? path : path
+      }
+    addRow(text("Select"), detail: Self.shortPath(value), icon: "folder",
+      enabled: Self.Input(value) == .folder && folder != nil, path: true) { [weak self] in
+      guard let self, let folder else { return }
+      folderParent = folder
       open(.newProject, input: folderName)
     }
     if actions.chooseFolder != nil, let browse = actions.browse {
       addRow(text("Open a folder…"), icon: "folder") { [weak self] in
-        browse(value) { [weak self] path in
-          guard let self else { return }
+        guard let self else { return }
+        let machine = selectedMachine
+        browse(query ?? value) { [weak self] path in
+          guard let self, selectedMachine == machine, step == .folderPlace else { return }
           folderParent = path
           open(.newProject, input: folderName)
         }
       }
     }
-    if let listed, listed.query == value {
-      if let up = ProjectFolder.parent(of: listed.target?.path ?? value), up != value {
+    if let listed, listed.query == query {
+      if let up = ProjectFolder.parent(of: listed.target?.path ?? listed.query), up != listed.query {
         addRow(text("Enclosing Folder"), icon: "arrow.up") { [weak self] in
           self?.open(.folderPlace, input: ProjectFolder.path(in: up, named: ""))
         }

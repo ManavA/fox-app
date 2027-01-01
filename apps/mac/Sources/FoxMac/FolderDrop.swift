@@ -176,8 +176,9 @@ extension Workspace {
 
   /// Adds one project for each folder and opens the last. A folder that is a project already only opens.
   @discardableResult func addFolders(_ folders: [URL]) -> Task<Void, Never>? {
-    guard !folders.isEmpty, let place = localComputer else { return nil }
-    let server = server(for: ComputerID.any(place.id))
+    guard !folders.isEmpty, let place = localComputer,
+      let server = commandServer(for: ComputerID.any(place.id))
+    else { return nil }
     let chat = noticeChat
     return Task { [weak self] in
       var last: String?

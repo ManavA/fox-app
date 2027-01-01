@@ -38,7 +38,7 @@ extension NSMenuItem {
   /// Quiet words at the right end of a row: a time, an age or a short name.
   @MainActor var detailWords: String? {
     get { badge?.stringValue }
-    set { badge = newValue.flatMap { $0.isEmpty ? nil : NSMenuItemBadge(string: $0) } }
+    set { badge = newValue.flatMap { $0.isEmpty ? nil : NSMenuItemBadge(string: ScreenMask.plain($0)) } }
   }
   @MainActor var stateWords: String? {
     get { objc_getAssociatedObject(self, &Self.stateKey) as? String }

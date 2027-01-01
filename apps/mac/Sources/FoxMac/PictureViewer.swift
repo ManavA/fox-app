@@ -112,7 +112,7 @@ final class PictureViewer: Surface {
       scroll.magnification = 1
       picture.frame = NSRect(x: 0, y: 0, width: image.width, height: image.height)
     }
-    picture.setAccessibilityLabel(shown.name)
+    picture.setAccessibilityLabel(ScreenMask.plain(shown.name))
     name.stringValue = shown.name
     count.stringValue = said("%1$@ of %2$@", String(index + 1), String(pictures.count))
     for view in [count, previous, next] as [NSView] { view.isHidden = pictures.count < 2 }

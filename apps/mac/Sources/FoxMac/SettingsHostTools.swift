@@ -32,8 +32,10 @@ extension Settings {
     guard let current = projectTargets.first(where: { $0.id == computer.id }), current.host != nil else {
       throw FoxClientError.rejected("Computer disconnected")
     }
-    guard current.permissions.contains("settings:write"), current.permissions.contains("providers:manage") else {
-      throw FoxClientError.rejected("This device may only read here.")
+    if let reason = workspace.writeBlock(current.permissions, requiring: "settings:write")
+      ?? workspace.writeBlock(current.permissions, requiring: "providers:manage")
+    {
+      throw FoxClientError.rejected(reason)
     }
   }
 

@@ -144,8 +144,10 @@
         Task { [weak controller] in
           for _ in 0..<100 {
             guard let workspace = controller?.workspace else { return }
-            if workspace.hasShell, !workspace.shell.stale {
-              workspace.showProjectPanel(input: ProjectFolder.path(in: folder.path, named: ""), picked: { project in
+            if workspace.hasShell, !workspace.shell.stale,
+              let place = workspace.localComputer, place.id == nil
+            {
+              workspace.showProjectPanel(input: ProjectFolder.path(in: folder.path, named: ""), place: place, picked: { project in
                 let progress = FirstRunProgress(.standard)
                 if progress.isComplete { workspace.newChat(project.id) } else { progress.project = project.id }
               })

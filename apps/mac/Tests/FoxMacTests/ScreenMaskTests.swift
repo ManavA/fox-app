@@ -320,3 +320,16 @@ import UserNotifications
     }
   }
 }
+
+@Test @MainActor func chatMenuCoversPrivateWordsAndStillRunsTheAction() throws {
+  let previous = ScreenMask.on
+  defer { ScreenMask.on = previous }
+  ScreenMask.on = true
+  let menu = NSMenu()
+  var ran = false
+  menu.chatAction("Send to help@example.org") { ran = true }
+  let item = try #require(menu.items.last as? ChatMenuItem)
+  #expect(item.title == "Send to •••")
+  item.invokeChatAction()
+  #expect(ran)
+}
