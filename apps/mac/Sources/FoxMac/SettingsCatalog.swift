@@ -301,6 +301,7 @@ extension Settings {
     #else
       return common + host + [
         .row(.browser, "Search engine", "browser address search terms"),
+        .row(.browser, "Open links in", "browser system app links"),
         .row(.browser, "Default browser zoom", "browser percent zoom"),
         .row(.browser, "Default browser appearance", "browser theme dark light"),
         .row(.snapshots, "Include app text in snapshots", "captured accessibility text controls"),
@@ -405,6 +406,7 @@ extension Settings {
       DeviceSetting("browserDefaultZoomFactor", "Default browser zoom", \.browserDefaultZoomFactor),
       DeviceSetting(
         "browserDefaultAppearance", "Default browser appearance", \.browserDefaultAppearance),
+      DeviceSetting("browserLinkTarget", "Open links in", \.browserLinkTarget, default: .system),
       DeviceSetting("browserSearchEngine", "Search engine", \.browserSearchEngine),
       DeviceSetting("browserCustomSearchUrl", "Custom search URL", \.browserCustomSearchUrl),
       DeviceSetting("needsYouAlert", "Needs you", \.needsYouAlert, default: .sound),

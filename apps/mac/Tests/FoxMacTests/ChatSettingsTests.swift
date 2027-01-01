@@ -418,6 +418,38 @@ extension ChatSettingsTests {
 
 
 extension ChatSettingsTests {
+  #if !FOX_STORE
+    @Test func generalLinksFollowTheBrowserSettingAndCanStillOpenOutside() throws {
+      let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+      workspace.frame.size = NSSize(width: 1200, height: 760)
+      workspace.connected = true
+      let chat = Chat(id: "trail", projectID: "", title: "Trail", status: .idle, updatedAt: .now)
+      workspace.update(.init(projects: [], chats: [chat]))
+      workspace.open(chat.id)
+      let settings = Settings(workspace)
+      settings.select(.browser)
+      let route = try #require(pageViews(settings).compactMap { $0 as? Choice }
+        .first { $0.accessibilityLabel() == "Open links in" })
+      let address = try #require(URL(string: "http://127.0.0.1:9/guide"))
+      var outside = [URL]()
+      workspace.externalChatLinkOpen = { outside.append($0) }
+      workspace.openChatLink(.web(address), in: chat.id)
+      #expect(outside == [address])
+      route.selectItem(withTitle: "Fox")
+      route.change()
+      workspace.openChatLink(.web(address), in: chat.id)
+      #expect(workspace.focusedBrowser?.wanted == address)
+      #expect(outside == [address])
+      workspace.openChatLink(.web(address), in: chat.id, alternate: true)
+      #expect(outside == [address, address])
+      let publicLink = try #require(URL(string: "https://handbook.example.test/guide"))
+      workspace.connected = false
+      workspace.openChatLink(.web(publicLink), in: chat.id)
+      #expect(workspace.focusedBrowser?.wanted == publicLink)
+      #expect(outside == [address, address])
+    }
+  #endif
+
   @Test func supportedForgeLinksOpenInFoxUnlessModifiedOrDisabled() throws {
     let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
     workspace.frame.size = NSSize(width: 1440, height: 900)

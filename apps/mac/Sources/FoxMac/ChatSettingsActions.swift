@@ -142,6 +142,10 @@ extension Workspace {
       }
     case .web(let url):
       if !alternate, p.pullRequestLinksOpenInApp != false, showForgeLink(url, chat: chat) { return }
+      if !alternate, p.browserLinkTarget == .app {
+        openTerminalWebLink(url, external: false, chat: chat)
+        return
+      }
       openExternalChatURL(url)
     }
   }
@@ -167,7 +171,7 @@ extension Workspace {
     return home == nil || environment == home ? id : ComputerID.join(environment, id)
   }
 
-  private func openExternalChatURL(_ url: URL) {
+  func openExternalChatURL(_ url: URL) {
     if let externalChatLinkOpen { externalChatLinkOpen(url) }
     else { Outside.open(url) }
   }

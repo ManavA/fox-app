@@ -160,6 +160,7 @@ struct Preferences: Codable {
   var timestampFormat: TimestampFormat?
   var browserDefaultZoomFactor: Double?
   var browserDefaultAppearance: String?
+  var browserLinkTarget: BrowserLinkTarget?
   var browserSearchEngine: BrowserSearchEngine?
   var browserCustomSearchUrl: String?
   var snapShotEnabled: Bool?

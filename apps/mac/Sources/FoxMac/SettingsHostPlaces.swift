@@ -327,7 +327,7 @@ extension Settings {
     let rows = host.rows
     let editable = host.can("access:write")
     let base = host.target?.address.flatMap(URL.init)
-    let access = access(host, on: host.target).list
+    let (access, live) = access(host, on: host.target)
     let question = host.environments.count < 2 ? NativeStrings.text("Sign out all other devices?")
       : NativeStrings.format("Sign out all other devices of %@?", host.target?.label ?? "")
     rows.section("Links", subtitle: "A link lets one more device or computer in. It works once.", headerAction: SettingsActions([
@@ -351,6 +351,13 @@ extension Settings {
       rows.item(name, settingsDate(link["expiresAt"]?.string).map {
         NativeStrings.format("Expires %@", settingsMoment($0, day: .omitted))
       } ?? "Not used yet")
+    }
+    let devices = access.devices.filter { !$0.current }
+    if !devices.isEmpty {
+      rows.section("Devices")
+      for device in devices {
+        deviceRows(host, device, online: live?.online ?? true, twins: devices)
+      }
     }
     let name = host.config["environment"]?["label"]?.string ?? host.target?.label ?? "This computer"
     rows.section(name)
@@ -658,6 +665,12 @@ extension Settings {
       "The browser in Fox. A project can have its own choice.", default: true)
     #if !FOX_STORE
       rows.section("Browsing")
+      rows.item("Open links in", controls: [
+        host.choice("Open links in", BrowserLinkTarget.allCases.map { ($0.title, $0.rawValue) },
+          selected: (workspace.p.browserLinkTarget ?? .system).rawValue) { [weak self] value in
+          self?.change { $0.browserLinkTarget = BrowserLinkTarget(rawValue: value) }
+        },
+      ])
       let engines = BrowserSearchEngine.allCases
       let engine = workspace.p.browserSearchEngine ?? .duckduckgo
       rows.item("Search engine", "For words you type in the address bar.", controls: [

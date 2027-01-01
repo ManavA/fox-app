@@ -18436,6 +18436,7 @@
       "sv": {"stringUnit": {"state": "translated", "value": "Öppna chattar vid ditt senaste meddelande"}},
       "es": {"stringUnit": {"state": "translated", "value": "Abrir los chats en tu último mensaje"}}
     } },
+    "Open links in": {"localizations":{"de":{"stringUnit":{"state":"translated","value":"Links öffnen in"}},"es":{"stringUnit":{"state":"translated","value":"Abrir enlaces en"}},"fr":{"stringUnit":{"state":"translated","value":"Ouvrir les liens dans"}},"ja":{"stringUnit":{"state":"translated","value":"リンクの開き先"}},"ko":{"stringUnit":{"state":"translated","value":"링크를 열 앱"}},"pl":{"stringUnit":{"state":"translated","value":"Otwieraj linki w"}},"pt-BR":{"stringUnit":{"state":"translated","value":"Abrir links em"}},"ru":{"stringUnit":{"state":"translated","value":"Открывать ссылки в"}},"sv":{"stringUnit":{"state":"translated","value":"Öppna länkar i"}},"zh":{"stringUnit":{"state":"translated","value":"打开链接的位置"}}}},
     "Open file links in": { "localizations": {
       "zh": {"stringUnit": {"state": "translated", "value": "文件链接的打开位置"}},
       "ja": {"stringUnit": {"state": "translated", "value": "ファイルリンクを開く場所"}},
