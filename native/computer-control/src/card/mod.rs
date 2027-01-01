@@ -30,6 +30,19 @@ pub struct RowText {
     pub granted: bool,
     pub refused: bool,
     pub optional: bool,
+    #[serde(default)]
+    pub listed: bool,
+    /// Where this list needs other words than the rest.
+    #[serde(default)]
+    pub text: Steps,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct Steps {
+    pub drag: Option<String>,
+    pub plus: Option<String>,
+    pub confirm: Option<String>,
+    pub switch: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -45,7 +58,35 @@ pub struct Text {
     pub confirm: String,
     pub answer: String,
     pub switch: String,
+    pub part: String,
+    pub missing: String,
     pub restart: String,
+}
+
+impl Setup {
+    pub fn words(&self, line: flow::Line, row: Option<&str>) -> &str {
+        use flow::Line;
+        let steps = row
+            .and_then(|id| self.rows.iter().find(|row| row.id == id))
+            .map(|row| &row.text);
+        let own = steps.and_then(|steps| match line {
+            Line::Drag => steps.drag.as_ref(),
+            Line::Plus => steps.plus.as_ref(),
+            Line::Confirm => steps.confirm.as_ref(),
+            Line::Switch => steps.switch.as_ref(),
+            _ => None,
+        });
+        own.unwrap_or(match line {
+            Line::Drag => &self.text.drag,
+            Line::Plus => &self.text.plus,
+            Line::Add => &self.text.add,
+            Line::Confirm => &self.text.confirm,
+            Line::Answer => &self.text.answer,
+            Line::Switch => &self.text.switch,
+            Line::Part => &self.text.part,
+            Line::Missing => &self.text.missing,
+        })
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -87,6 +128,24 @@ fn a_resumed_card_waits_for_grant_on_the_same_row() {
         Some(flow::Do::OpenPage("full-disk-access"))
     );
 }
+#[cfg(test)]
+#[test]
+fn a_row_has_its_own_words_where_its_list_works_differently() {
+    let mut setup: Setup = serde_json::from_str(include_str!("setup.json")).unwrap();
+    setup.rows[0].text.plus = Some("own".into());
+    let words = |line, row| setup.words(line, row).to_owned();
+    assert_eq!(words(flow::Line::Plus, Some("accessibility")), "own");
+    assert_eq!(
+        words(flow::Line::Plus, Some("full-disk-access")),
+        setup.text.plus
+    );
+    assert_eq!(
+        words(flow::Line::Drag, Some("accessibility")),
+        setup.text.drag
+    );
+    assert_eq!(words(flow::Line::Missing, None), setup.text.missing);
+}
+
 /// What the desktop app says after `Setup`.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
@@ -122,6 +181,8 @@ impl Setup {
                     refused: row.refused,
                     optional: row.optional,
                     tried: false,
+                    listed: row.listed,
+                    part: false,
                 })
                 .collect(),
         );

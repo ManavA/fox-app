@@ -5,6 +5,8 @@ use std::time::Duration;
 const SHOW_LAST: Duration = Duration::from_millis(700);
 /// By then a person has typed a password and found the switch.
 const OFFER_RESTART: Duration = Duration::from_secs(25);
+/// macOS lets the person read and confirm several points first.
+const MISSING: Duration = Duration::from_secs(90);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -25,6 +27,10 @@ pub struct Row {
     pub optional: bool,
     /// The icon went into its list, but macOS has not confirmed it.
     pub tried: bool,
+    /// Asking macOS put the app into this list, so only its switch is left.
+    pub listed: bool,
+    /// Allowed for some apps only.
+    pub part: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +39,10 @@ pub enum Event<'a> {
     Read {
         id: &'a str,
         granted: bool,
+    },
+    Part {
+        id: &'a str,
+        part: bool,
     },
     Refused(&'a str),
     /// `covered`: other windows hide most of it.
@@ -60,6 +70,8 @@ pub enum Picker {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Do<'a> {
     OpenPage(&'a str),
+    /// The same after System Settings quit. One that runs for long can know an older app at this path.
+    OpenAnew(&'a str),
     AskSystem(&'a str),
     /// Close this card, and System Settings when the card opened it.
     End {
@@ -79,6 +91,10 @@ pub enum Line {
     Confirm,
     Answer,
     Switch,
+    /// Allowed for some apps only.
+    Part,
+    /// Nothing came for a long time.
+    Missing,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,9 +120,13 @@ pub struct Flow {
     opened_settings: bool,
     dragging: bool,
     dropped: Option<Duration>,
+    /// The page opened, or the icon went into its list.
+    waits: Option<Duration>,
     moved: bool,
     all_since: Option<Duration>,
     ended: bool,
+    /// Its lists take no icons, so the way begins with + before System Settings is open.
+    plus_first: bool,
 }
 
 impl Flow {
@@ -121,10 +141,16 @@ impl Flow {
             opened_settings: false,
             dragging: false,
             dropped: None,
+            waits: None,
             moved: false,
             all_since: None,
             ended: false,
+            plus_first: false,
         }
+    }
+
+    pub fn starts_with_plus(&mut self) {
+        self.plus_first = true;
     }
 
     pub fn focus(&mut self, id: Option<String>) {
@@ -144,6 +170,19 @@ impl Flow {
             .min_by_key(|row| (self.focus.as_ref() != Some(&row.id), row.tried))
     }
 
+    /// The row that the words are about.
+    pub fn led(&self) -> Option<&Row> {
+        self.open().or_else(|| self.next())
+    }
+
+    /// The row whose page is open for long without a grant.
+    pub fn missing(&self, now: Duration) -> Option<&str> {
+        let since = self.waits?;
+        self.open()
+            .filter(|row| row.way == Way::List && !row.part && now.saturating_sub(since) >= MISSING)
+            .map(|row| row.id.as_str())
+    }
+
     fn open(&self) -> Option<&Row> {
         self.active
             .map(|index| &self.rows[index])
@@ -157,17 +196,27 @@ impl Flow {
                 if self.rows[index].granted {
                     return None;
                 }
+                let anew = self.missing(now) == Some(id);
                 self.focus = None;
                 self.active = Some(index);
                 self.dropped = None;
+                self.waits = Some(now);
                 // A person who asks for the next page wants the card there.
                 self.moved = false;
                 let row = &self.rows[index];
                 if row.way == Way::Question && !row.refused {
                     return Some(Do::AskSystem(&row.id));
                 }
-                self.opened_settings |= !self.settings;
-                return Some(Do::OpenPage(&row.id));
+                self.opened_settings |= anew || !self.settings;
+                return Some(if anew {
+                    Do::OpenAnew(&row.id)
+                } else {
+                    Do::OpenPage(&row.id)
+                });
+            }
+            Event::Part { id, part } => {
+                let row = self.rows.iter_mut().find(|row| row.id == id)?;
+                row.part = part;
             }
             Event::Refused(id) => {
                 let index = self.rows.iter().position(|row| row.id == id)?;
@@ -196,6 +245,7 @@ impl Flow {
                 self.dragging = false;
                 if taken {
                     self.dropped = Some(now);
+                    self.waits = Some(now);
                     if let Some(index) = self.active {
                         self.rows[index].tried = true;
                     }
@@ -227,9 +277,15 @@ impl Flow {
         let line = match open {
             Some(row) if row.way == Way::Question && row.refused => Some(Line::Switch),
             Some(row) if row.way == Way::Question => Some(Line::Answer),
+            Some(row) if row.part => Some(Line::Part),
+            Some(_) if self.picker != Picker::Open && self.missing(now).is_some() => {
+                Some(Line::Missing)
+            }
             Some(_) if self.dropped.is_some() && self.picker == Picker::Open => Some(Line::Add),
             Some(_) if self.dropped.is_some() => Some(Line::Confirm),
+            Some(row) if row.listed && self.picker != Picker::Open => Some(Line::Switch),
             Some(_) if self.settings && self.picker == Picker::Closed => Some(Line::Plus),
+            _ if self.plus_first && self.picker != Picker::Open => list_left.then_some(Line::Plus),
             _ => list_left.then_some(Line::Drag),
         };
         // Settings may be open behind other windows from before; it matters only after a Grant.
@@ -271,6 +327,8 @@ mod tests {
                     refused: false,
                     optional: *id == "microphone",
                     tried: false,
+                    listed: false,
+                    part: false,
                 })
                 .collect(),
         )
@@ -490,5 +548,76 @@ mod tests {
         assert!(card.look(ms(26_000)).offers_restart);
         card.on(ms(26_500), read("screen", true));
         assert!(!card.look(ms(26_500)).offers_restart);
+    }
+
+    fn new_lists() -> Flow {
+        let mut card = two();
+        card.starts_with_plus();
+        card.rows[1].listed = true;
+        card
+    }
+
+    #[test]
+    fn a_list_that_has_the_app_already_asks_for_its_switch() {
+        let mut card = new_lists();
+        card.on(ms(0), Event::Grant("screen"));
+        card.on(ms(1), BESIDE);
+        card.on(ms(2), Event::Picker(Picker::Closed));
+        assert_eq!(card.look(ms(2)).line, Some(Line::Switch));
+        card.on(ms(3), Event::Picker(Picker::Open));
+        assert_eq!(card.look(ms(3)).line, Some(Line::Drag));
+        card.on(ms(4), Event::Picker(Picker::Closed));
+        card.on(ms(5), Event::Grant("accessibility"));
+        assert_eq!(card.look(ms(5)).line, Some(Line::Plus));
+    }
+
+    #[test]
+    fn a_grant_for_some_apps_is_not_complete_and_says_what_to_do() {
+        let mut card = new_lists();
+        card.on(ms(0), read("screen", true));
+        card.on(ms(1), Event::Grant("accessibility"));
+        card.on(ms(2), BESIDE);
+        let part = |part| Event::Part {
+            id: "accessibility",
+            part,
+        };
+        card.on(ms(3), part(true));
+        assert_eq!(card.look(ms(3)).line, Some(Line::Part));
+        assert_eq!(card.on(ms(200_000), Event::Tick), None);
+        assert_eq!(card.missing(ms(200_000)), None);
+        card.on(ms(200_001), part(false));
+        card.on(ms(200_001), read("accessibility", true));
+        assert!(card.on(ms(201_000), Event::Tick).is_some());
+    }
+
+    #[test]
+    fn a_grant_that_never_comes_is_said_and_show_again_opens_settings_anew() {
+        let mut card = new_lists();
+        card.on(ms(0), BESIDE);
+        assert_eq!(card.missing(ms(900_000)), None);
+        assert_eq!(
+            card.on(ms(0), Event::Grant("accessibility")),
+            Some(Do::OpenPage("accessibility"))
+        );
+        assert_eq!(card.missing(ms(89_000)), None);
+        card.on(ms(80_000), Event::Dropped { taken: true });
+        assert_eq!(card.missing(ms(100_000)), None);
+        assert_eq!(card.missing(ms(170_000)), Some("accessibility"));
+        assert_eq!(card.look(ms(170_000)).line, Some(Line::Missing));
+        assert_eq!(
+            card.on(ms(171_000), Event::Grant("accessibility")),
+            Some(Do::OpenAnew("accessibility"))
+        );
+        assert_eq!(card.missing(ms(171_001)), None);
+        assert_eq!(card.look(ms(171_001)).line, Some(Line::Plus));
+        assert!(card.opened_settings);
+    }
+
+    #[test]
+    fn a_question_of_macos_is_never_missing_in_a_list() {
+        let mut card = flow(&[("notifications", Way::Question)]);
+        card.on(ms(0), Event::Grant("notifications"));
+        assert_eq!(card.missing(ms(900_000)), None);
+        assert_eq!(card.look(ms(900_000)).line, Some(Line::Answer));
     }
 }

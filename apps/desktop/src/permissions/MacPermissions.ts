@@ -21,6 +21,7 @@ import { resolveHelperPath } from "../app/DesktopHelperPath.ts";
 import { appBundlePath, showTestNotification } from "../computerControl/ComputerSetup.ts";
 import { MAC_PERMISSIONS_CHANGED_CHANNEL } from "../ipc/channels.ts";
 import {
+  listsNeedPlus,
   type MacPermissionState,
   type MacPermissionStates,
   macPermissionCardSetup,
@@ -87,6 +88,8 @@ export interface MacPermissionPorts {
   readonly media: (kind: "screen" | "microphone") => MacPermissionState;
   readonly mayControl: () => boolean;
   readonly askMicrophone: Effect.Effect<void>;
+  /** Asks for a permission of a list, so that macOS knows Fox there. This can show a question. */
+  readonly askList: (id: MacPermissionId) => Effect.Effect<void>;
   /** Whether macOS showed it. */
   readonly notify: Effect.Effect<boolean>;
   readonly announce: (status: MacPermissionStatus) => void;
@@ -255,6 +258,13 @@ export const makeWith = Effect.fn("MacPermissions.makeWith")(function* (mac: Mac
               return;
             case "focus":
               selected = event.id;
+              if (
+                listsNeedPlus(mac.systemVersion()) &&
+                event.id !== "notifications" &&
+                event.id !== "microphone" &&
+                states[event.id] !== "granted"
+              )
+                yield* Effect.forkIn(mac.askList(event.id), scope);
               return yield* markOpen(selected);
             case "restart":
               yield* markOpen(selected);
@@ -330,6 +340,7 @@ const make = Effect.gen(function* () {
     DesktopEnvironment.DesktopEnvironment | FileSystem.FileSystem
   >();
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const fileSystem = yield* FileSystem.FileSystem;
   const bundle =
     environment.platform === "darwin" && environment.isPackaged
       ? appBundlePath(Electron.app.getPath("exe"))
@@ -386,6 +397,28 @@ const make = Effect.gen(function* () {
     askMicrophone: Effect.promise(() =>
       Electron.systemPreferences.askForMediaAccess("microphone").catch(() => false),
     ),
+    askList: (id) => {
+      switch (id) {
+        case "accessibility":
+          return Effect.sync(
+            () => void Electron.systemPreferences.isTrustedAccessibilityClient(true),
+          );
+        case "screen-recording":
+          return Effect.promise(() =>
+            Electron.desktopCapturer
+              .getSources({ types: ["screen"], thumbnailSize: { width: 0, height: 0 } })
+              .then(
+                () => undefined,
+                () => undefined,
+              ),
+          );
+        // macOS has no request for this one. It can only notice that Fox tried.
+        default:
+          return fileSystem
+            .open("/Library/Application Support/com.apple.TCC/TCC.db")
+            .pipe(Effect.scoped, Effect.ignore);
+      }
+    },
     notify: showTestNotification,
     announce: (status) => {
       for (const window of Electron.BrowserWindow.getAllWindows()) {
