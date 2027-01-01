@@ -88,6 +88,8 @@
     ]
     let defaults = UserDefaults.standard
     let kept = defaults.data(forKey: "destination")
+    let setup = defaults.object(forKey: "nativeFirstRun")
+    defaults.set("complete", forKey: "nativeFirstRun")
     let first = Engine(resources: resources, environment: environment)
     let launcher = Launcher(store: MemoryKeys(), window: HiddenWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
       styleMask: [.titled], backing: .buffered, defer: false))
@@ -98,12 +100,12 @@
     do {
       let host = try await first.start()
       let model = FoxModel(instanceId: "engineFake", model: "echo")
-      let setup = try RemoteServer(base: host.base, credential: host.credential, model: model,
+      let remote = try RemoteServer(base: host.base, credential: host.credential, model: model,
         expectedEnvironmentID: host.environmentID)
-      for await state in setup.connection() { if case .ready = state { break } }
+      for await state in remote.connection() { if case .ready = state { break } }
       let project = UUID().uuidString.lowercased(), chat = UUID().uuidString.lowercased()
-      try await setup.send(.newProject(id: project, title: "trail-map", path: home.appending(path: "trail-map").path))
-      try await setup.send(.newChat(projectID: project, id: chat, title: "Plan the route"))
+      try await remote.send(.newProject(id: project, title: "trail-map", path: home.appending(path: "trail-map").path))
+      try await remote.send(.newChat(projectID: project, id: chat, title: "Plan the route"))
 
       launcher.connect(local: true)
       func connected() -> Bool { launcher.app?.workspace.connected == true && launcher.app?.workspace.shell.stale == false
@@ -173,6 +175,7 @@
     try? await first.stop()
     launcher.app?.main.close()
     defaults.set(kept, forKey: "destination")
+    defaults.set(setup, forKey: "nativeFirstRun")
     if let failure { throw failure }
   }
 
@@ -192,6 +195,8 @@
     ]
     let defaults = UserDefaults.standard
     let kept = defaults.data(forKey: "destination")
+    let setup = defaults.object(forKey: "nativeFirstRun")
+    defaults.set("complete", forKey: "nativeFirstRun")
     defaults.removeObject(forKey: "destination")
     let launcher = Launcher(store: MemoryKeys(), window: HiddenWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760),
       styleMask: [.titled], backing: .buffered, defer: false))
@@ -229,6 +234,7 @@
     launcher.showWelcome()
     try? await launcher.engine.stop()
     defaults.set(kept, forKey: "destination")
+    defaults.set(setup, forKey: "nativeFirstRun")
     if let failure { throw failure }
   }
 #endif
