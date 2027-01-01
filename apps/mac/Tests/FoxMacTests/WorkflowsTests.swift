@@ -247,7 +247,8 @@ actor SampleWorkflows: WorkflowHost {
     try #require(pageButton(view, "Stop")).invoke()
     #expect(await stage.host.calls("workflows.cancel").isEmpty)
     let sheet = try #require(stage.base.app.main.attachedSheet)
-    #expect(pageWords(try #require(sheet.contentView)).contains("Cancel Check the map data?"))
+    #expect(pageButton(try #require(sheet.contentView), "Stop run") != nil)
+    #expect(pageWords(try #require(sheet.contentView)).contains("Stop Check the map data?"))
     stage.base.app.main.endSheet(sheet)
   }
 

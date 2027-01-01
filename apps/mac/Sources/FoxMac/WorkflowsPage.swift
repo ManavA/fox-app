@@ -332,10 +332,10 @@ final class WorkflowRunView: PageDetail {
 
   func cancelRun() {
     guard let window, let run = detail?.run else { return }
-    GeneralDialog.confirmation(s, title: "Cancel \(run.title)?", message: "Its agents stop and the run cannot be resumed.", action: "Cancel run",
+    GeneralDialog.confirmation(s, title: "Stop \(run.title)?", message: "Its agents stop and the run cannot be resumed.", action: "Stop run",
       destructive: true) { [weak self] in
       guard let self else { return }
-      send("workflows.cancel", ["runId": .string(id)], "Could not cancel the run.")
+      send("workflows.cancel", ["runId": .string(id)], "Could not stop the run.")
     }.present(on: window)
   }
 
@@ -420,7 +420,7 @@ final class WorkflowRunView: PageDetail {
     column.add(PageNote.make(run.title, s.font(3, .semibold), s.text, selectable: true), gap: 4)
     let state = PageChip(s, node.state.word, dot: look.color)
     let stop = PageControl(s, "Stop", symbol: "stop.fill", look: .danger) { [weak self] in self?.cancelRun() }
-    stop.toolTip = "Cancel run"
+    stop.toolTip = "Stop run"
     stop.isEnabled = !busy
     column.add(PageFlow(run.endedAt == nil ? [state, stop] : [state]), gap: 8)
     let took = WorkflowText.length(from: run.startedAt, to: run.endedAt)
