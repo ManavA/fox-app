@@ -218,7 +218,12 @@ extension Settings {
       if let agent = value.decode(SetupAgent.self), let server = host.target?.server as? RemoteServer {
         let row = SetupRow(agent)
         checking = checkNote(server, id)
-        if row.unchecked, agentSetup(server)?.model.checks[id] != .running {
+        let check = agentSetup(server)?.model.checks[id]
+        if check == .browser {
+          next = [host.button("Cancel", for: provider.name, enabled: editable) { [weak self] in
+            self?.agentSetup(server)?.model.cancelWaiting(row)
+          }]
+        } else if row.unchecked, check != .running {
           next = [host.button("Check Again", for: provider.name, enabled: editable) { [weak self] in
             self?.agentSetup(server, create: true)?.model.checkAccount(row)
           }]
@@ -630,6 +635,7 @@ extension Settings {
     func checkNote(_ server: RemoteServer, _ id: String) -> String? {
       switch agentSetup(server)?.model.checks[id] {
       case .running: NativeStrings.text("Checking your sign-in…")
+      case .browser: NativeStrings.text(AgentSignInWords.browser)
       case .failed(let reason): AgentSignInReasons.text(reason)
       case nil: nil
       }

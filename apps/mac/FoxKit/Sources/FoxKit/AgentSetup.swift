@@ -45,6 +45,14 @@ package struct AgentSignIn: Decodable, Sendable {
   package let methods: [Method]?
   package let interaction: Interaction?
   package var running: Bool { ["starting", "waiting", "verifying"].contains(phase) }
+  /// The person approves it in the browser, and the agent then goes on without an answer in Fox.
+  package var finishesInBrowser: Bool {
+    guard phase == "waiting", page != nil else { return false }
+    guard let interaction else { return true }
+    return interaction.type == "deviceCode"
+      || interaction.type == "browser" && interaction.requiresConsent != true
+        && !(interaction.callbackKind == "code" && interaction.acceptsCallback == true)
+  }
   /// Some agents name their page only in the state, not in the question.
   package var page: String? { interaction?.url ?? authorizationUrl }
   package static let idle = Self(phase: "idle", flowId: nil, authorizationUrl: nil, message: nil, methods: nil, interaction: nil)

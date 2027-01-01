@@ -185,7 +185,7 @@
     @Published private(set) var pageProblem = false
     @Published private(set) var signInProblem: String?
     @Published private(set) var confirmed = false
-    enum AccountCheck: Equatable { case running, failed(String) }
+    enum AccountCheck: Equatable { case running, browser, failed(String) }
     /// Checks that go on without the page, by agent.
     @Published var checks = [String: AccountCheck]() {
       didSet { if checks != oldValue { NotificationCenter.default.post(name: .nativeAgentCheckChanged, object: nil) } }
@@ -198,6 +198,10 @@
     private var accepted = [String: String]()
     private var unsure: String?
     private var following: String?
+    static let github = "source-control-github"
+    /// A GitHub sign-in that waits for the browser while its page is closed.
+    private var waitingDevice: GitHubSignIn?
+    private var githubWait: Task<Void, Never>?
     private var stopping: Task<Void, Error>?
     private var flowTask: Task<Void, Never>?
     private var actionTask: Task<Void, Never>?
@@ -263,9 +267,9 @@
     }
 
     /// The person has done their part, so the rest goes on without the page.
-    private func keep(_ row: SetupRow, flow: String, answered: String?) {
+    private func keep(_ row: SetupRow, flow: String, answered: String?, browser: Bool = false) {
       guard let server else { return }
-      checks[row.id] = .running
+      checks[row.id] = browser ? .browser : .running
       let task = Task { [weak self] in
         var result: AccountCheck? = .failed("Couldn’t refresh the connection.")
         do {
@@ -285,6 +289,7 @@
               break following
             case "waiting" where state.interaction != nil && state.interaction?.id != answered:
               self?.checks[row.id] = .failed(AgentSignInWords.asksAgain)
+            case "waiting" where browser: self?.checks[row.id] = .browser
             default: self?.checks[row.id] = .running
             }
           }
@@ -325,7 +330,12 @@
       clear()
       takeBack(row)
       focused = row
-      guard row.driver != "github" else { return }
+      if row.driver == "github" {
+        if let prompt = waitingDevice { device = prompt }
+        waitingDevice = nil
+        checks[Self.github] = nil
+        return
+      }
       loadSaved()
       guard row.canAuthenticate else {
         auth = .idle
@@ -520,8 +530,22 @@
       return task
     }
 
+    /// Stops a sign-in that waits for the browser without its page.
+    func cancelWaiting(_ row: SetupRow) {
+      if row.driver == "github" { cancelGitHub(); return }
+      guard let follow = follows[row.id] else { return }
+      finish(row, follow.flow, nil)
+      let task = stop(row, follow.flow)
+      Task { [weak self] in
+        do { try await task?.value } catch { if self?.checks[row.id] == nil { self?.checks[row.id] = .failed("Couldn’t cancel the sign-in. Try again.") } }
+      }
+    }
+
     func cancelGitHub() {
       stopAction()
+      githubWait?.cancel()
+      waitingDevice = nil
+      checks[Self.github] = nil
       device = nil
       Task { [server] in try? await server?.cancelGitHubSignIn() }
     }
@@ -535,7 +559,8 @@
     func clear() {
       let row = focused
       let flow = auth?.running == true ? auth?.flowId : nil
-      let cancelGitHub = row?.driver == "github" && (busy || device != nil)
+      let cancelGitHub = row?.driver == "github" && busy && device == nil
+      let browser = auth?.finishesInBrowser == true, prompt = device
       let sending = flow != nil && answering == flow
       let past = sending || answered || auth?.phase == "verifying" || unsure != nil && unsure == flow
       let question = auth?.interaction?.id
@@ -560,7 +585,12 @@
       auth = nil
       device = nil
       failure = nil
-      if let row, let flow { if past { keep(row, flow: flow, answered: question) } else { stop(row, flow) } }
+      if let row, let flow { 
+        if past { keep(row, flow: flow, answered: question) }
+        else if browser { keep(row, flow: flow, answered: question, browser: true) }
+        else { stop(row, flow) }
+      }
+      if row?.driver == "github", let prompt { waitingDevice = prompt; checks[Self.github] = .browser }
       if cancelGitHub { Task { [server] in try? await server?.cancelGitHubSignIn() } }
     }
 
@@ -594,13 +624,31 @@
         try Task.checkCancellation()
         self?.forgetPage()
         self?.device = prompt
-        defer { if !Task.isCancelled { self?.device = nil } }
+        self?.waitForGitHub(prompt, server)
+      }
+    }
+
+    private func waitForGitHub(_ prompt: GitHubSignIn, _ server: RemoteServer) {
+      githubWait?.cancel()
+      githubWait = Task { [weak self] in
+        var problem: String?
+        do { try await self?.awaitGitHub(prompt, server) } catch { problem = "GitHub sign-in didn’t finish. Try again." }
+        guard let self, !Task.isCancelled else { return }
+        let away = waitingDevice != nil
+        waitingDevice = nil
+        device = nil
+        checks[Self.github] = away ? problem.map(AccountCheck.failed) : nil
+        if !away { failure = problem }
+      }
+    }
+
+    private func awaitGitHub(_ prompt: GitHubSignIn, _ server: RemoteServer) async throws {
         let remaining = max(0, min(900, prompt.expiresAt / 1000 - Date().timeIntervalSince1970))
         let deadline = ContinuousClock.now + .seconds(remaining)
         repeat {
           do {
             try await server.waitForGitHubSignIn()
-            await self?.refreshGitHub()
+            await refreshGitHub()
             NotificationCenter.default.post(name: .nativeGitHubStatusNeedsRefresh, object: nil)
             return
           } catch FoxClientError.disconnected {
@@ -610,7 +658,6 @@
         } while ContinuousClock.now < deadline
         try await server.cancelGitHubSignIn()
         throw FoxClientError.disconnected
-      }
     }
 
     func reply(_ reply: AgentSignInReply, then: (() -> Void)? = nil) {
@@ -936,6 +983,7 @@
 
     private func hint(_ row: SetupRow) -> String? {
       if model.checks[row.id] == .running { return "Checking your sign-in…" }
+      if model.checks[row.id] == .browser { return AgentSignInWords.browser }
       if row.ready { return nil }
       switch row.driver {
       case "cursor": return "Runs on Cursor. Needs a paid Grok Build plan."
@@ -960,6 +1008,8 @@
           Spacer(minLength: 8)
           if model.checks[row.id] == .running {
             checking(row)
+          } else if model.checks[row.id] == .browser {
+            waitingForBrowser(row)
           } else if row.ready {
             HStack(spacing: 5) {
               Image(systemName: "checkmark.circle.fill").font(.system(size: 13, weight: .semibold))
@@ -989,6 +1039,15 @@
         .accessibilityLabel(NativeStrings.text("Details…") + " " + row.title)
     }
 
+    @ViewBuilder private func waitingForBrowser(_ row: SetupRow) -> some View {
+      ProgressView().controlSize(.small)
+      if !embedded { Text(NativeStrings.text(AgentSignInWords.browser)).font(words(12)).foregroundStyle(muted) }
+      Button(NativeStrings.text("Details…")) { model.select(row) }
+        .accessibilityLabel(NativeStrings.text("Details…") + " " + row.title)
+      Button(NativeStrings.text("Cancel")) { model.cancelWaiting(row) }
+        .accessibilityLabel(NativeStrings.text("Cancel") + ": " + row.title)
+    }
+
     private func checkAgain(_ row: SetupRow) -> some View {
       Button(NativeStrings.text("Check Again")) { model.checkAccount(row) }.disabled(model.busy)
         .accessibilityLabel(NativeStrings.text("Check Again") + ": " + row.title)
@@ -1008,6 +1067,8 @@
           }
           if model.checks[row.id] == .running {
             checking(row)
+          } else if model.checks[row.id] == .browser {
+            waitingForBrowser(row)
           } else {
             if row.unchecked { checkAgain(row) }
             Button(NativeStrings.text(row.actionTitle)) { model.select(row, signIn: true) }.disabled(model.busy)

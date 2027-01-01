@@ -631,6 +631,79 @@
       }
     }
 
+    @Test func onlyALoginThatEndsInTheBrowserGoesOnWithoutThePage() throws {
+      for (kind, goesOn) in [("antigravity", false), ("antigravity-browser", true), ("cursor", true), ("claude", false), ("codex", true),
+        ("device", true), ("consent", false), ("key", false), ("storage", false), ("terminal", false)] {
+        #expect(try Self.waiting(kind).finishesInBrowser == goesOn, "\(kind)")
+      }
+    }
+
+    private func browserLogin(_ model: AgentSetupModel, _ row: SetupRow) async throws {
+      model.openURL = { _ in true }
+      model.agents = [row]
+      model.loaded = true
+      model.select(row)
+      try await wait("No sign-in methods.") { model.auth != nil }
+      model.start(row, method: "chatgpt")
+      try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+      model.clear()
+    }
+
+    @Test(.enabled(if: fixture)) func aBrowserLoginGoesOnWithoutThePage() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("codex")
+        try await browserLogin(model, row)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(model.checks["codex"] == .browser)
+        for embedded in [true, false] {
+          let words = try await list(model, embedded: embedded)
+          #expect(words.contains("Waiting for the brows") && words.contains("Cancel"), "\(embedded): \(words)")
+        }
+        #expect(try await sent(server, "provider.auth.cancel").isEmpty)
+        try await finish(server, "succeeded")
+        try await wait("It still waits.") { model.checks["codex"] == nil }
+        #expect(try await sent(server, "server.refreshProviders").contains { $0.payload?.instanceId == "codex" })
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aBrowserLoginCanBeCancelledInTheListOrOpenedAgain() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        let row = try Self.row("codex")
+        try await browserLogin(model, row)
+        model.select(row)
+        try await wait("The sign-in is gone.") { model.auth?.phase == "waiting" }
+        #expect(model.checks["codex"] == nil)
+        model.clear()
+        #expect(model.checks["codex"] == .browser)
+        model.cancelWaiting(row)
+        #expect(model.checks["codex"] == nil)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try await sent(server, "provider.auth.cancel").count == 1)
+      }
+    }
+
+    @Test(.enabled(if: fixture)) func aGitHubCodeGoesOnWithoutThePage() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        model.github = try JSONDecoder().decode(GitHubSetup.self, from: Data(
+          #"{"kind":"github","status":"available","appSignIn":true,"auth":{"status":"unauthenticated"}}"#.utf8))
+        let row = SetupRow(github: model.github)
+        model.select(row)
+        model.startGitHub()
+        try await wait("No code.") { model.device != nil }
+        model.clear()
+        #expect(model.checks[row.id] == .browser && model.device == nil)
+        #expect(try await sent(server, "sourceControl.signInCancel").isEmpty)
+        model.select(row)
+        #expect(model.device?.userCode == "ABCD-EFGH" && model.checks[row.id] == nil)
+        model.clear()
+        model.cancelWaiting(row)
+        #expect(model.checks[row.id] == nil)
+      }
+    }
+
     @Test(.enabled(if: fixture)) func anUncheckedAccountIsCheckedWithoutANewLogin() async throws {
       try await withServer { server in
         let model = AgentSetupModel(server: server)

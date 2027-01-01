@@ -1,6 +1,18 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "Waiting for the browser…": { "localizations": {
+      "de": {"stringUnit": {"state": "translated", "value": "Warten auf den Browser…"}},
+      "es": {"stringUnit": {"state": "translated", "value": "Esperando al navegador…"}},
+      "fr": {"stringUnit": {"state": "translated", "value": "En attente du navigateur…"}},
+      "ja": {"stringUnit": {"state": "translated", "value": "ブラウザを待っています…"}},
+      "ko": {"stringUnit": {"state": "translated", "value": "브라우저를 기다리는 중…"}},
+      "pl": {"stringUnit": {"state": "translated", "value": "Oczekiwanie na przeglądarkę…"}},
+      "pt-BR": {"stringUnit": {"state": "translated", "value": "Aguardando o navegador…"}},
+      "ru": {"stringUnit": {"state": "translated", "value": "Ожидание браузера…"}},
+      "sv": {"stringUnit": {"state": "translated", "value": "Väntar på webbläsaren…"}},
+      "zh": {"stringUnit": {"state": "translated", "value": "正在等待浏览器…"}}
+    } },
     "Add to review of #%@": { "localizations": {
       "de": {"stringUnit": {"state": "translated", "value": "Zur Prüfung von #%@ hinzufügen"}},
       "es": {"stringUnit": {"state": "translated", "value": "Añadir a la revisión de #%@"}},
