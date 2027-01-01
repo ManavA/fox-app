@@ -5,7 +5,14 @@ import AppKit
   var showCommand = false
   var allLines = false
   var showsDetails = false
+  fileprivate var openLink: ((ChatLink, Bool) -> Void)?
   fileprivate var actions: (() -> [(String, () -> Void)])?
+
+  func textView(_ view: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+    guard let target = ChatLink(attribute: link), let openLink else { return false }
+    openLink(target, target.opensAlternate(NSApp.currentEvent))
+    return true
+  }
 
   func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
     let actions = actions?() ?? []
@@ -28,7 +35,7 @@ extension MessageRow {
   func outputCard(
     command: String?, output: String, style s: Style,
     width: CGFloat, state: TranscriptOutputState, resize: @escaping () -> Void,
-    status: String? = nil, language: String = "shell"
+    status: String? = nil, language: String = "shell", directory: String? = nil
   ) -> Surface {
     let card = Surface()
     let fill = s.terminal ? NSColor.clear : s.softFill
@@ -45,7 +52,8 @@ extension MessageRow {
       card.put(label, inset, y + 4, width - 2 * inset - 24, height)
       y += height + 10
     }
-    let lines = output.components(separatedBy: "\n")
+    var lines = output.components(separatedBy: "\n")
+    if lines.count > 1, lines.last == "" { lines.removeLast() }
     let clipped = !state.raw && !state.allLines && lines.count > Self.shownOutput
     let gap = "\u{2026} "
     let shown = clipped ? (lines.prefix(Self.shownOutput / 2) + [gap] + lines.suffix(Self.shownOutput / 2 - 1)).joined(separator: "\n") : output
@@ -55,11 +63,17 @@ extension MessageRow {
     text.drawsBackground = false
     text.textContainerInset = NSSize(width: inset - 5, height: 4)
     text.delegate = state
+    text.linkTextAttributes = [
+      .foregroundColor: s.inlineLink.readable(on: [surface]),
+      .underlineStyle: NSUnderlineStyle.single.rawValue,
+    ]
+    state.openLink = { [weak self] in self?.openLink?($0, $1) }
     text.setAccessibilityLabel(NativeStrings.text("Output"))
     let value = state.raw
       ? NSAttributedString(string: shown.monospacedTextPresentation,
         attributes: [.font: s.font(-2, mono: true), .foregroundColor: s.text])
-      : s.terminalOutput(shown, on: surface)
+      : s.capturedOutput(shown, on: surface, directory: directory,
+        clippedJSON: clipped && Style.isCapturedJSON(output))
     text.textStorage?.setAttributedString(decorate(value, in: text, style: s))
     if clipped, let storage = text.textStorage {
       let range = (storage.string as NSString).range(of: "\n" + gap + "\n")
@@ -77,7 +91,7 @@ extension MessageRow {
     scroll.drawsBackground = false
     y += height
     if clipped {
-      let more = SoftButton(NativeStrings.text("Show all %@ lines", String(lines.count)), .plain, style: s, height: 24) {
+      let more = SoftButton(NativeStrings.text("Show %@ more lines", String(lines.count - Self.shownOutput + 1)), .plain, style: s, height: 24) {
         state.allLines = true
         resize()
       }
@@ -88,10 +102,9 @@ extension MessageRow {
       card.put(s.label(status, -2, s.muted), inset, y + 2, width - 2 * inset, 18)
       y += 22
     }
-    let plain = Style.plainOutput(output)
     let copy = s.button(NativeStrings.text("Copy output"), "square.on.square") {
       NSPasteboard.general.clearContents()
-      NSPasteboard.general.setString(plain, forType: .string)
+      NSPasteboard.general.setString(Style.plainOutput(output), forType: .string)
     }
     copy.imagePosition = .imageOnly
     copy.paint(surface, s.corner(6))

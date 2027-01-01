@@ -59,6 +59,14 @@ final class ChangesInlineDiff: Surface {
   var patches = [String: String]()
   var collapsed = Set<String>()
   var patchErrors = [String: String]()
+  var diagnostics = [String: [Int: CapturedDiagnostic.Severity]]() {
+    didSet {
+      if diagnostics != oldValue {
+        forgetViews()
+        needsLayout = true
+      }
+    }
+  }
   var rawPatch = ""
   var showTests: (() -> Void)?
   var discard: ((String) -> Void)?
@@ -606,7 +614,8 @@ final class ChangesInlineDiff: Surface {
     let line = text.line(row, old: old)
     let side = split ? old : text.rows[row].oldSide
     cell.show(line, oldSide: side, text: found(text, row, old: old), gutter: text.gutter,
-      wraps: wraps, style: style)
+      wraps: wraps, style: style,
+      problem: side ? nil : line?.new.flatMap { diagnostics[text.path]?[$0] })
     if let number = side ? line?.old : line?.new, addComment != nil || lineComment != nil {
       let path = text.path
       cell.comments(style: style, id: "diff-comment:\(path):\(side ? "-" : "+")\(number)",

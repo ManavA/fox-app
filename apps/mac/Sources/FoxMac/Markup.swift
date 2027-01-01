@@ -9,11 +9,7 @@ extension Style {
       return highlight(message.text, language: "shell")
     }
     if message.role == .tool {
-      return NSAttributedString(
-        string: message.text.monospacedTextPresentation,
-        attributes: [
-          .font: font(-1, mono: true), .foregroundColor: muted,
-        ])
+      return capturedOutput(message.text, on: canvas, directory: message.directory)
     }
     let body = NSMutableAttributedString()
     let lines = message.text.trimmingCharacters(in: .newlines).components(separatedBy: "\n")
@@ -78,6 +74,13 @@ extension Style {
         face = font([8, 5, 3, 1, 0, 0][heading - 1], .semibold)
         paragraph.paragraphSpacingBefore = body.length > 0 ? 12 : 0
         paragraph.paragraphSpacing = 6
+      } else if markdown, line == ">" || line.hasPrefix("> ") {
+        content = String(line.dropFirst(min(2, line.count)))
+        let quote = NSTextBlock()
+        quote.setWidth(2, type: .absoluteValueType, for: .border, edge: .minX)
+        quote.setBorderColor(softLine, for: .minX)
+        quote.setWidth(10, type: .absoluteValueType, for: .padding, edge: .minX)
+        paragraph.textBlocks = [quote]
       } else if markdown,
         let list = Self.listMarker.firstMatch(
           in: line, range: NSRange(line.startIndex..., in: line))
@@ -1118,7 +1121,7 @@ final class MessageRow: Surface {
       let card = planCard(item, width: w, style: s, open: open, toggle: toggle)
       box.put(card, 0, y, w, card.frame.height)
       y += card.frame.height
-    } else if !terminalTranscript, !disclosure, item.role == .assistant,
+    } else if !disclosure, item.role == .assistant,
       !item.text.isEmpty, !item.text.hasPrefix("<think>") {
       body.isHidden = true
       let blocks = renderBlocks(item, s, w - 2 * inset)
@@ -1138,7 +1141,7 @@ final class MessageRow: Surface {
       body.isHidden = true
       let panel = outputCard(command: input.map(ChatMessage.shellCommand), output: output, 
         style: s, width: w - activityInset - 1, state: outputState, resize: resizeOutput,
-        status: item.needsBody ? failure ?? "Loading…" : nil)
+        status: item.needsBody ? failure ?? "Loading…" : nil, directory: item.directory)
       box.put(panel, activityInset, y, panel.frame.width, panel.frame.height)
       y += panel.frame.height + 4
     } else if open, item.computerStep != nil, let outputState, let resizeOutput {
@@ -1207,7 +1210,8 @@ final class MessageRow: Surface {
         value.append(NSAttributedString(string: content.text,
           attributes: [.font: s.font(-1), .foregroundColor: s.amber]))
       } else if !content.text.isEmpty {
-        value.append(terminalTranscript ? s.highlight(content.text, language: "text") : s.rich(content))
+        value.append(terminalTranscript && content.role == .user
+          ? s.highlight(content.text, language: "text") : s.rich(content))
       }
       if let proposal, case .diff(_, let patch) = proposal.detail {
         var edit = proposal

@@ -1,7 +1,23 @@
 import AppKit
+import CFoxHighlights
 import FoxKit
 
 extension Style {
+  nonisolated static func highlightLanguage(forPath path: String) -> String {
+    let name = (path as NSString).lastPathComponent.lowercased()
+    if name == "dockerfile" || name.hasPrefix("dockerfile.") ||
+      name == "containerfile" || name.hasPrefix("containerfile.")
+    {
+      return "dockerfile"
+    }
+    switch name {
+    case "makefile", "gnumakefile": return "makefile"
+    case ".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".profile": return "shell"
+    case ".env": return "dotenv"
+    default: return (name as NSString).pathExtension
+    }
+  }
+
   func highlight(_ input: String, language: String, inlineShell: Bool = false)
     -> NSAttributedString
   {
@@ -13,9 +29,10 @@ extension Style {
       ])
     let range = NSRange(location: 0, length: value.length)
     let language =
-      language.lowercased().split(whereSeparator: \.isWhitespace).first.map(String.init) ?? ""
+      language.lowercased().split(whereSeparator: \.isWhitespace).first.map(String.init)
+      ?? Self.inferredLanguage(source)
     if Self.shellLanguages.contains(language) {
-      highlightShell(source, value, range, inline: inlineShell)
+      highlightShell(source, value, range, language: language, inline: inlineShell)
     } else if ["diff", "patch"].contains(language) {
       (source as NSString).enumerateSubstrings(in: range, options: .byLines) {
         line, lineRange, _, _ in
@@ -30,116 +47,184 @@ extension Style {
               : line.hasPrefix("@@") ? code["keyword"] : code["foreground"]
         value.addAttribute(.foregroundColor, value: color ?? text, range: lineRange)
       }
-    } else if let grammar = Self.grammars[language] {
-      let input = source as NSString
-      grammar.tokens.enumerateMatches(in: source, range: range) { match, _, _ in
-        guard let match else { return }
-        for (index, role) in grammar.roles.enumerated() {
-          let token = match.range(at: index + 1)
-          guard token.location != NSNotFound else { continue }
-          let color: String
-          if role == "identifier" {
-            let word = input.substring(with: token)
-            let next = token.location + token.length
-            let previous = token.location > 0 ? input.character(at: token.location - 1) : 0
-            if grammar.keywords.contains(word) {
-              color = "keyword"
-            } else if grammar.types.contains(word) {
-              color = "type"
-            } else if grammar.builtins.contains(word) {
-              color = "variable.builtin"
-            } else if previous == 46 {
-              color = "property"
-            } else if next < input.length && input.character(at: next) == 40 {
-              color = "function"
-            } else if word.first?.isUppercase == true {
-              color = "type"
-            } else {
-              color = "variable"
-            }
-          } else {
-            color = role
-          }
-          if let ink = code[color] {
-            value.addAttribute(.foregroundColor, value: ink, range: token)
-          }
-          break
+    } else if let lexer = highlightLanguages[language] {
+      let colors = Self.lexerRoles.map { role in role.flatMap { code[$0] } }
+      Self.withLexedTokens(source, language: lexer, length: value.length) { token, role in
+        if role < colors.count, let color = colors[role] {
+          value.addAttribute(.foregroundColor, value: color, range: token)
         }
       }
     }
     return value
   }
 
+  private static let jsonStart = try! NSRegularExpression(
+    pattern: #"^(?:\[\s*)?\{\s*"(?:\\.|[^"\\\r\n])*"\s*:"#)
+  private static let htmlStart = try! NSRegularExpression(
+    pattern: #"(?i)^<(a|article|body|button|div|form|head|main|p|pre|script|section|span|style|table|ul)\b[^>]*>"#)
+
+  private static func inferredLanguage(_ source: String) -> String {
+    let start = source.drop(while: \.isWhitespace)
+    let prefix = String(start.prefix(512))
+    let range = NSRange(location: 0, length: prefix.utf16.count)
+    if prefix.hasPrefix("diff --git ") ||
+      prefix.hasPrefix("--- ") && prefix.contains("\n+++ ") && prefix.contains("\n@@ ")
+    {
+      return "diff"
+    }
+    if prefix.hasPrefix("{") || prefix.hasPrefix("["),
+      jsonStart.firstMatch(in: prefix, range: range) != nil
+    {
+      return "json"
+    }
+    if prefix.hasPrefix("#!") {
+      let words = prefix.dropFirst(2).prefix(while: { !$0.isNewline }).split(whereSeparator: \.isWhitespace)
+      if let first = words.first {
+        let executable = (String(first) as NSString).lastPathComponent
+        let interpreter = executable == "env"
+          ? words.dropFirst().first { !$0.hasPrefix("-") }.map(String.init) : executable
+        switch interpreter {
+        case "bash", "dash", "ksh", "sh", "zsh": return "shell"
+        case "fish", "python", "ruby", "perl", "awk": return interpreter ?? "text"
+        case "python2", "python3": return "python"
+        case "node", "bun", "deno": return "javascript"
+        default: break
+        }
+      }
+    }
+    if prefix.hasPrefix("<") {
+      let lower = prefix.lowercased()
+      if lower.hasPrefix("<!doctype html") || lower.hasPrefix("<html>") || lower.hasPrefix("<html ") {
+        return "html"
+      }
+      if lower.hasPrefix("<?xml ") { return "xml" }
+      if let match = htmlStart.firstMatch(in: prefix, range: range) {
+        let tag = (prefix as NSString).substring(with: match.range(at: 1))
+        if start.range(of: "</\(tag)>", options: .caseInsensitive) != nil { return "html" }
+      }
+    }
+    return "text"
+  }
+
   private static let shellLanguages: Set<String> = [
-    "sh", "bash", "zsh", "shell", "console", "fish", "shellsession",
+    "sh", "bash", "zsh", "shell", "shellscript", "console", "fish", "shellsession",
   ]
   private static let shellTokens = try! NSRegularExpression(
     pattern:
       #"(#[^\r\n]*)|("(?:\\.|[^"\\])*"|'[^']*'|`[^`]*`)|(\$(?:\{[^}\r\n]*\}|[\w@*#?$!\-]+))|(--?[A-Za-z0-9][\w-]*)|([&|;<>]+|[()=])|([^\s&|;<>()=$"'`]+)|(\n)"#
   )
-  private static let shellVariables = try! NSRegularExpression(
-    pattern:
-      #"\\.|\$(?:\{[^}]*\}|[\w@*#?$!\-]+)"#)
+  private static let shellWrappers: Set<String> = ["command", "sudo", "env", "time", "exec"]
+  private static let shellStarters: Set<String> = ["if", "then", "else", "elif", "while", "until", "do", "!"]
+  private static let wrapperOptionsWithValue: [String: Set<String>] = [
+    "sudo": ["-u", "--user", "-g", "--group", "-h", "--host", "-p", "--prompt", "-C", "--close-from",
+      "-R", "--chroot", "-D", "--chdir", "-r", "--role", "-t", "--type"],
+    "env": ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"],
+    "exec": ["-a"],
+  ]
 
   private func highlightShell(
-    _ source: String, _ value: NSMutableAttributedString, _ range: NSRange, inline: Bool
+    _ source: String, _ value: NSMutableAttributedString, _ range: NSRange, language: String,
+    inline: Bool
   ) {
     let input = source as NSString
-    var position = 0
-    var pendingAssignment = false
-    let starters: Set<String> = [
-      "if", "then", "else", "elif", "while", "until", "do", "!", "command", "sudo", "env", "time",
-      "exec",
-    ]
-    Self.shellTokens.enumerateMatches(in: source, range: range) { match, _, _ in
-      guard let match else { return }
-      func paint(_ role: String, _ token: NSRange) {
-        if let color = code[role] {
-          value.addAttribute(.foregroundColor, value: color, range: token)
+    var protected: [NSRange] = []
+    func paint(_ role: String, _ token: NSRange) {
+      if let color = code[role] {
+        value.addAttribute(.foregroundColor, value: color, range: token)
+      }
+    }
+    if let lexer = highlightLanguages[language == "fish" ? "fish" : "bash"] {
+      Self.withLexedTokens(source, language: lexer, length: value.length) { token, role in
+        // Retain the lexer’s quote, comment and here-document boundaries while
+        // assigning distinct roles to words the lexer groups as arguments.
+        switch role {
+        case 4, 5, 44...48:
+          if let color = Self.lexerRoles[role] { paint(color, token) }
+          protected.append(token)
+        case 58...60 where input.character(at: token.location) == 36:
+          paint("variable", token)
+          protected.append(token)
+        default: break
         }
       }
+    }
+
+    var protectedIndex = 0
+    var position = 0
+    var wrapper: String?
+    var optionValue = false
+    var optionAssignment = false
+    var pendingAssignment = false
+    Self.shellTokens.enumerateMatches(in: source, range: range) { match, _, _ in
+      guard let match else { return }
       let token = input.substring(with: match.range)
+      while protectedIndex < protected.count,
+        NSMaxRange(protected[protectedIndex]) <= match.range.location
+      {
+        protectedIndex += 1
+      }
+      let hasLexicalColor = protectedIndex < protected.count &&
+        protected[protectedIndex].location < NSMaxRange(match.range)
       switch (1...7).first(where: { match.range(at: $0).location != NSNotFound }) {
-      case 1: paint("comment", match.range)
-      case 2:
-        paint("string", match.range)
-        if token.hasPrefix("\"") || token.hasPrefix("`") {
-          Self.shellVariables.enumerateMatches(in: source, range: match.range) { variable, _, _ in
-            if let variable {
-              paint(
-                input.character(at: variable.range.location) == 36 ? "variable" : "string.escape",
-                variable.range)
-            }
+      case 1:
+        if !hasLexicalColor { paint("comment", match.range) }
+      case 2, 3:
+        if !hasLexicalColor { paint(token.hasPrefix("$") ? "variable" : "string", match.range) }
+        optionValue = false
+        optionAssignment = false
+      case 4:
+        if !hasLexicalColor {
+          paint("attribute", match.range)
+          optionValue = wrapper.flatMap { Self.wrapperOptionsWithValue[$0] }?.contains(token) == true
+          optionAssignment = endCharacter(input, match.range) == 61
+        }
+      case 5:
+        if !hasLexicalColor {
+          paint("operator", match.range)
+          if token.contains(where: { "&|;(".contains($0) }) {
+            position = 0
+            wrapper = nil
+            optionValue = false
           }
         }
-      case 3: paint("variable", match.range)
-      case 4: paint("attribute", match.range)
-      case 5:
-        paint("operator", match.range)
-        if token.contains(where: { "&|;(".contains($0) }) { position = 0 }
       case 6:
-        let end = NSMaxRange(match.range)
-        if position == 0, end < input.length, input.character(at: end) == 61 {
-          paint("variable", match.range)
-          pendingAssignment = true
-        } else if pendingAssignment {
-          paint("string", match.range)
-        } else if position == 0 && starters.contains(token) {
-          paint("keyword", match.range)
-        } else if position == 0 {
-          paint(inline ? "property" : "function", match.range)
-          position = 1
-        } else if inline, Double(token) != nil {
-          paint("number", match.range)
-          position = 2
-        } else if token.contains("/") || token.hasPrefix("~") || token.contains(".") {
-          paint(inline ? "type" : "string", match.range)
-          position = 2
-        } else if position == 1 {
-          paint("keyword", match.range)
-          position = 2
+        if !hasLexicalColor {
+          if optionValue || optionAssignment {
+            paint("string", match.range)
+            optionValue = false
+            optionAssignment = false
+          } else if position == 0, endCharacter(input, match.range) == 61 {
+            paint("variable", match.range)
+            pendingAssignment = true
+          } else if pendingAssignment {
+            paint("string", match.range)
+          } else if position == 0 && Self.shellWrappers.contains(token) {
+            paint("keyword", match.range)
+            wrapper = token
+          } else if position == 0 && Self.shellStarters.contains(token) {
+            paint("keyword", match.range)
+          } else if position == 0 {
+            paint(inline ? "property" : "function", match.range)
+            position = 1
+            wrapper = nil
+          } else if Double(token) != nil {
+            paint("number", match.range)
+            position = 2
+          } else if token.contains("/") || token.hasPrefix("~") || token.contains(".") {
+            paint("type", match.range)
+            position = 2
+          } else if position == 1 {
+            paint("keyword", match.range)
+            position = 2
+          }
         }
-      case 7: position = 0
+      case 7:
+        if match.range.location == 0 || input.character(at: match.range.location - 1) != 92 {
+          position = 0
+          wrapper = nil
+          optionValue = false
+          optionAssignment = false
+        }
       default: break
       }
       if pendingAssignment, let next = UnicodeScalar(endCharacter(input, match.range)),
@@ -156,112 +241,53 @@ extension Style {
   }
 }
 
-private struct CodeGrammar {
-  let tokens: NSRegularExpression
-  let roles: [String]
-  let keywords, types, builtins: Set<String>
-
-  init(
-    comments: String, keywords: String = "", types: String = "", builtins: String = "",
-    extra: [(String, String)] = [], identifiers: Bool = true
-  ) {
-    let rules =
-      [("comment", comments)] + extra + [
-        (
-          "string",
-          #""{3}[\s\S]*?"{3}|'''[\s\S]*?'''|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|`(?:\\.|[^`\\])*`"#
-        ),
-        (
-          "number", #"\b(?:0[xX][\da-fA-F_]+|0[bB][01_]+|\d[\d_]*(?:\.[\d_]+)?(?:[eE][+-]?\d+)?)\b"#
-        ),
-      ] + (identifiers ? [("identifier", #"[\p{L}_$][\p{L}\p{N}_$]*"#)] : []) + [
-        ("operator", #"[+*/%=&|!<>~^?-]+"#), ("punctuation", #"[{}\[\](),;:.]"#),
-      ]
-    roles = rules.map(\.0)
-    tokens = try! NSRegularExpression(
-      pattern: rules.map { "(" + $0.1 + ")" }.joined(separator: "|"))
-    self.keywords = Set(keywords.split(separator: " ").map(String.init))
-    self.types = Set(types.split(separator: " ").map(String.init))
-    self.builtins = Set(builtins.split(separator: " ").map(String.init))
-  }
-}
-
 extension Style {
-  private static let grammars: [String: CodeGrammar] = {
-    let c = #"//[^\r\n]*|/\*[\s\S]*?(?:\*/|$)"#
-    let hash = #"#[^\r\n]*"#
-    let key = #""(?:\\.|[^"\\\r\n])*"(?=\s*:)"#
-    let js = CodeGrammar(
-      comments: c,
-      keywords:
-        "abstract as async await break case catch class const continue debugger declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface keyof let module namespace new null of private protected public readonly return satisfies set static super switch throw true try type typeof var void while with yield",
-      types: "any bigint boolean never number object string symbol undefined unknown",
-      builtins:
-        "Array ArrayBuffer BigInt Boolean Date Error Function JSON Map Math Number Object Promise Proxy Reflect RegExp Set String Symbol WeakMap WeakSet console document globalThis parseFloat parseInt process require window",
-      extra: [
-        ("property", #"(?<![\w$])[\p{L}_$][\w$]*(?=\s*\??:(?!:))"#), ("attribute", #"@[\w$]+"#),
-      ])
-    let swift = CodeGrammar(
-      comments: c,
-      keywords:
-        "actor as associatedtype async await break case catch class continue defer deinit do else enum extension false fileprivate for func guard if import in init inout internal is let mutating nil nonisolated open operator override private protocol public repeat return self some static struct subscript super switch throw throws true try typealias var where while",
-      types: "Any AnyObject Bool Character Double Float Int String UInt Void",
-      builtins: "Array Dictionary Optional Result Set assertionFailure fatalError print",
-      extra: [("attribute", #"[@#]\w+"#)])
-    let python = CodeGrammar(
-      comments: hash,
-      keywords:
-        "and as assert async await break case class continue def del elif else except False finally for from global if import in is lambda match None nonlocal not or pass raise return True try while with yield",
-      types: "bool bytes dict float int list object set str tuple",
-      builtins:
-        "Exception abs all any enumerate len max min open print range self sorted sum super type zip",
-      extra: [("attribute", #"@[\w.]+"#)])
-    let rust = CodeGrammar(
-      comments: c,
-      keywords:
-        "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self static struct super trait true type unsafe use where while",
-      types: "bool char f32 f64 i8 i16 i32 i64 i128 isize str u8 u16 u32 u64 u128 usize",
-      builtins: "Box None Ok Err Option Result Some String Vec",
-      extra: [("function", #"\b\w+(?=!\s*[(\[{])"#), ("attribute", #"#\!?\[[^\]\r\n]*\]"#)])
-    let go = CodeGrammar(
-      comments: c,
-      keywords:
-        "break case chan const continue default defer else fallthrough false for func go goto if import interface map nil package range return select struct switch true type var",
-      types:
-        "any bool byte comparable error float32 float64 int int32 int64 rune string uint uint64 uintptr",
-      builtins:
-        "append cap clear close copy delete len make max min new panic print println recover")
-    let json = CodeGrammar(comments: c, keywords: "true false null", extra: [("property", key)])
-    let html = CodeGrammar(
-      comments: #"<!--[\s\S]*?(?:-->|$)"#,
-      extra: [
-        ("tag", #"</?[A-Za-z][\w:-]*|/?>"#), ("attribute", #"\b[\w:-]+(?=\s*=)"#),
-        ("string.escape", #"&(?:#\w+|\w+);"#),
-      ], identifiers: false)
-    let css = CodeGrammar(
-      comments: #"/\*[\s\S]*?(?:\*/|$)"#,
-      extra: [
-        ("keyword", #"@[\w-]+|!important\b"#), ("property", #"(?<![\w-])[\w-]+(?=\s*:)"#),
-        ("variable", #"--[\w-]+"#), ("type", #"[.#][\w-]+"#),
-      ])
-    let yaml = CodeGrammar(
-      comments: hash, keywords: "true false null yes no on off",
-      extra: [
-        ("property", #"(?m:^[ \t]*(?:- +)?[^\s,\[\]{}:#][^\r\n,\[\]{}:#]*?(?=\s*:(?:\s|$)))"#),
-        ("variable", #"[&*][\w-]+"#), ("tag", #"!\S+"#),
-      ])
-    let markdown = CodeGrammar(
-      comments: #"<!--[\s\S]*?(?:-->|$)"#,
-      extra: [
-        ("keyword", #"(?m:^\s*#{1,6}\s[^\r\n]*)|\*\*[^*]+\*\*"#),
-        ("property", #"!?\[[^\]\r\n]*\]\([^\)\r\n]*\)"#),
-      ], identifiers: false)
-    return [
-      "ts": js, "tsx": js, "typescript": js, "js": js, "jsx": js, "javascript": js,
-      "mjs": js, "cjs": js, "swift": swift, "python": python, "py": python,
-      "rust": rust, "rs": rust, "go": go, "golang": go, "json": json, "jsonc": json,
-      "html": html, "xml": html, "css": css, "yaml": yaml, "yml": yaml,
-      "markdown": markdown, "md": markdown,
-    ]
-  }()
+  // The C lexer reuses its instance and owns the record buffer until the next call.
+  private static let lexerLock = NSLock()
+
+  private static func withLexedTokens(
+    _ source: String, language: UInt8, length: Int, visit: (NSRange, Int) -> Void
+  ) {
+    guard length > 0 else { return }
+    lexerLock.withLock {
+      let bytes = source.utf8
+      bytes.withContiguousStorageIfAvailable { utf8 in
+        readTokens(utf8, language: language, length: length, visit: visit)
+      } ?? Array(bytes).withUnsafeBufferPointer { utf8 in
+        readTokens(utf8, language: language, length: length, visit: visit)
+      }
+    }
+  }
+
+  private static func readTokens(
+    _ utf8: UnsafeBufferPointer<UInt8>, language: UInt8, length: Int, visit: (NSRange, Int) -> Void
+  ) {
+    var records: UnsafePointer<UInt32>?
+    let count = t3_highlights_tokenize(utf8.baseAddress, utf8.count, language, &records)
+    guard let records, count > 0, count.isMultiple(of: 2) else { return }
+    var start = 0
+    for i in stride(from: 0, to: Int(count), by: 2) {
+      let end = Int(records[i])
+      guard end >= start, end <= length else { return }
+      let role = records[i + 1]
+      if role != UInt32.max, end > start {
+        visit(NSRange(location: start, length: end - start), Int(role))
+      }
+      start = end
+    }
+  }
+
+  // Token IDs are ordered as in @pierre/highlights 0.5.0 token-types.js.
+  // Map them to the Fox theme roles, including themes with a small code palette.
+  private static let lexerRoles: [String?] = [
+    nil, "attribute", "attribute", "keyword", "comment", "comment", "variable.builtin", "variable.builtin",
+    "type", nil, nil, nil, "keyword", "keyword", "function", "function",
+    "function", "keyword", "keyword", "keyword", "keyword", "operator", "attribute", "type",
+    "number", "operator", nil, "keyword", nil, "property", "property", "punctuation",
+    "punctuation", "punctuation", "punctuation", "punctuation", "punctuation", "punctuation", "keyword", "punctuation",
+    "operator", "type", "type", "type", "string", "string.escape", "string.escape", "string.escape",
+    "string", "tag", "keyword", "tag", nil, "string", "keyword", "type",
+    "type", "type", "variable", "variable", "variable.builtin", "type", "comment", "comment",
+    "property", "string", "type", "tag", "type", "variable", "type",
+  ]
 }

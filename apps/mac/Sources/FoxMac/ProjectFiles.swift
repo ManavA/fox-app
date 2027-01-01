@@ -13,6 +13,7 @@ extension Workspace {
     let files = ProjectFilesView(remote, chat: panel.chat, style: s,
       local: facts(for: target).destination?.local == true, writer: fileWriter(remote, chat: target))
     files.favorite = p.favoriteDraftEditor
+    files.checkRows = { [weak self, weak panel] in panel.flatMap { self?.drafts[$0.chat]?.visible?.transcript.items } ?? [] }
     panel.files = files
     panel.addSubview(files)
     panel.status.isHidden = true
@@ -97,7 +98,16 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   private(set) var reading = false
   private(set) var disconnected = false
   private let listing = OverlayScroll()
+  var checkRows: (() -> [ChatMessage])?
   let source = SourceText()
+
+  func refreshDiagnostics() {
+    guard let path = selectedPath, !cwd.isEmpty else {
+      source.diagnostics = [:]
+      return
+    }
+    source.diagnostics = CapturedDiagnostic.inChecks(checkRows?() ?? [], root: cwd)[path] ?? [:]
+  }
   private lazy var detail = OverlayScroll.forText(source, wrap: style.wordWrap)
   let image = NSImageView()
   private let status: NSTextField
@@ -364,6 +374,8 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
       return
     }
     let ext = (path as NSString).pathExtension
+    let language = Style.highlightLanguage(forPath: path)
+    refreshDiagnostics()
     preview = Task { [weak self, remote, writer, chat] in
       do {
         let webImages: Set<String> = ["apng", "avif", "bmp", "gif", "heic", "jpeg", "jpg",
@@ -379,8 +391,8 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
         } else {
           if self?.writer != nil, let waiting = FileEdit.pending(path, chat: chat) {
             guard let self, !Task.isCancelled else { return }
-            displayedSource = (waiting.text, ext)
-            beginEditing(waiting, language: ext)
+            displayedSource = (waiting.text, language)
+            beginEditing(waiting, language: language)
             return
           }
           let file: EditableFile
@@ -393,12 +405,12 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
             status.stringValue = NativeStrings.text("This file is no longer in the folder.")
             return
           }
-          displayedSource = (file.text, ext)
+          displayedSource = (file.text, language)
           let edits = writer != nil && !path.hasPrefix("/") && !file.truncated && !file.readOnly && file.text.utf16.count <= Self.limit
           if edits, let writer, !["md", "markdown"].contains(ext.lowercased()) || line != nil {
-            beginEditing(FileEdit(path, chat: chat, text: file.text, writer: writer), language: ext)
+            beginEditing(FileEdit(path, chat: chat, text: file.text, writer: writer), language: language)
           } else {
-            showSource(file.text, language: ext)
+            showSource(file.text, language: language)
             if edits, let writer {
               source.clicked = { [weak self] in self?.editMarkdown(at: $0, writer: writer) }
             }
@@ -601,6 +613,7 @@ final class ProjectFilesView: Surface, NSOutlineViewDataSource, NSOutlineViewDel
   func textDidChange(_ notification: Notification) {
     guard let edit else { return }
     edit.type(source.string)
+    source.diagnostics = [:]
     paints?.cancel()
     paints = Task { [weak self] in
       try? await Task.sleep(for: .milliseconds(200))

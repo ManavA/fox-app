@@ -10,6 +10,7 @@ enum Block {
     var parts = [Block]()
     var lines = [String]()
     var language: String?
+    var fence: (marker: Character, count: Int)?
     func flush() {
       let value = lines.joined(separator: "\n")
       if let language {
@@ -24,10 +25,27 @@ enum Block {
     while index < source.count {
       let line = source[index]
       index += 1
-      if line.hasPrefix("```") {
-        flush()
-        language =
-          language == nil ? String(line.dropFirst(3)).trimmingCharacters(in: .whitespaces) : nil
+      let indent = line.prefix(while: { $0 == " " }).count
+      let trimmed = line.dropFirst(indent)
+      let marker = trimmed.first
+      let delimiter = trimmed.prefix(while: { $0 == marker && ($0 == "`" || $0 == "~") })
+      if indent <= 3, let marker, marker == "`" || marker == "~", delimiter.count >= 3 {
+        let rest = trimmed.dropFirst(delimiter.count).trimmingCharacters(in: .whitespaces)
+        if let opening = fence {
+          if opening.marker == marker, delimiter.count >= opening.count, rest.isEmpty {
+            flush()
+            language = nil
+            fence = nil
+          } else {
+            lines.append(line)
+          }
+        } else if marker != "`" || !rest.contains("`") {
+          flush()
+          language = rest
+          fence = (marker, delimiter.count)
+        } else {
+          lines.append(line)
+        }
       } else if language == nil, index < source.count,
         let header = Style.tableCells(line), let rules = Style.tableCells(source[index]),
         header.count == rules.count, rules.allSatisfy(Style.isTableSeparator) {

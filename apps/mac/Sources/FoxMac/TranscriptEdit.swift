@@ -21,7 +21,8 @@ import FoxKit
       marks[old.position] = range.old
       marks[new.position] = range.new
     }
-    let language = (path as NSString).pathExtension
+    let language = Style.highlightLanguage(forPath: path)
+    var syntax = DiffSyntax(cut ? lines : every)
     let digits = max(3, String(lines.compactMap { $0.new ?? $0.old }.max() ?? 0).count)
     let face = s.font(-2, mono: true)
     let cell = ("0" as NSString).size(withAttributes: [.font: face]).width
@@ -37,7 +38,8 @@ import FoxKit
       let start = value.length
       value.append(NSAttributedString(string: String(repeating: " ", count: max(0, digits - number.count)) + number + "  ",
         attributes: [.font: face, .foregroundColor: tint ?? s.muted]))
-      let words = NSMutableAttributedString(attributedString: s.highlight(line.text, language: language))
+      let words = NSMutableAttributedString(attributedString:
+        syntax.text(line, before: line.kind == "-", style: s, language: language))
       words.addAttribute(.font, value: face, range: NSRange(location: 0, length: words.length))
       if let tint, let mark = marks[line.position], mark.length > 0, NSMaxRange(mark) <= words.length {
         words.addAttribute(.backgroundColor, value: tint.withAlphaComponent(0.2), range: mark)

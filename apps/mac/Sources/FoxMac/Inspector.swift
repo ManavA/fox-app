@@ -466,7 +466,41 @@ final class Inspector: Surface {
       }
     }
   }
+  func refreshCheckMarks() {
+    files?.refreshDiagnostics()
+    guard showingChanges, changesScope != .commit, changesScope != .staged, !cwd.isEmpty else {
+      inlineDiff.diagnostics = [:]
+      return
+    }
+    let rows = workspace?.drafts[chat]?.visible?.transcript.items ?? []
+    var run: String?
+    if changesScope == .turn {
+      run = wantedRun ?? (selectedTurn == nil ? reviewTurns.first?.runId
+        : reviewTurns.first(where: { $0.appRunOrdinal == selectedTurn })?.runId)
+      guard run != nil else { inlineDiff.diagnostics = [:]; return }
+    }
+    func marks(in root: String) -> [String: [Int: CapturedDiagnostic.Severity]] {
+      let directory = root.hasPrefix("/") ? root : (cwd as NSString).appendingPathComponent(root)
+      return CapturedDiagnostic.inChecks(rows, root: directory, run: run)
+    }
+    let repositories = (changesScope == .turn || changesScope == .chat) ? turnPatch?.repositories ?? [] : []
+    if let selected = repositories.first(where: { $0.repositoryPath == turnRepository }) {
+      inlineDiff.diagnostics = marks(in: selected.repositoryPath)
+    } else {
+      var diagnostics = marks(in: cwd)
+      if turnRepository != "" {
+        for repository in repositories {
+          for (path, lines) in marks(in: repository.repositoryPath) {
+            diagnostics[repository.name + "/" + path] = lines
+          }
+        }
+      }
+      inlineDiff.diagnostics = diagnostics
+    }
+  }
+
   func reload() {
+    refreshCheckMarks()
     guard !busy else { return }
     if pinnedKind == nil, subagentRoster == nil, !(showingChanges && proactiveTurnPatch != nil), waitsForConnection() { return }
     if let reloadAction {
@@ -482,6 +516,7 @@ final class Inspector: Surface {
     run { [self] in
       guard let root = await remote.directory(chat) else { throw FoxClientError.disconnected }
       cwd = root
+      refreshCheckMarks()
       let checkout = try await remote.checkout(root)
       #if !FOX_STORE
         await refreshIndex(checkout)

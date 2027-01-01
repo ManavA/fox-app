@@ -140,6 +140,10 @@ import FoxKit
 /// Source text with its line numbers drawn beside it, so the text itself stays as in the file.
 final class SourceText: NSTextView {
   private var starts = [0]
+  private var sourceStyle: Style?
+  var diagnostics = [Int: CapturedDiagnostic.Severity]() {
+    didSet { if diagnostics != oldValue { needsDisplay = true } }
+  }
   private var numberStyle: [NSAttributedString.Key: Any] = [:]
   private(set) var gutter: CGFloat = 0
   var numbered = false { didSet { measure() } }
@@ -149,6 +153,7 @@ final class SourceText: NSTextView {
   var focused: ((Bool) -> Void)?
 
   func use(_ style: Style) {
+    sourceStyle = style
     numberStyle = [.font: style.font(-1, mono: true), .foregroundColor: style.muted]
     insertionPointColor = style.text
     typingAttributes = [.font: style.font(-1, mono: true), .foregroundColor: style.code["foreground"] ?? style.text]
@@ -203,6 +208,9 @@ final class SourceText: NSTextView {
     let origin = textContainerOrigin
     func draw(_ line: Int, _ y: CGFloat, _ height: CGFloat) {
       let number = NSAttributedString(string: String(line), attributes: numberStyle)
+      if let sourceStyle, let diagnostic = diagnostics[line]?.symbol(sourceStyle) {
+        diagnostic.draw(at: NSPoint(x: 1, y: y + origin.y + floor((height - diagnostic.size().height) / 2)))
+      }
       let size = number.size()
       number.draw(at: NSPoint(x: gutter - 12 - size.width, y: y + origin.y + floor((height - size.height) / 2)))
     }
