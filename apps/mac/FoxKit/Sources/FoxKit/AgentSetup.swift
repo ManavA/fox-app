@@ -38,9 +38,13 @@ package struct AgentSignIn: Decodable, Sendable {
   }
   package let phase: String
   package let flowId: String?
+  package let authorizationUrl, message: String?
   package let methods: [Method]?
   package let interaction: Interaction?
   package var running: Bool { ["starting", "waiting", "verifying"].contains(phase) }
+  /// Some agents name their page only in the state, not in the question.
+  package var page: String? { interaction?.url ?? authorizationUrl }
+  package static let idle = Self(phase: "idle", flowId: nil, authorizationUrl: nil, message: nil, methods: nil, interaction: nil)
 }
 
 package struct GitHubSetup: Decodable, Sendable {
@@ -301,13 +305,14 @@ extension RemoteServer {
     }
   }
 
-  package func startAgentSignIn(_ id: String, method: String?) async throws -> AgentSignIn {
+  /// `here` is false when the browser of this Mac cannot reach the server's own address.
+  package func startAgentSignIn(_ id: String, method: String?, here: Bool = true) async throws -> AgentSignIn {
     struct Input: Encodable {
       let instanceId: String
       let methodId: String?
-      let callbackMode = "server"
+      let callbackMode: String
     }
-    return try await read("provider.auth.start", Input(instanceId: id, methodId: method))
+    return try await read("provider.auth.start", Input(instanceId: id, methodId: method, callbackMode: here ? "server" : "client"))
   }
 
   package func respondToAgentSignIn(
