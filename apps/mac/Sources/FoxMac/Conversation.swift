@@ -850,11 +850,7 @@ final class Conversation: Surface, NSTextViewDelegate {
     for key in missing where draft.answers[key] == nil { recoverUnsentAnswer(key) }
     func waits(_ row: ChatMessage) -> Bool { row.state == .queued && row.role == .user && row.runID != nil }
     func visibleRow(_ row: ChatMessage) -> ChatMessage {
-      guard isRequest(row) else { return row }
-      if case .approval(_, let command, _, _) = row.detail {
-        return row.composerActivitySummary("Approval requested", subject: command)
-      }
-      return row.composerActivitySummary("Input requested", subject: nil)
+      isRequest(row) ? visibleRequest(row) : row
     }
     switch change {
     case .snapshot(let rows):
@@ -907,14 +903,37 @@ final class Conversation: Surface, NSTextViewDelegate {
     refresh()
     updateSuggestions()
   }
+  private var activeComposerRequest: ChatMessage? {
+    pendingComposerRequests.first { draft.answers[$0.id] == nil }
+  }
+
+  private func visibleRequest(_ row: ChatMessage) -> ChatMessage {
+    if case .approval(_, let command, _, _) = row.detail {
+      return row.id == activeComposerRequest?.id
+        ? row.composerActivitySummary("Approval requested", subject: command) : row
+    }
+    return row.composerActivitySummary("Input requested", subject: nil)
+  }
+
+  private func refreshComposerRequest() {
+    let previous = composerRequest.message?.id
+    let request = activeComposerRequest
+    composerRequest.show(request ?? composerPlan)
+    guard previous != request?.id else { return }
+    for row in pendingComposerRequests where row.id == previous || row.id == request?.id {
+      if case .approval = row.detail { transcript.accept(.upsert(visibleRequest(row))) }
+    }
+  }
+
   func refresh() {
     edited?()
     refreshDraftControls()
     if permission.isEnabled { permission.isHidden = false }
     if isHero { permission.font = s.font(-3) }
     refreshDraftStart()
-    composerRequest.show(pendingComposerRequests.first(where: { draft.answers[$0.id] == nil }) ?? composerPlan)
+    refreshComposerRequest()
     composerRequest.enabled = mayReply && online && !draft.sending
+    transcript.approvalsEnabled = composerRequest.enabled
     composerRequest.reason = awayName.map { $0 + " is offline" } ?? replyBlock
     refreshAwayNotice()
     refreshNotice()

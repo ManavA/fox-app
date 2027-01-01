@@ -1497,3 +1497,18 @@ extension DraftServerProbe: DraftWorktreeSettingsReader {
   #expect(chat.draft.selection == second)
   #expect(chat.modelPicker(multiple: ModelPickerMultiple([first])).chooseSeveral == nil)
 }
+
+@Test @MainActor func composerModeShortcutRunsPermissionControl() throws {
+  let workspace = Workspace(FixtureServer(), Preferences(), Tabs(), live: false)
+  workspace.newChat("trail-map")
+  let chat = try #require(workspace.focused)
+  var opened = false
+  chat.permission.run = { opened = true }
+  chat.permission.isEnabled = true
+  #expect(chat.runComposerKeyboardCommand("composer.mode"))
+  #expect(opened)
+  chat.permission.isEnabled = false
+  opened = false
+  #expect(!chat.runComposerKeyboardCommand("composer.mode"))
+  #expect(!opened)
+}

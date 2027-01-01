@@ -55,7 +55,7 @@ enum KeyboardShortcutDefaults {
     composer.effort|Choose thinking
     composer.host|Choose computer
     composer.increaseEffort|Think more
-    composer.mode|Choose mode
+    composer.mode|Permissions
     composer.previousWorktree|Use the previous folder copy
     composer.sendAlternate|Send the other way
     composer.sendAndNewThread|Send and start a new chat

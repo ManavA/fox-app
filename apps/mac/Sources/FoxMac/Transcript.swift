@@ -37,7 +37,16 @@ final class Transcript: OverlayScroll {
       activity?(now)
     }
   }
+  var approvalsEnabled = true {
+    didSet {
+      guard approvalsEnabled != oldValue else { return }
+      changed.formUnion(visible.keys.filter { items[$0].role == .question })
+      refresh(follow: following)
+    }
+  }
+
   func approveVisible(_ index: Int) -> Bool {
+    guard approvalsEnabled else { return false }
     let candidates = visible.keys.filter { i in
       if pending[items[i].id] == nil, case .approval(_, _, _, nil) = items[i].detail,
         let view = visible[i],
@@ -1485,7 +1494,7 @@ final class Transcript: OverlayScroll {
             toggleGroup: { [weak self] in self?.toggleGroup(id) },
             failure: failures[proposal?.id ?? id],
             toggle: { [weak self] in self?.toggle(id) },
-            respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap)
+            respond: { [weak self] value in self?.answer?(id, value) }, topGap: gap, approvalsEnabled: approvalsEnabled)
           let own = editing?.message.id == items[i].id ? editing.map { row.place($0, width: w, top: gap, style: style) } : nil
           let height = own ?? bound + row.place((racesByRow[items[i].id] ?? []).compactMap { raceCards[$0] },
             below: bound, width: w, style: style)

@@ -356,3 +356,28 @@ private actor SizeServer: FoxServer {
   let words = every(NSTextField.self, in: workspace.rail).filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.stringValue)
   #expect(!words.contains { $0.hasPrefix("Offl") })
 }
+
+@Test @MainActor func anotherWaitingApprovalCanBeAnsweredFromTheTranscript() async throws {
+  let server = Recorder()
+  let (app, chat) = try opened(server)
+  defer { app.main.close() }
+  let first = LookFixture.approval("first", "make check", at: 1, run: "run")
+  let second = LookFixture.approval("second", "make docs", at: 2, run: "run")
+  chat.acceptChatUpdate(.snapshot([LookFixture.user("prompt", "Check the draft", at: 0, run: "run"), first, second]))
+  chat.transcript.flush()
+  app.workspace.layoutSubtreeIfNeeded()
+  chat.transcript.scrollToEnd()
+  #expect(chat.composerRequest.message?.id == first.id)
+  let approve = try #require(every(ActionButton.self, in: chat.transcript).first { $0.title == "Approve" && !$0.isHiddenOrHasHiddenAncestor })
+  approve.run?()
+  approve.run?()
+  for _ in 0..<60 where await server.commands.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+  let sent = await server.commands
+  #expect(sent.count == 1)
+  guard case .approve(_, let requestID, .accept, nil)? = sent.first else {
+    Issue.record("Expected approval for the second request.")
+    return
+  }
+  #expect(requestID == second.id)
+  #expect(chat.composerRequest.message?.id == first.id)
+}

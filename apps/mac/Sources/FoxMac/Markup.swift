@@ -883,7 +883,8 @@ final class MessageRow: Surface {
     _ item: ChatMessage, width: CGFloat, style s: Style, open: Bool, answer: String?,
     agent: String, agentLogo: String = "", root: String?, proposal: ChatMessage?, groupCount: Int?, showGroup: Bool,
     insideGroup: Bool = false, toggleGroup: @escaping () -> Void, failure: String?,
-    toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0
+    toggle: @escaping () -> Void, respond: @escaping (String) -> Void, topGap: CGFloat = 0,
+    approvalsEnabled: Bool = true
   ) -> CGFloat {
     searchOffset = 0
     clock?.cancel()
@@ -1413,8 +1414,9 @@ final class MessageRow: Surface {
       var trailing = w - inset
       if !more.isEmpty {
         let menu = NSMenu()
-        for choice in more { menu.chatAction(choice.label) { respond(choice.label) } }
-        let button = s.button("More approval options", "ellipsis") {}
+        for choice in more { menu.chatAction(choice.label, enabled: approvalsEnabled) { respond(choice.label) } }
+        let button = s.button(NativeStrings.text("More options"), "ellipsis") {}
+        button.isEnabled = approvalsEnabled
         button.run = { [weak button] in
           guard let button else { return }
           menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.maxY), in: button)
@@ -1426,8 +1428,9 @@ final class MessageRow: Surface {
       }
       for choice in [preferred, decline].compactMap({ $0 }) {
         let approve = choice.decision == .accept
-        let button = s.button(approve ? "Approve" : "Decline") { respond(choice.label) }
-        button.toolTip = approve ? "Approve once" : choice.label
+        let button = s.button(NativeStrings.text(approve ? "Approve" : "Decline")) { respond(choice.label) }
+        button.isEnabled = approvalsEnabled
+        button.toolTip = NativeStrings.text(choice.label)
         button.paint(approve ? s.accent : s.canvas, s.corner(8), s.line)
         button.contentTintColor = approve ? s.onAccent : s.text
         let size = min(80, max(45, (w - 2 * inset - 42) / 2))
