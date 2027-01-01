@@ -223,6 +223,99 @@ import Testing
 
   // The messages
 
+  @Test func aDraftPictureCanBeMarkedUpAndSavedBack() throws {
+    var preferences = Preferences()
+    preferences.resizeImageAttachments = false
+    let talk = try Talk(preferences)
+    defer { talk.window.close() }
+    let original = TalkOpenTests.png(6400, 40)
+    let file = Attachment(name: "route.png", bytes: original)
+    talk.chat.draft.files = [file]
+    talk.chat.draft.uploadedFiles[0] = .init(type: .image, id: "old", name: file.name, mimeType: "image/png", sizeBytes: original.count)
+    talk.settle()
+    let document = try #require(talk.chat.files.documentView)
+    let preview = try #require(lookViews(document).compactMap { $0 as? PreviewButton }.first)
+    preview.preview()
+    let viewer = try #require(PictureViewer.shown(in: talk.window))
+    let markup = try #require(Self.button("Markup", in: viewer))
+    markup.performClick(nil)
+    viewer.layoutSubtreeIfNeeded()
+    let canvas = try #require(viewer.scroll.documentView)
+    func event(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat) throws -> NSEvent {
+      try #require(NSEvent.mouseEvent(with: type, location: canvas.convert(NSPoint(x: x, y: y), to: nil),
+        modifierFlags: [], timestamp: 0, windowNumber: talk.window.windowNumber, context: nil,
+        eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+    canvas.mouseDown(with: try event(.leftMouseDown, 15, 15))
+    canvas.mouseDragged(with: try event(.leftMouseDragged, 39, 23))
+    canvas.mouseUp(with: try event(.leftMouseUp, 39, 23))
+    let save = try #require(Self.button("Save", in: viewer))
+    #expect(save.isEnabled)
+    try #require(Self.button("Undo", in: viewer)).performClick(nil)
+    #expect(!save.isEnabled)
+    #expect(talk.chat.draft.files.first?.data == original)
+    canvas.mouseDown(with: try event(.leftMouseDown, 12, 12))
+    canvas.mouseDragged(with: try event(.leftMouseDragged, 35, 25))
+    canvas.mouseUp(with: try event(.leftMouseUp, 35, 25))
+    save.performClick(nil)
+    #expect(talk.chat.draft.files.first?.name == "route.png")
+    let marked = try #require(talk.chat.draft.files.first?.data)
+    #expect(marked != original)
+    #expect(NSBitmapImageRep(data: marked)?.pixelsWide == 6400)
+    #expect(talk.chat.draft.uploadedFiles[0] == nil)
+  }
+
+  @Test(arguments: ["Draw", "Arrow"])
+  func erasingFollowsTheVisibleMarkup(_ tool: String) throws {
+    let viewer = PictureViewer([.init(name: "route.png", data: TalkOpenTests.png(100, 100), saveMarkup: { _ in true })],
+      at: 0, style: Style(Preferences()))
+    try #require(Self.button("Markup", in: viewer)).performClick(nil)
+    try #require(Self.button(tool, in: viewer)).performClick(nil)
+    let canvas = try #require(viewer.scroll.documentView as? PictureMarkup)
+    try mark(canvas, from: NSPoint(x: 10, y: 10), to: NSPoint(x: 90, y: 90))
+    try #require(Self.button("Erase", in: viewer)).performClick(nil)
+    try mark(canvas, from: NSPoint(x: 10, y: 90), to: NSPoint(x: 10, y: 90))
+    #expect(canvas.isEdited)
+    let ink = tool == "Arrow" ? NSPoint(x: 66, y: 88) : NSPoint(x: 50, y: 50)
+    try mark(canvas, from: ink, to: ink)
+    #expect(!canvas.isEdited)
+  }
+
+  @Test func markupCannotExportFromThePreviewWhenTheOriginalCannotDecode() throws {
+    let image = try #require(NSImage(data: TalkOpenTests.png()))
+    let canvas = PictureMarkup(image, source: Data())
+    try mark(canvas, from: NSPoint(x: 10, y: 10), to: NSPoint(x: 30, y: 30))
+    #expect(canvas.png() == nil)
+    #expect(canvas.isEdited)
+  }
+
+  @Test func oversizedMarkupKeepsTheEditorOpenAndReportsTheSaveFailure() throws {
+    let original = TalkOpenTests.png(6001, 6000)
+    var saved = false
+    let viewer = PictureViewer([.init(name: "route.png", data: original, saveMarkup: { _ in
+      saved = true
+      return true
+    })],
+      at: 0, style: Style(Preferences()))
+    try #require(Self.button("Markup", in: viewer)).performClick(nil)
+    let canvas = try #require(viewer.scroll.documentView as? PictureMarkup)
+    try mark(canvas, from: NSPoint(x: 10, y: 10), to: NSPoint(x: 30, y: 30))
+    try #require(Self.button("Save", in: viewer)).performClick(nil)
+    #expect(!saved)
+    #expect(viewer.scroll.documentView === canvas)
+    #expect(Self.words(viewer).contains(NativeStrings.text("Could not save picture")))
+  }
+
+  private func mark(_ canvas: PictureMarkup, from start: NSPoint, to end: NSPoint) throws {
+    func event(_ type: NSEvent.EventType, _ point: NSPoint) throws -> NSEvent {
+      try #require(NSEvent.mouseEvent(with: type, location: canvas.convert(point, to: nil),
+        modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+    canvas.mouseDown(with: try event(.leftMouseDown, start))
+    canvas.mouseDragged(with: try event(.leftMouseDragged, end))
+    canvas.mouseUp(with: try event(.leftMouseUp, end))
+  }
+
   @Test func aSentPictureOpensLarge() throws {
     let talk = try Talk()
     defer { talk.window.close() }

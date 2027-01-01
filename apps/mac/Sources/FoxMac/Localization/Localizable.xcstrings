@@ -52234,6 +52234,90 @@
         "zh": { "stringUnit": { "state": "translated", "value": "就绪后发送" } }
       }
     },
+    "Draw": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Zeichnen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Dibujar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Dessiner" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "描画" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "그리기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Rysuj" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Desenhar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Рисовать" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Rita" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "绘制" } }
+      }
+    },
+    "Arrow": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Pfeil" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Flecha" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Flèche" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "矢印" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "화살표" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Strzałka" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Seta" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Стрелка" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Pil" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "箭头" } }
+      }
+    },
+    "Erase": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Radieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Borrar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Effacer" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "消去" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "지우기" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Gumka" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Apagar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Стереть" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Sudda" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "擦除" } }
+      }
+    },
+    "Stroke color": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Strichfarbe" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Color del trazo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Couleur du trait" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "線の色" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "획 색상" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Kolor linii" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Cor do traço" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Цвет линии" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Streckfärg" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "笔画颜色" } }
+      }
+    },
+    "Cancel drawing": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Zeichnen abbrechen" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Cancelar dibujo" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Annuler le dessin" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "描画をキャンセル" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "그리기 취소" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Anuluj rysowanie" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Cancelar desenho" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Отменить рисование" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Avbryt ritning" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "取消绘制" } }
+      }
+    },
+    "Markup": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Markieren" } },
+        "es": { "stringUnit": { "state": "translated", "value": "Marcar" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Annoter" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "マークアップ" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "마크업" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Dodaj adnotacje" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Marcar" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Разметка" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Märkning" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "标注" } }
+      }
+    },
     "Retry upload": {
       "localizations": {
         "de": { "stringUnit": { "state": "translated", "value": "Upload wiederholen" } },
@@ -58126,6 +58210,20 @@
         "ru": { "stringUnit": { "state": "translated", "value": "Управляет %@." } },
         "sv": { "stringUnit": { "state": "translated", "value": "Hanteras av %@." } },
         "zh": { "stringUnit": { "state": "translated", "value": "由 %@ 管理。" } }
+      }
+    },
+    "Could not save picture": {
+      "localizations": {
+        "de": { "stringUnit": { "state": "translated", "value": "Bild konnte nicht gespeichert werden" } },
+        "es": { "stringUnit": { "state": "translated", "value": "No se pudo guardar la imagen" } },
+        "fr": { "stringUnit": { "state": "translated", "value": "Impossible d’enregistrer l’image" } },
+        "ja": { "stringUnit": { "state": "translated", "value": "画像を保存できませんでした" } },
+        "ko": { "stringUnit": { "state": "translated", "value": "사진을 저장하지 못했습니다" } },
+        "pl": { "stringUnit": { "state": "translated", "value": "Nie udało się zapisać obrazu" } },
+        "pt-BR": { "stringUnit": { "state": "translated", "value": "Não foi possível salvar a imagem" } },
+        "ru": { "stringUnit": { "state": "translated", "value": "Не удалось сохранить изображение" } },
+        "sv": { "stringUnit": { "state": "translated", "value": "Det gick inte att spara bilden" } },
+        "zh": { "stringUnit": { "state": "translated", "value": "无法保存图片" } }
       }
     },
     "Could not save on %1$@: %2$@": {

@@ -128,6 +128,7 @@ final class PreviewButton: NSButton {
     super.viewDidChangeEffectiveAppearance()
     popover?.appearance = effectiveAppearance
   }
+  var saveMarkup: ((Data) -> Bool)?
   var external: URL?
   var fileDrag: FileDrag?
   override func mouseDown(with event: NSEvent) {
@@ -543,6 +544,27 @@ extension Conversation {
     refresh()
   }
 
+  private func saveMarkup(_ bytes: Data, at index: Int, replacing original: Attachment, in holder: Draft) -> Bool {
+    guard mayReply, !draft.sending, !draft.pendingLaunch, holder.loadingFiles == 0,
+      fileDraft === holder, holder.files.indices.contains(index), holder.files[index] == original else { return false }
+    var file = original
+    if (file.name as NSString).pathExtension.lowercased() != "png" {
+      file = Attachment(name: (file.name as NSString).deletingPathExtension + ".png", bytes: bytes)
+    } else {
+      file.bytes = bytes
+      file.legacyFile = nil
+    }
+    file = file.scaledImage(resize: resizeImageAttachments)
+    holder.files[index] = file
+    holder.uploadedFiles[index] = nil
+    holder.failedUploads[index] = nil
+    holder.runningUploads.filter { $0.file == original }.forEach { $0.task.cancel() }
+    holder.runningUploads.removeAll { $0.file == original }
+    refresh()
+    startUploads()
+    return true
+  }
+
   func previews() {
     let draft = fileDraft
     files.isHidden = draft.files.isEmpty
@@ -568,6 +590,10 @@ extension Conversation {
       let remove = s.button("Remove " + file.title, "xmark") { [weak self] in self?.removeComposerFile(i, of: draft, file: file) }
       var width = side
       if picture {
+        button.saveMarkup = { [weak self, weak draft] bytes in
+          guard let self, let draft else { return false }
+          return saveMarkup(bytes, at: i, replacing: file, in: draft)
+        }
         button.imagePosition = .imageOnly
         button.image = button.image.map { square($0, side: side) }
         button.setAccessibilityLabel(file.name)
