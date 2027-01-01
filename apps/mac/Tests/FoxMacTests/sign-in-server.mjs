@@ -30,6 +30,8 @@ sockets.on("connection", (connection) => {
   let auth;
   let flow = 0;
   let stopping = false;
+  let method;
+  const calls = [];
   const empty = {
     instanceId: "antigravity",
     phase: "idle",
@@ -78,10 +80,74 @@ sockets.on("connection", (connection) => {
       },
     });
 
+  // Codex offers two ways. The way "stuck" cannot be cancelled.
+  const codex = (id, tag, payload) => {
+    switch (tag) {
+      case "provider.auth.subscribe":
+        state = {
+          ...empty,
+          instanceId: "codex",
+          methods: [
+            { id: "chatgpt", name: "ChatGPT account" },
+            { id: "apiKey", name: "API key" },
+          ],
+        };
+        return false;
+      case "provider.auth.start":
+        if (stopping) return false;
+        flow += 1;
+        method = payload.methodId;
+        publish({ phase: "starting", flowId: `flow-${flow}`, interaction: null });
+        publish({
+          phase: "waiting",
+          authorizationUrl: method === "apiKey" ? null : "https://auth.openai.com/oauth/authorize",
+          interaction:
+            method === "apiKey"
+              ? {
+                  type: "credentials",
+                  id: "apiKey",
+                  fields: [{ name: "apiKey", label: "OpenAI API key", secret: true }],
+                }
+              : {
+                  type: "browser",
+                  id: "browser",
+                  url: "https://auth.openai.com/oauth/authorize",
+                  requiresConsent: false,
+                  acceptsCallback: false,
+                },
+        });
+        exit(id, state);
+        return true;
+      case "provider.auth.cancel":
+        if (method !== "stuck") return false;
+        refuse(id, "Provider sign-in is changing.");
+        return true;
+      default:
+        return false;
+    }
+  };
+  const instances = {
+    codex: { driver: "codex", config: { binaryPath: "~/bin/codex" } },
+    deepseek: {
+      driver: "claudeAgent",
+      config: { vendor: "deepseek", vendorModels: [{ slug: "chat-b", name: "B" }] },
+    },
+    kiro: {
+      driver: "kiro",
+      environment: [
+        { name: "OTHER", value: "1" },
+        { name: "KIRO_API_KEY", value: "", sensitive: true },
+      ],
+    },
+  };
+
   connection.on("message", (data) => {
     const { _tag, id, tag, payload } = JSON.parse(data);
     if (_tag === "Ping") return send({ _tag: "Pong" });
     if (_tag !== "Request") return;
+    if (tag === "fixture.calls") return exit(id, calls);
+    calls.push({ tag, payload });
+    if (payload?.instanceId === "codex" && codex(id, tag, payload)) return;
     switch (tag) {
       case "provider.auth.subscribe":
         auth = id;
@@ -135,6 +201,15 @@ sockets.on("connection", (connection) => {
           stopping = false;
           exit(id, state);
         }, 200);
+      case "server.getSettings":
+        return exit(id, { providerInstances: instances });
+      case "server.updateSettings": {
+        const { instanceId, instance } = payload.providerInstanceMutation;
+        instances[instanceId] = instance;
+        return exit(id, {});
+      }
+      case "server.checkModelVendor":
+        return exit(id, { status: "ok", models: [{ slug: "chat-b", name: "B" }] });
       default:
         return exit(id, {});
     }

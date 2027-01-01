@@ -6,11 +6,12 @@
     case openrouter, deepseek, opencode, registry
 
     var id: String { rawValue }
-    var title: String {
+    @MainActor var title: String { self == .opencode ? NativeStrings.text("OpenCode models") : name }
+    var name: String {
       switch self {
       case .openrouter: "OpenRouter"
       case .deepseek: "DeepSeek"
-      case .opencode: "OpenCode models"
+      case .opencode: "OpenCode"
       case .registry: "ACP Registry"
       }
     }
@@ -32,9 +33,39 @@
     }
   }
 
+  /// What is picked after a key was checked.
+  struct VendorChoice: Equatable {
+    var plan: String?
+    var models: [String]
+
+    init(plan: String?, models: [String]) {
+      self.plan = plan
+      self.models = models
+    }
+
+    /// A saved plan that the key no longer has is not replaced without the person.
+    init(_ checked: OnboardingVendor, saved: SavedVendor?) {
+      if let plan = saved?.plan, checked.plan != plan {
+        self.init(plan: nil, models: [])
+        return
+      }
+      let plan = checked.plan ?? checked.plans?.first?.plan
+      let offered = Self.offered(checked, plan: plan, first: []).map(\.slug)
+      let kept = (saved?.models ?? []).filter(offered.contains)
+      self.init(plan: plan, models: kept.isEmpty ? Array(offered.prefix(1)) : kept)
+    }
+
+    static func offered(_ checked: OnboardingVendor, plan: String?, first: [String]) -> [OnboardingVendor.Model] {
+      let plans = checked.plans ?? []
+      let models = plans.isEmpty ? checked.models : plans.first { $0.plan == plan }?.models ?? []
+      return models.filter { first.contains($0.slug) } + models.filter { !first.contains($0.slug) }
+    }
+  }
+
   struct OnboardingAgentCatalogSheet: View {
     let catalog: OnboardingAgentCatalog
     let server: RemoteServer?
+    let saved: SavedVendor?
     let close: () -> Void
     @State private var key = ""
     @State private var query = ""
@@ -45,6 +76,16 @@
     @State private var selectedAgent: OnboardingRegistryAgent?
     @State private var problem: String?
     @State private var operation: Task<Void, Never>?
+
+    init(catalog: OnboardingAgentCatalog, server: RemoteServer?, saved: SavedVendor? = nil, checked: OnboardingVendor? = nil,
+      close: @escaping () -> Void) {
+      (self.catalog, self.server, self.saved, self.close) = (catalog, server, saved, close)
+      guard let checked else { return }
+      let choice = VendorChoice(checked, saved: saved)
+      _checked = State(initialValue: checked)
+      _plan = State(initialValue: choice.plan)
+      _models = State(initialValue: choice.models)
+    }
 
     var body: some View {
       VStack(alignment: .leading, spacing: 14) {
@@ -65,10 +106,10 @@
             .disabled(operation != nil || server == nil)
             .keyboardShortcut(.defaultAction)
           } else if catalog != .registry {
-            Button(NativeStrings.text(checked == nil ? "Continue" : "Add models")) {
+            Button(NativeStrings.text(checked == nil ? "Continue" : saved == nil ? "Add models" : "Save")) {
               if checked == nil { checkKey() } else { save() }
             }
-            .disabled(server == nil || operation != nil || (checked == nil ? key.isEmpty : models.isEmpty))
+            .disabled(server == nil || operation != nil || (checked == nil ? key.isEmpty && saved == nil : models.isEmpty))
             .keyboardShortcut(.defaultAction)
           }
         }
@@ -125,15 +166,18 @@
           link("Add credit", catalog.creditPage)
         }
         Text(NativeStrings.text("Choose the models you want to use in Fox.")).foregroundStyle(.secondary)
-        if let plans = checked.plans, plans.count > 1 {
-          Picker("Plan", selection: $plan) {
+        if let plans = checked.plans, plans.count > 1 || !plans.isEmpty && plan == nil {
+          Picker(NativeStrings.text("Plan"), selection: SwiftUI.Binding(get: { plan }, set: { picked in
+            plan = picked
+            models = VendorChoice.offered(checked, plan: picked, first: []).prefix(1).map(\.slug)
+          })) {
             ForEach(plans, id: \.plan) { plan in
-              Text(plan.plan == "go" ? "Go" : "Credits").tag(Optional(plan.plan))
+              Text(NativeStrings.text(plan.plan == "go" ? "Go subscription" : "Pay as you go")).tag(Optional(plan.plan))
             }
           }
-          .onChange(of: plan) { _, _ in models.removeAll() }
+          .pickerStyle(.radioGroup)
         }
-        let available = checked.plans?.first { $0.plan == plan }?.models ?? checked.models
+        let available = VendorChoice.offered(checked, plan: plan, first: saved?.models ?? [])
         LiteralSearchBox(NativeStrings.text("Search models…"), text: $query)
         ScrollView {
           VStack(alignment: .leading, spacing: 8) {
@@ -149,8 +193,10 @@
         .frame(height: 210)
         Button(NativeStrings.text("Change key")) { self.checked = nil; models.removeAll(); query = "" }
       } else {
-        Text(said("Use your own API key to connect %1$@ on this computer.", catalog.title)).foregroundStyle(.secondary)
-        SecureField(NativeStrings.text("API key"), text: $key)
+        Text(said(saved == nil ? "Use your own API key to connect %1$@ on this computer." : AgentSignInWords.changeVendor, catalog.name))
+          .foregroundStyle(.secondary)
+        SecureField(NativeStrings.text("API key"), text: $key,
+          prompt: Text(NativeStrings.text(saved == nil ? "API key" : "Leave empty to keep the saved key")))
         link("Get a key", catalog.keyPage)
       }
     }
@@ -180,24 +226,25 @@
 
     private func checkKey() {
       key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !key.isEmpty else { return }
+      guard !key.isEmpty || saved != nil else { return }
       work("Couldn’t check the API key. Try again.") { server in
-        let result = try await server.checkOnboardingVendor(catalog.rawValue, key: key)
+        let result = try await server.checkOnboardingVendor(catalog.rawValue, key: key, instance: saved?.instanceId)
         try Task.checkCancellation()
         guard result.status == "ok" || result.status == "noCredit" && catalog != .opencode else {
           problem = result.status == "wrongKey" ? "The vendor refused that API key." : "The vendor is unavailable for this account."
           return
         }
-        plan = result.plan ?? result.plans?.first?.plan
+        let choice = VendorChoice(result, saved: saved)
+        plan = choice.plan
+        models = choice.models
         checked = result
-        let available = result.plans?.first { $0.plan == plan }?.models ?? result.models
-        models = available.first.map { [$0.slug] } ?? []
       }
     }
 
     private func save() {
-      work("Couldn’t add these models. Try again.") { server in
-        try await server.saveOnboardingVendor(catalog.rawValue, key: key, models: models, plan: plan)
+      work(saved == nil ? "Couldn’t add these models. Try again." : "Couldn’t save the changes. Try again.") { server in
+        try await server.saveOnboardingVendor(catalog.rawValue, key: key, models: models, plan: plan,
+          instance: saved?.instanceId, planChanged: saved?.plan != nil && saved?.plan != plan)
         if !Task.isCancelled { close() }
       }
     }

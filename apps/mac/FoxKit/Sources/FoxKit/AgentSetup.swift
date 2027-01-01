@@ -1,14 +1,17 @@
 import Foundation
 
 package struct SetupAgent: Decodable, Sendable, Identifiable {
-  package struct Auth: Decodable, Sendable { package let status: String }
+  package struct Auth: Decodable, Sendable {
+    package let status: String
+    package let canLogout: Bool?
+  }
   package struct Capabilities: Decodable, Sendable {
     package let canAuthenticate: Bool
     package let canInstall: Bool?
     package let documentationUrl: URL?
   }
   package let instanceId, driver: String
-  package let displayName, version, installedVersion: String?
+  package let displayName, version, installedVersion, vendor: String?
   package let enabled, installed: Bool
   package let auth: Auth
   package let setup: Capabilities?
@@ -283,6 +286,18 @@ extension RemoteServer {
     guard let name = Self.setupKeyName(driver), !value.isEmpty else {
       throw FoxClientError.invalidFrame
     }
+    try await setSetupKey(instanceId, driver: driver, name: name, value: value)
+  }
+
+  package func setupKeySaved(_ instanceId: String, name: String) async throws -> Bool {
+    struct Settings: Decodable, Sendable { let providerInstances: [String: [String: JSONValue]] }
+    let settings: Settings = try await read("server.getSettings", [String: String]())
+    guard case .array(let variables) = settings.providerInstances[instanceId]?["environment"] else { return false }
+    return variables.contains { if case .object(let fields) = $0 { fields["name"] == .string(name) } else { false } }
+  }
+
+  /// A nil value removes the key.
+  package func setSetupKey(_ instanceId: String, driver: String, name: String, value: String?) async throws {
     try await updateSetupInstance(instanceId, driver: driver) { instance in
       var variables: [JSONValue] = []
       if case .array(let current) = instance["environment"] {
@@ -293,8 +308,10 @@ extension RemoteServer {
           return name != key
         }
       }
-      variables.append(
-        .object(["name": .string(name), "value": .string(value), "sensitive": .bool(true)]))
+      if let value {
+        variables.append(
+          .object(["name": .string(name), "value": .string(value), "sensitive": .bool(true)]))
+      }
       instance["environment"] = .array(variables)
     }
   }
@@ -334,6 +351,15 @@ extension RemoteServer {
 
   package func cancelAgentSignIn(_ id: String, flow: String) async throws {
     try await link.call("provider.auth.cancel", ["instanceId": id, "flowId": flow])
+  }
+
+  package func signOutAgent(_ id: String) async throws {
+    try await link.call("provider.auth.logout", ["instanceId": id])
+  }
+
+  /// The server checks the key of DeepSeek Harness before it saves it.
+  package func saveDeepSeekKey(_ id: String, key: String) async throws {
+    try await link.call("server.saveDsh", ["instanceId": id, "key": key])
   }
 
   package func githubSetup() async throws -> GitHubSetup? {

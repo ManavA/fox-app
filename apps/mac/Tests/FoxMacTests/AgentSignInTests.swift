@@ -12,11 +12,12 @@
       "https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback&state=login-state"
 
     static func row(
-      _ driver: String, auth: String = "unauthenticated", canAuthenticate: Bool = true, name: String? = nil
+      _ driver: String, auth: String = "unauthenticated", canAuthenticate: Bool = true, name: String? = nil,
+      vendor: String? = nil, canLogout: Bool? = nil
     ) throws -> SetupRow {
       SetupRow(try JSONDecoder().decode(SetupAgent.self, from: Data(
         """
-        {"instanceId":"\(driver)","driver":"\(driver)","displayName":"\(name ?? driver)","enabled":true,"installed":true,"auth":{"status":"\(auth)"},"setup":{"canAuthenticate":\(canAuthenticate)}}
+        {"instanceId":"\(driver)","driver":"\(driver)","displayName":"\(name ?? driver)","enabled":true,"installed":true,"auth":{"status":"\(auth)"\(canLogout.map { ",\"canLogout\":\($0)" } ?? "")},"setup":{"canAuthenticate":\(canAuthenticate)}\(vendor.map { ",\"vendor\":\"\($0)\"" } ?? "")}
         """.utf8)))
     }
 
@@ -390,6 +391,176 @@
       #expect(requestFailure(Data(frame.utf8)) == .rejected("Google sign-in expired. Start sign-in again."))
     }
 
+    static let codexWays = #"[{"id":"chatgpt","name":"ChatGPT account"},{"id":"apiKey","name":"API key"}]"#
+
+    struct Call: Decodable, Sendable { let tag: String; let payload: JSONValue }
+    private func calls(_ server: RemoteServer, _ tags: String...) async throws -> [Call] {
+      let all: [Call] = try await server.read("fixture.calls", [String: String]())
+      return all.filter { tags.contains($0.tag) }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func anotherWayStopsTheRunningSignInFirst() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        var opened = 0
+        model.openURL = { _ in opened += 1; return true }
+        let codex = try Self.row("codex")
+        model.select(codex)
+        try await wait("No methods.") { model.auth?.methods?.count == 2 }
+        model.start(codex, method: "chatgpt")
+        try await wait("The page did not open.") { opened == 1 && !model.busy }
+        #expect(model.otherWays.map(\.id) == ["apiKey"])
+        model.switchWay(codex, to: "apiKey")
+        try await wait("The key is not asked for.") { model.auth?.interaction?.id == "apiKey" && !model.busy }
+        #expect(model.otherWays.map(\.id) == ["chatgpt"])
+        #expect(try await calls(server, "provider.auth.start", "provider.auth.cancel").map(\.tag)
+          == ["provider.auth.start", "provider.auth.cancel", "provider.auth.start"])
+
+        model.useTerminal(codex)
+        try await wait("No command.") { model.review != nil }
+        #expect(model.review?.text == "~/bin/codex login")
+        #expect(model.auth?.phase == "cancelled" && opened == 1)
+      }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func aSignInThatDoesNotStopKeepsItsPlace() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        model.openURL = { _ in true }
+        let codex = try Self.row("codex")
+        model.select(codex)
+        try await wait("No methods.") { model.auth?.methods?.count == 2 }
+        model.start(codex, method: "stuck")
+        try await wait("It did not start.") { model.auth?.phase == "waiting" && !model.busy }
+        model.useTerminal(codex)
+        try await wait("The refusal is not shown.") { model.failure != nil && !model.busy }
+        #expect(model.review == nil && model.auth?.phase == "waiting")
+        model.switchWay(codex, to: "apiKey")
+        try await wait("The refusal is not shown.") { model.failure != nil && !model.busy }
+        #expect(try await calls(server, "provider.auth.start").count == 1)
+      }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func signOutAsksFirst() async throws {
+      try await withServer { server in
+        let model = AgentSetupModel(server: server)
+        model.select(try Self.row("codex", auth: "authenticated", name: "Codex"))
+        try await wait("No methods.") { model.auth != nil }
+        model.confirming = .signOut
+        #expect(try await page(model).contains { $0.contains("Sign out of Codex?") })
+        #expect(try await calls(server, "provider.auth.logout").isEmpty)
+        model.signOut()
+        try await wait("It did not finish.") { model.confirming == nil && !model.busy }
+        #expect(model.failure == nil)
+        #expect(try await calls(server, "provider.auth.logout").first?.payload == .object(["instanceId": .string("codex")]))
+      }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SETUP_TEST_NODE"] != nil))
+    func aSavedKeyCanChangeOrGo() async throws {
+      try await withServer { server in
+        let saved = try #require(try await server.savedVendor("deepseek"))
+        #expect(saved.vendor == "deepseek" && saved.models == ["chat-b"] && saved.plan == nil)
+        _ = try await server.checkOnboardingVendor("deepseek", key: "", instance: "deepseek")
+        #expect(try await calls(server, "server.checkModelVendor").last?.payload
+          == .object(["vendor": .string("deepseek"), "instanceId": .string("deepseek")]))
+        try await server.saveOnboardingVendor("opencode", key: "", models: ["m"], plan: "go", instance: "oc", planChanged: true)
+        #expect(try await calls(server, "server.saveModelVendor").last?.payload == .object([
+          "vendor": .string("opencode"), "instanceId": .string("oc"), "plan": .string("go"),
+          "confirmPlanChange": .bool(true), "models": .array([.string("m")])]))
+
+        let model = AgentSetupModel(server: server)
+        model.select(try Self.row("kiro", auth: "authenticated", canAuthenticate: false))
+        try await wait("The saved key is not known.") { model.keySaved }
+        #expect(try await page(model).contains { $0.contains("Change") && $0.contains("key") })
+        model.removeKey()
+        try await wait("The key stays.") { !model.keySaved && !model.busy }
+        let change = try await calls(server, "server.updateSettings").last?.payload
+        guard case .object(let input) = change, case .object(let mutation) = input["providerInstanceMutation"],
+          case .object(let instance) = mutation["instance"] else { Issue.record("No change was sent."); return }
+        #expect(instance["environment"] == .array([.object(["name": .string("OTHER"), "value": .string("1")])]))
+      }
+    }
+
+    @Test func savedModelsComeFirstAndAPlanChangeIsAPersonsChoice() throws {
+      func answer(_ json: String) throws -> OnboardingVendor { try JSONDecoder().decode(OnboardingVendor.self, from: Data(json.utf8)) }
+      let plain = try answer(#"{"status":"ok","models":[{"slug":"a","name":"A"},{"slug":"b","name":"B"}]}"#)
+      #expect(VendorChoice(plain, saved: nil) == VendorChoice(plan: nil, models: ["a"]))
+      #expect(VendorChoice(plain, saved: .init(instanceId: "x", vendor: "deepseek", plan: nil, models: ["b", "gone"])) == VendorChoice(plan: nil, models: ["b"]))
+      #expect(VendorChoice.offered(plain, plan: nil, first: ["b"]).map(\.slug) == ["b", "a"])
+      let plans = try answer(#"{"status":"ok","models":[],"plan":"payg","plans":[{"plan":"payg","models":[{"slug":"a","name":"A"}]}]}"#)
+      let go = SavedVendor(instanceId: "x", vendor: "opencode", plan: "go", models: ["a"])
+      #expect(VendorChoice(plans, saved: go) == VendorChoice(plan: nil, models: []))
+      #expect(VendorChoice.offered(plans, plan: nil, first: []).isEmpty)
+    }
+
+    @Test func otherWaysAreOfferedOnlyWhereTheyExist() async throws {
+      func shown(_ driver: String, _ state: AgentSignIn, local: Bool = true, open: Bool = false) async throws -> [String] {
+        let model = AgentSetupModel(server: nil, local: local)
+        model.openURL = { _ in true }
+        model.focused = try Self.row(driver)
+        model.take(state)
+        model.waysShown = open
+        return try await page(model)
+      }
+      let codex = try Self.state("waiting", url: "https://auth.openai.com/oauth/authorize", methods: Self.codexWays)
+      #expect(try await shown("codex", codex).contains { $0.contains("Other ways to sign in") })
+      let open = try await shown("codex", codex, open: true)
+      #expect(open.contains { $0.hasSuffix(" key") } && open.contains { $0.contains("Use a terminal") }, "\(open)")
+      #expect(!open.contains { $0.contains("ChatGPT account") })
+      // Fox cannot open a terminal on another computer.
+      #expect(try await !shown("codex", codex, local: false, open: true).contains { $0.contains("terminal") })
+      #expect(try await !shown("antigravity", Self.waiting("antigravity")).contains { $0.contains("Other ways") })
+      #expect(try await shown("codex", Self.state("idle", methods: Self.codexWays)).contains { $0.contains("Use a terminal") })
+    }
+
+    @Test func theTerminalCommandUsesTheSavedProgram() {
+      #expect(SetupCommand.login("claudeAgent", program: nil)?.text == "claude auth login")
+      #expect(SetupCommand.login("codex", program: "")?.text == "codex login")
+      #expect(SetupCommand.login("claudeAgent", program: "/opt/tools/claude")?.text == "/opt/tools/claude auth login")
+      for bad in ["/opt/my tools/claude", "claude; rm x", "$(id)", "-x"] { #expect(SetupCommand.login("codex", program: bad) == nil, "\(bad)") }
+      #expect(SetupCommand.login("cursor", program: nil) == nil)
+    }
+
+    @Test func signOutIsOfferedOnlyWhereItWorks() async throws {
+      for (driver, auth, can, allowed, offered) in [
+        ("codex", "authenticated", true, nil, true), ("codex", "unauthenticated", true, nil, false),
+        ("cursor", "authenticated", true, false, false), ("claudeAgent", "authenticated", false, nil, false),
+        ("githubCopilot", "authenticated", true, true, true), ("githubCopilot", "authenticated", true, false, false),
+      ] as [(String, String, Bool, Bool?, Bool)] {
+        let model = AgentSetupModel(server: nil)
+        model.focused = try Self.row(driver, auth: auth, canAuthenticate: can, canLogout: allowed)
+        model.auth = .idle
+        let text = try await page(model)
+        #expect(text.contains("Sign out") == offered, "\(driver) \(auth): \(text)")
+        #expect(text.contains { $0.contains("GitHub CLI") } == (driver == "githubCopilot" && allowed == false), "\(text)")
+      }
+    }
+
+    @Test func aVendorShowsItsKeyPage() async throws {
+      let model = AgentSetupModel(server: nil)
+      model.select(try Self.row("claudeAgent", auth: "authenticated", canAuthenticate: false, name: "DeepSeek", vendor: "deepseek"))
+      let shown = try await page(model)
+      #expect(shown.contains { $0.contains("Change key and models") }, "\(shown)")
+      #expect(!shown.contains { $0.contains("Settings under") || $0.contains("terminal") })
+    }
+
+    @Test func serverReasonsAreReadInTheLanguageOfThePerson() {
+      defer { NativeStrings.choice = nil }
+      NativeStrings.choice = "en"
+      #expect(AgentSignInReasons.text("Antigravity exited unexpectedly (1). Start sign-in again.") == "Antigravity exited unexpectedly (1). Start sign-in again.")
+      NativeStrings.choice = "de"
+      #expect(AgentSignInReasons.text("Antigravity exited unexpectedly (1). Start sign-in again.") == "Der Agent wurde vor dem Ende der Anmeldung beendet. Starte sie erneut.")
+      #expect(AgentSignInReasons.text("Could not sign out of Claude Code. Exit 2") == "Die Abmeldung hat nicht geklappt. Versuche es erneut. Exit 2")
+      #expect(AgentSignInReasons.text("A new sentence.") == "A new sentence.")
+      for (_, sentences) in AgentSignInReasons.groups {
+        for sentence in sentences { #expect(AgentSignInReasons.text(sentence) != sentence, "\(sentence)") }
+      }
+    }
+
     @Test(.enabled(if: ProcessInfo.processInfo.environment["FOX_SIGNIN_PICTURES"] != nil))
     func pictures() async throws {
       NSApplication.shared.setActivationPolicy(.prohibited)
@@ -414,6 +585,11 @@
         ("checking", "antigravity", try Self.state("verifying"), true),
         ("expired", "antigravity", try Self.state("failed", message: "Google sign-in expired. Start sign-in again."), true),
         ("methods", "claudeAgent", try Self.state("idle", methods: methods), true),
+        ("ways", "codex", try Self.state("waiting", url: "https://auth.openai.com/oauth/authorize", methods: Self.codexWays), true),
+        ("signedin", "codex", try Self.state("idle", methods: Self.codexWays), true),
+        ("signout", "codex", try Self.state("idle", methods: Self.codexWays), true),
+        ("savedkey", "kiro", .idle, true),
+        ("vendor", "deepseek", .idle, true),
       ]
       NativeStrings.choice = env["FOX_SIGNIN_LANGUAGE"]
       defer { NativeStrings.choice = nil }
@@ -425,7 +601,18 @@
             model.openURL = { _ in opens }
             model.focused = model.agents.first { $0.id == driver }
             model.wantsPage = true
+            if ["signedin", "signout", "savedkey", "vendor"].contains(name),
+              let row = try? Self.row(driver == "deepseek" ? "claudeAgent" : driver, auth: "authenticated", canAuthenticate: driver == "codex",
+                name: ["codex": "Codex", "kiro": "Kiro"][driver] ?? "DeepSeek", vendor: driver == "deepseek" ? driver : nil)
+            {
+              model.focused = row
+              model.agents = [row]
+            }
             model.take(state)
+            model.waysShown = name == "ways"
+            model.confirming = name == "signout" ? .signOut : nil
+            model.keySaved = name == "savedkey"
+            if name == "vendor" { model.savedVendor = .init(instanceId: "claudeAgent", vendor: "deepseek", plan: nil, models: ["b"]) }
           }
           for size in [NSSize(width: 500, height: 530), NSSize(width: 1203, height: 807)] {
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -462,12 +649,27 @@
           try await Task.sleep(for: .milliseconds(80))
           try OverlayPictures.save(OverlayPictures.picture(view), to: root.appending(path: "window-\(name)-\(dark ? "dark" : "light").png"))
         }
+        let vendor = try JSONDecoder().decode(OnboardingVendor.self, from: Data(
+          #"{"status":"ok","models":[],"plan":"go","plans":[{"plan":"go","models":[{"slug":"a","name":"Model A"},{"slug":"b","name":"Model B"}]},{"plan":"payg","models":[]}]}"#.utf8))
+        let saved = SavedVendor(instanceId: "x", vendor: "opencode", plan: "go", models: ["b"])
+        for (name, checked) in [("key", nil), ("models", vendor)] as [(String, OnboardingVendor?)] {
+          let view = NSHostingView(rootView: OnboardingAgentCatalogSheet(catalog: .opencode, server: nil, saved: saved, checked: checked) {}
+            .background(Color(nsColor: .windowBackgroundColor)))
+          let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+          window.isReleasedWhenClosed = false
+          defer { window.close() }
+          window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+          window.contentView = view
+          view.layoutSubtreeIfNeeded()
+          try await Task.sleep(for: .milliseconds(80))
+          try OverlayPictures.save(OverlayPictures.picture(view), to: root.appending(path: "sheet-\(name)-\(dark ? "dark" : "light").png"))
+        }
       }
     }
 
     @Test func theTextsExistInEveryLanguage() throws {
       for language in NativeStrings.languages where language != "en" {
-        for text in AgentSignInWords.all {
+        for text in AgentSignInWords.all + AgentSignInReasons.direct + AgentSignInReasons.groups.map(\.key) {
           #expect(NativeStrings.text(text, language: language) != text, "\(language): \(text)")
         }
       }

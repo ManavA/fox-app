@@ -15,6 +15,17 @@
     static let deviceSetting = "First time? Turn on device code sign-in in the ChatGPT security settings."
     static let elsewhere = "Fox cannot sign in to %1$@. Use its own sign-in, or add its key in Settings under Environment variables."
     static let onThatComputer = "On that computer, run %1$@ in a terminal. Then choose Check Again."
+    static let signOut = "Sign out of %1$@? This stops running chats that use this sign-in. Your chats are kept."
+    static let copilotSignOut = "This also signs out Copilot in the terminal and every other Copilot agent with this login."
+    static let githubLogin = "Copilot uses the login of your GitHub CLI, so you cannot sign out here. Switch the account to give Copilot its own login."
+    static let removeKey = "Remove the saved API key of %1$@?"
+    static let changeVendor = "Change your %1$@ key, or pick other models."
+    static let account = [
+      "Other ways to sign in", "Use a terminal", "Sign out", "Change API key…", "Remove API key", "Remove",
+      "Couldn’t remove the key. Try again.", "Could not sign out. Try again.", "Change key and models…",
+      "Leave empty to keep the saved key", "Couldn’t save the changes. Try again.", "Go subscription", "Pay as you go",
+      "Couldn’t run the command in Fox.", "OpenCode models",
+    ]
     static let fields = ["Code from the Antigravity page", "Code from the sign-in page", "Address of the last page", "OpenAI API key", "ghe.com address"]
     static let steps = [
       "Starting the sign-in…", "Checking your sign-in…", "Another window or device is signing in right now.",
@@ -44,7 +55,7 @@
       "The vendor refused that API key.", "The vendor is unavailable for this account.",
     ]
     static let all = [openWithCode, closedWithCode, open, closed, address, notOpened, unsafe, device, deviceSetting, elsewhere, onThatComputer]
-      + fields + steps + answers + methods + status + keys
+      + [signOut, copilotSignOut, githubLogin, removeKey, changeVendor] + account + fields + steps + answers + methods + status + keys
   }
 
   /// One running sign-in: the page, the code or the question, and the way out.
@@ -86,6 +97,28 @@
               .disabled(model.busy || !complete)
           }
           if auth.flowId != nil { Button(NativeStrings.text("Cancel")) { model.cancelSignIn() } }
+        }
+        if auth.flowId != nil, let row = model.focused { ways(row) }
+      }
+    }
+
+    @ViewBuilder private func ways(_ row: SetupRow) -> some View {
+      let terminal = model.local && row.hasSecondWay
+      let key = row.keyName != nil && auth.methods?.contains { $0.id == "apiKey" } != true
+      if terminal || key || !model.otherWays.isEmpty {
+        Button { model.waysShown.toggle() } label: {
+          Label(NativeStrings.text("Other ways to sign in"), systemImage: model.waysShown ? "chevron.down" : "chevron.right")
+        }
+        .buttonStyle(.plain).foregroundStyle(.secondary)
+        .accessibilityValue(model.waysShown ? "Expanded" : "Collapsed")
+        if model.waysShown {
+          Group {
+            ForEach(model.otherWays) { way in
+              Button(NativeStrings.text(way.name)) { model.switchWay(row, to: way.id) }
+            }
+            if key { Button(NativeStrings.text("Use an API Key…")) { model.useKey() } }
+            if terminal { Button(NativeStrings.text("Use a terminal")) { model.useTerminal(row) } }
+          }.disabled(model.busy)
         }
       }
     }
@@ -129,7 +162,7 @@
     }
 
     private func note(_ text: String) -> some View {
-      Text(NativeStrings.text(text)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+      Text(AgentSignInReasons.text(text)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     private func entry(_ label: String, secret: Bool, text: SwiftUI.Binding<String>) -> some View {
@@ -190,7 +223,7 @@
   struct SignInProblem: View {
     let text: String
     var body: some View {
-      Text(NativeStrings.text(text)).foregroundStyle(Color(nsColor: .systemRed)).fixedSize(horizontal: false, vertical: true)
+      Text(AgentSignInReasons.text(text)).foregroundStyle(Color(nsColor: .systemRed)).fixedSize(horizontal: false, vertical: true)
     }
   }
 
