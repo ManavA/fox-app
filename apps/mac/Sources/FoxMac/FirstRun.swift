@@ -570,7 +570,7 @@ enum FirstRunMeasures {
 
   private func quietButton() -> NSView? {
     switch step {
-    case .welcome: return button("Skip for now", .plain) { [weak self] in self?.finish() }
+    case .welcome, .look: return button("Skip for now", .plain) { [weak self] in self?.finish() }
     case .permissions:
       #if FOX_STORE
         return nil

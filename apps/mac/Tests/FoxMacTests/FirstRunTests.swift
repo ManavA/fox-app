@@ -696,11 +696,12 @@ actor DraftServerProbe: FoxServer {
 }
 
 #if !FOX_STORE
-@Test @MainActor func setupCanSkipFromWelcome() throws {
+@Test(arguments: [FirstRunProgress.Step.welcome, .look]) @MainActor
+func setupCanSkipFromWelcomeOrLook(_ step: FirstRunProgress.Step) throws {
   let app = Application(server: FixtureServer(), live: false)
   let defaults = try #require(UserDefaults(suiteName: UUID().uuidString))
   let progress = FirstRunProgress(defaults)
-  let page = FirstRunPage(app, progress: progress)
+  let page = FirstRunPage(app, progress: progress, step: step)
   page.frame.size = NSSize(width: 1220, height: 800)
   page.layoutSubtreeIfNeeded()
   let skip = try #require(allViews(page).compactMap { $0 as? ActionButton }
