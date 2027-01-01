@@ -13,6 +13,7 @@ import {
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
+import { activeTaskListStep } from "@t3tools/shared/orchestrationV2TaskList";
 import { redactSecrets } from "@t3tools/shared/redactSecrets";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
@@ -149,18 +150,45 @@ function addThread(
     updatedAt: DateTime.formatIso(shell.updatedAt),
     ...(threadLink ? { link: threadLink(shell.id) } : {}),
   };
+  const steps = shell.activeTodoSteps;
+  const active = steps === undefined ? null : activeTaskListStep(steps);
+  const progress =
+    active === null || steps === undefined
+      ? {}
+      : {
+          progress: {
+            done: steps.filter((step) => step.status === "completed").length,
+            failed: 0,
+            step:
+              active.current.durationAnchorAt === undefined
+                ? null
+                : {
+                    name: active.current.text,
+                    kind: "todo",
+                    status: active.current.status,
+                    startedAt: active.current.durationAnchorAt,
+                  },
+            sequence: {
+              names: steps.map((step) => step.text),
+              running: [active.current.text],
+              position: active.position,
+              ...(active.next === undefined ? {} : { next: active.next.text }),
+            },
+          },
+        };
   if (shell.pendingRuntimeRequest !== null) {
-    rows.needsPerson.push({ ...thread, status: shell.pendingRuntimeRequest.kind });
+    rows.needsPerson.push({ ...thread, ...progress, status: shell.pendingRuntimeRequest.kind });
   } else if ((shell.pendingGuestMessageCount ?? 0) > 0) {
-    rows.needsPerson.push({ ...thread, status: "guest_message" });
+    rows.needsPerson.push({ ...thread, ...progress, status: "guest_message" });
   } else if (shell.hasActionableProposedPlan) {
-    rows.needsPerson.push({ ...thread, status: "proposed_plan" });
+    rows.needsPerson.push({ ...thread, ...progress, status: "proposed_plan" });
   } else if (
     running.has(thread.status) ||
     backgroundWorkHoldsCompletion(shell.pendingBackgroundTasks ?? [])
   ) {
     rows.running.push({
       ...thread,
+      ...progress,
       status: running.has(thread.status) ? thread.status : "waiting",
     });
   } else if (ended.has(thread.status)) {
@@ -205,6 +233,7 @@ const readOverview = Effect.fn("readControlOverview")(function* (
   const summary = yield* Effect.all(
     {
       snapshot: threads.getShellSnapshot({
+        includeActiveTodoSteps: true,
         ...(workflowService !== undefined ? {} : { location: "active" }),
         ...(projectId ? { projectId } : {}),
       }),

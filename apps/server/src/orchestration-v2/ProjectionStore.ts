@@ -848,6 +848,7 @@ export interface ProjectionTimelinePage {
 }
 
 export interface ShellSnapshotOptions {
+  readonly includeActiveTodoSteps?: boolean;
   readonly location?: "active" | "archive";
   readonly projectId?: ProjectId;
   readonly unsettledOnly?: boolean;
@@ -3123,6 +3124,7 @@ type ShellThreadState = {
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly todoProgress: OrchestrationV2ThreadShell["todoProgress"];
+  readonly activeTodoSteps?: OrchestrationV2ThreadShell["activeTodoSteps"];
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
   readonly runningSubagentCount: number;
   readonly providerInstanceHistory: OrchestrationV2ThreadShell["providerInstanceHistory"];
@@ -3226,6 +3228,9 @@ function shellFromState(input: {
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     hasActionableProposedPlan: input.state.hasActionableProposedPlan,
     todoProgress: input.state.todoProgress,
+    ...(input.state.activeTodoSteps === undefined
+      ? {}
+      : { activeTodoSteps: input.state.activeTodoSteps }),
     pendingBackgroundTasks: input.state.pendingBackgroundTasks,
     ...(input.state.runningSubagentCount > 0 ||
     (input.state.pendingBackgroundTasks?.some((task) => task.kind === "subagent") ?? false)
@@ -14698,6 +14703,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       Effect.fnUntraced(function* (input: {
         readonly row: ShellThreadRow;
         readonly itemCount: number;
+        readonly includeActiveTodoSteps?: boolean;
         readonly providerThreadsByThreadId: ReadonlyMap<
           ThreadId,
           ReadonlyArray<OrchestrationV2ThreadProjection["providerThreads"][number]>
@@ -14833,6 +14839,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           turnItems: pendingTurnItems.filter((item) => item.owedDelivery !== true),
           activeProviderThreadId: thread.activeProviderThreadId,
         });
+        const liveTodoPlan =
+          row.live_todo_plan_payload_json === null
+            ? undefined
+            : yield* decodePlanJson(row.live_todo_plan_payload_json);
+        const todoProgress = todoProgressFromPlan(liveTodoPlan);
         return {
           thread,
           latestRunId,
@@ -14865,11 +14876,12 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
           hasActionableProposedPlan: row.has_actionable_proposed_plan === 1,
-          todoProgress: todoProgressFromPlan(
-            row.live_todo_plan_payload_json === null
-              ? undefined
-              : yield* decodePlanJson(row.live_todo_plan_payload_json),
-          ),
+          todoProgress,
+          ...(input.includeActiveTodoSteps &&
+          todoProgress !== null &&
+          liveTodoPlan?.kind === "todo_list"
+            ? { activeTodoSteps: liveTodoPlan.steps }
+            : {}),
           pendingBackgroundTasks,
           runningSubagentCount,
           providerInstanceHistory: providerInstanceHistoryForShell({
@@ -14951,6 +14963,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
 
     const decodeShells = Effect.fn("ProjectionStore.decodeShells")(function* (
       rows: Effect.Success<ReturnType<typeof readShellRows>>,
+      includeActiveTodoSteps = false,
     ) {
       if (rows === null) return [];
       const forkCounts = yield* shellForkCounts(rows.forkRows, rows.runRows);
@@ -14963,6 +14976,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         const state = yield* shellThreadStateFromRow({
           row,
           itemCount: itemCounts.get(row.thread_id) ?? 0,
+          includeActiveTodoSteps,
           ...background,
         });
         let visibleItemCount = state.itemCount;
@@ -15001,14 +15015,19 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         WHERE application_event_version = 2
           AND aggregate_kind = 'thread'
       `;
-      return { rows, snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0 };
+      return {
+        rows,
+        snapshotSequence: sequenceRows[0]?.snapshot_sequence ?? 0,
+        includeActiveTodoSteps: options?.includeActiveTodoSteps ?? false,
+      };
     });
 
     const decodeShellSnapshot = Effect.fn("ProjectionStore.decodeShellSnapshot")(function* ({
       rows,
       snapshotSequence,
+      includeActiveTodoSteps,
     }: Effect.Success<ReturnType<typeof readShellSnapshotRows>>) {
-      const shells = yield* decodeShells(rows);
+      const shells = yield* decodeShells(rows, includeActiveTodoSteps);
       return {
         schemaVersion: ORCHESTRATION_V2_PROJECTION_SCHEMA_VERSION,
         snapshotSequence,

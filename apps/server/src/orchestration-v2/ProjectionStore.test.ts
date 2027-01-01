@@ -71,6 +71,9 @@ import {
   THREAD_HISTORY_TURN_SNAPSHOT_ROW_LIMIT,
 } from "./threadHistoryPaging.ts";
 import { buildBoundedThreadStreamSnapshot } from "./ThreadStream.ts";
+import { readControlOverview } from "./ControlOverview.ts";
+import { ThreadManagementService } from "./ThreadManagementService.ts";
+import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts";
 import { PULL_REQUEST_WATCH_CANDIDATE_CONDITION } from "./pullRequestWatch.ts";
 
 import { layerReaderDatabase, traceSqlRouting } from "../persistence/testkit/SqliteRouting.ts";
@@ -9303,6 +9306,7 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
                 text: "Second",
                 status: status === "active" ? "running" : "completed",
               },
+              { id: "third", text: "Third API_KEY=example-test-value", status: "pending" },
             ],
           },
         });
@@ -9316,13 +9320,33 @@ it.layer(layerTest)("ProjectionStoreV2", (it) => {
           (row) => row?.todoProgress ?? null,
         );
       });
+      const overview = readControlOverview({}, { includeWorkflows: false }).pipe(
+        Effect.provideService(ThreadManagementService, {
+          getShellSnapshot: (options) => store.getShellSnapshot(options).pipe(Effect.orDie),
+          listQueuedRuns: (threadIds) => store.listQueuedRuns(threadIds).pipe(Effect.orDie),
+        } as ThreadManagementService["Service"]),
+        Effect.provideService(ScheduledTaskService, {
+          list: () => Effect.succeed({ tasks: [], timeZone: "UTC" }),
+        } as ScheduledTaskService["Service"]),
+        Effect.map(
+          (result) =>
+            result.sections.running.items.find((item) => item.threadId === threadId)?.progress,
+        ),
+      );
       yield* update("active", "active");
+      assert.deepEqual((yield* overview)?.sequence, {
+        names: ["First", "Second", "Third API_KEY=[REDACTED]"],
+        running: ["Second"],
+        position: 2,
+        next: "Third API_KEY=[REDACTED]",
+      });
       assert.deepEqual(
         yield* progress,
-        Array.from({ length: 3 }, () => ({ current: 2, total: 2 })),
+        Array.from({ length: 3 }, () => ({ current: 2, total: 3 })),
       );
       yield* update("completed", "completed");
       assert.deepEqual(yield* progress, [null, null, null]);
+      assert.equal(yield* overview, undefined);
       yield* update("active-after-completion", "active");
       yield* store.apply(
         runEvent("event:shell-todo-progress:ended", "run.updated", {

@@ -29,6 +29,7 @@ import type {
 import { notificationLabel, systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { activeTaskListStep } from "@t3tools/shared/orchestrationV2TaskList";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { nodesKeepAttempts } from "@t3tools/client-runtime/work-log/attempt-nodes";
@@ -322,16 +323,8 @@ export function findActiveTaskProgress(projection: Pick<ThreadStructure, "runs" 
   ) {
     return null;
   }
-  const index = plan.steps.findIndex((step) => step.status === "running");
-  const current = plan.steps[index];
-  if (current === undefined) return null;
-  return {
-    plan,
-    current,
-    position: index + 1,
-    total: plan.steps.length,
-    next: plan.steps.find((step, position) => position > index && step.status === "pending"),
-  };
+  const step = activeTaskListStep(plan.steps);
+  return step === null ? null : { plan, ...step };
 }
 
 export type ActiveTaskProgress = NonNullable<ReturnType<typeof findActiveTaskProgress>>;
